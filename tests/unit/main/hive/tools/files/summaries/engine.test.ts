@@ -49,6 +49,8 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     auditFails: false,
     answer: ['A list: milk.'] as string[],
     onDelta: undefined as (() => void) | undefined,
+    /** What the side of the model does while it is closed. */
+    onClose: undefined as (() => Promise<void>) | undefined,
     failure: null as Error | null,
   };
   const sent: { request: ChatRequest; model: ProviderInfo }[] = [];
@@ -81,15 +83,18 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     },
     models: {
       choose: (localOnly) => state.models.find((info) => !localOnly || info.local) ?? null,
-      // eslint-disable-next-line @typescript-eslint/require-await -- a generator of the events of a run
       async *run(request, _signal, chosen): AsyncIterable<RunEvent> {
         sent.push({ request, model: chosen });
         if (state.failure !== null) throw state.failure;
-        for (const delta of state.answer) {
-          state.onDelta?.();
-          yield { type: 'text', delta };
+        try {
+          for (const delta of state.answer) {
+            state.onDelta?.();
+            yield { type: 'text', delta };
+          }
+          yield { type: 'done', reason: 'stop' };
+        } finally {
+          await state.onClose?.();
         }
-        yield { type: 'done', reason: 'stop' };
       },
     },
     hold: () => state.hold,
@@ -346,6 +351,33 @@ describe('the asking of the model', () => {
       back();
     }
     expect(w.sent).toEqual([]);
+  });
+
+  it('keeps the refusal of a permission that was taken back, though it is given again while the model’s side closes', async () => {
+    const w = world();
+    const made = await prepared(w);
+    w.state.answer = ['A partial sentence', ' that completes the summary.'];
+    let deltas = 0;
+    w.state.onDelta = () => {
+      if (++deltas === 2) w.state.hold = 'denied';
+    };
+    w.state.onClose = () => {
+      w.state.hold = null;
+      return Promise.resolve();
+    };
+    expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'denied' });
+    expect(w.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+
+    // The same for a change that only the settings tell of, after the answer is complete.
+    w.state.onDelta = undefined;
+    w.state.onClose = () => {
+      w.state.hold = 'off';
+      w.summaries.refresh();
+      w.state.hold = null;
+      return Promise.resolve();
+    };
+    expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'off' });
+    expect(w.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
   });
 
   it('sends nothing of a private session once it has ended, though another began', async () => {

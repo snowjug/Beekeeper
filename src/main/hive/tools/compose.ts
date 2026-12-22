@@ -453,6 +453,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     refresh() {
       changes?.refresh();
+      summaries?.refresh();
       clipboard?.refresh();
       windows?.refresh();
       workspaces?.refresh();

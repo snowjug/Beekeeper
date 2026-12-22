@@ -140,6 +140,8 @@ export interface Summaries {
   ): Promise<{ ok: true; prepared: PreparedSummary } | Refused>;
   /** Asks the model of the prepared summary, after looking again at whether it may still be asked. */
   summarize(prepared: PreparedSummary, signal: AbortSignal): Promise<Summary | Refused>;
+  /** A setting may have turned: a summary that a model is writing and that may no longer be made is ended. */
+  refresh(): void;
   endPrivateSession(): void;
 }
 
@@ -200,6 +202,24 @@ export function createSummaries(deps: SummariesDeps): Summaries {
     a.model === b.model &&
     a.local === b.local &&
     a.endpoint === b.endpoint;
+
+  /** Why a prepared summary may not be asked for now: the switch, Guardian's permission, its private session and, for a model in the cloud, the cloud switch and read-only mode. */
+  const barred = (prepared: PreparedSummary): SummaryRefusal | null => {
+    const reason = deps.hold();
+    if (reason !== null) return reason;
+    if (prepared.private && (session !== prepared.session || !deps.isPrivate())) {
+      return 'session-ended';
+    }
+    if (prepared.model.local) return null;
+    if (!deps.cloudAllowed()) return 'cloud-off';
+    return deps.readOnly() ? 'read-only' : null;
+  };
+
+  /** One for each summary that a model is writing: it looks again at whether that may go on. */
+  const writing = new Set<() => unknown>();
+  const lookAgain = (): void => {
+    for (const look of writing) look();
+  };
 
   return {
     unavailable: deps.hold,
@@ -308,16 +328,9 @@ export function createSummaries(deps: SummariesDeps): Summaries {
     },
 
     async summarize(prepared, signal) {
-      const reason = deps.hold();
+      const reason = barred(prepared);
       if (reason !== null) return refused(reason);
-      const over = (): boolean =>
-        prepared.private && (session !== prepared.session || !deps.isPrivate());
-      if (over()) return refused('session-ended');
       const { model } = prepared;
-      if (!model.local) {
-        if (!deps.cloudAllowed()) return refused('cloud-off');
-        if (deps.readOnly()) return refused('read-only');
-      }
       // The model that was asked about is the model that is asked: the same, at the same address.
       if (!sameModel(model, deps.models.choose(model.local))) return refused('model-changed');
       const note = (phase: SummaryNote['phase'], ok?: boolean): boolean => {
@@ -337,14 +350,19 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (!note('begin')) return refused('no-record');
       let text = '';
       let finish: FinishReason | null = null;
-      let revoked = false;
+      // The first reason against it that is seen ends the asking for good, though it is taken away again while the model's side closes.
+      const withdrawal = new AbortController();
+      let revoked: SummaryRefusal | null = null;
+      const look = (): SummaryRefusal | null => {
+        revoked ??= barred(prepared);
+        if (revoked !== null) withdrawal.abort();
+        return revoked;
+      };
+      writing.add(look);
       try {
-        for await (const event of deps.models.run(prepared.request, signal, model)) {
-          // A permission that is taken back ends the asking too.
-          if (deps.hold() !== null) {
-            revoked = true;
-            break;
-          }
+        const asked = AbortSignal.any([signal, withdrawal.signal]);
+        for await (const event of deps.models.run(prepared.request, asked, model)) {
+          if (look() !== null) break;
           if (event.type === 'text') {
             text += event.delta;
             if (text.length > MAX_SUMMARY_CHARS) {
@@ -358,13 +376,16 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       } catch (error) {
         note('end', false);
         if (signal.aborted) return refused('stopped');
+        const why = look();
+        if (why !== null) return refused(why);
         return refused('model-failed', describeFailure(error));
+      } finally {
+        writing.delete(look);
       }
-      note('end', !revoked);
+      const why = look();
+      note('end', why === null);
       if (signal.aborted) return refused('stopped');
-      if (over()) return refused('session-ended');
-      const after = deps.hold();
-      if (after !== null) return refused(after);
+      if (why !== null) return refused(why);
       const summary = text.slice(0, MAX_SUMMARY_CHARS).trim();
       if (summary === '') return refused('no-answer');
       return {
@@ -377,8 +398,11 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       };
     },
 
+    refresh: lookAgain,
+
     endPrivateSession() {
       session += 1;
+      lookAgain();
     },
   };
 }
