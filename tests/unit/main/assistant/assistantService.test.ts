@@ -1451,6 +1451,9 @@ describe('a request for the Queen', () => {
     'find my payslip in my documents and tell me what time it is',
     'look through my documents for the will and show me this week in the news',
     'look through my documents for the plan and tell them about the weather',
+    // c-sec 203348 F1: an "it" that goes on with other words is not what was found.
+    'look through my notes for the diagnosis and tell me it will rain tomorrow',
+    'look through my documents for the plan and tell me what it means to be happy',
   ])('keeps "%s" from the Queen', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1466,6 +1469,8 @@ describe('a request for the Queen', () => {
     'look through my notes for the recipe and send me a copy of it',
     'look through my documents for the offer then tell me about it',
     'look through my documents for the offer then send them to sam',
+    'look through my documents for the lease and summarize it in english',
+    'look through my documents for the lease and tell me what it says about the rent',
   ])('hands "%s" to the Queen, since it does something with what is found', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
