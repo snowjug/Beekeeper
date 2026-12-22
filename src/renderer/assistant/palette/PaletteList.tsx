@@ -37,11 +37,14 @@ function described(item: PaletteItem): { title: string; detail: string } {
 
 /** The end of a long name tells it from another that begins alike ("... APPROVED.docx"): it stays when the middle is cut. */
 const KEPT_END = 24;
+/** A name is cut between its characters as a person sees them: a cut inside an emoji would leave two broken halves. */
+const CHARACTERS = new Intl.Segmenter();
 
 /** A row's name: cut in the middle when it is long, and whole on the row that the keys picked. */
 function Name({ text, whole }: { text: string; whole: boolean }) {
   if (whole) return <span className="min-w-0 flex-1 break-all">{text}</span>;
-  if (text.length <= KEPT_END * 2) {
+  const characters = Array.from(CHARACTERS.segment(text), (one) => one.segment);
+  if (characters.length <= KEPT_END * 2) {
     return (
       <span title={text} className="min-w-0 flex-1 truncate">
         {text}
@@ -50,8 +53,8 @@ function Name({ text, whole }: { text: string; whole: boolean }) {
   }
   return (
     <span title={text} className="flex min-w-0 flex-1">
-      <span className="truncate">{text.slice(0, -KEPT_END)}</span>
-      <span className="shrink-0 whitespace-pre">{text.slice(-KEPT_END)}</span>
+      <span className="truncate">{characters.slice(0, -KEPT_END).join('')}</span>
+      <span className="shrink-0 whitespace-pre">{characters.slice(-KEPT_END).join('')}</span>
     </span>
   );
 }

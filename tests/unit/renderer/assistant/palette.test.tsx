@@ -249,6 +249,21 @@ describe('the palette', () => {
     expect(screen.getByText(titles[0] as string)).toBeInTheDocument();
   });
 
+  it('never cuts an emoji of a long name in two', async () => {
+    // The emoji lies where a cut after a count of code units would fall inside its pair.
+    const title =
+      'Quarterly board presentation stakeholder comments \u{1F600} - signed Q4 DRAFT.docx';
+    const items: PaletteItem[] = [
+      { id: 'file:r1', kind: 'file', title, folder: 'Documents', ref: 'r1', action: 'open' },
+    ];
+    const { field, user } = await bar({ 'palette:query': () => ({ items }) });
+    await user.type(field, 'board');
+    const row = await screen.findByRole('option', {}, WAIT);
+    const pieces = Array.from(row.querySelectorAll('span'), (span) => span.textContent ?? '');
+    // With the `u` flag a pair is one character: only a half on its own is a surrogate.
+    for (const piece of pieces) expect(piece, piece).not.toMatch(/\p{Surrogate}/u);
+  });
+
   it('ignores a key that is held down, and takes the list away with the bar', async () => {
     const { fake, controller, field, user } = await bar();
     await user.type(field, 'priv');
