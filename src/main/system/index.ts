@@ -1,6 +1,6 @@
 import { win32 } from 'node:path';
 import type { Logger } from '@shared/logger';
-import { createAppsApi } from './apps';
+import { createAppsApi, type ShortcutLink } from './apps';
 import { createAudioApi } from './audio';
 import { createBatteryApi } from './battery';
 import { createDisplayApi } from './display';
@@ -39,8 +39,10 @@ export interface SystemApiOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Process id closeApp must never close. Default: this process. */
   selfPid?: number;
-  /** Where a shortcut leads (the path of its target), or null when that cannot be told; see `createAppsApi`. */
-  readShortcut?: (path: string) => string | null;
+  /**
+   * What a shortcut says (where it leads and its arguments), or null when that cannot be told; see `createAppsApi`.
+   */
+  readShortcut?: (path: string) => ShortcutLink | null;
   /** The program that Windows opens a file in, as the user set it; see `createAppsApi`. */
   programForFile?: (path: string) => Promise<string | null>;
 }

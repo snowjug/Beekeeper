@@ -195,6 +195,8 @@ export interface WindowArranger {
   ): Promise<ArrangeOutcome>;
   /** A keeper of the windows of these programs, with nothing remembered yet. A task's keeper carries what the rules for apps let it touch. */
   keeper(programs: readonly string[], mayTouch?: MayTouch): WindowKeeper;
+  /** The ids of the windows that are on the screen now, so that one that comes later can be told from them; null when they cannot be told. */
+  onScreen(signal: AbortSignal): Promise<ReadonlySet<string> | null>;
   /**
    * The windows that can be arranged as they stand, the one on top first, with the monitors that they are on: what a workspace is made of ("save my windows as writing"). It changes nothing, and tells
    * the program and the frame of each window and nothing else: a title is not carried out of the service.
@@ -425,7 +427,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       const missing: string[] = [];
       for (const name of subject.names) {
         const untaken = candidates.filter(
-          (window) => !windows.some((taken) => taken.id === window.id),
+          (window) =>
+            subject.notAmong?.has(window.id) !== true &&
+            !windows.some((taken) => taken.id === window.id),
         );
         const found = findNamed(
           name,
@@ -632,6 +636,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     return windows.length === 0
       ? { ok: false, reason: 'no-windows' }
       : { ok: true, windows, monitors: deps.monitors() };
+  }
+
+  async function onScreen(signal: AbortSignal): Promise<ReadonlySet<string> | null> {
+    if (refusal() !== null || signal.aborted) return null;
+    const listed = await deps.probe.visible(signal);
+    // The switch or read-only mode may have turned while the windows were being looked at: nothing is told then.
+    return listed === null || refusal() !== null ? null : new Set(listed.map(({ id }) => id));
   }
 
   /**
@@ -885,6 +896,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
 
     arrange: (request, signal, options) => inTurn(() => arrange(request, signal, options)),
     keeper,
+    onScreen,
     snapshot,
     undo: (signal) => inTurn(() => undo(signal)),
     hasUndo: () => {
