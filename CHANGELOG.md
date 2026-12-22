@@ -484,6 +484,10 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
   findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can look at what runs in the background (DO-07).** When you ask (`what is running in the background`, `is something odd running`), a tenth tool, `check_background`, lists the programs without a
+  window that use the most, says which of them load the PC, and which run from a Temp folder or your Downloads folder and whether their file has a signature inside it (a warning only for none; a signature proves
+  nothing either way). No path is read into what is told, nothing is ended or scanned. See DO-07 in `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and by an automatic
+  check of `npm run verify:windows` that has not yet run.
 - **The PC doctor can tell you when something needs attention (DO-17).** With **Tell me when something needs attention** (Settings > Doctor, off until you turn it on), Beekeeper looks once a minute at how busy the
   processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
   never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in

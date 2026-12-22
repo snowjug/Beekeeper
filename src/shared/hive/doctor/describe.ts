@@ -25,6 +25,7 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   'application-log': 'the application log',
   startup: 'the programs that start with Windows',
   services: 'the services of Windows',
+  background: 'where the programs in the background run from',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -145,6 +146,14 @@ const SUBJECTS = {
     clear: 'nothing wrong with the services that I look at',
     quiet: `I found nothing wrong with the services that I look at, now or in the last ${THRESHOLDS.services.windowDays.toString()} days. I look at only a short list of services of Windows.`,
     gapsFirst: true,
+  },
+  background: {
+    heading: 'Background check',
+    figures: ['program'],
+    whole: 'what runs in the background',
+    clear: 'nothing in the background that stands out',
+    quiet:
+      'I found nothing in the background that stands out. I looked at the programs without a window: how much they use, and whether they run from a Temp or Downloads folder.',
   },
 } as const satisfies Record<
   string,

@@ -3,9 +3,17 @@
  * the disks and the programs is real, and the helper that closes a program is tried on windows of our own (the throw-away form), never on a program of the user's.
  * Switched on by `npm run verify:windows`. What a person must still do is in docs/WINDOWS-VERIFICATION.md.
  */
-import { spawnSync } from 'node:child_process';
+import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  lstatSync,
+  mkdirSync,
+  mkdtempSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
@@ -13,6 +21,8 @@ import { silentLogger } from '@shared/logger';
 import { SERVICES } from '@shared/hive/doctor/services';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
+import { createLiveSampler } from '@main/doctor/live';
+import { createSampler } from '@main/doctor/monitor';
 import { createProgramPolicy } from '@main/doctor/policy';
 import { defaultExecFile } from '@main/system/exec';
 import { createPowerShellRunner } from '@main/system/powershell';
@@ -558,5 +568,60 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       signal,
     );
     expect(own).toEqual({ status: 'denied' });
+  });
+
+  // DO-07: a program of our own (a copy of a system program that Windows signs through its catalog, so it has no signature inside it) run without a window from the Temp folder.
+  it('[DO-07] finds a program without a window that runs from a Temp folder, says that it has no signature inside, and writes no path, under Windows PowerShell 5.1', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'beekeeper-bg-'));
+    const name = `bkbg${randomUUID().slice(0, 8)}`;
+    const program = join(folder, `${name}.exe`);
+    copyFileSync(join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'PING.EXE'), program);
+    const child = spawn(program, ['-n', '120', '127.0.0.1'], {
+      windowsHide: true,
+      stdio: 'ignore',
+    });
+    const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    try {
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const reading = await collectors.background(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.gaps).toEqual([]);
+      expect(reading.data.programs).toContainEqual({ name, where: 'temp', signature: 'absent' });
+      const raw = JSON.stringify(
+        await runner.run(
+          'doctor-background',
+          { SkipPid: process.pid },
+          { signal, timeoutMs: 60_000 },
+        ),
+      );
+      expect(raw).not.toMatch(/Users|AppData|\\\\/);
+    } finally {
+      child.kill();
+      await ended;
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  }, 180_000);
+
+  // UX-14, DO-01 and DO-17 read the figures from the runtime of Beekeeper itself.
+  it('[DO-17] takes the looks of the notices from the real PC: the processors after the first look, the memory and the drive of Windows', async () => {
+    const sample = createSampler();
+    expect((await sample()).cpuPercent).toBeNull();
+    await new Promise((resolve) => setTimeout(resolve, 1000));
+    const look = await sample();
+    expect(look.cpuPercent).toBeGreaterThanOrEqual(0);
+    expect(look.cpuPercent).toBeLessThanOrEqual(100);
+    expect(look.memory.totalBytes).toBe(totalmem());
+    expect(look.memory.usedBytes).toBeGreaterThan(0);
+    const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
+    expect(look.systemDrive?.name).toBe(system);
+    expect(look.systemDrive?.totalBytes).toBeGreaterThan(GIB);
+  });
+
+  it('[UX-14] reads the figures of the health view from the real PC', async () => {
+    const health = await createLiveSampler()();
+    expect(health.cpuPercent).toBeGreaterThanOrEqual(0);
+    expect(health.memory.totalBytes).toBe(totalmem());
+    expect(health.systemDrive?.totalBytes).toBeGreaterThan(GIB);
+    expect(health.uptimeSeconds).toBeGreaterThan(0);
   });
 });

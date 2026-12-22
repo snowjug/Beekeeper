@@ -1854,6 +1854,15 @@ Set-up: open a browser with many tabs, or any program that holds a few gigabytes
    Explorer), the answer says that it is a program that it leaves alone, and offers nothing to close for it.
 6. Switch off Settings > Doctor > **Let tasks check this PC** and ask again: the planner has no tool for it and answers in words. Switch it on again.
 
+### DO-07: Identify problematic background processes
+
+`npm run verify:windows` runs a copy of a system program without a window from the Temp folder and checks that the check names it, says that it has no signature inside and writes no path.
+
+1. Ask `what is running in the background`. Guardian asks as for the other looks; the answer is headed "Background check" and lists the programs without a window that use the most memory, as Task Manager's Details tab
+   shows them (no window: they have no entry on the Processes tab under "Apps").
+2. Put a signed installer in your Downloads folder, run it and leave its window minimized: it is not listed (it has a window). A program that runs from Downloads with no window (a portable tool in the tray) is listed,
+   with "it has a signature inside" when it is signed. Nothing is ended, and no path is shown anywhere.
+
 ### DO-12: Recommend evidence-based solutions
 
 1. Ask `my computer feels slow, why? Tell me which figures you based that on` (the figures are asked for in the request itself: a question after the answer starts another task, which reads the
@@ -2258,7 +2267,9 @@ the same request found: ask for the checks and the report in one request. **Whic
 6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
 7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
 
-### UX-14 and DO-01: The health view on the Doctor page
+### UX-14: The health view on the Doctor page (with DO-01)
+
+`npm run verify:windows` reads the figures of the view from the real PC (processors, memory, the drive of Windows, time since the start) with the reader that the page uses.
 
 Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
 

@@ -3,6 +3,7 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  BackgroundReading,
   CrashesReading,
   EventsReading,
   HealthReading,
@@ -47,6 +48,11 @@ export interface DoctorCollectors {
    * for a crash the code of the exception; never a path, a version or a word of a record. The same promise as above.
    */
   crashes(signal: AbortSignal): Promise<Reading<CrashesReading>>;
+  /**
+   * The processes without a window that run from a Temp or Downloads folder: each by its name and which of the two it is, and whether the file has a signature inside it (no chain,
+   * revocation or network); never a path. The processes whose file Windows does not name are counted. The same promise as above.
+   */
+  background(signal: AbortSignal): Promise<Reading<BackgroundReading>>;
 }
 
 /** Whether a report may still be written, asked while it is being written. */
