@@ -47,6 +47,7 @@ import type {
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
 import { analyzeServices, withCutLog } from './services';
+import { analyzeCrashes, withCutCrashes } from './crashes';
 import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
@@ -125,6 +126,11 @@ export interface DoctorService {
    * starts, stops and changes no service, and the offers of any scope are left as they are. Nothing is sent to anyone, and a service that is not in the table is not read.
    */
   diagnoseServices(topic: ServiceTopic | 'all', signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what the Application log holds of the programs that crashed or stopped responding in the last days and judges that. The log is the past, and evidence and no proof. Nothing is
+   * offered, because the doctor changes no program, and the offers of any scope are left as they are. Nothing is sent to anyone.
+   */
+  diagnoseCrashes(signal: AbortSignal): Promise<DiagnoseResult>;
   /**
    * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. For an entry of the user's own list that is on and starts a program of the
    * closed table of programs that are optional, an offer is made to turn it off (the one fix of this kind, for the identity that the reading made of the entry), in a group of its own:
@@ -450,6 +456,31 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
+  async function diagnoseCrashes(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'application-log',
+        (s) => deps.collectors.crashes(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      // A log that could not be read, or was read in part, is told as such, and never as a PC where nothing crashed.
+      return {
+        ok: true,
+        diagnosis: adviceDiagnosis(
+          reading.status === 'ok' ? { ...reading, data: withCutCrashes(reading.data) } : reading,
+          (crashes, book) => analyzeCrashes({ crashes, book }),
+        ),
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
   /** What a reading of the startup entries comes to: a list that could not be read in full is a gap, and never a list with nothing to suggest. The offers are the scope's, in a group of their own. */
   const startupDiagnosis = (scope: Scope, reading: Reading<StartupReading>): Diagnosis =>
     adviceDiagnosis(reading, (startup, book) => analyzeStartup({ startup, book }), {
@@ -710,6 +741,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnoseInternet,
     diagnoseEvents,
     diagnoseServices,
+    diagnoseCrashes,
     diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');

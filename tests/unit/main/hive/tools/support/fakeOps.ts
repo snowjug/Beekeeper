@@ -35,6 +35,8 @@ export class FakeOps implements FileOpsPort {
   readonly failing = new Set<string>();
   /** Folders that cannot be listed. */
   readonly unreadable = new Set<string>();
+  /** Folders that Windows keeps out of sight. */
+  readonly hiddenFolders = new Set<string>();
   /** Paths that are there but cannot be read for a moment (no access, in use): they are said to be something that cannot be told, which is not a thing that is not there. */
   readonly unknown = new Set<string>();
   /** Folders that cannot be made. */
@@ -189,6 +191,7 @@ export class FakeOps implements FileOpsPort {
           kind: 'folder',
           sizeBytes: 0,
           modifiedAt: node.modifiedAt,
+          hidden: this.hiddenFolders.has(this.key(path)),
         });
       case 'link':
         return Promise.resolve({ ...common, kind: 'other', sizeBytes: 0, modifiedAt: 0 });

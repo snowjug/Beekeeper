@@ -42,6 +42,7 @@ import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
 import { withIdleRelease } from './capture/ocrIdle';
+import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
 import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
@@ -75,6 +76,7 @@ import { createDiskFileOps } from './hive/tools/files/changes/disk';
 import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
+import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
@@ -139,7 +141,7 @@ import { createClipboardForeground } from './system/clipboardForeground';
 import { createDiskSealedFiles } from './system/clipboardFiles';
 import { createLazyClipboardProbe } from './system/clipboardProbe';
 import { createElectronClipboardText } from './system/clipboardText.electron';
-import { createLazyDrivePort } from './system/drives';
+import { createLazyDrivePort, createLazyFixedDrives } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createFolderPicker } from './system/folderDialog';
 import { createLazyHandlerPort } from './system/handlers';
@@ -148,8 +150,10 @@ import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
+import { trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -723,6 +727,9 @@ export function bootstrap(mainDir: string): AppContext {
       openSettings: () => openers.openSettings(),
       setStartWithWindows: (enabled) => settings.update({ general: { startWithWindows: enabled } }),
       endFocus: () => endFocus(),
+      stopScreen: () => {
+        stop.trigger('ui');
+      },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
           const message = updateNotification(state);
@@ -834,7 +841,10 @@ export function bootstrap(mainDir: string): AppContext {
     protectedPaths: () => protectedRoots,
     programsOf,
     // The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no. Off until the user says so (Settings > AI), asked at every step.
-    reviewer: createStepReviewer({ model: chat }),
+    reviewer: createStepReviewer({
+      model: chat,
+      hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+    }),
     reviewMode: () => settings.get().ai.guardianReview,
     reviewRequired: () => settings.get().ai.guardianReviewRequired,
     logger,
@@ -991,6 +1001,12 @@ export function bootstrap(mainDir: string): AppContext {
         timer.unref();
         return () => clearInterval(timer);
       },
+      // Finding and removing copies (Settings > Tools, off until the user turns it on): hashes read from the disk, the Recycle Bin of Windows (which Electron never passes over), fixed drives only.
+      copies: {
+        hashes: createDiskHashes(),
+        trash: createElectronTrash(),
+        isFixed: createLazyFixedDrives(),
+      },
     },
     // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
     // recorded), reads the text through Electron, and asks a probe of its own which window is in front; what Beekeeper itself copies is not recorded.
@@ -1120,6 +1136,7 @@ export function bootstrap(mainDir: string): AppContext {
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.
       screenText: createScreenText(ocr),
+      cover: createPictureCover(),
       // What is in a window (its controls and the words in view), asked of Windows UI Automation by a helper script that is
       // run with the signal of the task, for the tools that read a window and point at one of its controls.
       windowReader: createWindowReader({
@@ -1171,6 +1188,8 @@ export function bootstrap(mainDir: string): AppContext {
     pickFolder: createFolderPicker(() => windows.get('settings')),
     notSaved: NOT_SAVED,
   });
+  // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.
+  queen.manager.onChange(trackScreenUse((inUse) => tray.setScreenInUse(inUse)));
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));

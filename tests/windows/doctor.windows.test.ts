@@ -204,6 +204,29 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     );
   }, 180_000);
 
+  it('[DO-05] reads the Application log under Windows PowerShell 5.1: the programs that crashed or froze by name and code, both queries answered, and not a path or a word of a record', async () => {
+    const reading = await collectors.crashes(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { groups, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the application log could not be read').toEqual([]);
+    expect(unread).toBe(false);
+    expect(windowDays).toBe(7);
+    for (const group of groups) {
+      expect(group.count).toBeGreaterThanOrEqual(1);
+      expect(group.days.length).toBeLessThanOrEqual(group.count);
+      if (group.program !== null) expect(group.program).not.toMatch(/[\\/:]/);
+      if (group.code !== null) expect(group.code).toMatch(/^0x[0-9a-f]{8}$/);
+    }
+    const raw = JSON.stringify(
+      await runner.run(
+        'doctor-crashes',
+        { Days: 7, MaxPerId: 1000 },
+        { signal, timeoutMs: 90_000 },
+      ),
+    );
+    expect(raw).not.toMatch(/C:\\\\|\.dll|Faulting|Report Id/i);
+  }, 180_000);
+
   it('[DO-09] reads the services of the table under Windows PowerShell 5.1: each is told or is absent, the start types are what Get-Service says, the services that should always run do, and not a name that Windows gave, a path or an account is in the reply', async () => {
     const reading = await collectors.services(signal);
     if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);

@@ -105,8 +105,27 @@ describe('what the disk says of a path', () => {
     expect((await port.facts(join(dir, 'to-folder')))?.kind).toBe('other');
     expect((await port.facts(join(dir, 'to-file')))?.kind).toBe('other');
     expect((await port.facts(join(dir, 'to-nothing')))?.kind).toBe('other');
-    // Windows is asked of files only.
-    expect(flags.mock.calls.map(([path]) => path)).toEqual([]);
+    // Windows is asked of files and of folders, not of links.
+    expect(flags.mock.calls.map(([path]) => path)).toEqual([join(dir, 'sub')]);
+  });
+
+  it('says that a folder is out of sight when Windows says so or cannot say', async () => {
+    const dir = scratch();
+    mkdirSync(join(dir, 'sub'));
+    const hidden = ops({
+      flags: { flags: () => Promise.resolve({ hidden: true, placeholder: false }) },
+    });
+    expect(await hidden.port.facts(join(dir, 'sub'))).toMatchObject({
+      kind: 'folder',
+      hidden: true,
+    });
+    const unknown = ops({ flags: { flags: () => Promise.resolve(null) } });
+    expect(await unknown.port.facts(join(dir, 'sub'))).toMatchObject({
+      kind: 'folder',
+      hidden: true,
+      placeholder: false,
+    });
+    expect(await ops().port.facts(join(dir, 'sub'))).toMatchObject({ hidden: false });
   });
 
   it('says nothing for a path that is not there, nor for one that goes through a file', async () => {

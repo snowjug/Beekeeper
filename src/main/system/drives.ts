@@ -4,6 +4,7 @@
  * makes Windows contact that server, and send what it knows of the user, so nothing is looked at on a drive that is not
  * known to be one of this PC. Off Windows, or where the native module cannot be loaded, every drive is unknown.
  */
+import { win32 } from 'node:path';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
 
 /** A drive of this PC, a drive that is a share (or a mapping of one), or one that Windows cannot say anything of. */
@@ -70,6 +71,30 @@ export interface LazyDrivePortOptions {
   platform?: string;
   /** Default: the real koffi. */
   load?: KoffiLoader;
+}
+
+/**
+ * Whether the drive of a path is a fixed disk of this PC: the only drives that are sure to have a Recycle Bin (a memory stick or a card has none, and Windows deletes what is removed from
+ * one). Where that cannot be told, it is not.
+ */
+export function createLazyFixedDrives(
+  options: LazyDrivePortOptions = {},
+): (path: string) => Promise<boolean> {
+  if ((options.platform ?? process.platform) !== 'win32') return () => Promise.resolve(false);
+  let loading: Promise<Win32Drives | null> | null = null;
+  return async (path) => {
+    loading ??= (options.load ?? loadKoffi)()
+      .then((koffi) => bindWin32Drives(koffi))
+      .catch(() => null);
+    const native = await loading;
+    const root = win32.parse(win32.normalize(path)).root;
+    if (native === null || root === '') return false;
+    try {
+      return native.getDriveTypeW(Buffer.from(`${root}\0`, 'utf16le')) === DRIVE_FIXED;
+    } catch {
+      return false;
+    }
+  };
 }
 
 /**

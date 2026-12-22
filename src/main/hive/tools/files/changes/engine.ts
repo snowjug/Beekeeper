@@ -12,6 +12,7 @@ import { win32 } from 'node:path';
 import type { DownloadRule } from '@shared/hive/tools/downloadRules';
 import { RenameRequestSchema, type RenameRequest } from '@shared/hive/tools/fileRename';
 import { applyPlan, undoBatch, type Applied, type ApplyEnv, type Undone } from './apply';
+import { createOneAtATime, type OneAtATime } from '../oneAtATime';
 import { checkRoot, samePath, type Places } from './guard';
 import type { JournalOrigin, UndoJournal } from './journal';
 import type { Strategy } from './organize';
@@ -45,10 +46,13 @@ export interface FileChangesDeps extends Places {
    */
   audit?: (note: AuditNote) => boolean;
   limits?: Partial<{ moves: number; looked: number; saveEvery: number }>;
+  /** The one lock of everything that changes files (`oneAtATime.ts`): without it this engine has its own. */
+  oneAtATime?: OneAtATime;
 }
 
 export interface AuditNote {
-  what: 'organize' | 'rename' | 'undo';
+  /** `remove` is the removal of copies to the Recycle Bin. */
+  what: 'organize' | 'rename' | 'undo' | 'remove';
   phase: 'begin' | 'end';
   files: number;
   /** The folder that was sorted, by its name: one of the folders of the user. */
@@ -177,7 +181,6 @@ const countMoved = (batch: UndoBatch): number =>
 
 export function createFileChanges(deps: FileChangesDeps): FileChanges {
   const { ops } = deps;
-  let busy: Promise<unknown> = Promise.resolve();
 
   /** Writes a note to the audit log. A log that was not given is a log that writes everything: there is nothing that could fail. */
   const note = (record: AuditNote): boolean => {
@@ -188,12 +191,8 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     }
   };
 
-  /** One change at a time: the next begins when the one before has ended, however it ended. */
-  const alone = <T>(job: () => Promise<T>): Promise<T> => {
-    const run = busy.then(job, job);
-    busy = run.catch(() => undefined);
-    return run;
-  };
+  /** One change at a time: the next begins when the one before has ended, however it ended. Shared with whatever else changes files. */
+  const alone = deps.oneAtATime ?? createOneAtATime();
 
   const message = (error: unknown): string =>
     error instanceof Error ? error.message.slice(0, 160) : 'The disk said no.';
