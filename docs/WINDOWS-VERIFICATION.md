@@ -1328,10 +1328,11 @@ workflow, and was left out.`
    Press **Repair…**: the window is headed **Repair the list of workflows?** and **Cancel** is lit. Press **Repair**: the notice goes, `workflows.json` holds the real record only, and a copy of the file as it was, named
    `workflows.json.<time>-<n>.bak`, is in the folder.
 8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
-   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is never deleted).
+   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
    file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
-10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
+    rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
 ## The Hive: specialized agents
 

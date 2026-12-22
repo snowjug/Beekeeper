@@ -9,12 +9,12 @@ export type Op =
   | 'readFileSync'
   | 'readdirSync'
   | 'renameSync'
+  | 'linkSync'
   | 'unlinkSync'
   | 'openSync'
   | 'writeSync'
   | 'fsyncSync'
   | 'closeSync'
-  | 'syncFolderSync'
   | 'mkdir'
   | 'open'
   | 'writeFile'
@@ -62,6 +62,9 @@ export class FakeFs implements DiskFs {
     [];
   private readonly holds: Hold[] = [];
   private readonly befores: Before[] = [];
+  private readonly callHooks: Array<{ at: number; run: () => void }> = [];
+  /** How many calls of any kind the file system was asked for, counting each one at the moment that it is about to do its work. */
+  private calls = 0;
 
   fail(op: Op, error: unknown, options: { on?: string; times?: number } = {}): void {
     this.failures.push({ op, error, on: options.on ?? null, left: options.times ?? Infinity });
@@ -75,10 +78,19 @@ export class FakeFs implements DiskFs {
     this.befores.push({ op, on, run, skip, used: false });
   }
 
+  /**
+   * Runs `run` once, at the moment that the n-th call from now (of any kind, counting from 1) is about to do its work: what someone else does then, whatever the call is, so that a test can put it between
+   * any two steps of what it tries, and not only where it knows that a step is.
+   */
+  beforeCall(n: number, run: () => void): void {
+    this.callHooks.push({ at: this.calls + n, run });
+  }
+
   /** Forgets the failures and the things that were to happen before a call, and were not used: what is left of a try that did not come to the call. A call that waits is not let go. */
   forgive(): void {
     this.failures.length = 0;
     this.befores.length = 0;
+    this.callHooks.length = 0;
   }
 
   /**
@@ -125,14 +137,18 @@ export class FakeFs implements DiskFs {
     return asText(this.files.get(join(DIR, name)) ?? null);
   }
 
-  /** Puts the bytes at the path, as a rename does: what was there is gone, and that is counted. */
+  /** Puts the bytes at the path, as a rename does: what was there is gone, and that is counted (a file that held nothing is not: it was a name that was taken, and nothing of it is lost). */
   private place(path: string, bytes: Uint8Array): void {
-    if (this.files.has(path)) this.replaced.push(short(path));
+    if ((this.files.get(path)?.length ?? 0) > 0) this.replaced.push(short(path));
     this.files.set(path, bytes);
   }
 
   private act(op: Op, path: string, line: string): void {
     this.log.push(line);
+    this.calls += 1;
+    for (const hook of this.callHooks) {
+      if (hook.at === this.calls) hook.run();
+    }
     const before = this.befores.find(
       (one) => !one.used && one.op === op && path.includes(one.on) && this.skipped(one),
     );
@@ -178,6 +194,15 @@ export class FakeFs implements DiskFs {
     this.place(to, bytes);
   }
 
+  /** A hard link: `path` is another name for the bytes of `existing`, and a file that has `path` is never written over (`EEXIST`). */
+  linkSync(existing: string, path: string): void {
+    this.act('linkSync', path, `linkSync ${short(existing)} -> ${short(path)}`);
+    const bytes = this.files.get(existing);
+    if (bytes === undefined) throw errno('ENOENT');
+    if (this.files.has(path)) throw errno('EEXIST');
+    this.files.set(path, new Uint8Array(bytes));
+  }
+
   unlinkSync(path: string): void {
     this.act('unlinkSync', path, `unlinkSync ${short(path)}`);
     if (!this.files.delete(path)) throw errno('ENOENT');
@@ -196,10 +221,6 @@ export class FakeFs implements DiskFs {
       sync: () => this.act('fsyncSync', path, `fsyncSync ${short(path)}`),
       close: () => this.act('closeSync', path, `closeSync ${short(path)}`),
     };
-  }
-
-  syncFolderSync(path: string): void {
-    this.act('syncFolderSync', path, `syncFolderSync ${short(path)}`);
   }
 
   mkdir(path: string, options: { recursive: true; mode: number }): Promise<unknown> {
