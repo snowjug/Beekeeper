@@ -858,7 +858,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   a copy of it is on the disk.
 - **Esc on the Settings window stops what is put back or drafted after you move to another page,** and a stop from there that could not end everything says so. The draft field keeps what you typed while a draft
   was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
-- **What a request cost while another program holds the usage file is counted after a restart,** the request just made included.
+- **What a request cost while another program holds the usage file counts against your monthly limit at once, and is counted after a restart,** the request just made included. Before, a locked file could let a
+  request's cost escape the limit.
+- **A clear says when a copy of your notes or history that was left behind cannot be removed.** A copy that the end of Beekeeper could not put in place is taken away at the next start and after every save; until
+  it is, a clear fails and says why, and does not call the text gone.
+- **Two shortcuts that you swap both work.** Swapping two shortcuts in Settings left one of them unregistered until a restart, an unlock or a resume.
+- **While the settings file cannot be read, Beekeeper does not check for updates,** whatever you had chosen; alarms and reminders are armed as soon as a timers file that was locked can be read.
 - **An exported workflow file is on the disk before Beekeeper says it was written,** replaces a read-only file that you agreed to replace, and can have a long name.
 - **A spoken Stop still reaches its task when the question closes while the words are checked.**
 - **Closing Settings while a workflow is drafted drops the draft:** no question about it appears afterwards with no window behind it.
