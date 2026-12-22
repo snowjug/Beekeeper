@@ -13,7 +13,13 @@ import { AppIndex } from './appIndex';
 import { MIN_APP_SCORE, compareMatches, rankApps, scoreForProgram } from './appRanking';
 import { hidesWhatItRuns, programOfShortcutTarget } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
-import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
+import {
+  toSystemError,
+  userFolder,
+  type ExecFileFn,
+  type SpawnDetachedFn,
+  type SystemPaths,
+} from './exec';
 import { isRecord } from './guards';
 import { plainKind } from './localPlace';
 import type { PowerShellRunner } from './powershell';
@@ -358,6 +364,10 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
             await start(signal, lastLook, paths.explorer, [program]);
             return;
           }
+          // `start` gives the program the current folder of cmd, which would be Beekeeper's: a shell starts in the folder of
+          // the user, as its shortcut in the Start menu does.
+          const home = userFolder(options.env);
+          const cwd = home !== undefined && (await fs.exists(home)) ? { cwd: home } : {};
           // The command is written out whole, for `cmd /s`, with the path in quotes: the arguments of a program are quoted
           // only when they have a space in them, and a path with `&` in it and no space would be left for cmd to read as
           // the end of the command, and the start of another.
@@ -365,6 +375,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
             hidden: true,
             verbatimArguments: true,
             launcherWaitMs: LAUNCHER_WAIT_MS,
+            ...cwd,
             // A stop ends the launcher while it is waited for: what it was still to start is then not started.
             ...(signal === undefined ? {} : { signal }),
           });

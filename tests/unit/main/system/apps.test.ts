@@ -946,6 +946,25 @@ describe('launchApp', () => {
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
   });
 
+  it.each([
+    ['%USERPROFILE%', { USERPROFILE: 'C:\\Users\\me' }, 'C:\\Users\\me'],
+    ['%HOMEDRIVE%%HOMEPATH%', { HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\me' }, 'C:\\Users\\me'],
+    ['none, as it is not there', { USERPROFILE: 'C:\\Users\\gone' }, undefined],
+  ])(
+    'starts a shell in the folder of the user, not in that of Beekeeper (%s)',
+    async (_what, home, cwd) => {
+      const { api, spawnDetached } = setup({
+        env: { ...ENV, ...home },
+        programs: [`${SYSTEM32}\\cmd.exe`, `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`],
+      });
+      for (const name of ['cmd', 'powershell']) {
+        const [shell] = await api.findApps(name);
+        await api.launchApp(shell?.app as InstalledApp);
+        expect(spawnDetached.mock.lastCall?.[2]?.cwd, name).toBe(cwd);
+      }
+    },
+  );
+
   describe('a built-in program, which is started by the file that was found where Windows keeps it', () => {
     const ALIASES = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps';
     const WITH_ALIASES = { ...ENV, LOCALAPPDATA: 'C:\\Users\\me\\AppData\\Local' };
