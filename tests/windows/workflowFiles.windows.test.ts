@@ -9,6 +9,7 @@
  */
 import {
   chmodSync,
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -104,6 +105,20 @@ describe.skipIf(!enabled)('the files of the workflows, on the real file system o
     await createNodeTransferFs().write(path, 'the export');
     expect(readFileSync(path, 'utf8')).toBe('the export');
     expect(readdirSync(dir)).toEqual(['held.workflow.json']);
+  });
+
+  it('[LE-12] writes an export to a share and reads it back from there, as an export and an import on a network share do: here the administrative share of this PC', async ({
+    skip,
+  }) => {
+    const { dir, path } = exportOver('share.workflow.json');
+    const share = path.replace(/^([A-Za-z]):/, '\\\\localhost\\$1$');
+    if (!existsSync(share)) skip('the administrative share of this PC cannot be reached');
+    const files = createNodeTransferFs();
+    await files.write(share, 'the export');
+    expect(await files.isFile(share)).toBe(true);
+    expect(new TextDecoder().decode((await files.readUpTo(share, 100)).bytes)).toBe('the export');
+    expect(readFileSync(path, 'utf8')).toBe('the export');
+    expect(readdirSync(dir)).toEqual(['share.workflow.json']);
   });
 
   it('[UX-13] puts a file aside by moving it over a name that it took first: the bytes are the same, no other file is left, and the next write makes the file again', async () => {
