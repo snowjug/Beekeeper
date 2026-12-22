@@ -36,6 +36,7 @@ export const GUARDED_CALLS = {
     async: ['openExternal'],
     sync: [
       'openSettings',
+      'openDashboard',
       'openCircleToSearch',
       'startCapture',
       'openCaptureStudio',

@@ -265,6 +265,8 @@ export interface UiBridge {
       | 'updates'
       | 'about',
   ): void;
+  /** The dashboard: the settings window on its first page, in full screen (UX-10). */
+  openDashboard(): void;
   openCircleToSearch(): void;
   /** Captures the display under the cursor and opens it in Capture Studio. */
   startCapture(source?: 'hotkey' | 'voice' | 'tray' | 'ui'): void;

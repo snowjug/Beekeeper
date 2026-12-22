@@ -42,26 +42,26 @@ describe('SideNav keyboard navigation', () => {
     render(<Harness />);
 
     await user.tab();
-    expect(tabs()[0]).toHaveFocus();
+    expect(tabs()[1]).toHaveFocus();
 
     await user.keyboard('{ArrowDown}{ArrowDown}');
-    expect(tabs()[2]).toHaveFocus();
+    expect(tabs()[3]).toHaveFocus();
     expect(selected().map((tab) => tab.textContent)).toEqual(['General']);
-    expect(tabs()[2]?.tabIndex).toBe(0);
-    expect(tabs()[0]?.tabIndex).toBe(-1);
+    expect(tabs()[3]?.tabIndex).toBe(0);
+    expect(tabs()[1]?.tabIndex).toBe(-1);
 
     await user.keyboard('{Enter}');
     expect(selected().map((tab) => tab.textContent)).toEqual(['Hotkeys']);
 
     await user.keyboard('{ArrowUp}');
-    expect(tabs()[1]).toHaveFocus();
+    expect(tabs()[2]).toHaveFocus();
     await user.keyboard(' ');
     expect(selected().map((tab) => tab.textContent)).toEqual(['Voice']);
   });
 
   it('wraps around and supports Home and End', async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    render(<Harness initial="dashboard" />);
     await user.tab();
 
     await user.keyboard('{ArrowUp}');

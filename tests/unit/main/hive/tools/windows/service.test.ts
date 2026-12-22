@@ -138,6 +138,35 @@ describe('"this window"', () => {
     expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad', result: 'moved' }] });
   });
 
+  it('is not a new window that is given the handle of the noted one (c-adv 080035 F2)', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    world.placer.reuse('1', { x: 200, y: 200, width: 900, height: 600 });
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
+      ok: false,
+      reason: 'gone-window',
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('carries a mark while it is noted, which goes when another is noted, when it is too old and when a private session ends', () => {
+    const world = threeWindows();
+    const marked = (): string[] => [...world.placer.marks.keys()];
+    world.arranger.noteForeground();
+    world.arranger.noteForeground();
+    expect(marked()).toEqual(['1']);
+    expect(world.placer.marks.get('1')?.holders).toBe(1);
+    world.placer.foreground = { id: '2', pid: 1002 };
+    world.arranger.noteForeground();
+    expect(marked()).toEqual(['2']);
+    world.clock.now += 10 * MINUTE + 1;
+    world.arranger.hasUndo();
+    expect(marked()).toEqual([]);
+    world.arranger.noteForeground();
+    world.arranger.endPrivateSession();
+    expect(marked()).toEqual([]);
+  });
+
   it('is refused, and nothing else is moved in its place, when it is not on the screen any more', async () => {
     const world = threeWindows();
     world.arranger.noteForeground();

@@ -233,6 +233,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
     }),
     'workspaces:list': () => ({ ready: true, workspaces: [], onDisk: true }),
     'focus:status': () => ({ active: false as const }),
+    'window:fullScreen': () => ({ fullScreen: false }),
     'live:status': () => ({ available: false, reason: 'off' as const, host: null }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,

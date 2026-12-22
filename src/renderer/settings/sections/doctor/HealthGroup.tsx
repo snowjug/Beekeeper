@@ -18,7 +18,7 @@ import { InlineNotice } from '../../ui/InlineNotice';
 
 export const LIVE_EVERY_MS = 2000;
 
-const REFUSALS: Record<HealthRefusal, string> = {
+export const REFUSALS: Record<HealthRefusal, string> = {
   off: 'The PC doctor is off.',
   'not-allowed': 'Guardian is set to Never for “What runs on this PC”, so nothing is read.',
   busy: 'A check is already running.',
@@ -26,7 +26,7 @@ const REFUSALS: Record<HealthRefusal, string> = {
   failed: 'Your PC could not be read just now.',
 };
 
-function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
+export function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
   const { memory, systemDrive } = health;
   const percent = memory.totalBytes > 0 ? (memory.usedBytes / memory.totalBytes) * 100 : 0;
   return [
@@ -51,7 +51,7 @@ function tilesOf(health: LiveHealth): Array<{ label: string; value: string }> {
 }
 
 /** The figures, read again every few seconds while the page is shown; one question at a time. */
-function useLiveHealth(): LiveAnswer | null {
+export function useLiveHealth(): LiveAnswer | null {
   const controller = useController();
   const [live, setLive] = useState<LiveAnswer | null>(null);
   useEffect(() => {

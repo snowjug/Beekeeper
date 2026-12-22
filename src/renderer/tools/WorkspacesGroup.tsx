@@ -416,7 +416,8 @@ export function WorkspacesGroup() {
         description={
           'Say "start my writing workspace" in the bar to open a few programs, files and web pages together. ' +
           `"Save my windows as writing" makes a workspace of the programs that are open now and where their windows are: that, and putting a window in its place, also need "${WINDOWS_SWITCH_LABEL}". ` +
-          'Files open only while "Look for files and folders" is on and inside your folders.'
+          'Files open only while "Look for files and folders" is on and inside your folders. ' +
+          'In a task, the names of your workspaces, of their programs and files (without folders) and the sites of their pages are given to the AI model that plans the task (a model on this PC, or the one in the cloud that you chose under AI).'
         }
         checked={tools.workspaces}
         onChange={start.change}

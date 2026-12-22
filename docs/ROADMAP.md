@@ -32,7 +32,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **112** built, **10** with a foundation, **16** planned.
+**179 requirements** in 11 pillars: **41** shipped, **113** built, **10** with a foundation, **15** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -46,8 +46,8 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        9 |             0 |          1 |      25 |
-| **All pillars**              |     **41** |  **112** |        **10** |     **16** | **179** |
+| Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
+| **All pillars**              |     **41** |  **113** |        **10** |     **15** | **179** |
 
 <!-- snapshot:end -->
 
@@ -274,7 +274,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | UX-07 | Real-time execution timeline               |   🧪   | Same data as DR-14, as a list of steps behind "Show steps" on the task card ([check](WINDOWS-VERIFICATION.md#ux-07-real-time-execution-timeline)).                                                                                                                                                                                                                                              |
 | UX-08 | Expandable task progress panel             |   🧪   | The task card is compact (what was asked, what happens now, Pause and Cancel) and "Show steps" expands it into the timeline; the button says whether it is open for screen readers ([check](WINDOWS-VERIFICATION.md#ux-08-expandable-task-progress-panel)).                                                                                                                                     |
 | UX-09 | Minimal, distraction-free assistant mode   |   ✅   | The bar appears on the hotkey and leaves on Esc or when it loses focus; a reduced-motion mode is built in.                                                                                                                                                                                                                                                                                      |
-| UX-10 | Full-screen dashboard when required        |   🔜   | Settings is a window today; the dashboard hosts the pages below.                                                                                                                                                                                                                                                                                                                                |
+| UX-10 | Full-screen dashboard when required        |   🧪   | Settings > Dashboard: the first page, with a card for the bees, the PC, recent requests, memory, workflows, focus and the look, each opening its page; "open my dashboard" opens it full screen, and Full screen (a button, Esc, F11) works on every page. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-10-the-dashboard)).                                            |
 | UX-11 | Interactive Hive agent visualization       |   🧪   | Settings > Hive: the Queen and each bee as the cells of a hive (buttons with a mark and words, reached by keyboard); choosing one shows only its steps. A bee at work pulses only when the system allows motion. Fakes only, never run on Windows.                                                                                                                                              |
 | UX-12 | Memory management dashboard                |   🧪   | Built: Settings > Memory lists, edits (ME-10) and forgets (ME-11) what is remembered. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#ux-12-memory-management-dashboard)).                                                                                                                                                                                                   |
 | UX-13 | Workflow creation and management interface |   🧪   | Settings > Workflows lists the workflows, runs them with their values, takes them out to a file and brings them in, deletes them, and shows the history of the runs and what can be put back. A workflow is made by keeping a task or bringing a file in; there is no editor (LE-11) ([check](WINDOWS-VERIFICATION.md#ux-13-delete-a-workflow-delete-them-all-repair-the-list-start-it-again)). |

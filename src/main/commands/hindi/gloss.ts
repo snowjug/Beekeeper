@@ -58,6 +58,7 @@ const GLOSS: Readonly<Record<string, string>> = {
   WIFI: 'wifi',
   BLUETOOTH: 'bluetooth',
   SETTINGS: 'settings',
+  DASHBOARD: 'dashboard',
   HELP: 'help',
   RECYCLE: 'recycle bin',
   EMPTY: 'empty',

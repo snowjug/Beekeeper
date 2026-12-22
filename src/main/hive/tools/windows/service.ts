@@ -327,8 +327,14 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     for (const { key } of held) deps.placer.unmark(key);
   };
 
-  const forget = (): void => {
+  /** Lets go of the window that was noted in front, and of its mark. */
+  const forgetNoted = (): void => {
+    if (noted !== null) deps.placer.unmark(noted.key);
     noted = null;
+  };
+
+  const forget = (): void => {
+    forgetNoted();
     for (const batch of batches) letGo(batch.held);
     batches = [];
     epoch += 1;
@@ -354,6 +360,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
   };
 
   const prune = (): void => {
+    if (noted !== null && deps.now() - noted.at > NOTE_LIFETIME_MS) forgetNoted();
     const limit = deps.now() - BATCH_LIFETIME_MS;
     const kept = batches.filter((batch) => batch.at >= limit).slice(-MAX_BATCHES);
     for (const batch of batches) if (!kept.includes(batch)) letGo(batch.held);
@@ -377,7 +384,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       if (noted === null || deps.now() - noted.at > NOTE_LIFETIME_MS) return 'unknown-window';
       const key = noted.key;
       const found = listed.find((window) => window.id === key.id && window.pid === key.pid);
-      if (found === undefined) return 'gone-window';
+      // Not a new window that was given the handle of the noted one since (the mark tells).
+      if (found === undefined || !deps.placer.isThere(key)) return 'gone-window';
       if (found.own) return 'own-window';
       if (!arrangeable(found, deps.selfPid)) return 'not-arrangeable';
       return { windows: [found], missing: [] };
@@ -407,7 +415,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         : { windows: candidates.slice(0, MAX_WINDOWS), missing: [] };
     }
     const anchor =
-      candidates.find((window) => noted !== null && window.id === noted.key.id) ?? candidates[0];
+      candidates.find(
+        (window) => noted !== null && window.id === noted.key.id && deps.placer.isThere(noted.key),
+      ) ?? candidates[0];
     if (anchor === undefined) return 'no-windows';
     const home = monitorOf(anchor.bounds, monitors);
     const onHome = candidates.filter(
@@ -803,9 +813,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       try {
         if (!policyNow().enabled) return;
         const key = deps.placer.foregroundNow();
-        noted = key === null || key.pid === deps.selfPid ? null : { key, at: deps.now() };
+        forgetNoted();
+        // Marked at once: "this window" is the window that was in front, and not a new one that is given its handle later.
+        if (key !== null && key.pid !== deps.selfPid) {
+          noted = { key: deps.placer.mark(key), at: deps.now() };
+        }
       } catch (error) {
-        noted = null;
+        forgetNoted();
         logger.warn('The window in front could not be noted', failureForLog(error));
       }
     },

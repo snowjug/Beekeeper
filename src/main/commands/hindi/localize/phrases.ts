@@ -95,6 +95,7 @@ const PHRASES: readonly Phrase[] = [
     (page) => `${SETTINGS_PAGES[page] ?? page} सेटिंग्स खोल रहा हूँ`,
   ),
   exact('Opening settings', 'सेटिंग्स खोल रहा हूँ'),
+  exact('Opening your dashboard', 'आपका डैशबोर्ड खोल रहा हूँ'),
   pattern(/^Opening (.+)$/, (name) => `${name} खोल रहा हूँ`),
   pattern(/^Closed (.+)$/, (name) => `${name} बंद कर दिया`),
   pattern(
