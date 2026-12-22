@@ -1,7 +1,7 @@
 import { failureForLog } from '@shared/failure';
 import { silentLogger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
-import { asksThisPc } from './lib/thisPc';
+import { keepsWords } from './lib/thisPc';
 import { normalizeInput } from './text';
 import type { AnyCommandModule, ParseContext, ParsedIntent } from './types';
 
@@ -45,7 +45,7 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       const input = normalizeInput(text);
       if (input.text.length === 0) return null;
       // A search of the user's own things on this PC is never taken by a command that sends words out of it.
-      const local = asksThisPc(input.text);
+      const local = ctx.keepWords === true || keepsWords(input.text);
 
       let best: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
       for (const module of modules) {

@@ -53,8 +53,11 @@ function Exit-Failure {
 # Compiles `$Source` once, caches the assembly under `$CacheDir` (named after a hash of the source, so a
 # changed source never reuses a stale DLL) and loads the cached assembly on later runs: loading a
 # compiled DLL takes a few milliseconds while Add-Type starts the C# compiler on every run.
+# `$References` are the assemblies that the source names besides the ones that every compile has.
 function Import-CachedType {
-  param([string]$Name, [string]$Source, [string]$CacheDir = '')
+  param([string]$Name, [string]$Source, [string]$CacheDir = '', [string[]]$References = @())
+  $build = @{ TypeDefinition = $Source }
+  if ($References.Count -gt 0) { $build['ReferencedAssemblies'] = $References }
   if ($CacheDir -ne '') {
     $sha = [System.Security.Cryptography.SHA256]::Create()
     try {
@@ -75,7 +78,7 @@ function Import-CachedType {
     $temp = [System.IO.Path]::Combine($CacheDir, $Name + '-' + $hash + '.' + $PID + '.tmp.dll')
     try {
       [void][System.IO.Directory]::CreateDirectory($CacheDir)
-      Add-Type -TypeDefinition $Source -OutputAssembly $temp -OutputType Library
+      Add-Type @build -OutputAssembly $temp -OutputType Library
       try { [System.IO.File]::Move($temp, $dll) } catch { }
       if ([System.IO.File]::Exists($dll)) {
         # Another process may have finished compiling first, which leaves our copy behind.
@@ -89,5 +92,5 @@ function Import-CachedType {
       try { [System.IO.File]::Delete($temp) } catch { }
     }
   }
-  Add-Type -TypeDefinition $Source
+  Add-Type @build
 }

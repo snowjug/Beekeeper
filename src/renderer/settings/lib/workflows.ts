@@ -2,13 +2,21 @@ import type { Param, ParamValue, WorkflowSource } from '@shared/hive/workflow';
 import type { HistoryState, RunEnding } from '@shared/hive/workflowHistory';
 import type {
   HistoryTrouble,
+  WorkflowAdaptRefusal,
   WorkflowChangeRefusal,
   WorkflowDraftRefusal,
+  WorkflowItem,
   WorkflowPhraseRefusal,
   WorkflowRunRefusal,
   WorkflowScheduleRefusal,
+  WorkflowTriggerRefusal,
   WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
+import type { WorkflowEditRefusal } from '@shared/hive/workflowEdit';
+import type {
+  WorkflowRecordRefusal,
+  WorkflowRecordStartRefusal,
+} from '@shared/hive/workflowRecording';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
 import type { WorkflowExportRefusal, WorkflowImportRefusal } from '@shared/hive/workflowTransfer';
 import { pluralize } from './format';
@@ -121,6 +129,122 @@ export const SCHEDULE_REFUSAL_WORDS: Readonly<Record<WorkflowScheduleRefusal, st
   unavailable: 'Something went wrong, so nothing was saved.',
 };
 
+/** What the page says of a trigger that was not saved (LE-08). Nothing is said when no folder was chosen: the user closed the window, and knows it. */
+export const TRIGGER_REFUSAL_WORDS: Readonly<Record<WorkflowTriggerRefusal, string | null>> = {
+  private: 'A private session is on, so nothing was saved. End it to change a trigger.',
+  missing: 'That workflow is not there any more, so nothing was saved.',
+  'not-schedulable':
+    'This workflow cannot be offered on its own: it takes a value that has no default, it holds a value that was not in your words, or it came from a file. Nothing was saved.',
+  'too-many':
+    'As many workflows have a trigger as Beekeeper watches for. Take the trigger of one away first. Nothing was saved.',
+  unsaved:
+    'The change is in use now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
+  unavailable: 'Something went wrong, so nothing was saved.',
+  declined: null,
+};
+
+/** What the page says when the steps of a workflow could not be read to be edited (LE-11). */
+export const EDITABLE_WORDS: Readonly<
+  Record<'off' | 'private' | 'missing' | 'unavailable', string>
+> = {
+  off: 'Workflows are off. Turn them on above to edit one.',
+  private: 'A private session is on. End it to edit a workflow.',
+  missing: 'That workflow is not there any more.',
+  unavailable: 'Something went wrong, so the steps cannot be read.',
+};
+
+/** What the page says of an edit of a workflow that was not kept (LE-11). Nothing is said of one that the user did not confirm: they pressed Cancel, and know it. */
+export const EDIT_REFUSAL_WORDS: Readonly<Record<WorkflowEditRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was changed.',
+  private: 'A private session is on, so nothing was changed. End it to edit a workflow.',
+  busy: 'Beekeeper is busy with a draft or with a window that asks you something, so nothing was changed. Try again when it is done.',
+  'no-model':
+    'No language model that can call tools is ready, so no steps were added and nothing was changed. Take the words out to save the rest, or check Settings > AI.',
+  model: 'The model did not answer, so nothing was changed.',
+  stopped: 'Stopped: nothing was changed.',
+  nothing:
+    'The model found no step that a workflow can hold in what you wrote, so nothing was changed. Say what to open or change, step by step.',
+  'not-runnable':
+    'A step cannot run as you have set it, or cannot be described, so nothing was changed. Check the values.',
+  'too-long':
+    'The workflow is too long to confirm in the windows of Windows, so nothing was changed.',
+  declined: null,
+  changed:
+    'The workflow changed while it was edited (or a private session or the switch came while the window was open), so nothing was changed. Open it again to edit it.',
+  full: 'The workflows are as big as Beekeeper can hold, so nothing was changed. Delete one first.',
+  'needs-repair':
+    'The file of your workflows has to be repaired before anything is changed in it, so nothing was changed.',
+  unreadable: 'The file of your workflows cannot be read right now, so nothing was changed.',
+  failed: 'The change could not be written to your disk, so nothing was changed.',
+  unknown: 'It is not known whether the change was kept. Look at the list below.',
+  unavailable: 'Something went wrong, so nothing was changed.',
+  missing: 'That workflow is not there any more, so nothing was changed.',
+  invalid:
+    'What you entered does not make a workflow that can be kept (a name or a value may not be allowed), so nothing was changed.',
+};
+
+/** The names of the values of steps that need more than a capital to be read. */
+const FIELD_LABELS: Readonly<Record<string, string>> = {
+  at: 'Date and time',
+  url: 'Address',
+  query: 'Search for',
+  percent: 'Level (%)',
+  amount: 'By (%)',
+};
+
+/** The name of a value of a step, from the name of the argument of its tool. */
+export function fieldLabel(key: string): string {
+  return FIELD_LABELS[key] ?? `${key.charAt(0).toUpperCase()}${key.slice(1)}`;
+}
+
+/** What the page says of a workflow that was not handed to Beekeeper to work out (LE-04, LE-09). Nothing is said of one that the user did not confirm: they pressed Cancel, and know it. */
+export const ADAPT_REFUSAL_WORDS: Readonly<Record<WorkflowAdaptRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was started. Turn them on above.',
+  private: 'A private session is on, so nothing was started. End it first.',
+  busy: 'Beekeeper is busy with a task or with a window that asks you something, so nothing was started. Try again when it is done.',
+  missing: 'That workflow is not there any more, so nothing was started.',
+  'not-eligible':
+    'This workflow cannot be worked out: a value in it was not in your words or has no default, a step cannot be described, or it came from a file. Nothing was started.',
+  'too-long': 'This workflow is too long to hand to Beekeeper as one task, so nothing was started.',
+  'no-model':
+    'No model that can plan is ready, so nothing was started. Check Settings > AI, and that the agent is on.',
+  declined: null,
+  changed: 'Something changed while the window was open, so nothing was started.',
+  unavailable: 'Something went wrong, so nothing was started.',
+};
+
+/** What the page says of a recording that did not begin (LE-02). Nothing is said of one that the user did not allow: they pressed Cancel, and know it. */
+export const RECORD_START_WORDS: Readonly<Record<WorkflowRecordStartRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was recorded. Turn them on above.',
+  private: 'A private session is on, so nothing is recorded. End it to record.',
+  busy: 'Beekeeper is busy with a window that asks you something, or records already. Try again when it is done.',
+  declined: null,
+  unavailable: 'Beekeeper could not see your windows, so nothing was recorded.',
+};
+
+/** What the page says of a recording that was not kept (LE-01). Nothing is said of one that the user did not confirm: it waits, and can be reviewed again or thrown away. */
+export const RECORD_REFUSAL_WORDS: Readonly<Record<WorkflowRecordRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was kept.',
+  private: 'A private session is on, so nothing was kept.',
+  busy: 'Beekeeper is busy with a window that asks you something, so nothing was kept. Try again when it is done.',
+  'not-recording': 'There is no recording to review.',
+  nothing:
+    'Nothing that a workflow can do was noticed: open a program, or change the volume, the brightness or dark mode, while you record.',
+  'not-runnable': 'A recorded step cannot run in a workflow, so nothing was kept.',
+  'too-long':
+    'What was recorded is too long to confirm in the windows of Windows, so nothing was kept.',
+  declined: null,
+  changed:
+    'Something changed while the window was open (your workflows, a private session or the switch), so nothing was kept.',
+  full: 'You keep as many workflows as Beekeeper can hold. Delete one, then review the recording again.',
+  'needs-repair':
+    'The file of your workflows has to be repaired before anything is kept in it, so nothing was kept.',
+  unreadable: 'The file of your workflows cannot be read right now, so nothing was kept.',
+  failed: 'The workflow could not be written to your disk, so nothing was kept.',
+  unknown: 'It is not known whether the workflow was kept. Look at the list below.',
+  unavailable: 'Something went wrong, so nothing was kept.',
+};
+
 /** What the page says of a voice command that was not saved. */
 export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string>> = {
   private: 'A private session is on, so nothing was saved. End it to change a voice command.',
@@ -177,6 +301,7 @@ export const SOURCE_WORDS: Readonly<Record<WorkflowSource, string>> = {
   'saved-task': 'kept from a task',
   written: 'written by hand',
   drafted: 'drafted from your words',
+  recorded: 'recorded from what you did',
   imported: 'imported from a file',
 };
 
@@ -307,6 +432,17 @@ export function durationWords(ms: number): string {
 /** How many of the steps of a run went well. */
 export function stepsWords(done: number, count: number): string {
   return `${done} of ${pluralize(count, 'step')} done`;
+}
+
+/** A step that keeps not working as the workflow stands now (LE-16), in words. */
+export function failingWords({
+  step,
+  notWorking,
+  runs,
+}: NonNullable<WorkflowItem['failing']>): string {
+  return notWorking === runs
+    ? `Step ${step} did not work in its last ${runs} runs.`
+    : `Step ${step} did not work in ${notWorking} of its last ${runs} runs.`;
 }
 
 /** The step of a workflow that did not work most often, in words: its place and how many of the runs it did not work in. */

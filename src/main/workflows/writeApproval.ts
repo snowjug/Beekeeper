@@ -26,6 +26,7 @@ export function createWriteApproval(
         prompt.detail ?? '',
         prompt.preview ?? [],
         prompt.confirmLabel,
+        prompt.file,
       );
       if (!pages.ok) return 'expired';
       deps.present();

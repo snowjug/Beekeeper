@@ -206,24 +206,19 @@ describe('a step of a tool that can be put back', () => {
     expect(registry.list()).toEqual([]);
   });
 
-  it('can be finished when a stop came between the level and the mute: the second try sets the mute and leaves the level as it is', async () => {
+  it('can be finished when a stop cut off the call that puts the volume back: what it left half way is taken for its own, and the second try finishes it', async () => {
     const { registry, world, stop } = setup();
     registry.record({
       kind: 'volume',
       data: { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
     });
     world.state.volume = { percent: 40, muted: true };
-    // A stop comes once the level is set, and the call for the mute is ended by it, as the helper of Windows is.
-    world.spies.setVolume.mockImplementationOnce((percent: number) => {
-      world.state.volume = { ...world.state.volume, percent };
+    // A stop comes once the level is back, and the helper is ended before it unmutes.
+    world.spies.restoreVolume.mockImplementationOnce((back) => {
+      world.state.volume = { ...world.state.volume, percent: back.percent };
       stop.trigger('esc');
-      return Promise.resolve({ ...world.state.volume });
+      return Promise.reject(new Error('aborted'));
     });
-    world.spies.setMuted.mockImplementationOnce((_muted: boolean, own?: AbortSignal) =>
-      own?.aborted === true
-        ? Promise.reject(new Error('aborted'))
-        : Promise.resolve({ ...world.state.volume }),
-    );
     const [entry] = registry.list();
 
     expect(await registry.undo(entry?.id ?? '')).toMatchObject({
@@ -233,11 +228,41 @@ describe('a step of a tool that can be put back', () => {
     });
     expect(world.state.volume).toEqual({ percent: 65, muted: true });
 
-    // Tried again, it is half way and still for the undo to finish, and it does, without setting the level again.
     expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
     expect(world.state.volume).toEqual({ percent: 65, muted: false });
-    expect(world.spies.setVolume).toHaveBeenCalledTimes(1);
     expect(registry.list()[0]?.state).toBe('undone');
+  });
+
+  // c-docs 222911 F3, c-adv 192104 F6: without a try that was begun, a state half way back is the user's own.
+  it('leaves a volume that only looks half way back, when no try was begun', async () => {
+    const { registry, world } = setup();
+    registry.record({
+      kind: 'volume',
+      data: { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
+    });
+    world.state.volume = { percent: 65, muted: true };
+    const [entry] = registry.list();
+
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: false, reason: 'stale' });
+    expect(world.state.volume).toEqual({ percent: 65, muted: true });
+  });
+
+  it('puts back only the volume of the device that the step changed, and keeps nothing when the default device changed during the step', async () => {
+    const { run, task, call, registry, world } = setup();
+    world.state.volume = { percent: 40, muted: false, device: 'speakers' };
+    await run(call('set_volume', { action: 'set', percent: 10 }), task);
+    world.state.volume = { percent: 10, muted: false, device: 'headphones' };
+    const [entry] = registry.list();
+
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: false, reason: 'stale' });
+    expect(world.spies.restoreVolume).not.toHaveBeenCalled();
+
+    world.spies.setVolume.mockImplementationOnce((percent: number) => {
+      world.state.volume = { percent, muted: false, device: 'speakers' };
+      return Promise.resolve({ ...world.state.volume });
+    });
+    await run(call('set_volume', { action: 'set', percent: 70 }), task);
+    expect(registry.list()).toHaveLength(1);
   });
 
   it('is refused by read-only mode when it came on while the volume was looked at, and nothing is put back', async () => {

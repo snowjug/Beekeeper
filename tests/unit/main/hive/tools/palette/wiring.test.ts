@@ -14,6 +14,7 @@ function setup(withPalette = true) {
     tools: { files: true, palette: true, paletteFiles: true },
   });
   const files = fakeSearchPort();
+  const forget = vi.fn();
   const hive = createHiveTools({
     files: files.port,
     settings: () => settings,
@@ -28,6 +29,7 @@ function setup(withPalette = true) {
               return () => `r${(id += 1)}`;
             })(),
             isPrivate: () => false,
+            forget,
           },
         }
       : {}),
@@ -45,7 +47,7 @@ function setup(withPalette = true) {
   };
   const open = async (): Promise<PaletteOpenResult> =>
     (await handlers.get('palette:open')?.({ ref: 'r1' })) as PaletteOpenResult;
-  return { hive, settings, files, handlers, listed, open };
+  return { hive, settings, files, handlers, listed, open, forget };
 }
 
 describe('the palette under the settings', () => {
@@ -72,10 +74,13 @@ describe('the palette under the settings', () => {
     await world.listed();
     const opening = world.open();
     await vi.waitFor(() => expect(world.files.open).toHaveBeenCalled());
+    // "forget that" asks this to tell a stop from a request of the memory.
+    expect(world.hive.paletteOpening()).toBe(true);
     expect(world.hive.stopPalette()).toBe(1);
     release();
     await opening;
     expect(world.hive.stopPalette()).toBe(0);
+    expect(world.hive.paletteOpening()).toBe(false);
   });
 
   it.each(['barHidden', 'refresh', 'endPrivateSession'] as const)(
@@ -85,6 +90,8 @@ describe('the palette under the settings', () => {
       await world.listed();
       world.hive[what]();
       await expect(world.open()).resolves.toEqual({ ok: false, why: 'gone' });
+      // The bar is told to forget its rows too, except when it went away by itself.
+      expect(world.forget).toHaveBeenCalledTimes(what === 'barHidden' ? 0 : 1);
     },
   );
 

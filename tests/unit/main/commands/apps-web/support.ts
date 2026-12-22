@@ -44,6 +44,7 @@ const SYSTEM_METHODS: ReadonlyArray<keyof SystemApi> = [
   'setVolume',
   'adjustVolume',
   'setMuted',
+  'restoreVolume',
   'getBrightness',
   'setBrightness',
   'getBattery',

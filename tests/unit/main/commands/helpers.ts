@@ -131,6 +131,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
     setVolume: vi.fn(() => Promise.resolve({ percent: 40, muted: false })),
     adjustVolume: vi.fn(() => Promise.resolve({ percent: 50, muted: false })),
     setMuted: vi.fn(() => Promise.resolve({ percent: 40, muted: true })),
+    restoreVolume: vi.fn(() => Promise.resolve({ percent: 40, muted: false })),
     getBrightness: vi.fn(() => Promise.resolve(60)),
     setBrightness: vi.fn(() => Promise.resolve(60)),
     getBattery: vi.fn(() =>

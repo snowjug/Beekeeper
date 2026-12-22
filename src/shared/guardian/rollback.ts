@@ -23,7 +23,14 @@ const absolutePath = z
     message: 'A path is one line of plain text.',
   });
 
-const volumeState = z.object({ percent: percentage, muted: z.boolean() }).strict();
+const volumeState = z
+  .object({
+    percent: percentage,
+    muted: z.boolean(),
+    /** The playback device that the volume was read from: each has its own. */
+    device: z.string().min(1).max(300).optional(),
+  })
+  .strict();
 
 /** What it takes to put each kind of change back: only numbers, ids and paths, never a word of a person that is not needed to undo it. */
 export const RollbackDataSchemas = {

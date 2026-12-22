@@ -36,6 +36,7 @@ function world(
     enabled: () => on.enabled,
     folder: () => on.folder,
     editable: () => false,
+    readOnly: () => false,
     hide: () => false,
     permitted: () => true,
   });

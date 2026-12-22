@@ -3,7 +3,7 @@
  * and the keeper over it. Nothing is read or written, and no folder made, for a user who did not switch it on.
  */
 import { randomBytes } from 'node:crypto';
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ConversationTurn } from '@shared/cards';
 import { emptyContext, type ContextFile } from '@shared/hive/extras/context';
@@ -44,9 +44,17 @@ export function removeContextFiles(dir: string): void {
 export function owedMarkFile(dir: string): OwedMark {
   const path = `${dir}.erase`;
   return {
-    set: () => writeFileSync(path, ''),
+    set: (ids) => writeFileSync(path, JSON.stringify(ids)),
     clear: () => rmSync(path, { force: true }),
-    isSet: () => existsSync(path),
+    read: () => {
+      try {
+        const ids: unknown = JSON.parse(readFileSync(path, 'utf8'));
+        return Array.isArray(ids) && ids.every((id) => typeof id === 'string') ? ids : [];
+      } catch (error) {
+        // A mark that cannot be read, or does not hold ids, names no turns: its erase is owed all the same.
+        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : [];
+      }
+    },
   };
 }
 

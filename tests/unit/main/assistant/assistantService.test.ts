@@ -1388,6 +1388,12 @@ describe('a request for the Queen', () => {
     'search for payroll everywhere after which send it to sam',
     'search for payroll on my pc open it on youtube',
     'search everything for payroll after that youtube it',
+    'open notepad then search my pc for confidential payroll',
+    'search for public recipes; search my pc for confidential payroll',
+    // c-cor 171002 F1: other words before a later search change nothing.
+    'search for public recipes; could you search my pc for confidential payroll',
+    'search for public recipes and maybe search my pc for confidential payroll',
+    'search for public recipes, then hey beekeeper i want you to quickly look on my computer for payroll',
   ])('keeps "%s" on this PC', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1406,10 +1412,45 @@ describe('a request for the Queen', () => {
     await built.service.submit('find payroll files in my project everywhere then open one', 'text');
     // c-sec 151212 F1: the file search takes this one at a sure score.
     await built.service.submit('find my project files named client-acquisition on my pc', 'text');
+    // c-sec 160320 F1
+    await built.service.submit('find my project files named payroll on my pc to open it', 'text');
     expect(claims).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
+
+  // c-cor 171002 F2 (P0): words about the user's own things reach no model and no browser, and the Queen (whose planner is a model) only as a task of several steps.
+  it("gives words about the user's own things to no model and no browser, and to the Queen only as a task of several steps", async () => {
+    const { port, start } = queen();
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ queen: port, streamer });
+    const single = await built.service.submit('look through my documents for the payslip', 'text');
+    expect(single.cards[0]).toMatchObject({ title: 'That asks about your own PC' });
+    await built.service.submit('look up payroll in my documents', 'text');
+    await built.service.submit('could you look up payroll in my notes', 'text');
+    expect(start).not.toHaveBeenCalled();
+    expect(stream).not.toHaveBeenCalled();
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+
+    const task = 'look through my documents for the payslip and send it to sam';
+    await built.service.submit(task, 'text');
+    expect(start).toHaveBeenCalledWith(task);
+  });
+
+  // The Hindi rewriting drops the "mere" that says whose the documents are: neither the web nor a model is given them.
+  it.each(['mere documents mein payroll search karo', 'मेरे डाउनलोड में payslip ढूंढो'])(
+    'keeps "%s" from the web and the models',
+    async (text) => {
+      const { port, start } = queen();
+      const { stream, streamer } = modelOnThisPc();
+      const built = setup({ queen: port, streamer });
+      const result = await built.service.submit(text, 'text');
+      expect(result.cards[0]).toMatchObject({ title: 'That asks about your own PC' });
+      expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+      expect(start).not.toHaveBeenCalled();
+      expect(stream).not.toHaveBeenCalled();
+    },
+  );
 
   it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
     const { stream, streamer } = modelOnThisPc();
@@ -1508,6 +1549,7 @@ describe('a request for the Queen', () => {
             enabled: () => built.settings.ai.agentDeveloper,
             folder: () => built.settings.ai.developerFolder,
             editable: () => built.settings.ai.agentDeveloperEdits,
+            readOnly: () => built.settings.guardian.readOnly,
             hide: () => false,
             permitted: () => true,
           }),

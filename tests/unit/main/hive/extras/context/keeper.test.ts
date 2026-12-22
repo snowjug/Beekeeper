@@ -5,7 +5,7 @@
 import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ConversationTurn, HistoryEntry } from '@shared/cards';
 import {
   createContextKeeper,
@@ -62,15 +62,15 @@ const WEATHER = turn('a', {
 
 /** What outlives the program of an erase that is owed, as the disk would keep it. */
 function fakeMark(): OwedMark {
-  let set = false;
+  let owed: readonly string[] | null = null;
   return {
-    set: () => {
-      set = true;
+    set: (ids) => {
+      owed = ids;
     },
     clear: () => {
-      set = false;
+      owed = null;
     },
-    isSet: () => set,
+    read: () => owed,
   };
 }
 
@@ -301,13 +301,13 @@ describe('the kept conversation', () => {
     locked.files.plan('memory.bin', { fail: new Error('EPERM') });
     expect(locked.keeper.restore([row('a')], NOW)).toEqual([]);
     await locked.keeper.idle();
-    expect(w.mark.isSet()).toBe(true);
+    expect(w.mark.read()).not.toBeNull();
 
     const freed = setup(w.files, w.mark);
     expect(freed.keeper.restore([row('a')], NOW)).toEqual([]);
     await freed.keeper.idle();
     expect(w.files.stored.size).toBe(0);
-    expect(w.mark.isSet()).toBe(false);
+    expect(w.mark.read()).toBeNull();
     // What is kept after that is brought back as ever.
     freed.state.turns = [turn('b')];
     await freed.keeper.sync();
@@ -325,7 +325,88 @@ describe('the kept conversation', () => {
     w.state.isPrivate = false;
     w.state.turns = [turn('b')];
     await w.keeper.sync();
-    expect(w.mark.isSet()).toBe(false);
+    expect(w.mark.read()).toBeNull();
+    expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, w.mark)).toHaveLength(1);
+  });
+
+  it('brings back what was kept after an erase whose mark could not be taken away, and takes it away when it can (c-cor 155835 F1)', async () => {
+    const mark = fakeMark();
+    const takeAway = mark.clear.bind(mark);
+    let held = true;
+    mark.clear = () => {
+      if (held) throw new Error('EBUSY');
+      takeAway();
+    };
+    const w = setup(new FakeFiles(), mark);
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    w.state.isPrivate = false;
+    w.state.turns = [turn('b')];
+    await w.keeper.sync();
+    expect(mark.read()).toEqual(['a']);
+
+    expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, mark)).toHaveLength(1);
+    expect(w.files.stored.size).toBe(2);
+    held = false;
+    expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, mark)).toHaveLength(1);
+    expect(mark.read()).toBeNull();
+  });
+
+  it('erases at the next start when the mark of the owed erase names no turns', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.mark.set([]);
+    expect(await restart(w.files, [row('a')], NOW + MINUTE, w.mark)).toEqual([]);
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('says that what was to be kept is not, after a write that did not happen, until one does (c-wire 151620 F4)', async () => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    await w.keeper.sync();
+    expect(await w.keeper.unkept()).toBe(true);
+
+    await w.keeper.sync();
+    expect(await w.keeper.unkept()).toBe(false);
+
+    // A write that a private session stops is no failure, and what is not to be kept is not missed.
+    let release = (): void => undefined;
+    w.files.plan('memory.bin', { wait: new Promise<void>((resolve) => (release = resolve)) });
+    void w.keeper.sync();
+    await vi.waitFor(() => expect(w.files.active).toBe(1));
+    w.state.isPrivate = true;
+    release();
+    expect(await w.keeper.unkept()).toBe(false);
+    w.state.isPrivate = false;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    await w.keeper.sync();
+    w.state.enabled = false;
+    await w.keeper.sync();
+    expect(await w.keeper.unkept()).toBe(false);
+  });
+
+  it.each([
+    [
+      'the data without its key, left by an erase that went half way',
+      (files: FakeFiles) => files.stored.delete('memory.key'),
+    ],
+    [
+      'data that is damaged',
+      (files: FakeFiles) => files.stored.set('memory.bin', new Uint8Array([1, 2, 3])),
+    ],
+  ])('keeps the next request in place of %s', async (_what, leftBehind) => {
+    const w = setup();
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    leftBehind(w.files);
+    const next = setup(w.files, w.mark);
+    next.state.turns = [turn('b')];
+    await next.keeper.sync();
+    expect(await next.keeper.unkept()).toBe(false);
     expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, w.mark)).toHaveLength(1);
   });
 
@@ -343,7 +424,7 @@ describe('the kept conversation', () => {
     expect(w.keeper.busy()).toBe(true);
     await w.keeper.idle();
     expect(w.files.stored.size).toBe(0);
-    expect(w.mark.isSet()).toBe(false);
+    expect(w.mark.read()).toBeNull();
   });
 
   it('brings back no follow-up of a window arrangement: what "undo" would put back is gone with the program (c-wire 151620 F1)', async () => {
@@ -368,7 +449,7 @@ describe('the kept conversation', () => {
     w.state.enabled = false;
     expect(w.keeper.restore([row('a')], NOW)).toEqual([]);
     await w.keeper.idle();
-    expect(w.mark.isSet()).toBe(false);
+    expect(w.mark.read()).toBeNull();
     expect(w.files.stored.size).toBe(0);
   });
 
@@ -388,13 +469,19 @@ describe('the kept conversation', () => {
   it('keeps the mark of an owed erase in a file beside its folder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bk-context-'));
     const mark = owedMarkFile(join(dir, 'context'));
-    expect(mark.isSet()).toBe(false);
-    mark.set();
-    expect(existsSync(join(dir, 'context.erase'))).toBe(true);
-    expect(mark.isSet()).toBe(true);
+    const path = join(dir, 'context.erase');
+    expect(mark.read()).toBeNull();
+    mark.set(['a', 'b']);
+    expect(mark.read()).toEqual(['a', 'b']);
     mark.clear();
-    expect(mark.isSet()).toBe(false);
+    expect(existsSync(path)).toBe(false);
+    expect(mark.read()).toBeNull();
     expect(() => mark.clear()).not.toThrow();
+    // A mark of an older version (empty) or one that does not hold ids names no turns, and so is owed.
+    for (const content of ['', '{"a":1}', '[1]']) {
+      writeFileSync(path, content);
+      expect(mark.read()).toEqual([]);
+    }
     rmSync(dir, { recursive: true, force: true });
   });
 

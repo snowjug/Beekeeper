@@ -99,6 +99,35 @@ describe('Privacy section', () => {
     h.stop();
   });
 
+  it('says that the last conversation could not be kept, while keeping it is on (c-wire 151620 F4)', async () => {
+    const user = userEvent.setup();
+    let unkept = true;
+    const { h } = await mount(<PrivacySection />, {
+      view: makeView((view) => {
+        view.privacy.keepConversation = true;
+      }),
+      handlers: { 'assistant:history': history, 'context:status': () => ({ unkept }) },
+    });
+    expect(
+      await screen.findByText(/could not keep the last conversation on this PC/),
+    ).toBeInTheDocument();
+
+    // Off, and nothing is to be kept: no word of the failure, also while the app still says it of the last write.
+    const keeping = screen.getByRole('switch', {
+      name: 'Keep the last conversation after a restart',
+    });
+    await user.click(keeping);
+    await waitFor(() => expect(keeping).not.toBeChecked());
+    expect(screen.queryByText(/could not keep the last conversation/)).not.toBeInTheDocument();
+    // On again: it is asked again, and what is true now is said.
+    unkept = false;
+    await user.click(keeping);
+    await waitFor(() => expect(keeping).toBeChecked());
+    await waitFor(() => expect(h.inputsOf('context:status').length).toBeGreaterThan(1));
+    expect(screen.queryByText(/could not keep the last conversation/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
   it('clearing history needs a second press, then reports how many items went', async () => {
     const user = userEvent.setup();
     const { h } = await mount(<PrivacySection />, {

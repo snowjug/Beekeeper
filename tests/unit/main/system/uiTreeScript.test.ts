@@ -23,8 +23,7 @@ const CODE = SCRIPT.split('\n')
 
 describe('ui-tree.ps1', () => {
   it('registers the providers of the classic controls of Windows before it asks for any window, without which a password box is a pane that is named by what it holds, and reads on where they cannot be (WINDOWS CI, VI-10)', () => {
-    const register =
-      '[System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)';
+    const register = '[void][Beekeeper.UiProxies]::Register()';
     const block =
       /try \{\n\s*Add-Type -AssemblyName UIAutomationClientsideProviders\n[\s\S]*?\n\}\n/.exec(
         CODE,
@@ -34,6 +33,12 @@ describe('ui-tree.ps1', () => {
     expect(block).not.toContain('Exit-Failure');
     expect(CODE.indexOf(register)).toBeLessThan(
       CODE.indexOf('[System.Windows.Automation.AutomationElement]::FromHandle'),
+    );
+    // The table is registered in compiled code on a thread of its own: a method of PowerShell on the stack makes Windows fail with a null reference.
+    const source = /\$proxySource = @'\n([\s\S]*?)\n'@\n/.exec(SCRIPT)?.[1] ?? '';
+    const onThread = /new Thread\(delegate\(\)\s*\{([\s\S]*?)\}\);/.exec(source)?.[1] ?? '';
+    expect(onThread).toContain(
+      'ClientSettings.RegisterClientSideProviders(UIAutomationClientsideProviders.UIAutomationClientSideProviders.ClientSideProviderDescriptionTable)',
     );
   });
 

@@ -1189,6 +1189,9 @@ follow-ups of the other steps need the real service and folders.
    History of the bar, quit and start: that request is not brought back (ask `what did I just ask you?`: it names the one before).
 6. Wait 31 minutes after a request, quit and start: `and tomorrow?` is not taken for the weather of that place.
 7. Shut Windows down right after a request (not quitting Beekeeper), start it again: the follow-up works or is not understood, and never answers for a place of an older request.
+8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
+   conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
 
 ## HiveMemory
 
@@ -1556,7 +1559,8 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
 
 Workflows are off at a fresh install. Set-up for every check below: the packaged app on a Windows 11 PC, with the screen at 100%, and a model for tasks set up (Settings > AI > Tasks with several steps). Open Settings from the
 tray icon and go to **Workflows** (between Memory and Privacy). The files are in `%APPDATA%\Beekeeper\workflows` once there is something to keep. Everything that a workflow shows you to confirm is in a window of Windows that
-Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for.
+Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for. At Guardian's default level (**Ask every time**) each step of a run that changes something is also asked about
+in the bar, which a run brings to the front: press **Allow** there after the window.
 
 ### LE-03: Keep a task as a workflow, and the window that asks
 
@@ -1646,6 +1650,16 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
     Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
 12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
 
+### LE-16: A step that keeps not working
+
+Set-up: as LE-14, with workflow A of three steps whose second step fails (LE-14, step 4).
+
+1. Run A twice. Its row says `Step 2 did not work in its last 2 runs.` above **Edit steps…**.
+2. Press **Edit steps…**: step 2 says `Step 2 did not work in its last 2 runs. Change it, or remove it.`; the other steps say nothing.
+3. Remove step 2 and press **Save changes…**, then **Save changes** in the window: the row says nothing of a step that did not work (the runs of the workflow as it was are not counted).
+4. With the history off, run a workflow that fails: nothing is pointed out (no run is kept).
+5. None of this has been seen on Windows: the tests use a fake history.
+
 ### LE-12: Take a workflow out to a file, and bring one in
 
 The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Have one workflow kept (LE-03) and a folder on the Desktop to put files in.
@@ -1734,16 +1748,65 @@ Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow
 2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
 3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
+### LE-04, LE-09: A workflow worked out
+
+Set-up: **Keep tasks as workflows, and run them** and the agent (Settings > AI) on, with a model that can plan; a workflow kept from a task that opens Notepad.
+
+1. On its row press **Work it out…**: a window of Windows shows the task (its name, what it is for, `1. Open Notepad`), with **Cancel** lit. Press **Start task**: the card of a task appears in the bar, and it
+   opens Notepad.
+2. Make a step impossible as written (rename the app's shortcut, or keep a workflow that opens a page that has moved) and press **Work it out…** again: the task looks for another way and says what it did
+   differently, asking before anything risky.
+3. With the agent off: the row says that no model that can plan is ready, and nothing starts.
+4. None of this has been seen on Windows: the tests use a fake planner.
+
+### LE-01, LE-02: A workflow recorded from what you do
+
+Set-up: **Keep tasks as workflows, and run them** on; Notepad closed; the volume at 40 and Windows in light mode.
+
+1. In Settings > Workflows press **Record what you do…**: a window of Windows says what is noted and what is not, with **Cancel** lit. Press **Start recording**: a notification says that Beekeeper records, the
+   tray icon carries a dot and its hover text says `recording what you do`, and the page says `Recording what you do. No program yet.`
+2. Open Notepad, set the volume to 20 and switch Windows to dark mode. The page says `1 program noticed so far.` Restore a window that was minimised before the recording began: the count stays.
+3. Press **Stop and review…**: a window shows `Open Notepad`, the volume set to 20 and dark mode. Press **Save workflow**: the workflow is listed as recorded from what you did, and **Run** does the same.
+4. Record again, then right-click the tray icon and press **Stop recording what you do**: the page offers **Review…**; **Discard** removes it. Record again and say `Hey Beekeeper, stop`: the recording ends and
+   waits. Record again and start a private session: the recording is gone.
+5. None of this has been seen on Windows: the tests use fake windows and settings.
+
+### LE-11: A workflow edited
+
+Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad and sets the volume to 20, and a model set up in Settings > AI.
+
+1. Press **Edit steps…** on its row: the name, what it is for and the two steps are shown, the volume with its level. Change the level to 40, move the volume step up and press **Save changes…**: a window of
+   Windows shows the steps in their new order, with **Cancel** lit. Press **Save changes**: the row says `The changes were saved.`; **Run** does the new steps.
+2. Edit it again, remove a step, write `then set the brightness to 60` under **New steps, in your words** and save: `Asking the model for the new steps.` with **Stop** shows while it is asked, then the window
+   shows the new step with `60` listed as not from your words.
+3. Edit it, press Escape: nothing changes. Edit it, delete the workflow from another window of Settings (or keep another task) before you save: the change is kept only if this workflow itself was not changed.
+4. With a private session on, **Edit steps…** is off.
+5. None of this has been seen on Windows: the tests use fake windows and a fake model.
+
+### LE-08: A workflow offered when something happens
+
+Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when they are due** on, one workflow kept from a task that opens Notepad, and an empty folder `Downloads\bk-trigger`.
+
+1. On its row press **Offer it when something happens…**, keep **A new file appears in a folder** and press **Choose folder…**: the window of Windows for a folder opens over the settings. Choose `bk-trigger`: the row
+   says `Offered when a new file is in “bk-trigger”.` Put a file in it: within a few seconds a notification says **A workflow is due** with its name; nothing opens. Click it: the window of its steps opens over the
+   bar, with **Cancel** lit.
+2. Another file within ten minutes brings no notice. After ten minutes, a download saved there brings one once it is finished, not while it is a `.crdownload`.
+3. Change the trigger to **A program opens a window**: the list holds the programs that have a window (open Notepad first). Choose `notepad.exe`, close Notepad and open it again: a notification comes. Minimise
+   Notepad and restore it: none.
+4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
+5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
+6. None of this has been seen on Windows: the tests use fake windows and notices; only the watch of a real folder is tried by them.
+
 ### LE-07: A workflow offered at its time
 
-Set-up: **Keep tasks as workflows, and run them** and **Offer workflows at their times** on, one workflow kept from a task that opens Notepad.
+Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when they are due** on, one workflow kept from a task that opens Notepad.
 
 1. On its row press **Offer it at a time…**, keep **Every day**, set the time two minutes ahead and press **Save**: the row says `Offered every day at …`. At that time a notification says **A workflow is due** with its
    name; nothing opens. Click it: the window of its steps opens over the bar, with **Cancel** lit; **Run workflow** runs it.
 2. Set a time again and click the notification after more than an hour: **That offer has passed**, and nothing opens.
 3. Set a time, wait for the notification, say `Hey Beekeeper, stop`, then click it: it has passed. Closing the bar with Esc instead leaves it clickable. Change the time after the notification came: it has passed too.
 4. Put the PC to sleep across a time and wake it more than two minutes later: nothing is offered for that time, and the next one comes.
-5. With a private session on at the time: no notification. Turn **Offer workflows at their times** off: no notification, and the row says to turn it on.
+5. With a private session on at the time: no notification. Turn **Offer workflows when they are due** off: no notification, and the row says to turn it on.
 6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
 7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
 8. None of this has been seen on Windows: the tests use a fake clock and fake notices.
@@ -3151,7 +3214,7 @@ Set-up: in Settings > Tools > **Search everything** every place switched on, **L
 2. Type `notep`: **Open Notepad** is listed; click it: Notepad opens. Type `writ`: **Start writing** is listed; pick it: the workspace asks as usual.
 3. Type `note` and click the row **Notes**: the field holds its example; Enter once says that it is the example, Enter again runs it.
 4. Type `what is the weather like tomorrow?`: no files or apps are listed, and Enter sends it as before. With no row picked, the Up arrow brings back the request before.
-5. With **Read-only mode** on, picking a file says that nothing was opened. In a private session no file and no workspace is listed.
+5. With **Read-only mode** on, picking a file says that nothing was opened. In a private session no file and no workspace is listed, and starting one while the list shows files takes the list away at once.
 6. With Narrator on, the field is read as a combo box, the number of matches is said, and each row is read as the arrows pick it.
 
 ### TO-04: Smart clipboard history
@@ -3491,9 +3554,12 @@ is the Queen's, and is carried out step by step (`tests/unit/main/assistant/assi
     the one that waited (and for the one that was under way, unless it had begun to set the volume: then "It was stopped part of the way. Look at how it stands before you
     try again."), and the line that waited still has its **Undo** button on and no pill (press it: it is put back).
 13. Read-only mode that comes on while an undo is under way. Ask `first set the volume to 20, then check the weather in Paris`, allow it, press **Undo** and switch **Read-only mode** on at once: either "Read-only
-    mode is on, so nothing was changed." (the volume is still 20% in the flyout and the line still has its **Undo** button on) or, when it came on after the volume was set,
+    mode is on, so nothing was changed." (the volume is still 20% in the flyout and the line still has its **Undo** button on) or, when the call that puts it back had begun,
     "Read-only mode came on while it was being put back. Part of it may be back: look at how it stands." (the line says "Could not be put back"; press **Undo** again once the mode is
-    off: the mute is set and the level is left as it is). Nothing is set after the mode came on.
+    off: it is finished). Nothing is set after the mode came on.
+14. Mute the PC (volume flyout), then ask `first set the volume to 0, then check the weather in Paris`, allow it, and press **Undo**: the level is back and the PC is still muted; with
+    music playing nothing is heard at any moment. Then ask `first set the volume to 20, then check the weather in Paris`, allow it, plug in headphones (another default device) and
+    press **Undo**: "Changed again since", and neither device changes. (`tests/windows/volumeUndo.windows.test.ts` makes the calls on a PC that has a playback device.)
 
 ## AI model flexibility
 

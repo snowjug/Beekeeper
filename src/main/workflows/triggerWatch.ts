@@ -1,0 +1,198 @@
+/**
+ * Watches for what the triggers of the workflows name (LE-08), while offers may be made: a folder, by the watch of the file system, so that nothing is polled; and the windows of a program, by a look at the
+ * windows every few seconds, only while a trigger names a program. What was there when the watch began is not new, and neither is a window that was seen once and was out of sight meanwhile. It says which
+ * workflow's trigger happened, at most once in ten minutes for a workflow. No name of a file and no title of a window leaves this module.
+ */
+import { failureForLog } from '@shared/failure';
+import type { Trigger } from '@shared/hive/workflowTrigger';
+import type { Logger } from '@shared/logger';
+import type { ClearTimer, SetTimer } from '../services/timers';
+
+export const WINDOW_LOOK_MS = 3_000;
+/** How long after the last change of a folder it is looked at, so that a file that is being written or renamed is looked at once. */
+export const FOLDER_SETTLE_MS = 2_000;
+export const TRIGGER_QUIET_MS = 10 * 60 * 1000;
+/** The ids of windows that are remembered: more than any desktop has open, the oldest dropped first. */
+const MAX_SEEN_WINDOWS = 4_096;
+
+/** A file that is not done yet, or that is not the user's: a download in progress, a lock of Office, a hidden name. */
+const UNFINISHED = /\.(crdownload|part|partial|download|tmp|temp)$|^~\$|^\./i;
+
+export interface SeenWindow {
+  readonly id: string;
+  /** The name of the file of its program, in lower case, or null when that cannot be told. */
+  readonly app: string | null;
+}
+
+export interface TriggerWatchDeps {
+  now: () => number;
+  setTimer: SetTimer;
+  clearTimer: ClearTimer;
+  /** Watches a folder for what happens in it; the returned function ends the watch. Throws when the folder cannot be watched; `failed` is called when a watch stops working. */
+  watchFolder: (folder: string, happened: () => void, failed: () => void) => () => void;
+  /** The names of the files of a folder now, its folders left out. */
+  filesIn: (folder: string) => Promise<readonly string[]>;
+  /** The windows that there are now, those of the programs in `programs` that are out of sight included, or null when that cannot be told. */
+  windows: (programs: ReadonlySet<string>) => Promise<readonly SeenWindow[] | null>;
+  /** The trigger of this workflow happened. */
+  happened: (workflowId: string) => void;
+  logger: Logger;
+}
+
+interface Folder {
+  close: () => void;
+  /** The files that were there at the last look; null until the first one is done. */
+  known: Set<string> | null;
+  /** The handle of the wait for the folder to be quiet, or null. */
+  settle: unknown;
+}
+
+export class TriggerWatch {
+  private triggers: ReadonlyArray<readonly [string, Trigger]> = [];
+  private readonly folders = new Map<string, Folder>();
+  private look: unknown = null;
+  private looking = false;
+  private seen: Set<string> | null = null;
+  /** When the trigger of each workflow was last told. */
+  private readonly told = new Map<string, number>();
+
+  constructor(private readonly deps: TriggerWatchDeps) {}
+
+  /** The triggers as they are now, and whether offers may be made: nothing is watched while they may not. */
+  set(triggers: ReadonlyArray<readonly [string, Trigger]>, active: boolean): void {
+    this.triggers = active ? triggers : [];
+    this.watchFolders(
+      new Set(this.triggers.flatMap(([, t]) => (t.kind === 'folder' ? [t.folder] : []))),
+    );
+    if (this.programs().size === 0) {
+      this.stopLooking();
+    } else if (this.look === null && !this.looking) {
+      void this.lookAtWindows();
+    }
+  }
+
+  dispose(): void {
+    this.set([], false);
+  }
+
+  private programs(): ReadonlySet<string> {
+    return new Set(this.triggers.flatMap(([, t]) => (t.kind === 'program' ? [t.program] : [])));
+  }
+
+  private watchFolders(wanted: ReadonlySet<string>): void {
+    for (const [path, folder] of this.folders) {
+      if (!wanted.has(path)) this.closeFolder(path, folder);
+    }
+    for (const path of wanted) {
+      if (this.folders.has(path)) continue;
+      const folder: Folder = { close: () => undefined, known: null, settle: null };
+      try {
+        folder.close = this.deps.watchFolder(
+          path,
+          () => this.changed(path, folder),
+          () => this.closeFolder(path, folder),
+        );
+      } catch (error) {
+        this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
+        continue;
+      }
+      this.folders.set(path, folder);
+      void this.listOf(path).then((files) => {
+        // A look that a change asked for may have been done first, and it is the newer.
+        if (files !== null && folder.known === null) folder.known = new Set(files);
+      });
+    }
+  }
+
+  private closeFolder(path: string, folder: Folder): void {
+    if (this.folders.get(path) !== folder) return;
+    this.folders.delete(path);
+    if (folder.settle !== null) this.deps.clearTimer(folder.settle);
+    folder.close();
+  }
+
+  private changed(path: string, folder: Folder): void {
+    if (this.folders.get(path) !== folder) return;
+    if (folder.settle !== null) this.deps.clearTimer(folder.settle);
+    folder.settle = this.deps.setTimer(() => {
+      folder.settle = null;
+      void this.compare(path, folder);
+    }, FOLDER_SETTLE_MS);
+  }
+
+  private async compare(path: string, folder: Folder): Promise<void> {
+    const files = await this.listOf(path);
+    if (files === null || this.folders.get(path) !== folder) return;
+    const before = folder.known;
+    folder.known = new Set(files);
+    // Without a first look, what was there before cannot be told from what is new.
+    if (before === null) return;
+    if (!files.some((name) => !before.has(name) && !UNFINISHED.test(name))) return;
+    this.tell((trigger) => trigger.kind === 'folder' && trigger.folder === path);
+  }
+
+  private async listOf(path: string): Promise<readonly string[] | null> {
+    try {
+      return await this.deps.filesIn(path);
+    } catch (error) {
+      this.deps.logger.warn('A folder of a trigger could not be read', failureForLog(error));
+      return null;
+    }
+  }
+
+  private stopLooking(): void {
+    if (this.look !== null) this.deps.clearTimer(this.look);
+    this.look = null;
+    this.seen = null;
+  }
+
+  private async lookAtWindows(): Promise<void> {
+    this.looking = true;
+    let windows: readonly SeenWindow[] | null = null;
+    try {
+      windows = await this.deps.windows(this.programs());
+    } catch (error) {
+      this.deps.logger.warn(
+        'The windows could not be looked at for a trigger',
+        failureForLog(error),
+      );
+    }
+    this.looking = false;
+    const wanted = this.programs();
+    if (wanted.size === 0) return;
+    if (windows !== null) this.note(windows, wanted);
+    this.look = this.deps.setTimer(() => {
+      this.look = null;
+      void this.lookAtWindows();
+    }, WINDOW_LOOK_MS);
+  }
+
+  private note(windows: readonly SeenWindow[], wanted: ReadonlySet<string>): void {
+    const first = this.seen === null;
+    const seen = this.seen ?? new Set<string>();
+    const opened = new Set<string>();
+    for (const window of windows) {
+      if (seen.has(window.id)) continue;
+      seen.add(window.id);
+      if (!first && window.app !== null && wanted.has(window.app)) opened.add(window.app);
+    }
+    for (const oldest of seen) {
+      if (seen.size <= MAX_SEEN_WINDOWS) break;
+      seen.delete(oldest);
+    }
+    this.seen = seen;
+    if (opened.size > 0) {
+      this.tell((trigger) => trigger.kind === 'program' && opened.has(trigger.program));
+    }
+  }
+
+  private tell(matches: (trigger: Trigger) => boolean): void {
+    const now = this.deps.now();
+    for (const [id, trigger] of this.triggers) {
+      const last = this.told.get(id);
+      if (!matches(trigger) || (last !== undefined && now - last < TRIGGER_QUIET_MS)) continue;
+      this.told.set(id, now);
+      this.deps.happened(id);
+    }
+  }
+}

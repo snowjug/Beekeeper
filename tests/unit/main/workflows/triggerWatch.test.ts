@@ -1,0 +1,284 @@
+import { describe, expect, it } from 'vitest';
+import type { Trigger } from '@shared/hive/workflowTrigger';
+import {
+  FOLDER_SETTLE_MS,
+  TRIGGER_QUIET_MS,
+  TriggerWatch,
+  WINDOW_LOOK_MS,
+  type SeenWindow,
+} from '@main/workflows/triggerWatch';
+import { createFakeLogger, loggedText } from '../commands/helpers';
+
+// LE-08: what is watched for the triggers, on fake folders, windows and a clock of the test.
+
+const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
+
+const folder = (path: string): Trigger => ({ kind: 'folder', folder: path });
+const program = (name: string): Trigger => ({ kind: 'program', program: name });
+
+function world() {
+  let now = 1_000_000;
+  const timers = new Map<number, { at: number; run: () => void }>();
+  let ids = 0;
+  /** The folders that are watched, with what tells the watch of a change and of its failure. */
+  const watched = new Map<string, { happened: () => void; failed: () => void }>();
+  const files = new Map<string, string[]>();
+  const broken = { watch: new Set<string>(), list: new Set<string>() };
+  const screen = {
+    windows: [] as SeenWindow[] | null,
+    looks: [] as string[][],
+    fails: false,
+    wait: null as Promise<void> | null,
+  };
+  const told: string[] = [];
+  const logger = createFakeLogger();
+  const watch = new TriggerWatch({
+    now: () => now,
+    setTimer: (run, ms) => {
+      ids += 1;
+      timers.set(ids, { at: now + ms, run });
+      return ids;
+    },
+    clearTimer: (handle) => void timers.delete(handle as number),
+    watchFolder: (path, happened, failed) => {
+      if (broken.watch.has(path)) throw new Error('ENOENT: C:\\secret');
+      watched.set(path, { happened, failed });
+      return () => void watched.delete(path);
+    },
+    filesIn: (path) =>
+      broken.list.has(path)
+        ? Promise.reject(new Error('EPERM'))
+        : Promise.resolve([...(files.get(path) ?? [])]),
+    windows: async (programs) => {
+      screen.looks.push([...programs].sort());
+      if (screen.wait !== null) await screen.wait;
+      if (screen.fails) throw new Error('no windows');
+      return screen.windows === null ? null : [...screen.windows];
+    },
+    happened: (id) => told.push(id),
+    logger,
+  });
+  /** Moves the clock on, running each timer that is due on the way, and what it starts. */
+  const pass = async (ms: number): Promise<void> => {
+    const to = now + ms;
+    await flush();
+    for (;;) {
+      const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (next === undefined || next[1].at > to) break;
+      timers.delete(next[0]);
+      now = next[1].at;
+      next[1].run();
+      await flush();
+    }
+    now = to;
+  };
+  /** A file appears in a folder, and the watch of it says so. */
+  const put = async (path: string, name: string): Promise<void> => {
+    files.set(path, [...(files.get(path) ?? []), name]);
+    watched.get(path)?.happened();
+    await pass(FOLDER_SETTLE_MS);
+  };
+  return { watch, pass, put, watched, files, broken, screen, told, logger, timers };
+}
+
+describe('a folder of a trigger', () => {
+  it('brings the workflow of its trigger when a new file is in it, once the folder has been quiet for a moment, and not for what was there', async () => {
+    const w = world();
+    w.files.set('D:\\in', ['old.txt']);
+    w.watch.set([['wf-1', folder('D:\\in')]], true);
+    await flush();
+    expect([...w.watched.keys()]).toEqual(['D:\\in']);
+    w.files.set('D:\\in', ['old.txt', 'new.pdf']);
+    w.watched.get('D:\\in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS - 1);
+    w.watched.get('D:\\in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS - 1);
+    expect(w.told).toEqual([]);
+    await w.pass(1);
+    expect(w.told).toEqual(['wf-1']);
+  });
+
+  it.each([
+    'part.crdownload',
+    'x.part',
+    'x.partial',
+    'x.download',
+    'x.TMP',
+    'x.temp',
+    '~$report.docx',
+    '.hidden',
+  ])(
+    'does not count %s, which is not a file of the user that is done, and counts it once it has its name',
+    async (unfinished) => {
+      const w = world();
+      w.watch.set([['wf-1', folder('/in')]], true);
+      await flush();
+      await w.put('/in', unfinished);
+      expect(w.told).toEqual([]);
+      w.files.set('/in', ['report.pdf']);
+      w.watched.get('/in')?.happened();
+      await w.pass(FOLDER_SETTLE_MS);
+      expect(w.told).toEqual(['wf-1']);
+    },
+  );
+
+  it('brings nothing for a file that is changed or removed', async () => {
+    const w = world();
+    w.files.set('/in', ['a.txt', 'b.txt']);
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.files.set('/in', ['a.txt']);
+    w.watched.get('/in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS);
+    expect(w.told).toEqual([]);
+  });
+
+  it('brings a workflow at most once in ten minutes, and each of the workflows that watch the same folder, which is watched once', async () => {
+    const w = world();
+    w.watch.set(
+      [
+        ['wf-1', folder('/in')],
+        ['wf-2', folder('/in')],
+      ],
+      true,
+    );
+    await flush();
+    expect(w.watched.size).toBe(1);
+    await w.put('/in', 'a.txt');
+    await w.put('/in', 'b.txt');
+    expect(w.told).toEqual(['wf-1', 'wf-2']);
+    await w.pass(TRIGGER_QUIET_MS);
+    await w.put('/in', 'c.txt');
+    expect(w.told).toEqual(['wf-1', 'wf-2', 'wf-1', 'wf-2']);
+  });
+
+  it('is watched no more once its trigger is gone or offers may not be made, and what was pending is dropped', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.files.set('/in', ['a.txt']);
+    w.watched.get('/in')?.happened();
+    w.watch.set([['wf-1', folder('/in')]], false);
+    expect(w.watched.size).toBe(0);
+    expect(w.timers.size).toBe(0);
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.watch.set([], true);
+    expect(w.watched.size).toBe(0);
+    await w.pass(FOLDER_SETTLE_MS);
+    expect(w.told).toEqual([]);
+  });
+
+  it('keeps the other folders watched when one cannot be watched or a watch fails, says so without the path, and watches it again when it is set again', async () => {
+    const w = world();
+    w.broken.watch.add('/gone');
+    const both = [
+      ['wf-1', folder('/gone')],
+      ['wf-2', folder('/in')],
+    ] as const;
+    w.watch.set(both, true);
+    await flush();
+    expect([...w.watched.keys()]).toEqual(['/in']);
+    expect(w.logger.warn).toHaveBeenCalledTimes(1);
+    expect(loggedText(w.logger)).not.toContain('secret');
+    w.watched.get('/in')?.failed();
+    expect(w.watched.size).toBe(0);
+    w.broken.watch.clear();
+    w.watch.set(both, true);
+    await flush();
+    expect([...w.watched.keys()].sort()).toEqual(['/gone', '/in']);
+  });
+
+  it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {
+    const w = world();
+    w.files.set('/in', ['old.txt']);
+    w.broken.list.add('/in');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.broken.list.clear();
+    w.watched.get('/in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS);
+    expect(w.told).toEqual([]);
+    await w.put('/in', 'new.txt');
+    expect(w.told).toEqual(['wf-1']);
+  });
+});
+
+describe('a program of a trigger', () => {
+  const WORD = [['wf-1', program('winword.exe')]] as const;
+
+  it('brings the workflow when a window of the program opens, not for one that was open, and looks at the windows only while a trigger names a program', async () => {
+    const w = world();
+    w.screen.windows = [{ id: '1', app: 'winword.exe' }];
+    w.watch.set([['wf-2', folder('/in')]], true);
+    await w.pass(WINDOW_LOOK_MS * 3);
+    expect(w.screen.looks).toEqual([]);
+    w.watch.set(WORD, true);
+    await w.pass(WINDOW_LOOK_MS * 2);
+    expect(w.told).toEqual([]);
+    expect(w.screen.looks).toContainEqual(['winword.exe']);
+    w.screen.windows = [
+      { id: '1', app: 'winword.exe' },
+      { id: '2', app: 'notepad.exe' },
+      { id: '3', app: null },
+    ];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+    w.screen.windows = [...w.screen.windows, { id: '4', app: 'winword.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual(['wf-1']);
+    w.watch.set([], true);
+    const looks = w.screen.looks.length;
+    await w.pass(WINDOW_LOOK_MS * 3);
+    expect(w.screen.looks).toHaveLength(looks);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('does not take for new a window that was out of sight and came back', async () => {
+    const w = world();
+    w.screen.windows = [{ id: '1', app: 'winword.exe' }];
+    w.watch.set(WORD, true);
+    await w.pass(WINDOW_LOOK_MS);
+    w.screen.windows = [];
+    await w.pass(WINDOW_LOOK_MS);
+    w.screen.windows = [{ id: '1', app: 'winword.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+  });
+
+  it('keeps looking when the windows cannot be told or the look fails, and takes the first that can be told as what is there', async () => {
+    const w = world();
+    w.screen.windows = null;
+    w.watch.set(WORD, true);
+    await w.pass(WINDOW_LOOK_MS);
+    w.screen.fails = true;
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.logger.warn).toHaveBeenCalled();
+    w.screen.fails = false;
+    w.screen.windows = [{ id: '1', app: 'winword.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+    w.screen.windows = [{ id: '2', app: 'winword.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual(['wf-1']);
+  });
+
+  it('brings nothing for a look that was under way when the watch ended, and one that begins again starts over', async () => {
+    const w = world();
+    let release: () => void = () => undefined;
+    w.screen.windows = [];
+    w.watch.set(WORD, true);
+    await w.pass(0);
+    w.screen.wait = new Promise((resolve) => (release = resolve));
+    await w.pass(WINDOW_LOOK_MS);
+    w.watch.set([], false);
+    w.screen.windows = [{ id: '9', app: 'winword.exe' }];
+    release();
+    await flush();
+    expect(w.told).toEqual([]);
+    w.screen.wait = null;
+    w.watch.set(WORD, true);
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+  });
+});
