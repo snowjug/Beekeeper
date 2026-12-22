@@ -2302,6 +2302,18 @@ programs to use most of the memory.
    memory in use came down and the task has ended, the page lists "What helped: memory almost full" with the program's name. Open the program again with as many tabs and ask `my pc is slow` (the next day): the answer
    says "Before, it got better after <program> was closed (yesterday)". A fix that changed nothing, or one in a private session, is not listed.
 
+### DO-17: Notices when something needs attention
+
+Set-up: Settings > Doctor on and **Tell me when something needs attention** on; Windows notifications on for Beekeeper. A test drive that Windows is not on will not do: fill the system drive of a test PC until under
+5 % and 10 GB are free (or under 2 GB), or start enough programs that the memory in use stays at 93 % or more in Task Manager.
+
+1. Keep the level for five minutes. One silent notice appears ("The drive of Windows is almost full", "Your PC’s memory is almost full" or "The processor has been very busy for a few minutes"), with no program
+   name or figure; a click opens the bar. No other notice of this kind of thing appears for the rest of the day, and none of the same kind for a week, restarts of Beekeeper included.
+2. Lock the PC (Win+L) with the level still there: nothing appears on the lock screen. Put it to sleep and wake it: no notice for three minutes after the wake.
+3. A private session (Settings > Guardian), "What runs on this PC" set to Never, or a focus session (TO-16): no notice while it lasts. Turn each off: the notice comes within a few minutes.
+4. Open `%APPDATA%\Beekeeper\doctor-notices`: a `memory.bin` and a `memory.key`, neither readable as text. Turn the switch off: nothing is looked at again (Process Monitor shows no new process for it either way,
+   the figures come from Beekeeper itself), and after turning it on again a notice may come at once after the three looks, as the times were forgotten.
+
 ## HiveGuardian
 
 ### GU-01: Explicit microphone and screen capture permissions

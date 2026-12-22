@@ -87,6 +87,8 @@ import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
 import { createHistoryStore } from './doctor/historyStore';
 import { createLiveSampler } from './doctor/live';
+import { createDoctorMonitor } from './doctor/monitor';
+import { createNoticeStore } from './doctor/noticeStore';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
@@ -1001,6 +1003,27 @@ export function bootstrap(mainDir: string): AppContext {
     history: doctorHistory,
     logger,
   });
+  // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
+  // times of the notices are kept, sealed. Nothing is looked at in a private session, while Guardian says Never for what runs on this PC, or while the session is locked.
+  const doctorNotices = createNoticeStore({
+    dir: join(paths.userData, 'doctor-notices'),
+    secret: safeStorage,
+    enabled: () => doctorSwitches(settings.get().doctor).notify,
+    isPrivate: () => privateSession.isOn(),
+    logger,
+  });
+  privateSession.onChange(() => doctorNotices.modeChanged());
+  const doctorMonitor = createDoctorMonitor({
+    on: () => doctorSwitches(settings.get().doctor).notify,
+    allowed: () => !privateSession.isOn() && settings.get().guardian.diagnosticsAccess !== 'deny',
+    locked: () => powerMonitor.getSystemIdleState(60) === 'locked',
+    store: doctorNotices,
+    notifier,
+    open: () => assistant.show({ listen: false, source: 'api' }),
+    logger,
+  });
+  privateSession.onChange(() => doctorMonitor.refresh());
+  doctorMonitor.refresh();
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
   // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
   // under way: it is made with the signal of the task.
@@ -1464,6 +1487,14 @@ export function bootstrap(mainDir: string): AppContext {
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
+    // The notices of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
+    if (
+      doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
+      previous.guardian.diagnosticsAccess !== next.guardian.diagnosticsAccess
+    ) {
+      doctorNotices.modeChanged();
+      doctorMonitor.refresh();
+    }
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
       applyLoginItem(next.general.startWithWindows);
     }
@@ -1592,6 +1623,7 @@ export function bootstrap(mainDir: string): AppContext {
     wake.dispose();
     hiveTools.dispose();
     hiveMonitor?.stop();
+    doctorMonitor.stop();
     circleService.end();
     void ocr.dispose();
     void features?.dispose();

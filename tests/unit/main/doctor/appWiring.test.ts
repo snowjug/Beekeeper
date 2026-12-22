@@ -115,6 +115,37 @@ describe('app.ts puts the PC doctor in', () => {
     ]);
   });
 
+  it('watches the figures for the notices from the switches and Guardian as they are when it looks, tells the watcher of every change that matters, and stops it at quit', () => {
+    const made = givenTo('createDoctorMonitor');
+    expect(made).toHaveLength(1);
+    expect(made[0]).toMatchObject({
+      on: '() => doctorSwitches(settings.get().doctor).notify',
+      allowed:
+        "() => !privateSession.isOn() && settings.get().guardian.diagnosticsAccess !== 'deny'",
+      locked: "() => powerMonitor.getSystemIdleState(60) === 'locked'",
+      store: 'doctorNotices',
+    });
+    expect(givenTo('createNoticeStore')[0]).toMatchObject({
+      enabled: '() => doctorSwitches(settings.get().doctor).notify',
+      isPrivate: '() => privateSession.isOn()',
+    });
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    const found = conditions(change).filter(([, statement]) =>
+      statement.includes('doctorMonitor.refresh()'),
+    );
+    expect(found).toHaveLength(1);
+    expect(found[0]?.[0]).toContain('doctorSwitches(next.doctor).notify');
+    expect(found[0]?.[0]).toContain('next.guardian.diagnosticsAccess');
+    const statements = everyNode(app)
+      .filter(ts.isExpressionStatement)
+      .map((statement) => statement.getText(app));
+    // Once at the start, and once when the settings change.
+    expect(statements.filter((one) => one === 'doctorMonitor.refresh();')).toHaveLength(2);
+    expect(statements).toContain('privateSession.onChange(() => doctorMonitor.refresh());');
+    expect(statements).toContain('doctorMonitor.stop();');
+  });
+
   it('lets go of what it offered to a task when the task is over, whichever way it ends, and of no other scope', () => {
     const ends = callbacksOf('queen.manager.onChange');
     expect(ends).toHaveLength(1);

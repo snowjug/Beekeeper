@@ -46,6 +46,11 @@ export const THRESHOLDS = {
   workedShare: 0.5,
   /** How long to wait after a fix before the PC is measured again: programs end, and memory is given back. */
   settleMs: 2500,
+  /**
+   * When the doctor says by itself that something needs attention (DO-17): it looks every `everyMs`, a level must be a problem in `streak` looks in a row, and a notice is made at most once in
+   * `anyMs` and once in `kindMs` for one kind of problem.
+   */
+  notices: { everyMs: 60_000, streak: 3, anyMs: DAY * 1000, kindMs: 7 * DAY * 1000 },
   /** How long an offer of a fix stays good. */
   offerMs: 30 * 60_000,
   /**
