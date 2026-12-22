@@ -1363,6 +1363,14 @@ export function bootstrap(mainDir: string): AppContext {
         logger,
       }),
     },
+    // The palette of the bar (Settings > Tools, off until the user turns it on): it offers what the commands, the pages of Settings and the apps of the PC are called, and reads nothing that the other tools do not.
+    palette: {
+      commands: () => allCommands,
+      routes: (text) => assistantService.routesTo(text),
+      apps: system,
+      newId: randomUUID,
+      isPrivate: () => privateSession.isOn(),
+    },
     // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
     writing: {
       models: createSummaryModels({ chat }),
@@ -1373,6 +1381,11 @@ export function bootstrap(mainDir: string): AppContext {
       }),
     },
   });
+  // What the palette looked for and listed is forgotten with the bar, and a stop ends what it is opening.
+  assistant.onVisibility((visible) => {
+    if (!visible) hiveTools.barHidden();
+  });
+  stop.register({ id: STOP_OPERATIONS.palette, cancel: () => hiveTools.stopPalette() });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
   const focus = hiveTools.services.focus;

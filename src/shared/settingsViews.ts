@@ -42,6 +42,8 @@ export const SETTINGS_FIELDS = {
     ai: ['useAzureSpeech'],
     // The card that points out what was noticed (ME-14) goes when one of these is turned off.
     memory: ['learn', 'suggestions'],
+    // The bar lists matches as the person types only while this is on (TO-01).
+    tools: ['palette'],
   },
   circle: { voice: ['ttsEngine', 'ttsVoiceUri', 'ttsRate'] },
   studio: { capture: ['shutterSound'], voice: ['earcons'] },

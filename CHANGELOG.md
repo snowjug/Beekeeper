@@ -42,6 +42,9 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
+  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
+  an end-to-end test; never run on Windows.
 - **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
   reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
   copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.

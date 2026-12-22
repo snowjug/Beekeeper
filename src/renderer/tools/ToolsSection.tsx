@@ -18,6 +18,8 @@ export function ToolsSection() {
   const summaries = useToolsSwitch('summaries');
   const clipboardAi = useToolsSwitch('clipboardAi');
   const cloudText = useToolsSwitch('cloudText');
+  const palette = useToolsSwitch('palette');
+  const paletteFiles = useToolsSwitch('paletteFiles');
 
   return (
     <SectionPage section="tools">
@@ -90,6 +92,28 @@ export function ToolsSection() {
           checked={tools.cloudText}
           onChange={cloudText.change}
           below={cloudText.notice}
+        />
+      </SettingsGroup>
+      <SettingsGroup title="While you type">
+        <ToggleRow
+          label="Suggest matches as you type"
+          description={
+            'While you type in the bar, matches are listed above it: commands, pages of Settings, your apps, and your workspaces (with “Start workspaces” on). ' +
+            'The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent anywhere.'
+          }
+          checked={tools.palette}
+          onChange={palette.change}
+          below={palette.notice}
+        />
+        <ToggleRow
+          label="Also suggest file names"
+          description={
+            'The names of files and folders in your Documents, Desktop, Downloads and Pictures folders are listed too, while “Look for files and folders” above is on. ' +
+            'They show up while you type other things, so leave this off if others can see your screen. A private session lists none.'
+          }
+          checked={tools.paletteFiles}
+          onChange={paletteFiles.change}
+          below={paletteFiles.notice}
         />
       </SettingsGroup>
       <SearchGroup />

@@ -10,8 +10,12 @@ const QUOTED = /"[^"]*"|“[^”]*”|(?<=^|\s)'[^']*'(?=\s|$)|‘[^’]*’/g;
 export const maskQuotes = (text: string): string =>
   text.replace(QUOTED, (quoted) => 'x'.repeat(quoted.length));
 
-/** Where a part of a request that says more may end: "and", "then", or a mark with a space after it. */
-const PARTS = /\s+(?:and|then)\s+|\s*[,;]|\.(?=\s)/g;
+/**
+ * Where a part of a request that says more may end: a word that joins what comes next ("and", "then", "after that" ...), a mark with a space after it, or a new action on what was found
+ * ("open it", "send them"), said without any of these.
+ */
+const PARTS =
+  /\s+(?:and|then|after\s+that|afterwards|after\s+which)\s+|\s*[,;]|\.(?=\s)|(?=\s+(?:open|play|send|e-?mail|share|show|save|copy|read|print|post|upload|delete|youtube|google|bing|summari[sz]e)\s+(?:it|them|that|those|this)\b)/g;
 
 /** The beginnings of a request that end where one of its parts ends, the shortest first, and the whole of it last. */
 export function clausesOf(text: string): string[] {
@@ -34,7 +38,7 @@ const EVERYWHERE_AT_END = new RegExp(
   String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+.+\s+everywhere${POLITE}$`,
 );
 const PC_AT_END = new RegExp(
-  String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+(?!(?:for\s+)?(?:how|why|what|when|where|who|which|whether)\b).+\s+(?:on|in)\s+${THIS_PC}${POLITE}$`,
+  String.raw`^(?:search(?:\s+for)?|find|look\s+for)\s+(?!(?:for\s+)?(?:how|why|what|when|where|who|which|whether)\b).+\s+(?:on|in)\s+${THIS_PC}${POLITE}(?:\s+(?:on|in|using|with|via|through)\s+(?:the\s+)?(?:web|internet|google|bing|youtube)|\s+online)?$`,
 );
 /** A request that names the web first is the web's: "search the web for ... everywhere". */
 const WEB_FIRST =
