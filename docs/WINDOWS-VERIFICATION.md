@@ -3292,7 +3292,7 @@ and one that is marked as private is not (the model is a stand-in), and the end-
 
 Set-up: the packaged app on a Windows 11 PC with **Paste into other apps** switched on in Settings > Tools (off at a fresh install: look first that `paste what I copied into Notepad` says "Pasting into other apps is off"). Notepad, Word (or
 WordPad), a browser, Windows Terminal or a Command Prompt, VS Code if you have it. Nothing of this was run on Windows when it was written. `npm run verify:windows` checks with the real window classes that a console window is never pasted
-into.
+into, and pastes a copy and a selection from one small app of its own into another with the engine and adapters of the app.
 
 1. Copy a sentence in Notepad, open an empty Word document and click in it. Type `paste what I copied into Word`: a card "Paste into winword?" shows the window's title, how much and the beginning of the text, and says that your clipboard is
    not changed. Press **Paste**: Word comes to the front and the sentence is where the cursor was; the bar says "Sent to winword". History holds your words and that it was asked, nothing of the text.
