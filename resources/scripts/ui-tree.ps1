@@ -106,12 +106,16 @@ if ($scaling -ne 2) {
 try {
   Add-Type -AssemblyName UIAutomationClient
   Add-Type -AssemblyName UIAutomationTypes
-  # Windows PowerShell does not always load the providers that make a classic control of Windows (a button, a box) what it is. Without them each is a pane whose name is the words that it holds, those of a
-  # password box included, and nothing says that it is one.
-  $providers = [System.Reflection.Assembly]::LoadWithPartialName('UIAutomationClientsideProviders')
-  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName())
 } catch {
   Exit-Failure 'unsupported' 'Windows UI Automation is not available.'
+}
+# Windows PowerShell does not always load the providers that make a classic control of Windows (a button, a box) what it is. Without them each is a pane whose name is the words that it holds, those of a
+# password box included, and nothing says that it is one. Their table is registered as it is. A PC that cannot register them is read all the same: the walk takes a pane of an edit box's class for a secret box.
+try {
+  Add-Type -AssemblyName UIAutomationClientsideProviders
+  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
+} catch {
+  $null = $_
 }
 
 $limit = [Math]::Max(1, [Math]::Min($MaxControls, 500))

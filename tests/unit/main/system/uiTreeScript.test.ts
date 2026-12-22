@@ -22,13 +22,17 @@ const CODE = SCRIPT.split('\n')
   .join('\n');
 
 describe('ui-tree.ps1', () => {
-  it('registers the providers of the classic controls of Windows before it asks for any window, without which a password box is a pane that is named by what it holds (WINDOWS CI, VI-10)', () => {
-    const registered = CODE.indexOf(
-      '[System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName())',
-    );
-    expect(CODE).toContain("LoadWithPartialName('UIAutomationClientsideProviders')");
-    expect(registered).toBeGreaterThan(0);
-    expect(registered).toBeLessThan(
+  it('registers the providers of the classic controls of Windows before it asks for any window, without which a password box is a pane that is named by what it holds, and reads on where they cannot be (WINDOWS CI, VI-10)', () => {
+    const register =
+      '[System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)';
+    const block =
+      /try \{\n\s*Add-Type -AssemblyName UIAutomationClientsideProviders\n[\s\S]*?\n\}\n/.exec(
+        CODE,
+      )?.[0] ?? '';
+    expect(block).toContain(register);
+    // A PC that cannot register them is read all the same: a registration that failed once must not stop every read.
+    expect(block).not.toContain('Exit-Failure');
+    expect(CODE.indexOf(register)).toBeLessThan(
       CODE.indexOf('[System.Windows.Automation.AutomationElement]::FromHandle'),
     );
   });
