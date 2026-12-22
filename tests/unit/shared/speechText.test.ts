@@ -409,6 +409,30 @@ describe('cleanForSpeech: blocks of code inside a quotation or a list item', () 
     );
   });
 
+  it.each([
+    ['-', 1],
+    ['1.', 1],
+    ['1.', 2],
+    ['10.', 1],
+    ['10.', 2],
+    ['10.', 3],
+  ] as const)(
+    'ends the list item of %s at a quotation that is indented %i, less than its content: an indented block after it is code (c-adv 182814 F6)',
+    (marker, indent) => {
+      const quote = `${' '.repeat(indent)}>`;
+      const markdown = [
+        `${marker} Run this.`,
+        `${quote} \`\`\`sh`,
+        `${quote} rm -rf x`,
+        `${quote} \`\`\``,
+        '    rm -rf y',
+        'Then wait.',
+      ].join('\n');
+      expect(cleanForSpeech(markdown)).not.toContain('rm');
+      expect(cleanForSpeech(markdown)).toContain('Then wait.');
+    },
+  );
+
   it('takes an indented block for code after a quotation that is not of the list, which ends the list', () => {
     expect(
       cleanForSpeech('- Run this.\n> ```sh\n> rm -rf x\n> ```\n    rm -rf y\nThen wait.'),

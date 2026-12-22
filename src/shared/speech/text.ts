@@ -150,8 +150,10 @@ function withoutCodeBlocks(text: string): string {
     if (run !== '' && !(run.startsWith('`') && (opening?.[2] ?? '').includes('`'))) {
       fence = { marker: run.slice(0, 1), length: run.length, containers };
       indented = false;
-      // A fence that is only quoted does not end a list item when it is indented under it.
-      inList = containers.some((container) => container !== '>') || (inList && /^\s/.test(line));
+      // A fence that is only quoted does not end a list item when it is indented into its content.
+      inList =
+        containers.some((container) => container !== '>') ||
+        (inList && /^\s/.test(line) && line.length - line.trimStart().length >= itemWidth);
       if (!inList) itemWidth = 0;
       continue;
     }
