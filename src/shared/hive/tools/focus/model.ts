@@ -19,20 +19,28 @@ export { MAX_PROGRAM_NAME as MAX_FOCUS_APP_NAME };
 export const FOCUS_GROUP_TITLE = 'Focus';
 export const FOCUS_SWITCH_LABEL = 'Focus mode';
 
-/** What a program is compared as: lower case, without ".exe" and with nothing that is not a letter or a digit, so that "Slack", "slack.exe" and " SLACK " are one program. */
+/**
+ * What a program is compared as: the name of its file as a person writes it, in lower case and without a trailing ".exe", so that "Slack", "slack.exe" and " SLACK " are one program. A mark is part of a name:
+ * "notepad++" is not "notepad", and "ms-teams" is not "msteams".
+ */
 export function focusKey(name: string): string {
   return name
     .trim()
+    .normalize('NFC')
     .toLowerCase()
-    .replace(/\.exe$/, '')
-    .replace(/[^\p{L}\p{N}]+/gu, '');
+    .replace(/\.exe$/, '');
 }
 
-/** The programs that focus keeps minimized: up to ten, by the name of the program as a workspace names one, none of them twice, and each with a letter or a digit in it (a name of marks alone is no program: it would be kept for nothing). */
+/** Whether a name has a letter or a digit (of any alphabet) in it: no program is called by marks alone, and one named so would be kept for nothing. */
+export function hasLetterOrDigit(name: string): boolean {
+  return /[\p{L}\p{N}]/u.test(focusKey(name));
+}
+
+/** The programs that focus keeps minimized: up to ten, by the name of the program as a workspace names one, none of them twice, and each with a letter or a digit in it. */
 export const FocusAppsSchema = z
   .array(ProgramNameSchema)
   .max(MAX_FOCUS_APPS)
-  .refine((names) => names.every((name) => focusKey(name) !== ''), {
+  .refine((names) => names.every(hasLetterOrDigit), {
     message: 'a program is named by letters or digits, and not by marks alone',
   })
   .refine((names) => new Set(names.map(focusKey)).size === names.length, {
@@ -57,7 +65,7 @@ export function pickablePrograms(
     const parsed = ProgramNameSchema.safeParse(file.replace(/\.exe$/i, '').toLowerCase());
     if (!parsed.success) continue;
     const key = focusKey(parsed.data);
-    if (key !== '' && !names.has(key)) names.set(key, parsed.data);
+    if (hasLetterOrDigit(parsed.data) && !names.has(key)) names.set(key, parsed.data);
   }
   return [...names.values()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, limit);
 }

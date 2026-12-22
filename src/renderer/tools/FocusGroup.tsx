@@ -4,6 +4,7 @@ import {
   focusKey,
   FOCUS_GROUP_TITLE,
   FOCUS_SWITCH_LABEL,
+  hasLetterOrDigit,
   leftWords,
   MAX_FOCUS_APP_NAME,
   MAX_FOCUS_APPS,
@@ -118,7 +119,7 @@ function problemWith(
         'That is not the name of a program: use the name of its file, for example slack, without a path.',
     };
   }
-  if (focusKey(parsed.data) === '') {
+  if (!hasLetterOrDigit(parsed.data)) {
     return { problem: 'That is not the name of a program: it needs a letter or a digit.' };
   }
   if (apps.some((app) => focusKey(app) === focusKey(parsed.data))) {

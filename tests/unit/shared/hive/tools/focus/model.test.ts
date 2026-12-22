@@ -57,11 +57,16 @@ describe('what is left of a focus, in words', () => {
 });
 
 describe('the programs that focus keeps out of the way', () => {
-  it('names a program by the key that a name has, whatever its case, spaces, punctuation or ".exe"', () => {
+  it('names a program by the key that a name has: its file name as a person writes it, whatever its case or ".exe", and with its punctuation kept', () => {
     expect(focusKey('Slack')).toBe('slack');
     expect(focusKey(' slack.EXE ')).toBe('slack');
-    expect(focusKey('Microsoft Teams')).toBe('microsoftteams');
-    expect(focusKey('ms-teams')).toBe('msteams');
+    expect(focusKey('ms-teams')).toBe('ms-teams');
+    expect(focusKey('Notepad++')).toBe('notepad++');
+    // A program that has a mark in its name is not the program without it.
+    expect(focusKey('notepad++')).not.toBe(focusKey('notepad'));
+    expect(focusKey('ms-teams')).not.toBe(focusKey('msteams'));
+    // A letter with an accent is one letter whether it is written in one piece or in two.
+    expect(focusKey('cafe\u0301.exe')).toBe(focusKey('caf\u00e9'));
   });
 
   it('takes none to ten programs by their names, as a workspace names a program', () => {
@@ -90,8 +95,14 @@ describe('the programs that focus keeps out of the way', () => {
 
   it('refuses the same program twice, however it is written', () => {
     expect(FocusAppsSchema.safeParse(['Slack', 'slack.exe']).success).toBe(false);
-    expect(FocusAppsSchema.safeParse(['Microsoft Teams', 'microsoft-teams']).success).toBe(false);
+    expect(FocusAppsSchema.safeParse([' SLACK ', 'slack']).success).toBe(false);
     expect(FocusAppsSchema.safeParse(['slack', 'discord']).success).toBe(true);
+  });
+
+  it('takes two names that differ by a mark for two programs: "notepad" is not "notepad++", and "ms-teams" is not "msteams"', () => {
+    expect(FocusAppsSchema.safeParse(['notepad', 'notepad++']).success).toBe(true);
+    expect(FocusAppsSchema.safeParse(['ms-teams', 'msteams']).success).toBe(true);
+    expect(FocusAppsSchema.safeParse(['Microsoft Teams', 'microsoft-teams']).success).toBe(true);
   });
 
   it('refuses a name with no letter and no digit, which no program is called and which would be kept for nothing, and takes a name in any alphabet', () => {
@@ -113,10 +124,23 @@ describe('the programs that the picker of Settings offers', () => {
     ).toEqual(['discord', 'slack', 'winword', 'zoom']);
   });
 
-  it('leave out a window of a program that cannot be told and a name that no list may hold, and each program is in the list once however it is written', () => {
+  it('leave out a window of a program that cannot be told and a name that no list may hold, and each program is in the list once however its file is written, and a program that differs by a mark is another', () => {
     expect(
-      pickablePrograms([null, '', 'a:b.exe', 'x'.repeat(80), 'ms-teams.exe', 'msteams', 'ok']),
-    ).toEqual(['ms-teams', 'ok']);
+      pickablePrograms([
+        null,
+        '',
+        'a:b.exe',
+        'x'.repeat(80),
+        'ms-teams.exe',
+        'MS-Teams.EXE',
+        'msteams',
+        'notepad.exe',
+        'notepad++.exe',
+        '---.exe',
+        '(◔).exe',
+        'ok',
+      ]),
+    ).toEqual(['ms-teams', 'msteams', 'notepad', 'notepad++', 'ok']);
   });
 
   it('are at most as many as the picker can show, the first by name', () => {
