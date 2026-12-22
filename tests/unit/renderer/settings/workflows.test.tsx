@@ -2453,11 +2453,14 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     // The Escape that ends the composition of a character is the input method's.
     fireEvent.keyDown(window, { key: 'Escape', isComposing: true });
     expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    // Esc that is taken for the stop says so, so that it does not also leave full screen.
+    expect(fireEvent.keyDown(window, { key: 'Escape' })).toBe(false);
+    expect(h.inputsOf('guardian:stop')).toHaveLength(3);
 
     h.emit('workflows:changed', view({ workflows: [workflow(1)] }));
     await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
     await user.keyboard('{Escape}');
-    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    expect(h.inputsOf('guardian:stop')).toHaveLength(3);
     expect(runButton('Workflow 1')).toBeEnabled();
     h.stop();
   });
