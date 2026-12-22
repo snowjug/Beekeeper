@@ -1189,6 +1189,9 @@ follow-ups of the other steps need the real service and folders.
    History of the bar, quit and start: that request is not brought back (ask `what did I just ask you?`: it names the one before).
 6. Wait 31 minutes after a request, quit and start: `and tomorrow?` is not taken for the weather of that place.
 7. Shut Windows down right after a request (not quitting Beekeeper), start it again: the follow-up works or is not understood, and never answers for a place of an older request.
+8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
+   conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
 
 ## HiveMemory
 

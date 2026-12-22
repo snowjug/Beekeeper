@@ -100,6 +100,7 @@ import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
 import { createLearned } from './hive/extras/learned/compose';
 import { createContextKeeper } from './hive/extras/context/compose';
+import { registerContextHandlers } from './hive/extras/context/handlers';
 import { holdQuit, storeAtQuit } from './hive/extras/quit';
 import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { createActiveContext } from './hive/extras/vision/activeContext';
@@ -1221,6 +1222,7 @@ export function bootstrap(mainDir: string): AppContext {
   });
   stop.register(screenEngineStop(screenEngine, logger));
   registerDriveHandlers({ router, engines, release: () => screenEngine.terminate() });
+  registerContextHandlers(router, conversationKeeper);
   engines.onChange(() => windows.send('settings', 'drive:status', engines.status()));
   // The files of the user, for the tools of the Queen and for the everyday tools alike: one port, so that the same rules bind both.
   // Windows says which files and folders it keeps out of sight (the hidden attribute), which Node does not, and which drives are of this PC (a drive that is mapped to a share

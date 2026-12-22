@@ -5,6 +5,7 @@
  */
 import type { WindowRole } from '../windows';
 import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
+import { CONTEXT_INVOKE } from './areas/context.channels';
 import { DEVELOPER_INVOKE } from './areas/developer.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
 import { DOCTOR_EVENTS, DOCTOR_INVOKE } from './areas/doctor.channels';
@@ -61,6 +62,7 @@ export const INVOKE_CHANNELS = {
   ...DEVELOPER_INVOKE,
   ...PLUGINS_INVOKE,
   ...LIVE_INVOKE,
+  ...CONTEXT_INVOKE,
 
   // app
   'app:info': ALL,

@@ -18,7 +18,7 @@ import {
   type WeatherCue,
 } from '@shared/hive/extras/context';
 import type { Logger } from '@shared/logger';
-import type { SealedStore, SealedView } from '../sealed/store';
+import type { SealedResult, SealedStore, SealedView } from '../sealed/store';
 
 /** The commands whose follow-up means the same after a restart without what they kept in their context (the weather is kept with what it was asked about). Not the window arrangements: what would be put back is gone with the program. */
 const CUES: ReadonlySet<string> = new Set(['organize-files', 'rename-files', 'undo-file-changes']);
@@ -137,6 +137,8 @@ export class ContextKeeper {
   private mayExist = true;
   /** Both ways of erasing failed: it is tried again at the next change, and at the end of the program. */
   private owed = false;
+  /** What was to be kept was not: the last write did not happen. */
+  private missed = false;
 
   constructor(private readonly deps: ContextKeeperDeps) {}
 
@@ -198,6 +200,11 @@ export class ContextKeeper {
     return this.last;
   }
 
+  /** Whether the last conversation could not be kept, once the changes that were asked for are over. */
+  unkept(): Promise<boolean> {
+    return this.last.then(() => this.missed);
+  }
+
   private queue(change: () => Promise<void>): Promise<void> {
     this.pending += 1;
     this.last = this.last
@@ -213,18 +220,31 @@ export class ContextKeeper {
 
   private async apply(): Promise<void> {
     if (!this.deps.enabled() || this.deps.isPrivate() || keptOf(this.deps.turns()).length === 0) {
+      this.missed = false;
       await this.erase();
       return;
     }
     this.mayExist = true;
-    const written = await this.deps.store.record(() => ({
+    let written = await this.write();
+    if (!written.ok && (written.reason === 'locked' || written.reason === 'damaged')) {
+      // Left by an erase that went half way, or damaged: it goes, and the conversation is kept in its place.
+      await this.erase();
+      this.mayExist = true;
+      written = await this.write();
+    }
+    // A switch or a private session that came while it was written is no failure.
+    this.missed = !written.ok && !['off', 'private', 'stale'].includes(written.reason);
+    // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
+    if (!written.ok) await this.erase();
+    else this.forgetOwed();
+  }
+
+  private write(): Promise<SealedResult<undefined>> {
+    return this.deps.store.record(() => ({
       kind: 'write',
       next: { version: CONTEXT_FILE_VERSION, turns: keptOf(this.deps.turns()) },
       result: undefined,
     }));
-    // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
-    if (!written.ok) await this.erase();
-    else this.forgetOwed();
   }
 
   private forgetOwed(): void {

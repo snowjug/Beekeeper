@@ -16,6 +16,7 @@ import {
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
+import { contextInvokeSchemas } from './areas/context.contract';
 import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { doctorEventSchemas, doctorInvokeSchemas } from './areas/doctor.contract';
@@ -137,6 +138,7 @@ export const invokeSchemas = {
   ...developerInvokeSchemas,
   ...pluginsInvokeSchemas,
   ...liveInvokeSchemas,
+  ...contextInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
