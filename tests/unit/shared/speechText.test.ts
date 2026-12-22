@@ -409,6 +409,20 @@ describe('cleanForSpeech: blocks of code inside a quotation or a list item', () 
     );
   });
 
+  it('ends the list item at a line of words, so that a fence after it goes on to its closing line', () => {
+    expect(
+      cleanForSpeech(
+        '- Run this.\n\nNow the code.\n  ```sh\n  rm -rf x\nnot indented\n  ```\nThen wait.',
+      ),
+    ).toBe('Run this. Now the code. Then wait.');
+  });
+
+  it('ends a fence of a quoted list item where a line is not indented into it, past a blank quoted line', () => {
+    const spoken = cleanForSpeech('> - Run this.\n>\n>   ```sh\n>   rm -rf x\n> Then wait.');
+    expect(spoken).not.toContain('rm');
+    expect(spoken).toContain('Then wait.');
+  });
+
   it.each([
     ['-', 1],
     ['1.', 1],
