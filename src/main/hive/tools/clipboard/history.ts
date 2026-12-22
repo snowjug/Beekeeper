@@ -123,6 +123,8 @@ export interface ClipboardHistory {
   poll(): Promise<void>;
   /** The settings or the private session changed: starts or stops what has to be, and deletes what has to go. */
   refresh(): void;
+  /** For this long, a change of the clipboard is where the history begins again, and no copy: one that was asked for in a private session may land after it. */
+  hush(ms: number): void;
   dispose(): void;
 }
 
@@ -159,6 +161,8 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let wasPrivate = false;
   let wasKeeping = false;
   let started = false;
+  /** Until when a change of the clipboard is where the history begins again (`hush`). */
+  let quietUntil = 0;
 
   const recording = (): boolean => deps.policy().enabled && !deps.isPrivate();
 
@@ -325,7 +329,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     const sequence = deps.probe.sequence();
     // Windows saying nothing is a clipboard that cannot be told from one that did not change.
     if (sequence === null || sequence === 0) return;
-    if (baseline) {
+    if (baseline || deps.now() < quietUntil) {
       baseline = false;
       lastSequence = sequence;
       return;
@@ -559,6 +563,10 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         loaded = true;
         deps.storage?.save(items);
       }
+    },
+
+    hush(ms) {
+      quietUntil = Math.max(quietUntil, deps.now() + ms);
     },
 
     dispose() {
