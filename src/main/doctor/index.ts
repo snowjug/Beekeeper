@@ -101,10 +101,10 @@ function cacheDirOf(env: NodeJS.ProcessEnv): string | undefined {
     : win32.join(localAppData, 'Beekeeper', 'cache');
 }
 
-/** The user's Documents folder as Windows has it now, or null when it cannot be told. */
+/** The user's Documents folder as Windows has it now, or null when it cannot be told. A check waits for this, so it is given up soon. */
 async function documentsNow(runner: PowerShellRunner): Promise<string | null> {
   try {
-    return parseDocuments(await runner.run('doctor-documents'));
+    return parseDocuments(await runner.run('doctor-documents', {}, { timeoutMs: 5_000 }));
   } catch {
     return null;
   }
