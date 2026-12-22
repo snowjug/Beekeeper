@@ -205,6 +205,8 @@ friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Spac
    stopped", or "Beekeeper couldn't finish the task") with the first words of the answer. Click it: the bar shows the
    finished task, and stays open when you click on another window. The bar did not steal the keyboard while you typed in
    another app.
+5. With workflows on, run a task that can be kept (its card has **Keep as a workflow**) with the bar open, let it end, hide the bar and turn **Keep tasks as workflows** off in Settings: no notification says that the
+   task ended (it was seen already).
 
 ### UX-07: Real-time execution timeline
 
@@ -962,12 +964,46 @@ numbers matter: write down what you hear, not only whether it passes. Do every s
     its end. Ask something else: that answer is not listened over either, and the conversation goes on and listens for the next
     request when the answer has been said.
 13. Say `no` or `stop` over an answer, short and loud, and stop talking at once (what you say is over before the answer is
-    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence. Write down
-    whether it was.
+    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence (not while
+    a sound of the page plays: step 15). Write down whether it was.
 14. Say a request of a few words (`what time is it`) over a loud answer, with the speakers, and look at the words that the bar
     shows for it: they are what you said, from the first word, and not words of the answer that came just before it (the
     recogniser is given up to 0.3 s of what the microphone heard before the voice was told, which is the echo of the answer). Write
     down every word of the answer that came in, and whether a headset changes it.
+15. Set a timer of ten seconds, then ask something with a long answer, so that the timer ends while the answer is spoken and listened
+    over: the chime does not cut the answer. While the chime plays and for a moment after (about three and a half seconds, then half a
+    second more while the detector warms up) nothing is listened for, so what you say over the answer then is not heard: that is
+    intended, and Esc and the button stop the answer at any time. After that, talking over the answer cuts it again. Write down how
+    long it was before your words were taken.
+
+### LV-02: A live conversation (both ways at once)
+
+Settings > Voice > **Live conversation** is off by default. It needs a cloud service that speaks the OpenAI Realtime
+protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the models of Settings > AI with its key) or a local
+server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
+of this has met a real service or a real room.
+
+1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
+   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
+   the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
+   words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
+   will carry).
+3. Ask for a long answer and talk over it, with the speakers and then with a headset: the answer stops and the service
+   answers what you said. Write down how long it takes to stop, whether an answer ever stops by itself (its echo being
+   heard as you), and whether your own words are missed.
+4. Say nothing: after a minute the conversation ends with a notice. Leave a television or a talking colleague near the
+   microphone and write down whether that keeps it open (it ends after ten minutes at the latest).
+5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
+   PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
+   Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
+6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
+   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
+7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
+   ordinary conversation starts instead.
+8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
+   page: the audio is billed there and not counted by Beekeeper.
 
 ### LV-03: A conversation that listens again after every answer
 
@@ -1468,7 +1504,8 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 1. Turn on **Keep tasks as workflows, and run them**. Ask for a task that goes well and has two steps that a workflow can have (`open Notepad and set the volume to 30`). When it is done, its card has the button
    **Keep as a workflow**. (A task that began while the switch was off, one that failed and one that was stopped have no button.)
 2. Press it. A window of Windows opens over the bar, headed with a question mark and **Save this workflow?**, and it says what is kept, the name that it will have after `Name:` on a line that begins with `| `, and each
-   step after `Step 1 of 2:` on lines that begin with `| `. Nothing is cut and no line runs off the window. The button that is lit, that Enter presses, is **Cancel**.
+   step after `Step 1 of 2:` on lines that begin with `| `. A line that was too wide goes on with lines that begin with `|+`, which keep the blank that they were broken at. Nothing is cut and no line runs off the
+   window. The button that is lit, that Enter presses, is **Cancel**.
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
@@ -1477,12 +1514,13 @@ workflow, and was left out.`
 6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
    and nothing is kept.
 
-### LE-05: Run a workflow, and what a long one looks like
+### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
 2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then).
+   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+   the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.
 4. The size: ask for a task of about ten steps (open ten different apps, and add a note of about 900 characters) and keep it, then press Run. The window comes in pages (**Run this workflow? (page 1 of 2)** and so
@@ -1490,7 +1528,7 @@ workflow, and was left out.`
    visible, at 100%, 150% and 200% scaling of Windows and with the text of Windows at its largest. A page that is taller than the screen is a failure of this check: write down the scaling and how many lines were cut
    off (the pages are sixteen lines of at most 64 characters, which a window of Windows is expected to hold: if it does not, the limits are in `src/main/workflows/confirmation.ts`). Only the last page has
    **Run workflow**. A task that would take more than twelve pages is not kept, and the card says that it is too long to confirm.
-5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| `: it is never a line without them.
+5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| ` or `|+`: it is never a line without them.
 6. Begin a private session while the window is open (the lock button in the bar): the window closes and nothing runs. Press **Run** in a private session: the page says that a private session is on and shows no window.
 7. Turn on **Keep a history of the runs**, run a workflow and open `%APPDATA%\Beekeeper\workflows\workflow-history.json`: one run, with the id of the workflow, its digest, times, `"ending":"done"` and a step for each
    step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
@@ -1515,7 +1553,8 @@ workflow, and was left out.`
    **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Quit Beekeeper, hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell), start Beekeeper and open the page: it says
    that another program has the file open, lists nothing and has no **Repair…** and no **Start again…** (a file that was read once is not read again until Beekeeper starts, so the lock is only seen from a start). Let go
-   (`$h.Close()`) and open the page again: the list is there.
+   (`$h.Close()`) and open the page again: the list is there. Turn **Keep tasks as workflows** off with a workflow kept: the list stays, with **Delete**, **Delete all…** (and **Undo…** after a run) and without **Run**, **Export…** and
+   **Import a workflow…**; delete it: the page says that no workflow is kept.
 10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
     rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
@@ -1523,7 +1562,7 @@ workflow, and was left out.`
 
 Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and **Keep a history of the runs** both on, and two workflows kept (call them A, of three steps, and B).
 
-1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…**.
+1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…** (unless the file holds records that cannot be read: then it says how many, and **Delete history…** deletes them, naming them in its window).
 2. Run A (**Run: <name>** and then **Run workflow**), and then B. When they are over the history lists `B` and `A`, the newest first, each with `Done` and `3 of 3 steps done` (B has its own number of steps), how long it took
    (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
 3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
@@ -1569,6 +1608,48 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+
+### LE-13: A workflow with values
+
+A workflow gets its parameters from a file only: **Keep as a workflow** makes none. Save the example of [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md) (it opens Notepad, sets the volume to the value of a parameter and writes a note) as `start.workflow.json`.
+
+1. Press **Import a workflow…**, choose it, and press **Keep workflow** (the window shows the steps with the value of the parameter's default, 30): the row of **Start my day** has **Run…**.
+2. Press **Run…**: a field **Volume** opens with 30 in it. Type 55 and press **Run**: the window of Windows shows the step that sets the volume with 55. Press **Run workflow**: the volume of Windows is 55%.
+3. Press **Run…** again, type 101 and press **Run**: the page says that one of the values is not what the workflow asks for, and no window opens.
+4. In a copy of the file take the `"default"` out of the parameter and give the workflow another name, and import it: the window that keeps it says that a value which is asked for at a run is shown as a stand-in, and the row asks for it before it runs.
+5. None of this has been seen on Windows.
+
+### LE-15: Put back what the last run of a workflow changed
+
+Set-up: **Keep tasks as workflows, and run them** on, Guardian's read-only mode off (Settings > Guardian), the volume of Windows at 65%, and one workflow kept from a task that changes two things that can be put back
+(`set the volume to 20 and start a timer for 10 minutes`; call it A). The register that it asks is the one of GU-18, which is kept in memory only.
+
+1. Before A has been run since Beekeeper started, its row has **Run: <name>** and no **Undo…**. Run it (**Run: <name>**, then **Run workflow**, and the usual question for the volume): when it is over, its row says
+   `2 changes of its last run can be put back` and has **Undo: <name>** (it reads **Undo…**). The volume is 20% and the timer is counting (`list my timers`).
+2. Press **Undo…**. A window of Windows opens over the Settings window and blocks it, headed **Put back what this run changed?**, says `2 changes that the last run of this workflow made can be put back, the last one first.
+A change that was changed again since is left as it is.` and names the workflow after `Workflow:` on a line that begins with `| `. **Cancel** is the lit button; Enter, Esc and the close box each put nothing back, the page
+   says nothing, the focus is back on **Undo…**, the volume is still 20% and the timer goes on. While the window is open the row says that it is waiting for you in the window of Windows, and every control of the list
+   (**Run: <name>**, **Export: <name>**, **Delete: <name>** and **Import a workflow…**) is off.
+3. Press **Undo…** and then **Put back**: the page says `Put back 2 changes.` under A, the volume of Windows is 65% again (look at the flyout), the timer is gone (`list my timers`), the row has no **Undo…** any more and the
+   focus is on **Run: <name>**. In Settings > Guardian the audit log has a line `You asked to undo: ...` for each, with the actor `undo`, and none of them has a word of what the workflow was called.
+4. Run A again, then change the volume yourself to 50 and press **Undo…** and **Put back**: the page says `Put back 1 of 2 changes. 1 was left as it is (changed again since, too old, or not possible).`, the volume stays at 50
+   and the timer is gone. Run it once more and cancel the timer yourself (`cancel my timer`) before you press **Undo…**: the timer is left as it is, and the volume is put back.
+5. Run A (read-only mode off), then turn on **Read-only mode** (Settings > Guardian) and press **Undo…**: the window asks, and after **Put back** the page says
+   `Read-only mode is on (Settings > Guardian), so nothing was put back.` and nothing moved. Turn it off: the same button works. (A run in read-only mode changes nothing, so a run made then has no **Undo…**.)
+   Press **Undo…** while a run of A is still under way (a step that Guardian asks about holds it): the page says that Beekeeper is busy with a task or with a window, and no window opens; begin a task from the bar
+   while the window of **Undo…** is open and press **Put back**: the same words, and nothing was put back.
+6. Press **Undo…**, and while the window is open say `stop` (or press Esc in the bar): the window closes, nothing is put back, and the page says nothing. Again, and begin a private session (the lock in the bar): the
+   window closes, nothing is put back, the page says `What you were asked about is not what is there any more (the workflow was changed or deleted, or a private session or the switch came while the window was open), so
+nothing was put back.`, and **Undo…** is off while the private session lasts. With **Keep tasks as workflows, and run them** turned off the page still lists what was kept, with **Undo…** and **Delete** (and
+   without **Run** and **Export…**), and **Undo…** works as before.
+   Stop it while it is put back: make a workflow of several changes of the volume (`set the volume to 20, then 30, then 40, then 50`), run it, press **Undo…** and **Put back**, and say `stop`, or press Esc (in the bar, or
+   on the Settings page itself) or the **Stop** that the row has while it is put back, in the same moment. It is quick, so it may take a few tries, and what you write down is whether the stop ever came between two
+   changes: when it does, the page says `Put back 1 of 4 changes, and then it was stopped. 3 were left as they are.` (or `Nothing was put back: it was stopped first.`), and the volume is where the last change that was
+   put back left it, never further.
+7. Run A twice and press **Undo…**: it puts back what the second run changed, and the row has no **Undo…** afterwards (the first run is not asked about). Delete A, keep it again and look at the row: no **Undo…**, since
+   that is another workflow.
+8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
+9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
 
 ## The Hive: specialized agents
 
@@ -1683,7 +1764,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
    back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
    and so are the tasks that ended under **Right now**. Switch **Save conversation history** off, run a task and let it end: nothing is recorded, but **Clear the record** here and **Clear history** in
-   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed both are off.
+   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed,
+   **Clear the record** is off and **Clear history** stays on (a clear also takes away a copy of the file that an earlier one had to leave).
 7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
    kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
    task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
@@ -2159,7 +2241,57 @@ delete my files`: the answer is the doctor's own words about ERROR_ACCESS_DENIED
 12. **Whose tool, and when.** Settings > Doctor off: the planner has no tool `explain_error` and the request is answered as before. With it on and **Let bees help** on, the Doctor Bee has `check_pc` only (ask `my
 computer is slow, find out why`) and no other bee has `explain_error`: only the Queen explains a code. The older way of explaining an error (VI-07, circling the message) is unchanged.
 
+### DO-15: Generate detailed diagnostic reports
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script, nothing of it in `npm run verify:windows`), from what the checks of
+the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents, and how it treats a junction there, have not been tried on Windows.**
+
+1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
+<date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
+   (the words of the answer, no ids such as `f1`). Say in the same way `save a diagnostic report` alone: write down whether the model checks first or says that nothing was checked.
+2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
+3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
+4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
+   Remove the junction after (`rmdir`, which removes the junction and not what it points at).
+6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
+7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
+
+### UX-14 and DO-01: The health view on the Doctor page
+
+Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
+
+1. Open Settings > Doctor. Under **Health now**: Processor, Memory, the drive of Windows and Since start. Compare with Task Manager > Performance: the processor moves with it (start something heavy), the memory in use is close to Task
+   Manager's, the free space is what File Explorer says for C:, and Since start is close to Task Manager's Up time (Windows counts it differently after Fast Startup: write down the difference).
+2. Keep the page open for a minute: the figures move every two seconds and Beekeeper's own processor use stays low. Minimize the window: no figures are read while it is hidden (watch Beekeeper's processor use).
+3. Press **Check now**: a headline, the findings with Problem, Warning or Note, the figures (with program names) and, when something could not be read, "Could not read: ...". No Guardian question, nothing in the audit log, and no program
+   is offered for closing.
+4. Settings > Guardian > What runs on this PC: **Never**. The view says that nothing is read and a result shown before is gone. Set it back to Ask: the figures return.
+5. Turn the doctor off: the Health now group is gone.
+
+### DO-16: What the doctor remembers
+
+Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
+programs to use most of the memory.
+
+1. Ask `my pc is slow, check it`. When the task has ended, Settings > Doctor > **What the doctor remembers** lists the kind of problem with "Found on 1 day". The folder `%APPDATA%\Beekeeper\doctor-history` holds a
+   `memory.bin` and a `memory.key`, and neither can be read as text (no program names, no words of the findings).
+2. Ask again the next day (or set the clock forward a day on a test PC): the answer says "An earlier check on another day of the last month found this too", and **Check now** on the page says it as well.
+3. Turn on a private session, ask again: nothing is said of earlier days, the page says that nothing is shown, and after the session the count has not moved.
+4. Press **Forget**, then **Yes, forget it**: "Nothing yet". Ask again: nothing is said of earlier days.
+5. Turn the switch off: the list stays until forgotten, nothing new is noted and nothing is said.
+
 ## HiveGuardian
+
+### GU-01: Explicit microphone and screen capture permissions
+
+1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
+   within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
+2. With it off: press the assistant hotkey and hold to talk (push to talk), press the dictation hotkey in Notepad, say the wake phrase, and press **Test microphone** (the button is greyed). Nothing listens;
+   the assistant says that microphone access is turned off and names Settings > Guardian, and the dictation pill says "The microphone is off in Settings > Guardian".
+3. Switch it on again and repeat: everything listens as before, and the audit log says "microphone allowed".
+4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill says it was cancelled, the indicator goes out. Do the same with **Interrupt by
+   talking** on while an answer is read aloud: the reading goes on, the indicator goes out.
 
 ### GU-02: Visible microphone and screen activity indicators
 
@@ -2175,6 +2307,8 @@ This covers what a task that works the screen shows. Same set-up as DR-02.
 4. Press Esc twice while the line is showing: the task stops and the line goes away.
 5. Start the task again. From its first look, the tray icon carries a small red dot (on a light and on a dark taskbar, at 100% and 150% display scaling), its hover text ends with "using your screen", and
    right-clicking it has **Stop the task that is using your screen** at the top: choose it and the task stops, the dot goes and the item is gone. The dot also stays while the icon animates for the microphone.
+6. Ask `look at my screen and tell me what is open`. When the task has answered, its card says "This task looked at your screen." under the answer, and a task that did not look (`what time is it`) says
+   nothing of the kind.
 
 ### GU-04: Emergency stop independent of AI reasoning
 
@@ -2337,8 +2471,8 @@ what is open` with Notepad running: it is refused as Notepad is. Take `notepad` 
 ### GU-06: Exclude sensitive applications from screen capture
 
 Same set-up as DR-02, with a password manager installed (for example KeePass or Bitwarden), Guardian on "Ask every
-time" and "Your screen" on "Ask for each task". This check covers what a task is shown; it does not cover the pictures
-of Circle to Search and Photo assist.
+time" and "Your screen" on "Ask for each task". Steps 1 to 7 check what a task is shown; step 8 checks the pictures that
+you take yourself.
 
 1. Open the password manager and bring it to the front. Ask `look at the screen and tell me what is open`. Allow the
    look. The task says that it cannot see the window in front and asks you to close it or minimise it. The
@@ -2372,6 +2506,12 @@ of Circle to Search and Photo assist.
    window still asks, while one in a page with a short title does not. This relies on `GetWindowTextW` giving the
    whole caption, which has never been run on Windows: if a long caption is not refused, note its length and the
    program.
+8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
+   manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
+   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
+   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
+   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
+   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
 
 ### GU-07: Password and sensitive information protection
 
@@ -2834,9 +2974,10 @@ below that need no person (they leave a line of the check on the clipboard).
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
-(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes five checks that need no person: that every function of Windows that the
+(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes seven checks that need no person: that every function of Windows that the
 placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
-monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, and that one that was maximized and then minimized is put in a place;
+monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, that one that was maximized and then minimized is put in a place,
+that it carries a mark of Beekeeper's and is told by it, and that a quiet minimize leaves the window in front in front;
 and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
 
 1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
@@ -2860,7 +3001,7 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
    the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
    nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
-   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way. A maximized window that is on the second monitor already stays maximized when you say `to my second monitor`.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
 10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
@@ -2918,6 +3059,11 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 15. Found by the program. With Word installed (skip if it is not), put a Word window on the screen and save a workspace: the card names it "Word", as the Start menu does, not "winword"; close it and start the workspace: Word opens and its window takes its place. Do the same with a built-in app (Task Manager, File Explorer): it opens and is placed.
 16. Names that can be said. In Settings > Tools > Workspaces name a new workspace `Work (client A)`: it is refused next to the name, with the rule of which names are allowed, and nothing is kept. `Writing 2` is kept.
 17. A change that cannot be written. Tick **Read-only** in the Properties of `workspaces.json` (Windows does not let a file be replaced then), change a workspace and save it: Settings says that it is kept in memory only, with **Try again**; delete one: it says it was removed from the list but not from the disk. Untick Read-only and press **Try again**: the file holds both.
+18. A shell is the shell. Put a shortcut to a batch file into `%APPDATA%\Microsoft\Windows\Start Menu\Programs` (name it `deploy`), keep a workspace with the program `cmd` and start it: the Command Prompt opens, and the batch file does not run.
+19. A web app is not the browser. Install a site as an app (Edge: Apps > Install this site as an app), open the browser, `save my windows as web`: the workspace names the browser, not the web app, and starting it opens the browser.
+20. Consoles. Open Event Viewer, keep a workspace with Device Manager placed on the left and start it: Device Manager opens, the Event Viewer window does not move, and the card says that no window of Device Manager was seen.
+21. The page follows the bar. With Settings > Tools open, save and delete a workspace from the bar: the list follows at once, and a workspace that you are editing is left as you typed it. Press **Change** on the last of many workspaces: the editor comes into view with the cursor in the name.
+22. Replacing only what was asked about. Say `save my windows as writing`, and before pressing **Replace it** change that workspace in Settings; press it: nothing is replaced and the card says that it changed.
 
 ### TO-16: Focus mode
 
@@ -2931,7 +3077,7 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    arrive by themselves are held, that the Do Not Disturb of Windows is not switched on (Settings > System > Notifications), and that `notepad` is kept minimized; Notepad goes to the taskbar within two seconds. Open the
    bar: above its field a line says "Focus: 25 minutes left" and has a button **End focus**, and a screen reader does not read the minutes out as they go by.
 3. The tray and Settings. Right-click the icon of Beekeeper in the tray: the menu has a grey line "Focus until <the time>" and an item **End focus**, and the hover text ends with "focus until <the time>". Settings > Tools >
-   Focus says "Focus is on", until when and how long is left, and "The programs below are kept minimized".
+   Focus says "Focus is on", until when and how long is left, and "The programs that were in the list when this focus began are kept minimized".
 4. A window that you bring back. Bring Notepad back from the taskbar: it stays where it is for as long as the focus lasts (wait more than ten seconds). Open another Notepad window (File > New window): it is minimized within
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
@@ -2964,6 +3110,13 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
 17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
     With **Arrange my windows** off it says to turn it on. Make the settings window as narrow as it goes: a program with a long name wraps inside its button and stays in the card.
+18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
+    that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
+    minimized again: a program of the Store may change its window when it is minimized).
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+    `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+    they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
+    another arrangement: the task says that it cannot.
 
 ### UX-17: Accent color
 

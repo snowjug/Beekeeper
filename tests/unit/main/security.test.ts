@@ -80,13 +80,20 @@ describe('isTrustedUrl', () => {
 describe('installSecurity', () => {
   let request: PermissionRequest;
   let check: PermissionCheck;
+  let microphone = true;
 
   function install(dev = false): void {
     electron.state.request = undefined;
     electron.state.check = undefined;
     electron.state.headers = undefined;
     electron.state.created = undefined;
-    installSecurity({ dev, devOrigin: dev ? DEV_ORIGIN : null, logger });
+    microphone = true;
+    installSecurity({
+      dev,
+      devOrigin: dev ? DEV_ORIGIN : null,
+      logger,
+      microphoneAllowed: () => microphone,
+    });
     request = electron.state.request as PermissionRequest;
     check = electron.state.check as PermissionCheck;
   }
@@ -132,6 +139,18 @@ describe('installSecurity', () => {
     expect(check(null, 'media', 'beekeeper://app/')).toBe(true);
     expect(check(null, 'media', 'https://example.com')).toBe(false);
     expect(check(null, 'geolocation', 'beekeeper://app')).toBe(false);
+  });
+
+  // GU-01: the switch is asked at every request, so that it holds from the moment it is turned.
+  it('denies the microphone while the user has switched it off, and allows it again when it is on', () => {
+    const page = 'beekeeper://app/assistant/index.html';
+    microphone = false;
+    expect(ask('media', page, ['audio'])).toBe(false);
+    expect(check(null, 'media', 'beekeeper://app')).toBe(false);
+    expect(ask('clipboard-sanitized-write', page)).toBe(true);
+    microphone = true;
+    expect(ask('media', page, ['audio'])).toBe(true);
+    expect(check(null, 'media', 'beekeeper://app')).toBe(true);
   });
 
   it('does not touch response headers outside development', () => {

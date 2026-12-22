@@ -8,15 +8,26 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, what was listening lets
+  go of it, and the audit log records the change. Never run on Windows.
+- **A live conversation, both ways at once (LV-02, off by default).** Settings > Voice > **Live conversation**: with a service that speaks the OpenAI Realtime protocol (Azure OpenAI with a realtime deployment, or one
+  of the models of Settings > AI, or a server on this PC), the speaker button of the bar talks while it listens: your voice streams to the service, its speech streams back, and talking over an answer stops it. While
+  an answer plays, silence is sent unless a detector on this PC hears you over it. It has no tools and is given no history or memory; nothing is kept by Beekeeper. It ends after a minute of silence, after ten minutes at
+  the latest, when the bar goes, the screen locks, on the emergency stop, a private session or a change of the settings, and the ordinary turn-by-turn conversation is offered when it cannot start. It stays off while
+  "Keep questions on this PC" or a monthly spending limit is set for a cloud service. Tested against fakes of the service, the microphone, the player and the detector; never run against a real service or heard on a
+  real PC: see LV-02 in `docs/WINDOWS-VERIFICATION.md`.
+- **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over what is seen of
+  the windows of password managers, terminals and programs you set to never, and take no picture when Windows cannot say which windows are open. Never run on Windows.
 - **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
   out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
   picture that you circle and ask about is not changed. Never run on Windows.
 - **The tray shows when a task is working your screen (GU-02).** While a task works the screen, the tray icon carries a red dot, its hover text says "using your screen" and its menu starts with **Stop the task that
-  is using your screen**, beside the line that the card of the task already shows. Never run on Windows.
+  is using your screen**, beside the line that the card of the task already shows; the card of a task that looked at your screen still says so after it ends. Never run on Windows.
 - **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
   may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
   for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
-  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and nothing that was found is handed to a bee that goes on the internet. Editing files,
+  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
+  internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
@@ -317,13 +328,14 @@ All notable changes to Beekeeper are documented here. The format follows
   page has a **Run** button for each workflow (with fields for what its parameters ask), and pressing it opens a window of Windows that shows every step as
   its tool says it, in as many pages as it takes and without cutting any of it (a workflow that would take more than twelve pages is not run), with
   **Cancel** as the button that Enter, Esc and the close box press: only the button that does the thing, in the last page, starts it. What the workflow
-  wrote (its name, a note, an address) is shown on lines that begin with `| `, so that it cannot be mistaken for what Beekeeper says. One such window is
+  wrote (its name, a note, an address) is shown on lines that begin with `| ` (`|+` where a line goes on), so that it cannot be mistaken for what Beekeeper says. One such window is
   open at a time for the whole app; Esc, `stop`, a private session or turning the workflows off closes it, and a workflow that was changed or deleted
   meanwhile is not run: what was shown is compared with what is there in the same instant in which the run begins. Every step then goes through Guardian
   as any other step does, under the ceiling of the workflow, and the audit log says only the id of the workflow and "Workflow step 3: set_volume". A
   history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
   is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
-  `docs/WINDOWS-VERIFICATION.md`.
+  `docs/WINDOWS-VERIFICATION.md`. A run that is started from the page brings the bar up with its card, **Pause** and **Cancel**, without listening, also
+  when the bar was away.
 - **Settings > Workflows lists what the runs came to, and the step that does not work (LE-14, LE-16).** With **Keep a history of the runs** on, a block **History of the runs** lists the newest 50 runs, each with the
   name that its workflow has now ("A workflow that is not in the list" when it was deleted), how it ended ("Done", "Stopped by you", "A step was refused"), how many of its steps went well, how long it took and when,
   and how many runs are kept in all; and a list, **Steps that did not work**, says for each workflow in which step (counted from 1) and in how many of its runs a step was refused, denied or failed. The page is told
@@ -469,6 +481,18 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
+  account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
+  findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
+  Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
+  offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when
+  the list of programs could not be read; it now says that which programs use it could not be read. See UX-14 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor can save a diagnostic report (DO-15).** When you say `save a diagnostic report` (or `write a report of what you found`), the doctor writes what it checked for that request, and the
+  fixes it carried out, to a new file in `Documents\Beekeeper\Reports`, after Guardian has asked (it is a file that is written, so read-only mode and "Suggest only" refuse it). The report has the
+  findings and the evidence in the same plain words as the answer, in blocks that nothing in them is read as Markdown, and says that it is a record and no proof. It holds names of programs and services
+  of your PC, so look at it before you send it to anyone; Beekeeper never sends or deletes it. Nothing is saved in a private session, and a request that has nothing checked (or whose findings were forgotten)
+  says so. It is not written either when Stop, read-only mode, "Suggest only", the doctor's switch or a private session comes between the question and the file. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
@@ -552,7 +576,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
   window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
   is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it, and read-only mode turned on (or the switch turned off) while windows are being moved or put back ends it at once:
-  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen. Built and tested with simulated windows and monitors; the
+  the windows that were not reached are left as they are, and the answer says so. A task of the Queen can arrange the windows of programs that it names by their files (Guardian asks as your level says; not "this window" and not the undo). Built and tested with simulated windows and monitors; the
   calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Workspaces: a name for a few programs, files and pages that open together (Settings > Tools > Workspaces, off until you turn on "Start workspaces").** Say "save my windows as writing" to keep the programs that
   are open (the name of each as the Start menu knows it, and the place of its window when it is on a half, a third, a quarter or the center of its monitor: never a title of a window, and a window that is minimized
@@ -566,8 +590,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   switch off or read-only mode on while it runs ends it at once, with the items that were not reached said so. A private session keeps no record of the programs that are open: making a workspace is refused there.
   Words that are about an app and not about a workspace ("open citrix workspace") still open the app, as they did before there were workspaces: they go to a workspace only when one is called so, and a start that
   opened nothing says so first and what the workspaces have to say after it.
-  The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
-  Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
+  The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. A task of the Queen can list
+  them (their names, their programs, the names of their files and the sites of their pages, never a full path or address) and not start one. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
   history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
 - **Focus mode: a time with your own notices held back and your distractions out of the way (Settings > Tools > Focus, off until you turn on "Focus mode").** Say "focus for 25 minutes" (a minute to eight hours;
   "start focus mode" is 25 minutes), "extend focus by 10 minutes", "how long is left in focus mode" or "end focus": it always ends by itself, and a focus of more than a few minutes tells you a minute before the end.
@@ -581,7 +605,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   button, the double Escape of a task that works the screen) ends the keeping of the windows and leaves the rest of focus on, and leaves the line that every stop leaves in the audit log ("cancelled focus 1": no program,
   no window, none in a private session); Escape alone, the words that only close the bar ("close", "never mind", "be quiet") and quitting are not a stop of it. Read-only mode refuses a start (and says what "do not
   disturb" is, for that begins nothing), and read-only mode turned on or the switch turned off ends it at once; ending is never refused. It is in memory only: nothing about it is written to the disk (the list of programs
-  is a setting), quitting ends it, and a focus that was on while a private session was on makes no notice of Windows and leaves nothing in the audit log. Not built: a tool for the Queen. Also: every notice of the
+  is a setting), quitting ends it, and a focus that was on while a private session was on makes no notice of Windows and leaves nothing in the audit log. A task of the Queen can say how long is left and start it (Guardian
+  asks as your level says, with the programs named, and that focus keeps just those; refused while it is on), and not end it. Also: every notice of the
   PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
   the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
   see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
@@ -665,6 +690,15 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
   that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
   `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
+- **What the last run of a workflow changed can be put back (Settings > Workflows: Undo…, LE-15).** When the last run of a workflow (since Beekeeper started) changed the volume,
+  the brightness, a note or a timer, and Guardian's register of changes that can be undone still holds them, its row says `2 changes of its last run can be put back` and has **Undo…**. A window of
+  Windows (Cancel is the lit button) says how many and names the workflow, and on **Put back** the register puts them back, the last one first, as it does for a single change in Settings > Guardian: a
+  change that was changed again since, or is too old, is left as it is, and the page says how many were put back and how many were left. Read-only mode, the places that Guardian protects and the audit
+  log hold it as they hold any change, and the emergency stop ends all of it, not only the change that is in flight (a stop, or a private session that begins, ends what is being put back, and the page says
+  how many were put back before it; "forget that" said then is that stop, and forgets no memory; Esc or **Stop** on the Settings page ends it too). It is not done in a private session, while a task is under way (the
+  changes of a run that goes on are not all there yet) or while Settings > Guardian puts a change back, and the row keeps it with the switch
+  of the workflows off. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. Unit-tested with a fake window, a fake
+  register and the real one with the real stop, never run on Windows: see LE-15 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
@@ -726,6 +760,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
+  just ended.
+- **Clear stays on when nothing is listed** (Settings > Privacy, and the History of the bar), so that a clear that could not take away a copy of the history file can be made again once the other program lets go of it.
+- **A spoken answer to a question that was closed meanwhile is dropped.** A question answered by typing, or cleared from the bar, while the stop words of the spoken answer were being checked still got those words, as
+  its answer or as a new request.
 - **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
   is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
   PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not
@@ -793,6 +832,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
   a program to answer), and a window that was closed in one could have its handle given to a window of another program, which was then looked at and moved or put back. Who the window is is asked again before every look at it and
   every call that changes it, and a window that is not the one that was asked about is left alone and told as gone or not the same.
+- **Windows and focus name programs by their files and leave your typing alone (TO-10, TO-16).** A program that was picked from the windows or saved in a workspace keeps its whole file name (`tool.exe.exe` is not `tool`, and two spellings of an
+  accented name stay two programs); focus keeps a window out of the way without taking the keyboard from the window in front, and a new window that Windows gives the number of a closed one is not taken for it; going to the monitor that a window is
+  on changes nothing; a loss of focus just after the bar is shown is taken back while a window is being changed; "-.5 hours" and "(-25) minutes" are no time.
+- **Workspaces open what they name (TO-11).** `cmd` and `powershell` open the shells of Windows and not a shortcut that runs a script; a web app of a browser or a document is not taken for the program; Device Manager and Event Viewer, which share one
+  program, are opened and not placed; a yes to replacing a workspace is for the workspace as it was shown; the page of Settings follows what the bar keeps or deletes, and **Change** brings the editor into view; a name in Hindi is read as it was said.
 - **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
   on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
   right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.
@@ -1004,7 +1048,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   it holds: the name of the workflow on a line of data, how many workflows, how many records. The page asks with the revision of the list that it shows, and nothing is changed if the list is another by the time that
   the user says yes (a workflow kept, one deleted, a stop, a private session, the switch). A repair keeps a copy of the file as it is first (`workflows.json.<time>-<n>.bak`), a damaged file is put aside as
   `.old` and never deleted, and while records could not be read no workflow can be kept or deleted (the card says so). Every control is off while a window is open or in a private session, so that a press is
-  never dropped without a word, and what came of a press is told under the workflow that was pressed. This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
+  never dropped without a word, and what came of a press is told under the workflow that was pressed. With the workflows off the page still lists what was
+  kept, to delete (nothing of it can be run, exported or imported). This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
@@ -1722,8 +1767,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   microphone went on feeding Azure. The capture is given up, as in any stop, as soon as the engine is not Azure or the switch is off.
 - **The text of a reply is sent to Azure only if its voice and its switch are still wanted when its token arrives.** Turning Use Azure
   Speech off, choosing another voice or turning speaking off while the token was being fetched still sent the text of the reply to
-  Azure; the voice of Windows says it now (or nothing, when speaking was turned off), and the system voice no longer says a reply that
-  was stopped, or replaced by a newer one, between the failure of the natural voice and the fall back to it.
+  Azure; it is not sent now and no voice says it (the voice of Windows takes over only when Azure does not answer: no token, or the
+  speech library fails), and the system voice no longer says a reply that was stopped, or replaced by a newer one, between the failure of
+  the natural voice and the fall back to it.
 - **A spoken "stop" that is answered late does not close the bar over a capture that you began after it** and whose microphone had not
   opened yet.
 - **Code is not read aloud, and only a bare fence ends a block of it.** A line with words after a fence, or with an info string, inside a

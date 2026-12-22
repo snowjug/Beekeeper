@@ -27,3 +27,7 @@ export const workspacesInvokeSchemas = {
     output: out<WorkspaceDeleteResult>(),
   },
 };
+
+export const workspacesEventSchemas = {
+  'workspaces:changed': z.null(),
+};

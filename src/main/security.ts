@@ -10,6 +10,8 @@ export interface SecurityOptions {
   /** Vite dev server origin (http://localhost:5173) when running `electron-vite dev`. */
   devOrigin: string | null;
   logger: Logger;
+  /** Whether the user lets Beekeeper use the microphone (Settings > Guardian, GU-01), asked at every request. */
+  microphoneAllowed: () => boolean;
 }
 
 export function isTrustedUrl(url: string, devOrigin: string | null): boolean {
@@ -25,19 +27,25 @@ function roleFromDevUrl(url: string, devOrigin: string): WindowRole | null {
 function hardenSession(target: Session, options: SecurityOptions): void {
   const { devOrigin, dev } = options;
 
-  // Microphone only, only for our own pages (spec 6: mic active only while listening / wake word).
+  // Microphone only, only for our own pages (spec 6: mic active only while listening / wake word), and only while the user allows it (GU-01).
   target.setPermissionRequestHandler((_contents, permission, callback, details) => {
     const trusted = isTrustedUrl(details.requestingUrl, devOrigin);
     if (permission === 'media') {
       const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
-      callback(trusted && types.length > 0 && types.every((type) => type === 'audio'));
+      callback(
+        trusted &&
+          options.microphoneAllowed() &&
+          types.length > 0 &&
+          types.every((type) => type === 'audio'),
+      );
       return;
     }
     callback(trusted && permission === 'clipboard-sanitized-write');
   });
   target.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
     const trusted = isTrustedUrl(`${requestingOrigin.replace(/\/$/, '')}/`, devOrigin);
-    return trusted && (permission === 'media' || permission === 'clipboard-sanitized-write');
+    if (permission === 'media') return trusted && options.microphoneAllowed();
+    return trusted && permission === 'clipboard-sanitized-write';
   });
 
   if (dev && devOrigin) {

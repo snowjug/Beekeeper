@@ -51,8 +51,9 @@ export interface InstalledApp {
    */
   program?: string | null;
   /**
-   * For a shortcut: true when the program that it starts takes what to start from its arguments (File Explorer itself, a
-   * script host), which are not read, so what it starts is not told by where it leads. Absent otherwise.
+   * For a shortcut: true when where it leads does not tell what it runs: the program takes it from its arguments (File
+   * Explorer itself, a script host, a shell), which are not read, or a shell runs the file that it leads to (a batch
+   * file). Absent otherwise.
    */
   opaque?: boolean;
 }

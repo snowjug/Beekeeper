@@ -257,6 +257,45 @@ describe('starting', () => {
     expect(harness.controller.phase).toBe('idle');
   });
 
+  // GU-01
+  it('says so on the pill when the microphone is switched off in Guardian, and does not open it', async () => {
+    const harness = setup({ patch: { voice: { microphoneAllowed: false } } });
+    harness.controller.toggle('hotkey');
+    await settle();
+
+    expect(harness.statuses).toEqual([
+      { phase: 'error', message: 'The microphone is off in Settings > Guardian' },
+    ]);
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(harness.setMicActive).not.toHaveBeenCalled();
+    expect(harness.controller.active).toBe(false);
+  });
+
+  it('gives up a dictation that holds the microphone when it is switched off, and writes one that was recorded before', async () => {
+    const listening = setup();
+    await startListening(listening);
+    listening.controller.cancel('mic-off');
+    expect(listening.stop).toHaveBeenCalledWith(false);
+    expect(listening.setMicActive).toHaveBeenLastCalledWith(false);
+    expect(listening.phases()).toEqual(['cancelled']);
+
+    const recorded = setup();
+    await startListening(recorded);
+    let finish: (value: TranscribeResult) => void = () => undefined;
+    recorded.transcribe.mockReturnValue(
+      new Promise<TranscribeResult>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    const submitted = recorded.controller.submit(speech());
+    await settle();
+    recorded.controller.cancel('mic-off');
+    finish(heard('hello'));
+    await vi.advanceTimersByTimeAsync(0);
+    await submitted;
+    expect(recorded.typeText).toHaveBeenCalled();
+  });
+
   it('still starts when the Win32 helpers are missing (the text will go to the clipboard)', async () => {
     const harness = setup({ services: null });
     await startListening(harness);

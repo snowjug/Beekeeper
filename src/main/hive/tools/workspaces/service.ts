@@ -86,6 +86,8 @@ export type CaptureFailure = {
   reason:
     | WorkspaceRefusal
     | SaveFailure
+    /** The workspace that the person agreed to replace was changed or deleted since they were asked. */
+    | 'changed'
     /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
     | 'windows-off'
     /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
@@ -165,12 +167,15 @@ export interface Workspaces {
   /** Keeps a workspace: a new one, or the one that `id` names changed. */
   save(input: unknown, options?: { replace?: boolean }): SaveOutcome;
   remove(id: string): RemoveOutcome;
-  /** Makes a workspace of the windows that are on the screen, and keeps it. */
+  /**
+   * Makes a workspace of the windows that are on the screen, and keeps it. `replacing` is the workspace that a person agreed to put it in the place of: it is replaced only while it is what they were shown, when the
+   * windows are kept, and nothing is kept otherwise (`changed`).
+   */
   capture(
     name: string,
     ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
     signal: AbortSignal,
-    options?: { replace?: boolean },
+    options?: { replacing?: Workspace },
   ): Promise<CaptureOutcome>;
   /**
    * Starts a workspace. `asked` is what a yes is given to: the workspace is started only when it is that, as it is kept now, and when the switch and the mode have not turned off since
@@ -208,18 +213,25 @@ const KEYS = new Set(['id', 'name', 'items']);
 type Resolved = { kind: 'launch'; match: AppMatchRef } | { kind: 'unclear' } | { kind: 'none' };
 
 /**
- * The app among those that start a program that is the one to open: the only one, or the one whose name also fits the program clearly (the apps that a program is started by are often more than one: a browser has a shortcut for
- * each web app that it made). `unclear` when it cannot be told, and `none` when no app starts it.
+ * The app among those that start a program that is the one to open: the one whose name also fits the program clearly (the apps that a program is started by are often more than one: a browser has a shortcut for
+ * each web app that it made), and the only one too, as a shortcut may start the program with arguments of its own. `unclear` when several start it and none is clearly the one, and `none` when no app starts it, or the
+ * only one that does is not called for it: what is called so is then looked for.
  */
 function startedBy(program: string, starting: readonly AppMatchRef[]): Resolved {
-  const [first] = starting;
-  if (first === undefined) return { kind: 'none' };
-  if (new Set(starting.map(({ app }) => app.key)).size === 1)
-    return { kind: 'launch', match: first };
+  if (starting.length === 0) return { kind: 'none' };
   const decision = decideLaunch(program, starting);
-  return decision.kind === 'launch'
-    ? { kind: 'launch', match: decision.match }
-    : { kind: 'unclear' };
+  if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
+  return starting.length === 1 ? { kind: 'none' } : { kind: 'unclear' };
+}
+
+/**
+ * The app that a program that was seen in a window is kept by the name of: the one that would be opened for it, else the only one that starts it, however little its name says of the program (the window was seen, and
+ * the person reads the name that is kept).
+ */
+function seenAs(program: string, starting: readonly AppMatchRef[]): AppMatchRef | undefined {
+  const chosen = startedBy(program, starting);
+  if (chosen.kind === 'launch') return chosen.match;
+  return chosen.kind === 'none' ? starting[0] : undefined;
 }
 
 /**
@@ -241,9 +253,16 @@ async function appNamed(
 const tellsProgram = (app: InstalledAppRef): app is InstalledAppRef & { program: string } =>
   typeof app.program === 'string' && app.program !== '';
 
+/** The programs in whose windows many apps show: the consoles of Windows all run in "mmc", and a window of it is not told from that of another console. */
+const SHARED_BY_MANY: ReadonlySet<string> = new Set(['mmc']);
+
 /** Whether two apps are the same: what an app is started by (the file of a shortcut, the package of a packaged app, the file of a built-in app) names one. */
 const sameApp = (one: InstalledAppRef, other: InstalledAppRef): boolean =>
   one.target === other.target;
+
+/** Whether two workspaces are the same: the same id, name and items in the same order. */
+const same = (one: Workspace, other: Workspace): boolean =>
+  one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
 
 export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   const logger = deps.logger ?? silentLogger;
@@ -370,15 +389,13 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   ): Promise<WorkspaceItem> {
     if (item.kind !== 'app') return item;
     try {
-      const chosen = startedBy(item.app, await ports.findAppsByProgram(item.app, APP_LOOKUP_LIMIT));
-      if (chosen.kind !== 'launch' || !tellsProgram(chosen.match.app)) return item;
-      const { name } = chosen.match.app;
+      const match = seenAs(item.app, await ports.findAppsByProgram(item.app, APP_LOOKUP_LIMIT));
+      if (match === undefined || !tellsProgram(match.app)) return item;
+      const { name } = match.app;
       const renamed = WorkspaceItemSchema.safeParse({ ...item, app: name });
       if (!renamed.success) return item;
       const again = await appNamed(name, ports);
-      return again.kind === 'launch' && sameApp(again.match.app, chosen.match.app)
-        ? renamed.data
-        : item;
+      return again.kind === 'launch' && sameApp(again.match.app, match.app) ? renamed.data : item;
     } catch {
       return item;
     }
@@ -388,7 +405,7 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     name: string,
     ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
     caller: AbortSignal,
-    options: { replace?: boolean } = {},
+    { replacing }: { replacing?: Workspace } = {},
   ): Promise<CaptureOutcome> {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
@@ -399,7 +416,11 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     if (!WorkspaceSchema.shape.name.safeParse(name).success)
       return { ok: false, reason: 'invalid' };
     if (!deps.store.ready()) return { ok: false, reason: 'locked' };
-    if (find(name) !== null && options.replace !== true) return { ok: false, reason: 'exists' };
+    /** Whether the workspace that was to be replaced is not what the person was shown any more. A file that cannot be read says nothing of it: `save` says that. */
+    const replacedIsGone = (): boolean =>
+      replacing !== undefined && deps.store.ready() && !list().some((one) => same(one, replacing));
+    if (replacedIsGone()) return { ok: false, reason: 'changed' };
+    if (replacing === undefined && find(name) !== null) return { ok: false, reason: 'exists' };
     if (caller.aborted) return { ok: false, reason: 'stopped' };
     const began = privateEpoch;
     /**
@@ -432,7 +453,13 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
       const again = unchanged();
       if (again !== null) return again;
       if (signal.aborted) return { ok: false, reason: 'stopped' };
-      const saved = save({ name, items }, { replace: options.replace === true });
+      // Nothing is waited for between this look and the write: what is replaced is what was looked at.
+      if (replacedIsGone()) return { ok: false, reason: 'changed' };
+      const saved = save(
+        replacing === undefined
+          ? { name, items }
+          : { id: replacing.id, name: replacing.name, items },
+      );
       return saved.ok
         ? { ...saved, left: programsLeftOut(looked.windows, captured) }
         : { ok: false, reason: saved.reason };
@@ -443,12 +470,14 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
 
   /**
    * The program by which the windows of an app that was started are found, as the name of its file: the one that the app says (where its shortcut leads, the file that a built-in app shows its windows as),
-   * else the name that the workspace holds (a program that was seen in a window is kept by that name, and a name that is the name of a program is that program).
+   * else the name that the workspace holds (a program that was seen in a window is kept by that name, and a name that is the name of a program is that program). A program that many apps share is no way to
+   * find the window of one of them, so the name is all there is then, and no window is moved for it.
    */
   const programOf = (
     app: InstalledAppRef,
     item: Extract<WorkspaceItem, { kind: 'app' }>,
-  ): string => (tellsProgram(app) ? app.program : shownApp(item.app));
+  ): string =>
+    tellsProgram(app) && !SHARED_BY_MANY.has(app.program) ? app.program : shownApp(item.app);
 
   async function openItem(
     item: WorkspaceItem,
@@ -605,10 +634,6 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     const halted = ended ? haltedBy() : null;
     return { ok: true, workspace, items, slots, ...(halted === null ? {} : { halted }) };
   }
-
-  /** Whether two workspaces are the same: the same name and the same items in the same order. */
-  const same = (one: Workspace, other: Workspace): boolean =>
-    one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
 
   function start(
     id: string,

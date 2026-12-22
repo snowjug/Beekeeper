@@ -73,6 +73,9 @@ export function describeGuardianChange(
   if (previous.hideSecrets !== next.hideSecrets) {
     parts.push(`hide secrets ${next.hideSecrets ? 'on' : 'off'}`);
   }
+  if (previous.coverInCaptures !== next.coverInCaptures) {
+    parts.push(`black out sensitive programs ${next.coverInCaptures ? 'on' : 'off'}`);
+  }
   for (const [field, label] of ACCESS_FIELDS) {
     if (previous[field] !== next[field])
       parts.push(`${label} ${previous[field]} -> ${next[field]}`);
@@ -86,8 +89,8 @@ export function describeGuardianChange(
 export interface GuardianSettingsSource {
   onChange(
     listener: (
-      next: { guardian: GuardianSettings },
-      previous: { guardian: GuardianSettings },
+      next: { guardian: GuardianSettings; voice: { microphoneAllowed: boolean } },
+      previous: { guardian: GuardianSettings; voice: { microphoneAllowed: boolean } },
     ) => void,
   ): () => void;
 }
@@ -99,13 +102,19 @@ export interface SettingsAuditDeps {
 }
 
 /**
- * Puts every change of the Guardian settings on record (who changed what), so that loosening a rule
+ * Puts every change of the Guardian settings, and of the permission for the microphone, on record (who changed what), so that loosening a rule
  * leaves a trace. A log that cannot be written is reported, and never blocks the change itself.
  */
 export function auditGuardianSettings(deps: SettingsAuditDeps): () => void {
   return deps.settings.onChange((next, previous) => {
-    const note = describeGuardianChange(previous.guardian, next.guardian);
-    if (note === null) return;
+    const microphone =
+      previous.voice.microphoneAllowed === next.voice.microphoneAllowed
+        ? null
+        : `microphone ${next.voice.microphoneAllowed ? 'allowed' : 'off'}`;
+    const note = [describeGuardianChange(previous.guardian, next.guardian), microphone]
+      .filter((part) => part !== null)
+      .join('; ');
+    if (note === '') return;
     try {
       deps.audit().append({ type: 'settings', actor: 'settings', note });
     } catch (error) {

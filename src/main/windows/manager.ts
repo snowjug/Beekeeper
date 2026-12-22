@@ -54,9 +54,22 @@ export class WindowManager {
   private readonly queues = new Map<WindowRole, Pending>();
   private readonly roleByContents = new Map<number, WindowRole>();
   private readonly extras = new Map<BrowserWindow, Extra>();
+  private readonly goneListeners = new Set<(role: WindowRole) => void>();
   readonly osBuild = parseWindowsBuild(release());
 
   constructor(private readonly deps: WindowManagerDeps) {}
+
+  /** Calls `listener` when the page of a window is gone (its process died or it closed): what is sent to it goes nowhere. */
+  onGone(listener: (role: WindowRole) => void): () => void {
+    this.goneListeners.add(listener);
+    return () => {
+      this.goneListeners.delete(listener);
+    };
+  }
+
+  private gone(role: WindowRole): void {
+    for (const listener of this.goneListeners) listener(role);
+  }
 
   materialFor(role: WindowRole): BackdropMaterial {
     return backdropFor(role, this.osBuild);
@@ -102,6 +115,7 @@ export class WindowManager {
         listed(details.reason, RENDERER_GONE_REASONS),
       );
       this.loaded.delete(role);
+      this.gone(role);
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     win.on('closed', () => {
@@ -109,6 +123,7 @@ export class WindowManager {
       this.loaded.delete(role);
       this.queues.delete(role);
       this.roleByContents.delete(contentsId);
+      this.gone(role);
     });
 
     void win.loadURL(this.urlFor(role, query)).catch((error: unknown) => {

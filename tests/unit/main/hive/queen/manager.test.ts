@@ -814,6 +814,8 @@ describe('a task that works the screen', () => {
     await manager.idle();
     expect(manager.list()[0]).toMatchObject({ state: 'succeeded' });
     expect(manager.list()[0]?.usingScreen).toBeUndefined();
+    // That it looked stays, for the card of the task that ended (GU-02).
+    expect(manager.list()[0]?.lookedAtScreen).toBe(true);
     expect(manager.screenInUse(id)).toBe(false);
   });
 });

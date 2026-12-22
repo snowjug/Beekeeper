@@ -10,8 +10,8 @@ interface BuiltinApp {
   target: string;
   /**
    * The program whose windows the app shows, as the rules for apps name programs (the file without ".exe", in lower case): what a window of it is found by. It is the file of the target, except where the
-   * target only hands over (the Calculator starts the app of the Store, a console file runs in "mmc", the Settings are an address). Left out where it is not known: the window of a console or of the Control
-   * Panel is drawn by another program than the one that was started.
+   * target only hands over (the Calculator starts the app of the Store, the Settings are an address). Left out where it is not known (the window of a console or of the Control Panel is drawn by another program than the
+   * one that was started) and where it tells the app from no other: the consoles of Windows (Device Manager, Event Viewer) all run in "mmc", and a window of one cannot be told from a window of another.
    */
   program?: string;
   /** Windows lets a person take this program away: it is offered only on a PC where Windows has it. */
@@ -34,7 +34,7 @@ const BUILTIN_APPS: readonly BuiltinApp[] = [
   { name: 'Command Prompt', target: 'cmd.exe' },
   { name: 'Windows PowerShell', target: 'powershell.exe' },
   { name: 'Control Panel', target: 'control.exe' },
-  { name: 'Device Manager', target: 'devmgmt.msc', program: 'mmc' },
+  { name: 'Device Manager', target: 'devmgmt.msc' },
   { name: 'Registry Editor', target: 'regedit.exe', program: 'regedit' },
   { name: 'System Information', target: 'msinfo32.exe', program: 'msinfo32' },
   { name: 'Resource Monitor', target: 'resmon.exe', program: 'resmon' },
@@ -43,7 +43,7 @@ const BUILTIN_APPS: readonly BuiltinApp[] = [
   { name: 'On-Screen Keyboard', target: 'osk.exe', program: 'osk' },
   { name: 'Magnifier', target: 'magnify.exe', program: 'magnify' },
   { name: 'Character Map', target: 'charmap.exe', program: 'charmap' },
-  { name: 'Event Viewer', target: 'eventvwr.msc', program: 'mmc' },
+  { name: 'Event Viewer', target: 'eventvwr.msc' },
 ];
 
 /** URI-style targets (ms-settings:) are handed to the shell, executables to `cmd /c start`. */

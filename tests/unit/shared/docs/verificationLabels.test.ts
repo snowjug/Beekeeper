@@ -32,6 +32,8 @@ const BUILT: Readonly<Record<string, RegExp>> = {
   'Edit: <text>': /`Edit: \$\{[^}]+\}`/,
   'Delete: <name>': /`Delete: \$\{[^}]+\}`/,
   'Run: <name>': /`Run: \$\{[^}]+\}`/,
+  'Export: <name>': /`Export: \$\{[^}]+\}`/,
+  'Undo: <name>': /`Undo: \$\{[^}]+\}`/,
 };
 
 /** Whether a name that a step of the checks puts in bold is on a screen of the application. */
@@ -99,6 +101,22 @@ describe.each([
       'Steps that did not work',
       'History of the runs',
       'Keep a history of the runs',
+    ],
+    12,
+  ],
+  [
+    'the undo of a run',
+    'LE-15',
+    [
+      'Run: <name>',
+      'Undo: <name>',
+      'Undo…',
+      'Put back',
+      'Put back what this run changed?',
+      'Export: <name>',
+      'Delete: <name>',
+      'Import a workflow…',
+      'Read-only mode',
     ],
     12,
   ],

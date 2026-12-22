@@ -101,6 +101,8 @@ export class FakeWorklet extends FakeNode {
   readonly port: { onmessage: ((event: { data: Float32Array }) => void) | null } = {
     onmessage: null,
   };
+  /** What the node was made with. */
+  options: unknown = undefined;
 
   constructor(
     readonly name: string,
@@ -220,9 +222,10 @@ export function microphoneWorld(
   }
 
   class Worklet extends FakeWorklet {
-    constructor(_context: unknown, name: string, _options?: unknown) {
+    constructor(_context: unknown, name: string, options?: unknown) {
       if (fails.worklet) throw fails.worklet;
       super(name, fails);
+      this.options = options;
       made(this);
     }
   }

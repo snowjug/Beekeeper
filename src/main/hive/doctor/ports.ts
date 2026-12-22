@@ -49,6 +49,25 @@ export interface DoctorCollectors {
   crashes(signal: AbortSignal): Promise<Reading<CrashesReading>>;
 }
 
+/** Whether a report may still be written, asked while it is being written. */
+export interface ReportGuard {
+  /** Asked right before each file is made, and once more when it is written: a no leaves nothing behind. */
+  mayWrite: () => Promise<boolean>;
+  /** The stop of the step: a write that is under way ends, and nothing of it stays. */
+  signal: AbortSignal;
+}
+
+/** Where a saved diagnostic report goes (DO-15): a folder of the user, on the disk of this PC or wherever their documents are kept. */
+export interface ReportStore {
+  /** The folder of the reports, as a full path. */
+  folder(): string;
+  /**
+   * Writes a new report with this name, or with a number after it when there is one of that name already: it never replaces a file. Returns the full path of what it wrote, or null
+   * when it was not allowed to write (the guard said no, or the step was stopped): nothing is left then.
+   */
+  save(name: string, text: string, guard: ReportGuard): Promise<string | null>;
+}
+
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
 export interface ProgramPolicy {
   /** The program is never offered for closing and never closed: Windows itself, security, the shell, Beekeeper. */

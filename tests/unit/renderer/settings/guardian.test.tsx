@@ -191,6 +191,46 @@ describe('Guardian page: what agents read', () => {
   });
 });
 
+describe('Guardian page: the microphone', () => {
+  it('is allowed as it always was, says what uses it, and is saved as that setting alone', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ section: 'guardian' });
+    renderWithController(<GuardianSection />, h.controller);
+
+    const toggle = screen.getByRole('switch', { name: 'Allow the microphone' });
+    expect(toggle).toHaveAttribute('aria-checked', 'true');
+    expect(screen.getByText(/The wake word, push to talk, dictation/)).toHaveTextContent(
+      /Reading answers aloud still works/,
+    );
+
+    await user.click(toggle);
+
+    expect(h.inputsOf('settings:update')).toEqual([{ voice: { microphoneAllowed: false } }]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'false'));
+    h.stop();
+  });
+});
+
+describe('Guardian page: pictures you take', () => {
+  it('starts off, says what is painted over and that no picture is taken where that cannot be told, and is saved as that setting alone', async () => {
+    const user = userEvent.setup();
+    const h = await startController({ section: 'guardian' });
+    renderWithController(<GuardianSection />, h.controller);
+
+    const toggle = screen.getByRole('switch', { name: 'Black out sensitive programs' });
+    expect(toggle).toHaveAttribute('aria-checked', 'false');
+    const description = screen.getByText(/paint over the windows of the programs/);
+    expect(description).toHaveTextContent(/Screenshots, Capture Studio and Circle to Search/);
+    expect(description).toHaveTextContent(/no picture is taken/);
+
+    await user.click(toggle);
+
+    expect(h.inputsOf('settings:update')).toEqual([{ guardian: { coverInCaptures: true } }]);
+    await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
+    h.stop();
+  });
+});
+
 describe('Guardian page: app rules', () => {
   it('says there are no rules yet, and lists the programs that are always off limits', async () => {
     const user = userEvent.setup();

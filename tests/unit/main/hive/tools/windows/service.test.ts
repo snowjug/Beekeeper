@@ -476,10 +476,11 @@ describe('programs that are named by a program, as a workspace names those that 
     expect(world.placer.placeCalls).toBe(0);
   });
 
-  it('takes letters that are written whole and letters that are written with a mark after them for the same letters', async () => {
-    const world = windowsWorld([listed('1', 'caf\u00e9.exe')]);
+  it('takes a letter written whole and the same letter written with a mark after it for two files, as Windows does, when a machine names them', async () => {
+    const world = windowsWorld([listed('1', 'caf\u00e9.exe'), listed('2', 'cafe\u0301.exe')]);
     const outcome = await world.arranger.arrange(snapProgram('cafe\u0301'), world.signal);
     expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
   });
 
   it('keeps what a person says looser: "foo", said in the bar, is the program on top whose name begins with it', async () => {
@@ -787,6 +788,26 @@ describe('what is made of the layout', () => {
     expect(world.placer.placed).toHaveLength(1);
   });
 
+  // c-win F1 (044022): a place asked of a maximized window restores it first, so that "move this window to my second monitor" unmaximized one that was on it already.
+  it.each(['second', 'last'] as const)(
+    'asks nothing of Windows for a maximized window that is asked to go to the %s monitor and is on it',
+    async (to) => {
+      const world = windowsWorld([listed('1', 'chrome', RIGHT.work)], {
+        monitors: [FULL, RIGHT],
+      });
+      world.placer.add('1', RIGHT.work, { state: 'maximized' });
+      world.placer.foreground = { id: '1', pid: 1001 };
+      world.arranger.noteForeground();
+      expect(
+        await world.arranger.arrange(
+          { operation: { kind: 'monitor', to }, subject: { kind: 'this' } },
+          world.signal,
+        ),
+      ).toMatchObject({ ok: true, windows: [{ app: 'chrome', result: 'unchanged' }] });
+      expect(world.placer.placeCalls).toBe(0);
+    },
+  );
+
   it('cannot place a window when the monitors cannot be told', async () => {
     const world = threeWindows();
     world.monitors.list = [];
@@ -1026,6 +1047,110 @@ describe('what Windows says to a window', () => {
     await Promise.all([first, second]);
     expect(world.placer.placed.map((move) => move.id)).toEqual(['1', '2']);
     expect(world.placer.maxActive).toBe(1);
+  });
+});
+
+/** c-win F2 (031159): Windows gives the handle of a closed window to a new one, of the same program too: a window that was arranged is told from it by a mark, held while it can be put back. */
+describe('the marks on the windows that are arranged', () => {
+  const tileTwoRequest: ArrangeRequest = {
+    operation: { kind: 'tile', how: 'side-by-side' },
+    subject: { kind: 'apps', names: ['chrome', 'notepad'] },
+  };
+  const marked = (world: WindowsWorld): string[] => [...world.placer.marks.keys()].sort();
+
+  it('are held for the windows that can be put back, and for no other, until they are put back', async () => {
+    const world = threeWindows();
+    world.placer.answers.set('3', { ok: false, reason: 'refused' });
+    await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['chrome', 'notepad', 'code'] },
+      },
+      world.signal,
+    );
+    expect(marked(world)).toEqual(['1', '2']);
+    await world.arranger.undo(world.signal);
+    expect(marked(world)).toEqual([]);
+  });
+
+  it('are let go when a request is refused after the windows were looked at', async () => {
+    const world = threeWindows();
+    expect(
+      await world.arranger.arrange(
+        {
+          operation: { kind: 'monitor', to: 'next' },
+          subject: { kind: 'apps', names: ['chrome'] },
+        },
+        world.signal,
+      ),
+    ).toEqual({ ok: false, reason: 'one-monitor' });
+    expect(marked(world)).toEqual([]);
+  });
+
+  it('keep a new window that is given the handle of one that was arranged from being put back', async () => {
+    const world = threeWindows();
+    await world.arranger.arrange(tileTwoRequest, world.signal);
+    const left = world.placer.standings.get('1')?.frame ?? LEFT_HALF;
+    world.placer.reuse('1', left);
+    expect(await world.arranger.undo(world.signal)).toEqual({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'restored' },
+        { app: 'chrome', result: 'gone' },
+      ],
+    });
+    expect(world.placer.restored.map((entry) => entry.id)).toEqual(['2']);
+  });
+
+  it('keep a window that is given the handle of one that was looked at from being moved', async () => {
+    const world = threeWindows();
+    world.placer.during = () => world.placer.reuse('1', { x: 0, y: 0, width: 500, height: 500 });
+    world.arranger.noteForeground();
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result: 'gone' }],
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it.each([
+    [
+      'it is half an hour old',
+      (world: WindowsWorld) => {
+        world.clock.now += 30 * MINUTE + 1;
+        world.arranger.hasUndo();
+      },
+    ],
+    [
+      'the switch is turned off',
+      (world: WindowsWorld) => {
+        world.policy.enabled = false;
+        world.arranger.refresh();
+      },
+    ],
+    ['a private session ends', (world: WindowsWorld) => world.arranger.endPrivateSession()],
+  ] as const)('are let go when what was written down is: when %s', async (_when, happens) => {
+    const world = threeWindows();
+    await world.arranger.arrange(tileTwoRequest, world.signal);
+    expect(marked(world)).toEqual(['1', '2']);
+    happens(world);
+    expect(marked(world)).toEqual([]);
+  });
+
+  it('stay on the windows that a stop did not reach, which are kept to be put back, and are let go once they are', async () => {
+    const world = threeWindows();
+    await world.arranger.arrange(tileTwoRequest, world.signal);
+    const stop = new AbortController();
+    const restore = world.placer.restore.bind(world.placer);
+    world.placer.restore = (window, token, signal) => {
+      stop.abort();
+      return restore(window, token, signal);
+    };
+    await world.arranger.undo(stop.signal);
+    expect(marked(world)).toEqual(['1']);
+    world.placer.restore = restore;
+    await world.arranger.undo(world.signal);
+    expect(marked(world)).toEqual([]);
   });
 });
 

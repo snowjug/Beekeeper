@@ -384,6 +384,13 @@ describe('a processor that is busy', () => {
     expect(drafts).toEqual([]);
   });
 
+  it('does not say that no program stands out when the programs could not be read', () => {
+    const health = healthOf(machine({ programs: [], baseCpu: 85 }), START);
+    const [output] = analyze({ health, programs: null, policy, book: new EvidenceBook() });
+    expect(output?.finding.summary).toContain('Which programs use it could not be read.');
+    expect(output?.finding.summary).not.toContain('stands out');
+  });
+
   it('is a problem when it is very busy, and offers nothing for a program that it leaves alone', () => {
     const world = machine({
       baseCpu: 2,

@@ -236,12 +236,14 @@ export class WorkflowStore {
   /**
    * For a file that is damaged: it is put aside (never deleted) and the store begins again, when `revision` is the one of the view that the user acted on and the file is still the damaged file that
    * was seen. Only a damaged file is put aside: one that is locked or not readable may be fine at the next look. A file that is another one by now is not put aside, and what the store holds of it is
-   * read again at the next look.
+   * read again at the next look. As the other changes, it is not made when the mode changed since it was asked.
    */
   startFresh(revision: number): Promise<StartFreshOutcome> {
+    const ticket = this.asking();
     return this.locked<StartFreshOutcome>(
       () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
+        if (this.stale(ticket)) return { outcome: 'failed' };
         const load = this.known();
         if (this.revised !== revision) return { outcome: 'changed' };
         if (load.state !== 'damaged') return { outcome: 'not-needed' };

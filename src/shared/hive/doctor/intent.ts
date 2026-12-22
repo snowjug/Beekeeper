@@ -283,7 +283,8 @@ export function wantsDoctor(text: string): boolean {
     eventsTroubleOf(flat) ||
     startupTroubleOf(flat) ||
     servicesTroubleOf(flat) ||
-    crashTroubleOf(flat)
+    crashTroubleOf(flat) ||
+    reportAskOf(flat)
   );
 }
 
@@ -447,6 +448,23 @@ export function wantsCrashes(text: string): boolean {
 function crashTroubleOf(flat: string): boolean {
   if (ANOTHER_DEVICE.test(flat)) return false;
   return CRASH_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/** A request to save what the doctor found (DO-15): "save a diagnostic report", "write a report of what you found". */
+const REPORT_ASKS: readonly RegExp[] = [
+  /\b(?:save|make|write|create|export|generate) (?:me )?(?:a |the )?(?:diagnostic|diagnostics|diagnosis|pc|computer|health|troubleshooting) report\b/,
+  /\b(?:save|make|write|create) (?:me )?(?:a |the )?report (?:of|on|about) (?:what you (?:found|checked)|the (?:check|checks|diagnosis)|my (?:pc|computer))\b/,
+  /\bsave (?:what you (?:found|checked)|the diagnosis|the results of the checks?)\b/,
+];
+
+export function wantsReport(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && reportAskOf(asked.flat);
+}
+
+function reportAskOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return REPORT_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /**

@@ -7,6 +7,8 @@ import { FeatureList, type FeatureItem } from '../ui/FeatureList';
 import { InlineNotice } from '../ui/InlineNotice';
 import { LinkButton } from '../ui/LinkButton';
 import { SectionPage } from '../ui/SectionPage';
+import { HealthGroup } from './doctor/HealthGroup';
+import { RememberedGroup } from './doctor/RememberedGroup';
 
 const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
@@ -32,7 +34,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'sparkle',
     title: 'Where what it finds goes',
-    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. What it finds is forgotten when the task ends, when you switch the doctor off, and half an hour after it was found, and a task that goes on after that does not give it to a model again. What the answer of the task says of it stays with the finished task, in memory only (the last ten tasks, and none in a private session), until Beekeeper ends.',
+    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. What it finds is forgotten when the task ends, when you switch the doctor off, and half an hour after it was found, and a task that goes on after that does not give it to a model again. What the answer of the task says of it stays with the finished task, in memory only (the last ten tasks, and none in a private session), until Beekeeper ends. A diagnostic report is written only when you ask for one, to Documents\\Beekeeper\\Reports, and stays there until you delete it.',
   },
   {
     icon: 'wifi',
@@ -51,7 +53,7 @@ export function DoctorSection() {
     <SectionPage section="doctor">
       <SettingsGroup
         title="PC doctor"
-        footer="Every look at your PC, every program that it closes and every startup entry that it turns off goes through Guardian: the questions, read-only mode, the apps that you never want touched and the audit log all apply, and Esc stops everything. It is off until you turn it on."
+        footer="Every look that a task takes at your PC, every program that it closes and every startup entry that it turns off goes through Guardian: the questions, read-only mode, the apps that you never want touched and the audit log all apply, and Esc stops everything. It is off until you turn it on."
       >
         <ToggleRow
           label="Let tasks check this PC"
@@ -115,7 +117,19 @@ export function DoctorSection() {
             onChange={(on) => setDoctor('internetChecks', on)}
           />
         ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Remember what the doctor finds"
+            description="On this PC, sealed for your Windows account, Beekeeper notes which kinds of problem your checks found and on what day (never a program’s name or a figure), and says when one comes back. What is said of it goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Nothing is noted or said in a private session."
+            checked={doctor.remember}
+            onChange={(on) => setDoctor('remember', on)}
+          />
+        ) : null}
       </SettingsGroup>
+
+      {doctor.enabled ? <HealthGroup /> : null}
+
+      <RememberedGroup on={doctor.enabled && doctor.remember} />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

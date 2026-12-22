@@ -5,6 +5,7 @@
  */
 import { win32 } from 'node:path';
 import type { Logger } from '@shared/logger';
+import type { HistoryStore } from '../hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '../hive/doctor/service';
 import { createDoctorTools } from '../hive/doctor/tools';
 import type { ToolFamily } from '../hive/tools/family';
@@ -13,6 +14,7 @@ import { createPowerShellRunner, type PowerShellRunner } from '../system/powersh
 import { createCollectors } from './collectors';
 import { createFixPorts } from './fixes';
 import { createProgramPolicy } from './policy';
+import { createReportStore } from './reportStore';
 
 export interface DoctorOptions {
   /** The folder that holds `scripts/`: the resources of the app when it is packaged, the folder `resources` of the project when it is not. */
@@ -37,6 +39,14 @@ export interface DoctorOptions {
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** Runs something once after a while, and gives the way to call it off. Default: a timer that does not keep the program alive. */
   later?: (milliseconds: number, run: () => void) => () => void;
+  /** The folder of the user's documents, where a saved report goes; without it no report is offered. */
+  documents?: () => string;
+  /** A private session is on now: no report is saved in one. */
+  privateNow?: () => boolean;
+  /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. */
+  mayChange?: () => boolean;
+  /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. */
+  history?: HistoryStore;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -113,9 +123,19 @@ export function createDoctor(options: DoctorOptions): Doctor {
     later: options.later ?? runLater,
     newId: options.newId,
     logger: options.logger,
+    ...(options.history === undefined ? {} : { history: options.history }),
   });
   return {
     service,
-    family: createDoctorTools({ service, enabled: options.enabled, internetChecks }),
+    family: createDoctorTools({
+      service,
+      enabled: options.enabled,
+      internetChecks,
+      ...(options.privateNow === undefined ? {} : { privateNow: options.privateNow }),
+      ...(options.mayChange === undefined ? {} : { mayChange: options.mayChange }),
+      ...(options.documents === undefined
+        ? {}
+        : { reports: createReportStore({ documents: options.documents }) }),
+    }),
   };
 }

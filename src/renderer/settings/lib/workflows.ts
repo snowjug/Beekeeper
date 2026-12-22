@@ -4,6 +4,7 @@ import type {
   HistoryTrouble,
   WorkflowChangeRefusal,
   WorkflowRunRefusal,
+  WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
 import type { WorkflowExportRefusal, WorkflowImportRefusal } from '@shared/hive/workflowTransfer';
@@ -77,6 +78,44 @@ export const IMPORT_KEPT_WORDS: Readonly<Record<'saved' | 'unchanged', string>> 
     'The workflow is kept, and it is in the list below. It runs only after you confirm every step in a window of Windows.',
   unchanged: 'You have this workflow already, so nothing was changed.',
 };
+
+/**
+ * What the page says of what the last run of a workflow changed when none of it was put back, for each answer of the closed list. Nothing is said when the user did not confirm: they pressed Cancel, and
+ * know it. None of it repeats a word that a workflow or a failure wrote.
+ */
+export const UNDO_REFUSAL_WORDS: Readonly<Record<WorkflowUndoRefusal, string | null>> = {
+  private:
+    'A private session is on, so nothing was put back. End it to put back what a run changed.',
+  busy: 'Beekeeper is busy with a task or with a window that asks you something, so nothing was put back. Try again when it is done.',
+  missing:
+    'That workflow is not there any more, or it has not been run since Beekeeper started, so nothing was put back.',
+  'not-needed':
+    'There is nothing of the last run left to put back: it changed nothing that can be, all of it was put back, or the changes are too old.',
+  declined: null,
+  changed:
+    'What you were asked about is not what is there any more (the workflow was changed or deleted, or a private session or the switch came while the window was open), so nothing was put back.',
+  'read-only':
+    'Read-only mode is on (Settings > Guardian), so nothing was put back. Turn it off there and try again.',
+  unavailable: 'Something went wrong, so nothing was put back.',
+};
+
+/**
+ * What the page says when the changes of a run were asked to be put back: how many were, and how many were left as they are (changed again since, too old, or not possible), or, when it was stopped (a stop, or a
+ * private session that began), how many were put back before it was and that the rest was left as it is.
+ */
+export function undoneWords(undone: number, left: number, stopped = false): string {
+  const was = left === 1 ? 'was' : 'were';
+  const asIs = left === 1 ? 'it is' : 'they are';
+  if (stopped) {
+    return undone === 0
+      ? 'Nothing was put back: it was stopped first.'
+      : `Put back ${undone} of ${undone + left} changes, and then it was stopped. ${left} ${was} left as ${asIs}.`;
+  }
+  const rest = `${was} left as ${asIs} (changed again since, too old, or not possible).`;
+  if (left === 0) return `Put back ${pluralize(undone, 'change')}.`;
+  if (undone === 0) return `Nothing was put back: ${left} ${rest}`;
+  return `Put back ${undone} of ${undone + left} changes. ${left} ${rest}`;
+}
 
 export const SOURCE_WORDS: Readonly<Record<WorkflowSource, string>> = {
   'saved-task': 'kept from a task',

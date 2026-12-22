@@ -18,9 +18,9 @@ describe('SECURITY.md and the channels of the workflows', () => {
 
   it('says which window each of the channels that change something is for, and that no page can press the window that confirms it', () => {
     expect(security).toContain(
-      'the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory` and `workflows:startFreshHistory`, the assistant window for `workflows:saveTask`',
+      'the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the assistant window for `workflows:saveTask`',
     );
-    expect(security).toContain('each of the eleven channels is open to one window alone');
+    expect(security).toContain('each of the twelve channels is open to one window alone');
     expect(security).toContain('with Cancel as the default');
   });
 
@@ -37,5 +37,22 @@ describe('SECURITY.md and the channels of the workflows', () => {
       'the stamp is compared with the history again when the user has answered, in the same turn as the change',
     );
     expect(security).toContain('only the history is touched, never a workflow');
+  });
+
+  it('says that what a run changed is put back only from what Guardian recorded of that run, only on a yes that is compared again in the same turn, and never in a private session or while a task is under way', () => {
+    expect(security).toContain('What a run changed can be put back from the row of its workflow');
+    expect(security).toContain('what Guardian recorded of that task');
+    expect(security).toContain(
+      'puts back only on a yes, after comparing the mode and the store again in the same turn',
+    );
+    expect(security).toContain('while a task is under way or when one began meanwhile');
+    expect(security).toContain('it is refused in a private session');
+    expect(security).toContain(
+      'A stop, or a private session that begins, ends what is being put back',
+    );
+    expect(security).toContain('the register begins no change after the one that was stopped');
+    expect(security).toContain(
+      'for a private session the service ends the series by the signal that it gave the register',
+    );
   });
 });

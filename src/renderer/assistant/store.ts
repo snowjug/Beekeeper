@@ -28,6 +28,14 @@ export interface Notice {
   onAction?: () => void;
 }
 
+/** A live conversation (LV-02): the microphone streams to `host` while its answers play. */
+export interface LiveView {
+  state: 'connecting' | 'on';
+  host: string | null;
+  /** The words of the model's last answer. Data: shown as text. */
+  words: string;
+}
+
 export interface AssistantState {
   /** Drives the enter/exit animation of the bar. */
   visible: boolean;
@@ -38,6 +46,8 @@ export interface AssistantState {
   speaking: boolean;
   /** The voice loop is a conversation: it listens again after every answer until it is ended. The voice system keeps this in step with it. */
   conversation: boolean;
+  /** A live conversation is being connected or is on (the voice system keeps this). `listening` is not used for it. */
+  live: LiveView | null;
   /** The voice loop listens for the answer to this question of a task (the next words are that answer, and no request). */
   answering: { taskId: string; questionId: number } | null;
   pending: boolean;
@@ -73,6 +83,7 @@ export interface AssistantActions {
   setListening: (listening: boolean) => void;
   setSpeaking: (speaking: boolean) => void;
   setConversation: (conversation: boolean) => void;
+  setLive: (live: LiveView | null) => void;
   setAnswering: (answering: AssistantState['answering']) => void;
   setPending: (pending: boolean) => void;
   setPinned: (pinned: boolean) => void;
@@ -136,6 +147,7 @@ const initial: AssistantState = {
   listening: false,
   speaking: false,
   conversation: false,
+  live: null,
   answering: null,
   pending: false,
   pinned: false,
@@ -164,6 +176,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setListening: (listening) => set({ listening }),
   setSpeaking: (speaking) => set({ speaking }),
   setConversation: (conversation) => set({ conversation }),
+  setLive: (live) => set({ live }),
   setAnswering: (answering) => set({ answering }),
   setPending: (pending) => set({ pending }),
   setPinned: (pinned) => set({ pinned }),
@@ -253,6 +266,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       focus: state.focus,
       // Whether a conversation is on is the voice loop's to say, and a new showing of the bar does not end it.
       conversation: state.conversation,
+      live: state.live,
       showCount: state.showCount,
     })),
 }));

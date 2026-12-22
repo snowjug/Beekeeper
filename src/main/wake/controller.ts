@@ -25,6 +25,7 @@ export interface WakeWordDeps {
 }
 
 const INVALID_PHRASE = 'The wake phrase is not valid. Choose another one in Settings > Voice.';
+const MICROPHONE_OFF = 'The microphone is switched off in Settings > Guardian.';
 
 /**
  * Decides when the wake-word worker runs (spec 4.3): only when the setting is on and the voice model
@@ -51,6 +52,10 @@ export class WakeWordController {
 
     if (!voice.wakeWord) {
       this.shutDown({ state: 'off' });
+      return;
+    }
+    if (!voice.microphoneAllowed) {
+      this.shutDown({ state: 'off', message: MICROPHONE_OFF });
       return;
     }
     if (modelUrl === null) {
@@ -96,7 +101,9 @@ export class WakeWordController {
 
   /** Status from the worker window. */
   handleStatus(status: WorkerStatus): void {
-    if (!this.deps.getSettings().voice.wakeWord) return;
+    const { voice } = this.deps.getSettings();
+    // A worker that is being closed may still say what it heard a moment before.
+    if (!voice.wakeWord || !voice.microphoneAllowed) return;
     // What the worker says goes to Settings with the status; it is not logged, since it can hold a path or a device.
     if (status.state === 'error') this.deps.logger.warn('Wake word error');
     // The worker may say that it is armed a moment after the pause that it was told of: while that holds it is not, and a wake that

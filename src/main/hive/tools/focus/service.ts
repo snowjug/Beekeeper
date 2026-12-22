@@ -101,8 +101,11 @@ export interface FocusDeps {
 export interface Focus {
   /** Why focus cannot begin now, or null. */
   unavailable(): FocusRefusal | null;
-  /** Begins focus, or begins it again from now when it is on. */
-  start(request: { durationMs?: number }): StartOutcome;
+  /**
+   * Begins focus, or begins it again from now when it is on. The programs that it keeps minimized are the ones that the settings name now, or `apps` instead, when whoever starts it was asked about just those (a
+   * task of the Queen: none while arranging windows is off, so that switching it on later minimizes nothing that was not asked about).
+   */
+  start(request: { durationMs?: number; apps?: readonly string[] }): StartOutcome;
   /** Puts the end of focus that is on later by this much. */
   extend(extraMs: number): ExtendOutcome;
   /** Ends focus, whoever asks and whatever the switch and the mode say. Null when it was not on. */
@@ -201,6 +204,7 @@ export function createFocus(deps: FocusDeps): Focus {
   function wind(mine: Session): void {
     mine.control.abort();
     mine.keeperControl.abort();
+    mine.keeper?.end();
     mine.cancelLook?.();
     mine.cancelLook = null;
   }
@@ -300,7 +304,7 @@ export function createFocus(deps: FocusDeps): Focus {
     return deps.windows?.unavailable() === null ? 'keeping' : 'windows-off';
   }
 
-  function start(request: { durationMs?: number }): StartOutcome {
+  function start(request: { durationMs?: number; apps?: readonly string[] }): StartOutcome {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
     const length = clampFocusMs(request.durationMs ?? DEFAULT_FOCUS_MS);
@@ -309,7 +313,7 @@ export function createFocus(deps: FocusDeps): Focus {
     if (before !== null) wind(before);
     // What was held before a start that begins it again is still held: it is one focus to the person.
     else hold = deps.notifier.hold();
-    const apps = [...deps.policy().apps];
+    const apps = [...(request.apps ?? deps.policy().apps)];
     const keeper =
       apps.length > 0 && deps.windows !== undefined ? deps.windows.keeper(apps) : undefined;
     const now = deps.now();
@@ -358,6 +362,7 @@ export function createFocus(deps: FocusDeps): Focus {
     // A stop that finds nothing being kept (arranging windows is off, the windows cannot be looked at) ends the keeping all the same, so that turning arranging windows on does not bring it back, but has nothing to count.
     const wasKeeping = mine.keeping === 'keeping';
     mine.keeperControl.abort();
+    mine.keeper.end();
     mine.keeping = 'stopped';
     emit();
     return wasKeeping && !mine.private;

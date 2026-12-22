@@ -69,4 +69,23 @@ describe('app.ts', () => {
       'reviewer: createStepReviewer({ model: chat, hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text), }),',
     );
   });
+
+  // GU-06: every picture that the user takes goes through the same check of the windows.
+  it('takes the screenshots, Capture Studio pictures and Circle pictures through the black-out of the programs that are never touched', () => {
+    expect(app).toContain('enabled: () => settings.get().guardian.coverInCaptures,');
+    expect(app).toContain('isOffLimits(settings.get().guardian, {');
+    expect(app).toContain('const capture = await takePicture(displayUnderCursor());');
+    expect(app).toContain('logger, capture: takePicture,');
+    expect(
+      app.match(/captureDisplay\(display, screen\.getAllDisplays\(\), logger\)/g),
+    ).toHaveLength(3);
+  });
+
+  // GU-01: the switch of the microphone reaches the permissions, and what holds the microphone lets go of it.
+  it('denies the microphone to every page while it is switched off, and takes it from the dictation and the assistant', () => {
+    expect(app).toContain('microphoneAllowed: () => settings.get().voice.microphoneAllowed,');
+    expect(app).toContain(
+      "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); windows.send('assistant', 'assistant:stopListening', { submit: false }); }",
+    );
+  });
 });
