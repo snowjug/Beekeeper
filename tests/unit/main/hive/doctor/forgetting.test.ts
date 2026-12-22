@@ -3,8 +3,9 @@
  * after that (it was waiting for an answer, or paused) has its conversation cleared of it, and of what the model said or asked after it; what the user said, and how each step ended, stay.
  */
 import { describe, expect, it } from 'vitest';
+import { AiError } from '@main/ai/errors';
 import type { ChatMessage, ChatRequest } from '@main/ai/chat';
-import type { RunEvent } from '@main/ai/fallback';
+import { streamWithFallback, type RunEvent } from '@main/ai/fallback';
 import type { GuardTask } from '@main/guardian/gate';
 import { TaskTree } from '@main/guardian/tree';
 import { createDoctorTools } from '@main/hive/doctor/tools';
@@ -16,8 +17,9 @@ import {
 } from '@main/hive/queen/forgetting';
 import { runPlan } from '@main/hive/queen/planner';
 import { Toolbox } from '@main/hive/tools/toolbox';
+import { describeDiagnosis } from '@shared/hive/doctor/describe';
 import { createFakeLogger } from '../../commands/helpers';
-import { asks, says, textOf } from '../agents/support/world';
+import { agentWorld, asks, MODEL, says, textOf } from '../agents/support/world';
 import { queenWorld } from '../agents/support/queen';
 import { call, done, text } from '../tools/support/queenHarness';
 import { setup, type Setup } from './support';
@@ -151,6 +153,96 @@ describe('what the doctor found, in a task that goes on', () => {
     expect(after(built.requests[2]?.messages)).toContain('ERROR_ACCESS_DENIED');
     expect(toolNames(built, 2)).toContain('explain_error');
     expect(toldAfter(built, 1)).toContain('ERROR_ACCESS_DENIED');
+  });
+});
+
+// c-adv 044324 F1: the next provider of a fallback was sent the request as it was made, with what the doctor found, though the doctor was switched off while the first one was asked.
+describe('a request that is tried on another provider', () => {
+  it('does not give the next one what was forgotten while the first was asked', async () => {
+    const pc = setup();
+    const w = agentWorld();
+    const one = { ...MODEL, id: 'one' };
+    const two = { ...MODEL, id: 'two' };
+    const sent: ChatRequest[] = [];
+    let turns = 0;
+    await runPlan(
+      {
+        model: {
+          async *run(request, signal) {
+            if (turns++ === 0) {
+              yield* asks('check_pc', {});
+              return;
+            }
+            yield* streamWithFallback([one, two], request, signal, {
+              open: (info) => ({
+                info,
+                async *stream(attempt) {
+                  await Promise.resolve();
+                  sent.push(attempt);
+                  if (info.id === 'one') {
+                    pc.state.enabled = false;
+                    pc.service.disable();
+                    throw new AiError('timeout', 'the first provider failed');
+                  }
+                  yield { type: 'text', delta: 'Done.' };
+                  yield { type: 'done', reason: 'stop' };
+                },
+              }),
+            });
+          },
+        },
+        toolbox: new Toolbox([]),
+        runTool: async () => {
+          const result = await pc.service.diagnose('task:root', w.root.signal);
+          if (!result.ok) throw new Error(result.reason);
+          return {
+            tool: 'check_pc',
+            status: 'done',
+            summary: 'Checked',
+            observation: describeDiagnosis(result.diagnosis).text,
+            cards: [],
+            forget: pc.service.forgetting(),
+          };
+        },
+        newId: () => 'id',
+        logger: createFakeLogger(),
+      },
+      w.root,
+      { system: 'SYSTEM', instruction: 'Check my slow computer' },
+      { proceed: () => Promise.resolve(true), amendments: () => [], elapsedMs: () => 0 },
+      () => undefined,
+    );
+    expect(sent).toHaveLength(2);
+    expect(conversation(sent[0]?.messages)).toContain('mem.used');
+    expect(conversation(sent[1]?.messages)).not.toContain('mem.used');
+    expect(conversation(sent[1]?.messages)).toContain(FORGOTTEN_RESULT);
+    // The request that providers are given says nothing of how it is made.
+    expect(sent[1]).not.toHaveProperty('refresh');
+  });
+});
+
+// c-adv 044324 F2: a note that the planner wrote from its own check was handed to a bee with no limit on how long it is kept.
+describe('a note that was written from what the doctor found', () => {
+  it('is cleared from the bee when what it was written from is forgotten', async () => {
+    const pc = setup();
+    const w = queenWorld({
+      families: [createDoctorTools({ service: pc.service, enabled: () => pc.state.enabled })],
+      turns: [
+        asks('check_pc', {}),
+        asks('delegate', { bee: 'worker', note: 'Chrome uses 9.8 GB (mem.used). Compare it.' }),
+        () => {
+          pc.state.enabled = false;
+          pc.service.disable();
+          return asks('calculate', { expression: '1 + 1' });
+        },
+        says('Done comparing.'),
+        says('Done.'),
+      ],
+    });
+    await w.say('My computer is slow, investigate and compare the memory use.');
+    expect(after(w.requests[2]?.messages)).toContain('Chrome uses 9.8 GB');
+    expect(after(w.requests[3]?.messages)).not.toContain('Chrome uses 9.8 GB');
+    expect(after(w.requests[4]?.messages)).not.toContain('Chrome uses 9.8 GB');
   });
 });
 
