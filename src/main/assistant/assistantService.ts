@@ -1,8 +1,8 @@
-import type { AnswerCard, Card, CommandResult, ConversationTurn } from '@shared/cards';
+import type { AnswerCard, Card, CommandResult, ConversationTurn, TaskCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { ACTION_CATALOG } from '@shared/guardian/actions';
 import { inSeveralSteps } from '@shared/hive/intent';
-import { isTaskStatusActive, taskCardOf } from '@shared/hive/task';
+import { isTaskStatusActive, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
@@ -16,6 +16,7 @@ import type { StartResult } from '../hive/queen/manager';
 import type { MemoryAnswer } from '../memory/assistant';
 import { parseMemoryRequest, type MemoryRequest } from '../memory/grammar';
 import { watchReadOnly } from './readOnlyServices';
+import { TaskRows, type TaskEnd, type TaskRow } from './taskHistory';
 
 /** Streams an AI answer into an AnswerCard (implemented by the Azure OpenAI service). */
 export interface AnswerStreamer {
@@ -88,6 +89,8 @@ export interface AssistantServiceDeps {
    */
   memory?: MemoryPort | null;
   emitStream: (event: StreamEvent) => void;
+  /** The saved requests were changed by the service itself (a task that a request started is over): the bar, which may show them, is told. */
+  historyChanged?: () => void;
   /** A private session is on: nothing that is asked is saved. Default: never. */
   isPrivate?: () => boolean;
   /**
@@ -186,8 +189,31 @@ export class AssistantService {
   private activeStreams = 0;
   /** The requests to the memory that have not been answered: what the emergency stop reaches (see `cancelMemory`), and whether the change of each has begun. */
   private readonly memoryRuns = new Set<{ controller: AbortController; committing: boolean }>();
+  /** The saved requests whose task is not over yet (UX-15). */
+  private readonly taskRows = new TaskRows((row, end) => this.noteTaskEnd(row, end));
 
   constructor(private readonly deps: AssistantServiceDeps) {}
+
+  /** Given to `queen.manager.onChange`: writes how a task that a saved request started went beside that request, once it is over. */
+  readonly followTask = (view: TaskView, { isPrivate }: { isPrivate: boolean }): void => {
+    this.taskRows.changed(view, isPrivate);
+  };
+
+  /**
+   * The rules of saving the request are those of writing how its task went: nothing more is written of a task that became private, and nothing after a change of the history switch, a clear or a private
+   * session. The row then says nothing of the task.
+   */
+  private noteTaskEnd(row: TaskRow, end: TaskEnd): void {
+    const keep =
+      !end.isPrivate &&
+      row.generation === this.generation &&
+      row.epoch === this.historyEpoch &&
+      this.deps.getSettings().privacy.saveHistory &&
+      !(this.deps.isPrivate?.() ?? false);
+    if (this.deps.getServices().history.noteTask(row.id, keep ? end.outcome : null)) {
+      this.deps.historyChanged?.();
+    }
+  }
 
   getLastAnswerText(): string | null {
     return this.last?.text ?? null;
@@ -426,6 +452,8 @@ export class AssistantService {
     // Private when the request began in a private session, and also when one began while it ran.
     const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
     const commandId = intent?.command.id ?? null;
+    // A request that the Queen took as a task has its card: how the task goes is written beside the request once it is over (UX-15).
+    const task = result.cards.find((card): card is TaskCard => card.kind === 'task')?.task;
     const saved =
       // The history counts as it was when the request began and as it is now, and as it was all the time between: one that was off when it was asked is not saved because it was switched on while it ran, one that was
       // switched off meanwhile does not get it, and neither does one for which the switch was turned off and on again (the settings are replaced, not changed, so the ones that were read first are not these).
@@ -440,8 +468,12 @@ export class AssistantService {
             source: source === 'chip' ? 'text' : source,
             commandId,
             summary: summarizeCards(result.cards),
+            ...(task === undefined ? {} : { task: { state: 'running' as const, steps: 0 } }),
           })
         : null;
+    if (saved !== null && task !== undefined) {
+      this.taskRows.started(task.id, { id: saved.id, generation, epoch: historyEpoch });
+    }
     const turn: ConversationTurn = {
       id: this.deps.newId(),
       at: now.getTime(),

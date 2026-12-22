@@ -5,14 +5,15 @@ import { Button, IconButton } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { useController } from './context';
 import { ConversationGroup } from './history/ConversationGroup';
-import { dayLabel, shownWords, SOURCE_WORDS } from './history/words';
+import { dayLabel, detailOf, shownWords, SOURCE_WORDS } from './history/words';
 import { useAssistantStore, type HistoryFilter } from './store';
 
-const FILTERS: HistoryFilter[] = ['all', 'text', 'voice', 'circle'];
+const SOURCES: HistoryEntry['source'][] = ['text', 'voice', 'circle'];
 
 /**
  * The saved requests (spec 4.9) as a timeline (ME-03, ME-09): by day and, in a day, by conversation (the requests with no more than half an hour between them, made of the whole list before anything is
- * searched for or filtered), found by words that are marked in what matched, filtered by how they were said, and deleted one by one or a conversation at a time; and a clear of all of them.
+ * searched for or filtered), found by words that are marked in what matched, filtered by how they were said or to the ones that started a task (UX-15), and deleted one by one or a conversation at a time;
+ * and a clear of all of them.
  */
 export function HistoryPanel() {
   const controller = useController();
@@ -27,15 +28,26 @@ export function HistoryPanel() {
 
   const words = useMemo(() => searchWords(query), [query]);
   const sources = useMemo(() => new Set(history.map((entry) => entry.source)), [history]);
-  // The filter is there when the requests were said in more than one way, and offers those that there are requests of; a way that no request is left of is no filter.
-  const filtering = sources.size > 1;
-  const active: HistoryFilter = filter === 'all' || sources.has(filter) ? filter : 'all';
+  const tasks = useMemo(
+    () => history.filter((entry) => entry.task !== undefined).length,
+    [history],
+  );
+  // The filters are offered when they can make a difference: by how a request was said when the requests were said in more than one way, and to tasks when some requests started one and some did not. A filter
+  // that nothing is left of is no filter.
+  const filters: HistoryFilter[] = [
+    'all',
+    ...(sources.size > 1 ? SOURCES.filter((one) => sources.has(one)) : []),
+    ...(tasks > 0 && tasks < history.length ? (['tasks'] as const) : []),
+  ];
+  const filtering = filters.length > 1;
+  const active: HistoryFilter = filters.includes(filter) ? filter : 'all';
   const days = useMemo(
     () =>
       timelineOf(history, {
         keep: (entry) =>
-          (active === 'all' || entry.source === active) &&
-          hasWords(words, entry.text, entry.summary),
+          (active === 'all' ||
+            (active === 'tasks' ? entry.task !== undefined : entry.source === active)) &&
+          hasWords(words, entry.text, detailOf(entry)),
       }),
     [history, words, active],
   );
@@ -118,7 +130,7 @@ export function HistoryPanel() {
 
       {filtering ? (
         <div role="group" aria-label="Show" className="mx-1 mb-2 flex flex-wrap gap-1.5">
-          {FILTERS.filter((one) => one === 'all' || sources.has(one)).map((one) => (
+          {filters.map((one) => (
             <Button
               key={one}
               size="sm"
@@ -126,7 +138,7 @@ export function HistoryPanel() {
               aria-pressed={active === one}
               onClick={() => controller.setHistoryFilter(one)}
             >
-              {one === 'all' ? 'All' : SOURCE_WORDS[one]}
+              {one === 'all' ? 'All' : one === 'tasks' ? 'Tasks' : SOURCE_WORDS[one]}
             </Button>
           ))}
         </div>

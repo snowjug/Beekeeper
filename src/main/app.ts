@@ -634,6 +634,8 @@ export function bootstrap(mainDir: string): AppContext {
     // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
     stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
+    // The bar may show the history (pinned, say) when a task that a request started is over: it is told to read it again.
+    historyChanged: () => windows.send('assistant', 'assistant:historyChanged', null),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
@@ -1217,6 +1219,8 @@ export function bootstrap(mainDir: string): AppContext {
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
   });
+  // How a task that a saved request started went is written beside that request in the history (UX-15).
+  queen.manager.onChange(assistantService.followTask);
   memory.handle(router);
   learned.handle(router);
   workflows.handle(router);

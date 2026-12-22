@@ -452,7 +452,12 @@ function bar(learned: Learned) {
       launchApp,
     }),
     usage: learned.usage,
-    history: { add: history, list: vi.fn(() => []), clear: vi.fn(() => 0) },
+    history: {
+      add: history,
+      noteTask: vi.fn(() => true),
+      list: vi.fn(() => []),
+      clear: vi.fn(() => 0),
+    },
   });
   const logger = createFakeLogger();
   let counter = 0;

@@ -1,8 +1,23 @@
-/** The words of the list of the saved requests in the bar (ME-03, ME-09): the days, the clock times, the counts and what is said of a delete. They are made of numbers and of fixed words, and of nothing that was asked. */
+/** The words of the list of the saved requests in the bar (ME-03, ME-09): the days, the clock times, the counts and what is said of a delete and of a task. They are made of numbers and of fixed words, and of nothing that was asked. */
+import type { HistoryEntry, HistoryTask } from '@shared/cards';
 import { dayKeyOf } from '@shared/hive/extras/timeline';
 
 /** How a request was said, in a word, for the filter and for what a screen reader is told of a request. */
 export const SOURCE_WORDS = { text: 'Typed', voice: 'Voice', circle: 'Circle' } as const;
+
+/** How the task that a request started went, in a word and its number of steps. */
+export function taskWords({ state, steps }: HistoryTask): string {
+  if (state === 'running') return 'Task under way';
+  const count = `${steps} ${steps === 1 ? 'step' : 'steps'}`;
+  if (state === 'done') return steps === 0 ? 'Task done' : `Task done in ${count}`;
+  const what = state === 'failed' ? 'Task failed' : 'Task stopped';
+  return steps === 0 ? what : `${what} after ${count}`;
+}
+
+/** The second line of a row, which the search looks at: how its task went, or the first line of the answer. */
+export function detailOf(entry: HistoryEntry): string {
+  return entry.task === undefined ? entry.summary : taskWords(entry.task);
+}
 
 const requests = (count: number): string => `${count} ${count === 1 ? 'request' : 'requests'}`;
 const conversations = (count: number): string =>

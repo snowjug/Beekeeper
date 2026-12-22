@@ -100,7 +100,7 @@ export function PrivacySection() {
       <SettingsGroup title="Your data">
         <ToggleRow
           label="Save conversation history"
-          description="Keeps your last 200 requests on this PC so the Up arrow can recall them. Turn off to stop saving new ones. It also lets Beekeeper keep the numbers of how each task went, until Beekeeper closes (Settings > Hive)."
+          description="Keeps your last 200 requests on this PC so the Up arrow can recall them, and, for a request that started a task, whether the task was done and how many steps it took. Turn off to stop saving new ones. It also lets Beekeeper keep the numbers of how each task went, until Beekeeper closes (Settings > Hive)."
           checked={privacy.saveHistory}
           onChange={(on) => setPrivacy('saveHistory', on)}
         />
