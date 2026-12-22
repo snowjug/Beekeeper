@@ -3056,6 +3056,8 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
 
 ### TO-06: Intelligent file organization
 
+`tests/e2e/fileChanges.spec.ts` sorts a folder of its own (given to the app as Downloads) in the built app, undoes the sorting, renames its files and puts the names back. By hand:
+
 Set-up: **Organize files and folders** switched on in Settings > Tools (it is a switch of its own: **Look for files and folders** does not turn it on). In Downloads, all of them last
 changed more than a minute ago: `Report 2026.pdf`, `photo café.JPG`, `budget.xlsx`, `talk.pptx`, `song.mp3`, `clip.mp4`, `setup.exe`, `old.zip`, `notes` (no extension), `movie.mp4.crdownload`, a
 file `hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer), a folder `Old stuff` with a file in it, a junction to it (in `cmd`, `mklink /J "%USERPROFILE%\Downloads\old junction" "%USERPROFILE%\Downloads\Old stuff"`),
