@@ -148,6 +148,8 @@ export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
 }
 
 const GA_ROOT = 2;
+/** GetAncestor: the window that owns it, and the one that owns that one, to the end. */
+const GA_ROOTOWNER = 3;
 const GWL_STYLE = -16;
 const GWL_EXSTYLE = -20;
 /** The style of a window that has a frame that can be dragged to give it another size. */
@@ -165,7 +167,10 @@ const SW_SHOWNORMAL = 1;
 const SW_SHOWMINIMIZED = 2;
 const SW_SHOWMAXIMIZED = 3;
 const SW_MAXIMIZE = 3;
+/** Minimizes and activates the next window in the order of the screen. */
 const SW_MINIMIZE = 6;
+/** Minimizes and activates nothing. */
+const SW_SHOWMINNOACTIVE = 7;
 const SW_RESTORE = 9;
 
 const SWP_NOSIZE = 0x1;
@@ -517,23 +522,36 @@ export function createWindowPlacer(
     });
   }
 
+  /** Whether the keys are with this window or with one that it owns (a dialog of it). */
+  function hasKeys(api: Win32Placer, handle: number): boolean {
+    const front = api.getForegroundWindow();
+    return front !== 0 && (front === handle || api.getAncestor(front, GA_ROOTOWNER) === handle);
+  }
+
   async function showAs(
     api: Win32Placer,
     handle: number,
-    asked: Extract<Target, { state: unknown }>['state'],
+    target: Extract<Target, { state: unknown }>,
   ): Promise<PlaceOutcome> {
+    const { state: asked } = target;
     if (asked === 'restore') {
       const before = look(api, handle);
       if (before === null) return fail('failed');
       return outcomeOf(await restoreToNormal(api, handle, before.standing.state));
     }
-    return await whileActivating(async () => {
-      api.showWindowAsync(handle, asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE);
-      const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
+    const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
+    const show = async (command: number): Promise<PlaceOutcome> => {
+      api.showWindowAsync(handle, command);
       return outcomeOf(
         await settle(api, handle, ({ standing }) => standing.state === wanted, STATE_WAIT_MS),
       );
-    });
+    };
+    // A minimize that is asked quietly activates nothing, so that the person is not pulled out of what they are doing, and the bar is not held for it. A window that has the keys itself (one that popped up
+    // and took them) hands them to the next one, as SW_MINIMIZE does.
+    if (asked === 'minimize' && target.quietly === true && !hasKeys(api, handle)) {
+      return await show(SW_SHOWMINNOACTIVE);
+    }
+    return await whileActivating(() => show(asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE));
   }
 
   async function putInRect(api: Win32Placer, handle: number, target: Rect): Promise<PlaceOutcome> {
@@ -663,7 +681,7 @@ export function createWindowPlacer(
         if (!found.ok) return found;
         return 'rect' in target
           ? await putInRect(api, found.handle, target.rect)
-          : await showAs(api, found.handle, target.state);
+          : await showAs(api, found.handle, target);
       });
     },
 

@@ -642,7 +642,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
         if (stopped !== null) return { ok: false, reason: stopped };
         tried += 1;
-        const outcome = await deps.placer.place(key, { state: 'minimize' }, signal);
+        // Quietly: what focus does on its own takes the keys from nobody.
+        const outcome = await deps.placer.place(key, { state: 'minimize', quietly: true }, signal);
         if (outcome.ok) {
           handled.set(window.id, window.pid);
           tries.delete(window.id);

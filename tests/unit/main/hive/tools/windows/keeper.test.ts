@@ -130,6 +130,15 @@ describe('which windows focus minimizes', () => {
     expect(minimizedIds(world)).toEqual(['2']);
   });
 
+  // c-win F1 (031159): a focus that minimizes a window must not take the keys from what the person is doing.
+  it('asks for each window to be minimized quietly', async () => {
+    const { world, keeper } = kept([listed('1', 'slack.exe')]);
+    await keeper.tick(world.signal);
+    expect(world.placer.placed).toEqual([
+      { id: '1', target: { state: 'minimize', quietly: true } },
+    ]);
+  });
+
   it('minimizes a few windows at each look and the rest at the next ones, so that a look is short and a request of the person is not kept waiting', async () => {
     const { world, keeper } = kept(
       Array.from({ length: 8 }, (_unused, index) => listed(String(index + 1), 'slack.exe')),

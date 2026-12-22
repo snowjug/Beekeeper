@@ -34,6 +34,7 @@ const SW_SHOWMINIMIZED = 2;
 const SW_SHOWMAXIMIZED = 3;
 const SW_MAXIMIZE = 3;
 const SW_MINIMIZE = 6;
+const SW_SHOWMINNOACTIVE = 7;
 const SW_RESTORE = 9;
 const WPF_RESTORETOMAXIMIZED = 2;
 const SWP_NOSIZE = 0x1;
@@ -298,10 +299,25 @@ class FakeDesktop implements Win32Placer {
 
   getAncestor = (handle: number, flags: number): number => {
     this.enter('getAncestor');
-    // GA_ROOT is 2: Windows answers 0 for what it was not asked for.
-    if (flags !== 2 || this.quirks.noRoot === true) return 0;
-    return this.parents.get(handle) ?? handle;
+    if (this.quirks.noRoot === true) return 0;
+    let found = this.parents.get(handle) ?? handle;
+    // GA_ROOT is 2, and GA_ROOTOWNER (3) goes on to the owners: Windows answers 0 for what it was not asked for.
+    if (flags === 2) return found;
+    if (flags !== 3) return 0;
+    for (;;) {
+      const owner = this.windows.get(found)?.owner ?? 0;
+      if (owner === 0) return found;
+      found = owner;
+    }
   };
+
+  /** The window after a window in the order of the screen (the order in which they were made, round again), which is not minimized. */
+  private nextAfter(handle: number): number {
+    const order = [...this.windows.keys()];
+    const at = order.indexOf(handle);
+    const after = [...order.slice(at + 1), ...order.slice(0, at)];
+    return after.find((other) => this.windows.get(other)?.show !== SW_SHOWMINIMIZED) ?? 0;
+  }
 
   isWindow = (handle: number): number => {
     this.enter('isWindow');
@@ -454,9 +470,11 @@ class FakeDesktop implements Win32Placer {
       if (command === SW_MAXIMIZE) {
         window.show = SW_SHOWMAXIMIZED;
         window.flags = 0;
-      } else if (command === SW_MINIMIZE) {
+      } else if (command === SW_MINIMIZE || command === SW_SHOWMINNOACTIVE) {
         window.flags = window.show === SW_SHOWMAXIMIZED ? WPF_RESTORETOMAXIMIZED : 0;
         window.show = SW_SHOWMINIMIZED;
+        // SW_MINIMIZE activates the next window in the order of the screen; SW_SHOWMINNOACTIVE leaves the keys where they are.
+        if (command === SW_MINIMIZE) this.front = this.nextAfter(handle);
       } else if (command === SW_RESTORE) {
         if (this.quirks.restoreFlips === true) {
           // A program that answers a restore with the other state that is not the normal one.
@@ -1378,6 +1396,59 @@ describe('putting a window in a state', () => {
   });
 });
 
+describe('a window that is minimized quietly, as focus keeps one out of the way', () => {
+  /** The window after it in the order of the screen, the window that the person types in, and a dialog of the window that is kept out of the way. */
+  const NEXT = 2002;
+  const TYPING = 3003;
+  const DIALOG = 4004;
+
+  function desk(front: number): ReturnType<typeof scene> {
+    const made = scene();
+    made.desktop.windows.set(NEXT, standardWindow());
+    made.desktop.windows.set(TYPING, standardWindow());
+    made.desktop.windows.set(DIALOG, { ...standardWindow(), owner: HANDLE });
+    made.desktop.front = front;
+    return made;
+  }
+
+  // c-win F1 (031159): SW_MINIMIZE activates the next window, which pulled the keys from the window that the person was typing in.
+  it('leaves the keys with the window that has them', async () => {
+    const { desktop, placer } = desk(TYPING);
+    expect(await placer.place(KEY, { state: 'minimize', quietly: true }, signal)).toMatchObject({
+      ok: true,
+      standing: { state: 'minimized' },
+    });
+    expect(desktop.shows).toEqual([SW_SHOWMINNOACTIVE]);
+    expect(desktop.front).toBe(TYPING);
+  });
+
+  it.each([
+    ['it has the keys itself', HANDLE],
+    ['a dialog that it owns has them', DIALOG],
+  ])('hands the keys to the next window when %s', async (_what, front) => {
+    const { desktop, placer } = desk(front);
+    expect(await placer.place(KEY, { state: 'minimize', quietly: true }, signal)).toMatchObject({
+      ok: true,
+      standing: { state: 'minimized' },
+    });
+    expect(desktop.shows).toEqual([SW_MINIMIZE]);
+    expect(desktop.front).toBe(NEXT);
+  });
+
+  it('is minimized as the person minimizes a window when it is not asked for quietly, which activates the next one', async () => {
+    const { desktop, placer } = desk(TYPING);
+    await placer.place(KEY, { state: 'minimize' }, signal);
+    expect(desktop.shows).toEqual([SW_MINIMIZE]);
+    expect(desktop.front).toBe(NEXT);
+  });
+
+  it('asks no other state quietly', async () => {
+    const { desktop, placer } = desk(TYPING);
+    await placer.place(KEY, { state: 'maximize', quietly: true }, signal);
+    expect(desktop.shows).toEqual([SW_MAXIMIZE]);
+  });
+});
+
 describe('putting a window back', () => {
   const NORMAL_AT = { left: 300, top: 150, right: 1100, bottom: 750 };
 
@@ -1712,6 +1783,14 @@ describe('the assistant bar, while a window is changed in a way that gives it th
     const { placer, log } = barScene();
     expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });
     expect(log).toEqual(['setWindowPos']);
+  });
+
+  it('is not held for a window that is minimized quietly, which takes the keys from nobody: a click elsewhere meanwhile is the person leaving the bar', async () => {
+    const { placer, log } = barScene();
+    expect(await placer.place(KEY, { state: 'minimize', quietly: true }, signal)).toMatchObject({
+      ok: true,
+    });
+    expect(log).toEqual(['showWindowAsync']);
   });
 
   it('is held for the call that puts a window back by its token', async () => {
