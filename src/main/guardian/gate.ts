@@ -693,14 +693,9 @@ class Task implements GuardTask {
       kind: action.kind,
       risk: decision.risk,
       summary: action.summary,
+      ...(action.detail === undefined ? {} : { detail: action.detail }),
       // The Guardian Bee sees what would be written as the user does.
-      ...(action.detail === undefined && action.preview === undefined
-        ? {}
-        : {
-            detail: [action.detail, ...(action.preview ?? [])]
-              .filter((part): part is string => part !== undefined)
-              .join('\n'),
-          }),
+      ...(action.preview === undefined ? {} : { preview: action.preview.join('\n') }),
       request,
       tainted: this.tainted,
       ...(this.tree.memoryBlock === null ? {} : { derived: this.tree.memoryBlock }),

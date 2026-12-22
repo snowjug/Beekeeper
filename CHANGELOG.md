@@ -8,6 +8,8 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
+  each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
 - **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
   each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,

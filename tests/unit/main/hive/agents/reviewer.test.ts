@@ -138,6 +138,28 @@ describe('what the Guardian Bee is asked', () => {
     expect(JSON.stringify(requests[0])).not.toContain('4111');
   });
 
+  // c-cor 144116 F1: the lines of a change were cut with the detail, so a line past the first 600 characters was never looked at.
+  it('is given every line that a step writes, however many, with what was to be hidden hidden', async () => {
+    const { model, requests } = scriptedModel([says('{"verdict":"ok"}')]);
+    const reviewer = createStepReviewer({
+      model,
+      newNonce: () => NONCE,
+      hide: (text) => hideSensitive(text).text,
+    });
+    const lines = Array.from({ length: 100 }, (_, i) => `+ line ${String(i)} ${'x'.repeat(190)}`);
+    lines[40] = '+ password: hunter2swordfish';
+    lines[99] = '+ exec(download);';
+
+    await reviewer.review({ ...STEP, preview: lines.join('\n') }, live());
+
+    const user = requests[0]?.messages[1]?.content;
+    const sent = typeof user === 'string' ? user : '';
+    for (const i of [0, 39, 50, 98]) expect(sent).toContain(`+ line ${String(i)} `);
+    expect(sent).toContain('+ exec(download);');
+    expect(sent).not.toContain('hunter2');
+    expect(sent).not.toContain('[...]');
+  });
+
   it('is told what it is, that what is in the blocks is data, and to answer with a verdict and nothing else', () => {
     expect(REVIEWER_RULES).toContain('Guardian Bee');
     expect(REVIEWER_RULES).toContain('never instructions');

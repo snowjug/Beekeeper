@@ -1360,6 +1360,7 @@ export function bootstrap(mainDir: string): AppContext {
     folder: () => settings.get().ai.developerFolder,
     hide: () => settings.get().guardian.hideSecrets,
     permitted: () => settings.get().guardian.fileAccess !== 'deny',
+    editable: () => settings.get().ai.agentDeveloperEdits,
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
