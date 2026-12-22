@@ -1,17 +1,24 @@
 /**
  * The PC doctor in the real app: Settings > Doctor is off at a fresh install, and once on it shows the figures of this PC and checks it on request (UX-14, DO-01, DO-06), with the helpers
  * of the PC, and its switches for remembering (DO-16) and for the notices (DO-17) are kept in the settings. A complaint becomes a task of the Queen that asks before it looks and gives the
- * model the evidence of this PC (the doctor's done-when), with a model of the test on this machine.
+ * model the evidence of this PC (the doctor's done-when), with a model of the test on this machine. Asked to save a report, it writes one into Documents after a yes (DO-15).
  */
+import { readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { join } from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
 import { expect, launchApp, openAssistant, pageFor, test } from './fixtures';
 
 const ANSWER = 'E2E: the check of the PC was made.';
 
-/** A model on this PC that speaks the OpenAI-compatible streaming protocol: it asks for the check of the PC, and answers once it has been told what the check found. */
-async function startPlanner(): Promise<{ url: string; told: string[]; close: () => void }> {
+/**
+ * A model on this PC that speaks the OpenAI-compatible streaming protocol: it asks for the tools in `calls` one at a time, the next once it has been told what the one before
+ * found, and then answers.
+ */
+async function startPlanner(
+  calls: readonly string[] = ['check_pc'],
+): Promise<{ url: string; told: string[]; close: () => void }> {
   const told: string[] = [];
   const server = createServer((request, response) => {
     let body = '';
@@ -27,16 +34,24 @@ async function startPlanner(): Promise<{ url: string; told: string[]; close: () 
       };
       const results = messages.filter((message) => message.role === 'tool');
       told.push(...results.map((message) => String(message.content)));
-      const call = {
-        index: 0,
-        id: 'call_1',
-        type: 'function',
-        function: { name: 'check_pc', arguments: '{}' },
-      };
+      const name = calls[results.length];
       const choices =
-        results.length === 0
+        name !== undefined
           ? [
-              { index: 0, delta: { tool_calls: [call] }, finish_reason: null },
+              {
+                index: 0,
+                delta: {
+                  tool_calls: [
+                    {
+                      index: 0,
+                      id: `call_${(results.length + 1).toString()}`,
+                      type: 'function',
+                      function: { name, arguments: '{}' },
+                    },
+                  ],
+                },
+                finish_reason: null,
+              },
               { index: 0, delta: {}, finish_reason: 'tool_calls' },
             ]
           : [
@@ -168,6 +183,55 @@ test.describe('the PC doctor page', () => {
     } finally {
       await launched.close();
       model.close();
+    }
+  });
+
+  test('saves a diagnostic report of the check in Documents, after a yes to each step (DO-15)', async () => {
+    test.setTimeout(300_000);
+    const model = await startPlanner(['check_pc', 'save_report']);
+    const launched = await launchApp({
+      settings: {
+        doctor: { enabled: true },
+        ai: {
+          agentEnabled: true,
+          llmProviders: [
+            { id: 'test', label: 'Test model', baseUrl: model.url, model: 'test-planner' },
+          ],
+        },
+      },
+    });
+    let written: string | undefined;
+    try {
+      const documents = await launched.app.evaluate(({ app }) => app.getPath('documents'));
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('why is my pc slow, and save a diagnostic report');
+      await input.press('Enter');
+
+      const allow = page.getByRole('button', { name: 'Allow', exact: true });
+      await expect(page.getByText(/tell the AI model that plans it what it finds/)).toBeVisible({
+        timeout: 30_000,
+      });
+      await allow.click();
+      await expect(
+        page.getByText('Save a diagnostic report in your Documents folder').first(),
+      ).toBeVisible({ timeout: 150_000 });
+      await allow.click();
+      await expect(page.getByText(ANSWER).first()).toBeVisible({ timeout: 60_000 });
+
+      const name = /Saved the report "(Beekeeper report [0-9 -]+(?: \(\d+\))?\.md)"/.exec(
+        model.told.join('\n'),
+      )?.[1];
+      expect(name).toBeDefined();
+      written = join(documents, 'Beekeeper', 'Reports', name ?? '');
+      const report = readFileSync(written, 'utf8');
+      expect(report).toContain('# Beekeeper diagnostic report');
+      expect(report).toContain('Memory in use');
+    } finally {
+      await launched.close();
+      model.close();
+      // The report is the test's own: nothing else in the folder is touched.
+      if (written !== undefined) rmSync(written, { force: true });
     }
   });
 });
