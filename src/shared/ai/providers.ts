@@ -86,6 +86,19 @@ export function isLoopbackUrl(value: string): boolean {
 }
 
 /**
+ * Whether a model of a server is one that the server only passes on to the cloud: Ollama answers its cloud models (`gpt-oss:120b-cloud`, `glm-4.6:cloud`) at its address on this PC and sends
+ * what it is asked to its own servers.
+ */
+export function isCloudModelName(model: string): boolean {
+  return /[:-]cloud$/i.test(model.trim());
+}
+
+/** Whether what is sent to a model stays on this PC: its address is of this PC, and the model is not one that is only passed on from there. */
+export function answersOnThisPc(baseUrl: string, model: string): boolean {
+  return isLoopbackUrl(baseUrl) && !isCloudModelName(model);
+}
+
+/**
  * The base address of a language-model server without trailing slashes, or null when a key must not be
  * sent there: https, or plain http only for a server on this very PC, and never a password, a query or a
  * fragment inside the address (secrets belong in the key store, not in a setting).

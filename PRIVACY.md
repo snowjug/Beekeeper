@@ -288,7 +288,9 @@ Beekeeper are not a stop of it. The bar, the tray and Settings are told when it 
 told how long and the names of the programs that are kept minimized (a model in the cloud gets that with the task), and Guardian asks first as your level says. Otherwise nothing of this leaves this PC.
 
 A model you add in Settings > AI starts turned off. Beekeeper only sends a question to an address you typed yourself, over
-https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). Keys for these models
+https; plain http is accepted only for an address on this PC (for example a local Ollama or LM Studio). A model that such a
+server only passes on to the cloud, as Ollama does with its cloud models (their names end in `-cloud` or `:cloud`), counts
+as a model in the cloud: "Keep questions on this PC" leaves it out. Keys for these models
 are encrypted with Windows DPAPI in `secrets.json`, like the other keys, and are never written to the settings file. A key
 is kept only for the address it is first used for: if you change a model's address (or the Azure endpoint) to another host,
 its key is deleted and you enter it again. The Azure key that you put in `AZURE_OPENAI_KEY` is used only with the endpoint
