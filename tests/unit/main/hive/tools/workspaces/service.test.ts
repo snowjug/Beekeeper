@@ -1243,14 +1243,15 @@ describe('the workspace that the windows on the screen make', () => {
 
   it('replaces only the workspace that it was agreed to replace, as it was: one that was changed or deleted since, or while the programs were looked for, is left as it is', async () => {
     const excel: WorkspaceItem = { kind: 'app', app: 'excel' };
-    const changes: Record<string, (world: ReturnType<typeof capturing>, kept: Workspace) => void> = {
-      changed: (world, kept) => world.service.save({ ...kept, items: [excel] }),
-      'deleted and made again': (world, kept) => {
-        world.service.remove(kept.id);
-        world.service.save({ name: kept.name, items: [excel] });
-      },
-      deleted: (world, kept) => world.service.remove(kept.id),
-    };
+    const changes: Record<string, (world: ReturnType<typeof capturing>, kept: Workspace) => void> =
+      {
+        changed: (world, kept) => world.service.save({ ...kept, items: [excel] }),
+        'deleted and made again': (world, kept) => {
+          world.service.remove(kept.id);
+          world.service.save({ name: kept.name, items: [excel] });
+        },
+        deleted: (world, kept) => world.service.remove(kept.id),
+      };
     for (const [how, change] of Object.entries(changes)) {
       for (const when of ['before', 'during'] as const) {
         const world = capturing();

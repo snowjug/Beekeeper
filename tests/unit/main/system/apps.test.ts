@@ -790,10 +790,11 @@ describe('findAppsByProgram', () => {
   it('takes a shortcut whose target cannot be looked at for one that told nothing, and looks again a little later', async () => {
     let clock = 0;
     const { api, fs } = startMenu({ now: () => clock });
-    const driveKind = fs.driveKind;
-    fs.driveKind = () => Promise.reject(new Error('the drive did not answer'));
+    const failing = vi
+      .spyOn(fs, 'driveKind')
+      .mockRejectedValue(new Error('the drive did not answer'));
     expect(await api.findAppsByProgram('winword')).toEqual([]);
-    fs.driveKind = driveKind;
+    failing.mockRestore();
     clock = 6000;
     expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
   });
