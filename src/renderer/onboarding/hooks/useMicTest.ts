@@ -44,10 +44,14 @@ export function useMicTest({ openMic, deviceId, announce }: MicTestOptions): Mic
   const session = useRef<MicSession | null>(null);
   const detector = useRef<VoiceDetector | null>(null);
   const generation = useRef(0);
+  /** The opening that is under way: it is given up, with the stream that it may hold already, when the test ends. */
+  const opening = useRef<AbortController | null>(null);
   const timers = useRef<{ timeout?: number; release?: number }>({});
 
   const release = useCallback(() => {
     generation.current += 1;
+    opening.current?.abort();
+    opening.current = null;
     window.clearTimeout(timers.current.timeout);
     window.clearTimeout(timers.current.release);
     timers.current = {};
@@ -81,7 +85,9 @@ export function useMicTest({ openMic, deviceId, announce }: MicTestOptions): Mic
     const mine = generation.current;
     detector.current = new VoiceDetector();
     setState({ status: 'requesting' });
-    void openWithFallback(openMic, deviceId).then(
+    const attempt = new AbortController();
+    opening.current = attempt;
+    void openWithFallback(openMic, deviceId, attempt.signal).then(
       (opened) => {
         if (generation.current !== mine) {
           opened.stop();

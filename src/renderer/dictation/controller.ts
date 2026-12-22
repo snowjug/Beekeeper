@@ -3,7 +3,12 @@ import type { Bridge } from '@shared/ipc/bridge';
 import type { DictationAbortReason, DictationStart, DictationStatus } from '@shared/ipc/types';
 import { earconLength, Earcons, type EarconKind } from '@renderer/assistant/voice/earcons';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
-import { MicError, openMic as openRealMic, type MicSession } from '@renderer/lib/voice/mic';
+import {
+  MicError,
+  openMic as openRealMic,
+  type MicSession,
+  type OpenMicOptions,
+} from '@renderer/lib/voice/mic';
 import { smoothTowards } from '@renderer/motion/math';
 import { Recording } from './recorder';
 import { usePillStore } from './store';
@@ -22,7 +27,7 @@ export interface EarconPlayer {
 export interface PillControllerDeps {
   bridge: Bridge<'dictation'>;
   store?: typeof usePillStore;
-  openMic?: (deviceId: string) => Promise<MicSession>;
+  openMic?: (deviceId: string, options?: OpenMicOptions) => Promise<MicSession>;
   earcons?: EarconPlayer;
 }
 
@@ -62,7 +67,7 @@ export class DictationPillController {
   private readonly keepLook = createLookKeeper();
 
   private readonly store: typeof usePillStore;
-  private readonly openMic: (deviceId: string) => Promise<MicSession>;
+  private readonly openMic: (deviceId: string, options?: OpenMicOptions) => Promise<MicSession>;
   private readonly earcons: EarconPlayer;
   private mic: MicSession | null = null;
   private recording: Recording | null = null;
@@ -70,6 +75,8 @@ export class DictationPillController {
   private finishing = false;
   /** The microphone is being opened (the page already shows the pill). */
   private opening = false;
+  /** Gives that opening up, with the stream that it may hold already, when the dictation is torn down. */
+  private attempt: AbortController | null = null;
   /** The user asked to finish before the microphone had opened. */
   private finishWhenOpen = false;
   /** Counts starts and teardowns: a mic that opens after one of them is dropped. */
@@ -130,8 +137,10 @@ export class DictationPillController {
     this.store.getState().begin({ language: payload.language, hotkey: payload.hotkey });
 
     let mic: MicSession;
+    const attempt = new AbortController();
+    this.attempt = attempt;
     try {
-      mic = await this.openMic(payload.micDeviceId);
+      mic = await this.openMic(payload.micDeviceId, { signal: attempt.signal });
     } catch (error) {
       if (generation !== this.generation) return;
       this.opening = false;
@@ -281,6 +290,8 @@ export class DictationPillController {
   private teardown(): void {
     // A microphone that is still opening belongs to the dictation that is being torn down.
     this.generation += 1;
+    this.attempt?.abort();
+    this.attempt = null;
     this.opening = false;
     this.finishWhenOpen = false;
     this.releaseMic();

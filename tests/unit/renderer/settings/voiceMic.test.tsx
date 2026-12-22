@@ -82,7 +82,9 @@ describe('Voice section: microphone test', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Test microphone' }));
-    expect(mic.openMic).toHaveBeenCalledWith('usb9');
+    expect(mic.openMic).toHaveBeenCalledWith('usb9', {
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
     expect(await screen.findByRole('button', { name: 'Stop test' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Microphone level' })).toBeInTheDocument();
     await waitFor(() => expect(session.readLevel).toHaveBeenCalled());
