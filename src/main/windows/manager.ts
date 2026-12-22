@@ -101,6 +101,8 @@ export class WindowManager {
     const win = new BrowserWindow(this.optionsFor(role));
     this.windows.set(role, win);
     this.roleByContents.set(win.webContents.id, role);
+    // A new window has loaded nothing, also when the one before it was destroyed and its `closed` has not been told yet.
+    this.loaded.delete(role);
     const contentsId = win.webContents.id;
 
     win.webContents.on('did-finish-load', () => {
@@ -119,10 +121,13 @@ export class WindowManager {
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     win.on('closed', () => {
-      this.windows.delete(role);
-      this.loaded.delete(role);
-      this.queues.delete(role);
       this.roleByContents.delete(contentsId);
+      // The window of the role may be a newer one by now: its entries are left as they are.
+      if (this.windows.get(role) === win) {
+        this.windows.delete(role);
+        this.loaded.delete(role);
+        this.queues.delete(role);
+      }
       this.gone(role);
     });
 

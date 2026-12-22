@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SUGGESTION_WORDS } from '@shared/hive/extras/suggestWords';
 import type { SuggestionAnswer } from '@shared/hive/extras/suggest';
 import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
@@ -43,6 +43,16 @@ export function IdleHome() {
   const controller = useController();
   const privateSession = useAssistantStore((state) => state.privateSession);
   const [offer, setOffer] = useState<SuggestionOffer | null>(null);
+  const switchedOn = useAssistantStore(
+    (state) => state.settings?.memory.learn === true && state.settings.memory.suggestions === true,
+  );
+  const wasSwitchedOn = useRef(switchedOn);
+
+  // A card on the screen is taken away when learning or the suggestions are switched off: its offer is void then, and a click on it would keep nothing.
+  useEffect(() => {
+    if (wasSwitchedOn.current && !switchedOn) setOffer(null);
+    wasSwitchedOn.current = switchedOn;
+  }, [switchedOn]);
 
   useEffect(() => {
     // Nothing is pointed out in a private session, and a card that was drawn before it began is taken away (it is not the user's to answer in it); when the session ends the main process is asked again.

@@ -7,7 +7,6 @@ import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import {
   checkRoot,
   folderStaysInside,
-  hiddenOrInCloud,
   isUnknown,
   onlyCase,
   placeIsFree,
@@ -109,6 +108,8 @@ export interface Applied {
    * back: they are in their folder under a name of the wait, and the undo puts them back. Not there when there is none.
    */
   stranded?: number;
+  /** How many of the files counted in `failed` were not moved because their folder could not be made. Not there when there is none. */
+  unmade?: number;
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
@@ -158,6 +159,8 @@ export async function applyPlan(
 
   let moved = 0;
   let failed = 0;
+  /** Of the `failed`, the files whose folder could not be made. */
+  let notMade = 0;
   let stoppedBy: Applied['stoppedBy'] = null;
   const filled = new Set<string>();
   /** The moves whose file is left under the name that it waits under: neither at its old name nor at its new one. */
@@ -165,6 +168,8 @@ export async function applyPlan(
   try {
     // The folders: each is made if it is not there, and is looked at as it is, so that a folder that turned out to be a link takes none of the files. None is made in a place that Guardian protects.
     const refused = new Set<string>();
+    /** The folders that could not be made: their files are moves that did not work, not files that changed. */
+    const unmade = new Set<string>();
     folders: for (const folder of plan.folders) {
       const parts = folder.name.split('\\');
       for (let depth = 1; depth <= parts.length; depth += 1) {
@@ -175,11 +180,19 @@ export async function applyPlan(
         }
         // The folder that this one is made in is looked at as it is now, right before it is made, and not as it was when the sorted folder was checked: the sorted folder itself for a folder of
         // the first level (it may have been made a link to another place while the record was written, and Windows makes the folder in the place that the link leads to), and a plain
-        // folder of the sorted one for a folder inside another (it may have been made a link since it was made).
+        // folder of the sorted one, in sight and on this PC, for a folder inside another (it may have been made a link since it was made, or given up to the cloud, which making a folder in
+        // it would fetch).
         const parentStays =
           depth === 1
             ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-            : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(path));
+            : await folderStaysInside(
+                ops,
+                env.places,
+                plan.root,
+                rootReal,
+                win32.dirname(path),
+                true,
+              );
         if (!parentStays) {
           refused.add(folder.name.toLowerCase());
           break;
@@ -190,7 +203,7 @@ export async function applyPlan(
         }
         const made = await ops.makeFolder(path);
         if (made === 'failed') {
-          refused.add(folder.name.toLowerCase());
+          unmade.add(folder.name.toLowerCase());
           break;
         }
         if (made === 'made') batch.madeFolders.push(path);
@@ -210,6 +223,12 @@ export async function applyPlan(
         break;
       }
       const folder = (folderOf.get(move.from) ?? '').toLowerCase();
+      if (unmade.has(folder)) {
+        move.state = 'failed';
+        failed += 1;
+        notMade += 1;
+        continue;
+      }
       if (refused.has(folder)) {
         move.state = 'skipped';
         continue;
@@ -225,8 +244,7 @@ export async function applyPlan(
       const stays =
         plan.kind === 'rename'
           ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-          : (await folderStaysInside(ops, env.places, plan.root, rootReal, into)) &&
-            !(await hiddenOrInCloud(ops, plan.root, into));
+          : await folderStaysInside(ops, env.places, plan.root, rootReal, into, true);
       if (!stays) {
         move.state = 'skipped';
         continue;
@@ -310,6 +328,7 @@ export async function applyPlan(
     skipped: plan.moves.length - moved - failed,
     failed,
     ...(stranded.size > 0 ? { stranded: stranded.size } : {}),
+    ...(notMade > 0 ? { unmade: notMade } : {}),
     stoppedBy,
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))

@@ -122,7 +122,14 @@ describe('the health view of Settings > Doctor', () => {
         value: {
           version: 1 as const,
           seen: [{ rule: 'memory-full' as const, day: '2026-12-21' }],
-          helped: [],
+          helped: [
+            {
+              rule: 'memory-full' as const,
+              kind: 'close-app' as const,
+              program: 'chrome',
+              day: '2026-12-20',
+            },
+          ],
         },
         problem: null,
       }),
@@ -135,17 +142,21 @@ describe('the health view of Settings > Doctor', () => {
         return Promise.resolve({ ok: true as const, result: undefined });
       },
     };
+    const nothing = { problems: [], helped: [] };
     const { ask } = world(undefined, { history, now: () => Date.UTC(2026, 11, 22, 12) });
     await expect(ask('doctor:memory')).resolves.toEqual({
       state: 'ready',
       problems: [{ label: 'Memory almost full', days: 1, lastDay: '2026-12-21' }],
+      helped: [
+        { label: 'Memory almost full', program: 'chrome', forced: false, day: '2026-12-20' },
+      ],
     });
     state.private = true;
-    await expect(ask('doctor:memory')).resolves.toEqual({ state: 'private', problems: [] });
+    await expect(ask('doctor:memory')).resolves.toEqual({ state: 'private', ...nothing });
     state.private = false;
     await expect(ask('doctor:forgetMemory')).resolves.toEqual({ ok: true });
     state.file = 'locked';
-    await expect(ask('doctor:memory')).resolves.toEqual({ state: 'unreadable', problems: [] });
+    await expect(ask('doctor:memory')).resolves.toEqual({ state: 'unreadable', ...nothing });
     await ask('doctor:forgetMemory');
     expect(calls).toEqual(['forgetAll', 'startFresh']);
   });

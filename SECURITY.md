@@ -375,8 +375,9 @@ architecture is built around "renderers cannot do anything the main process has 
   inside worker threads of the main process. They are loaded lazily in the main process, never from a renderer, and
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
-  process denies every request and every check for it, the wake-word window is closed, a dictation that holds the microphone is given up, the assistant is told to stop listening, and a microphone test lets go of
-  it. The switch is written to the audit log. A page that already held a microphone and did not let go would keep it until it closed: the pages that can hold one are listed above, and each lets go of it.
+  process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed any more. The
+  switch is written to the audit log.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,
@@ -386,6 +387,14 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
+- **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
+  that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
+  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
+  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
+  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
+  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
+  checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
@@ -956,11 +965,18 @@ architecture is built around "renderers cannot do anything the main process has 
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
   the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
   check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).
-- **What the doctor remembers is a sealed list of its own rule names and days (DO-16).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
-  sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, program, path or word of a model can
-  be in it. It is written only when the task ends, under the store's epoch of the task's first check, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
+- **What the doctor remembers is a sealed list of its own rule names, days and, for a fix that helped, a program's name (DO-16, ME-06).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
+  sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, path or word of a model can
+  be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
+  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends, under the store's epoch of the task's
+  first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
   days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
+- **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
+  how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
+  permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
+  focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
+  before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1355,8 +1371,8 @@ architecture is built around "renderers cannot do anything the main process has 
   (`src/main/hive/tools/files/duplicates/`): a file is a copy only when another of the same size has the same SHA-256, and a search reads at most 4 GiB and ends after 90 seconds, in the middle of a folder or of a file. It leaves links and junctions (never followed),
   protected places, hidden, system and cloud-only files and folders (never read or listed), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
   whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; of the folders that sorting makes, "Installers" and a month, only one that is under version control). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
-  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A search that loses the switch or the permission while it goes on looks and reads no further, and keeps
-  nothing of what it found. A removal that is confirmed in a private session leaves no word of it in the log, whenever the session ends. A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
+  most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A search that loses the switch or the permission while it goes on ends at once, in the middle of a file too,
+  and keeps nothing of what it found, also when they are turned back. A removal that is confirmed in a private session leaves no word of it in the log, whenever the session ends. A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
   one; a file is read only while that holds and it is still the file that was found, in the search and again before it goes, so that a folder replaced by a link is not read through. Before each file goes, both it and the one that stays are read again and must hold the bytes of the search,
   and must still be the files that were found, in folders that are still plain folders of the folder that was searched; the last word (the stop, read-only mode) is asked right before the call. It runs one at a time with every other
   change of files, so that two removals of opposite choices can never both take one of a pair. Only a fixed drive is looked at, and the file is handed to Electron's `shell.trashItem`, which stops an item that the shell would delete

@@ -41,6 +41,12 @@ export function registerCircleHandlers(router: IpcRouter, deps: CircleHandlerDep
   router.handle('circle:stopAi', () => {
     service.stopAi();
   });
+  router.handle('circle:translate', ({ sessionId, segments, language }) =>
+    service.translate(sessionId, segments, language),
+  );
+  router.handle('circle:stopTranslate', () => {
+    service.stopTranslate();
+  });
   router.handle('circle:close', () => {
     controller.acknowledgeClosed();
   });

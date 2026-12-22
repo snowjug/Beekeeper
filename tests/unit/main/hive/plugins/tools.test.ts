@@ -42,8 +42,18 @@ async function world(
 ) {
   const manifests = { dictionary: JSON.stringify(options.manifest ?? dictionary()) };
   let stored: PinsFile = { version: 1, pins: {} };
+  const folder = fakeFolder(manifests);
+  /** What happens while a manifest is being read. */
+  const reading: { meanwhile?: () => void } = {};
   const store: PluginStore = createPluginStore({
-    files: fakeFolder(manifests),
+    files: {
+      ...folder,
+      manifest: async (name, maxBytes) => {
+        const text = await folder.manifest(name, maxBytes);
+        reading.meanwhile?.();
+        return text;
+      },
+    },
     pins: { get: () => stored, set: (next) => (stored = next) },
     logger: createFakeLogger(),
   });
@@ -79,7 +89,7 @@ async function world(
     const last = built.requests.at(-1)?.messages.findLast((message) => message.role === 'tool');
     return typeof last?.content === 'string' ? last.content : JSON.stringify(last?.content);
   };
-  return { built, store, fetch, state, manifests, run, told, pins: () => stored };
+  return { built, store, fetch, state, manifests, reading, run, told, pins: () => stored };
 }
 
 describe('the plug-ins as a tool of the Queen', () => {
@@ -159,6 +169,35 @@ describe('the plug-ins as a tool of the Queen', () => {
     await w.built.queen.manager.idle();
     expect(w.fetch).not.toHaveBeenCalled();
     expect(w.told()).toContain('was changed, or its approval was taken back');
+  });
+
+  it.each<[string, (w: Awaited<ReturnType<typeof world>>) => void, string]>([
+    ['plug-ins are switched off', (w) => (w.state.enabled = false), 'Plug-ins are switched off.'],
+    [
+      'plug-ins are switched off and on again',
+      (w) => {
+        w.state.enabled = false;
+        w.store.stopAll();
+        w.state.enabled = true;
+      },
+      'was changed, or its approval was taken back',
+    ],
+    [
+      'the approval is taken back',
+      (w) => w.store.revoke('dictionary'),
+      'was changed, or its approval was taken back',
+    ],
+  ])('sends nothing when %s while the manifest is read again', async (_name, meanwhile, said) => {
+    const w = await world();
+    w.built.approvals.autoAnswer = null;
+    w.built.queen.port.start('what is a zebra');
+    await vi.waitFor(() => expect(w.built.approvals.asked).toHaveLength(1));
+    // The reading that the call makes once the user has said yes.
+    w.reading.meanwhile = () => meanwhile(w);
+    w.built.approvals.asked[0]!.answer('approved');
+    await w.built.queen.manager.idle();
+    expect(w.fetch).not.toHaveBeenCalled();
+    expect(w.told()).toContain(said);
   });
 
   it('plans no call while plug-ins are off', async () => {

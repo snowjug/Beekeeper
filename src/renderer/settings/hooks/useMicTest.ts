@@ -46,9 +46,13 @@ export function useMicTest(deviceId: string): MicTest {
   const hardStop = useRef<number | null>(null);
   /** Bumped on every release so a slow `openMic` that resolves late closes itself. */
   const generation = useRef(0);
+  /** The opening that is under way: it is given up, with the stream that it may hold already, when the test ends. */
+  const opening = useRef<AbortController | null>(null);
 
   const release = useCallback((): void => {
     generation.current += 1;
+    opening.current?.abort();
+    opening.current = null;
     if (hardStop.current !== null) window.clearTimeout(hardStop.current);
     hardStop.current = null;
     session.current?.stop();
@@ -70,14 +74,17 @@ export function useMicTest(deviceId: string): MicTest {
   const start = useCallback(async (): Promise<void> => {
     release();
     const mine = generation.current;
+    const attempt = new AbortController();
+    opening.current = attempt;
     peak.current = 0;
     setState({ status: 'starting' });
     try {
-      const mic = await openMic(deviceId);
+      const mic = await openMic(deviceId, { signal: attempt.signal });
       if (generation.current !== mine) {
         mic.stop();
         return;
       }
+      opening.current = null;
       if (document.visibilityState === 'hidden') {
         mic.stop();
         setState({ status: 'idle' });
@@ -90,6 +97,7 @@ export function useMicTest(deviceId: string): MicTest {
       setState({ status: 'listening', secondsLeft: shownSeconds.current });
     } catch (error) {
       if (generation.current !== mine) return;
+      opening.current = null;
       const failure = error instanceof MicError ? error : toMicError(error);
       setState({ status: 'error', kind: failure.kind, message: MIC_ERROR_HELP[failure.kind] });
     }
@@ -122,7 +130,7 @@ export function useMicTest(deviceId: string): MicTest {
 
   useEffect(() => {
     const onHide = (): void => {
-      if (session.current) stop();
+      if (session.current || opening.current) stop();
     };
     const onVisibility = (): void => {
       if (document.visibilityState === 'hidden') onHide();

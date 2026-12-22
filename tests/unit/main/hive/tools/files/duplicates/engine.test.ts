@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { DuplicateRequest } from '@shared/hive/tools/duplicates';
 import { SettingsSchema } from '@shared/settings';
 import { createHiveTools } from '@main/hive/tools/compose';
@@ -224,6 +224,109 @@ describe('a search whose permission is taken back while it goes on', () => {
     });
     expect(reads).toEqual([at('a.txt')]);
     hive.dispose();
+  });
+
+  it('is ended by the refresh that the composition is told of a setting that turned', async () => {
+    const world = copiesWorld();
+    const settings = SettingsSchema.parse({ tools: { duplicates: true } });
+    let read: AbortSignal | undefined;
+    for (const name of ['a.txt', 'b.txt']) world.file(at(name), 'same bytes');
+    const hive = createHiveTools({
+      files: fakeSearchPort({ roots: [DOWNLOADS] }).port,
+      settings: () => settings,
+      changes: changesDeps({
+        ops: world.ops,
+        now: () => NOW,
+        copies: {
+          hashes: {
+            hash: (_path, _limit, stop) => {
+              read = stop;
+              return new Promise((resolve) => {
+                stop.addEventListener('abort', () => resolve(null), { once: true });
+              });
+            },
+          },
+          trash: world.deps.trash,
+          isFixed: world.deps.isFixed,
+        },
+      }),
+    });
+    const finding = hive.services.duplicates?.find(REQUEST, 'user', signal);
+    await vi.waitFor(() => {
+      expect(read).toBeDefined();
+    });
+    settings.tools.duplicates = false;
+    hive.refresh();
+    expect(await finding).toEqual({ ok: false, reason: 'held', held: 'off' });
+    hive.dispose();
+  });
+
+  it('ends a read that is going on once it is told that a switch turned, and stays ended when it is turned back', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    let read: AbortSignal | undefined;
+    let release = (): void => undefined;
+    const suspended = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const copies = createDuplicates({
+      ...world.deps,
+      hashes: {
+        hash: async (path, limit, at) => {
+          read = at;
+          await suspended;
+          return world.hashes.hash(path, limit, at);
+        },
+      },
+    });
+    const finding = copies.find(REQUEST, 'user', signal);
+    await vi.waitFor(() => {
+      expect(read).toBeDefined();
+    });
+    world.hold.reason = 'denied';
+    copies.recheck();
+    world.hold.reason = null;
+    expect(read?.aborted).toBe(true);
+    release();
+    expect(await finding).toEqual({ ok: false, reason: 'held', held: 'denied' });
+    expect(copies.peek('plan-1', 'user')).toBeNull();
+  });
+
+  it('ends the read of a removal that is going on as well, and removes nothing', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    const reads: AbortSignal[] = [];
+    let release = (): void => undefined;
+    const suspended = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    let waiting = false;
+    const copies = createDuplicates({
+      ...world.deps,
+      hashes: {
+        hash: async (path, limit, at) => {
+          if (waiting) {
+            reads.push(at);
+            await suspended;
+          }
+          return world.hashes.hash(path, limit, at);
+        },
+      },
+    });
+    const search = await copies.find(REQUEST, 'user', signal);
+    if (!search.ok) throw new Error(search.reason);
+    waiting = true;
+    const removing = copies.apply(search.plan.id, 'user', signal);
+    await vi.waitFor(() => {
+      expect(reads).toHaveLength(1);
+    });
+    world.hold.reason = 'read-only';
+    copies.recheck();
+    world.hold.reason = null;
+    expect(reads[0]?.aborted).toBe(true);
+    release();
+    expect(await removing).toMatchObject({ removed: 0, stoppedBy: 'hold' });
+    expect(world.bin).toEqual([]);
   });
 
   it('goes on in read-only mode, which changes nothing that a search does', async () => {

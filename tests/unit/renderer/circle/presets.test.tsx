@@ -63,6 +63,8 @@ function sessionOf(aiAvailable: boolean): CircleSession {
     display: { id: 1, bounds: { x: 0, y: 0, width, height } },
     aiAvailable,
     defaultAction: 'show',
+    translator: null,
+    translateTo: 'hi',
   };
 }
 

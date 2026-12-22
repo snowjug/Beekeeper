@@ -56,6 +56,11 @@ export interface InstalledApp {
    * file). Absent otherwise.
    */
   opaque?: boolean;
+  /**
+   * True when the list of apps left out another of the same name and kind that leads elsewhere (the same shortcut in the
+   * user's Start menu and in the one of all users): what was decided about the name cannot tell the two apart.
+   */
+  twin?: boolean;
 }
 
 export interface AppMatch {

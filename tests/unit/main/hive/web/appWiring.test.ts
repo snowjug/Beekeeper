@@ -50,18 +50,21 @@ describe('app.ts puts the reading of web pages in', () => {
       // The title of a page is cut short before the executor hides what it hides: it is hidden first here, when the user asked for it, as the switch is when the page is read.
       hide: '(text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text)',
     });
-    // Nothing else makes a connection for a task to a site that a model chose.
+    // Nothing else makes a connection for a task to a site that a model chose: the plug-ins' (AG-17), whose sites their approved manifests name, is the only other one, from the same checked connection.
     const fetchers = everyNode(app).filter(
       (node) => ts.isCallExpression(node) && node.expression.getText(app) === 'createPageFetcher',
     );
-    expect(fetchers).toHaveLength(1);
+    expect(fetchers).toHaveLength(2);
+    expect(givenTo('createPluginTools').map((given) => given['fetcher'])).toEqual([
+      'createPageFetcher()',
+    ]);
   });
 
   it('gives it to the Queen with the other families, in the one list', () => {
     const queens = givenTo('createQueen');
     expect(queens).toHaveLength(1);
     expect(queens[0]?.['families']).toBe(
-      '[hiveTools.family, doctor.family, pageReader, projectFiles]',
+      '[hiveTools.family, doctor.family, pageReader, projectFiles, pluginTools]',
     );
   });
 

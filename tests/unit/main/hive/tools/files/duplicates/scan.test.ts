@@ -272,6 +272,24 @@ describe('the files that a search for copies looks at', () => {
     expect(calls).not.toContain('facts Sub\\b.pdf');
   });
 
+  it('list no queued folder that turned out to be a link right before it is listed', async () => {
+    const ops = new Relinked();
+    ops.file(`${DOWNLOADS}\\Sub\\a.pdf`, KB, OLD);
+    const sub = `${DOWNLOADS}\\Sub`;
+    const listed: string[] = [];
+    let resolved = false;
+    ops.onCall = (call, path) => {
+      // The link is put there after the folder was checked: at the look that comes right before it would be listed.
+      if (path === sub && call === 'realpath') resolved = true;
+      else if (path === sub && call === 'facts' && resolved) {
+        ops.junction(sub, `${OWN_DATA}\\Sub`);
+      }
+      if (call === 'names') listed.push(path);
+    };
+    expect(await scan(ops)).toMatchObject({ names: [], complete: false, left: { link: 1 } });
+    expect(listed).toEqual([DOWNLOADS]);
+  });
+
   it('stop at the end of the time in the middle of a folder', async () => {
     let asked = 0;
     const found = await scan(disk('a.pdf', 'b.pdf', 'c.pdf'), {

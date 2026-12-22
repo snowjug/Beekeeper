@@ -73,7 +73,13 @@ export function SelectionBox() {
       target.removeEventListener('pointermove', onMove);
       target.removeEventListener('pointerup', onEnd);
       target.removeEventListener('pointercancel', onEnd);
-      controller.adjustSelection(latest, true);
+      // A click that moved nothing changes nothing: what was read, asked and translated stays.
+      const moved =
+        latest.x !== selection.x ||
+        latest.y !== selection.y ||
+        latest.width !== selection.width ||
+        latest.height !== selection.height;
+      if (moved) controller.adjustSelection(latest, true);
     };
     target.addEventListener('pointermove', onMove);
     target.addEventListener('pointerup', onEnd);

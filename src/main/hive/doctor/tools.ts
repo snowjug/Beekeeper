@@ -407,7 +407,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { ok: false, message: 'The PC doctor can only be used inside a task.' };
       }
       if (!enabled()) return { ok: false, message: describeRefusal('off') };
-      const scope = taskScope(ctx.taskId);
+      const scope = scopeFor(ctx.taskId, ctx.isPrivate);
       const found = service.proposal(scope, fix);
       if (found === undefined) return { ok: false, message: describeRefusal('unknown') };
       if (found.status !== 'offered') {
@@ -568,6 +568,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       }
       const result = await service.apply(asked.scope, asked.id, {
         signal: ctx.signal,
+        isPrivate: secretOf(asked.scope),
         ...(ctx.beforeHandoff === undefined ? {} : { lastWord: ctx.beforeHandoff }),
         // The helper goes on after the last word, in PowerShell: read-only mode, switched on meanwhile, ends it as a stop does.
         ...(ctx.holdEffect === undefined ? {} : { hold: ctx.holdEffect }),

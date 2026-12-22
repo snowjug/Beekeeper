@@ -9,6 +9,7 @@ import { defaultKeyboardSelection } from './gestures';
 import { ResultsSheet } from './ResultsSheet';
 import { SelectionBox } from './SelectionBox';
 import { useCircleStore } from './store';
+import { TranslationBar, TranslationLayer } from './translate/TranslationLayer';
 
 const HINT_VISIBLE_MS = 5200;
 
@@ -163,6 +164,7 @@ export function App() {
             >
               <SelectionBox />
               <TapPulse />
+              <TranslationLayer />
             </motion.div>
 
             <HintPill />
@@ -170,6 +172,7 @@ export function App() {
         ) : null}
       </AnimatePresence>
       <ResultsSheet />
+      <TranslationBar />
     </div>
   );
 }

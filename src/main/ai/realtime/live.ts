@@ -110,6 +110,8 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
     });
     // What is missing is told also while it is off, so that Settings can say it before the switch is turned on.
     if (!found.ok) return unavailable(found.reason);
+    // The microphone is switched off in Settings > Guardian (GU-01): nothing of it may be sent.
+    if (!settings.voice.microphoneAllowed) return unavailable('mic-off', found.host);
     if (settings.ai.localOnly && !found.local) return unavailable('local-only', found.host);
     // Live speech is billed by the service and cannot be counted against the limit.
     if (settings.ai.monthlyLimitUsd !== null && !found.local) {
@@ -129,7 +131,8 @@ export function createLiveService(deps: LiveServiceDeps): LiveService {
       settings.voice.liveService === agreed.service && address.ok && address.url === agreed.url;
     const counted = settings.ai.monthlyLimitUsd === null || agreed.local;
     return {
-      consent: settings.voice.liveConversation && same && counted,
+      consent:
+        settings.voice.liveConversation && settings.voice.microphoneAllowed && same && counted,
       localOnly: settings.ai.localOnly,
     };
   };

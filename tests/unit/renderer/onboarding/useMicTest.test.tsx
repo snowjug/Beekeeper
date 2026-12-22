@@ -1,9 +1,10 @@
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { MIC_ERROR_HELP, MicError, type MicSession } from '@renderer/lib/voice/mic';
+import { MIC_ERROR_HELP, MicError, openMic, type MicSession } from '@renderer/lib/voice/mic';
 import { useMicTest } from '@renderer/onboarding/hooks/useMicTest';
 import { SILENT_TEXT } from '@renderer/onboarding/micCopy';
 import type { OpenMic } from '@renderer/onboarding/micOpen';
+import { microphoneWorld } from '../voice/micWorld';
 import { createFakeMic, type FakeMic } from './testUtils';
 
 beforeEach(() => {
@@ -53,7 +54,9 @@ describe('useMicTest', () => {
     expect(hook.result.current.state).toEqual({ status: 'requesting' });
     expect(hook.result.current.active).toBe(false);
     await elapse(0);
-    expect(hook.open).toHaveBeenCalledWith('default');
+    expect(hook.open).toHaveBeenCalledWith('default', {
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
     expect(hook.result.current.state).toEqual({ status: 'listening' });
     expect(hook.result.current.active).toBe(true);
     expect(hook.announce).toHaveBeenCalledWith('Listening. Say something.');
@@ -170,9 +173,36 @@ describe('useMicTest', () => {
     hook.rerender({ deviceId: 'usb-mic' });
     act(() => hook.result.current.start());
     await elapse(0);
-    expect(open.mock.calls).toEqual([['usb-mic'], ['default']]);
+    const signal = { signal: expect.any(AbortSignal) as AbortSignal };
+    expect(open.mock.calls).toEqual([
+      ['usb-mic', signal],
+      ['default', signal],
+    ]);
     expect(hook.result.current.state).toEqual({ status: 'listening' });
   });
+
+  it.each<[string, (hook: ReturnType<typeof setup>) => void]>([
+    ['the test is stopped', (hook) => hook.result.current.stop()],
+    ['the screen is left', (hook) => hook.unmount()],
+    ['the window is closed', () => window.dispatchEvent(new Event('pagehide'))],
+  ])(
+    'lets go of the stream of a microphone that is still opening at once when %s',
+    async (_name, end) => {
+      const world = microphoneWorld({}, { hold: ['addModule'] });
+      world.install();
+      const hook = setup(openMic);
+      act(() => hook.result.current.start());
+      await elapse(0);
+      expect(world.contexts).toHaveLength(1);
+      for (const track of world.tracks) expect(track.stop).not.toHaveBeenCalled();
+
+      act(() => end(hook));
+
+      expect(world.tracks[0]?.stop).toHaveBeenCalledTimes(1);
+      expect(world.contexts[0]?.closes).toBe(1);
+      world.restore();
+    },
+  );
 
   it('closes the previous microphone when the test is started again', async () => {
     const first = createFakeMic();
