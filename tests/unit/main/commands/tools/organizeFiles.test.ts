@@ -106,6 +106,27 @@ describe('the words that ask for a folder to be sorted', () => {
     }
   });
 
+  // c-cor 155459 F4: how to sort, said with "my files", is kept for the folder that is then chosen.
+  it.each([
+    ['organize my files by month', 'month', 'organize my downloads by month'],
+    ['sort my stuff by type and date', 'kind-and-month', 'organize my downloads by type and month'],
+    ['tidy up my folders using my rules', 'rules', 'organize my downloads by my rules'],
+    ['sort my files by type', 'kind', 'organize my downloads by type'],
+  ])(
+    'keeps how to sort, of "%s", in the buttons that ask which folder',
+    async (words, strategy, said) => {
+      const found = matchOf(organizeFilesCommand, words);
+      expect(found?.slots).toEqual({ folder: undefined, strategy });
+      expect(idFor(words)).toBe('organize-files');
+      if (found === null) throw new Error('not matched');
+      const { ctx } = world();
+      const [card] = (await organizeFilesCommand.run(found.slots, ctx)).cards;
+      const button = status(card).actions?.find((action) => action.label === 'Downloads');
+      expect(button).toMatchObject({ type: 'command', text: said });
+      expect(matchOf(organizeFilesCommand, said)?.slots).toEqual({ folder: 'downloads', strategy });
+    },
+  );
+
   it.each([
     'organize my life',
     'sort my notes',
@@ -113,6 +134,7 @@ describe('the words that ask for a folder to be sorted', () => {
     'clean out the trash',
     'organize my downloads and then email the report',
     'organize my downloads by color',
+    'organize my files by color',
     'sort my downloads by',
     'organize',
     'downloads',
@@ -330,7 +352,7 @@ describe('when sorting cannot be done', () => {
 
   it('asks which folder, with a button for each, when the words did not say', async () => {
     const { ctx, plan } = world();
-    const result = await organizeFilesCommand.run({ folder: undefined, strategy: 'kind' }, ctx);
+    const result = await organizeFilesCommand.run({ folder: undefined, strategy: undefined }, ctx);
     const card = status(result.cards[0]);
     expect(card.title).toBe('Which folder should I sort?');
     expect(card.detail).toBe('I can sort Documents, Downloads, Pictures.');

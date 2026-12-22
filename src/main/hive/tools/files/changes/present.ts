@@ -336,7 +336,7 @@ function renamePreviewCards(ctx: RunContext, plan: FilePlan): Card[] {
 }
 
 /** What the buttons of a suggestion say and type, by the way of sorting: the words are those that the command of sorting reads. */
-const WAY_BUTTONS: Readonly<Record<Strategy, { label: string; say: string }>> = {
+export const WAY_BUTTONS: Readonly<Record<Strategy, { label: string; say: string }>> = {
   kind: { label: 'Sort by kind', say: 'by type' },
   month: { label: 'Sort by month', say: 'by month' },
   'kind-and-month': { label: 'Sort by kind and month', say: 'by type and month' },

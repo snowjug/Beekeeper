@@ -9,6 +9,7 @@ import {
   previewCards,
   questionWords,
   undoneCard,
+  WAY_BUTTONS,
 } from '../../hive/tools/files/changes/present';
 import type { PlanKind } from '../../hive/tools/files/changes/types';
 import { recycleBinCard } from '../../hive/tools/files/duplicates/present';
@@ -31,11 +32,11 @@ export const FOLDER_WORDS: Readonly<Record<string, string>> = {
 };
 export const FOLDER = String.raw`(downloads?|documents|docs|pictures|photos|desktop)`;
 
-const NAMED = new RegExp(
-  String.raw`^${VERB}\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?(?:\s+(?:by|according\s+to|with|using)\s+(.+))?$`,
-);
+/** How the files are to be sorted, when the words say: "by month", "using my rules". */
+const BY = String.raw`(?:\s+(?:by|according\s+to|with|using)\s+(.+))?`;
+const NAMED = new RegExp(String.raw`^${VERB}\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?${BY}$`);
 const GENERIC = new RegExp(
-  String.raw`^${VERB}\s+(?:all\s+)?(?:my\s+|the\s+)?(?:files|folders|stuff|things)(?:\s+(?:by|according\s+to)\s+.+)?$`,
+  String.raw`^${VERB}\s+(?:all\s+)?(?:my\s+|the\s+)?(?:files|folders|stuff|things)${BY}$`,
 );
 
 /** How the words that follow "by" say that the files are to be sorted, or null when they say nothing that is known. The rules of the user are by their kind where they say nothing. */
@@ -74,9 +75,10 @@ export const organizeFilesCommand = defineCommand<OrganizeSlots>({
         ? null
         : { slots: { folder, strategy }, score: 0.96 };
     }
-    return GENERIC.test(input.text)
-      ? { slots: { folder: undefined, strategy: undefined }, score: 0.9 }
-      : null;
+    const generic = GENERIC.exec(input.text);
+    if (generic === null) return null;
+    const strategy = generic[1] === undefined ? undefined : strategyOf(generic[1]);
+    return strategy === null ? null : { slots: { folder: undefined, strategy }, score: 0.9 };
   },
 
   async run({ folder, strategy }, ctx) {
@@ -84,7 +86,12 @@ export const organizeFilesCommand = defineCommand<OrganizeSlots>({
     if (changes === undefined) return { cards: [heldCard(ctx, 'off')] };
     const held = changes.unavailable();
     if (held !== null) return { cards: [heldCard(ctx, held)] };
-    if (folder === undefined) return { cards: [whichFolderCard(ctx, changes)] };
+    if (folder === undefined) {
+      const said = strategy === undefined ? '' : ` ${WAY_BUTTONS[strategy].say}`;
+      return {
+        cards: [whichFolderCard(ctx, changes, undefined, (name) => `organize my ${name}${said}`)],
+      };
+    }
 
     // Said or not: the rules that the user wrote for Downloads are used when they asked for them, and when they said nothing and there are some.
     const way = strategy ?? (folder === 'downloads' && changes.hasRules() ? 'rules' : 'kind');
