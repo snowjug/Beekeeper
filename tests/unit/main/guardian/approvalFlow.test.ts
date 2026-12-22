@@ -92,6 +92,9 @@ function setup(initial: Partial<GuardianSettings> = {}, options: { privateMode?:
     approvals: createConfirmationApprovals({
       confirmations,
       present: createApprovalPresenter({ assistant: bar, send: (card) => bar.receive(card) }),
+      native: () => {
+        throw new Error('no step of these has lines to show');
+      },
     }),
     privateMode: () => options.privateMode ?? false,
     protectedPaths: () => [],

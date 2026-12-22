@@ -2,10 +2,13 @@
  * Guardian's questions to the human, asked through the confirmation service the app already has:
  * the same card, the same Allow and Cancel buttons, the same IPC for the answer. What the card says
  * comes from Guardian's fixed sentences and the tool's own summary, never from raw model text.
+ *
+ * A step that writes lines of a file is asked about in a window of Windows instead (`native`): what it
+ * writes can run as a program later, and the answer to a card comes from a page.
  */
 import type { ConfirmCard } from '@shared/cards';
 import type { ConfirmRequest } from '../commands/types';
-import type { ApprovalAnswer, ApprovalPort } from './gate';
+import type { ApprovalAnswer, ApprovalHandle, ApprovalPort, ApprovalPrompt } from './gate';
 
 export interface ConfirmationLike {
   request(request: ConfirmRequest): ConfirmCard;
@@ -16,11 +19,14 @@ export interface ConfirmationApprovalsDeps {
   confirmations: ConfirmationLike;
   /** Puts the card in front of the user (shows the assistant bar if it is hidden). */
   present: (card: ConfirmCard) => void;
+  /** Asks in a window of Windows, for a step that has lines to show. */
+  native: (prompt: ApprovalPrompt) => ApprovalHandle;
 }
 
 export function createConfirmationApprovals(deps: ConfirmationApprovalsDeps): ApprovalPort {
   return {
     ask(prompt) {
+      if (prompt.preview !== undefined) return deps.native(prompt);
       let settle: (answer: ApprovalAnswer) => void = () => undefined;
       const answer = new Promise<ApprovalAnswer>((resolve) => {
         settle = resolve;
@@ -29,7 +35,6 @@ export function createConfirmationApprovals(deps: ConfirmationApprovalsDeps): Ap
         action: 'agent-action',
         title: prompt.title,
         ...(prompt.detail === undefined ? {} : { detail: prompt.detail }),
-        ...(prompt.preview === undefined ? {} : { preview: prompt.preview }),
         confirmLabel: prompt.confirmLabel,
         danger: prompt.danger,
         ...(prompt.countdownSeconds === undefined
