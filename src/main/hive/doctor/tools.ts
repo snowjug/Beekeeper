@@ -398,7 +398,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
             // Where it goes is said when it is not only this PC: a folder on a network drive, or one that OneDrive syncs.
             const elsewhere =
               folder.startsWith('\\\\') || reports.remote?.() === true
-                ? ' Your Documents folder is on a network drive, so the report goes there.'
+                ? ' Your Documents folder is on a network drive, or a link leads it to one, so the report goes there.'
                 : /onedrive/i.test(folder)
                   ? ' Your Documents folder is synced with OneDrive, so the report goes there too.'
                   : '';

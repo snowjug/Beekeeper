@@ -2511,7 +2511,7 @@ the same request found: ask for the checks and the report in one request. With e
    (the words of the answer, no ids such as `f1`). Say in the same way `save a diagnostic report` alone: write down whether the model checks first or says that nothing was checked.
 2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
 3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
-4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, or a symbolic link leads it to one (`mklink /D`), the question says that.
    While Beekeeper runs, move Documents (its **Properties > Location** in File Explorer, or turn OneDrive's backup of it on), then ask to check and save a report: it is saved in the folder that Documents is now.
 5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
    Remove the junction after (`rmdir`, which removes the junction and not what it points at).
