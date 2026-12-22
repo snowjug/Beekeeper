@@ -61,7 +61,7 @@ describe('the action catalogue', () => {
     const reads = ACTION_KINDS.filter(
       (kind) => changesNothing(kind) && specOf(kind).risk !== 'observe',
     );
-    expect(reads).toEqual(['net.fetch']);
+    expect(reads).toEqual(['net.fetch', 'plugin.call']);
     expect(changesNothing('info.lookup')).toBe(true);
     expect(changesNothing('input.click')).toBe(false);
     expect(changesNothing('file.write')).toBe(false);

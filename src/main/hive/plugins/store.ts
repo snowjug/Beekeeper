@@ -3,6 +3,7 @@
  * as it was shown to them: a manifest that was changed since is not approved any more. The manifest is read again when a call is made.
  */
 import { createHash } from 'node:crypto';
+import { z } from 'zod';
 import {
   canonicalManifest,
   ManifestSchema,
@@ -35,6 +36,16 @@ export interface PinStore {
   set: (next: PinsFile) => void;
 }
 
+export const emptyPins = (): PinsFile => ({ version: 1, pins: {} });
+
+const PinsSchema = z.strictObject({
+  version: z.literal(1),
+  pins: z.record(z.string().regex(PLUGIN_ID), z.string().regex(/^[0-9a-f]{64}$/)),
+});
+
+/** The pins as the file holds them. Throws for a file that is not one, which the store then treats as no approval at all. */
+export const parsePinsFile = (raw: unknown): PinsFile => PinsSchema.parse(raw);
+
 export type PluginStatus = 'approved' | 'new' | 'changed' | 'invalid';
 
 export type PluginEntry =
@@ -59,6 +70,8 @@ export interface PluginStore {
   revoke: (id: string) => void;
   /** A signal of one call of a plug-in, aborted when the approval is taken back; `done` when the call is over. */
   calling: (id: string) => { signal: AbortSignal; done: () => void };
+  /** Stops every call that is under way: plug-ins were switched off. */
+  stopAll: () => void;
 }
 
 export function digestOf(manifest: PluginManifest): string {
@@ -183,6 +196,9 @@ export function createPluginStore(deps: {
           of.delete(control);
         },
       };
+    },
+    stopAll() {
+      for (const id of [...running.keys()]) stopCalls(id);
     },
   };
 }
