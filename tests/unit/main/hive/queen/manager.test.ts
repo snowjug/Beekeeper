@@ -6,6 +6,8 @@
 import { describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import type { ProviderInfo } from '@shared/ai/providers';
+import { liveOf } from '@shared/hive/activity';
+import type { AgentMode } from '@shared/hive/settings';
 import {
   isTaskFinished,
   MAX_AMENDMENT_CHARS,
@@ -18,12 +20,13 @@ import type { Card } from '@shared/cards';
 import { GuardianSchema } from '@shared/guardian/policy';
 import { AiError } from '@main/ai/errors';
 import type { ChatRequest, ToolCall } from '@main/ai/chat';
+import type { RunOptions } from '@main/ai/chatRunner';
 import type { RunEvent } from '@main/ai/fallback';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian, type GuardTask } from '@main/guardian/gate';
 import { EmergencyStop } from '@main/guardian/stop';
 import { TaskManager } from '@main/hive/queen/manager';
-import { DEFAULT_BUDGET, type PlanBudget } from '@main/hive/queen/planner';
+import { DEFAULT_BUDGET, PLAN_OPTIONS, type PlanBudget } from '@main/hive/queen/planner';
 import { askUserTool } from '@main/hive/tools/askUser';
 import type { StepOutcome, ToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
@@ -98,6 +101,10 @@ function setup(
     capture?: boolean | 'unwired';
     keep?: number;
     memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
+    /** How the user chose that tasks think; the manager is not told at all when a test does not say. */
+    thinking?: AgentMode;
+    /** What the history of the tasks gives when a task is admitted (AG-16); the manager is not told at all when a test does not say. */
+    activity?: { recording: () => ((view: TaskView) => void) | null };
   } = {},
 ) {
   const resumeScreen = vi.fn((_taskId: string, _signal: AbortSignal): Promise<void> =>
@@ -123,10 +130,16 @@ function setup(
   });
 
   const requests: ChatRequest[] = [];
+  const optionsSeen: Array<RunOptions | undefined> = [];
   const turns = options.turns ?? [];
   const model = {
-    async *run(request: ChatRequest, signal: AbortSignal): AsyncGenerator<RunEvent> {
+    async *run(
+      request: ChatRequest,
+      signal: AbortSignal,
+      runOptions?: RunOptions,
+    ): AsyncGenerator<RunEvent> {
       requests.push({ ...request, messages: [...request.messages] });
+      optionsSeen.push(runOptions);
       const turn = turns[requests.length - 1];
       if (turn === undefined)
         throw new Error('the model was asked more often than the script allows');
@@ -167,6 +180,8 @@ function setup(
     resumeScreen,
     ...(options.keep === undefined ? {} : { keep: options.keep }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.thinking === undefined ? {} : { thinking: () => options.thinking ?? 'deliberate' }),
+    ...(options.activity === undefined ? {} : { activity: options.activity }),
   });
   const views: TaskView[] = [];
   manager.onChange((view) => views.push(view));
@@ -191,6 +206,7 @@ function setup(
     manager,
     views,
     requests,
+    optionsSeen,
     runTool,
     held,
     heldAt,
@@ -1273,6 +1289,198 @@ describe('a change of the request', () => {
     expect(changes[0]).toBe(`The user changed the request: ${'y'.repeat(MAX_AMENDMENT_CHARS)}`);
     expect(changes).toHaveLength(20);
     expect(manager.amend(id, 'after the end')).toBe(false);
+  });
+});
+
+// AG-15: what the monitor looks at: the task that runs, and the ones that ended lately, each with whether it is private (the task that runs may be; one that ended and is private is not kept).
+describe('the overview of the tasks, for the monitor', () => {
+  it('has the task that runs first and the ones that ended after it, newest first, as copies, and says which is private', async () => {
+    const { manager, begin, session, heldAt } = setup({
+      turns: [
+        [text('One.'), done],
+        [call('open_app', {}, 'a'), done],
+      ],
+    });
+    begin('first');
+    await manager.idle();
+
+    session.on = true;
+    const second = begin('private second');
+    await tick();
+
+    const overview = manager.overview();
+    expect(overview.map((entry) => [entry.view.id, entry.isPrivate])).toEqual([
+      [second, true],
+      ['id-1', false],
+    ]);
+    expect(overview[0]?.view.state).toBe('running');
+    overview[1]?.view.steps.push({ id: 'x', tool: 'x', summary: 'x', state: 'done', at: 1 });
+    expect(manager.list()[1]?.steps).toHaveLength(0);
+    heldAt(0).release();
+  });
+
+  it('is empty when nothing ran', () => {
+    const { manager } = setup();
+    expect(manager.overview()).toEqual([]);
+  });
+
+  it('shows a step that asked the user a question as a fixed line, and nothing of the question, which the card in the bar has', async () => {
+    const { manager, begin } = setup({
+      turns: [
+        [call('ask_user', { question: 'Which file, Zq7secret.docx?' }, 'q'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('open it');
+    await tick();
+    expect(manager.answer(id, 1, 'the report')).toBe(true);
+    await manager.idle();
+
+    const view = manager.list()[0];
+    if (view === undefined) throw new Error('the task is not there');
+    // The card has the line that the tool wrote, with the question in it...
+    expect(JSON.stringify(view.steps)).toContain('Zq7secret');
+    // ...and what the monitor is told of the step is no more than that it asked.
+    const live = liveOf(view, false);
+    if (live.private) throw new Error('not private');
+    expect(live.steps.map((step) => step.summary)).toContain('Asked you a question');
+    expect(JSON.stringify(live)).not.toContain('Zq7secret');
+  });
+
+  it('lets the tasks that ended be forgotten, with what was kept of them for a workflow, and leaves the task that runs', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', { value: 'word' }, 'a'), done],
+        [text('Done.'), done],
+        [text('Another.'), done],
+        [call('open_app', {}, 'b'), done],
+        [text('Last.'), done],
+      ],
+    });
+    const first = begin('open word');
+    await tick();
+    heldAt(0).release();
+    await manager.idle();
+    begin('another');
+    await manager.idle();
+    expect(manager.recordOf(first)).not.toBeNull();
+    expect(manager.overview()).toHaveLength(2);
+    const running = begin('one that runs');
+    await tick();
+
+    manager.forgetFinished();
+
+    expect(manager.overview().map((entry) => entry.view.id)).toEqual([running]);
+    expect(manager.list().map((view) => view.id)).toEqual([running]);
+    expect(manager.recordOf(first)).toBeNull();
+    // The task that ran goes on and ends as before: it is kept as any other.
+    heldAt(1).release();
+    await manager.idle();
+    expect(manager.overview().map((entry) => entry.view.id)).toEqual([running]);
+    expect(manager.list()[0]).toMatchObject({ id: running, state: 'succeeded' });
+  });
+});
+
+// AG-15, AG-16: the history of the tasks is asked when a task of the Queen is admitted, and given the last view of it when it is over, once, unless it became private on the way.
+describe('the history of the tasks', () => {
+  const recorder = () => {
+    const recorded: TaskView[] = [];
+    const gave = vi.fn(() => (view: TaskView): void => {
+      recorded.push(view);
+    });
+    return { recorded, gave, activity: { recording: gave } };
+  };
+
+  it('is asked once when a task is admitted, and is given the last view of the task when it is over, as a copy', async () => {
+    const { recorded, gave, activity } = recorder();
+    const { manager, begin } = setup({ turns: [[text('Done.'), done]], activity });
+
+    expect(gave).not.toHaveBeenCalled();
+    const id = begin('do it');
+    expect(gave).toHaveBeenCalledTimes(1);
+    await manager.idle();
+
+    expect(recorded).toHaveLength(1);
+    expect(recorded[0]).toMatchObject({ id, state: 'succeeded', answer: 'Done.' });
+    expect(recorded[0]?.endedAt).toBeDefined();
+    recorded[0]?.steps.push({ id: 'x', tool: 'x', summary: 'x', state: 'done', at: 1 });
+    expect(manager.list()[0]?.steps).toHaveLength(0);
+  });
+
+  it.each([
+    [
+      'a task that went badly',
+      [[text('x'), { type: 'done', reason: 'length' as const }]],
+      'failed',
+    ],
+    ['a task that was cancelled', 'cancel', 'cancelled'],
+  ])('is given %s as well', async (_what, script, state) => {
+    const { recorded, activity } = recorder();
+    const turns = script === 'cancel' ? [hangs] : (script as readonly (readonly RunEvent[])[]);
+    const { manager, begin } = setup({ turns, activity });
+    const id = begin();
+    await tick();
+    if (script === 'cancel') manager.control(id, 'cancel');
+    await manager.idle();
+    expect(recorded.map((view) => view.state)).toEqual([state]);
+  });
+
+  it('is given nothing for a task that was refused it: it was not asked again, and nothing is called', async () => {
+    const calls = vi.fn(() => null);
+    const { manager, begin } = setup({
+      turns: [[text('Done.'), done]],
+      activity: { recording: calls },
+    });
+    begin();
+    await manager.idle();
+    expect(calls).toHaveBeenCalledTimes(1);
+  });
+
+  it('is given nothing for a task that was told something in a private session: it is private from then on, and is not kept', async () => {
+    const { recorded, activity } = recorder();
+    const { manager, begin, heldAt, session } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+      activity,
+    });
+    const id = begin('tell me the time');
+    await tick();
+    session.on = true;
+    expect(manager.amend(id, 'Also something else')).toBe(true);
+    session.on = false;
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(recorded).toEqual([]);
+  });
+
+  it('is not broken by what asks or is given throwing: the task goes on and ends as it would have', async () => {
+    const { manager, begin, logger } = setup({
+      turns: [[text('Done.'), done]],
+      activity: {
+        recording: () => () => {
+          throw new Error('the history broke');
+        },
+      },
+    });
+    begin();
+    await manager.idle();
+    expect(manager.list()[0]).toMatchObject({ state: 'succeeded' });
+    expect(logger.warn).toHaveBeenCalled();
+
+    const refusing = setup({
+      turns: [[text('Done.'), done]],
+      activity: {
+        recording: () => {
+          throw new Error('the history broke');
+        },
+      },
+    });
+    refusing.begin();
+    await refusing.manager.idle();
+    expect(refusing.manager.list()[0]).toMatchObject({ state: 'succeeded' });
   });
 });
 
@@ -2636,5 +2844,27 @@ describe('what a task that succeeded did, kept for the draft of a workflow', () 
         { tool: 'open_app', arguments: '{"value":"word"}', status: 'done' },
       ]);
     });
+  });
+});
+
+describe('the models that a task asks first (AI-05)', () => {
+  const finishes = [[text('Done.'), done]];
+
+  it('are the careful ones, as they always were, when the manager is not told what the user chose', async () => {
+    const { manager, begin, optionsSeen } = setup({ turns: finishes });
+
+    begin('open word');
+    await manager.idle();
+
+    expect(optionsSeen).toEqual([PLAN_OPTIONS]);
+  });
+
+  it('are the quick ones, asked for a model that can use tools all the same, when the user chose them', async () => {
+    const { manager, begin, optionsSeen } = setup({ turns: finishes, thinking: 'fast' });
+
+    begin('first open word, then open excel');
+    await manager.idle();
+
+    expect(optionsSeen).toEqual([{ needs: ['tools'], mode: 'fast' }]);
   });
 });

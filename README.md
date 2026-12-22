@@ -377,22 +377,22 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **66** built, **25** with a foundation, **47** planned.
+**179 requirements** in 11 pillars: **41** shipped, **87** built, **21** with a foundation, **30** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        7 |             2 |          0 |      13 |
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
-| HiveMemory                   |          0 |        6 |             2 |          6 |      14 |
+| HiveMemory                   |          0 |       13 |             0 |          1 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
-| HiveDoctor                   |          0 |        6 |             4 |          7 |      17 |
-| HiveTools                    |          4 |        1 |             3 |         11 |      19 |
-| The Hive                     |          0 |       10 |             3 |          4 |      17 |
+| HiveDoctor                   |          0 |        8 |             5 |          4 |      17 |
+| HiveTools                    |          4 |        7 |             3 |          5 |      19 |
+| The Hive                     |          0 |       14 |             1 |          2 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
-| AI model flexibility         |          3 |        7 |             1 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **66** |        **25** |     **47** | **179** |
+| AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
+| Desktop experience and UI/UX |         15 |        5 |             2 |          3 |      25 |
+| **All pillars**              |     **41** |   **87** |        **21** |     **30** | **179** |
 
 <!-- snapshot:end -->
 

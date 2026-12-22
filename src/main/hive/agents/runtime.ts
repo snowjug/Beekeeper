@@ -17,8 +17,10 @@
  *   what a step always shows.
  */
 import { failureForLog } from '@shared/failure';
+import type { AnswerMode } from '@shared/ai/settings';
 import { singleLine, stripHidden } from '@shared/guardian/text';
 import { limitsOf, mayRunBeside, type AgentRole } from '@shared/hive/agents/roles';
+import type { AgentMode } from '@shared/hive/settings';
 import type { AgentState } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { z } from 'zod';
@@ -53,15 +55,20 @@ import { agentPrompt, briefingOf } from './prompt';
 
 /** The most parts of one task that are handed over, whatever the bees did with them. */
 export const MAX_DELEGATIONS = 6;
-/** The most of the request (with what the user said after it) that a bee is told. */
-export const MAX_REQUEST_CHARS = 4000;
+/** The most of the request (with what the user said after it) that a bee is told, and that its steps are held against: the manager keeps far less than this, so nothing that the user said is left out. A request that has grown beyond it is not handed over: it is never cut. */
+export const MAX_REQUEST_CHARS = 16_000;
 /** The most of what a bee answers that the Queen is told. */
 export const MAX_ANSWER_CHARS = 1500;
 
 const BROKEN = 'The bee ran into a problem and could not finish its part.';
+const NO_TIME = 'There is no time left in this task to hand a part to a bee.';
 const OFF = 'Handing parts of a task to other bees is switched off, so do it yourself.';
 const BUSY =
   'A bee is working on a part already: wait for its answer before you hand over another.';
+const TOO_LONG =
+  'The request, with what the user said since, has grown too long to hand a part of it to a bee, so do this part yourself.';
+const CHANGED =
+  'A bee that was asked for was changed or taken away while the parts were being prepared, so none of them began. Hand the parts over again.';
 
 /** The tools of a bee and what runs them. */
 export interface AgentKit {
@@ -79,6 +86,8 @@ export interface AgentRuntimeDeps {
   roles: () => readonly AgentRole[];
   /** Whether the Queen may hand parts over at all: the switch of the settings, asked at every call. */
   enabled: () => boolean;
+  /** How the user chose that tasks think (`ai.agentMode`), asked when a part is handed over. Without it the careful models are the user's choice, as it was. */
+  thinking?: () => AgentMode;
   newId: () => string;
   now: () => Date;
   logger: Logger;
@@ -123,6 +132,8 @@ interface Counted {
   counts: Map<string, number>;
   /** What the bees of this run found, for the Queen to pass on by name. */
   context: TaskContext;
+  /** How the user chose that tasks think, as it was when the task began: a task does not change its mind, and its bees think as the Queen does. */
+  thinking: AgentMode;
 }
 
 type Handler = (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome>;
@@ -148,7 +159,10 @@ interface Draft {
   note: string;
   inputs: readonly ContextResult[];
   calls: number;
-  left: number;
+  /** How the bee thinks about its part (AI-05). */
+  mode: AnswerMode;
+  /** The bee began with the quick models and may turn to the careful ones when its part goes badly: the user chose automatic. */
+  escalates: boolean;
   memory?: Memory;
 }
 
@@ -162,6 +176,8 @@ interface Part {
   budget: PlanBudget;
   /** The answers of earlier bees that the planner named, as they were kept: given to this bee as data. */
   inputs: readonly ContextResult[];
+  mode: AnswerMode;
+  escalates: boolean;
   memory?: Memory;
 }
 
@@ -189,6 +205,19 @@ const stopped = (who: string): StepOutcome =>
 
 const failed = (message: string): StepOutcome =>
   outcome('failed', 'A bee could not finish', message);
+
+/**
+ * How a bee thinks about its part (AI-05): as its role says, or as the Queen asked for the part, and always quick when the user chose the quick models for tasks. It may turn to the careful
+ * models when its part goes badly if the user chose automatic and it began quick.
+ */
+function thinkingOf(
+  role: AgentRole,
+  asked: AnswerMode | undefined,
+  user: AgentMode,
+): { mode: AnswerMode; escalates: boolean } {
+  const mode = user === 'fast' ? 'fast' : (asked ?? role.mode);
+  return { mode, escalates: user === 'auto' && mode === 'fast' };
+}
 
 /**
  * The answers of bees that worked together, as one outcome for the step of the Queen: each part's own words, in the order of her parts, and how it went in words of ours. A stop of
@@ -243,6 +272,15 @@ async function memoryOf(memory: Memory | undefined, logger: Logger): Promise<str
   }
 }
 
+/**
+ * Whether a bee is still what it was when its part was checked: the roles are made again from the settings at each call, so the one that is made now is not the object that was checked, and is
+ * compared by what it holds (a role is plain data). A bee of the user that was changed holds other tools, words or limits; one that was taken away or switched off is not among the roles.
+ */
+function unchanged(role: AgentRole, live: readonly AgentRole[]): boolean {
+  const now = live.find((candidate) => candidate.id === role.id);
+  return now !== undefined && (now === role || JSON.stringify(now) === JSON.stringify(role));
+}
+
 export class AgentRuntime {
   constructor(private readonly deps: AgentRuntimeDeps) {}
 
@@ -270,6 +308,7 @@ export class AgentRuntime {
       busy: false,
       counts: new Map(),
       context: new TaskContext(),
+      thinking: this.deps.thinking?.() ?? 'deliberate',
     };
     const guarded =
       (who: string, handle: Handler): Handler =>
@@ -289,9 +328,10 @@ export class AgentRuntime {
         const parsed = this.parse(call, delegateArgs);
         if ('status' in parsed) return parsed;
         const planned = await this.plan(run, counted, parsed.data, signal, NOTHING_PENDING, 1);
-        return 'status' in planned
-          ? planned
-          : this.work(run, this.commit(run, counted, planned), counted, signal);
+        if ('status' in planned) return planned;
+        // The memories were asked for after the part was checked, and that took time of the task: no bee begins when it is spent.
+        if (this.timeLeft(run) <= 0) return refused(NO_TIME);
+        return this.work(run, this.commit(run, counted, planned), counted, signal);
       }),
       delegateMany: guarded('The bees', (call, signal) => this.many(run, counted, call, signal)),
     };
@@ -330,8 +370,13 @@ export class AgentRuntime {
     const { jobs } = parsed.data;
     const pending: Pending = { delegations: 0, calls: 0 };
     const planned: Array<Draft | StepOutcome> = [];
+    // The tool calls that are left are shared between the parts that can use them: a bee that has no tool (the Memory Bee) takes none, and is not among those that share, whatever its place in the call.
+    const roles = this.deps.roles();
+    const usesCalls = (job: DelegateArgs): boolean =>
+      roles.some((role) => role.id === job.bee && role.budget.maxToolCalls > 0);
     for (const [at, job] of jobs.entries()) {
-      const made = await this.plan(run, counted, job, signal, pending, jobs.length - at, true);
+      const share = Math.max(1, jobs.slice(at).filter(usesCalls).length);
+      const made = await this.plan(run, counted, job, signal, pending, share, true);
       // A part that cannot be handed over, or that was stopped, ends the call before anything has begun. One that needs no bee (the Memory Bee with nothing to say) is answered already.
       if ('status' in made && made.status !== 'done') return made;
       planned.push(made);
@@ -339,6 +384,14 @@ export class AgentRuntime {
         pending.delegations += 1;
         pending.calls += made.calls;
       }
+    }
+    // The memories of the parts were asked for after the first was checked, and that took time of the task: no bee begins when it is spent, and the call is refused whole.
+    if (this.timeLeft(run) <= 0) return refused(NO_TIME);
+    // That time is also the time in which the settings may change: a bee of the user that was removed, switched off or given other tools in the meantime is not begun with what it had (the roles are made again from the settings at each call).
+    if (!this.deps.enabled()) return refused(OFF);
+    const live = this.deps.roles();
+    if (planned.some((made) => !('status' in made) && !unchanged(made.role, live))) {
+      return refused(CHANGED);
     }
     const parts = planned.map((made) =>
       'status' in made ? made : this.commit(run, counted, made),
@@ -386,8 +439,9 @@ export class AgentRuntime {
     }
     const kit = this.deps.kit(role);
     if (kit === null) return refused(`The ${role.name} cannot be asked for now.`);
-    const left = run.budget.maxMillis - run.control.elapsedMs();
-    if (left <= 0) return refused('There is no time left in this task to hand a part to a bee.');
+    // A bee is told the request whole, and its steps are held against it whole (the end of it is where the user's changes to it are): one that has grown too long is not cut, and the part is not handed over.
+    if (run.request().length > MAX_REQUEST_CHARS) return refused(TOO_LONG);
+    if (this.timeLeft(run) <= 0) return refused(NO_TIME);
     // What is left of the tool calls of the task, less what the parts before this one in the call have been given. (Nobody plans while bees work: one call at a time.)
     const pool = run.budget.maxToolCalls - run.spent() - counted.childCalls - pending.calls;
     const calls = Math.min(role.budget.maxToolCalls, Math.floor(pool / share));
@@ -414,9 +468,14 @@ export class AgentRuntime {
       note: args.note,
       inputs: inputs.results,
       calls,
-      left,
+      ...thinkingOf(role, args.mode, counted.thinking),
       ...(role.id === 'memory' && run.memory !== undefined ? { memory: run.memory } : {}),
     };
+  }
+
+  /** What is left of the time of the task now (the active time: what it waits for the user is not counted). */
+  private timeLeft(run: DelegationRun): number {
+    return run.budget.maxMillis - run.control.elapsedMs();
   }
 
   /** Hands the part over: it is counted, given its number, and its note is looked at for orders. */
@@ -425,9 +484,16 @@ export class AgentRuntime {
     counted.delegations += 1;
     const number = (counted.counts.get(role.id) ?? 0) + 1;
     counted.counts.set(role.id, number);
-    // What a model wrote is looked at for orders before it is handed on, as everything that a model writes may be: a finding taints the whole request.
-    const note = singleLine(stripHidden(draft.note), MAX_NOTE_CHARS);
-    run.task.observe(note, { source: 'tool', label: 'the planner\u2019s note', maxChars: 0 });
+    // What a model wrote is looked at for orders before it is handed on, as everything that a model writes may be: a finding taints the whole request. The words that are handed on are the
+    // note with its passwords and card numbers hidden, when the user asked for that: they go to another model.
+    const written = singleLine(stripHidden(draft.note), MAX_NOTE_CHARS);
+    const looked = run.task.observe(written, {
+      source: 'tool',
+      label: 'the planner\u2019s note',
+      maxChars: 0,
+    });
+    const note =
+      looked.hidden === undefined ? written : singleLine(looked.hidden.text, MAX_NOTE_CHARS);
     run.onDelegated?.();
     return {
       role,
@@ -435,10 +501,13 @@ export class AgentRuntime {
       id: `${role.id}-${number}`,
       note,
       inputs: draft.inputs,
+      mode: draft.mode,
+      escalates: draft.escalates,
       budget: {
         maxSteps: role.budget.maxSteps,
         maxToolCalls: draft.calls,
-        maxMillis: Math.min(role.budget.maxMillis, draft.left),
+        // What is left of the task's time at this moment, and not when the part was checked: asking for the memories in between took some of it.
+        maxMillis: Math.min(role.budget.maxMillis, this.timeLeft(run)),
       },
       ...(draft.memory === undefined ? {} : { memory: draft.memory }),
     };
@@ -460,7 +529,7 @@ export class AgentRuntime {
       }
       if (!mayRead(role, found)) {
         return refused(
-          `The ${role.name} works with the internet, so it is not given what another bee found on this PC. Say what it needs in the note, in your own words.`,
+          `The ${role.name} works with the internet, so what another bee found on this PC cannot be passed to it by name. Hand that part to a bee that stays on this PC, or do it yourself.`,
         );
       }
       results.push(found);
@@ -511,9 +580,13 @@ export class AgentRuntime {
     const child = this.deps.gate.beginTask({
       taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
-      instruction: `A part of the task, handed to the ${role.name}`,
-      // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote.
-      request: () => run.request().slice(0, MAX_REQUEST_CHARS),
+      // The audit log is on the disk and knows a bee of the user by its id alone (the actor): the name is the user's own word and stays in the settings.
+      instruction:
+        role.custom === true
+          ? 'A part of the task, handed to a bee that the user made'
+          : `A part of the task, handed to the ${role.name}`,
+      // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote. It is given all of it, the later words of the user included.
+      request: () => run.request(),
       tree: run.task.tree,
       agent: limitsOf(role),
       grants: run.task.grants(),
@@ -545,13 +618,17 @@ export class AgentRuntime {
         case 'memories':
           run.emit(event);
           break;
+        case 'usage':
+          // What the requests of the bee came to is the task's to add up, under the name of the bee.
+          run.emit({ ...event, agent: id });
+          break;
         default:
           // What a bee thinks, which model it asked and what it said on the way are not the card's: the answer comes back to the Queen.
           break;
       }
     };
     const options: RunOptions =
-      role.kits.length === 0 ? { mode: role.mode } : { needs: ['tools'], mode: role.mode };
+      role.kits.length === 0 ? { mode: part.mode } : { needs: ['tools'], mode: part.mode };
 
     run.emit({ type: 'agent-started', id, role: role.id, name: role.name });
     let result: PlanResult;
@@ -571,7 +648,7 @@ export class AgentRuntime {
         child,
         {
           system: agentPrompt(role, this.deps.now()),
-          instruction: run.request().slice(0, MAX_REQUEST_CHARS),
+          instruction: run.request(),
           briefing: briefingOf(
             part.note,
             // What an earlier bee said, as this bee's own block of data: its words are scanned again here, as any text that a bee reads is.
@@ -588,6 +665,7 @@ export class AgentRuntime {
           ),
           budget: part.budget,
           options,
+          ...(part.escalates ? { escalates: true } : {}),
           ...(part.memory === undefined ? {} : { memory: part.memory }),
         },
         control,

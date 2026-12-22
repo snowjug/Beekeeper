@@ -263,12 +263,13 @@ describe('the check of the internet', () => {
     expect(second).toContain('Evidence: net.lookup, net.router.');
     expect(second).toContain('- net.lookup: Looking up a Microsoft test name: not found');
 
-    // Guardian asked once, for the permission to look, and not for the internet: a look on the internet is not asked about, and the user switched it on.
+    // Guardian asked once, for the permission to look at this PC: what the test of the internet tells includes what the check of the network does, so it is held to the same permission
+    // (c-adv F1), and nothing of the task goes to the internet (the words that it asks are fixed), so no second question is asked.
     expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([ALLOW_LOOK]);
     const decisions = built.audit.recent().filter((entry) => entry.type === 'decision');
     expect(decisions.map((entry) => entry.kind).reverse()).toEqual([
       'system.inspect',
-      'info.lookup',
+      'system.inspect',
     ]);
     expect(steps(built).map((step) => [step.state, step.summary])).toEqual([
       ['done', "Check this PC's network connection: nothing looks wrong"],
@@ -276,7 +277,7 @@ describe('the check of the internet', () => {
     ]);
   });
 
-  it('is a look on the internet for Guardian, with fixed words for the record and the address that is asked in the question that a task that read something would be put', () => {
+  it('is a look at this PC for Guardian, like the check of the network, with fixed words for the record and the address that is asked in the question', () => {
     const s = lookupFails(setup());
     const family = createDoctorTools({
       service: s.service,
@@ -291,7 +292,7 @@ describe('the check of the internet', () => {
       command: 'doctor-internet',
       slots: {},
       gate: {
-        kind: 'info.lookup',
+        kind: 'system.inspect',
         summary: 'Test whether this PC reaches the internet',
         audit: 'Test the internet connection of this PC',
       },
@@ -299,6 +300,59 @@ describe('the check of the internet', () => {
     expect(JSON.stringify(planned)).toContain('www.msftconnecttest.com');
     // The detail says what is asked, and that nothing of the user is sent.
     expect(JSON.stringify(planned)).toMatch(/Nothing of yours is sent/);
+  });
+
+  // c-adv F1 (P0): the test of the internet told the model what the check of the network tells (the adapters, what Windows says of the connection, the proxy) under a gate that had no
+  // permission to look at the PC, so that "Never" did not hold for it and "Ask" was never asked.
+  it('reads nothing of the PC when the user said never to let it be looked at, and is refused without asking anybody', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('test_internet', {}, 'a'), done],
+        [text('I could not test it.'), done],
+      ],
+      { settings: { doctor: { internetChecks: true }, guardian: { diagnosticsAccess: 'deny' } } },
+    );
+    await run(built, 'is my internet working');
+    expect(toldAfter(built, 1)).toMatch(/Not allowed/);
+    expect(s.world.reads).toEqual([]);
+    expect(s.world.networkCalls).toEqual([]);
+    expect(built.approvals.asked).toEqual([]);
+  });
+
+  it('asks to let the PC be looked at before the internet is tested, and reads nothing when the user says no', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('test_internet', {}, 'a'), done],
+        [text('I could not test it.'), done],
+      ],
+      on,
+    );
+    built.approvals.autoAnswer = 'declined';
+    await run(built, 'is my internet working');
+    expect(built.approvals.asked.map((asked) => asked.prompt.title)).toEqual([ALLOW_LOOK]);
+    expect(toldAfter(built, 1)).toContain('The user said no');
+    expect(s.world.reads).toEqual([]);
+    expect(s.world.networkCalls).toEqual([]);
+  });
+
+  it('tests the internet when the user allowed the PC to be looked at without asking, and asks nobody', async () => {
+    const s = lookupFails(setup());
+    const built = queenFor(
+      s,
+      [
+        [call('test_internet', {}, 'a'), done],
+        [text('Names cannot be looked up.'), done],
+      ],
+      { settings: { doctor: { internetChecks: true }, guardian: { diagnosticsAccess: 'allow' } } },
+    );
+    await run(built, 'is my internet working');
+    expect(built.approvals.asked).toEqual([]);
+    expect(s.world.reads).toEqual(['internet']);
+    expect(toldAfter(built, 1)).toContain('Internet check: 1 problem.');
   });
 
   it('is not planned when the switch is off, or outside a task, and says so, and nothing is asked', () => {

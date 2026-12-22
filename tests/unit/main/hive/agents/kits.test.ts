@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import { SettingsSchema } from '@shared/settings';
 import {
+  BEE_FIRST_TOOLS,
   KITS,
   PLANNER_TOOLS,
   QUEEN_ONLY_TOOLS,
@@ -15,6 +16,8 @@ import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { createFileTools } from '@main/hive/tools/fileTools';
 import { createHiveTools } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
+import type { PageFetcher } from '@main/hive/web/ports';
+import { createWebTools } from '@main/hive/web/tools';
 
 // Deny by default: a bee is given a tool only when a kit has it. A tool that the Queen has and that nobody put in a kit (or in the planner's own, or the Queen's alone) fails here, so
 // that whoever adds a tool says which bees may use it.
@@ -34,6 +37,7 @@ function everyTool(): string[] {
   });
   // The families that the app hands to the Queen: what the tools of this PC and the PC doctor bring.
   const doctor = createDoctorTools({ service: {} as DoctorService, enabled: () => true });
+  const web = createWebTools({ fetcher: {} as PageFetcher, enabled: () => true });
   const tools = createHiveTools({
     files: {} as FileSearchPort,
     settings: () => SettingsSchema.parse({}),
@@ -44,6 +48,7 @@ function everyTool(): string[] {
     ...drive.tools,
     askUserTool,
     ...doctor.tools,
+    ...web.tools,
     ...tools.family.tools,
   ].map((tool) => tool.name);
 }
@@ -77,5 +82,13 @@ describe('the tools of the Queen and the kits of the bees', () => {
     expect(kitOfTool('check_pc')).toBe('doctor');
     expect(kitOfTool('apply_fix')).toBeNull();
     expect(QUEEN_ONLY_TOOLS).toContain('apply_fix');
+  });
+
+  it('give the reading of a page to a kit, and to the planner only while no bee that is asked for has it', () => {
+    expect(kitOfTool('fetch_page')).toBe('web');
+    expect(KITS.web.kinds).toEqual(['net.fetch']);
+    expect(BEE_FIRST_TOOLS).toEqual(['fetch_page']);
+    for (const tool of BEE_FIRST_TOOLS) expect(kitOfTool(tool), tool).not.toBeNull();
+    expect(QUEEN_ONLY_TOOLS).not.toContain('fetch_page');
   });
 });

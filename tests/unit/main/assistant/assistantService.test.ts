@@ -1,5 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import type { HistoryEntry } from '@shared/cards';
+import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
@@ -28,6 +31,9 @@ import {
   sampleForecast,
 } from '../commands/helpers';
 import { createMemoryFs } from '../system/support';
+import { done, text } from '../hive/tools/support/queenHarness';
+import { queenFor } from '../hive/doctor/queenSupport';
+import { setup as doctorWorld } from '../hive/doctor/support';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -234,6 +240,86 @@ describe('AssistantService.submit', () => {
       await submitting;
       expect(historyAdd).toHaveBeenCalledOnce();
       expect(service.getTurns()).toHaveLength(1);
+    });
+
+    it('is not saved to the history when what was said so far was forgotten while it ran (a Clear of the history), though no session is private', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd } = setup({ forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      service.forgetConversation();
+      release();
+      const result = await submitting;
+      expect(result.cards.length).toBeGreaterThan(0);
+      expect(historyAdd).not.toHaveBeenCalled();
+      expect(service.getTurns()).toEqual([]);
+      expect(service.getLastAnswerText()).toBeNull();
+    });
+  });
+
+  describe('the turns and the rows of the history (ME-03: a request that is deleted is forgotten whole)', () => {
+    /** A history that gives each row a name of its own, as the real one does. */
+    function numbered() {
+      const world = setup();
+      let next = 0;
+      world.historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      return world;
+    }
+
+    it('ties the turn of a request to the row that the history made for it, and to none when no row was made', async () => {
+      const world = numbered();
+      await world.service.submit('calculate 1 + 1', 'text');
+      expect(world.service.getTurns()[0]).toMatchObject({ historyId: 'row-1' });
+
+      const off = setup({ history: false });
+      await off.service.submit('calculate 1 + 1', 'text');
+      expect(off.service.getTurns()).toHaveLength(1);
+      expect(off.service.getTurns()[0]).not.toHaveProperty('historyId');
+
+      const inPrivate = setup({ isPrivate: () => true });
+      await inPrivate.service.submit('calculate 1 + 1', 'text');
+      expect(inPrivate.service.getTurns()).toHaveLength(1);
+      expect(inPrivate.service.getTurns()[0]).not.toHaveProperty('historyId');
+    });
+
+    it('drops the turns of the rows that were deleted, and the last answer with them, and says how many turns it dropped', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 1 + 1', 'text');
+      await service.submit('calculate 2 + 2', 'text');
+      await service.submit('calculate 3 + 3', 'text');
+      expect(service.forgetHistory(['row-2'])).toBe(1);
+      expect(service.getTurns().map((turn) => turn.text)).toEqual([
+        'calculate 1 + 1',
+        'calculate 3 + 3',
+      ]);
+      expect(service.getLastAnswerText()).toBeNull();
+      // What is asked after that is as it always was.
+      await service.submit('calculate 4 + 4', 'text');
+      expect(service.getTurns()).toHaveLength(3);
+      expect(service.getLastAnswerText()).toContain('8');
+    });
+
+    it('leaves the turns and the last answer alone when none of them is of a row that was deleted (a row that is no turn, or is not there)', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 1 + 1', 'text');
+      const before = service.getLastAnswerText();
+      expect(before).not.toBeNull();
+      expect(service.forgetHistory(['row-9', 'nothing'])).toBe(0);
+      expect(service.forgetHistory([])).toBe(0);
+      expect(service.getTurns()).toHaveLength(1);
+      expect(service.getLastAnswerText()).toBe(before);
+    });
+
+    it('never takes a turn that has no row (made while the history was off or the session was private), and counts a row that is named twice once', async () => {
+      let privateOn = true;
+      const { service, historyAdd } = setup({ isPrivate: () => privateOn });
+      let next = 0;
+      historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      await service.submit('calculate 1 + 1', 'text');
+      privateOn = false;
+      await service.submit('calculate 2 + 2', 'text');
+      expect(service.forgetHistory(['row-1', 'row-1', 'undefined', ''])).toBe(1);
+      expect(service.getTurns().map((turn) => turn.text)).toEqual(['calculate 1 + 1']);
     });
   });
 
@@ -892,6 +978,71 @@ describe('a request for the Queen', () => {
     expect(start).not.toHaveBeenCalled();
   });
 
+  // c-wire F2 (P1): "what is using my memory" fits `system-info` at a sure score and was answered by it with the figure of the whole PC, so that the doctor's tools were never reached by the
+  // question that DO-06 is for. With the doctor on, the question of which program uses the PC is the Queen's; a question of a figure stays with the command.
+  describe('a question of which program uses the PC', () => {
+    const asked = async (request: string, doctor = true) => {
+      const world = doctorWorld();
+      const built = queenFor(world, [[text('Chrome holds the most memory.'), done]], {
+        settings: { doctor: { enabled: doctor } },
+      });
+      const { service, effects } = setup({ queen: built.queen.port });
+      const result = await service.submit(request, 'text');
+      await built.queen.manager.idle();
+      return { result, built, effects };
+    };
+
+    it.each([
+      'what is using my memory',
+      'what is using my cpu',
+      "what's using all my ram",
+      'which program is eating my memory',
+      'which app uses the most memory',
+    ])(
+      '"%s" starts a task of the Queen, and is not answered with the figure of the whole PC',
+      async (request) => {
+        const { result, built, effects } = await asked(request);
+        expect(result.speech).toBe('On it.');
+        expect(result.pin).toBe(true);
+        expect(result.cards.map((card) => card.kind)).not.toContain('sysinfo');
+        expect(built.queen.manager.list()).toHaveLength(1);
+        expect(effects).not.toContain('system.getSystemInfo');
+      },
+    );
+
+    it('is answered by the command, as it always was, when the doctor is off', async () => {
+      const { result, built, effects } = await asked('what is using my memory', false);
+      expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+      expect(built.queen.manager.list()).toHaveLength(0);
+      expect(effects).toContain('system.getSystemInfo');
+    });
+
+    it.each([
+      'how much RAM do I have',
+      "what's my cpu usage",
+      'how long has my pc been on',
+      'system info',
+    ])(
+      'keeps "%s", a question of a figure, for the command, whatever the doctor is',
+      async (request) => {
+        const { result, built, effects } = await asked(request);
+        expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+        expect(built.queen.manager.list()).toHaveLength(0);
+        expect(effects).toContain('system.getSystemInfo');
+      },
+    );
+
+    it('asks the Queen about a request that a command is sure of with the id of that command, and leaves it to the command when she says no', async () => {
+      const claims = vi.fn((_text: string, _commandId: string) => false);
+      const port = { ...queen().port, claims } satisfies QueenPort;
+      const { service, effects } = setup({ queen: port });
+      const result = await service.submit('what is using my memory', 'text');
+      expect(claims).toHaveBeenCalledWith('what is using my memory', 'system-info');
+      expect(result.cards.map((card) => card.kind)).toContain('sysinfo');
+      expect(effects).toContain('system.getSystemInfo');
+    });
+  });
+
   describe('a request for a second task', () => {
     const BUSY = 'I am working on a task already. Wait for it to end, or cancel it first.';
     const ALREADY = 'I am already working on a task. Say stop to end it, or wait for it.';
@@ -1310,6 +1461,22 @@ describe('requests to the memory', () => {
     expect(historyAdd).not.toHaveBeenCalled();
   });
 
+  it('does not save a request that goes on to the commands when what was said so far was forgotten while the memory looked at it (a Clear of the history)', async () => {
+    let release: (answer: MemoryAnswer | null) => void = () => undefined;
+    const pending = new Promise<MemoryAnswer | null>((resolve) => {
+      release = resolve;
+    });
+    const { service, historyAdd } = withMemory(() => pending);
+    const submitting = service.submit('remember that my cat is Mo', 'text');
+    await flush();
+    service.forgetConversation();
+    // It is not for the memory after all, and goes on: it began before the clear, so what it comes to is no part of what follows.
+    release(null);
+    await submitting;
+    expect(historyAdd).not.toHaveBeenCalled();
+    expect(service.getTurns()).toEqual([]);
+  });
+
   it('asks the memory about what is said to it, and about nothing else', async () => {
     const { service, asked } = withMemory();
     for (const words of ['calculate 15% of 2400', 'what time is it', 'open notepad', 'stop']) {
@@ -1465,6 +1632,23 @@ describe('helpers', () => {
     expect(answerTextOf([])).toBeNull();
   });
 
+  it('finds none in an answer that has a sensitive card, whatever else the answer holds', () => {
+    const sensitive = {
+      kind: 'text' as const,
+      id: '2',
+      createdAt: 0,
+      markdown: 'private words',
+      sensitive: true,
+    };
+    expect(answerTextOf([sensitive])).toBeNull();
+    expect(
+      answerTextOf([
+        { kind: 'text', id: '1', createdAt: 0, markdown: 'public', copyText: 'public' },
+        sensitive,
+      ]),
+    ).toBeNull();
+  });
+
   it('summarises the first card for the history list', () => {
     expect(summarizeCards([])).toBe('');
     expect(
@@ -1480,6 +1664,21 @@ describe('helpers', () => {
         },
       ]),
     ).toBe('Done. Opened');
+    // A card that says why it did what it did keeps the why out of the list: it says what the card names it to say.
+    expect(
+      summarizeCards([
+        {
+          kind: 'status',
+          id: '1',
+          createdAt: 0,
+          tone: 'success',
+          icon: 'app',
+          title: 'Opening Notes',
+          detail: 'You chose it for \u201Cnote\u201D.',
+          summary: 'Opening Notes',
+        },
+      ]),
+    ).toBe('Opening Notes');
     const long = 'word '.repeat(60);
     const summary = summarizeCards([{ kind: 'text', id: '1', createdAt: 0, markdown: long }]);
     expect(summary.length).toBeLessThanOrEqual(120);
@@ -1532,4 +1731,77 @@ describe('AssistantService.tellOfIncompleteStop', () => {
       'A notice of what a stop could not end could not be shown',
     );
   });
+});
+
+// The checks of docs/WINDOWS-VERIFICATION.md for the Queen and her bees, the Guardian Bee and the register of what can be undone ask for requests, and a request that one command knows is run by that
+// command at once: no question of Guardian, no step of a task, no line to undo, and nothing for the Guardian Bee to look at (c-wire 161032 F8). These are the requests that the checks use: each is
+// written in the document, is a request of several steps that no command knows, and is handed to the Queen by the assistant as it takes a request in the app.
+describe('the requests that the checks of the Queen ask for', () => {
+  const doc = readFileSync(
+    resolve(__dirname, '..', '..', '..', '..', 'docs', 'WINDOWS-VERIFICATION.md'),
+    'utf8',
+  );
+  const FOR_THE_QUEEN = [
+    'first set the volume to 20, then check the weather in Paris',
+    'first check the weather in Paris, then take a note buy milk',
+    'first delete the latest note, then check the weather in Paris',
+    'first start a timer for 10 minutes, then check the weather in Paris',
+    'first empty the recycle bin, then check the weather in Paris',
+    'first open Notepad, then check the weather in Paris',
+    'first set the volume to 30, then check the weather in Paris',
+    'first set the brightness to 30, then check the weather in Paris',
+    'first calculate 2 plus 2, then tell me the time',
+    'write an e-mail draft to me@example.com that says hello',
+    'summarise this page for me',
+    'first check the weather in Paris, then find out what I like for breakfast, and then set an alarm for 7:30 tomorrow',
+    'first check the weather in Paris, then set a reminder for 8:00 that says what it is',
+    'first find out where my files say that I live, then look up the weather there',
+    'first check the weather in Paris, then check the weather in Rome',
+    'first check the weather in Paris, then set an alarm for 7:30',
+    'first list my notes, then tell me the time',
+  ];
+  // What one command knows: it is run by that command, which is why no check asks for these where it is about the steps of a task.
+  const FOR_A_COMMAND = ['set the volume to 20', 'what is 2 plus 2', 'take a note buy milk'];
+
+  const view: TaskView = {
+    id: 'task-1',
+    instruction: 'x',
+    state: 'running',
+    steps: [],
+    startedAt: NOW.getTime(),
+  };
+  /** The Queen as the app has her: she takes a request that asks for something to be done. */
+  function queenOf() {
+    const start = vi.fn((_text: string): StartResult => ({ ok: true, view }));
+    return {
+      port: { takes: (text: string) => wantsAction(text), start } satisfies QueenPort,
+      start,
+    };
+  }
+
+  it.each(FOR_THE_QUEEN)(
+    'hands %s to the Queen, and no command runs any part of it',
+    async (request) => {
+      const { port, start } = queenOf();
+      const { service, effects } = setup({ queen: port });
+
+      await service.submit(request, 'text');
+
+      expect(start).toHaveBeenCalledWith(request);
+      expect(effects).toEqual([]);
+      expect(doc).toContain(request);
+    },
+  );
+
+  it.each(FOR_A_COMMAND)(
+    'is run by its command and never reaches the Queen: %s',
+    async (request) => {
+      const { port, start } = queenOf();
+      const { service } = setup({ queen: port });
+
+      await service.submit(request, 'text');
+
+      expect(start).not.toHaveBeenCalled();
+    },
+  );
 });

@@ -9,6 +9,7 @@ import { parseSafeExternalUrl } from '@shared/url';
 import type { AppContext } from '../context';
 import { cancelledTotal } from '../guardian/stopReport';
 import { isAllowedUserPath } from '../pathGuard';
+import { ExitCopyLeftError } from '../services/jsonStore';
 import { displayUnderCursor } from '../windows/assistantController';
 import { toVoiceModelState } from './modelState';
 import type { IpcRouter } from './router';
@@ -37,18 +38,36 @@ function clearing<T>(clear: () => T): T {
 }
 
 /**
- * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), Guardian, the
- * privacy settings and "keep questions on this PC". A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow
- * or a watch of the PC that comes back on.
+ * A clear or a delete of the history that makes the program forget what it holds in memory of the conversation too, whenever the rows were taken out: also when it is told that a copy that the end
+ * of the program left could not be taken away (the rows are gone then, and what the page is told says so). Not when the file could not be read: nothing was deleted then, and nothing is forgotten (ME-03).
+ */
+function forgettingToo<T>(forget: () => void, take: () => T): T {
+  let result: T;
+  try {
+    result = take();
+  } catch (error) {
+    if (error instanceof ExitCopyLeftError) forget();
+    throw error;
+  }
+  forget();
+  return result;
+}
+
+/**
+ * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
+ * user copies), Guardian, the privacy settings, "keep questions on this PC" and the bees that the user made (one that is turned off, or has tools taken away, must not come back with them). A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
+ * history or a watch of the PC that comes back on.
  */
 function restricts(patch: SettingsPatch): boolean {
   return (
     patch.memory !== undefined ||
     patch.workflows !== undefined ||
     patch.doctor !== undefined ||
+    patch.tools !== undefined ||
     patch.guardian !== undefined ||
     patch.privacy !== undefined ||
-    patch.ai?.localOnly !== undefined
+    patch.ai?.localOnly !== undefined ||
+    patch.ai?.customBees !== undefined
   );
 }
 
@@ -205,7 +224,32 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     const entries: HistoryEntry[] = ctx.history.list(query, limit);
     return { entries, total: ctx.history.list(undefined, 1000).length };
   });
-  router.handle('assistant:clearHistory', () => clearing(() => ctx.history.clear()));
+  // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
+  // When the rows were taken out and a copy that the end of the program left could not be (`ExitCopyLeftError`), the history is cleared as far as the user can tell, and so are the tasks: they are forgotten and the error is told.
+  router.handle('assistant:clearHistory', () =>
+    forgettingToo(
+      () => ctx.assistantService.forgetConversation(),
+      () =>
+        clearing(() => {
+          let cleared: number;
+          try {
+            cleared = ctx.history.clear();
+          } catch (error) {
+            if (error instanceof ExitCopyLeftError) ctx.hiveActivity.clear();
+            throw error;
+          }
+          return cleared + ctx.hiveActivity.clear();
+        }),
+    ),
+  );
+  router.handle('assistant:deleteHistory', async ({ ids }) => {
+    const removed = forgettingToo(
+      () => ctx.assistantService.forgetHistory(ids),
+      () => clearing(() => ctx.history.remove(ids)),
+    );
+    // It is said to be deleted when the file says so: a write that failed is tried again by the store, and the page does not claim a deletion until then.
+    return { removed, saved: await ctx.history.flush() };
+  });
   router.handle('assistant:recall', ({ offset }) => ctx.history.recall(offset));
   router.handle('assistant:timers', () => ctx.timers.list());
   router.handle('assistant:cancelTimer', ({ id }) => ctx.timers.cancel(id));

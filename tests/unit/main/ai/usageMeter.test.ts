@@ -18,6 +18,7 @@ import {
   estimateInputTokens,
   estimateTokens,
   UsageMeter,
+  type CountedUsage,
   type UsageStore,
 } from '@main/ai/usageMeter';
 import { JsonStore } from '@main/services/jsonStore';
@@ -95,6 +96,92 @@ const usage = (inputTokens: number, outputTokens: number): RunEvent => ({
 });
 const withheld = (characters: number): RunEvent => ({ type: 'withheld', characters });
 const done: RunEvent = { type: 'done', reason: 'stop' };
+
+// AG-16: what the meter counted for a run is told to whoever asked, request by request, so that what a task used is the very figure that the page of spending shows.
+describe('telling what a run was counted for', () => {
+  const told = () => {
+    const list: CountedUsage[] = [];
+    return { list, hook: (counted: CountedUsage) => list.push(counted) };
+  };
+
+  it('tells the tokens and the cost of each provider that was counted, as they were counted', async () => {
+    const { meter } = setup();
+    const { list, hook } = told();
+    await drain(
+      meter
+        .tally(REQUEST, hook)
+        .observe(events([provider(CLOUD), text('hi'), usage(1_000, 500), done])),
+    );
+    // $2 per million in, $8 per million out.
+    expect(list).toEqual([{ inputTokens: 1_000, outputTokens: 500, costUsd: 0.006 }]);
+    expect(meter.summary().total).toMatchObject({
+      requests: 1,
+      inputTokens: 1_000,
+      outputTokens: 500,
+    });
+  });
+
+  it('tells what it estimated when the provider did not say, nothing for a model on this PC, and no cost for a model with no price', async () => {
+    const { meter } = setup();
+    const { list, hook } = told();
+    await drain(
+      meter.tally(REQUEST, hook).observe(events([provider(LOCAL), text('abcdefgh'), done])),
+    );
+    await drain(
+      meter.tally(REQUEST, hook).observe(events([provider(NO_PRICE), text('abcdefgh'), done])),
+    );
+    // The question is 400 characters, 100 tokens, and the answer 8 characters, 2 tokens.
+    expect(list).toEqual([
+      { inputTokens: 100, outputTokens: 2, costUsd: 0 },
+      { inputTokens: 100, outputTokens: 2, costUsd: null },
+    ]);
+  });
+
+  it('tells each attempt of a run that went on to another provider, the one that failed after its request was sent included', async () => {
+    const { meter } = setup();
+    const { list, hook } = told();
+    await drain(
+      meter
+        .tally(REQUEST, hook)
+        .observe(
+          events([
+            provider(CLOUD),
+            { type: 'attempt-failed', info: CLOUD, billable: true },
+            provider(LOCAL),
+            text('ok'),
+            done,
+          ]),
+        ),
+    );
+    expect(list).toHaveLength(2);
+    expect(list[0]).toMatchObject({ inputTokens: 100, outputTokens: 0 });
+    expect(list[1]).toMatchObject({ costUsd: 0 });
+  });
+
+  it('tells nothing for a provider that said nothing, and for a run that was not given anyone to tell', async () => {
+    const { meter, logger } = setup();
+    const { list, hook } = told();
+    await drain(meter.tally(REQUEST, hook).observe(events([provider(CLOUD)])));
+    expect(list).toEqual([]);
+    await drain(meter.tally(REQUEST).observe(events([provider(CLOUD), text('hi'), done])));
+    expect(meter.summary().total.requests).toBe(1);
+    // Nobody was told, and nothing went wrong in not telling.
+    expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('counts the request all the same when what it is told to throws', async () => {
+    const { meter, logger } = setup();
+    await drain(
+      meter
+        .tally(REQUEST, () => {
+          throw new Error('the listener broke');
+        })
+        .observe(events([provider(CLOUD), text('hi'), done])),
+    );
+    expect(meter.summary().total.requests).toBe(1);
+    expect(logger.warn).toHaveBeenCalled();
+  });
+});
 
 describe('counting a request', () => {
   it('adds the requests, the tokens and an estimate in dollars to the month of the provider', () => {

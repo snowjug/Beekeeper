@@ -9,15 +9,24 @@ import { silentLogger, type Logger } from '@shared/logger';
 
 export type StopSource = 'esc' | 'voice' | 'ui' | 'takeover' | 'shutdown';
 
+/** What a stop can say of itself besides where it came from. */
+export interface StopContext {
+  /**
+   * The words were only to close the bar or to quiet it ("close", "never mind", "that's all", "be quiet"): they stop everything that is under way, as every stop does, but what works in the background for
+   * the person's own purpose, and is not what they were said to (focus mode keeping windows out of the way), goes on.
+   */
+  dismissal?: true;
+}
+
 export interface StoppableOperation {
   /** Name for the audit log and the result ("confirmations", "task:7f3a"). */
   id: string;
   /**
    * Cancels the operation. Returns how many things were cancelled, if it knows (a number, or a `CancelCount` when some of what it
    * reached could not be wound down). It must not wait for the work to wind down: a promise it returns is not awaited by the
-   * stop.
+   * stop. `context` is given only when the stop said something of itself.
    */
-  cancel(source: StopSource): number | CancelCount | void | Promise<unknown>;
+  cancel(source: StopSource, context?: StopContext): number | CancelCount | void | Promise<unknown>;
 }
 
 /**
@@ -133,14 +142,15 @@ export class EmergencyStop {
   }
 
   /** Cancels everything that is registered, right now. Safe to call at any moment, as often as needed. */
-  trigger(source: StopSource): StopResult {
+  trigger(source: StopSource, context?: StopContext): StopResult {
     const startedAt = this.now();
     const cancelled: Record<string, number> = {};
     const failed: string[] = [];
     const operations = [...this.operations.values()];
     for (const operation of operations) {
       try {
-        const outcome = operation.cancel(source);
+        const outcome =
+          context === undefined ? operation.cancel(source) : operation.cancel(source, context);
         if (typeof outcome === 'number') {
           cancelled[operation.id] = (cancelled[operation.id] ?? 0) + outcome;
         } else if (isCancelCount(outcome)) {

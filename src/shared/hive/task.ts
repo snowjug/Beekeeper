@@ -31,6 +31,19 @@ export const AGENT_STATES = ['working', 'done', 'failed', 'stopped'] as const;
 export type AgentState = (typeof AGENT_STATES)[number];
 
 /**
+ * What the calls to a model came to, as numbers and nothing else: how many times a model was asked, how many tokens went in and came out (as the provider said, or as far as they can be told from
+ * what was sent and what came back), and what that cost in US dollars at the prices that the user entered (a model on this PC costs nothing). The calls of a cloud model that has no price are counted
+ * apart, since their cost is not known: it is not in `costUsd`.
+ */
+export interface AgentUsage {
+  requests: number;
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number;
+  unpricedRequests: number;
+}
+
+/**
  * One bee that took a part of a task, as the task card shows it: who it is, how it stands and how much it has done. Fixed words of ours, numbers and times: nothing of what
  * it was asked, what it said or what it read.
  */
@@ -46,6 +59,8 @@ export interface AgentView {
   endedAt?: number;
   /** How many steps (tool calls) it has taken, the one that is under way included. */
   steps: number;
+  /** What its calls to a model came to so far, when any were counted. */
+  usage?: AgentUsage;
 }
 
 /** One line of the timeline. */
@@ -76,6 +91,8 @@ export interface TaskView {
   steps: TimelineStep[];
   /** The bees that took a part of the task, in the order that they were asked: none when the Queen did it all herself. */
   agents?: AgentView[];
+  /** What the calls of the Queen's own planner to a model came to so far (the bees' are in `agents`), when any were counted. */
+  usage?: AgentUsage;
   /** What the Queen says at the end (or why it could not). */
   answer?: string;
   /**

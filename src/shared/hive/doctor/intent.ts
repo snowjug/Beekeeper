@@ -4,6 +4,7 @@
  * the same. A plain list and no model, English only, like `wantsAction`: a wrong guess costs little (the task finds nothing wrong, or answers in words). It is only asked
  * while the doctor is on, and it never decides anything that is done: what is read is asked of Guardian, and what is closed is asked of the user.
  */
+import { parseErrorQuery } from './errors';
 
 /** What a person calls the machine that is slow. "system" and "desktop" are left out: they are also an operating system and the picture behind the windows. */
 const SUBJECTS: ReadonlySet<string> = new Set([
@@ -63,6 +64,26 @@ const RESOURCE_COMPLAINTS: readonly RegExp[] = [
   /\bno (?:disk |drive |storage )?space left\b/,
 ];
 
+const USING =
+  '(?:using|uses?|eating|hogging|taking up|using up|slowing(?: down)?|clogging)(?: up)?';
+const PROGRAMS = 'program|programs|app|apps|application|applications|process|processes|software';
+
+/**
+ * What is asked of which program, or which processes, use the memory, the processor or the room: the questions that a command which knows the figure of the whole PC
+ * (`system-info`) cannot answer. "what is using my memory", "which program is eating my ram".
+ */
+const ATTRIBUTION: readonly RegExp[] = [
+  new RegExp(
+    `\\bwhat(?:'s| is| are| has been)? (?:is |are )?${USING} (?:all |most of |so much |too much )?(?:of )?(?:my |the )?(?:${RESOURCES}|disk space|space|resources|${MACHINES})\\b`,
+  ),
+  new RegExp(
+    `\\b(?:which|what) (?:${PROGRAMS}) (?:is |are |has been )?${USING} (?:all |most of |so much |too much |the most )?(?:of )?(?:my |the )?(?:${RESOURCES}|disk space|space|resources|${MACHINES})\\b`,
+  ),
+  new RegExp(
+    `\\b(?:which|what) (?:${PROGRAMS}) (?:is |are |has been )?${USING} (?:the most|most|a lot)\\b`,
+  ),
+];
+
 /** What is asked outright: to check, to diagnose, to find what uses the PC, to speed it up. */
 const ASKS: readonly RegExp[] = [
   new RegExp(
@@ -71,9 +92,7 @@ const ASKS: readonly RegExp[] = [
   new RegExp(`\\b(?:${MACHINES}|system|windows) health\\b`),
   /\bhealth ?check(?:up)?\b/,
   /\b(?:run|do|start|give me|perform) (?:a |an |the )?(?:pc |computer |system |performance )?(?:diagnostics?|diagnosis|performance check|health check|health report|checkup|check up)\b/,
-  new RegExp(
-    `\\bwhat(?:'s| is| are| has been)? (?:is |are )?(?:using|eating|hogging|taking up|using up|slowing(?: down)?|clogging)(?: up)? (?:all |most of |so much |too much )?(?:of )?(?:my |the )?(?:${RESOURCES}|disk space|space|resources|${MACHINES})\\b`,
-  ),
+  ...ATTRIBUTION,
   new RegExp(`\\bspeed up (?:my|the|this) (?:${MACHINES}|windows)\\b`),
   new RegExp(
     `\\bmake (?:my|the|this) (?:${MACHINES}|windows)(?: run)? (?:faster|quicker|snappier)\\b`,
@@ -140,6 +159,88 @@ const NETWORK_ASKS: readonly RegExp[] = [
 const SPEED_TEST =
   /\b(?:speed ?test|(?:check|test|measure|run) (?:my |the )?(?:internet|wifi|network|download|upload|connection) speed)\b/;
 
+/** What a PC that goes off or stops by itself is said to do: "restarted", "keeps rebooting", "shut itself down", "turns off", "crashed". */
+const STOPS =
+  '(?:restart(?:s|ed|ing)?|reboot(?:s|ed|ing)?|shut(?:s|ting)? (?:itself )?down|turn(?:s|ed|ing)? (?:itself )?off|power(?:s|ed|ing)? (?:itself )?off|crash(?:es|ed|ing)?|blue ?screen(?:s|ed|ing)?)';
+const MACHINE_OR_WINDOWS = `(?:${MACHINES}|windows)`;
+
+/**
+ * What the machine itself is said to do ("my pc restarted", "my computer keeps crashing", "why did my laptop blue screen"): a complaint about this PC, whatever it was doing at the time
+ * ("when I play a game", "during a video call", "while playing music"). An order to do it ("restart my pc") is no such request: its verb comes first, and the machine comes before the verb
+ * only in what a PC did.
+ */
+const MACHINE_STOPS: readonly RegExp[] = [
+  new RegExp(
+    `\\b${MACHINE_OR_WINDOWS} (?:(?:keeps|kept|just|suddenly|randomly|always|sometimes|often|again|constantly|is|was|has been|has|had) )*${STOPS}\\b`,
+  ),
+  new RegExp(
+    `\\bwhy (?:did|does|do|is|has|was) (?:my|the|this|our) ${MACHINE_OR_WINDOWS} (?:(?:keep|just|suddenly|randomly) )*${STOPS}\\b`,
+  ),
+];
+
+/**
+ * What else is asked of the record that Windows keeps of the past (DO-05): a blue screen said outright, the event log or the error log asked about, and the errors that the PC has had.
+ * Said with no machine that does something, these are for the doctor only when nothing in the words makes them a title or a topic of something else (see `eventsTroubleOf`).
+ */
+const EVENT_ASKS: readonly RegExp[] = [
+  /\b(?:blue ?screen|bsod|stop code|bug ?check)\b/,
+  /\b(?:check|show|open|read|view|see|find|scan|look at|looking at|look in|go through|what(?:'s| is) in|what(?:'s| is) on) (?:me )?(?:the |my |this |our )?(?:windows |pc |computer )?(?:event (?:log|logs|viewer)|error (?:log|logs)|system (?:log|logs)|crash (?:log|logs|reports?))\b/,
+  new RegExp(
+    `\\b(?:what|which) (?:errors|crashes) (?:does|did|has|have|is|are|were|was) (?:my |the |this |our )?${MACHINE_OR_WINDOWS}\\b`,
+  ),
+  new RegExp(
+    `\\b(?:any|are there|is there|were there|show me|list|check for|find) (?:(?:any|the|recent|my) )*(?:errors?|crashes|crash reports?) (?:in|on|of|from) (?:my |the |this |our )?${MACHINE_OR_WINDOWS}\\b`,
+  ),
+];
+
+/** What makes a "blue screen" or a "crash" something else than a fault of this PC, whatever else is said: a colour, a wallpaper, a course, a shirt. */
+const NOT_A_FAULT =
+  /\b(?:wallpaper|background|saver|colou?r|paint|theme|shirt|dress|course|lesson|tutorial)\b/;
+
+/** What a PC may be doing when it crashes, and what a title is made of: a song, a film, a game. It says nothing of a fault until the words say whose it is. */
+const MEDIA = /\b(?:play|song|songs|album|music|movie|video|game)\b/;
+
+/** An order to play, watch or listen to something: what a "blue screen" or a "crash" in it is the title of ("play the song blue screen"), and no fault of this PC. */
+const MEDIA_ORDER =
+  /^(?:(?:please|hey|ok|okay|just|can you|could you|would you|will you|i want you to|i would like you to) )*(?:play|queue|put on|watch|listen to|stream|search for)\b/;
+
+const STARTING_WITH = '(?:start(?:s|ing)?|launch(?:es|ing)?|open(?:s|ing)?|load(?:s|ing)?)(?: up)?';
+const STARTING_AT =
+  '(?:start(?:s|ing)?|launch(?:es|ing)?|open(?:s|ing)?|load(?:s|ing)?|run(?:s|ning)?)(?: up)?';
+/** The moments in the life of a PC that things are said to start at. */
+const AT_BOOT = `(?:(?:at|on|during) (?:startup|start up|boot|boot up|login|log in|logon|sign in)|when windows (?:starts|boots|loads)|when (?:i|you|we) (?:log|sign) in|when (?:i|you|we) (?:start|turn on|boot|power on|switch on) (?:up )?(?:my|the|this|our) (?:${MACHINES}))`;
+const SLOW_WORDS =
+  '(?:forever|ages|an eternity|a long time|so long|too long|long|slow|slower|slowly|sluggish|terrible|awful|painful|painfully slow|\\d+ (?:minutes?|mins?)|a few minutes|several minutes)';
+const VERY = '(?:(?:very|really|so|too|way|extremely|incredibly|painfully) )*';
+
+/**
+ * What is asked of what starts with Windows (DO-08): the programs that start up with the PC, the startup apps or items, a PC that takes long to start or to boot, a slow startup. Each
+ * pattern holds a cue that is about the PC starting (Windows, the PC, startup, boot, signing in): a program that is slow to start ("photoshop takes forever to start"), a business that is a
+ * "startup", and a program that is asked to start ("start Notepad", "start my pc") are not such requests.
+ */
+const STARTUP_ASKS: readonly RegExp[] = [
+  /\b(?:startup|start up|boot|login|log in|logon|sign in) (?:programs?|apps?|applications?|items?|entries|software|list)\b/,
+  // "what starts with windows", "programs that run at startup", "stop spotify from opening at boot".
+  new RegExp(`\\b\\w+ (?:(?:that|which|from) )?${STARTING_WITH} with windows\\b`),
+  new RegExp(`\\b\\w+ (?:(?:that|which|from) )?${STARTING_AT} ${AT_BOOT}`),
+  new RegExp(
+    `\\b(?:programs?|apps?|applications?|software) (?:from )?(?:start(?:ing)?|launch(?:ing)?|open(?:ing)?|run(?:ning)?|load(?:ing)?) automatically\\b`,
+  ),
+  // "my pc takes forever to start", "windows is slow to boot", "my laptop takes 5 minutes to start up".
+  new RegExp(
+    `\\b(?:${MACHINES}|windows) (?:(?:is|are|has been|was|gets|got|takes|take|taking|seems to take|started taking|has started taking|keeps taking) )?(?:about |almost |over |nearly )?${VERY}${SLOW_WORDS}(?: to| at| when| while| for)? (?:start|boot|start up|boot up|starting|booting|starting up|booting up|turn on|turning on|log in|sign in|come on|wake up)\\b`,
+  ),
+  new RegExp(
+    `\\b(?:${MACHINES}|windows) (?:boots|starts|starts up|boots up|loads) ${VERY}(?:slow|slowly|forever|late)\\b`,
+  ),
+  // "slow startup", "my boot time is long", "slow at startup".
+  /\b(?:slow|slower|sluggish|long|terrible|awful|bad|poor) (?:startup|start up|boot|boot up|boot time|startup time|start up time)\b/,
+  new RegExp(
+    `\\b(?:startup|start up|boot|boot up|boot time|startup time|start up time) (?:is|are|was|takes|seems|has become|got|gets) ${VERY}${SLOW_WORDS}\\b`,
+  ),
+  /\b(?:slow|slower|sluggish|laggy) (?:at|on|during|when) (?:startup|start up|boot|boot up|login|logon|sign in)\b/,
+];
+
 function words(text: string): string[] {
   return text
     .toLowerCase()
@@ -149,15 +250,142 @@ function words(text: string): string[] {
     .filter((word) => word !== '');
 }
 
+/** The words of a request that the doctor may be asked, or nothing for one that is empty or long (a long text that has a word of the trouble in it is most likely about something else) or that is another job. */
+function askedOf(text: string): { spoken: string[]; flat: string } | null {
+  const spoken = words(text);
+  if (spoken.length === 0 || spoken.length > MAX_WORDS) return null;
+  if (spoken.some((word) => ANOTHER_JOB.has(word))) return null;
+  return { spoken, flat: spoken.join(' ') };
+}
+
 /** Whether the request is about how this PC is doing, and so for the doctor's tools. */
 export function wantsDoctor(text: string): boolean {
-  const spoken = words(text);
-  if (spoken.length === 0 || spoken.length > MAX_WORDS) return false;
-  if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
-  const flat = spoken.join(' ');
+  const asked = askedOf(text);
+  if (asked === null) return false;
+  const { spoken, flat } = asked;
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
-  return troubleOf(spoken) || networkTroubleOf(flat);
+  return (
+    troubleOf(spoken) ||
+    networkTroubleOf(flat) ||
+    eventsTroubleOf(flat) ||
+    startupTroubleOf(flat) ||
+    servicesTroubleOf(flat)
+  );
+}
+
+/**
+ * Whether the request asks which program, or which processes, use the memory, the processor or the room ("what is using my memory", "which program uses the most"): the question
+ * that a command which knows only the figure of the whole PC cannot answer, and that is for the doctor's tools when they are on. A question of a figure ("how much RAM do I have",
+ * "what is my cpu usage") is not one of these.
+ */
+export function asksWhatUses(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && ATTRIBUTION.some((pattern) => pattern.test(asked.flat));
+}
+
+/**
+ * Whether the request is about what the PC did that nobody asked it to (it restarted, shut down or crashed by itself, a blue screen) or about the log of Windows asked about outright,
+ * which is what the check of the system log is for (DO-05). A request about another device, and one that only has the words in a song, a game or a course, is not.
+ */
+export function wantsEvents(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && eventsTroubleOf(asked.flat);
+}
+
+function eventsTroubleOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat) || NOT_A_FAULT.test(flat) || MEDIA_ORDER.test(flat)) return false;
+  // What the PC itself does is a complaint, whatever it was doing at the time (a game, a video call, music).
+  if (MACHINE_STOPS.some((pattern) => pattern.test(flat))) return true;
+  if (MEDIA.test(flat)) return false;
+  return EVENT_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/**
+ * Whether the request is about what starts with Windows or about a PC that takes long to start: what the check of the startup entries is for (DO-08). A request about another device (a
+ * phone that is slow to start) is not.
+ */
+export function wantsStartup(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && startupTroubleOf(asked.flat);
+}
+
+function startupTroubleOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return STARTUP_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/**
+ * The other device is meant, for the requests of the services: the list of `ANOTHER_DEVICE` without the printer, which a PC prints to and whose queue (the Print Spooler) is on this PC.
+ */
+const OTHER_DEVICE =
+  /\b(?:phone|iphone|android|tablet|ipad|tv|television|xbox|playstation|ps5|kindle|alexa)\b/;
+
+/** An order to do something with a service or a program ("restart the print spooler", "open services") is no complaint: its verb comes first, and the router of the Queen has it. */
+const SERVICE_ORDER =
+  /^(?:(?:please|hey|ok|okay|just|can you|could you|would you|will you|i want you to|i would like you to|beekeeper) )*(?:open|launch|start|run|restart|stop|kill|disable|enable|turn|set|configure|install|uninstall|play|go to|reset)\b/;
+
+/** How a service, or what it does, is said to be doing badly. */
+const SERVICE_TROUBLE =
+  "stopped|stops|stopping|failed|fails|failing|crashed|crashes|crashing|disabled|not running|(?:isn't|aren't|wasn't|weren't) running|broken|stuck|hung|hanging|frozen|missing|terminated|unexpectedly|not starting|not working|(?:isn't|aren't|wasn't) working|(?:won't|wont|will not|doesn't|does not|didn't|did not|can't|cant|cannot|can not|couldn't) (?:start|run|work|install|update|connect|print)";
+
+/** What a person asks of a service that is not a trouble: whether it runs. */
+const SERVICE_STATE = `${SERVICE_TROUBLE}|running|started|enabled`;
+
+/** The services that people name, by what Windows calls them or by what they do. A name that is also a word of everyday speech ("bits") is not here. */
+const SERVICE_NAMES =
+  'print spooler|spooler|windows update service|windows audio|audio service|audio endpoint builder|wlan autoconfig|wlan service|dns client|dhcp client|background intelligent transfer|windows installer service|windows search|windows firewall service|windows time service|windows defender service|bluetooth support service|security center|sysmain|superfetch|workstation service|network location awareness';
+
+/**
+ * The words that fit a part of Windows that a service runs: after the subject ("windows update is stuck") or, for a few words, before it ("no sound"). The window is the same as for a
+ * connection that is said to be slow: a trouble that is said far from its subject is about something else.
+ */
+function near(subject: string, trouble: string): RegExp {
+  return new RegExp(
+    `\\b(?:${subject})\\b(?: \\S+){0,${MAX_WORDS_AFTER.toString()}} (?:${trouble})(?![\\w'])|\\b(?:${trouble})(?![\\w'])(?: \\S+){0,${MAX_WORDS_BEFORE.toString()}} (?:${subject})\\b`,
+  );
+}
+
+/** What is asked of the services outright, and what is said of the parts of Windows that run on them: printing, updates, sound, Bluetooth and the clock of this PC. */
+const SERVICE_ASKS: readonly RegExp[] = [
+  /\b(?:check|list|show|find|scan|look at|looking at|diagnose|inspect|analy[sz]e|review) (?:me )?(?:(?:all|any|my|the|this|our|windows|pc|computer|system|stopped|failed|disabled|running|which|what) ){0,3}services\b/,
+  near('services?', SERVICE_STATE),
+  near(SERVICE_NAMES, SERVICE_STATE),
+  near(
+    'printer|printing|print jobs?|print queue',
+    "stuck|hung|frozen|hanging|offline|not responding|not working|(?:isn't|aren't|wasn't) working|(?:won't|wont|will not|doesn't|does not|can't|cant|cannot|can not) work|errors?",
+  ),
+  /\b(?:won't|wont|will not|can't|cant|cannot|can not|couldn't|unable to|doesn't|does not|didn't|isn't)(?: \S+){0,2} (?:print|printing|printed)\b|\bnot (?:printing|printed)\b/,
+  near(
+    'windows updates?|updating windows',
+    `${SERVICE_TROUBLE}|keeps|error|errors|loop|looping|forever|0%`,
+  ),
+  /\b(?:no|lost|lose|losing) (?:the |my |any )?(?:sound|audio)\b/,
+  near(
+    'sound|audio|speakers?|headphones?|microphone|mic',
+    "not working|stopped working|isn't working|aren't working|doesn't work|won't work|gone|dead|cut out",
+  ),
+  /\b(?:can't|cant|cannot|can not|couldn't) hear (?:anything|any sound|a thing)\b/,
+  near(
+    'bluetooth',
+    `${SERVICE_TROUBLE}|disconnecting|disconnects|disappeared|gone|greyed out|grayed out|not showing|not connecting|not found`,
+  ),
+  /\b(?:pc|computer|laptop|windows|system) (?:clock|time)(?: \S+){0,3} (?:wrong|off|incorrect|not (?:right|correct|syncing|updating)|drifting)\b/,
+];
+
+/**
+ * Whether the request is about the services of Windows (DO-09): which have failed or stopped, whether one runs, or a part of Windows that runs on one and does not work (a printer that does
+ * not print, Windows Update that is stuck, no sound, Bluetooth that does not connect). A request about another device (a phone's Bluetooth, the sound of a TV), an order (restart the print
+ * spooler, open services) and a text that only has the word in some other use are not.
+ */
+export function wantsServices(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && servicesTroubleOf(asked.flat);
+}
+
+function servicesTroubleOf(flat: string): boolean {
+  if (OTHER_DEVICE.test(flat) || SERVICE_ORDER.test(flat)) return false;
+  return SERVICE_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /**
@@ -190,4 +418,32 @@ function troubleOf(spoken: readonly string[]): boolean {
       return other > at ? other - at <= MAX_WORDS_AFTER : at - other <= MAX_WORDS_BEFORE;
     });
   });
+}
+
+/** What is asked of an error: what it means, what it is, how to fix it, why it came. */
+const ERROR_ASKS =
+  /\b(?:mean|means|meaning|explain|what(?:'s| is| are| does)|why (?:am i getting|do i get|did i get|is it saying)|how (?:do i|can i|to) fix|fix|help|error|errors|code|failed|failure|bsod|bug check|stop code)\b/;
+/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20"). */
+const ARITHMETIC =
+  /\b(?:decimal|binary|octal|hexadecimal|hex|convert|calculate|plus|minus|times|divided|sum|multiply)\b/;
+/** A word that says that the number is an error. */
+const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|blue screen)\b/;
+
+/**
+ * Whether the request is to be told what a code that Windows showed means (DO-10): a code that the user pastes (0x80070005, error 1603, the name of an error, the stop code of a blue
+ * screen, an event of the log) and a question about it. A small number in hex or a number in decimal is an error only when the words say so ("what is 0xff" is not), a sum or a
+ * conversion is not, and neither is a code on another device.
+ */
+export function wantsErrorExplained(text: string): boolean {
+  const asked = askedOf(text);
+  if (asked === null) return false;
+  const { flat } = asked;
+  if (ARITHMETIC.test(flat) || ANOTHER_DEVICE.test(flat) || !ERROR_ASKS.test(flat)) return false;
+  const query = parseErrorQuery(text);
+  if (query === null) return false;
+  if (query.kind === 'value' && query.value < 0x80000000) {
+    // A number below the codes that fail (a failure has the highest bit set) is an error only when the words say so: "what is 0xff" and "what is 0x10000" are not asking about one.
+    return ERRORISH.test(flat);
+  }
+  return true;
 }

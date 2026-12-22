@@ -34,6 +34,11 @@ export interface AnswerStreamer {
 export interface QueenPort {
   /** She is switched on, a model can plan, and the words ask for something to be done. */
   takes: (text: string) => boolean;
+  /**
+   * She is switched on, a model can plan, and a family of tools says that this request, which a command is sure of, is for it all the same (which program uses the memory: the command
+   * knows the figure of the whole PC). Without it a command that is sure of a request keeps it, as it always did.
+   */
+  claims?: (text: string, commandId: string) => boolean;
   /** Starts the task, or says why not (one at a time). */
   start: (text: string) => StartResult;
   /**
@@ -96,13 +101,16 @@ export interface AssistantServiceDeps {
 
 const MAX_TURNS = 5;
 const SUMMARY_LENGTH = 120;
+/** A text between double quotes, straight or curly: what a person means to be used as it is written. */
+const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 /** From this score a command matched what was said and not just something like it ("open notepad" is 0.93). */
 const SURE_MATCH = 0.9;
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
-/** Text of the card the user most likely means by "copy that". */
+/** Text of the card the user most likely means by "copy that". An answer that has a `sensitive` card has none: what the user keeps private is not copied or said again by a word. */
 export function answerTextOf(cards: readonly Card[]): string | null {
+  if (cards.some((card) => card.sensitive === true)) return null;
   for (const card of cards) {
     if (card.copyText) return card.copyText;
     if ((card.kind === 'text' || card.kind === 'answer') && card.markdown.trim()) {
@@ -112,29 +120,28 @@ export function answerTextOf(cards: readonly Card[]): string | null {
   return null;
 }
 
-/** One line for the history list. */
+/** What a card says in its own words, for the history list. */
+function wordsOfCard(card: Card): string {
+  switch (card.kind) {
+    case 'status':
+      return card.detail ? `${card.title}. ${card.detail}` : card.title;
+    case 'text':
+    case 'answer':
+      return card.markdown;
+    case 'weather':
+      return `${card.place}: ${Math.round(card.current.temp)}\u00b0, ${card.current.summary}`;
+    case 'task':
+      return 'Started a task';
+    default:
+      return card.copyText ?? card.kind;
+  }
+}
+
+/** One line for the history list: what the first card says, or what it says that the history should say instead (`summary`). */
 export function summarizeCards(cards: readonly Card[]): string {
   const first = cards[0];
   if (!first) return '';
-  let text = '';
-  switch (first.kind) {
-    case 'status':
-      text = first.detail ? `${first.title}. ${first.detail}` : first.title;
-      break;
-    case 'text':
-    case 'answer':
-      text = first.markdown;
-      break;
-    case 'weather':
-      text = `${first.place}: ${Math.round(first.current.temp)}\u00b0, ${first.current.summary}`;
-      break;
-    case 'task':
-      text = 'Started a task';
-      break;
-    default:
-      text = first.copyText ?? first.kind;
-  }
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = (first.summary ?? wordsOfCard(first)).replace(/\s+/g, ' ').trim();
   return flat.length > SUMMARY_LENGTH ? `${flat.slice(0, SUMMARY_LENGTH - 1)}\u2026` : flat;
 }
 
@@ -228,6 +235,24 @@ export class AssistantService {
   }
 
   /**
+   * Drops the turns of the requests that the user deleted from the history (ME-03), so that what was deleted is not left in the context that a follow-up and an AI answer use (the text of the
+   * earlier requests is part of what a model is given), and the last answer when any turn was dropped (which request an answer was of is not kept, so it is dropped rather than kept). A turn that
+   * has no row (the history was off, or the session was private) is not touched: it is not in the history, and nothing there can name it. Says how many turns it dropped.
+   */
+  forgetHistory(ids: Iterable<string>): number {
+    const going = new Set(ids);
+    const kept = this.turns.filter(
+      (turn) => turn.historyId === undefined || !going.has(turn.historyId),
+    );
+    const dropped = this.turns.length - kept.length;
+    if (dropped > 0) {
+      this.turns = kept;
+      this.lastAnswer = null;
+    }
+    return dropped;
+  }
+
+  /**
    * Aborts a streaming answer; returns how many streams were running. It never aborts the run that
    * is executing right now: "stop" / "never mind" calls this from inside its own run, and aborting
    * that run would drop its result (closing the bar).
@@ -268,7 +293,9 @@ export class AssistantService {
 
   /**
    * What the commands make of the words: the command for the words as the Hindi pipeline has rewritten them, and when that is no command (or the words were not changed) for the
-   * words as they were said. A request is run as this, and a question about what a request would be asks it (`readsAsStop`), so that the two never read the same words differently.
+   * words as they were said; except that words that have a text in quotes are read as they were said first, since the rewriting drops the quotes and translates what was in them, and
+   * what a person puts in quotes (a name for files, say) is to be used letter for letter. A request is run as this, and a question about what a request would be asks it
+   * (`readsAsStop`), so that the two never read the same words differently.
    */
   private matchOf(
     text: string,
@@ -276,10 +303,10 @@ export class AssistantService {
     now: Date,
   ): ParsedIntent | null {
     const parseContext = { now, turns: this.turns };
-    return (
-      this.deps.engine.parse(spoken.text, parseContext) ??
-      (spoken.changed ? this.deps.engine.parse(text, parseContext) : null)
-    );
+    const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
+    const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
+    if (!spoken.changed) return rewritten();
+    return QUOTED_TEXT.test(text) ? (asSaid() ?? rewritten()) : (rewritten() ?? asSaid());
   }
 
   /**
@@ -309,16 +336,19 @@ export class AssistantService {
     this.abort?.abort();
     const controller = new AbortController();
     this.abort = controller;
+    // What this request is part of is decided when it is made, before anything is waited for (the memory is asked first, and may take a while): what is forgotten after that is not part of it.
+    const generation = this.generation;
     // What is said to the memory is answered by it, before the commands, the history and the model are asked anything.
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
-    // What this request is part of is decided when it is made, not when it comes back: a command may take a while.
     const privateAtStart = this.deps.isPrivate?.() ?? false;
-    const generation = this.generation;
     const spoken = normalizeUtterance(text);
     const matched = this.matchOf(text, spoken, now);
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent = matched !== null && this.isForTheQueen(matched.score, text) ? null : matched;
+    const intent =
+      matched !== null && this.isForTheQueen(matched.score, matched.command.id, text)
+        ? null
+        : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -361,32 +391,38 @@ export class AssistantService {
       });
     }
 
+    // A conversation that was forgotten while the command ran (a private session ended, the history was cleared) does not get this request
+    // back, in its context or in the history: it was made before.
+    const current = this.generation === generation;
+    // Private when the request began in a private session, and also when one began while it ran.
+    const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
+    const commandId = intent?.command.id ?? null;
+    const saved =
+      current && settings.privacy.saveHistory && !isPrivate
+        ? services.history.add({
+            at: now.getTime(),
+            text,
+            source: source === 'chip' ? 'text' : source,
+            commandId,
+            summary: summarizeCards(result.cards),
+          })
+        : null;
     const turn: ConversationTurn = {
       id: this.deps.newId(),
       at: now.getTime(),
       text,
-      commandId: intent?.command.id ?? null,
+      commandId,
       ...(intent ? { slots: intent.slots } : {}),
       ...(result.context ? { context: result.context } : {}),
+      // So that the user who deletes the row of this request from the history takes it out of the context as well (`forgetHistory`).
+      ...(saved === null ? {} : { historyId: saved.id }),
     };
-    // A conversation that was forgotten while the command ran (a private session ended) does not get this request
-    // back: it was made inside it.
-    if (this.generation === generation) {
+    if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       const answer = answerTextOf(result.cards);
       if (answer) this.lastAnswer = answer;
-    }
-
-    // Private when the request began in a private session, and also when one began while it ran.
-    const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
-    if (settings.privacy.saveHistory && !isPrivate) {
-      services.history.add({
-        at: now.getTime(),
-        text,
-        source: source === 'chip' ? 'text' : source,
-        commandId: turn.commandId,
-        summary: summarizeCards(result.cards),
-      });
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      else if (result.cards.some((card) => card.sensitive === true)) this.lastAnswer = null;
     }
 
     return {
@@ -459,10 +495,13 @@ export class AssistantService {
   /**
    * "open Notepad then Word" fits the command that opens an app, as an app with a long name, but only as a guess:
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
-   * A command that is sure of what was said (a note with a "then" in it) keeps it.
+   * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
+   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
    */
-  private isForTheQueen(score: number, text: string): boolean {
-    return score < SURE_MATCH && inSeveralSteps(text) && (this.deps.queen?.takes(text) ?? false);
+  private isForTheQueen(score: number, commandId: string, text: string): boolean {
+    const queen = this.deps.queen;
+    if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
+    return queen?.claims?.(text, commandId) ?? false;
   }
 
   /**

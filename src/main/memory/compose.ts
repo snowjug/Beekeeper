@@ -34,6 +34,8 @@ export interface MemoryDeps {
   readOnly: () => boolean;
   /** A private session is on. */
   isPrivate: () => boolean;
+  /** Whether the user asked for passwords, card numbers, keys and ID numbers to be hidden from what a model is given (`guardian.hideSecrets`): the memories that a planner is given then have them hidden. Off when not given. */
+  hideSecrets?: () => boolean;
   /** The page of the settings is told that the memory changed, with the memory as it stands. What this does or throws is of no concern to the change. */
   changed: (view: MemoryView) => void;
   /** An id for a memory and for a card: random. */
@@ -111,7 +113,9 @@ export function createMemory(deps: MemoryDeps): Memory {
       const epoch = store.epoch;
       const view = store.forUse();
       if (view.state !== 'ready') return undefined;
-      const block = memoryBlock(recall(view.items, request).items, epoch);
+      const block = memoryBlock(recall(view.items, request).items, epoch, {
+        hide: deps.hideSecrets?.() === true,
+      });
       if (block === '') return undefined;
       const known = given.epoch === epoch ? given.blocks.filter((other) => other !== block) : [];
       given = { epoch, blocks: [...known, block].slice(-BLOCKS_KNOWN) };

@@ -445,4 +445,48 @@ describe('a bee that has nothing to say, beside one that has', () => {
     expect(w.begun.map((info) => info.taskId)).toEqual(['root/scout-1']);
     expect(w.requests).toHaveLength(1);
   });
+
+  describe('with one tool call left', () => {
+    const BLOCK =
+      '<untrusted-data-0123456789 source="tool" label="memories">\n1. likes tea\n</untrusted-data-0123456789>';
+    const jobOf = (bee: 'scout' | 'memory') =>
+      bee === 'scout' ? { bee, note: PARIS } : { bee, note: 'What does the user drink?' };
+
+    it.each([
+      ['the Scout Bee first', ['scout', 'memory'] as const],
+      ['the Memory Bee first', ['memory', 'scout'] as const],
+    ])(
+      'gives it to the bee that can use it, whatever the order of the parts: a bee with no tool does not share it (%s)',
+      async (_order, order) => {
+        for (const memory of [undefined, BLOCK]) {
+          const w = agentWorld({
+            budget: { maxSteps: 12, maxToolCalls: 1, maxMillis: 10 * 60_000 },
+            ...(memory === undefined ? {} : { memory }),
+            turns: perBee({
+              scout: [asks('get_weather', { place: 'Paris' }, 'a'), says('Paris is 18 degrees.')],
+              memory: [says('The user likes tea.')],
+            }),
+          });
+
+          const outcome = await w.many(w.askMany(order.map(jobOf)), w.root.signal);
+
+          expect(outcome.status, `${String(memory)}`).toBe('done');
+          expect(outcome.observation).toContain('Paris is 18 degrees.');
+        }
+      },
+    );
+
+    it('still shares the call between bees that can use it: two scouts and one call refuse the call, and nothing begins', async () => {
+      const w = agentWorld({
+        budget: { maxSteps: 12, maxToolCalls: 1, maxMillis: 10 * 60_000 },
+        turns: perBee({ scout: [says('Ok.')] }),
+      });
+
+      const outcome = await w.many(w.askMany(TWO), w.root.signal);
+
+      expect(outcome).toMatchObject({ status: 'refused' });
+      expect(outcome.observation).toContain('tool calls of this task are spent');
+      expect(w.requests).toHaveLength(0);
+    });
+  });
 });

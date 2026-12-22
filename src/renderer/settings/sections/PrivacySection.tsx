@@ -3,28 +3,61 @@ import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
+import { isTaskFinished } from '@shared/hive/task';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { ConfirmButton } from '../ui/ConfirmButton';
 import { SectionPage } from '../ui/SectionPage';
 import { NetworkList } from './privacy/NetworkList';
 
+/**
+ * What "Clear history" forgets of the Hive besides the conversations, in words: how the tasks went when there are records of them, and otherwise the tasks that ended and are still listed (with the history
+ * off there is no record, and the page still shows their requests and steps). Nothing when there is none of either.
+ */
+function hiveWords(records: number, held: number): string {
+  if (records > 0) return `, and how ${pluralize(records, 'task')} went (Settings > Hive)`;
+  if (held > 0) return `, and ${pluralize(held, 'ended task')} that Settings > Hive lists`;
+  return '';
+}
+
 export function PrivacySection() {
   const controller = useController();
   const { privacy } = useView();
   const setPrivacy = useSetter('privacy');
   const [historyCount, setHistoryCount] = useState<number | null>(null);
+  // How many records of how the tasks went are kept (Settings > Hive): they are history too, and go with the clear.
+  const [recordsKept, setRecordsKept] = useState<number | null>(null);
+  // How many tasks that ended are still listed there, with their requests and steps, whether a record of them was made or not (with the history off none is): they go with the clear as well.
+  const [tasksHeld, setTasksHeld] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
+    // The newest snapshot of the Hive that was told while this page is open: a task that ends now is held at once, and is not left for the page to be opened again. The answer of the first question is
+    // taken only while no snapshot has been told (it is older than any that was).
+    let newest = 0;
+    const off = controller.bridge.on('hive:activityChanged', (snapshot) => {
+      if (!alive || snapshot.revision <= newest) return;
+      newest = snapshot.revision;
+      setRecordsKept(snapshot.kept);
+      setTasksHeld(snapshot.tasks.filter((task) => isTaskFinished(task.state)).length);
+    });
     controller.bridge
       .invoke('assistant:history', { limit: 1 })
       .then((list) => {
         if (alive) setHistoryCount(list.total);
       })
       .catch((error: unknown) => controller.report('assistant:history', error));
+    controller.bridge
+      .invoke('hive:kept')
+      .then((counts) => {
+        if (!alive || newest > 0) return;
+        setRecordsKept(counts.kept);
+        setTasksHeld(counts.held);
+      })
+      .catch((error: unknown) => controller.report('hive:kept', error));
     return () => {
       alive = false;
+      off();
     };
   }, [controller]);
 
@@ -34,6 +67,8 @@ export function PrivacySection() {
     );
     if (cleared === undefined) return;
     setHistoryCount(0);
+    setRecordsKept(0);
+    setTasksHeld(0);
     showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
   };
 
@@ -65,7 +100,7 @@ export function PrivacySection() {
       <SettingsGroup title="Your data">
         <ToggleRow
           label="Save conversation history"
-          description="Keeps your last 200 requests on this PC so the Up arrow can recall them. Turn off to stop saving new ones."
+          description="Keeps your last 200 requests on this PC so the Up arrow can recall them. Turn off to stop saving new ones. It also lets Beekeeper keep the numbers of how each task went, until Beekeeper closes (Settings > Hive)."
           checked={privacy.saveHistory}
           onChange={(on) => setPrivacy('saveHistory', on)}
         />
@@ -74,14 +109,17 @@ export function PrivacySection() {
           description={
             historyCount === null
               ? 'Deletes every saved conversation on this PC.'
-              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC.`
+              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC${hiveWords(
+                  recordsKept ?? 0,
+                  tasksHeld ?? 0,
+                )}.`
           }
         >
           <ConfirmButton
             label="Clear history"
             confirmLabel="Yes, clear it"
             icon="trash-can"
-            disabled={historyCount === 0}
+            disabled={historyCount === 0 && (recordsKept ?? 0) === 0 && (tasksHeld ?? 0) === 0}
             onConfirm={clearHistory}
           />
         </SettingRow>

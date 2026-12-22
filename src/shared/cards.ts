@@ -66,6 +66,18 @@ export interface CardBase {
   createdAt: number;
   /** Plain text used by the Copy button and by the "copy that" command. */
   copyText?: string;
+  /** What the history list says of this card, in place of its own words: a card that says why it did what it did keeps the why out of what is kept. */
+  summary?: string;
+  /**
+   * What a screen reader is told when this card appears, in place of the words of the card: a card that shows what the user copied is not read out the moment it is there (the bar may be on
+   * a screen that others can hear or see). The words are still in the card, to be read when the user goes to it.
+   */
+  announce?: string;
+  /**
+   * The card shows what the user keeps private (what they copied): it is never the answer that "copy that" copies or "repeat that" says aloud, nor does the answer of a request that has one
+   * have any text for them to take. What was the last answer is let go when such a request is answered.
+   */
+  sensitive?: boolean;
   /** http(s) URL used by the "Open in browser" button. */
   openUrl?: string;
   actions?: CardAction[];
@@ -240,6 +252,12 @@ export type ConfirmAction =
   | 'force-close'
   /** Files of the user's folders are moved (sorted, or put back where they were); the card says how many. */
   | 'file-changes'
+  /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
+  | 'clipboard-history'
+  /** A workspace is started, or one that is kept is replaced by the windows that are open; the card says which, and what it opens or holds. */
+  | 'workspace'
+  /** A workspace that is kept is deleted: what Beekeeper kept of the user's own words is forgotten. */
+  | 'workspace-delete'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 
@@ -377,6 +395,8 @@ export interface ConversationTurn {
   slots?: unknown;
   /** Context returned by the command (see CommandResult.context). */
   context?: Record<string, unknown>;
+  /** The row of the history that was made for the request, when one was: deleting the row takes the turn out of the context (ME-03). */
+  historyId?: string;
 }
 
 /** Persisted history row (last 200 interactions). */

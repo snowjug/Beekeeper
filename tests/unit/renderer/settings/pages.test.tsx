@@ -1,4 +1,4 @@
-import { screen, waitFor, within } from '@testing-library/react';
+import { act, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -104,6 +104,230 @@ describe('Privacy section', () => {
     ).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
     h.stop();
+  });
+
+  // AG-16: how the tasks went is kept for the session, follows the history switch and goes with "Clear history".
+  describe('with the record of how the tasks went', () => {
+    const kept =
+      (n: number, held = 0) =>
+      () => ({ kept: n, held });
+
+    it('says in the words of the switch that the record follows it', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: { 'assistant:history': history, 'hive:kept': kept(0) },
+      });
+      expect(
+        screen.getByText(/the numbers of how each task went, until Beekeeper closes/),
+      ).toBeInTheDocument();
+      h.stop();
+    });
+
+    it('says that the record goes with the history when there is one, and counts it among what the clear took', async () => {
+      const user = userEvent.setup();
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': history,
+          'hive:kept': kept(2),
+          'assistant:clearHistory': () => 5,
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 3 saved conversations from this PC, and how 2 tasks went (Settings > Hive).',
+        ),
+      ).toBeInTheDocument();
+
+      await user.click(screen.getByRole('button', { name: 'Clear history' }));
+      await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+      await waitFor(() => expect(toastTitles()).toEqual(['Cleared 5 items']));
+      expect(
+        await screen.findByText('Deletes 0 saved conversations from this PC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+      h.stop();
+    });
+
+    it('can clear when only the record is there: no conversation is saved and the button is not disabled for it', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': () => ({ entries: [], total: 0 }),
+          'hive:kept': kept(4),
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 0 saved conversations from this PC, and how 4 tasks went (Settings > Hive).',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+      h.stop();
+    });
+
+    it('can clear when no record was made but tasks that ended are still listed (the history is off): the words and the button say so, and it clears them', async () => {
+      const user = userEvent.setup();
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': () => ({ entries: [], total: 0 }),
+          'hive:kept': kept(0, 2),
+          'assistant:clearHistory': () => 0,
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 0 saved conversations from this PC, and 2 ended tasks that Settings > Hive lists.',
+        ),
+      ).toBeInTheDocument();
+      const button = screen.getByRole('button', { name: 'Clear history' });
+      expect(button).toBeEnabled();
+
+      await user.click(button);
+      await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+      await waitFor(() => expect(h.inputsOf('assistant:clearHistory')).toHaveLength(1));
+      expect(
+        await screen.findByText('Deletes 0 saved conversations from this PC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+      h.stop();
+    });
+
+    // c-ui F2: the counts were asked for once, when the page opened, so a task that ended while it was open left the button off until the page was opened again.
+    describe('while the page stays open', () => {
+      const task = (id: string, state: 'running' | 'succeeded' = 'succeeded') => ({
+        private: false as const,
+        id,
+        instruction: 'Check the weather',
+        state,
+        startedAt: 1_000,
+        ...(state === 'running' ? {} : { endedAt: 2_000 }),
+        stepCount: 0,
+        steps: [],
+        agents: [],
+      });
+      const told = (revision: number, tasks: ReturnType<typeof task>[], recorded = 0) => ({
+        revision,
+        recording: false,
+        private: false,
+        tasks,
+        recent: [],
+        roles: [],
+        kept: recorded,
+      });
+      const nothing = {
+        'assistant:history': () => ({ entries: [], total: 0 }),
+        'hive:kept': kept(0, 0),
+      };
+
+      it('turns the button on and says why when a task ends, with the history off, and off again when the Hive says that there is none', async () => {
+        const { h } = await mount(<PrivacySection />, { handlers: nothing });
+        expect(
+          await screen.findByText('Deletes 0 saved conversations from this PC.'),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+
+        act(() => h.emit('hive:activityChanged', told(1, [task('task-1', 'running')])));
+        // A task that runs is not held: it is not cleared.
+        expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+
+        act(() => h.emit('hive:activityChanged', told(2, [task('task-1')])));
+        expect(
+          await screen.findByText(
+            'Deletes 0 saved conversations from this PC, and 1 ended task that Settings > Hive lists.',
+          ),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+
+        act(() => h.emit('hive:activityChanged', told(3, [])));
+        expect(
+          await screen.findByText('Deletes 0 saved conversations from this PC.'),
+        ).toBeInTheDocument();
+        expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+        h.stop();
+      });
+
+      it('says how the tasks went when a record is made, and does not take an older snapshot that comes late for the newer', async () => {
+        const { h } = await mount(<PrivacySection />, { handlers: nothing });
+        await screen.findByText('Deletes 0 saved conversations from this PC.');
+
+        act(() => h.emit('hive:activityChanged', told(5, [task('task-1')], 1)));
+        expect(
+          await screen.findByText(
+            'Deletes 0 saved conversations from this PC, and how 1 task went (Settings > Hive).',
+          ),
+        ).toBeInTheDocument();
+        act(() => h.emit('hive:activityChanged', told(4, [], 0)));
+        expect(
+          screen.getByText(
+            'Deletes 0 saved conversations from this PC, and how 1 task went (Settings > Hive).',
+          ),
+        ).toBeInTheDocument();
+        h.stop();
+      });
+
+      it('does not let the answer to the first question, which comes late, take back what a snapshot said', async () => {
+        let release: (counts: { kept: number; held: number }) => void = () => undefined;
+        const late = new Promise<{ kept: number; held: number }>((resolve) => {
+          release = resolve;
+        });
+        const { h } = await mount(<PrivacySection />, {
+          handlers: {
+            'assistant:history': () => ({ entries: [], total: 0 }),
+            'hive:kept': () => late,
+          },
+        });
+        act(() => {
+          h.emit('hive:activityChanged', told(2, [task('task-1')]));
+        });
+        expect(
+          await screen.findByText(
+            'Deletes 0 saved conversations from this PC, and 1 ended task that Settings > Hive lists.',
+          ),
+        ).toBeInTheDocument();
+
+        await act(async () => {
+          release({ kept: 0, held: 0 });
+          await late;
+        });
+
+        expect(
+          screen.getByText(
+            'Deletes 0 saved conversations from this PC, and 1 ended task that Settings > Hive lists.',
+          ),
+        ).toBeInTheDocument();
+        h.stop();
+      });
+    });
+
+    it('says how the tasks went, and not the tasks that ended, when there are records of them: they are the same tasks', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': () => ({ entries: [], total: 0 }),
+          'hive:kept': kept(3, 3),
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 0 saved conversations from this PC, and how 3 tasks went (Settings > Hive).',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/ended tasks? that/)).toBeNull();
+      h.stop();
+    });
+
+    it('says nothing of the record when there is none, and is not stopped by a record that cannot be read', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': history,
+          'hive:kept': () => {
+            throw new Error('busy');
+          },
+        },
+      });
+      expect(
+        await screen.findByText('Deletes 3 saved conversations from this PC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+      h.stop();
+    });
   });
 
   it('cancelling the confirmation does nothing', async () => {

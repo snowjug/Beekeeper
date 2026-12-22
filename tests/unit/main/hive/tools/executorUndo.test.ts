@@ -51,7 +51,11 @@ function setup(
   const logger = createFakeLogger();
   let counter = 0;
   const registry = new RollbackRegistry({
-    handlers: () => createUndoHandlers(() => world.services),
+    handlers: () =>
+      createUndoHandlers(
+        () => world.services,
+        () => state.settings.readOnly,
+      ),
     audit: () => audit,
     readOnly: () => state.settings.readOnly,
     protectedPaths: () => [],
@@ -83,7 +87,7 @@ function setup(
     name,
     arguments: JSON.stringify(args),
   });
-  return { run, task, call, approvals, answers, registry, world, state, audit, logger };
+  return { run, task, call, approvals, answers, registry, world, state, audit, logger, stop };
 }
 
 describe('a step of a tool that can be put back', () => {
@@ -142,6 +146,124 @@ describe('a step of a tool that can be put back', () => {
     expect(entry?.kind).toBe('note-removed');
     expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
     expect(world.state.notes.map((note) => note.text)).toEqual(['keep me']);
+  });
+
+  it('puts back the note that the step took away, and not the one that was the newest when it was asked about, when notes came in while the question waited', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    world.services.notes.add('original');
+    approvals.onAsk = (asked) => {
+      world.services.notes.add('middle');
+      world.services.notes.add('actually deleted');
+      asked.answer('approved');
+    };
+
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+    expect(world.state.notes.map((note) => note.text)).toEqual(['middle', 'original']);
+
+    const [entry] = registry.list();
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.notes.map((note) => note.text)).toEqual([
+      'actually deleted',
+      'middle',
+      'original',
+    ]);
+  });
+
+  it('keeps a receipt for the note that went when one note came in while the question waited: the question promised that it can be undone', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    world.services.notes.add('original');
+    approvals.onAsk = (asked) => {
+      world.services.notes.add('newer');
+      asked.answer('approved');
+    };
+    await run(call('delete_last_note', {}), task);
+    expect(registry.list()).toMatchObject([{ kind: 'note-removed', state: 'ready' }]);
+    const [entry] = registry.list();
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.notes.map((note) => note.text)).toEqual(['newer', 'original']);
+  });
+
+  it('leaves no receipt when the notes were all gone by the time the step ran', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    world.services.notes.add('original');
+    approvals.onAsk = (asked) => {
+      world.services.notes.clear();
+      asked.answer('approved');
+    };
+    await run(call('delete_last_note', {}), task);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('leaves no receipt for a step that was not asked about as one that can be undone, though a note came in while the question waited', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    approvals.onAsk = (asked) => {
+      world.services.notes.add('came in meanwhile');
+      asked.answer('approved');
+    };
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+    expect(approvals.asked[0]?.prompt.detail ?? '').not.toContain(UNDO);
+    expect(world.state.notes).toEqual([]);
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('can be finished when a stop came between the level and the mute: the second try sets the mute and leaves the level as it is', async () => {
+    const { registry, world, stop } = setup();
+    registry.record({
+      kind: 'volume',
+      data: { before: { percent: 65, muted: false }, after: { percent: 40, muted: true } },
+    });
+    world.state.volume = { percent: 40, muted: true };
+    // A stop comes once the level is set, and the call for the mute is ended by it, as the helper of Windows is.
+    world.spies.setVolume.mockImplementationOnce((percent: number) => {
+      world.state.volume = { ...world.state.volume, percent };
+      stop.trigger('esc');
+      return Promise.resolve({ ...world.state.volume });
+    });
+    world.spies.setMuted.mockImplementationOnce((_muted: boolean, own?: AbortSignal) =>
+      own?.aborted === true
+        ? Promise.reject(new Error('aborted'))
+        : Promise.resolve({ ...world.state.volume }),
+    );
+    const [entry] = registry.list();
+
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({
+      ok: false,
+      reason: 'stopped',
+      entry: { state: 'failed' },
+    });
+    expect(world.state.volume).toEqual({ percent: 65, muted: true });
+
+    // Tried again, it is half way and still for the undo to finish, and it does, without setting the level again.
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.volume).toEqual({ percent: 65, muted: false });
+    expect(world.spies.setVolume).toHaveBeenCalledTimes(1);
+    expect(registry.list()[0]?.state).toBe('undone');
+  });
+
+  it('is refused by read-only mode when it came on while the volume was looked at, and nothing is put back', async () => {
+    const { run, task, call, registry, world, state } = setup();
+    await run(call('set_volume', { action: 'set', percent: 20 }), task);
+    const [entry] = registry.list();
+    const setBefore = world.spies.setVolume.mock.calls.length;
+    const readBefore = world.spies.getVolume.mock.calls.length;
+    let release: (value: { percent: number; muted: boolean }) => void = () => undefined;
+    world.spies.getVolume.mockImplementationOnce(
+      () =>
+        new Promise<{ percent: number; muted: boolean }>((resolve) => {
+          release = resolve;
+        }),
+    );
+
+    const pending = registry.undo(entry?.id ?? '');
+    await vi.waitFor(() =>
+      expect(world.spies.getVolume.mock.calls.length).toBeGreaterThan(readBefore),
+    );
+    state.settings = { ...state.settings, readOnly: true };
+    release({ percent: 20, muted: false });
+
+    expect(await pending).toMatchObject({ ok: false, reason: 'read-only' });
+    expect(world.state.volume).toEqual({ percent: 20, muted: false });
+    expect(world.spies.setVolume.mock.calls.length).toBe(setBefore);
   });
 
   it('does not ask about a step that only reads, and keeps nothing of a step that changed nothing', async () => {
@@ -248,6 +370,51 @@ describe('a step of a tool that can be put back', () => {
     await run(call('set_volume', { action: 'set', percent: 20 }), task);
     expect(registry.list()).toHaveLength(1);
     privateNow.on = false;
+    registry.forgetPrivate();
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('keeps no receipt of a step that finishes after the private session that its task began in has ended: what it changed was to be forgotten with the session', async () => {
+    const privateNow = { on: true };
+    const { run, task, call, registry, world, audit } = setup({
+      privateMode: () => privateNow.on,
+    });
+    world.services.notes.add('private words');
+    // The session ends while the task is still under way, and the step finishes afterwards.
+    privateNow.on = false;
+
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+
+    expect(world.state.notes).toEqual([]);
+    expect(registry.list()).toEqual([]);
+    expect(JSON.stringify(audit.recent(100))).not.toContain('private words');
+  });
+
+  it('keeps no receipt of a step that began in a private session that has ended, though another private session is on when the question is answered', async () => {
+    const session = { on: true };
+    const { run, task, call, registry, world, approvals } = setup({
+      privateMode: () => session.on,
+    });
+    world.services.notes.add('words of session A');
+    // The user is asked in session A and answers in session B: A ends (what it kept is forgotten) and B begins while the question waits.
+    approvals.onAsk = (asked) => {
+      session.on = false;
+      registry.forgetPrivate();
+      session.on = true;
+      asked.answer('approved');
+    };
+
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+
+    expect(world.state.notes).toEqual([]);
+    expect(registry.list()).toEqual([]);
+
+    // A step that begins in session B and ends in it is kept, and is forgotten when B ends: the refusal above is the generation, and not the mode.
+    approvals.onAsk = (asked) => asked.answer('approved');
+    world.services.notes.add('words of session B');
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+    expect(registry.list()).toMatchObject([{ kind: 'note-removed', state: 'ready' }]);
+    session.on = false;
     registry.forgetPrivate();
     expect(registry.list()).toEqual([]);
   });

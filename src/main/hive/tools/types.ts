@@ -9,6 +9,7 @@ import type { ActionKind } from '@shared/guardian/actions';
 import type { RollbackDataByKind, RollbackKind } from '@shared/guardian/rollback';
 import type { CommandServices } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
+import type { UntrustedSource } from '../../guardian/untrusted';
 import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
 import type { HandedOver } from './ports';
 
@@ -32,6 +33,12 @@ export type Receipt = {
 export interface ToolUndo<B = unknown> {
   /** What the step will change, as it is now, or null when it cannot be read or there is nothing for the step to change. */
   before(services: CommandServices, signal: AbortSignal): Promise<B | null>;
+  /**
+   * The services as the step is given them, for a receipt that must be what the step itself did and not what is found afterwards: the note that its own call wrote or took away is the
+   * one that the call returned, whatever other notes came or went while the question waited and the step ran. What is seen is put in `before` (the object that `receipt` is given), and
+   * the services are otherwise as they were.
+   */
+  watch?(before: B, services: CommandServices): CommandServices;
   /** The receipt of the step that was done, or null when it cannot be told (it changed nothing, or what it changed cannot be told apart from what else changed). */
   receipt(before: B, services: CommandServices, signal: AbortSignal): Promise<Receipt | null>;
 }
@@ -73,6 +80,11 @@ export type ToolPlan =
        * (a window with its controls, a page of words): never more than a bound that the executor keeps, whatever is asked.
        */
       observationChars?: number;
+      /**
+       * Where what the command reads comes from, when it is not the screen: a page of the web (`web`) or a file (`file`). The text is then put in a block of that kind, and the words
+       * that are only checked (`CommandResult.scanText`) are read as from there. Without it a text is of a tool, and the words that are only checked are from the screen.
+       */
+      reads?: UntrustedSource;
       /**
        * How the step is put back, for a step that changes something that Beekeeper can undo: see `ToolUndo`. A tool that has it is asked to read what the step changes
        * before the question is put, and the question says that the step can be undone only when that was read.

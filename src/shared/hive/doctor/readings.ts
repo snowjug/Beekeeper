@@ -3,16 +3,19 @@
  * is not a part that is fine, and not one that is bad. A reading that could not be made at all is a gap, said in one word of a closed list of why and one
  * of what, so that no text of the PC is in it. The real readers (PowerShell helpers, on Windows) are in `src/main/doctor`; the logic is held to these types.
  */
+import type { EventLevel } from './events';
 
-/** Why a part could not be read. */
+/** Why a part could not be read. `declined` is a part that was not looked at, because of where it is kept (a folder on another computer or drive, or behind a link): it is no refusal by Windows. */
 export const GAP_CODES = [
   'unsupported',
   'unavailable',
   'denied',
+  'declined',
   'timeout',
   'failed',
   'invalid',
   'stopped',
+  'partial',
 ] as const;
 export type GapCode = (typeof GAP_CODES)[number];
 
@@ -28,6 +31,9 @@ export const GAP_PARTS = [
   'connectivity',
   'proxy',
   'probes',
+  'system-log',
+  'startup',
+  'services',
 ] as const;
 export type GapPart = (typeof GAP_PARTS)[number];
 
@@ -199,6 +205,151 @@ export interface NetworkReading {
   proxy: ProxyKind | null;
   /** What the internet checks found; null when they were not made (they are off unless the user switched them on). */
   probes: ProbeReading | null;
+  gaps: Gap[];
+}
+
+/**
+ * What was read of the System log for one pair of the table (`events.ts`) at one level: how many records there are in the window, on how many different days, when the newest was
+ * written, and, for a blue screen only, its stop code. Never a word of a record: the log is data written by someone else, and nothing of it but these numbers, a code in a hex
+ * shape and the names that the table holds is kept.
+ */
+export interface EventGroup {
+  /** The provider as the table names it, whatever the reply wrote. */
+  provider: string;
+  id: number;
+  level: EventLevel;
+  /** How many records there are in the window: at least this many when `cut`. */
+  count: number;
+  /** On how many different days (of this PC) there is at least one record. */
+  days: number;
+  /** Epoch milliseconds when the newest record was written. */
+  lastAt: number;
+  /** The stop code of a blue screen ("0x0000000a"), for the pair that carries one, and null for every other. */
+  code: string | null;
+  /** The query for this provider reached its limit: there may be more records than were counted. */
+  cut: boolean;
+}
+
+/** The most groups that a reading may hold: the table has fewer pairs than this, times three levels, times the codes of the blue screens that a PC may have had. */
+export const MAX_EVENT_GROUPS = 200;
+
+export interface EventsReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How many days back the log was read. */
+  windowDays: number;
+  groups: EventGroup[];
+  /** The providers of the table whose records could not be read (a gap says why): what they would say is not known, and is never taken for nothing. */
+  unread: string[];
+  gaps: Gap[];
+}
+
+/** Where the programs that start with Windows are read from: the Run keys (of the account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders. */
+export const STARTUP_SOURCES = [
+  'run-user',
+  'run-machine',
+  'run-machine32',
+  'folder-user',
+  'folder-common',
+] as const;
+export type StartupSource = (typeof STARTUP_SOURCES)[number];
+
+/** Whether an entry is on, as Windows keeps it (the approval that Task Manager writes): on, off, or not known (a value that cannot be told, or a key that could not be read). */
+export const STARTUP_STATES = ['on', 'off', 'unknown'] as const;
+export type StartupState = (typeof STARTUP_STATES)[number];
+
+export interface StartupItem {
+  source: StartupSource;
+  /** What the entry is called, when that is a plain name (the name of the value of a Run key, the name of a file of a Startup folder); null when it is not one, or too long. */
+  name: string | null;
+  /** The program that the entry starts: its image name (a plain name, no path, no arguments, no ".exe"); null when the command was not understood, or starts another program (a launcher), or is a folder item. */
+  program: string | null;
+  state: StartupState;
+  /** What a change to this entry is held to (see `StartupIdentity`): only for an entry of the user's own list that is on and whose program is told; never said, never in evidence. */
+  identity: StartupIdentity | null;
+}
+
+/**
+ * The private identity of an entry of the user's own startup list: the literal name of its value (UTF-8, in hex), the kind of the value, the SHA-256 of its command as it is written (not
+ * expanded), and the approval as it was (`none`, or its twelve bytes in hex). It is made by the script that reads the entry and is kept in the offer that may turn the entry off; a change
+ * is refused when the entry that is there is not the one that it was made of.
+ */
+export interface StartupIdentity {
+  hexName: string;
+  valueKind: 'string' | 'expand';
+  fingerprint: string;
+  prior: string;
+}
+
+/** What a source of entries that start with Windows may hold at most, and what a reading of all five may hold at most (a reply that has more is wrong, and is no reading). */
+export const MAX_STARTUP_PER_SOURCE = 40;
+export const MAX_STARTUP_ITEMS = STARTUP_SOURCES.length * MAX_STARTUP_PER_SOURCE;
+
+export interface StartupReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  items: StartupItem[];
+  /** The sources that have more entries than were read. */
+  cut: StartupSource[];
+  /** The sources that could not be read (a gap says why): what they hold is not known, and is never taken for nothing. */
+  unread: StartupSource[];
+  gaps: Gap[];
+}
+
+/** What a service is doing now, as the Service Control Manager says it: running, stopped, going from one to the other (`pending`), paused, or not told. */
+export const SERVICE_STATES = ['running', 'stopped', 'pending', 'paused', 'unknown'] as const;
+export type ServiceState = (typeof SERVICE_STATES)[number];
+
+/** How a service is set to start: by itself at startup (`auto`, or `delayed` a while after it), when it is needed (`manual`), or never (`disabled`). A start that was not told is `unknown`. */
+export const SERVICE_STARTS = ['auto', 'delayed', 'manual', 'disabled', 'unknown'] as const;
+export type ServiceStart = (typeof SERVICE_STARTS)[number];
+
+/** One service of the table (`services.ts`) that this PC has: its state and how it is set to start, apart; and the services of the table that it needs directly. */
+export interface ServiceItem {
+  /** The short name, as the table has it. */
+  name: string;
+  state: ServiceState;
+  start: ServiceStart;
+  /** The services of the table that this one needs directly (the registry's `DependOnService`), as the table names them. */
+  needs: string[];
+  /** It also needs something that is not in the table (a service, a driver group): not named, not looked at. */
+  needsOthers: boolean;
+}
+
+/**
+ * What the Service Control Manager wrote in the System log of one kind of trouble with one service of the table (or with a name that is none of them, `service` null): how many records
+ * there are, on which days (the days as numbers like 20261222, so that the days of several kinds can be put together without counting a day twice) and when the newest was written. A
+ * record names a service by a name that is only MATCHED, and a name that matches nothing is told as no service: never as the service of another maker.
+ */
+export interface ServiceFailure {
+  service: string | null;
+  id: number;
+  count: number;
+  days: number[];
+  lastAt: number;
+}
+
+/** What was read of the System log for one id of the Service Control Manager: how many records the log gave (all of them, whoever they were about), and whether the query reached its limit. */
+export interface ServiceIdRead {
+  id: number;
+  returned: number;
+  cut: boolean;
+}
+
+export interface ServicesReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How many days back the log was read for the failures. */
+  windowDays: number;
+  /** The services of the table that this PC has. */
+  services: ServiceItem[];
+  /** The services of the table that this PC does not have (a PC with no Wi-Fi has no WLAN service): not a failure of anything. */
+  absent: string[];
+  failures: ServiceFailure[];
+  /** The ids of the Service Control Manager that were asked, with what each gave: an id that is not here was not reached (see `unread`). */
+  ids: ServiceIdRead[];
+  /** The parts that could not be read in full: the states of the services (`services`) or the records of the log (`failures`); a gap says why. */
+  unread: ('services' | 'failures')[];
   gaps: Gap[];
 }
 

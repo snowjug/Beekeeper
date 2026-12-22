@@ -9,18 +9,23 @@ import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { severityRank, type Diagnosis, type Finding } from '@shared/hive/doctor/findings';
 import type {
   ApplyRefusal,
+  ProgramTarget,
   ProposalDraft,
   ProposalStatus,
   ProposalView,
+  StartupTarget,
 } from '@shared/hive/doctor/fixes';
 import {
   metricOf,
+  type EventsReading,
   type Gap,
   type GapPart,
   type HealthReading,
   type NetworkReading,
   type Reading,
+  type StartupReading,
 } from '@shared/hive/doctor/readings';
+import type { ServiceTopic } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import {
   judge,
@@ -29,10 +34,20 @@ import {
   type VerifyResult,
 } from '@shared/hive/doctor/verify';
 import type { Logger } from '@shared/logger';
-import { analyze } from './analyze';
+import { analyze, type RuleOutput } from './analyze';
+import { analyzeEvents } from './eventlog';
 import { analyzeNetwork } from './network';
-import type { CloseOutcome, DoctorCollectors, FixPorts, ProgramPolicy } from './ports';
-import { ProposalBook, viewOf, type Proposal, type Scope } from './proposals';
+import type {
+  CloseOutcome,
+  DoctorCollectors,
+  FixPorts,
+  ProgramPolicy,
+  StartupOffRequest,
+  StartupOutcome,
+} from './ports';
+import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
+import { analyzeServices } from './services';
+import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
   collectors: DoctorCollectors;
@@ -43,6 +58,12 @@ export interface DoctorServiceDeps {
   /** Whether the user switched on the internet checks (a ping of the router, the lookup of a Microsoft test name and a small page of it), asked at every use. Off when not given. */
   internetChecks?: () => boolean;
   now: () => number;
+  /**
+   * Runs something once after a while, and gives the way to call it off: the doctor lets go of what it offered when the time of an offer is over, whether or not anybody asks
+   * about it since (a task that is paused asks nothing). Not given: nothing is scheduled, and what is held is let go when it is asked about, when a newer reading is made, when its
+   * scope ends and when the doctor is switched off.
+   */
+  later?: (milliseconds: number, run: () => void) => () => void;
   /** Waits; a stop ends the wait and rejects with the reason of the stop. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   newId: () => string;
@@ -92,6 +113,26 @@ export interface DoctorService {
    * user has them switched on, and `internet-off` is said when they are not, with nothing read and nothing asked. The doctor being off is said first.
    */
   diagnoseInternet(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what the System log of Windows holds of the pairs that the doctor watches, for the last days, and judges that. The log is the past, and evidence and no proof: what it
+   * finds is told as what Windows recorded and never as what is wrong now. Nothing is offered, because nothing of the log or of what it is about is changed by the doctor, and the
+   * offers of any scope are left as they are. Nothing is sent to anyone.
+   */
+  diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads the services of Windows that the doctor knows (a closed table: running or not, how each is set to start, which of the others it needs, and what the Service Control Manager wrote of
+   * them in the System log for the last days) and judges that, for one part of Windows or all of them. The log is the past, and evidence and no proof. Nothing is offered, because the doctor
+   * starts, stops and changes no service, and the offers of any scope are left as they are. Nothing is sent to anyone, and a service that is not in the table is not read.
+   */
+  diagnoseServices(topic: ServiceTopic | 'all', signal: AbortSignal): Promise<DiagnoseResult>;
+  /**
+   * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. For an entry of the user's own list that is on and starts a program of the
+   * closed table of programs that are optional, an offer is made to turn it off (the one fix of this kind, for the identity that the reading made of the entry), in a group of its own:
+   * a newer check of this kind takes back what the earlier one offered and does not offer again (an entry that is the same keeps its offer and its id), and the offers that a check of the PC
+   * made stand. Nothing else is changed, and nothing is sent. A source that
+   * could not be read is told as one and never as empty.
+   */
+  diagnoseStartup(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult>;
   /** The user switched the internet checks off: the ones under way end, and nothing that they bring back is told. Returns how many were ended. A check of the network that is not one of them goes on. */
   stopInternet(): number;
   /** The offer of this id in this scope, and where it stands. */
@@ -123,6 +164,18 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const activities = new Set<Activity>();
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
+  // One timer at most, for the end of the first offer that stands: it sweeps what is over and waits again for the next end, if there is one.
+  let sweeping: (() => void) | undefined;
+  function scheduleSweep(): void {
+    if (deps.later === undefined || sweeping !== undefined) return;
+    const next = book.nextExpiry();
+    if (next === undefined) return;
+    sweeping = deps.later(Math.max(0, next - deps.now()) + 1, () => {
+      sweeping = undefined;
+      book.sweep();
+      scheduleSweep();
+    });
+  }
 
   function begin(signal: AbortSignal, kind: Activity['kind'] = 'other'): Activity {
     const controller = new AbortController();
@@ -163,6 +216,41 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
+  /**
+   * The findings of a check with the offers that they lead to. Two findings can offer the same thing (closing the same program): it is offered once, and both findings name it. What the
+   * group of the check offered before, and nobody took up, is taken back, and the offers of the other group stand. The findings are told most serious first.
+   */
+  function withOffers(
+    scope: Scope,
+    group: OfferGroup,
+    outputs: readonly RuleOutput[],
+  ): { findings: Finding[]; offers: Proposal[] } {
+    const drafts: ProposalDraft[] = [];
+    const draftOf = new Map<string, number>();
+    const owned: number[][] = outputs.map(() => []);
+    outputs.forEach((output, index) => {
+      for (const draft of output.drafts) {
+        const key = `${draft.kind}:${draft.target.kind}:${draft.target.name}`;
+        let at = draftOf.get(key);
+        if (at === undefined) {
+          at = drafts.length;
+          draftOf.set(key, at);
+          drafts.push(draft);
+        }
+        owned[index]?.push(at);
+      }
+    });
+    const offers = book.offer(scope, drafts, group);
+    scheduleSweep();
+
+    const findings: Finding[] = outputs.map((output, index) => ({
+      ...output.finding,
+      fixes: [...new Set((owned[index] ?? []).flatMap((at) => offers[at]?.id ?? []))],
+    }));
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    return { findings, offers };
+  }
+
   async function diagnose(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> {
     if (!deps.enabled()) return { ok: false, reason: 'off' };
     const activity = begin(signal);
@@ -187,30 +275,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         policy: deps.policy,
         book: evidence,
       });
-
-      // Two findings can offer the same thing (closing the same program): it is offered once, and both findings name it.
-      const drafts: ProposalDraft[] = [];
-      const draftOf = new Map<string, number>();
-      const owned: number[][] = outputs.map(() => []);
-      outputs.forEach((output, index) => {
-        for (const draft of output.drafts) {
-          const key = `${draft.kind}:${draft.target.kind}:${draft.target.name}`;
-          let at = draftOf.get(key);
-          if (at === undefined) {
-            at = drafts.length;
-            draftOf.set(key, at);
-            drafts.push(draft);
-          }
-          owned[index]?.push(at);
-        }
-      });
-      const offers = book.offer(scope, drafts);
-
-      const findings: Finding[] = outputs.map((output, index) => ({
-        ...output.finding,
-        fixes: [...new Set((owned[index] ?? []).flatMap((at) => offers[at]?.id ?? []))],
-      }));
-      findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+      const { findings, offers } = withOffers(scope, 'pc', outputs);
 
       const at = Math.max(
         health.status === 'ok' ? health.data.at : 0,
@@ -298,14 +363,129 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     }
   }
 
-  /** The processes that were measured, as the port is asked to close them. */
-  function closeRequest(proposal: Proposal, mode: 'polite' | 'force') {
+  /**
+   * What a reading that is advised on comes to: the findings of its rules, most serious first. When the check is for a scope that may take offers up (`on`), the offers that its rules make
+   * are made in its group (and the ones of the group that it made before are taken back, even when it makes none); otherwise none is made and the offers that stand are not touched. A gap,
+   * or a part that could not be read, is told as one and is never a quiet list.
+   */
+  function adviceDiagnosis<T extends { at: number; gaps: readonly Gap[] }>(
+    reading: Reading<T>,
+    rules: (data: T | null, book: EvidenceBook) => RuleOutput[],
+    on?: { scope: Scope; group: OfferGroup },
+  ): Diagnosis {
+    const gaps: Gap[] = reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps];
+    const evidence = new EvidenceBook();
+    const outputs = rules(reading.status === 'ok' ? reading.data : null, evidence);
+    let findings: Finding[];
+    let offers: Proposal[] = [];
+    if (on === undefined) {
+      findings = outputs.map((output) => ({ ...output.finding, fixes: [] }));
+      findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    } else {
+      ({ findings, offers } = withOffers(on.scope, on.group, outputs));
+    }
+    const at = reading.status === 'ok' ? reading.data.at : 0;
     return {
-      name: proposal.target.name,
-      members: proposal.target.members.map(({ pid, startedAt }) => ({ pid, startedAt })),
+      id: deps.newId(),
+      takenAt: at > 0 ? at : deps.now(),
+      findings,
+      evidence: evidence.records(),
+      proposals: offers.map((offer) => viewOf(offer, 'offered')),
+      gaps,
+    };
+  }
+
+  /** What a reading of the System log comes to: a log that could not be read is a gap, and never a quiet log. */
+  const eventsDiagnosis = (reading: Reading<EventsReading>): Diagnosis =>
+    adviceDiagnosis(reading, (events, book) => analyzeEvents({ events, book }));
+
+  async function diagnoseEvents(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'system-log',
+        (s) => deps.collectors.events(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      return { ok: true, diagnosis: eventsDiagnosis(reading) };
+    } finally {
+      activity.release();
+    }
+  }
+
+  async function diagnoseServices(
+    topic: ServiceTopic | 'all',
+    signal: AbortSignal,
+  ): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'services',
+        (s) => deps.collectors.services(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      // A reading that could not be made is a gap, and never a quiet list of services.
+      return {
+        ok: true,
+        diagnosis: adviceDiagnosis(reading, (services, book) =>
+          analyzeServices({ services, topic, book }),
+        ),
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
+  /** What a reading of the startup entries comes to: a list that could not be read in full is a gap, and never a list with nothing to suggest. The offers are the scope's, in a group of their own. */
+  const startupDiagnosis = (scope: Scope, reading: Reading<StartupReading>): Diagnosis =>
+    adviceDiagnosis(reading, (startup, book) => analyzeStartup({ startup, book }), {
+      scope,
+      group: 'startup',
+    });
+
+  async function diagnoseStartup(scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const reading = await read(
+        'startup',
+        (s) => deps.collectors.startup(s),
+        activity.controller.signal,
+      );
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      return { ok: true, diagnosis: startupDiagnosis(scope, reading) };
+    } finally {
+      activity.release();
+    }
+  }
+
+  /** The processes that were measured, as the port is asked to close them. */
+  function closeRequest(target: ProgramTarget, mode: 'polite' | 'force') {
+    return {
+      name: target.name,
+      members: target.members.map(({ pid, startedAt }) => ({ pid, startedAt })),
       mode,
     } as const;
   }
+
+  /** The entry that was measured, as the port is asked to turn it off: its identity and nothing of what was said of it. */
+  const startupRequest = (target: StartupTarget): StartupOffRequest => ({
+    source: target.source,
+    hexName: target.hexName,
+    valueKind: target.valueKind,
+    fingerprint: target.fingerprint,
+    prior: target.prior,
+  });
 
   async function measureAgain(
     proposal: Proposal,
@@ -329,6 +509,20 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       case 'not-running':
         return 'already';
       case 'still-running':
+        return 'not-confirmed';
+      default:
+        return null;
+    }
+  };
+
+  /** What the end of the change of a startup entry comes to: turned off and read back as off; off already; not off when read back; or not known (cut off, or not read back). */
+  const startupCompletionOf = (outcome: StartupOutcome['status']): Completion | null => {
+    switch (outcome) {
+      case 'turned-off':
+        return 'confirmed';
+      case 'already-off':
+        return 'already';
+      case 'not-confirmed':
         return 'not-confirmed';
       default:
         return null;
@@ -359,6 +553,38 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       settle('failed');
       return { ok: false, refusal };
     };
+    // A fix that was cut off, or whose end could not be read: it may be done in part, and is told so.
+    const unsure = (): ApplyResult => {
+      settle('unknown');
+      return {
+        ok: true,
+        fix: {
+          proposal: viewOf(proposal, 'unknown'),
+          completion: 'unknown',
+          verify: null,
+          partly: true,
+          followUp: null,
+        },
+      };
+    };
+    // The helper is held to read-only mode from the moment that it begins: the mode may be switched on while it starts or works, and it is ended then as a stop ends it. When it fails it was
+    // started, so what it did is not known, and a failure of its own is no more known than a stop.
+    const underHold = async <T>(
+      work: (forHelper: AbortSignal) => Promise<T>,
+      notKnown: T,
+    ): Promise<T> => {
+      const held = context.hold?.(signal);
+      const forHelper = held?.signal ?? signal;
+      try {
+        return await work(forHelper);
+      } catch (error) {
+        if (!forHelper.aborted)
+          deps.logger.warn('A fix of the doctor failed', failureForLog(error));
+        return notKnown;
+      } finally {
+        held?.release();
+      }
+    };
     try {
       // The mutation boundary: the doctor is still on, nothing stopped it, and the last word is still yes.
       if (!deps.enabled()) return failed('off');
@@ -376,58 +602,66 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       if (!deps.enabled()) return failed('off');
       if (over(activity)) return failed('stopped');
 
-      const mode = proposal.kind === 'force-close-app' ? 'force' : 'polite';
-      let outcome: CloseOutcome;
-      // The helper is held to read-only mode from here on: the mode may be switched on while it starts or works, and it is ended then as a stop ends it.
-      const held = context.hold?.(signal);
-      const forHelper = held?.signal ?? signal;
-      try {
-        outcome = await deps.fixes.closePrograms(closeRequest(proposal, mode), forHelper);
-      } catch (error) {
-        // It was started: what it did is not known, and a failure of its own is no more known than a stop.
-        if (!forHelper.aborted)
-          deps.logger.warn('A fix of the doctor failed', failureForLog(error));
-        outcome = { status: 'unknown' };
-      } finally {
-        held?.release();
-      }
-      if (outcome.status === 'denied') return failed('denied');
-
-      const completion = completionOf(outcome.status);
-      if (completion === null) {
-        settle('unknown');
+      const { target } = proposal;
+      if (target.kind === 'startup') {
+        const turned = await underHold<StartupOutcome>(
+          (forHelper) => deps.fixes.disableStartup(startupRequest(target), forHelper),
+          { status: 'unknown' },
+        );
+        if (turned.status === 'denied' || turned.status === 'changed') {
+          return failed(turned.status);
+        }
+        const done = startupCompletionOf(turned.status);
+        if (done === null) return unsure();
+        // Nothing is waited for and nothing is measured again: what this changes is the next sign-in, which cannot be measured now. Nothing follows from it either: turning it back on is
+        // for the user, in the two places of Windows that the words of the result name.
+        const status = done === 'not-confirmed' ? 'failed' : 'applied';
+        settle(status);
         return {
           ok: true,
           fix: {
-            proposal: viewOf(proposal, 'unknown'),
-            completion: 'unknown',
+            proposal: viewOf(proposal, status),
+            completion: done,
             verify: null,
-            partly: true,
+            partly: false,
             followUp: null,
           },
         };
       }
+
+      const mode = proposal.kind === 'force-close-app' ? 'force' : 'polite';
+      const outcome = await underHold<CloseOutcome>(
+        (forHelper) => deps.fixes.closePrograms(closeRequest(target, mode), forHelper),
+        { status: 'unknown' },
+      );
+      if (outcome.status === 'denied') return failed('denied');
+
+      const completion = completionOf(outcome.status);
+      if (completion === null) return unsure();
 
       // A program that did not close politely may be forced, but only that program, as it was measured, and never one that must not be ended by force.
       let followUp: ProposalView | null = null;
       if (
         outcome.status === 'still-running' &&
         mode === 'polite' &&
-        !deps.policy.noForce(proposal.target.name)
+        !deps.policy.noForce(target.name)
       ) {
         const forced = book.add(scope, {
           kind: 'force-close-app',
-          title: `Force ${proposal.target.name} to close`,
+          title: `Force ${target.name} to close`,
           preview: [
-            `Asking ${proposal.target.name} to close did not work.`,
-            `Ends ${proposal.target.name} at once, as Task Manager does.`,
+            `Asking ${target.name} to close did not work.`,
+            `Ends ${target.name} at once, as Task Manager does.`,
             'Anything in it that is not saved is lost.',
           ],
-          target: proposal.target,
+          target,
           evidence: proposal.evidence,
           expect: proposal.expect,
         });
-        if (forced !== undefined) followUp = viewOf(forced, 'offered');
+        if (forced !== undefined) {
+          followUp = viewOf(forced, 'offered');
+          scheduleSweep();
+        }
       }
 
       let verify: VerifyResult | null;
@@ -444,6 +678,8 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       }
       const status = completion === 'not-confirmed' ? 'failed' : 'applied';
       settle(status);
+      // Some of the processes of the program ended and some did not: that is known, and it is told as it is.
+      const someEnded = outcome.status === 'still-running' && (outcome.ended ?? 0) > 0;
       return {
         ok: true,
         fix: {
@@ -451,6 +687,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           completion,
           verify,
           partly: false,
+          ...(someEnded ? { someEnded: true as const } : {}),
           followUp,
         },
       };
@@ -465,6 +702,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnose,
     diagnoseNetwork,
     diagnoseInternet,
+    diagnoseEvents,
+    diagnoseServices,
+    diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');
       for (const activity of running)
@@ -490,6 +730,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     disable: () => {
       generation += 1;
       book.voidAll();
+      // Nothing that stands is left to wait for.
+      sweeping?.();
+      sweeping = undefined;
       for (const activity of [...activities])
         activity.controller.abort(new Error('The doctor was switched off.'));
     },

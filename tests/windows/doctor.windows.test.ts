@@ -3,10 +3,14 @@
  * the disks and the programs is real, and the helper that closes a program is tried on windows of our own (the throw-away form), never on a program of the user's.
  * Switched on by `npm run verify:windows`. What a person must still do is in docs/WINDOWS-VERIFICATION.md.
  */
-import { cpus, hostname, networkInterfaces, totalmem } from 'node:os';
+import { spawnSync } from 'node:child_process';
+import { randomUUID } from 'node:crypto';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
+import { SERVICES } from '@shared/hive/doctor/services';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
 import { createProgramPolicy } from '@main/doctor/policy';
@@ -163,6 +167,323 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     );
     expect(raw).not.toMatch(/msftconnecttest|Connect Test|\d+\.\d+\.\d+\.\d+/i);
   }, 180_000);
+
+  it('[DO-05] reads the System log under Windows PowerShell 5.1: counts of the events that the table names, no provider unread, and not a word of a record', async () => {
+    const reading = await collectors.events(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { groups, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the system log could not be read').toEqual([]);
+    expect(unread, 'a provider could not be read').toEqual([]);
+    expect(windowDays).toBe(7);
+    // Every group is of a pair that the table names, and is a count: not a message, a path or a name.
+    for (const group of groups) {
+      expect(group.count).toBeGreaterThanOrEqual(1);
+      expect(group.days).toBeGreaterThanOrEqual(1);
+      expect(group.days).toBeLessThanOrEqual(group.count);
+      expect(group.lastAt).toBeLessThanOrEqual(Date.now() + 60_000);
+    }
+    // The raw reply: nothing but the fields of a group, and no text that Windows wrote in a record. A day of the log holds no more than a week of it.
+    const week = await runner.run(
+      'doctor-events',
+      { Days: 7, MaxPerId: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    const day = await runner.run(
+      'doctor-events',
+      { Days: 1, MaxPerId: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    const total = (reply: unknown): number =>
+      (reply as { groups: Array<{ count: number }> }).groups.reduce(
+        (sum, group) => sum + group.count,
+        0,
+      );
+    expect(total(day)).toBeLessThanOrEqual(total(week));
+    expect(JSON.stringify(week)).not.toMatch(
+      /\\Device|Harddisk|C:\\|The previous system shutdown|has rebooted from a bugcheck/i,
+    );
+  }, 180_000);
+
+  it('[DO-09] reads the services of the table under Windows PowerShell 5.1: each is told or is absent, the start types are what Get-Service says, the services that should always run do, and not a name that Windows gave, a path or an account is in the reply', async () => {
+    const reading = await collectors.services(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { services, absent, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the services or of the log could not be read').toEqual([]);
+    expect(unread, 'a part could not be read').toEqual([]);
+    expect(windowDays).toBe(7);
+    // Every service of the table is told or is absent, and none is both.
+    const told = new Set(services.map((one) => one.name));
+    expect(absent.filter((name) => told.has(name))).toEqual([]);
+    expect([...told, ...absent].sort()).toEqual(SERVICES.map((one) => one.name).sort());
+    // Get-Service asks the same Service Control Manager, and the start type is not a thing that changes between two looks: what the helper says must be what it says (Automatic is `auto` or `delayed`:
+    // Windows PowerShell 5.1 does not tell them apart). The services that should always run, run on a PC that is up.
+    const asked = spawnSync(
+      WINDOWS_POWERSHELL,
+      [
+        ...WINDOWS_POWERSHELL_FLAGS,
+        '-Command',
+        `Get-Service -Name ${SERVICES.map((one) => `'${one.name}'`).join(',')} -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ' ' + $_.Status + ' ' + $_.StartType }`,
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
+    const said = new Map(
+      asked.stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim().split(' '))
+        .filter((parts) => parts.length === 3)
+        .map(([name, status, type]) => [(name ?? '').toLowerCase(), { status, type }] as const),
+    );
+    for (const one of services) {
+      const known = SERVICES.find((candidate) => candidate.name === one.name);
+      const theirs = said.get(one.name.toLowerCase());
+      expect(theirs, `Get-Service has no ${one.name}`).toBeDefined();
+      const type = theirs?.type ?? '';
+      const expected =
+        type === 'Automatic'
+          ? ['auto', 'delayed']
+          : type === 'Manual'
+            ? ['manual']
+            : type === 'Disabled'
+              ? ['disabled']
+              : [];
+      expect(expected, `${one.name}: ${type}`).toContain(one.start);
+      if (known?.always === true)
+        expect(one.state, `${one.name} should be running`).toBe('running');
+    }
+    // The raw reply: the fields of the reply and of a row and no more, and no text that Windows wrote (a path, an account, the name of a service that is not in the table).
+    const raw = await runner.run(
+      'doctor-services',
+      { Days: 7, MaxPerId: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    expect(Object.keys(raw as object).sort()).toEqual([
+      'absent',
+      'failures',
+      'gaps',
+      'ids',
+      'services',
+      'takenAt',
+      'unread',
+      'windowDays',
+    ]);
+    for (const row of (raw as { services: Array<Record<string, unknown>> }).services) {
+      expect(Object.keys(row).sort()).toEqual(['name', 'needs', 'needsOthers', 'start', 'state']);
+    }
+    expect(JSON.stringify(raw)).not.toMatch(
+      /\.exe|[A-Za-z]:\\|LocalSystem|NT AUTHORITY|NetworkService|LocalService/i,
+    );
+  }, 180_000);
+
+  it('[DO-08] reads what starts with Windows under Windows PowerShell 5.1: the Run keys and the Startup folders of this PC, each entry by its name with the program that it starts and whether it is on, and not a command, a path or an argument', async () => {
+    const reading = await collectors.startup(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { items, unread, cut, gaps } = reading.data;
+    // A Startup folder that Windows has redirected to another computer, that is on a drive of another letter or that is reached through a link is not looked at, and is told as "declined" (DO-08 step 20 of the
+    // checklist): on a PC like that it is the right answer, and it is for a person to confirm. Nothing else may be unread.
+    expect(
+      gaps.filter((gap) => gap.code !== 'declined'),
+      'a place could not be read',
+    ).toEqual([]);
+    expect(
+      unread.filter((source) => !source.startsWith('folder-')),
+      'a place could not be read',
+    ).toEqual([]);
+    if (unread.length > 0) expect(gaps.map((gap) => gap.code)).toContain('declined');
+    expect(cut, 'a place has more entries than the doctor reads').toEqual([]);
+    for (const item of items) {
+      // The entry of a Startup folder is a file: nothing is made of what a shortcut points at. (A state that is not known is the doctor's safe answer for an approval that it does not understand, and is for a person to compare with Task Manager.)
+      if (item.source.startsWith('folder-')) expect(item.program, item.source).toBeNull();
+    }
+    // The raw reply: the fields of an entry and no more, and a program that is a file name and never a path.
+    const raw = (await runner.run(
+      'doctor-startup',
+      { MaxPerSource: 40 },
+      { signal, timeoutMs: 90_000 },
+    )) as { items: Array<Record<string, string | null>> } & Record<string, unknown>;
+    expect(Object.keys(raw).sort()).toEqual(['cut', 'gaps', 'items', 'takenAt', 'unread']);
+    for (const item of raw.items) {
+      expect(Object.keys(item).sort()).toEqual(['name', 'pin', 'program', 'source', 'state']);
+      expect(item['program'] ?? '').not.toMatch(/[\\/]/);
+      expect((item['name'] ?? '').length).toBeLessThanOrEqual(64);
+      // The identity of an entry that may be turned off is a name in hex, the kind, a hash of the command and how it was approved: no command, no path.
+      if (item['pin'] != null) {
+        expect(JSON.stringify(item['pin'])).toMatch(
+          /^\{"n":"(?:[0-9a-f]{2})+","k":"[se]","h":"[0-9a-f]{64}","p":"(?:none|[0-9a-f]{24})"\}$/,
+        );
+      }
+    }
+  }, 180_000);
+
+  // c-docs F1 (P0): the check lists a Startup folder only when it is a plain folder on the drive of Windows, so that a folder that Windows has redirected to another computer cannot make this PC contact it. The folders of this
+  // account are only read for their names (nothing is changed), and the cases below are made of throw-away folders of our own and of names that are not there; nothing is asked of a real share.
+  it('[DO-08] looks into a Startup folder only when it is a plain folder on the drive of Windows, under Windows PowerShell 5.1: a share, a drive of another letter and a path through a link are not looked at, quickly and with no name looked up', () => {
+    const systemLetter = (process.env['SystemDrive'] ?? 'C:').slice(0, 1).toUpperCase();
+    const other = systemLetter === 'Z' ? 'Y' : 'Z';
+    /** What the check must say of a path, worked out another way: written with a drive letter, on the drive of Windows, with no link at any part of it. */
+    const plain = (path: string): boolean => {
+      if (!/^[A-Za-z]:\\[^:/]*$/.test(path) || path.slice(0, 1).toUpperCase() !== systemLetter)
+        return false;
+      let walked = path.slice(0, 2);
+      for (const part of path.slice(3).split('\\')) {
+        if (part === '') continue;
+        walked = `${walked}\\${part}`;
+        try {
+          if (lstatSync(walked).isSymbolicLink()) return false;
+        } catch {
+          return true;
+        }
+      }
+      return true;
+    };
+    // The folders of the case are made in the profile of this account (on the drive of Windows on a PC that is set up as usual) and not in the folder for temporary files, which may be on another drive:
+    // the case of the junction means nothing where they are not plain folders, and says so.
+    const base = mkdtempSync(
+      join(process.env['LOCALAPPDATA'] ?? tmpdir(), 'beekeeper-startup-check-'),
+    );
+    try {
+      expect(
+        plain(base),
+        'the profile of this account is not a plain folder on the drive of Windows, so this check cannot be made here',
+      ).toBe(true);
+      const real = join(base, 'real');
+      mkdirSync(join(real, 'Startup'), { recursive: true });
+      writeFileSync(join(real, 'Startup', 'Check.lnk'), 'x');
+      // A junction needs no right of an administrator, and a link is not followed whatever it leads to.
+      const link = join(base, 'link');
+      symlinkSync(real, link, 'junction');
+      const folder = join(base, 'plain', 'Startup');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'Check.lnk'), 'x');
+      const out = runHelperCases(
+        {
+          executable: WINDOWS_POWERSHELL,
+          flags: WINDOWS_POWERSHELL_FLAGS,
+          env: (shell) => ({
+            ...windowsPrivateEnv(shell),
+            BK_PLAIN: folder,
+            BK_LINKED: join(link, 'Startup'),
+            BK_OTHER: `${other}:\\Startup`,
+          }),
+        },
+        [
+          '$out = [ordered]@{}',
+          '$out.letter = Get-WindowsDriveLetter',
+          "$out.userPath = Get-StartupFolderPath 'Startup'",
+          "$out.commonPath = Get-StartupFolderPath 'CommonStartup'",
+          '$out.userLocal = Test-LocalFolder ([string]$out.userPath)',
+          '$out.commonLocal = Test-LocalFolder ([string]$out.commonPath)',
+          '$out.plainLocal = Test-LocalFolder $env:BK_PLAIN',
+          '$out.linkedLocal = Test-LocalFolder $env:BK_LINKED',
+          '$out.otherLocal = Test-LocalFolder $env:BK_OTHER',
+          '$clock = [System.Diagnostics.Stopwatch]::StartNew()',
+          String.raw`$out.shareLocal = Test-LocalFolder '\\bk-nowhere-test.invalid\Startup'`,
+          String.raw`try { [void](Get-StartupFolderFiles '\\bk-nowhere-test.invalid\Startup' 10); $out.shareListed = 'no error' } catch { $out.shareListed = Get-GapCode $_.Exception }`,
+          String.raw`try { [void](Get-StartupFolderFiles $env:BK_OTHER 10); $out.otherListed = 'no error' } catch { $out.otherListed = Get-GapCode $_.Exception }`,
+          String.raw`try { [void](Get-StartupFolderFiles $env:BK_LINKED 10); $out.linkedListed = 'no error' } catch { $out.linkedListed = Get-GapCode $_.Exception }`,
+          '$out.refusedMs = $clock.ElapsedMilliseconds',
+          'try { $list = Get-StartupFolderFiles $env:BK_PLAIN 10; $out.plainListed = @($list) } catch { $out.plainListed = Get-GapCode $_.Exception }',
+          '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
+        ],
+      );
+      expect(String(out['letter']).toUpperCase()).toBe(systemLetter);
+      // The real folders of this account: whatever Windows says that they are, the check says what a plain folder on the drive of Windows is, and not more.
+      expect(out['userLocal'], String(out['userPath'])).toBe(plain(String(out['userPath'])));
+      expect(out['commonLocal'], String(out['commonPath'])).toBe(plain(String(out['commonPath'])));
+      expect(out['plainLocal'], folder).toBe(plain(folder));
+      // What is not a plain folder of this PC is not looked at, and is told as that (a path through a junction, a drive of another letter, a share that is not there).
+      expect(out['linkedLocal']).toBe(false);
+      expect(out['otherLocal']).toBe(false);
+      expect(out['shareLocal']).toBe(false);
+      expect([out['shareListed'], out['otherListed'], out['linkedListed']]).toEqual([
+        'declined',
+        'declined',
+        'declined',
+      ]);
+      expect(out['plainListed']).toEqual(plain(folder) ? ['Check.lnk'] : 'declined');
+      // Asking a server that is not there makes Windows wait for seconds: three refusals are answered at once.
+      expect(Number(out['refusedMs'])).toBeLessThan(2_000);
+      // And no name was looked up for it (the cache of names that Windows keeps would hold it). A PC that will not show the cache says nothing here.
+      const ipconfig = spawnSync(
+        join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'ipconfig.exe'),
+        ['/displaydns'],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+        },
+      );
+      expect(ipconfig.stdout ?? '').not.toMatch(/bk-nowhere-test/i);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
+    }
+  }, 180_000);
+
+  // DO-08 (the fix): the one change that the doctor makes to what starts with Windows, tried on a value of its own that is made for the test and removed after, never on an entry of the user's.
+  it('[DO-08] turns off an entry of its own with the helper under Windows PowerShell 5.1: a throw-away value in the Run key of this account is read with an identity, turned off, reads as off in the key of approvals as Task Manager keeps it, is refused when its command changed, and both values are removed', async () => {
+    const name = `BeekeeperDoctorTest-${randomUUID()}`;
+    const command = 'C:\\Windows\\System32\\notepad.exe';
+    const RUN = 'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Run';
+    const APPROVED =
+      'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
+    const hexName = Buffer.from(name, 'utf8').toString('hex');
+    const shell = (script: string): string => {
+      const done = spawnSync(
+        WINDOWS_POWERSHELL,
+        [...WINDOWS_POWERSHELL_FLAGS, '-Command', script],
+        { encoding: 'utf8', timeout: 60_000 },
+      );
+      if (done.status !== 0) {
+        throw new Error(
+          `PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`,
+        );
+      }
+      return done.stdout.trim();
+    };
+    /** The approval as the key of approvals has it, as hex; none when there is no value. */
+    const approval = (): string =>
+      shell(
+        `$v = (Get-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue).'${name}'; if ($null -eq $v) { 'none' } else { [System.BitConverter]::ToString($v).Replace('-', '').ToLower() }`,
+      );
+    const identityOf = async () => {
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      return reading.data.items.find((item) => item.identity?.hexName === hexName);
+    };
+    try {
+      shell(`Set-ItemProperty -Path '${RUN}' -Name '${name}' -Value '${command}'`);
+      const entry = await identityOf();
+      expect(entry, 'the doctor made no identity of the throw-away entry').toBeDefined();
+      expect(entry?.state).toBe('on');
+      const identity = entry?.identity;
+      if (identity == null) throw new Error('no identity');
+      expect(identity.valueKind).toBe('string');
+      expect(identity.prior).toBe('none');
+      const request = { source: 'run-user', ...identity } as const;
+
+      expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'turned-off' });
+      // Twelve bytes, the first of them 03: what Task Manager shows as disabled.
+      expect(approval()).toMatch(/^03[0-9a-f]{22}$/);
+      expect((await identityOf())?.state, 'the reading says that it is off now').toBe('off');
+      // The entry itself was not touched.
+      expect(shell(`(Get-ItemProperty -Path '${RUN}' -Name '${name}').'${name}'`)).toBe(command);
+      expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'already-off' });
+
+      // The command changed since it was looked at, and the entry is on again: it is not the entry that was looked at, and nothing is written.
+      shell(
+        `Remove-ItemProperty -Path '${APPROVED}' -Name '${name}'; Set-ItemProperty -Path '${RUN}' -Name '${name}' -Value 'C:\\Windows\\System32\\calc.exe'`,
+      );
+      expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'changed' });
+      expect(approval()).toBe('none');
+    } finally {
+      shell(
+        `Remove-ItemProperty -Path '${RUN}' -Name '${name}' -ErrorAction SilentlyContinue; Remove-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue`,
+      );
+    }
+    // Both values are gone.
+    expect(shell(`(Get-ItemProperty -Path '${RUN}' -ErrorAction SilentlyContinue).'${name}'`)).toBe(
+      '',
+    );
+    expect(approval()).toBe('none');
+  }, 240_000);
 
   it('[WIN-HELPERS] says the same of the helpers that the scripts share under Windows PowerShell 5.1 as under PowerShell 7: numbers with a point, one word for why, a name as hexadecimal', () => {
     const out = runHelperCases({

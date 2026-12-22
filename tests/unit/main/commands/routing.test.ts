@@ -227,9 +227,59 @@ const PHRASES: Record<string, readonly string[]> = {
     'undo the last file changes',
     'put my files back',
     'undo organizing my downloads',
+    'undo the renaming',
+    'put the old names back',
+  ],
+  // Renaming many files at once: the words that go into a name are in double quotes. What is not understood is said by the command itself, which is tried in tests/unit/main/commands/tools/renameFiles.test.ts.
+  'rename-files': [
+    'rename the photos in my pictures folder: replace "IMG" with "Holiday"',
+    'rename my files in downloads to lowercase',
+    'add "2026-" to the start of the names of my files in documents',
+    'rename all the pdfs in documents by adding "_final" at the end',
+    'bulk rename my files in downloads: replace spaces with underscores',
   ],
   repeat: ['repeat that', 'say that again', 'what did you say'],
   'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],
+  // The history of the clipboard. Its numbers only mean something right after its list: that is tried in tests/unit/main/commands/tools/clipboardHistory.test.ts.
+  'clipboard-history': [
+    'show my clipboard history',
+    'clipboard history',
+    'what did i copy earlier',
+    'find invoice in my clipboard history',
+    'copy clipboard item 2',
+    'pin clipboard item 3',
+    'clear my clipboard history',
+  ],
+  // Arranging windows: "this window" is the one that was in front when the bar was opened (tried in tests/unit/main/commands/tools/arrangeWindows.test.ts).
+  'arrange-windows': [
+    'snap this window left',
+    'snap this window to the right half',
+    'maximize this window',
+    'minimize everything',
+    'move this window to my other monitor',
+    'tile my windows',
+    'put chrome and notepad side by side',
+    'put my windows back',
+  ],
+  // Workspaces: a name for a few apps, files and pages that are opened together (tried in tests/unit/main/commands/tools/workspace.test.ts).
+  workspace: [
+    'start my writing workspace',
+    'open the reading workspace',
+    'switch to my work workspace',
+    'list my workspaces',
+    "what's in my writing workspace",
+    'save my windows as writing',
+    'delete the writing workspace',
+  ],
+  // Focus mode: a time that ends by itself, quiet notices and windows kept out of the way (tried in tests/unit/main/commands/tools/focus.test.ts).
+  focus: [
+    'focus for 25 minutes',
+    'start focus mode',
+    'do not disturb for an hour',
+    'extend focus by 10 minutes',
+    'how long is left in focus mode',
+    'end focus',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [

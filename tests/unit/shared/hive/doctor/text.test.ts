@@ -1,5 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import {
+  entryName,
+  formatAgo,
   formatBytes,
   formatDuration,
   formatMillis,
@@ -11,6 +13,7 @@ import {
   slug,
   spokenBytes,
   spokenSpeed,
+  startupProgramName,
 } from '@shared/hive/doctor/text';
 import { property, TROUBLE } from '../../../support/property';
 
@@ -95,6 +98,109 @@ describe('the name of a program', () => {
   });
 });
 
+// c-adv F1 (P1): the script already takes the ending off the name of the program that an entry starts, and the reader took another one off (and trimmed the blanks), so an entry that starts
+// "Spotify.exe.exe" or "Spotify .exe" was taken for Spotify and the doctor offered to turn off Spotify in its place. The name is held to what it is, as it is: a name that cleaning would
+// change is none.
+describe('the name of the program that an entry starts with Windows starts', () => {
+  it.each([
+    ['Spotify', 'Spotify'],
+    ['Code - Insiders', 'Code - Insiders'],
+    ['node.js (x64)', 'node.js (x64)'],
+    ['7zFM', '7zFM'],
+    [
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091f\u0930',
+      '\u0915\u0949\u0932\u0915\u0941\u0932\u0947\u091f\u0930',
+    ],
+  ])('keeps %j as the script made it', (raw, name) => {
+    expect(startupProgramName(raw)).toBe(name);
+  });
+
+  it.each([
+    ['a second ending of an executable', 'Spotify.exe'],
+    ['a second ending in upper case', 'Spotify.EXE'],
+    ['a blank at the end', 'Spotify '],
+    ['a blank at the start', ' Spotify'],
+    ['a tab at the end', 'Spotify\t'],
+    ['only blanks', '   '],
+    ['nothing', ''],
+    ['only an ending', '.exe'],
+    ['a path', 'C:\\apps\\Spotify'],
+    ['a name that is too long', 'a'.repeat(MAX_PROGRAM_NAME + 1)],
+    ['a character that is not seen', 'Spot\u200bify'],
+  ])('is none for %s: a name that would be another once it is cleaned is no name', (_what, raw) => {
+    expect(startupProgramName(raw)).toBeNull();
+  });
+
+  it('refuses what is not a text', () => {
+    for (const raw of [undefined, null, 42, {}, [], true])
+      expect(startupProgramName(raw)).toBeNull();
+  });
+
+  property(
+    'is the text as it was given or nothing, and a plain name when it is something',
+    (random) => {
+      const raw = random.text(0, 70);
+      const name = startupProgramName(raw);
+      if (name === null) return;
+      expect(name).toBe(raw);
+      expect(programName(name)).toBe(name);
+    },
+  );
+});
+
+describe('the name of an entry that starts with Windows', () => {
+  it.each([
+    ['Spotify', 'Spotify'],
+    ['  OneDrive  ', 'OneDrive'],
+    ['Dropbox.lnk', 'Dropbox.lnk'],
+    ['Steam Client Bootstrapper', 'Steam Client Bootstrapper'],
+    ['My App (x64).lnk', 'My App (x64).lnk'],
+    ['7-Zip & Co', '7-Zip & Co'],
+    ['\u042f\u043d\u0434\u0435\u043a\u0441.lnk', '\u042f\u043d\u0434\u0435\u043a\u0441.lnk'],
+    // Unlike the name of a program, it keeps its ending.
+    ['tool.exe', 'tool.exe'],
+  ])('keeps %j as %j', (raw, name) => {
+    expect(entryName(raw)).toBe(name);
+  });
+
+  it.each([
+    ['a path', 'C:\\Users\\ana\\app.exe'],
+    ['a quote', 'say "hi"'],
+    ['a command', 'app.exe --silent /x'],
+    ['a control character', 'a\u0007b'],
+    ['a line break', 'a\nb'],
+    ['a tab', 'a\tb'],
+    ['a character that is not seen', 'Drop\u200bbox'],
+    ['a direction override', 'exe\u202etxt'],
+    ['a letter in its full-width form', '\uff2fneDrive'],
+    ['a smear of marks', 'a\u0301\u0302\u0303\u0304\u0305'],
+    ['a smear of marks that do not combine into a letter', 'a\u0334\u0335\u0336\u0337'],
+    ['nothing', ''],
+    ['only blanks', '   '],
+    ['a name that starts with a mark', '.hidden'],
+    ['a name that is too long', 'a'.repeat(MAX_PROGRAM_NAME + 1)],
+  ])('refuses %s', (_what, raw) => {
+    expect(entryName(raw)).toBeNull();
+  });
+
+  it('takes the longest name that is allowed, and no longer one', () => {
+    expect(entryName('a'.repeat(MAX_PROGRAM_NAME))).toBe('a'.repeat(MAX_PROGRAM_NAME));
+    expect(entryName(`${'a'.repeat(MAX_PROGRAM_NAME)}.lnk`)).toBeNull();
+  });
+
+  it('refuses what is not a text', () => {
+    for (const raw of [undefined, null, 42, {}, [], true]) expect(entryName(raw)).toBeNull();
+  });
+
+  property('is a plain name or nothing, whatever the text', (random) => {
+    const name = entryName(random.text(0, 70));
+    if (name === null) return;
+    expect(name.length).toBeLessThanOrEqual(MAX_PROGRAM_NAME);
+    expect(plain(name, 200)).toBe(name);
+    expect(name).not.toMatch(/["'\\/\n]/);
+  });
+});
+
 describe('a name as a part of an id', () => {
   it.each([
     ['Google Chrome', 'google-chrome'],
@@ -168,6 +274,24 @@ describe('sizes, percentages and times', () => {
   it('does not make a time of what is not one', () => {
     expect(formatDuration(-5)).toBe('an unknown time');
     expect(formatDuration(Number.NaN)).toBe('an unknown time');
+  });
+
+  it.each([
+    [0, 'less than a minute ago'],
+    [59, 'less than a minute ago'],
+    [60, '1 minute ago'],
+    [3 * 3600 + 20, '3 hours ago'],
+    [86_400, '1 day ago'],
+    [5 * 86_400, '5 days ago'],
+    // A time that is not yet (a clock that was set back) is just now.
+    [-3600, 'less than a minute ago'],
+  ])('says that something was written %d seconds ago as %s', (seconds, words) => {
+    expect(formatAgo(seconds)).toBe(words);
+  });
+
+  it('does not make an age of what is not one', () => {
+    expect(formatAgo(Number.NaN)).toBe('at an unknown time');
+    expect(formatAgo(Number.POSITIVE_INFINITY)).toBe('at an unknown time');
   });
 
   it.each([

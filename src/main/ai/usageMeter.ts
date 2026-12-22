@@ -116,6 +116,16 @@ function believable(value: number | undefined): number | undefined {
 const UNKNOWN_SPENDING =
   'What was spent this month cannot be read right now (its file is in use by another program), so no model in the cloud is used until it can be. A model on this PC still works.';
 
+/**
+ * What one provider was counted for in a run, as the meter wrote it (so what a task used is the very figure that the page of spending shows): the tokens, and the cost in dollars, which is 0 for a
+ * model on this PC and null for one in the cloud that has no price.
+ */
+export interface CountedUsage {
+  inputTokens: number;
+  outputTokens: number;
+  costUsd: number | null;
+}
+
 /** What a request that is being answered is expected to cost, in dollars, until what it used is counted. */
 export interface Reservation {
   readonly usd: number;
@@ -318,8 +328,8 @@ export class UsageMeter {
    * What one run is let in and counted by: `admit` for each provider it is about to ask, and `observe` for the events of
    * the run, which counts what each provider used. The run is made once and used once.
    */
-  tally(request: ChatRequest): Tally {
-    return new Tally(this, request, this.logger);
+  tally(request: ChatRequest, counted?: (counted: CountedUsage) => void): Tally {
+    return new Tally(this, request, this.logger, counted);
   }
 
   /**
@@ -463,6 +473,8 @@ export class Tally {
     private readonly meter: UsageMeter,
     private readonly request: ChatRequest,
     private readonly logger: Logger,
+    /** Told what each provider was counted for, as it is counted; what it does, or throws, is of no concern to the counting. */
+    private readonly counted?: (counted: CountedUsage) => void,
   ) {}
 
   /**
@@ -553,13 +565,14 @@ export class Tally {
     // An attempt that has nothing to show for it was still sent, when its failure says so: the provider may bill for its input,
     // and the input is what is counted of it. A model on this PC has no bill.
     if (spoke || said || (billable && !info.local)) {
+      const tokens = {
+        inputTokens:
+          believable(reported.inputTokens) ??
+          estimateInputTokens(requestForProvider(this.request, memorySent)),
+        outputTokens: believable(reported.outputTokens) ?? estimateTokens(characters),
+      };
       try {
-        this.meter.record(info, {
-          inputTokens:
-            believable(reported.inputTokens) ??
-            estimateInputTokens(requestForProvider(this.request, memorySent)),
-          outputTokens: believable(reported.outputTokens) ?? estimateTokens(characters),
-        });
+        this.meter.record(info, tokens);
       } catch (error) {
         // Counting must never take the answer down with it.
         this.logger.warn(
@@ -567,8 +580,26 @@ export class Tally {
           failureForLog(error),
         );
       }
+      this.tell(info, tokens);
     }
     if (this.held?.info === info) this.letGo();
+  }
+
+  /** Tells what a provider was counted for, to whoever asked to be told. A count that could not be kept is told all the same (it counts in the limit), and what the listener does is its own. */
+  private tell(info: ProviderInfo, tokens: { inputTokens: number; outputTokens: number }): void {
+    if (this.counted === undefined) return;
+    try {
+      this.counted({
+        inputTokens: tokens.inputTokens,
+        outputTokens: tokens.outputTokens,
+        costUsd: estimateCost(info, tokens.inputTokens, tokens.outputTokens),
+      });
+    } catch (error) {
+      this.logger.warn(
+        'What a language model was counted for could not be told',
+        failureForLog(error),
+      );
+    }
   }
 
   private letGo(): void {

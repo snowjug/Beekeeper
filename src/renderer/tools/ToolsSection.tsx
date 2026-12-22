@@ -1,11 +1,18 @@
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
-import { useSetter, useView } from '@renderer/settings/context';
+import { useView } from '@renderer/settings/context';
 import { SectionPage } from '@renderer/settings/ui/SectionPage';
+import { ClipboardGroup } from './ClipboardGroup';
+import { DownloadRulesGroup } from './DownloadRulesGroup';
+import { FocusGroup } from './FocusGroup';
+import { useToolsSwitch } from './useToolsSwitch';
+import { WindowsGroup } from './WindowsGroup';
+import { WorkspacesGroup } from './WorkspacesGroup';
 
 /** Settings > Tools: what the everyday tools of this PC may do. Every switch is off until it is turned on. */
 export function ToolsSection() {
   const { tools } = useView();
-  const setTools = useSetter('tools');
+  const files = useToolsSwitch('files');
+  const fileChanges = useToolsSwitch('fileChanges');
 
   return (
     <SectionPage section="tools">
@@ -18,21 +25,28 @@ export function ToolsSection() {
           description={
             'Ask for them in plain words in the bar ("find PDFs about taxes from last month in downloads") or in a task. ' +
             'It looks at the names in your Documents, Desktop, Downloads and Pictures folders, shows what it found and opens a file only when you say so. ' +
-            'Nothing leaves this PC.'
+            'Asking in the bar stays on this PC. In a task, the names and paths that it finds are given to the AI model that plans the task, as the result of any other step is (a model on this PC, or the one in the cloud that you chose under AI).'
           }
           checked={tools.files}
-          onChange={(on) => setTools('files', on)}
+          onChange={files.change}
+          below={files.notice}
         />
         <ToggleRow
           label="Organize files and folders"
           description={
-            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), and put the last change back ("undo"). ' +
-            'It always shows what it would do and waits for your yes. It only moves files inside that folder, one by one, and never replaces, copies or deletes one.'
+            'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), or give many of them other names ("rename my files in downloads to lowercase"), and put the last change back ("undo"). ' +
+            'It always shows what it would do and waits for your yes. It only changes files inside that folder, one by one, and never replaces, copies or deletes one; the ending of a name (.pdf) stays as it is.'
           }
           checked={tools.fileChanges}
-          onChange={(on) => setTools('fileChanges', on)}
+          onChange={fileChanges.change}
+          below={fileChanges.notice}
         />
       </SettingsGroup>
+      <DownloadRulesGroup />
+      <ClipboardGroup />
+      <WindowsGroup />
+      <WorkspacesGroup />
+      <FocusGroup />
     </SectionPage>
   );
 }

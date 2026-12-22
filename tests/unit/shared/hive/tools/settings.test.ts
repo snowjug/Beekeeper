@@ -9,7 +9,7 @@ import {
 import { TOOLS_SWITCHES } from '@shared/hive/tools/settings';
 
 const SWITCHES_OFF = Object.fromEntries(TOOLS_SWITCHES.map((name) => [name, false]));
-const ALL_OFF = { ...SWITCHES_OFF, downloadRules: [] };
+const ALL_OFF = { ...SWITCHES_OFF, downloadRules: [], focusApps: [] };
 
 describe('the switches of the everyday tools', () => {
   it('are all off in a fresh install and in a settings file from before they existed', () => {
@@ -32,6 +32,7 @@ describe('the switches of the everyday tools', () => {
         'focus',
         'routines',
         'windows',
+        'workspaces',
       ].sort(),
     );
     const stored = parseStoredSettings({ tools: { files: true, focus: true } }).tools;
@@ -118,6 +119,51 @@ describe('the rules for sorting the Downloads folder', () => {
     const stored = parseStoredSettings({
       general: { theme: 'light' },
       tools: { files: true, downloadRules: [{ folder: 'a/b', extensions: ['pdf'] }] },
+    });
+    expect(stored.tools).toEqual(ALL_OFF);
+    expect(stored.general.theme).toBe('light');
+  });
+});
+
+describe('the programs that focus mode keeps minimized', () => {
+  it('are none in a fresh install and in a file from before they existed, and are not a switch', () => {
+    expect(DEFAULT_SETTINGS.tools.focusApps).toEqual([]);
+    expect(parseStoredSettings({ tools: { focus: true } }).tools.focusApps).toEqual([]);
+    expect(TOOLS_SWITCHES).not.toContain('focusApps');
+    expect(TOOLS_SWITCHES).toContain('focus');
+  });
+
+  it('are set whole by a patch that names them, and the switch is not changed by it', () => {
+    const patch = SettingsPatchSchema.parse({ tools: { focusApps: ['slack', 'Discord'] } });
+    expect(patch).toEqual({ tools: { focusApps: ['slack', 'Discord'] } });
+    const next = applySettingsPatch(DEFAULT_SETTINGS, patch);
+    expect(next.tools).toEqual({ ...ALL_OFF, focusApps: ['slack', 'Discord'] });
+    const turned = applySettingsPatch(next, SettingsPatchSchema.parse({ tools: { focus: true } }));
+    expect(turned.tools.focusApps).toEqual(['slack', 'Discord']);
+    const cleared = applySettingsPatch(
+      turned,
+      SettingsPatchSchema.parse({ tools: { focusApps: [] } }),
+    );
+    expect(cleared.tools.focusApps).toEqual([]);
+    expect(cleared.tools.focus).toBe(true);
+  });
+
+  it('refuse a patch with a name that is none, one that is there twice, and eleven of them', () => {
+    const refused = (apps: unknown): boolean =>
+      !SettingsPatchSchema.safeParse({ tools: { focusApps: apps } }).success;
+    expect(refused(['C:\\Windows\\notepad.exe'])).toBe(true);
+    expect(refused([''])).toBe(true);
+    expect(refused(['Slack', 'slack.exe'])).toBe(true);
+    expect(refused('slack')).toBe(true);
+    const eleven = Array.from({ length: 11 }, (_, n) => `app${String(n)}`);
+    expect(refused(eleven)).toBe(true);
+    expect(refused(eleven.slice(0, 10))).toBe(false);
+  });
+
+  it('reset their own section, and no other, when a stored name is bad', () => {
+    const stored = parseStoredSettings({
+      general: { theme: 'light' },
+      tools: { focus: true, focusApps: ['a/b'] },
     });
     expect(stored.tools).toEqual(ALL_OFF);
     expect(stored.general.theme).toBe('light');

@@ -59,10 +59,11 @@ export interface FileSearchPort extends FilePort {
   search(query: FileQuery, limit: number, signal: AbortSignal): Promise<FileSearchResult>;
   /**
    * Shows a file or a folder in File Explorer, selected. False when the path is not inside the folders that are searched (it checks
-   * the folder, the links and the places that Guardian protects again, whatever it was told), when it is not there, or when the
-   * signal was aborted before it was shown.
+   * the folder, the links and the places that Guardian protects again, whatever it was told), when it is not there, when the
+   * signal was aborted before it was shown, or when the caller's last word (`beforeHandoff`, asked as the last thing before it is
+   * shown, after everything that was awaited) was no.
    */
-  reveal(path: string, signal: AbortSignal): Promise<boolean>;
+  reveal(path: string, signal: AbortSignal, beforeHandoff?: BeforeHandoff): Promise<boolean>;
 }
 
 export interface MailDraft {

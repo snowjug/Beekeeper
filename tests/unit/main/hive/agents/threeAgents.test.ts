@@ -356,6 +356,112 @@ describe('parts that work at the same time', () => {
     expect(textOf(w.requests[1]?.messages.at(-1))).toContain('The Worker Bee works alone');
     expect(view.agents?.map((agent) => agent.id)).toEqual(['worker-1']);
   });
+
+  it('count what the bees did against the cap of the whole task: the Queen cannot go on with the calls that they used', async () => {
+    // The cap is four tool calls: the Queen hands a part over (one), the Scout Bee takes the other three, and her own next call is not run.
+    const w = queenWorld({
+      settings: { ai: { agentMaxSteps: 4 } },
+      turns: [
+        asks('delegate', { bee: 'scout', note: 'Calculate three values.' }),
+        asks('calculate', { expression: '1+1' }, 'bee-1'),
+        asks('calculate', { expression: '2+2' }, 'bee-2'),
+        asks('calculate', { expression: '3+3' }, 'bee-3'),
+        says('The three values are 2, 4 and 6.'),
+        asks('calculate', { expression: '4+4' }, 'queen-2'),
+        says('The values are 2, 4 and 6, and I could not do a fourth.'),
+      ],
+    });
+
+    const view = await w.say('Calculate four values, using a bee for the first three.');
+
+    const calls = view.steps.filter((step) => step.tool !== 'check');
+    expect(calls.map((step) => [step.agent ?? 'queen', step.tool])).toEqual([
+      ['queen', 'delegate'],
+      ['scout-1', 'calculate'],
+      ['scout-1', 'calculate'],
+      ['scout-1', 'calculate'],
+    ]);
+    // She asked for one more call than was left, which was not run, so the task does not end as done.
+    expect(view.state).toBe('failed');
+    expect(view.answer).toMatch(/^I stopped after/);
+    expect(JSON.stringify(view)).not.toContain('4+4');
+  });
+
+  it('count every call that the Queen makes against the cap, whatever name the model gives it: a call named check is a call, and the check of the result is not', async () => {
+    const w = queenWorld({
+      settings: { ai: { agentMaxSteps: 4 } },
+      turns: [
+        asks('check', {}, 'bad-1'),
+        asks('check', {}, 'bad-2'),
+        asks('check', {}, 'bad-3'),
+        asks('delegate', { bee: 'scout', note: 'Calculate a value.' }, 'handoff'),
+        asks('calculate', { expression: '1+1' }, 'bee-1'),
+        says('The value is 2.'),
+        says('Done.'),
+      ],
+    });
+
+    const view = await w.say('First check the task, then use a bee to calculate a value.');
+
+    // Three calls of a tool that there is not and the one that hands the part over are the four that the cap allows: the bee has none left.
+    expect(view.steps.filter((step) => step.agent !== undefined)).toHaveLength(0);
+    expect(JSON.stringify(view)).not.toContain('1+1');
+    expect(w.requests.length).toBeGreaterThan(3);
+  });
+
+  it('give a bee only the calls that the Queen has left of the cap, her own call that handed the part over included', async () => {
+    const w = queenWorld({
+      settings: { ai: { agentMaxSteps: 4 } },
+      turns: [
+        asks('delegate', { bee: 'scout', note: 'Calculate four values.' }),
+        asks('calculate', { expression: '1+1' }, 'bee-1'),
+        asks('calculate', { expression: '2+2' }, 'bee-2'),
+        asks('calculate', { expression: '3+3' }, 'bee-3'),
+        asks('calculate', { expression: '4+4' }, 'bee-4'),
+        says('I could not do all four.'),
+      ],
+    });
+
+    const view = await w.say('Calculate four values, using a bee.');
+
+    // Four calls may be made in all, and one of them was the Queen's, so the bee may make three.
+    const scout = view.steps.filter((step) => step.agent === 'scout-1' && step.tool !== 'check');
+    expect(scout).toHaveLength(3);
+    expect(JSON.stringify(view)).not.toContain('4+4');
+  });
+
+  it('are told all that the user said since the request, the last change too, when the request has grown long', async () => {
+    const latest = 'Do not write any notes.';
+    const held: { w?: ReturnType<typeof queenWorld> } = {};
+    const w = queenWorld({
+      turns: [
+        // While the Queen thinks, the user changes the request ten times (the first nine are long).
+        () => {
+          const manager = held.w?.manager;
+          const id = manager?.current()?.id ?? '';
+          for (let index = 0; index < 9; index += 1) {
+            expect(manager?.amend(id, `Detail ${index}: ${'detail '.repeat(70)}`)).toBe(true);
+          }
+          expect(manager?.amend(id, latest)).toBe(true);
+          return says('Replanning.');
+        },
+        asks('delegate', { bee: 'worker', note: 'Read my notes.' }),
+        says('I read the notes.'),
+        says('Done.'),
+      ],
+    });
+    held.w = w;
+
+    await w.say('Help with my notes.');
+
+    const worker = w.requests.find((request) =>
+      textOf(request.messages[0]).includes('You are the Worker Bee.'),
+    );
+    expect(worker).toBeDefined();
+    // The request is longer than what a bee used to be told, and the change that came last is in it.
+    expect(textOf(worker?.messages[1]).length).toBeGreaterThan(4000);
+    expect(textOf(worker?.messages[1])).toContain(`The user then said: ${latest}`);
+  });
 });
 
 describe('the bees, until the user lets them help', () => {

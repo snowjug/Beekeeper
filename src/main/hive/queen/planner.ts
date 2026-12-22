@@ -8,13 +8,14 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import type { Picture } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import type { AgentId } from '@shared/hive/agents/roles';
-import type { AgentState } from '@shared/hive/task';
+import { addUsage, emptyUsage } from '@shared/hive/monitor';
+import type { AgentState, AgentUsage } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { ChatMessage, ChatPart, ChatRequest, FinishReason, ToolCall } from '../../ai/chat';
 import { describeFailure } from '../../ai/errors';
 import { AiError } from '../../ai/errors';
 import { describeFallback, type RunEvent } from '../../ai/fallback';
-import type { RunOptions } from '../../ai/chatRunner';
+import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
@@ -28,7 +29,12 @@ import {
 } from './check';
 
 export interface PlannerModel {
-  run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
+  run(
+    request: ChatRequest,
+    signal: AbortSignal,
+    options?: RunOptions,
+    hooks?: RunHooks,
+  ): AsyncGenerator<RunEvent>;
 }
 
 export interface PlanBudget {
@@ -59,6 +65,11 @@ export interface PlanControl {
   amendments(): string[];
   /** Active milliseconds so far, a pause not counted. */
   elapsedMs(): number;
+  /**
+   * The tool calls that the other agents of this task made (the bees that she handed parts to): they are counted with her own against the most that a task may call, since the
+   * limit that the user set is for the whole task. None when the task has no other agent.
+   */
+  others?(): number;
 }
 
 export type PlanEvent =
@@ -72,9 +83,17 @@ export type PlanEvent =
    */
   | { type: 'memories'; label: string; local: boolean }
   | { type: 'message'; text: string }
-  /** `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. */
-  | { type: 'step-started'; id: string; tool: string; agent?: string }
+  /**
+   * `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. `check` is set for the
+   * check of the result, which is no call of a tool and is not counted against the cap of the task; a call that a model makes is one whatever name it gives it (one named "check" too).
+   */
+  | { type: 'step-started'; id: string; tool: string; agent?: string; check?: true }
   | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome; agent?: string }
+  /**
+   * What a request to a model came to (AG-16), as numbers: told when the request is over, whichever way it ended, and only when the meter counted something for it. The runtime of the bees says
+   * which bee it was for when it passes it on (`agent`); the planner of the Queen says none.
+   */
+  | { type: 'usage'; usage: AgentUsage; agent?: string }
   /** A bee was handed a part of the task (told by the runtime of the bees, never by the planner). */
   | { type: 'agent-started'; id: string; role: AgentId; name: string }
   | { type: 'agent-finished'; id: string; state: AgentState }
@@ -116,6 +135,12 @@ export interface PlanInput {
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
   /**
+   * The task began with the quick models, and may turn to the careful ones once it goes badly (AI-05, the automatic mode): a step that failed, was refused or was denied, or that the user
+   * said no to (the quick model asked for what was not wanted), a check that found something missing, a picture of the screen to look at. It stays with the careful ones from then on. Not for
+   * a task whose quick models were the user's own choice.
+   */
+  escalates?: boolean;
+  /**
    * The memories of the user that match the request, made into the block that a model is given (`memoryBlock`), or nothing when there
    * are none to give (the memory is off, locked, or holds nothing that matches). It is asked for before every turn, so that what was
    * forgotten, or switched off, since the turn before is not given again. It goes to the model as the field `memory` of the request and
@@ -148,39 +173,56 @@ async function collectTurn(
   memoriesGiven: (info: ProviderInfo) => void,
 ): Promise<Turn> {
   const turn: Turn = { text: '', calls: [], finish: null, fromMemories: false };
-  for await (const event of deps.model.run(request, signal, options)) {
-    switch (event.type) {
-      case 'text':
-        turn.text += event.delta;
-        break;
-      case 'tool-call':
-        turn.calls.push(event.call);
-        break;
-      case 'provider':
-        // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
-        turn.fromMemories = false;
-        emit({ type: 'model', model: event.info.model });
-        break;
-      case 'memory':
-        // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
-        if (event.included) {
-          turn.fromMemories = true;
-          memoriesGiven(event.info);
-        }
-        break;
-      case 'fallback':
-        emit({ type: 'notice', text: describeFallback(event) });
-        break;
-      case 'done':
-        turn.finish = event.reason;
-        break;
-      case 'usage':
-      case 'withheld':
-      case 'attempt-failed':
-        break;
+  // What the meter counts for the request, provider by provider, is added up and told when the request is over: one that fails after it was counted still cost what it cost.
+  let used: AgentUsage = emptyUsage();
+  const hooks: RunHooks = {
+    counted: (counted) => {
+      used = addUsage(used, {
+        requests: 1,
+        inputTokens: counted.inputTokens,
+        outputTokens: counted.outputTokens,
+        costUsd: counted.costUsd ?? 0,
+        unpricedRequests: counted.costUsd === null ? 1 : 0,
+      });
+    },
+  };
+  try {
+    for await (const event of deps.model.run(request, signal, options, hooks)) {
+      switch (event.type) {
+        case 'text':
+          turn.text += event.delta;
+          break;
+        case 'tool-call':
+          turn.calls.push(event.call);
+          break;
+        case 'provider':
+          // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
+          turn.fromMemories = false;
+          emit({ type: 'model', model: event.info.model });
+          break;
+        case 'memory':
+          // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
+          if (event.included) {
+            turn.fromMemories = true;
+            memoriesGiven(event.info);
+          }
+          break;
+        case 'fallback':
+          emit({ type: 'notice', text: describeFallback(event) });
+          break;
+        case 'done':
+          turn.finish = event.reason;
+          break;
+        case 'usage':
+        case 'withheld':
+        case 'attempt-failed':
+          break;
+      }
     }
+    return turn;
+  } finally {
+    if (used.requests > 0) emit({ type: 'usage', usage: used });
   }
-  return turn;
 }
 
 /** The same value with the properties of every object in order: the order that a model wrote them in is no difference. */
@@ -276,6 +318,12 @@ export async function runPlan(
   const budget = input.budget ?? DEFAULT_BUDGET;
   // A task that has been shown a picture needs a model that can look at pictures from then on.
   let options: RunOptions = input.options ?? PLAN_OPTIONS;
+  // A task that began with the quick models turns to the careful ones once it goes badly (`PlanInput.escalates`), and stays with them.
+  const growCareful = (): void => {
+    if (input.escalates === true && options.mode !== 'deliberate') {
+      options = { ...options, mode: 'deliberate' };
+    }
+  };
   const messages: ChatMessage[] = [
     { role: 'system', content: input.system },
     { role: 'user', content: input.instruction },
@@ -285,6 +333,8 @@ export async function runPlan(
   const failedCalls = new Map<string, { count: number; outcome: StepOutcome }>();
   let steps = 0;
   let toolCalls = 0;
+  // Every tool call of the task counts against its limit: her own, and those that her bees made for her (they are told by the manager, as they happen).
+  const called = (): number => toolCalls + (control.others?.() ?? 0);
   // A call of the last turn was skipped: what the model asked for is not all done, so it cannot say that it is.
   let cutOff = false;
   // A step that changes the screen has been done since the task was last checked.
@@ -402,7 +452,7 @@ export async function runPlan(
     revise(control.amendments());
     // The limits are on what a model may do, never on saying that it is done: once they are spent it is asked
     // one more time, and only an answer without a tool call ends the task well.
-    const spent = steps >= budget.maxSteps || toolCalls >= budget.maxToolCalls;
+    const spent = steps >= budget.maxSteps || called() >= budget.maxToolCalls;
     if (spent && cutOff) return outOfSteps(steps);
     if (timeIsUp()) return outOfTime();
 
@@ -428,7 +478,12 @@ export async function runPlan(
         task.signal,
         options,
         emit,
-        memoriesGiven,
+        (info) => {
+          memoriesGiven(info);
+          // At once, as the provider is given them, and not when the turn is over: a provider that fails after it, a fallback that answers without them and a bee that is still being answered
+          // while another asks for a step were all given them, and no page is read for the request then.
+          task.tree.markMemoryGiven();
+        },
       );
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
@@ -526,7 +581,7 @@ export async function runPlan(
             checks += 1;
             acted = false;
             check = { draft, id: deps.newId() };
-            emit({ type: 'step-started', id: check.id, tool: 'check' });
+            emit({ type: 'step-started', id: check.id, tool: 'check', check: true });
             messages.push(
               { role: 'assistant', content: said },
               { role: 'user', content: checkRequest() },
@@ -546,6 +601,7 @@ export async function runPlan(
         const left = sentence(verdict.detail === '' ? 'part of it is not done' : verdict.detail);
         if (checks >= MAX_CHECKS) return finish('failed', `I could not finish this: ${left}`);
         missing = left;
+        growCareful();
         check = null;
         messages.push(
           { role: 'assistant', content: said },
@@ -560,7 +616,7 @@ export async function runPlan(
         missing = null;
         const draft = said === '' ? 'Done.' : said;
         check = { draft, id: deps.newId() };
-        emit({ type: 'step-started', id: check.id, tool: 'check' });
+        emit({ type: 'step-started', id: check.id, tool: 'check', check: true });
         messages.push(
           { role: 'assistant', content: draft },
           { role: 'user', content: checkRequest() },
@@ -602,7 +658,7 @@ export async function runPlan(
         });
         continue;
       }
-      if (toolCalls >= budget.maxToolCalls) {
+      if (called() >= budget.maxToolCalls) {
         cutOff = true;
         messages.push({
           role: 'tool',
@@ -644,6 +700,7 @@ export async function runPlan(
       if (before !== undefined) {
         // The user already said no (or the policy refused): asking again would only pester them.
         before.count += 1;
+        growCareful();
         outcome = {
           ...before.outcome,
           observation: `${before.outcome.observation} (You already tried exactly this. Do not try it again.)`,
@@ -660,6 +717,7 @@ export async function runPlan(
         }
       }
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
+      if (['failed', 'refused', 'denied', 'declined'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
       // A picture of the screen that a step brings is of the screen as it is after the step.
@@ -709,6 +767,7 @@ export async function runPlan(
       });
       keepNewestPictures(messages, MAX_PICTURES);
       options = withVision(options);
+      growCareful();
     }
   }
 }

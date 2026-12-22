@@ -2,8 +2,10 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { z } from 'zod';
 import { ACTION_CATALOG, isActionKind, riskRank, type ActionKind } from '@shared/guardian/actions';
 import { GateRequestSchema } from '@shared/guardian/policy';
+import { SettingsSchema } from '@shared/settings';
 import { allCommands } from '@main/commands';
 import { KNOWN_SITES } from '@main/commands/apps-web/sites';
+import { createHiveTools } from '@main/hive/tools/compose';
 import { COMMAND_TOOLS, EXCLUDED_COMMANDS } from '@main/hive/tools/commandTools';
 import { kindOfCommand } from '@main/hive/tools/effects';
 import { commandToolbox, Toolbox } from '@main/hive/tools/toolbox';
@@ -15,6 +17,7 @@ import {
   type ToolPlan,
 } from '@main/hive/tools/types';
 import { createFakeServices, matchOf, NOW, runContext } from '../../commands/helpers';
+import { fakeSearchPort } from './support/fakeSearchPort';
 
 const AT_7_30 = '2026-11-11T07:30:00';
 const AT_9_00 = '2026-11-11T09:00:00';
@@ -353,6 +356,22 @@ describe('every command is a tool or has a reason not to be', () => {
     // No tool may ask for a picture of the screen on its own: that is for the screen tools, which look at which
     // windows are in the picture first.
     expect(CASES.filter((testCase) => testCase.kind === 'screen.capture')).toEqual([]);
+  });
+
+  it('does not say that a task sorts or renames files with tools that are not there: it says that none does yet', () => {
+    // No tool of a model changes the files of the user yet: when one is made, the reason of its command is its name, as the reason of search-files is, and this is where to say so.
+    const hive = createHiveTools({
+      files: fakeSearchPort({ roots: [] }).port,
+      settings: () => SettingsSchema.parse({}),
+    });
+    const names = [...COMMAND_TOOLS, ...hive.family.tools].map((tool) => tool.name);
+    expect(names.filter((name) => /organi[sz]e|rename|sort|file_plan/.test(name))).toEqual([]);
+    for (const id of ['organize-files', 'rename-files']) {
+      const reason = EXCLUDED_COMMANDS[id] ?? '';
+      expect(reason, id).toContain('A task cannot');
+      expect(reason, id).toContain('yet');
+      expect(reason, id).not.toContain('with its own tools');
+    }
   });
 
   it('has a case for every tool, and no case for a tool that is not there', () => {
@@ -882,11 +901,11 @@ describe('a step that sends words to a service on the internet, or keeps them', 
     expect(gateOf('get_weather', { place: '5 Elm Road' }).detailIsWhole).toBeUndefined();
   });
 
-  it('marks as a look-up on the internet only the kind that is one, and no sum, unit or time', () => {
+  it('marks as a look-up on the internet only the kinds that are one (a look-up and the reading of a page), and no sum, unit or time', () => {
     const kinds = Object.entries(ACTION_CATALOG)
       .filter(([, spec]) => 'network' in spec && spec.network === true)
       .map(([kind]) => kind);
-    expect(kinds).toEqual(['info.lookup']);
+    expect(kinds).toEqual(['info.lookup', 'net.fetch']);
     expect(gateOf('calculate', { expression: '2+2' }).kind).toBe('info.query');
     expect(gateOf('get_time', { place: 'Oslo' }).kind).toBe('info.query');
   });

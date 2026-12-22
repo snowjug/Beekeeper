@@ -9,7 +9,7 @@
  * classed, as the policy's tests fail for a kind without a risk.
  */
 import { z } from 'zod';
-import { specOf, type ActionKind } from './actions';
+import { changesNothing, specOf, type ActionKind } from './actions';
 
 const percentage = z.number().int().min(0).max(100);
 const identifier = z.string().min(1).max(120);
@@ -173,6 +173,8 @@ export const NOT_UNDONE: Readonly<Partial<Record<ActionKind, string>>> = {
     'What is pasted into a program is up to that program: Beekeeper cannot take it back.',
   'clipboard.write': 'What was on the clipboard before is not kept.',
   'file.write': 'The file as it was before is not kept.',
+  'window.arrange':
+    'The places of the windows as they were are kept by the bar, not by Guardian: say "put my windows back" there.',
   'app.close': 'Open the program again yourself. What was not saved in it may be lost.',
   'input.delete': 'What a program deletes is up to that program: Beekeeper cannot take it back.',
   'file.delete': 'A deleted file is not kept by Beekeeper.',
@@ -202,7 +204,7 @@ const CHANGES_NOTHING_THAT_LASTS: ReadonlySet<ActionKind> = new Set([
 ]);
 
 export function undoSupportOf(kind: ActionKind): UndoSupport {
-  if (specOf(kind).risk === 'observe' || CHANGES_NOTHING_THAT_LASTS.has(kind)) return 'nothing';
+  if (changesNothing(kind) || CHANGES_NOTHING_THAT_LASTS.has(kind)) return 'nothing';
   return rollbackKindsFor(kind).length > 0 ? 'undoable' : 'never';
 }
 

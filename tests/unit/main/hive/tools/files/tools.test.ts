@@ -310,6 +310,21 @@ describe('the search of files in a task of the Queen, with the real gate', () =>
     expect(JSON.stringify(decisions)).not.toContain('tax');
   });
 
+  it('tells the model the names and the places of what it found, in the request that goes to the model that plans the task, as the page of settings says', async () => {
+    const built = queenWith({ files: true }, [
+      [call('search_files', { query: 'tax', kind: 'document' }, 'a'), done],
+      [text('It is in Documents.'), done],
+    ]);
+    built.queen.port.start('find my tax documents');
+    await built.queen.manager.idle();
+    // What goes to the model that plans the task, a cloud one included: every message of the request that carries what was found.
+    const sent = (built.requests[1]?.messages ?? [])
+      .map((message) => (typeof message.content === 'string' ? message.content : ''))
+      .join('\n');
+    expect(sent).toContain(TAX_RETURN.name);
+    expect(sent).toContain(TAX_RETURN.path);
+  });
+
   it('is refused by Guardian when the user turned off the permission to read files, and the disk is not asked', async () => {
     const built = queenWith(
       { files: true },

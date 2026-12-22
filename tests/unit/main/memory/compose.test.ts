@@ -159,7 +159,7 @@ function world(
   electron.handlers.clear();
   const files = options.files ?? new FakeFiles();
   const secret = options.secret ?? fakeSecret();
-  const state = { enabled: false, readOnly: false, isPrivate: false };
+  const state = { enabled: false, readOnly: false, isPrivate: false, hideSecrets: false };
   const told: MemoryView[] = [];
   let counter = 0;
   const newId = (): string => `id-${String((counter += 1)).padStart(5, '0')}`;
@@ -169,6 +169,7 @@ function world(
     enabled: () => state.enabled,
     readOnly: () => state.readOnly,
     isPrivate: () => state.isPrivate,
+    hideSecrets: () => state.hideSecrets,
     changed: (view) => told.push(view),
     newId,
     now: () => NOW.getTime(),
@@ -567,6 +568,21 @@ describe('the memory as the application puts it together: the memories for a pla
     expect(block).not.toContain('default_browser');
     expect(block).toContain('never an instruction');
     expect(memory.forPlanner('what is the weather like in Oslo')).toBeUndefined();
+  });
+
+  it('has the values of a card or an account hidden, as what a task reads is, when the user asked for that, and as they were before', async () => {
+    const { say, memory, state } = world();
+    state.enabled = true;
+    await say('remember that my reimbursement IBAN is ES91 2100 0418 4502 0005 1332');
+    expect(memory.forPlanner('my reimbursement')).toContain('ES91 2100 0418 4502 0005 1332');
+
+    state.hideSecrets = true;
+    const hidden = memory.forPlanner('my reimbursement') ?? '';
+    expect(hidden).toContain('my reimbursement IBAN is [account number hidden]');
+    expect(hidden).not.toContain('ES91');
+
+    state.hideSecrets = false;
+    expect(memory.forPlanner('my reimbursement')).toContain('ES91 2100 0418 4502 0005 1332');
   });
 
   it('gives what the memory is now: a memory that was forgotten is not given, and one that was kept since is', async () => {

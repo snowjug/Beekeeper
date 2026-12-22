@@ -5,7 +5,8 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import { createFakeLogger } from '../../commands/helpers';
 import { AiError, failureMessage } from '@main/ai/errors';
 import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
-import type { RunOptions } from '@main/ai/chatRunner';
+import type { RunHooks, RunOptions } from '@main/ai/chatRunner';
+import type { CountedUsage } from '@main/ai/usageMeter';
 import type { RunEvent } from '@main/ai/fallback';
 import type { GuardTask } from '@main/guardian/gate';
 import { TaskTree } from '@main/guardian/tree';
@@ -40,7 +41,9 @@ const call = (name: string, args: unknown, id = `call-${name}`): RunEvent => ({
 });
 const done: RunEvent = { type: 'done', reason: 'stop' };
 
-type Turn = readonly RunEvent[] | Error;
+/** What the model says, or fails with, or says after the runner has told what it was counted for (`counted`, one for each provider that was asked), the way the real one does. */
+type Counted = { counted: readonly CountedUsage[]; events: readonly RunEvent[]; fails?: Error };
+type Turn = readonly RunEvent[] | Error | Counted;
 
 function scriptedModel(turns: readonly Turn[]) {
   const requests: ChatRequest[] = [];
@@ -51,6 +54,7 @@ function scriptedModel(turns: readonly Turn[]) {
       request: ChatRequest,
       _signal: AbortSignal,
       options?: RunOptions,
+      hooks?: RunHooks,
     ): AsyncGenerator<RunEvent> {
       requests.push(request);
       optionsSeen.push(options);
@@ -58,7 +62,14 @@ function scriptedModel(turns: readonly Turn[]) {
       if (turn === undefined)
         throw new Error('the model was asked more often than the script allows');
       if (turn instanceof Error) throw turn;
-      yield* turn;
+      if (!Array.isArray(turn)) {
+        const scripted = turn as Counted;
+        for (const counted of scripted.counted) hooks?.counted?.(counted);
+        if (scripted.fails !== undefined) throw scripted.fails;
+        yield* scripted.events;
+        return;
+      }
+      yield* turn as readonly RunEvent[];
     },
   };
   return { model, requests, optionsSeen };
@@ -634,6 +645,60 @@ describe('a task that fails', () => {
     expect(result.answer).toMatch(/^I stopped after 1 step without finishing/);
     expect(run).toHaveBeenCalledTimes(1);
     expect(requests).toHaveLength(2);
+  });
+
+  it('counts the tool calls that the other agents of the task made with its own: the limit is for the whole task', async () => {
+    const bees = { calls: 0 };
+    const { start, run } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [call('calculate', { value: '2' }, 'b'), done],
+      ],
+      () => {
+        // While her first call ran, her bees made three more.
+        bees.calls = 3;
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => bees.calls }),
+    );
+    // One of her own and three of the bees' are the four that may be made: her second call is not run.
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+  });
+
+  it('skips a call that it asks for later in the same turn when the other agents used the calls meanwhile', async () => {
+    const bees = { calls: 0 };
+    const { start, run } = setup(
+      [[call('calculate', { value: '1' }, 'a'), call('calculate', { value: '2' }, 'b'), done]],
+      () => {
+        // The first call is the one that hands a part to a bee, which makes three calls of its own.
+        bees.calls = 3;
+        return Promise.resolve(outcome());
+      },
+    );
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => bees.calls }),
+    );
+    expect(run).toHaveBeenCalledTimes(1);
+    expect(result).toMatchObject({ state: 'failed', toolCalls: 1 });
+  });
+
+  it('is done when what the others made leaves it the calls that it used', async () => {
+    const { start, run } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Both are done.'), done],
+    ]);
+    const result = await start(
+      { budget: { ...DEFAULT_BUDGET, maxToolCalls: 4 } },
+      control({ others: () => 2 }),
+    );
+    expect(result).toMatchObject({ state: 'succeeded', answer: 'Both are done.', toolCalls: 2 });
+    expect(run).toHaveBeenCalledTimes(2);
   });
 
   it('stops after the time it may take, a pause not counted', async () => {
@@ -1568,6 +1633,15 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(ended[0]).toMatchObject({ status: 'stopped' });
     expect(ended[0]?.summary).toContain('more was done');
     expect(ended[1]).toMatchObject({ status: 'done' });
+    // Both checks, the first and the one after the checker worked the screen, say that they are no call of a tool, and so are not counted against the cap of the task; a call is one and says nothing.
+    const started = events.flatMap((event) => (event.type === 'step-started' ? [event] : []));
+    expect(started.filter((event) => event.tool === 'check')).toEqual([
+      expect.objectContaining({ check: true }),
+      expect.objectContaining({ check: true }),
+    ]);
+    expect(
+      started.filter((event) => event.tool !== 'check').map((event) => 'check' in event),
+    ).toEqual([false, false]);
   });
 
   it('fails when the checker worked the screen during the last check that it was allowed: the result cannot be checked again', async () => {
@@ -2111,5 +2185,192 @@ describe('the words that tell a model what it is', () => {
   it('writes the time with its offset, the way a tool wants it back', () => {
     expect(toLocalIso(NOW)).toMatch(/^2026-11-10T15:42:05[+-]\d\d:\d\d$/);
     expect(Date.parse(toLocalIso(NOW))).toBe(NOW.getTime());
+  });
+});
+
+// AG-15, AG-16: what the models of a task came to is told, request by request, as numbers: the runner tells what each provider was counted for, and the planner adds it up for the request.
+describe('what the models that a task asks came to', () => {
+  const usageOf = (events: readonly PlanEvent[]) =>
+    events.flatMap((event) => (event.type === 'usage' ? [event.usage] : []));
+  const said = (counted: readonly CountedUsage[], word = 'Done.'): Counted => ({
+    counted,
+    events: [text(word), done],
+  });
+
+  it('is told for each request that a model answered, as the tokens and the cost that it was counted for', async () => {
+    const { start, events } = setup([
+      said([{ inputTokens: 100, outputTokens: 20, costUsd: 0.5 }], 'Hello.'),
+    ]);
+    await start();
+    expect(usageOf(events)).toEqual([
+      { requests: 1, inputTokens: 100, outputTokens: 20, costUsd: 0.5, unpricedRequests: 0 },
+    ]);
+  });
+
+  it('counts a model with no price apart: a request, its tokens, and no cost', async () => {
+    const { start, events } = setup([said([{ inputTokens: 10, outputTokens: 2, costUsd: null }])]);
+    await start();
+    expect(usageOf(events)).toEqual([
+      { requests: 1, inputTokens: 10, outputTokens: 2, costUsd: 0, unpricedRequests: 1 },
+    ]);
+  });
+
+  it('adds up the providers that a request went through, one after another, as one count of the request', async () => {
+    const { start, events } = setup([
+      said([
+        { inputTokens: 50, outputTokens: 0, costUsd: 0.25 },
+        { inputTokens: 60, outputTokens: 5, costUsd: 0 },
+      ]),
+    ]);
+    await start();
+    expect(usageOf(events)).toEqual([
+      { requests: 2, inputTokens: 110, outputTokens: 5, costUsd: 0.25, unpricedRequests: 0 },
+    ]);
+  });
+
+  it('is told once for every request of a task that takes several, in the order that they were asked', async () => {
+    const { start, events } = setup([
+      {
+        counted: [{ inputTokens: 10, outputTokens: 1, costUsd: 0 }],
+        events: [call('calculate', { value: '1' }), done],
+      },
+      said([{ inputTokens: 20, outputTokens: 2, costUsd: 0 }]),
+    ]);
+    await start();
+    expect(usageOf(events).map((one) => one.inputTokens)).toEqual([10, 20]);
+    // Each one is told before the step that its request led to begins.
+    const order = events.flatMap((event) =>
+      event.type === 'usage' ? ['usage'] : event.type === 'step-started' ? ['step'] : [],
+    );
+    expect(order).toEqual(['usage', 'step', 'usage']);
+  });
+
+  it('is not told for a request that counted nothing', async () => {
+    const { start, events } = setup([[text('Done.'), done]]);
+    await start();
+    expect(usageOf(events)).toEqual([]);
+  });
+
+  it('is told for a request that failed after it was counted, as the meter counted it', async () => {
+    const { start, events } = setup([
+      {
+        counted: [{ inputTokens: 40, outputTokens: 0, costUsd: 0.1 }],
+        events: [],
+        fails: new AiError('network', 'cut off'),
+      },
+    ]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(usageOf(events)).toEqual([
+      { requests: 1, inputTokens: 40, outputTokens: 0, costUsd: 0.1, unpricedRequests: 0 },
+    ]);
+  });
+
+  it('holds only numbers: the event has no word of the request or of the answer', async () => {
+    const { start, events } = setup([
+      said([{ inputTokens: 1, outputTokens: 1, costUsd: 0 }], 'Zq7answer'),
+    ]);
+    await start({ instruction: 'Zq7instruction' });
+    expect(JSON.stringify(events.filter((event) => event.type === 'usage'))).not.toMatch(/Zq7/);
+  });
+});
+
+describe('a task that began with the quick models (AI-05)', () => {
+  const QUICK: RunOptions = { needs: ['tools'], mode: 'fast' };
+  const CAREFUL: RunOptions = { needs: ['tools'], mode: 'deliberate' };
+  const input = { options: QUICK, escalates: true } as const;
+  const failing = (status: StepOutcome['status']) => () =>
+    Promise.resolve(outcome({ status, observation: 'It did not work.' }));
+
+  it('stays with them while nothing goes wrong, and asks for no more than before', async () => {
+    const { start, optionsSeen } = setup([
+      [call('calculate', { value: '1' }, 'a'), done],
+      [call('calculate', { value: '2' }, 'b'), done],
+      [text('Done.'), done],
+    ]);
+    await start(input);
+    expect(optionsSeen).toEqual([QUICK, QUICK, QUICK]);
+  });
+
+  it.each(['failed', 'refused', 'denied', 'declined'] as const)(
+    'turns to the careful models after a step that ended as %s, and stays with them',
+    async (status) => {
+      const { start, optionsSeen } = setup(
+        [
+          [call('calculate', { value: '1' }, 'a'), done],
+          [call('calculate', { value: '2' }, 'b'), done],
+          [text('I could not do it.'), done],
+        ],
+        failing(status),
+      );
+      await start(input);
+      expect(optionsSeen).toEqual([QUICK, CAREFUL, CAREFUL]);
+    },
+  );
+
+  it('turns to them at once when the user said no to a step, and asking for exactly that again changes nothing more', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [call('calculate', { value: '1' }, 'b'), done],
+        [text('I stopped.'), done],
+      ],
+      failing('declined'),
+    );
+    await start(input);
+    expect(optionsSeen).toEqual([QUICK, CAREFUL, CAREFUL]);
+  });
+
+  it('turns to them after a check that found something missing', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('Draft.'), done],
+        [text('NOT DONE: the file is not saved'), done],
+        [text('I could not save it.'), done],
+      ],
+      undefined,
+      undefined,
+      { checked: new Set(['calculate']) },
+    );
+    await start(input);
+    // The check itself is asked as the task was: what it found is what makes the next turn a careful one.
+    expect(optionsSeen).toEqual([QUICK, QUICK, QUICK, CAREFUL]);
+  });
+
+  it('turns to them once a picture of the screen is in front of it, and the model that can see is asked for too', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }), done],
+        [text('Done.'), done],
+      ],
+      () => Promise.resolve(outcome({ pictures: [{ mimeType: 'image/png', data: 'AAA' }] })),
+    );
+    await start(input);
+    expect(optionsSeen).toEqual([QUICK, { needs: ['tools', 'vision'], mode: 'deliberate' }]);
+  });
+
+  it('does nothing of the kind unless the task was told to: the quick models are kept when the user chose them', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [text('I could not do it.'), done],
+      ],
+      failing('failed'),
+    );
+    await start({ options: QUICK });
+    expect(optionsSeen).toEqual([QUICK, QUICK]);
+  });
+
+  it('leaves a task that is careful already as it is', async () => {
+    const { start, optionsSeen } = setup(
+      [
+        [call('calculate', { value: '1' }, 'a'), done],
+        [text('I could not do it.'), done],
+      ],
+      failing('failed'),
+    );
+    await start({ options: CAREFUL, escalates: true });
+    expect(optionsSeen).toEqual([CAREFUL, CAREFUL]);
   });
 });

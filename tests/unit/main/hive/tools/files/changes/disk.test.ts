@@ -33,8 +33,8 @@ function ops(over: Partial<DiskOpsDeps> = {}) {
       placeholder: boolean;
     } | null),
   );
-  const move = vi.fn((_from: string, _to: string) =>
-    Promise.resolve('moved' as 'moved' | 'exists' | 'not-found' | 'busy' | 'failed'),
+  const move = vi.fn((_from: string, _to: string, _proceed?: () => boolean) =>
+    Promise.resolve('moved' as 'moved' | 'exists' | 'not-found' | 'busy' | 'held' | 'failed'),
   );
   const kindOf = vi.fn((_root: string) =>
     Promise.resolve('local' as 'local' | 'remote' | 'unknown'),
@@ -256,6 +256,40 @@ describe('making and taking away folders', () => {
     expect((await port.facts(join(dir, 'a.txt')))?.kind).toBe('file');
   });
 
+  it('asks the last word right before the folder is taken away, after what it looked at was awaited, and takes nothing away when it says no', async () => {
+    const dir = scratch();
+    mkdirSync(join(dir, 'empty'));
+    const real = await import('node:fs/promises');
+    let allowed = true;
+    const rmdir = vi.fn((_path: string) => Promise.resolve());
+    const { port } = ops({
+      node: {
+        // The look at the folder is slow: what happens while it is awaited is heard before the call.
+        lstat: async (path, options) => {
+          await new Promise((resolve) => setTimeout(resolve, 5));
+          allowed = false;
+          return real.lstat(path, options);
+        },
+        rmdir,
+      },
+    });
+    expect(await port.removeFolderIfEmpty(join(dir, 'empty'), () => allowed)).toBe('held');
+    expect(rmdir).not.toHaveBeenCalled();
+    allowed = true;
+    const yes = ops({ node: { rmdir } });
+    expect(await yes.port.removeFolderIfEmpty(join(dir, 'empty'), () => true)).toBe('removed');
+    expect(rmdir).toHaveBeenCalledTimes(1);
+    // A last word that cannot be told is no word: nothing is taken away.
+    mkdirSync(join(dir, 'other'));
+    const unsure = ops({ node: { rmdir } });
+    expect(
+      await unsure.port.removeFolderIfEmpty(join(dir, 'other'), () => {
+        throw new Error('the settings cannot be read');
+      }),
+    ).toBe('failed');
+    expect(rmdir).toHaveBeenCalledTimes(1);
+  });
+
   it('says that a folder could not be taken away when the disk says another no', async () => {
     const dir = scratch();
     mkdirSync(join(dir, 'empty'));
@@ -300,11 +334,20 @@ describe('making and taking away folders', () => {
 describe('moving a file', () => {
   it('is what the native move says, and nothing is looked at when it was made or the place is taken', async () => {
     const world = ops();
-    for (const result of ['moved', 'exists', 'busy', 'failed'] as const) {
+    for (const result of ['moved', 'exists', 'busy', 'held', 'failed'] as const) {
       world.move.mockResolvedValueOnce(result);
       expect(await world.port.move('C:\\a.pdf', 'C:\\b\\a.pdf')).toBe(result);
     }
-    expect(world.move).toHaveBeenCalledWith('C:\\a.pdf', 'C:\\b\\a.pdf');
+    expect(world.move).toHaveBeenCalledWith('C:\\a.pdf', 'C:\\b\\a.pdf', undefined);
+  });
+
+  it('hands the last word on to the native move, which is the one that asks it, and looks at nothing when the answer is that it did not proceed', async () => {
+    const world = ops();
+    const proceed = () => false;
+    world.move.mockResolvedValueOnce('held');
+    expect(await world.port.move('C:\\a.pdf', 'C:\\b\\a.pdf', proceed)).toBe('held');
+    expect(world.move).toHaveBeenCalledWith('C:\\a.pdf', 'C:\\b\\a.pdf', proceed);
+    expect(world.move).toHaveBeenCalledTimes(1);
   });
 
   it('tells a file that is gone from a folder that is gone, when the move says that something was not found', async () => {

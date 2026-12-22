@@ -12,6 +12,7 @@ import { SpeechActivity } from '@main/assistant/speechActivity';
 import type { AppContext } from '@main/context';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
+import { focusStop } from '@main/hive/tools/focus/stop';
 import { registerCoreHandlers } from '@main/ipc/handlers';
 import type { IpcRouter } from '@main/ipc/router';
 import { createMemory } from '@main/memory/compose';
@@ -318,6 +319,31 @@ describe('a spoken stop, through everything that the bar relies on', () => {
     const result = await service.submit(words, 'voice');
 
     expect(result.closeNow).toBe(true);
+    expect(stopped.map((one) => one.source)).toEqual(['voice']);
+    expect(task.signal.aborted).toBe(true);
+  });
+
+  // Words that only close the bar or quiet it are not said to the keeping of windows out of the way (focus mode, TO-16): the same stop, with the same source, ends everything else that it always ended.
+  it.each([
+    ['stop', true],
+    ['Stop.', true],
+    ['cancel', true],
+    ['Hey Beekeeper, stop please', true],
+    ['close', false],
+    ['dismiss', false],
+    ['never mind', false],
+    ['be quiet', false],
+    ["that's all", false],
+    ['enough', false],
+  ])('%j ends the keeping of the windows of focus mode: %s', async (words, ends) => {
+    const { service, stop, stopped } = world();
+    const task = stop.begin('t1');
+    const stopKeeping = vi.fn(() => true);
+    stop.register(focusStop({ stopKeeping }));
+
+    await service.submit(words, 'voice');
+
+    expect(stopKeeping).toHaveBeenCalledTimes(ends ? 1 : 0);
     expect(stopped.map((one) => one.source)).toEqual(['voice']);
     expect(task.signal.aborted).toBe(true);
   });

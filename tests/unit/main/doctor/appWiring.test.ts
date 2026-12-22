@@ -124,4 +124,29 @@ describe('app.ts puts the PC doctor in', () => {
       ['isTaskFinished(view.state)', 'doctor.service.forget(taskScope(view.id));'],
     ]);
   });
+
+  // c-wire F1 (P1): a command that is sure of a request ("what is using my memory": the figure of the whole PC) is asked of the Queen whether it is for the tools of a family all the same, and
+  // the doctor's family says yes. The composition root gave the assistant `takes`, `start` and `active` and no `claims`, so the question was never asked.
+  it('gives the assistant what it asks of the Queen, and `claims` among it: a question of which program uses the memory is the doctor, and no command that is sure of it has it', () => {
+    const made = everyNode(app).filter(
+      (node): node is ts.NewExpression =>
+        ts.isNewExpression(node) && node.expression.getText(app) === 'AssistantService',
+    );
+    expect(made).toHaveLength(1);
+    const [first] = made[0]?.arguments ?? [];
+    if (first === undefined || !ts.isObjectLiteralExpression(first)) {
+      throw new Error('the assistant is not made from an object');
+    }
+    const queen = first.properties
+      .filter(ts.isPropertyAssignment)
+      .find((property) => property.name.getText(app) === 'queen')?.initializer;
+    if (queen === undefined || !ts.isObjectLiteralExpression(queen)) {
+      throw new Error('the assistant is given no Queen');
+    }
+    expect(properties(queen)).toMatchObject({
+      takes: '(text) => queen?.port.takes(text) ?? false',
+      claims: '(text, commandId) => queen?.port.claims(text, commandId) ?? false',
+      active: '() => queen?.port.active() ?? false',
+    });
+  });
 });

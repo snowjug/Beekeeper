@@ -42,6 +42,7 @@ import {
 } from './review';
 import type { EmergencyStop, StopScope, StopSource } from './stop';
 import { TaskTree } from './tree';
+import { describeHidden } from './mask';
 import {
   describeScan,
   taints,
@@ -429,8 +430,10 @@ class Task implements GuardTask {
     this.tree = info.tree ?? new TaskTree(info.taskId);
     this.limits = info.agent === undefined ? undefined : freezeLimits(info.agent);
     for (const capability of info.grants ?? []) this.granted.add(capability);
-    // A task that begins in a request that is private is private from its first record.
-    this.startedPrivate = deps.privateMode() || this.tree.isPrivate;
+    // A task that begins in a private session is private from its first record, and so is the whole request: the tree keeps it, so that a bee that is handed a part after the session
+    // has ended is private too (it starts from the tree, and the session is not asked about it then).
+    if (deps.privateMode()) this.tree.markPrivate();
+    this.startedPrivate = this.tree.isPrivate;
   }
 
   get signal(): AbortSignal {
@@ -475,12 +478,22 @@ class Task implements GuardTask {
     options: { source: UntrustedSource; label?: string; maxChars?: number },
   ): WrappedContent {
     const nonce = (this.deps.newNonce ?? randomNonce)();
-    const wrapped = wrapUntrusted(content, { ...options, nonce });
+    const wrapped = wrapUntrusted(content, {
+      ...options,
+      nonce,
+      hide: this.deps.settings().hideSecrets,
+    });
     if (wrapped.scan.findings.length > 0) {
       this.record({
         type: 'taint',
         risk: wrapped.scan.severity,
         note: describeScan(wrapped.scan, options.source),
+      });
+    }
+    if (wrapped.hidden !== undefined) {
+      this.record({
+        type: 'system',
+        note: `${options.source}: ${describeHidden(wrapped.hidden.kinds)} from the model`,
       });
     }
     if (taints(wrapped.scan)) this.markTainted();
@@ -640,17 +653,24 @@ class Task implements GuardTask {
     const again = this.settle(action);
     if (again.verdict === 'deny') return again;
     if (verdict === null) {
-      // It could not be had: the step goes on as it would without it, unless the user asked that no step be done without its look.
-      return this.deps.reviewRequired?.() === true
-        ? synthetic('review-unavailable', again.risk)
-        : again;
+      // It could not be had: the step is refused when the user asked that no step be done without its look (the refusal says why), and goes on as it would without it otherwise, which the audit log is told once.
+      if (this.deps.reviewRequired?.() === true) return synthetic('review-unavailable', again.risk);
+      this.noteReviewGap();
+      return again;
     }
     return verdict.ok ? again : synthetic(VETO_CODES[verdict.why], again.risk);
   }
 
+  /** The audit log is told, once for the task, that the steps went on without the look of the Guardian Bee: it is only said of a step that goes on. */
+  private noteReviewGap(): void {
+    if (this.signal.aborted || this.reviewGapNoted) return;
+    this.reviewGapNoted = true;
+    this.record({ type: 'task', note: REVIEW_GAP_NOTE });
+  }
+
   /**
    * What the Guardian Bee says of a step, or null when it says nothing that can be used: a failure, an answer that is not one of ours, a stop or no answer in `REVIEW_MS`. The
-   * reviewer is told to stop at a stop and at the end of the time. The first time in a task that it could not be had is written to the audit log.
+   * reviewer is told to stop at a stop and at the end of the time.
    */
   private async askReviewer(
     reviewer: StepReviewer,
@@ -678,12 +698,7 @@ class Task implements GuardTask {
       // Whatever is still working for it (a model that is being asked) is told that it is not needed any more.
       own.abort();
     }
-    if (isVerdict(verdict)) return verdict;
-    if (!this.signal.aborted && !this.reviewGapNoted) {
-      this.reviewGapNoted = true;
-      this.record({ type: 'task', note: REVIEW_GAP_NOTE });
-    }
-    return null;
+    return isVerdict(verdict) ? verdict : null;
   }
 
   /** What the policy says of a step, and then what the limits of the agent make of it: the policy decides every step that the limits let through. */
@@ -699,6 +714,7 @@ class Task implements GuardTask {
         protectedPaths: this.deps.protectedPaths(),
         stopped: this.scope.stopped,
         tainted: this.tainted,
+        memoryGiven: this.tree.memoryGiven,
         granted: this.granted,
         ...(this.deps.programsOf === undefined ? {} : { programsOf: this.deps.programsOf }),
       },

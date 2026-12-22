@@ -14,11 +14,18 @@ import type {
   StatusCard,
   TimerCard,
 } from '@shared/cards';
+import type { SuggestionAnswer } from '@shared/hive/extras/suggest';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
+import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
-import { describeCard, useAssistantStore } from './store';
+import { friendlyError } from '@renderer/settings/lib/errors';
+import { deletedWords } from './history/words';
+import { describeCard, useAssistantStore, type HistoryFilter } from './store';
+
+/** The history keeps this many requests, and the page asks for all of them. */
+const HISTORY_SHOWN = 200;
 
 export type EarconKind = 'start' | 'stop' | 'error' | 'chime';
 
@@ -163,6 +170,8 @@ export class AssistantController {
   private stopEpoch = 0;
   /** Counts the stops that the main process sent to the bar (Esc, "stop", the key that stops the speech): see `submit`. */
   private stopSignals = 0;
+  /** Counts the changes of focus mode that main told: an answer to a question that was asked before one is older than it, and is not put over it. */
+  private focusTold = 0;
   /** Where the voice loop stood once the latest of those stops had been put into it: see `endOlder`. */
   private loopAtStop = 0;
   /** How many requests wait for the main process to answer them: the words of an answer that is made can come before it. */
@@ -210,6 +219,10 @@ export class AssistantController {
       bridge.on('guardian:state', (state) =>
         this.store.getState().setPrivateSession(state.privateSession),
       ),
+      bridge.on('focus:changed', (view) => {
+        this.focusTold += 1;
+        this.store.getState().setFocus(view);
+      }),
       bridge.on('guardian:approval', ({ card }) => this.onApproval(card)),
       bridge.on('theme:changed', ({ theme }) => this.applyTheme(theme)),
       bridge.on('toast:show', (toast) =>
@@ -236,14 +249,18 @@ export class AssistantController {
       ),
     ];
 
-    const [settings, info, guardian] = await Promise.all([
+    const focusAsked = this.focusTold;
+    const [settings, info, guardian, focus] = await Promise.all([
       bridge.invoke('settings:get'),
       bridge.invoke('app:info'),
       // The bar works without it: a private session just shows as off.
       bridge.invoke('guardian:status').catch(() => null),
+      // And without this: the chip of focus mode is just not there.
+      bridge.invoke('focus:status').catch(() => null),
     ]);
     this.store.getState().setSettings(settings);
     if (guardian !== null) this.store.getState().setPrivateSession(guardian.privateSession);
+    if (focus !== null && focusAsked === this.focusTold) this.store.getState().setFocus(focus);
     this.applyTheme(info.theme);
     // The main process counts what a stop interrupts: it is told when the bar starts speaking and when it ends.
     const offSpeaking = this.store.subscribe((state, previous) => {
@@ -276,6 +293,8 @@ export class AssistantController {
     state.noteShown(event);
     this.recallOffset = -1;
     const epoch = this.hideEpoch;
+    // A change of focus mode may have been told while the window was away and lost: the chip is right when the bar is shown.
+    void this.refreshFocus();
 
     // The bar was away while a task went on: it comes back to the task, not to an empty bar.
     await this.restoreTask(epoch);
@@ -751,25 +770,98 @@ export class AssistantController {
     void this.bridge.invoke('window:openSettings', section ? { section } : {});
   }
 
+  // ---- what Beekeeper noticed about how apps are opened (ME-14) ------------------------------
+
+  /** Whether Beekeeper has something to point out now: the offer, or none (also when the main process cannot be asked). */
+  async suggestionOffer(): Promise<SuggestionOffer | null> {
+    const offer = await this.bridge.invoke('suggestions:next').catch(() => null);
+    // What is not an offer (a bridge that answers nothing) is none.
+    return typeof offer?.id === 'string' ? offer : null;
+  }
+
+  /** Says that the card of the offer is on the bar: true when the main process kept it, and the card may stay. */
+  async suggestionShown(id: string): Promise<boolean> {
+    const result = await this.bridge.invoke('suggestions:shown', { id }).catch(() => null);
+    return result?.ok === true;
+  }
+
+  /** What the user answered to the card. The card is gone at once; a refusal changes nothing that the user sees. */
+  async suggestionAnswer(id: string, answer: SuggestionAnswer): Promise<void> {
+    await this.bridge.invoke('suggestions:answer', { id, answer }).catch(() => null);
+  }
+
   // ---- history ------------------------------------------------------------------------------
 
   async openHistory(): Promise<void> {
-    await this.loadHistory('');
+    const state = this.store.getState();
+    state.setHistoryQuery('');
+    state.setHistoryFilter('all');
+    await this.loadHistory();
     this.store.getState().setView('history');
   }
 
-  async loadHistory(query: string): Promise<void> {
-    const state = this.store.getState();
-    state.setHistoryQuery(query);
-    const list = await this.bridge.invoke(
-      'assistant:history',
-      query ? { query, limit: 100 } : { limit: 100 },
-    );
+  /**
+   * The whole list of the saved requests (the history keeps 200). The page makes the conversations of all of it, and only then searches and filters what it has made, so that a search never
+   * splits a conversation; the main process is never given the words of a search (ME-03, ME-09).
+   */
+  async loadHistory(): Promise<void> {
+    const list = await this.bridge.invoke('assistant:history', { limit: HISTORY_SHOWN });
     this.store.getState().setHistory(list.entries);
   }
 
+  setHistoryQuery(query: string): void {
+    this.store.getState().setHistoryQuery(query);
+  }
+
+  setHistoryFilter(filter: HistoryFilter): void {
+    this.store.getState().setHistoryFilter(filter);
+  }
+
+  /**
+   * Deletes requests from the history by the names that the page drew them with (a request that came into a conversation since is not one of them), and tells what came of it in the words of the page, with the
+   * count of what is shown. Says whether it was done. The list is asked for again whatever came of it, so that what is drawn is what the history holds; a delete that could not be made says why in a notice
+   * (the words are the main process's: they say that nothing was deleted, or that a copy is left).
+   */
+  async deleteHistory(ids: readonly string[]): Promise<boolean> {
+    let said: string | null = null;
+    try {
+      const result = await this.bridge.invoke('assistant:deleteHistory', { ids: [...ids] });
+      said = deletedWords(result.removed, result.saved);
+    } catch (error) {
+      showToast({
+        title: 'Could not delete',
+        message: friendlyError(error, 'Beekeeper could not delete that. Try again in a moment.'),
+        tone: 'warning',
+      });
+    }
+    try {
+      const list = await this.bridge.invoke('assistant:history', { limit: HISTORY_SHOWN });
+      this.store.getState().setHistoryDeleted(list.entries, said);
+    } catch {
+      // The history could not be asked: what was deleted is not drawn again, whatever the history says of it.
+      const left =
+        said === null
+          ? this.store.getState().history
+          : this.store.getState().history.filter((entry) => !ids.includes(entry.id));
+      this.store.getState().setHistoryDeleted(left, said);
+    }
+    return said !== null;
+  }
+
   async clearHistory(): Promise<void> {
-    await this.bridge.invoke('assistant:clearHistory');
+    try {
+      await this.bridge.invoke('assistant:clearHistory');
+    } catch (error) {
+      showToast({
+        title: 'Could not clear the history',
+        message: friendlyError(
+          error,
+          'Beekeeper could not clear the history. Try again in a moment.',
+        ),
+        tone: 'warning',
+      });
+      return;
+    }
     this.store.getState().setHistory([]);
     showToast({ title: 'History cleared', tone: 'success', durationMs: 1800 });
   }
@@ -884,6 +976,29 @@ export class AssistantController {
   /** Whether a task ended after the bar last went away: an end that the user has not seen. */
   private endedAfterBarLeft(task: TaskView): boolean {
     return task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
+  }
+
+  /** Where focus mode stands, asked of main: a change may have been told while the window was away and lost. The bar goes on without it. */
+  private async refreshFocus(): Promise<void> {
+    const asked = this.focusTold;
+    try {
+      const view = await this.bridge.invoke('focus:status');
+      // A change that main told while the question was on its way is newer than the answer.
+      if (asked === this.focusTold) this.store.getState().setFocus(view);
+    } catch {
+      // The chip keeps what it showed.
+    }
+  }
+
+  /** The person pressed the button of the chip: main ends focus mode (whatever the switch and read-only mode say) and tells where it stands. */
+  async endFocus(): Promise<void> {
+    const asked = this.focusTold;
+    try {
+      const view = await this.bridge.invoke('focus:end');
+      if (asked === this.focusTold) this.store.getState().setFocus(view);
+    } catch {
+      this.store.getState().setNotice({ text: 'Could not end focus mode.', tone: 'error' });
+    }
   }
 
   /** A task that still goes on, or that ended while the bar was away, is shown again, and keeps the bar open. */

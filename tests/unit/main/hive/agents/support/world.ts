@@ -6,9 +6,11 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import type { AuditEntry } from '@shared/guardian/audit';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import { BUILTIN_ROLES, toolNamesOf, type AgentRole } from '@shared/hive/agents/roles';
+import type { AgentMode } from '@shared/hive/settings';
 import { AiError } from '@main/ai/errors';
 import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
-import type { RunOptions } from '@main/ai/chatRunner';
+import type { RunHooks, RunOptions } from '@main/ai/chatRunner';
+import type { CountedUsage } from '@main/ai/usageMeter';
 import type { RunEvent } from '@main/ai/fallback';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
@@ -19,6 +21,7 @@ import type { PlanBudget, PlanEvent } from '@main/hive/queen/planner';
 import { COMMAND_TOOLS } from '@main/hive/tools/commandTools';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { createFileTools } from '@main/hive/tools/fileTools';
+import { createWebTools } from '@main/hive/web/tools';
 import { Toolbox } from '@main/hive/tools/toolbox';
 import { createFakeLogger, createFakeServices, NOW } from '../../../commands/helpers';
 import { FakeApprovals } from '../../../guardian/fakeApprovals';
@@ -56,6 +59,12 @@ export const asks = (name: string, args: unknown, id = `call-${name}`): readonly
   { type: 'done', reason: 'tool-calls' },
 ];
 
+/** A turn whose request the runner counted something for, as it tells it on the way (`counted`, one for each provider that was asked): the model then says `events`. */
+export interface CountedTurn {
+  counted: readonly CountedUsage[];
+  events: readonly RunEvent[];
+}
+
 /** A turn that is answered only when something that the test holds has happened: the model waits for `after`, and then says `events`. */
 export interface GatedTurn {
   after: Promise<unknown>;
@@ -66,7 +75,8 @@ export interface GatedTurn {
 export type Turn =
   | readonly RunEvent[]
   | GatedTurn
-  | ((request: ChatRequest) => readonly RunEvent[] | GatedTurn)
+  | CountedTurn
+  | ((request: ChatRequest) => readonly RunEvent[] | GatedTurn | CountedTurn)
   | Error
   | 'hang';
 
@@ -77,7 +87,7 @@ export type Turn =
  */
 export function perBee(queues: Readonly<Record<string, readonly Turn[]>>, enough = 24): Turn[] {
   const rest = new Map(Object.entries(queues).map(([key, turns]) => [key, [...turns]]));
-  const dispatch = (request: ChatRequest): readonly RunEvent[] | GatedTurn => {
+  const dispatch = (request: ChatRequest): readonly RunEvent[] | GatedTurn | CountedTurn => {
     const system = textOf(request.messages[0]);
     const briefing = textOf(request.messages[2]);
     const matches = [...rest.keys()].filter((key) => {
@@ -122,6 +132,8 @@ export interface WorldOptions {
   services?: Parameters<typeof createFakeServices>[1];
   /** What the user said, as the Queen's run would give it to a bee. */
   request?: string;
+  /** How the user chose that tasks think (`ai.agentMode`): the careful models, as always, by default. */
+  thinking?: AgentMode;
 }
 
 /**
@@ -137,6 +149,7 @@ export function scriptedModel(turns: readonly Turn[] | undefined) {
       request: ChatRequest,
       signal: AbortSignal,
       runOptions?: RunOptions,
+      hooks?: RunHooks,
     ): AsyncGenerator<RunEvent> {
       requests.push({ ...request, messages: [...request.messages] });
       optionsSeen.push(runOptions);
@@ -156,7 +169,11 @@ export function scriptedModel(turns: readonly Turn[] | undefined) {
       // The runner says that it gave the memories, when the request carries them and the provider may have them.
       if (request.memory !== undefined) yield { type: 'memory', info: MODEL, included: true };
       const said = typeof turn === 'function' ? turn(request) : turn;
-      if ('after' in said) {
+      if ('counted' in said) {
+        // The runner tells what it counted before the events of the answer, as the real one does when a provider has been asked.
+        for (const counted of said.counted) hooks?.counted?.(counted);
+        yield* said.events;
+      } else if ('after' in said) {
         await said.after;
         yield* said.events;
       } else {
@@ -209,7 +226,22 @@ export function agentWorld(options: WorldOptions = {}) {
     },
     mail: { compose: () => Promise.resolve(true) },
   });
-  const tools = [...COMMAND_TOOLS, ...files.tools];
+  // The reading of a page, which a bee of the kit `web` is given: a connection that answers with a short page.
+  const web = createWebTools({
+    fetcher: {
+      fetch: (url) =>
+        Promise.resolve({
+          ok: true,
+          url,
+          status: 200,
+          contentType: 'text/plain',
+          body: 'A short page.',
+          truncated: false,
+        }),
+    },
+    enabled: () => true,
+  });
+  const tools = [...COMMAND_TOOLS, ...files.tools, ...web.tools];
   const services = createFakeServices(allCommands, options.services);
   let counter = 0;
   const newId = (): string => `id-${(counter += 1)}`;
@@ -223,7 +255,7 @@ export function agentWorld(options: WorldOptions = {}) {
     );
     const run = createToolRunner({
       toolbox,
-      modules: [...allCommands, ...files.modules],
+      modules: [...allCommands, ...files.modules, ...web.modules],
       services: () => services,
       settings: () => ({
         units: 'metric',
@@ -250,6 +282,8 @@ export function agentWorld(options: WorldOptions = {}) {
     kit,
     roles: () => options.roles ?? BUILTIN_ROLES,
     enabled: () => state.enabled,
+    // Without a choice there is no setting to ask, as it was before AI-05.
+    ...(options.thinking === undefined ? {} : { thinking: () => options.thinking ?? 'deliberate' }),
     newId,
     now: () => NOW,
     logger: createFakeLogger(),

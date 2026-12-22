@@ -17,7 +17,7 @@ export function useAnnouncement(cards: readonly Card[]): string {
     const now = new Map<string, string>();
     let changed: string | null = null;
     for (const card of cards) {
-      const words = describeCard(card);
+      const words = card.announce ?? describeCard(card);
       now.set(card.id, words);
       if (heard.current.get(card.id) !== words) changed = words;
     }

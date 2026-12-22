@@ -1,5 +1,6 @@
 /** IPC schemas and payload types of the Queen's tasks. */
 import { z } from 'zod';
+import type { ActivitySnapshot } from '../../hive/activity';
 import {
   MAX_AMENDMENT_CHARS,
   MAX_ANSWER_CHARS,
@@ -13,6 +14,12 @@ const out = <T>() => z.custom<T>();
 /** Whether the task took the request: false when it is not there any more, or cannot do that now. */
 export interface HiveAck {
   ok: boolean;
+}
+
+/** How many records of how the tasks went are kept, and how many tasks that ended are still listed (what "Clear history" forgets of the Hive): two numbers and nothing of the tasks. */
+export interface HiveKept {
+  kept: number;
+  held: number;
 }
 
 export const hiveInvokeSchemas = {
@@ -38,8 +45,12 @@ export const hiveInvokeSchemas = {
     output: out<HiveAck>(),
   },
   'hive:tasks': { input: z.void(), output: out<TaskView[]>() },
+  'hive:activity': { input: z.void(), output: out<ActivitySnapshot>() },
+  'hive:clearActivity': { input: z.void(), output: out<ActivitySnapshot>() },
+  'hive:kept': { input: z.void(), output: out<HiveKept>() },
 };
 
 export const hiveEventSchemas = {
   'hive:task': out<TaskView>(),
+  'hive:activityChanged': out<ActivitySnapshot>(),
 };

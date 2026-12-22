@@ -34,6 +34,28 @@ export function programName(raw: unknown): string | null {
   return PROGRAM_NAME.test(name) && !STACKED_MARKS.test(name) ? name : null;
 }
 
+/**
+ * The name of the program that an entry of the startup list starts, as the script tells it: the file name WITH its ending already taken off (see `Get-StartupProgram`), so that nothing
+ * is taken off again and nothing is trimmed. A name that cleaning would change is another name than the one that it looks like ("Spotify.exe.exe", "Spotify .exe" and " Spotify.exe" are
+ * three programs that are not Spotify), and is none: no known program is taken for it, and nothing is offered for it.
+ */
+export function startupProgramName(raw: unknown): string | null {
+  const name = programName(raw);
+  return name === raw ? name : null;
+}
+
+/**
+ * The name of an entry that starts with Windows (the name of a value of a Run key, the name of a file of a Startup folder) as the doctor keeps it, or null when it is not a plain
+ * name. It is data that someone else wrote and may hold a path, a user name or worse, so it passes the same filter as the name of a program (a name that a reader would see otherwise
+ * than it is written is refused, and never cleaned); unlike a program it keeps its ending (".lnk").
+ */
+export function entryName(raw: unknown): string | null {
+  if (typeof raw !== 'string') return null;
+  const trimmed = raw.trim();
+  if (asShown(trimmed) !== trimmed) return null;
+  return PROGRAM_NAME.test(trimmed) && !STACKED_MARKS.test(trimmed) ? trimmed : null;
+}
+
 /** A name as a part of an id: lower case letters, digits and "-", at most `max` characters, never empty. */
 export function slug(text: string, max = 24): string {
   const flat = asMatched(text)
@@ -110,4 +132,11 @@ export function formatDuration(seconds: number): string {
   if (days >= 1) return unit(days, 'day');
   if (hours >= 1) return unit(hours, 'hour');
   return unit(Math.max(1, minutes), 'minute');
+}
+
+/** "5 hours ago", "2 days ago", "less than a minute ago": how long ago something was written, in the largest unit that says it. A time that is not yet (a clock that was set back) is just now. */
+export function formatAgo(seconds: number): string {
+  if (!Number.isFinite(seconds)) return 'at an unknown time';
+  if (seconds < 60) return 'less than a minute ago';
+  return `${formatDuration(seconds)} ago`;
 }

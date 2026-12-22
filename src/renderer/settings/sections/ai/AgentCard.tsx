@@ -1,5 +1,6 @@
 import { SelectField, SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { REVIEW_MODE_LABELS, REVIEW_MODES } from '@shared/guardian/review';
+import { AGENT_MODE_LABELS, AGENT_MODES } from '@shared/hive/settings';
 import { useSetter, useView } from '../../context';
 import { hasToolModel, minuteOptions, stepOptions, wholeNumber } from '../../lib/agent';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -31,7 +32,7 @@ export function AgentCard() {
       {ai.agentEnabled || ai.agentTeamEnabled ? (
         <ToggleRow
           label="Let bees help"
-          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on). Bees that only look things up may work at the same time; one that changes something on this PC always works alone. Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
+          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on), and the bees that you make yourself, under Your own bees. Bees that only look things up may work at the same time; one that changes something on this PC always works alone. Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
           checked={ai.agentTeamEnabled}
           onChange={(on) => setAi('agentTeamEnabled', on)}
           below={
@@ -42,6 +43,40 @@ export function AgentCard() {
             ) : undefined
           }
         />
+      ) : null}
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.agentReadPages ? (
+        <ToggleRow
+          label="Let tasks read web pages"
+          description="A task may read the words of a page of the web, at an address that its language model gives: the Scout Bee does it while the bees help, the Queen herself when they are off. Beekeeper asks you before each page, with the whole address in the question, and reads only https addresses of sites: never one of this PC or of a network, with no sign-in and no cookie, and a page that has moved is not followed. The address is sent to the site, and the words of the page go to the language model that plans the task. A task that was told what you asked Beekeeper to remember reads no page. Off, no task reads one."
+          checked={ai.agentReadPages}
+          onChange={(on) => setAi('agentReadPages', on)}
+          below={
+            ai.agentReadPages && !ai.agentEnabled ? (
+              <InlineNotice tone="warning">
+                Pages are only read for a task that Beekeeper plans: switch on “Plan tasks” too.
+              </InlineNotice>
+            ) : undefined
+          }
+        />
+      ) : null}
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.agentMode !== 'deliberate' ? (
+        <SettingRow
+          label="Thinking"
+          description="Which language models plan a task first. Careful: the careful ones, as before. Quick: the quick ones, which answer sooner and cost less but may get a hard task wrong. Automatic: the quick ones for a short request with one thing to do, and the careful ones from the moment the task goes badly (a step that fails, is refused or is declined, a result that does not check out, a picture to look at). Only models that you switched on are used, under the same settings as every answer (“Keep questions on this PC”, the spending limit), and Guardian looks at each step in the same way."
+        >
+          <SelectField
+            label="Thinking"
+            value={ai.agentMode}
+            options={AGENT_MODES.map((mode) => ({
+              value: mode,
+              label: `${AGENT_MODE_LABELS[mode]}${mode === 'deliberate' ? ' (default)' : ''}`,
+            }))}
+            onChange={(text) => {
+              const mode = AGENT_MODES.find((known) => known === text);
+              if (mode !== undefined) setAi('agentMode', mode);
+            }}
+          />
+        </SettingRow>
       ) : null}
       {ai.agentEnabled || ai.agentTeamEnabled || ai.guardianReview !== 'off' ? (
         <SettingRow

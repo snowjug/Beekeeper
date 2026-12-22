@@ -30,6 +30,11 @@ export interface ActionSpec {
    * it is a way to hand out what the task has read.
    */
   readonly network?: boolean;
+  /**
+   * The step changes nothing on this PC although it is rated above `observe`: it only reads, and it is rated for what it sends (the address of a page may carry words). A role that
+   * may take only such steps and looks can work beside others (see `mayRunBeside`).
+   */
+  readonly changesNothing?: boolean;
 }
 
 export const ACTION_CATALOG = {
@@ -69,6 +74,15 @@ export const ACTION_CATALOG = {
     scope: 'system',
     network: true,
   },
+  // The text of a web page at an address that a model chose: the address can carry words out (in its path and its query), so it is rated medium and asks at every level, with the
+  // whole address in the question, and it is dropped once the memories were given to a model of the request. It changes nothing on the PC.
+  'net.fetch': {
+    risk: 'medium',
+    label: 'Read a web page',
+    scope: 'system',
+    network: true,
+    changesNothing: true,
+  },
   'clipboard.read': {
     risk: 'observe',
     capability: 'clipboard',
@@ -85,6 +99,8 @@ export const ACTION_CATALOG = {
 
   'app.open': { risk: 'low', label: 'Open an app' },
   'app.focus': { risk: 'low', label: 'Switch to a window' },
+  // Where windows are and how big: undone by the user at once from the bar. It carries no permission of its own: a task that arranges windows is asked about each step like any other that changes something.
+  'window.arrange': { risk: 'low', label: 'Move, resize or minimize windows' },
   'input.move': { risk: 'low', label: 'Move the pointer' },
   'input.scroll': { risk: 'low', label: 'Scroll' },
   'system.volume': { risk: 'low', label: 'Change the volume', scope: 'system' },
@@ -146,6 +162,12 @@ export function specOf(kind: ActionKind): ActionSpec {
 /** True for kinds that act inside a window of some app, where a per-app rule can apply. */
 export function actsInApp(kind: ActionKind): boolean {
   return (ACTION_CATALOG[kind] as ActionSpec).scope !== 'system';
+}
+
+/** Whether a step of this kind changes nothing on this PC: a look, or a read that is rated higher for what it sends. */
+export function changesNothing(kind: ActionKind): boolean {
+  const spec: ActionSpec = ACTION_CATALOG[kind];
+  return spec.risk === 'observe' || spec.changesNothing === true;
 }
 
 export function riskRank(risk: Risk): number {

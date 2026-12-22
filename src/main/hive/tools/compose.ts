@@ -5,7 +5,10 @@
  */
 import { win32 } from 'node:path';
 import type { Settings } from '@shared/settings';
+import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
+import type { IpcRouter } from '../../ipc/router';
+import type { Notifier } from '../../notifier';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
 import type { FileOpsPort } from './files/changes/ports';
@@ -13,8 +16,17 @@ import { createPlanStore } from './files/changes/store';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import type { ToolFamily } from './family';
+import { createClipboard, type ClipboardDeps } from './clipboard/compose';
+import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
+import { createFocus } from './focus/service';
+import { registerFocusHandlers } from './focus/handlers';
 import type { FileChangesService, ToolsServices } from './services';
+import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
+import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
+import { registerWorkspacesHandlers } from './workspaces/handlers';
+import type { WorkspaceStorePort } from './workspaces/ports';
+import { createWorkspaces } from './workspaces/service';
 
 /** What the engine that changes files needs from the PC: the disk, the places that are protected, where its record is kept, and whether a private session is on. */
 export interface ChangesDeps {
@@ -28,6 +40,8 @@ export interface ChangesDeps {
   audit?: (note: AuditNote) => boolean;
   now?: () => number;
   newId: () => string;
+  /** Runs `run` every `ms` milliseconds until the function that it returns is called: what clears the record of what was moved of what is older than it is kept, since nothing else would while no file is changed. */
+  every?: (ms: number, run: () => void) => () => void;
 }
 
 export interface HiveToolsDeps {
@@ -36,6 +50,52 @@ export interface HiveToolsDeps {
   settings: () => Settings;
   /** What the engine that changes files needs from the PC. Without it nothing here changes a file, and the commands that would say that organizing files is off. */
   changes?: ChangesDeps;
+  /** What the smart clipboard history needs from the PC (TO-04). Without it nothing is recorded, and the commands that would say that the history is off. */
+  clipboard?: ClipboardDeps;
+  /** What arranging windows needs from the PC (TO-10). Without it no window is moved, and the commands that would say that arranging windows is off. */
+  windows?: WindowsDeps;
+  /** What workspaces need from the PC (TO-11): where they are kept. Without it none is kept, and the commands that would say that workspaces are off. */
+  workspaces?: WorkspacesDeps;
+  /** What focus mode needs (TO-16): the notifier that holds back what arrives by itself. Without it there is no focus mode, and the commands that would say that it is off. */
+  focus?: FocusDeps;
+}
+
+/** What focus mode needs of the PC: the one way to tell the user of something (which can hold back the notices that arrive by themselves), whether a private session is on, the time, and a way to run something later. */
+export interface FocusDeps {
+  notifier: Pick<Notifier, 'notify' | 'hold'>;
+  /** Whether a private session is on: focus that was on while it was makes no notice of the PC. */
+  isPrivate?: () => boolean;
+  now?: () => number;
+  /** A clock that only goes forward. */
+  monotonic?: () => number;
+  schedule?: (run: () => void, ms: number) => () => void;
+  logger?: Logger;
+}
+
+/** Runs something after a time, with the way to take it back. */
+const realSchedule = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
+
+/** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
+export interface WorkspacesDeps {
+  store: WorkspaceStorePort;
+  isPrivate: () => boolean;
+  newId: () => string;
+  logger?: Logger;
+}
+
+/** What arranging windows needs of the PC: the windows that can be seen, where they are put, the monitors, and Beekeeper's own process. */
+export interface WindowsDeps {
+  probe: WindowArrangerDeps['probe'];
+  placer: WindowPlacerPort;
+  monitors: MonitorsPort;
+  selfPid: number;
+  /** The programs of the app that a word is the known name of ("file explorer" is explorer): the table of the PC. Without it a name is looked for by the looser words only. */
+  knownPrograms?: WindowArrangerDeps['knownPrograms'];
+  now?: () => number;
+  logger?: Logger;
 }
 
 export interface HiveTools {
@@ -43,14 +103,26 @@ export interface HiveTools {
   services: ToolsServices;
   /** What the Queen is given: `QueenDeps.families`. */
   family: ToolFamily;
-  /** A private session ended: what it kept in memory (the record of what it moved, the plans that waited) is gone with it. */
+  /** A private session ended: what it kept in memory (the record of what it moved, the plans that waited, the windows that were arranged) is gone with it. */
   endPrivateSession(): void;
+  /** The window in front is noted: asked right before the bar is shown, so that "this window" means the window that the user was in. */
+  noteForeground(): void;
+  /** The settings or the private session changed: what runs by itself (the clipboard history) starts, stops or deletes what it has to. */
+  refresh(): void;
+  /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
+  handle(router: Pick<IpcRouter, 'handle'>): void;
+  /** The program ends: what runs by itself stops. */
+  dispose(): void;
 }
 
 interface Changes {
   service: FileChangesService;
   endPrivateSession(): void;
+  dispose(): void;
 }
+
+/** How often the record of what was moved is cleared of what is older than it is kept, while the program runs. */
+export const EXPIRE_EVERY_MS = 6 * 60 * 60 * 1000;
 
 /** The engine that changes files, with its switch, Guardian's permission and read-only mode looked at for it. */
 function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
@@ -76,6 +148,12 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     rules: () => deps.settings().tools.downloadRules,
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
   });
+  // What is kept for longer than it is kept (a record of what was moved: old and new paths) goes when the program begins and every few hours after, and not only when the next change is written.
+  const expire = (): void => {
+    void journal.expire();
+  };
+  expire();
+  const stopExpiring = ports.every?.(EXPIRE_EVERY_MS, expire);
   return {
     service: {
       ...engine,
@@ -87,6 +165,9 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
       journal.endPrivateSession();
       plans.clear();
     },
+    dispose() {
+      stopExpiring?.();
+    },
   };
 }
 
@@ -95,9 +176,66 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     files: deps.files,
     enabled: () => deps.settings().tools.files,
     fileAccess: () => deps.settings().guardian.fileAccess,
+    readOnly: () => deps.settings().guardian.readOnly,
   });
   const fileTools = createFileSearchTools(files);
   const changes = deps.changes === undefined ? undefined : createChanges(deps, deps.changes);
+  const clipboard =
+    deps.clipboard === undefined ? undefined : createClipboard(deps.settings, deps.clipboard);
+  const windows =
+    deps.windows === undefined
+      ? undefined
+      : createWindowArranger({
+          probe: deps.windows.probe,
+          placer: deps.windows.placer,
+          monitors: deps.windows.monitors,
+          policy: () => {
+            const settings = deps.settings();
+            return { enabled: settings.tools.windows, readOnly: settings.guardian.readOnly };
+          },
+          selfPid: deps.windows.selfPid,
+          ...(deps.windows.knownPrograms === undefined
+            ? {}
+            : { knownPrograms: deps.windows.knownPrograms }),
+          now: deps.windows.now ?? Date.now,
+          ...(deps.windows.logger === undefined ? {} : { logger: deps.windows.logger }),
+        });
+  // Workspaces have their own switch. The windows that they give their places are those of the arranging of windows, which looks at its own switch.
+  const workspaces =
+    deps.workspaces === undefined
+      ? undefined
+      : createWorkspaces({
+          store: deps.workspaces.store,
+          ...(windows === undefined ? {} : { windows }),
+          policy: () => {
+            const settings = deps.settings();
+            return { enabled: settings.tools.workspaces, readOnly: settings.guardian.readOnly };
+          },
+          isPrivate: deps.workspaces.isPrivate,
+          newId: deps.workspaces.newId,
+          ...(deps.workspaces.logger === undefined ? {} : { logger: deps.workspaces.logger }),
+        });
+  // Focus mode has its own switch too, and keeps the windows of its programs minimized only while arranging windows is on as well.
+  const focus =
+    deps.focus === undefined
+      ? undefined
+      : createFocus({
+          policy: () => {
+            const settings = deps.settings();
+            return {
+              enabled: settings.tools.focus,
+              readOnly: settings.guardian.readOnly,
+              apps: settings.tools.focusApps,
+            };
+          },
+          now: deps.focus.now ?? Date.now,
+          ...(deps.focus.monotonic === undefined ? {} : { monotonic: deps.focus.monotonic }),
+          schedule: deps.focus.schedule ?? realSchedule,
+          notifier: deps.focus.notifier,
+          ...(deps.focus.isPrivate === undefined ? {} : { isPrivate: deps.focus.isPrivate }),
+          ...(windows === undefined ? {} : { windows }),
+          ...(deps.focus.logger === undefined ? {} : { logger: deps.focus.logger }),
+        });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, ToolsSwitch>(
@@ -105,7 +243,14 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
   );
 
   return {
-    services: { files, ...(changes === undefined ? {} : { changes: changes.service }) },
+    services: {
+      files,
+      ...(changes === undefined ? {} : { changes: changes.service }),
+      ...(clipboard === undefined ? {} : { clipboard }),
+      ...(windows === undefined ? {} : { windows }),
+      ...(workspaces === undefined ? {} : { workspaces }),
+      ...(focus === undefined ? {} : { focus }),
+    },
     family: {
       id: 'tools',
       tools: [...fileTools.tools],
@@ -117,6 +262,27 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     endPrivateSession() {
       changes?.endPrivateSession();
+      windows?.endPrivateSession();
+      workspaces?.endPrivateSession();
+    },
+    noteForeground() {
+      windows?.noteForeground();
+    },
+    refresh() {
+      clipboard?.refresh();
+      windows?.refresh();
+      workspaces?.refresh();
+      focus?.refresh();
+    },
+    handle(router) {
+      if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
+      if (workspaces !== undefined) registerWorkspacesHandlers({ router, workspaces });
+      if (focus !== undefined) registerFocusHandlers({ router, focus });
+    },
+    dispose() {
+      clipboard?.dispose();
+      changes?.dispose();
+      focus?.dispose();
     },
   };
 }

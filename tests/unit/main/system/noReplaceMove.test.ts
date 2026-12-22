@@ -78,6 +78,27 @@ describe('a move that replaces nothing and copies nothing', () => {
     });
     expect(await failing.move('C:\\a.pdf', 'C:\\b.pdf')).toBe('failed');
   });
+
+  it('is not made when the last word says no, and the last word is asked once, right before the call', async () => {
+    const raw = windows(null);
+    const port = noReplaceMoveOver(raw.native);
+    expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf', () => false)).toBe('held');
+    expect(raw.calls).toEqual([]);
+    let asked = 0;
+    const yes = () => {
+      asked += 1;
+      return true;
+    };
+    expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf', yes)).toBe('moved');
+    expect(asked).toBe(1);
+    expect(raw.calls).toHaveLength(1);
+    // A last word that cannot be told is no word: nothing is moved.
+    const unsure = () => {
+      throw new Error('the settings cannot be read');
+    };
+    expect(await port.move('C:\\c.pdf', 'C:\\b\\c.pdf', unsure)).toBe('failed');
+    expect(raw.calls).toHaveLength(1);
+  });
 });
 
 describe('the move of this PC', () => {
@@ -118,5 +139,215 @@ describe('the move of this PC', () => {
       load: () => Promise.reject(new Error('the module is missing')),
     });
     expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf')).toBe('failed');
+  });
+
+  it('asks the last word after the native module is loaded, so that a stop that came while it loaded is heard', async () => {
+    const raw = windows(null);
+    let allowed = true;
+    let release = () => {};
+    const loaded = new Promise<KoffiLike>((resolve) => {
+      release = () => {
+        resolve({
+          load: () => ({
+            func: (definition: string) =>
+              definition.includes('MoveFileExW') ? raw.native.moveFileExW : raw.native.getLastError,
+          }),
+        });
+      };
+    });
+    const port = createLazyNoReplaceMove({ platform: 'win32', load: () => loaded });
+    const moving = port.move('C:\\a.pdf', 'C:\\b\\a.pdf', () => allowed);
+    allowed = false;
+    release();
+    expect(await moving).toBe('held');
+    expect(raw.calls).toEqual([]);
+    // The next move, with the module loaded, is made when the last word says yes.
+    expect(await port.move('C:\\a.pdf', 'C:\\b\\a.pdf', () => true)).toBe('moved');
+    expect(raw.calls).toHaveLength(1);
+  });
+});
+
+/**
+ * A folder on a disk that answers as the review of the engine says that NTFS answers a call with no flag: a name that is there under the letters of another case is a name that is taken, though
+ * it is the very file that is moved. `existsError` is what Windows says of that (183, or 5 for a path in its long form).
+ */
+function folder(
+  initial: readonly string[],
+  over: {
+    existsError?: number;
+    refuse?: (from: string, to: string) => number | null;
+    throws?: (from: string, to: string) => boolean;
+  } = {},
+) {
+  const names = new Map(initial.map((name) => [name.toLowerCase(), name]));
+  const calls: string[] = [];
+  const flags: number[] = [];
+  let last = 0;
+  const plain = (path: string): string => path.replace(/^\\\\\?\\/, '');
+  const leaf = (path: string): string => path.split('\\').at(-1) ?? path;
+  const native: Win32Move = {
+    moveFileExW: (from, to, mode) => {
+      const a = plain(from);
+      const b = plain(to);
+      calls.push(`${leaf(a)} > ${leaf(b)}`);
+      flags.push(mode);
+      if (over.throws?.(leaf(a), leaf(b)) === true) throw new Error('the call failed');
+      const refused = over.refuse?.(leaf(a), leaf(b)) ?? null;
+      if (refused !== null) {
+        last = refused;
+        return 0;
+      }
+      if (!names.has(a.toLowerCase())) {
+        last = 2;
+        return 0;
+      }
+      if (names.has(b.toLowerCase())) {
+        last = over.existsError ?? 183;
+        return 0;
+      }
+      names.delete(a.toLowerCase());
+      names.set(b.toLowerCase(), b);
+      return 1;
+    },
+    getLastError: () => last,
+  };
+  return { native, calls, flags, spelled: () => [...names.values()] };
+}
+
+describe('a file that is only given the letters of another case', () => {
+  const FROM = 'C:\\Docs\\Photo.PNG';
+  const TO = 'C:\\Docs\\photo.png';
+  const WAITING = '.beekeeper-case-abc';
+  const MOVE = 'Photo.PNG > photo.png';
+  const AWAY = `Photo.PNG > ${WAITING}`;
+  const PLACE = `${WAITING} > photo.png`;
+  const BACK = `${WAITING} > Photo.PNG`;
+  const over = (disk: ReturnType<typeof folder>) =>
+    noReplaceMoveOver(disk.native, { waitingName: () => 'abc' });
+
+  it('is moved by the one call when Windows makes it, and by no other', async () => {
+    const raw = windows(null);
+    expect(await noReplaceMoveOver(raw.native).move(FROM, TO)).toBe('moved');
+    expect(raw.calls).toHaveLength(1);
+  });
+
+  it.each([183, 80, 5])(
+    'goes by a name of its own in its folder when Windows answers %i, and ends under the new letters',
+    async (existsError) => {
+      const disk = folder([FROM], { existsError });
+      expect(await over(disk).move(FROM, TO)).toBe('moved');
+      expect(disk.calls).toEqual([MOVE, AWAY, PLACE]);
+      expect(disk.spelled()).toEqual([TO]);
+      // No flag on any call: nothing is replaced, nothing is copied.
+      expect(disk.flags).toEqual([0, 0, 0]);
+    },
+  );
+
+  it('asks the last word before each of the three calls', async () => {
+    const disk = folder([FROM]);
+    let asked = 0;
+    expect(
+      await over(disk).move(FROM, TO, () => {
+        asked += 1;
+        return true;
+      }),
+    ).toBe('moved');
+    expect(asked).toBe(3);
+  });
+
+  it('puts the file back under the name that it had when the second call is not made, and says why', async () => {
+    const disk = folder([FROM], {
+      refuse: (from, to) => (from === WAITING && to === 'photo.png' ? 32 : null),
+    });
+    expect(await over(disk).move(FROM, TO)).toBe('busy');
+    expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK]);
+    expect(disk.spelled()).toEqual([FROM]);
+  });
+
+  it('puts the file back, and says that it was held, when the last word says no between the two calls', async () => {
+    const disk = folder([FROM]);
+    const answers = [true, true, false];
+    expect(await over(disk).move(FROM, TO, () => answers.shift() ?? false)).toBe('held');
+    // The way back is made whatever the last word says: a file is not left under the name of the wait.
+    expect(disk.calls).toEqual([MOVE, AWAY, BACK]);
+    expect(disk.spelled()).toEqual([FROM]);
+  });
+
+  it('is held with nothing changed when the last word says no before the call that takes the file away', async () => {
+    const disk = folder([FROM]);
+    const answers = [true, false];
+    expect(await over(disk).move(FROM, TO, () => answers.shift() ?? false)).toBe('held');
+    expect(disk.calls).toEqual([MOVE]);
+    expect(disk.spelled()).toEqual([FROM]);
+  });
+
+  it('puts the file back, and says that it did not work, when a call throws after the file went', async () => {
+    const disk = folder([FROM], { throws: (from, to) => from === WAITING && to === 'photo.png' });
+    expect(await over(disk).move(FROM, TO)).toBe('failed');
+    expect(disk.calls).toEqual([MOVE, AWAY, PLACE, BACK]);
+    expect(disk.spelled()).toEqual([FROM]);
+  });
+
+  it('tries another name for it when the first is taken by another file', async () => {
+    const taken = 'C:\\Docs\\.beekeeper-case-one';
+    const disk = folder([FROM, taken]);
+    const names = ['one', 'two'];
+    const port = noReplaceMoveOver(disk.native, { waitingName: () => names.shift() ?? 'none' });
+    expect(await port.move(FROM, TO)).toBe('moved');
+    expect(disk.calls).toEqual([
+      MOVE,
+      'Photo.PNG > .beekeeper-case-one',
+      'Photo.PNG > .beekeeper-case-two',
+      '.beekeeper-case-two > photo.png',
+    ]);
+    expect(disk.spelled().sort()).toEqual([taken, TO]);
+  });
+
+  it('is left as it is, and said not to have worked, when three names are taken', async () => {
+    const taken = ['one', 'two', 'three'].map((name) => `C:\\Docs\\.beekeeper-case-${name}`);
+    const disk = folder([FROM, ...taken]);
+    const names = ['one', 'two', 'three', 'four'];
+    const port = noReplaceMoveOver(disk.native, { waitingName: () => names.shift() ?? 'none' });
+    expect(await port.move(FROM, TO)).toBe('failed');
+    expect(disk.calls).toHaveLength(4);
+    expect(disk.spelled().sort()).toEqual([FROM, ...taken].sort());
+  });
+
+  it('waits under a name of eight random hex digits, with a dot, when it is not given one', async () => {
+    const disk = folder([FROM]);
+    expect(await noReplaceMoveOver(disk.native).move(FROM, TO)).toBe('moved');
+    expect(disk.calls[1]).toMatch(/^Photo\.PNG > \.beekeeper-case-[0-9a-f]{8}$/);
+  });
+
+  it('does not go by a name of its own when the new name is another name that is taken', async () => {
+    const disk = folder(['C:\\Docs\\a.pdf', 'C:\\Docs\\b.pdf']);
+    expect(await over(disk).move('C:\\Docs\\a.pdf', 'C:\\Docs\\B.pdf')).toBe('exists');
+    expect(disk.calls).toEqual(['a.pdf > B.pdf']);
+  });
+
+  it('does not go by a name of its own for a move to the very same place', async () => {
+    const disk = folder([FROM]);
+    expect(await over(disk).move(FROM, FROM)).toBe('exists');
+    expect(disk.calls).toEqual(['Photo.PNG > Photo.PNG']);
+  });
+
+  it('does not go by a name of its own for a name in another folder, whatever the letters', async () => {
+    const disk = folder([FROM, 'C:\\Other\\photo.png']);
+    expect(await over(disk).move(FROM, 'C:\\Other\\photo.png')).toBe('exists');
+    expect(disk.calls).toHaveLength(1);
+  });
+
+  it('does not go by a name of its own when a program has the file, or for any other answer of Windows', async () => {
+    for (const [error, result] of [
+      [32, 'busy'],
+      [2, 'not-found'],
+      [17, 'failed'],
+    ] as const) {
+      const disk = folder([FROM], {
+        refuse: (from, to) => (from === 'Photo.PNG' && to === 'photo.png' ? error : null),
+      });
+      expect(await over(disk).move(FROM, TO)).toBe(result);
+      expect(disk.calls).toEqual([MOVE]);
+    }
   });
 });

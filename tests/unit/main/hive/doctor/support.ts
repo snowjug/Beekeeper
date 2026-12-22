@@ -2,9 +2,13 @@
  * Fakes and builders for the tests of the PC doctor: a clock, drafts of offers, readings, and a PC that is a function of what was done to it (a program that is
  * closed frees its memory), so that a scenario can be told from the first reading to the verdict.
  */
-import type { ProposalDraft } from '@shared/hive/doctor/fixes';
+import { createHash } from 'node:crypto';
+import type { FixTarget, ProgramTarget, ProposalDraft } from '@shared/hive/doctor/fixes';
+import type { EventLevel } from '@shared/hive/doctor/events';
 import type {
   AdapterReading,
+  EventGroup,
+  EventsReading,
   Gap,
   HealthReading,
   NetworkReading,
@@ -12,7 +16,14 @@ import type {
   ProgramReading,
   ProgramUse,
   Reading,
+  ServiceIdRead,
+  ServiceItem,
+  ServicesReading,
+  StartupIdentity,
+  StartupItem,
+  StartupReading,
 } from '@shared/hive/doctor/readings';
+import { SERVICES, SERVICE_FAILURES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type {
   CloseOutcome,
@@ -20,6 +31,8 @@ import type {
   DoctorCollectors,
   FixPorts,
   ProgramPolicy,
+  StartupOffRequest,
+  StartupOutcome,
 } from '@main/hive/doctor/ports';
 import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
 import { createFakeLogger } from '../../commands/helpers';
@@ -33,6 +46,47 @@ export class FakeClock {
   advance(ms: number): void {
     this.now += ms;
   }
+}
+
+/** Timers that the clock drives: what was asked to run after a while runs when the clock has come to it, in the order of the times, and can be called off. */
+export class FakeTimers {
+  private readonly timers: Array<{ at: number; run: () => void; off: boolean }> = [];
+
+  constructor(private readonly clock: FakeClock) {}
+
+  readonly later = (milliseconds: number, run: () => void): (() => void) => {
+    const timer = { at: this.clock.now + milliseconds, run, off: false };
+    this.timers.push(timer);
+    return () => {
+      timer.off = true;
+    };
+  };
+
+  /** Moves the clock, and runs what came due on the way, each at its own time. */
+  advance(milliseconds: number): void {
+    const end = this.clock.now + milliseconds;
+    for (;;) {
+      const due = this.timers
+        .filter((timer) => !timer.off && timer.at <= end)
+        .sort((a, b) => a.at - b.at)[0];
+      if (due === undefined) break;
+      due.off = true;
+      this.clock.now = Math.max(this.clock.now, due.at);
+      due.run();
+    }
+    this.clock.now = end;
+  }
+
+  /** How many are waiting. */
+  get pending(): number {
+    return this.timers.filter((timer) => !timer.off).length;
+  }
+}
+
+/** What a fix of a program is done to: the processes that were measured. A target of another kind is a test that is wrong. */
+export function programsOfTarget(target: FixTarget): ProgramTarget {
+  if (target.kind !== 'programs') throw new Error(`the target is of kind ${target.kind}`);
+  return target;
 }
 
 export function closeDraft(overrides: Partial<ProposalDraft> = {}): ProposalDraft {
@@ -162,6 +216,8 @@ export interface FakeWorld {
   fixes: FixPorts;
   /** What was asked of the fix port, in order. */
   closes: CloseRequest[];
+  /** What was asked of the port that turns a startup entry off, in order. */
+  startups: StartupOffRequest[];
   /** Reads that were made, in order: "internet" is a reading of the network that was asked to make the internet checks. */
   reads: string[];
   /** What each reading of the network was asked, in order. */
@@ -171,9 +227,17 @@ export interface FakeWorld {
     health?: Reading<HealthReading>;
     programs?: Reading<ProgramReading>;
     network?: Reading<NetworkReading>;
+    events?: Reading<EventsReading>;
+    startup?: Reading<StartupReading>;
+    services?: Reading<ServicesReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
+  /** What the next change of a startup entry does, instead of turning it off. */
+  startupBehaviour:
+    ((request: StartupOffRequest, signal: AbortSignal) => Promise<StartupOutcome>) | null;
+  /** Runs when a reading is begun, with its part ("programs"): a test changes the machine here between two checks. */
+  onRead: ((part: string) => void) | null;
 }
 
 /** A Wi-Fi adapter that is joined, has an address and a router that gives the way out: what a PC that is online has. */
@@ -212,17 +276,131 @@ export function probesOf(overrides: Partial<ProbeReading> = {}): ProbeReading {
   };
 }
 
+/** What was read of the system log for one pair at one level: one record, five hours ago, on one day, as a test says it. */
+export function eventGroup(
+  provider: string,
+  id: number,
+  level: EventLevel,
+  count = 1,
+  extra: Partial<EventGroup> = {},
+): EventGroup {
+  return {
+    provider,
+    id,
+    level,
+    count,
+    days: 1,
+    lastAt: START - 5 * 3_600_000,
+    code: null,
+    cut: false,
+    ...extra,
+  };
+}
+
+/** The system log of a PC with what a test says in it (nothing by default: a quiet log), read in full. */
+export function eventsOf(
+  groups: EventGroup[] = [],
+  overrides: Partial<EventsReading> = {},
+  at = START,
+): EventsReading {
+  return {
+    at,
+    windowDays: THRESHOLDS.events.windowDays,
+    groups,
+    unread: [],
+    gaps: [],
+    ...overrides,
+  };
+}
+
+/** The identity that an entry of the user's own list has when it may be turned off: made of its name and its command in a way that a test can tell apart (the name in hex, a hash of the command). */
+export function identityOf(
+  name: string,
+  extra: Partial<StartupIdentity> = {},
+  command = `"C:\\apps\\${name}.exe"`,
+): StartupIdentity {
+  return {
+    hexName: Buffer.from(name, 'utf8').toString('hex'),
+    valueKind: 'string',
+    fingerprint: createHash('sha256').update(command, 'utf8').digest('hex'),
+    prior: 'none',
+    ...extra,
+  };
+}
+
+/** One entry that starts with Windows, as a test says it: of the user's own list, on, and called by the name of the program. It has no identity unless the test gives one (`identityOf`). */
+export function startupItem(program: string | null, extra: Partial<StartupItem> = {}): StartupItem {
+  return {
+    source: 'run-user',
+    name: program,
+    program,
+    state: 'on',
+    identity: null,
+    ...extra,
+  };
+}
+
+/** What starts with Windows on a PC, as a test says it (nothing by default), read in full. */
+export function startupOf(
+  items: StartupItem[] = [],
+  overrides: Partial<StartupReading> = {},
+  at = START,
+): StartupReading {
+  return { at, items, cut: [], unread: [], gaps: [], ...overrides };
+}
+
+/** A service of the table as Windows usually has it (running; by itself for the ones that always run, when it is needed for the others), unless a patch says another. */
+export function serviceItem(name: string, patch: Partial<ServiceItem> = {}): ServiceItem {
+  const known = SERVICES.find((one) => one.name === name);
+  return {
+    name,
+    state: 'running',
+    start: known?.always === true ? 'auto' : 'manual',
+    needs: [],
+    needsOthers: false,
+    ...patch,
+  };
+}
+
+/** The services of a PC that has them as Windows usually does, with what a test changes of them (by name) and of the reading; the log was read in full and held nothing. */
+export function servicesReading(
+  patches: Record<string, Partial<ServiceItem>> = {},
+  overrides: Partial<ServicesReading> = {},
+  at = START,
+): ServicesReading {
+  const ids: ServiceIdRead[] = SERVICE_FAILURES.map((one) => ({
+    id: one.id,
+    returned: 0,
+    cut: false,
+  }));
+  return {
+    at,
+    windowDays: THRESHOLDS.services.windowDays,
+    services: SERVICES.map((one) => serviceItem(one.name, patches[one.name] ?? {})),
+    absent: [],
+    failures: [],
+    ids,
+    unread: [],
+    gaps: [],
+    ...overrides,
+  };
+}
+
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
   const state: FakeWorld = {
     world: initial,
     closes: [],
+    startups: [],
     reads: [],
     networkCalls: [],
     override: {},
     closeBehaviour: null,
+    startupBehaviour: null,
+    onRead: null,
     collectors: {
       health: (signal) => {
         state.reads.push('health');
+        state.onRead?.('health');
         if (signal.aborted) return Promise.resolve(gap('health', 'stopped'));
         return Promise.resolve(
           state.override.health ?? { status: 'ok', data: healthOf(state.world, clock.now) },
@@ -230,6 +408,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       programs: (signal) => {
         state.reads.push('programs');
+        state.onRead?.('programs');
         if (signal.aborted) return Promise.resolve(gap('programs', 'stopped'));
         return Promise.resolve(
           state.override.programs ?? { status: 'ok', data: programsOf(state.world, clock.now) },
@@ -237,10 +416,38 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       network: (signal, options) => {
         state.reads.push(options.probes ? 'internet' : 'network');
+        state.onRead?.('network');
         state.networkCalls.push({ probes: options.probes });
         if (signal.aborted) return Promise.resolve(gap('network', 'stopped'));
         return Promise.resolve(
           state.override.network ?? { status: 'ok', data: networkOf({}, clock.now) },
+        );
+      },
+      events: (signal) => {
+        state.reads.push('events');
+        state.onRead?.('events');
+        if (signal.aborted) return Promise.resolve(gap('system-log', 'stopped'));
+        return Promise.resolve(
+          state.override.events ?? { status: 'ok', data: eventsOf([], {}, clock.now) },
+        );
+      },
+      startup: (signal) => {
+        state.reads.push('startup');
+        state.onRead?.('startup');
+        if (signal.aborted) return Promise.resolve(gap('startup', 'stopped'));
+        return Promise.resolve(
+          state.override.startup ?? { status: 'ok', data: startupOf([], {}, clock.now) },
+        );
+      },
+      services: (signal) => {
+        state.reads.push('services');
+        state.onRead?.('services');
+        if (signal.aborted) return Promise.resolve(gap('services', 'stopped'));
+        return Promise.resolve(
+          state.override.services ?? {
+            status: 'ok',
+            data: servicesReading({}, {}, clock.now),
+          },
         );
       },
     },
@@ -266,6 +473,11 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
         };
         return Promise.resolve<CloseOutcome>({ status: ended > 0 ? 'closed' : 'not-running' });
       },
+      disableStartup: (request, signal) => {
+        state.startups.push(request);
+        if (state.startupBehaviour !== null) return state.startupBehaviour(request, signal);
+        return Promise.resolve<StartupOutcome>({ status: 'turned-off' });
+      },
     },
   };
   return state;
@@ -290,18 +502,25 @@ export interface Setup {
   state: { enabled: boolean; internetChecks: boolean };
   sleeps: number[];
   logger: ReturnType<typeof createFakeLogger>;
+  /** The timers that the doctor was given, when they were asked for. */
+  timers: FakeTimers | undefined;
 }
 
 /** The doctor over a fake PC, with a clock that a wait moves forward: on, and not stopped. */
 export function setup(
   initial: Machine = machine(),
-  options: { sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void> } = {},
+  options: {
+    sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
+    /** The doctor is given timers that the clock drives (see `FakeTimers`), and the setup says them. Not asked for: the doctor sets no timer. */
+    timers?: boolean;
+  } = {},
 ): Setup {
   const clock = new FakeClock();
   const world = fakeWorld(clock, initial);
   const state = { enabled: true, internetChecks: false };
   const sleeps: number[] = [];
   const logger = createFakeLogger();
+  const timers = options.timers === true ? new FakeTimers(clock) : undefined;
   let counter = 0;
   const service = createDoctorService({
     collectors: world.collectors,
@@ -318,8 +537,9 @@ export function setup(
         clock.advance(milliseconds);
         return Promise.resolve();
       }),
+    ...(timers === undefined ? {} : { later: timers.later }),
     newId: () => `d${(counter += 1).toString()}`,
     logger,
   });
-  return { service, world, clock, state, sleeps, logger };
+  return { service, world, clock, state, sleeps, logger, timers };
 }

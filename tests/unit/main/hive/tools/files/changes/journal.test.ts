@@ -181,11 +181,38 @@ describe('a private session', () => {
     await journal.save({ ...live, state: 'done' });
     expect(state.file.batches[0]?.state).toBe('done');
   });
+
+  it('drops what a batch of a private session that has ended says afterwards, and neither writes it to the disk nor keeps it for an undo', async () => {
+    const privateSession = { on: true };
+    const { journal, state } = setup({ isPrivate: () => privateSession.on });
+    const live = batch('b1', 100 * DAY, { state: 'applying' });
+    await journal.begin(live);
+    // The session ends while the files are still being moved: what the change comes to afterwards is nobody's record.
+    journal.endPrivateSession();
+    privateSession.on = false;
+    expect(await journal.save({ ...live, state: 'done' })).toBe(true);
+    expect(await journal.save({ ...live, state: 'partly-undone' })).toBe(true);
+    expect(state.file.batches).toEqual([]);
+    expect(state.flushes).toBe(0);
+    expect(journal.latest()).toBeNull();
+    // A batch of the session that comes next is written as any other, and is not mistaken for the one that ended.
+    await journal.begin(batch('b2', 100 * DAY));
+    expect(state.file.batches.map((entry) => entry.id)).toEqual(['b2']);
+    expect(journal.latest()?.id).toBe('b2');
+  });
 });
 
 describe('the document of the record', () => {
   it('is read back as it was written', () => {
     const file: JournalFile = { version: 1, batches: [batch('b1', 5)] };
+    expect(parseJournalFile(JSON.parse(JSON.stringify(file)))).toEqual(file);
+  });
+
+  it('is read back for a renaming as well as for a sorting', () => {
+    const file: JournalFile = {
+      version: 1,
+      batches: [batch('b1', 5, { kind: 'rename' }), batch('b2', 6, { kind: 'organize' })],
+    };
     expect(parseJournalFile(JSON.parse(JSON.stringify(file)))).toEqual(file);
   });
 
@@ -195,6 +222,10 @@ describe('the document of the record', () => {
     [
       'a state that nobody writes',
       { version: 1, batches: [batch('b', 1, { state: 'lost' as never })] },
+    ],
+    [
+      'a kind of change that nobody makes',
+      { version: 1, batches: [batch('b', 1, { kind: 'delete' as never })] },
     ],
     ['not an object', 'text'],
   ])('is refused when it is %s, which a store takes for a bad file', (_name, raw) => {

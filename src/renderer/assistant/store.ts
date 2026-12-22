@@ -1,5 +1,6 @@
 import { create } from 'zustand';
 import type { Card, HistoryEntry } from '@shared/cards';
+import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { isTaskFinished, taskCardOf, type TaskView } from '@shared/hive/task';
 import type { AssistantShowEvent } from '@shared/ipc/types';
 import type { SettingsViewFor } from '@shared/settingsViews';
@@ -9,6 +10,9 @@ import type { OrbState } from '@renderer/components/orbMath';
 export type AssistantSettings = SettingsViewFor<'assistant'>;
 
 export type AssistantView = 'home' | 'history';
+
+/** Which of the ways that a request was said the list of the saved requests shows (ME-09). */
+export type HistoryFilter = 'all' | HistoryEntry['source'];
 
 export interface TranscriptState {
   /** Words still being recognised (live, replaced on every partial result). */
@@ -40,12 +44,18 @@ export interface AssistantState {
   pinned: boolean;
   transcript: TranscriptState;
   cards: Card[];
+  /** The whole list of the saved requests (the history keeps 200), newest first: the conversations are made of all of it, and the search and the filter only choose what is shown. */
   history: HistoryEntry[];
   historyQuery: string;
+  historyFilter: HistoryFilter;
+  /** What was told of the last delete, until the search or the filter changes: it is read out with the count of what is shown. */
+  historySaid: string | null;
   settings: AssistantSettings | null;
   theme: 'light' | 'dark';
   /** A private session is on: what you ask is not saved. Lives in the main process; this mirrors it. */
   privateSession: boolean;
+  /** Where focus mode stands (TO-16): when it ends, and what it does of the windows. Lives in the main process; this mirrors it, for the chip. */
+  focus: FocusView;
   /** Notice shown under the cards (mic problems, model download hints). */
   notice: Notice | null;
   /** Increments on every TTS word boundary; the orb pulses on change. */
@@ -70,6 +80,7 @@ export interface AssistantActions {
   setSettings: (settings: AssistantSettings) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setPrivateSession: (on: boolean) => void;
+  setFocus: (focus: FocusView) => void;
   setNotice: (notice: Notice | null) => void;
   addCards: (cards: Card[]) => void;
   replaceCard: (match: (card: Card) => boolean, replacement: Card | null) => void;
@@ -83,6 +94,9 @@ export interface AssistantActions {
   removeCard: (cardId: string) => void;
   setHistory: (entries: HistoryEntry[]) => void;
   setHistoryQuery: (query: string) => void;
+  setHistoryFilter: (filter: HistoryFilter) => void;
+  /** The list as it is after a delete, and what was told of it, in one change, so that what is read out is not first the count and then the words. */
+  setHistoryDeleted: (entries: HistoryEntry[], said: string | null) => void;
   pulseOrb: () => void;
   noteShown: (event: AssistantShowEvent) => void;
   reset: () => void;
@@ -127,9 +141,12 @@ const initial: AssistantState = {
   cards: [],
   history: [],
   historyQuery: '',
+  historyFilter: 'all',
+  historySaid: null,
   settings: null,
   theme: 'dark',
   privateSession: false,
+  focus: { active: false },
   notice: null,
   pulse: 0,
   showCount: 0,
@@ -153,6 +170,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setSettings: (settings) => set({ settings }),
   setTheme: (theme) => set({ theme }),
   setPrivateSession: (privateSession) => set({ privateSession }),
+  setFocus: (focus) => set({ focus }),
   setNotice: (notice) => set({ notice }),
   addCards: (cards) =>
     set((state) => {
@@ -216,7 +234,9 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   removeCard: (cardId) =>
     set((state) => ({ cards: state.cards.filter((card) => card.id !== cardId) })),
   setHistory: (history) => set({ history }),
-  setHistoryQuery: (historyQuery) => set({ historyQuery }),
+  setHistoryQuery: (historyQuery) => set({ historyQuery, historySaid: null }),
+  setHistoryFilter: (historyFilter) => set({ historyFilter, historySaid: null }),
+  setHistoryDeleted: (history, historySaid) => set({ history, historySaid }),
   pulseOrb: () => set((state) => ({ pulse: state.pulse + 1 })),
   noteShown: (event) =>
     set((state) => ({ showCount: state.showCount + 1, lastShow: event, visible: true })),
@@ -226,6 +246,8 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       settings: state.settings,
       theme: state.theme,
       privateSession: state.privateSession,
+      // Where focus mode stands is main's to say, and a new showing of the bar does not end it.
+      focus: state.focus,
       // Whether a conversation is on is the voice loop's to say, and a new showing of the bar does not end it.
       conversation: state.conversation,
       history: state.history,

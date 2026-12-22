@@ -1,7 +1,15 @@
 import { z } from 'zod';
+import {
+  ACCENT_CHOICES,
+  DEFAULT_ACCENT,
+  DEFAULT_CUSTOM_ACCENT,
+  HEX_COLOUR,
+  normalizeHex,
+} from './appearance/accent';
 import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
+import { recoverBees } from './hive/agents/custom';
 import { aiAgentShape } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
 import { ToolsSchema } from './hive/tools/settings';
@@ -30,6 +38,10 @@ const httpsUrlOrEmpty = z
 export const GeneralSchema = z.object({
   startWithWindows: z.boolean().default(false),
   theme: z.enum(['system', 'light', 'dark']).default('system'),
+  /** The accent colour of the interface (UX-17): a colour of the palette, or `custom` for the one that is in `accentCustom`. */
+  accent: z.enum(ACCENT_CHOICES).default(DEFAULT_ACCENT),
+  /** The colour that the user typed, as six lower-case hex digits after a number sign. It is the accent only when `accent` is `custom`. */
+  accentCustom: z.string().regex(HEX_COLOUR).default(DEFAULT_CUSTOM_ACCENT),
   language: z.literal('en-US').default('en-US'),
   units: z.enum(['metric', 'imperial']).default('metric'),
   weatherLocation: z
@@ -174,6 +186,16 @@ export const MemorySchema = z.object({
   enabled: z.boolean().default(false),
   /** Whether the memories that fit a request may go to a cloud model with it. Off: they stay on this PC (a model on this PC still gets them). */
   useWithCloud: z.boolean().default(false),
+  /**
+   * Whether Beekeeper learns from how it is used: how each task ended (the kinds of work, how many steps, whether it worked and how long it took, never what it was about). Off until you
+   * turn it on; what was learned is listed in Settings > Memory, where it can be forgotten also while this is off.
+   */
+  learn: z.boolean().default(false),
+  /**
+   * Whether Beekeeper now and then points out, in the bar, that it noticed something about how you open apps, so that you look at it in Settings > Memory (it says nothing of what it noticed,
+   * and decides nothing). Off until you turn it on; it works only while `learn` is on.
+   */
+  suggestions: z.boolean().default(false),
 });
 
 /**
@@ -290,7 +312,9 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch): Se
  */
 export function parseStoredSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null) return structuredClone(DEFAULT_SETTINGS);
-  const record = withoutUnusableEndpoint(raw as Record<string, unknown>);
+  const record = withRecoveredAccent(
+    withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>)),
+  );
   const whole = SettingsSchema.safeParse(record);
   if (whole.success) return whole.data;
 
@@ -301,6 +325,44 @@ export function parseStoredSettings(raw: unknown): Settings {
     merged[section] = result.success ? result.data : DEFAULT_SETTINGS[section];
   }
   return SettingsSchema.parse(merged);
+}
+
+/**
+ * The colour of the accent that a file holds is looked at before the section is: a colour of another version or one that was edited by hand is not worth losing the theme, the units and the place of the weather for, and
+ * the interface has a colour that it begins with. What cannot be read is dropped (the default takes its place), a typed colour that can be written in the form that is kept is repaired. What a change from the settings
+ * window carries is not repaired: it is checked as it is, and refused.
+ */
+function withRecoveredAccent(record: Record<string, unknown>): Record<string, unknown> {
+  const general = record['general'];
+  if (typeof general !== 'object' || general === null || Array.isArray(general)) return record;
+  const { accent, accentCustom, ...rest } = general as Record<string, unknown>;
+  const kept: Record<string, unknown> = { ...rest };
+  if (typeof accent === 'string' && (ACCENT_CHOICES as readonly string[]).includes(accent)) {
+    kept['accent'] = accent;
+  }
+  const typed = typeof accentCustom === 'string' ? normalizeHex(accentCustom) : null;
+  if (typed !== null) kept['accentCustom'] = typed;
+  return { ...record, general: kept };
+}
+
+/**
+ * The bees that the user made are read one by one (`recoverBees`): one that is not well formed is dropped, and the whole AI section would otherwise be reset for it (the providers, the spending limit and
+ * the settings of the Queen with it). What a change from the settings window carries is not repaired: it is checked as it is, and refused.
+ */
+function withRecoveredBees(record: Record<string, unknown>): Record<string, unknown> {
+  const ai = record['ai'];
+  if (typeof ai !== 'object' || ai === null || Array.isArray(ai)) return record;
+  const bees = (ai as Record<string, unknown>)['customBees'];
+  if (bees === undefined) return record;
+  return { ...record, ai: { ...ai, customBees: recoverBees(bees).bees } };
+}
+
+/** How many of the bees in what was read from the file of the settings were left out (see `withRecoveredBees`), for the log. */
+export function beesLeftOut(raw: unknown): number {
+  if (typeof raw !== 'object' || raw === null) return 0;
+  const ai = (raw as Record<string, unknown>)['ai'];
+  if (typeof ai !== 'object' || ai === null || Array.isArray(ai)) return 0;
+  return recoverBees((ai as Record<string, unknown>)['customBees']).dropped;
 }
 
 /**
