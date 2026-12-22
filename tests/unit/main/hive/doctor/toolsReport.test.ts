@@ -200,16 +200,19 @@ describe('a report of what the doctor found', () => {
     expect(last(w)).toContain('In a private session nothing is saved');
   });
 
-  // Phase gate code review: a stop ends the step before its answer is read, so a report that stays is told another way.
-  it('tells of a report that could not be removed, also when a stop leaves no answer to say it', async () => {
-    const told: string[] = [];
-    for (const stopped of [true, false]) {
+  // Phase gate code review, c-adv 164344 F1: a stop, even one that comes just after the failure, drops the answer, so a report that stays is always told by a notice too.
+  it.each(['during the write', 'just after it failed'])(
+    'tells by a notice of a report that could not be removed when a stop comes %s',
+    async (when) => {
+      const told: string[] = [];
       const late: { w?: ReturnType<typeof world> } = {};
       const store: ReportStore = {
         folder: () => FOLDER,
         save: () => {
-          if (stopped) late.w?.stop.trigger('ui');
-          return Promise.reject(new ReportStays('Beekeeper report.md'));
+          const failing = Promise.reject(new ReportStays('Beekeeper report.md'));
+          if (when === 'during the write') late.w?.stop.trigger('ui');
+          else void failing.catch(() => queueMicrotask(() => late.w?.stop.trigger('ui')));
+          return failing;
         },
       };
       late.w = world([asks('check_pc', {}), asks('save_report', {}), says('Sorry.')], {
@@ -217,11 +220,9 @@ describe('a report of what the doctor found', () => {
         notify: (notice) => told.push(notice.body),
       });
       await late.w.say(REQUEST);
-      // Not stopped: the answer says it.
-      if (!stopped) expect(last(late.w)).toContain('would not let me remove it');
-    }
-    await vi.waitFor(() => expect(told).toEqual([describeReportStays('Beekeeper report.md')]));
-  });
+      await vi.waitFor(() => expect(told).toEqual([describeReportStays('Beekeeper report.md')]));
+    },
+  );
 
   // c-cor 075205 F1: the name that the file got is the name that is told.
   it('says the name that the file got, when one of that name was there', async () => {
