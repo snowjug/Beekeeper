@@ -810,7 +810,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
-  a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper loads them now, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
+  a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper registers them now where Windows can, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
   real Windows.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
