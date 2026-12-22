@@ -336,6 +336,25 @@ describe('Settings > Tools > Clipboard history', () => {
     h.stop();
   });
 
+  it('says that what it could not remove is still on the disk, although it cannot ask what it holds before or after', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+      handlers: {
+        'clipboard:status': () => {
+          throw new Error('The history could not be reached.');
+        },
+        'clipboard:clear': () => ({ cleared: 2, diskCleared: false }),
+      },
+    });
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Clear now' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
+    expect(await screen.findByText(/could not remove everything that it kept/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
+    h.stop();
+  });
+
   it('keeps what it knows when a later ask fails, with no word of a failure', async () => {
     const ticks: (() => void)[] = [];
     const realSet = window.setInterval.bind(window);
