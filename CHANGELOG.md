@@ -8,8 +8,8 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
-- **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, what was listening lets
-  go of it, and the audit log records the change. Never run on Windows.
+- **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
+  a window that was given the microphone is closed (and made again without it) whatever its page does, and the audit log records the change. Never run on Windows.
 - **A live conversation, both ways at once (LV-02, off by default).** Settings > Voice > **Live conversation**: with a service that speaks the OpenAI Realtime protocol (Azure OpenAI with a realtime deployment, or one
   of the models of Settings > AI, or a server on this PC), the speaker button of the bar talks while it listens: your voice streams to the service, its speech streams back, and talking over an answer stops it. While
   an answer plays, silence is sent unless a detector on this PC hears you over it. It has no tools and is given no history or memory; nothing is kept by Beekeeper. It ends after a minute of silence, after ten minutes at

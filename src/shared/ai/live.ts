@@ -5,7 +5,15 @@
 
 /** Why a live conversation cannot start now. */
 export type LiveUnavailable =
-  'off' | 'no-service' | 'no-model' | 'bad-address' | 'no-key' | 'local-only' | 'limit' | 'hidden';
+  | 'off'
+  | 'mic-off'
+  | 'no-service'
+  | 'no-model'
+  | 'bad-address'
+  | 'no-key'
+  | 'local-only'
+  | 'limit'
+  | 'hidden';
 
 export interface LiveStatus {
   available: boolean;

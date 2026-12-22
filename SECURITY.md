@@ -367,8 +367,9 @@ architecture is built around "renderers cannot do anything the main process has 
   inside worker threads of the main process. They are loaded lazily in the main process, never from a renderer, and
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
-  process denies every request and every check for it, the wake-word window is closed, a dictation that holds the microphone is given up, the assistant is told to stop listening, and a microphone test lets go of
-  it. The switch is written to the audit log. A page that already held a microphone and did not let go would keep it until it closed: the pages that can hold one are listed above, and each lets go of it.
+  process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page). A live conversation is ended and takes no more sound, and no recording is transcribed any more. The
+  switch is written to the audit log.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,

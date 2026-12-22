@@ -142,6 +142,13 @@ describe('whether a live conversation can start', () => {
       null,
       '127.0.0.1:8080',
     ],
+    [
+      'not for a service on this PC while the microphone is off',
+      make({ liveService: 'local', microphoneAllowed: false }),
+      false,
+      'mic-off',
+      '127.0.0.1:8080',
+    ],
   ])('is %s', (_name, settings, available, reason, host) => {
     expect(world(settings).live.status()).toEqual({ available, reason, host });
   });
@@ -152,7 +159,9 @@ describe('whether a live conversation can start', () => {
     expect(await w.live.start()).toEqual({ ok: false, reason: 'hidden', kind: null });
     const off = world(make({ liveConversation: false }));
     expect(await off.live.start()).toEqual({ ok: false, reason: 'off', kind: null });
-    expect([...w.sockets, ...off.sockets]).toEqual([]);
+    const muted = world(make({ microphoneAllowed: false }));
+    expect(await muted.live.start()).toEqual({ ok: false, reason: 'mic-off', kind: null });
+    expect([...w.sockets, ...off.sockets, ...muted.sockets]).toEqual([]);
   });
 });
 
@@ -334,6 +343,7 @@ describe('what ends a live conversation', () => {
 
   it.each([
     ['the switch turned off', make({ liveConversation: false }), 'switched-off'],
+    ['the microphone switched off', make({ microphoneAllowed: false }), 'switched-off'],
     ['another service', make({ liveService: 'local' }), 'switched-off'],
     [
       'another service at the same address',
@@ -364,11 +374,14 @@ describe('what ends a live conversation', () => {
   });
 
   it('the settings, also before anyone tells of them: nothing is written once they say no', async () => {
-    const w = await started();
-    w.change(make({ liveConversation: false }));
-    w.live.audio(w.session, silence(100));
-    expect(w.socket().types()).toEqual([]);
-    expect(w.sent).toEqual([{ session: 1, type: 'ended', reason: 'switched-off' }]);
+    for (const refused of [make({ liveConversation: false }), make({ microphoneAllowed: false })]) {
+      const w = await started();
+      w.change(refused);
+      w.live.audio(w.session, silence(100));
+      expect(w.socket().types()).toEqual([]);
+      expect(w.sent).toEqual([{ session: 1, type: 'ended', reason: 'switched-off' }]);
+      expect(w.socket().closed).toBe(1);
+    }
   });
 });
 

@@ -1,0 +1,61 @@
+/**
+ * The microphone switch (Settings > Guardian, GU-01) as the main process holds it. A page that was allowed to record keeps
+ * its stream until it lets go of it, whatever it was told, and a page may be faulty or taken over: what may hold the
+ * microphone is destroyed, which ends its capture. The windows that only record (the wake word, the dictation pill) are
+ * destroyed when they exist. The ones that do more (the bar, Settings, the welcome window) are destroyed when they were
+ * given the microphone, and made again without it.
+ */
+import type { WindowRole } from '@shared/windows';
+
+/** The pages that were given the microphone, by the id of their contents (an id is never used again). */
+export class MicrophoneGrants {
+  private readonly ids = new Set<number>();
+
+  add(contentsId: number): void {
+    this.ids.add(contentsId);
+  }
+
+  has(contentsId: number): boolean {
+    return this.ids.has(contentsId);
+  }
+}
+
+export interface RevokeMicrophoneDeps {
+  windows: {
+    get(role: WindowRole): { webContents: { id: number } } | undefined;
+    destroy(role: WindowRole): void;
+  };
+  grants: Pick<MicrophoneGrants, 'has'>;
+  assistant: { hideImmediately(): boolean; preload(): void };
+  openers: { openSettings(section: 'guardian'): void; openOnboarding(): void };
+}
+
+export function revokeMicrophone({
+  windows,
+  grants,
+  assistant,
+  openers,
+}: RevokeMicrophoneDeps): void {
+  const given = (role: WindowRole): boolean => {
+    const win = windows.get(role);
+    return win !== undefined && grants.has(win.webContents.id);
+  };
+  const bar = given('assistant');
+  const settingsPage = given('settings');
+  const welcome = given('onboarding');
+
+  // All are destroyed before any is made again: what records ends before anything else can go wrong.
+  windows.destroy('worker');
+  windows.destroy('dictation');
+  if (bar) {
+    assistant.hideImmediately();
+    windows.destroy('assistant');
+  }
+  if (settingsPage) windows.destroy('settings');
+  if (welcome) windows.destroy('onboarding');
+
+  // The bar is made again at once, hidden, so that the shortcut still shows it quickly.
+  if (bar) assistant.preload();
+  if (welcome) openers.openOnboarding();
+  if (settingsPage) openers.openSettings('guardian');
+}

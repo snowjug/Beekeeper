@@ -2237,8 +2237,11 @@ programs to use most of the memory.
 2. With it off: press the assistant hotkey and hold to talk (push to talk), press the dictation hotkey in Notepad, say the wake phrase, and press **Test microphone** (the button is greyed). Nothing listens;
    the assistant says that microphone access is turned off and names Settings > Guardian, and the dictation pill says "The microphone is off in Settings > Guardian".
 3. Switch it on again and repeat: everything listens as before, and the audit log says "microphone allowed".
-4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill says it was cancelled, the indicator goes out. Do the same with **Interrupt by
-   talking** on while an answer is read aloud: the reading goes on, the indicator goes out.
+4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill goes away, the indicator goes out. Do the same with **Interrupt by
+   talking** on while an answer is read aloud: the bar closes, the indicator goes out.
+5. Run **Test microphone** (Settings > Voice), then switch the permission off in Settings > Guardian: the Settings window closes and opens again on the Guardian page (it had been given the microphone), and the
+   assistant bar, when you used voice in it, is made again (the next hotkey shows it at once, without the earlier conversation). With a live conversation on (Settings > Voice > Live conversation), switching it
+   off ends the conversation, and Windows shows no app using the microphone.
 
 ### GU-02: Visible microphone and screen activity indicators
 
