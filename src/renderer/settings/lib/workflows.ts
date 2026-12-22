@@ -1,9 +1,16 @@
 import type { Param, ParamValue, WorkflowSource } from '@shared/hive/workflow';
-import type { WorkflowChangeRefusal, WorkflowRunRefusal } from '@shared/hive/workflowPage';
+import type { HistoryState, RunEnding } from '@shared/hive/workflowHistory';
+import type {
+  HistoryTrouble,
+  WorkflowChangeRefusal,
+  WorkflowRunRefusal,
+} from '@shared/hive/workflowPage';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
+import { pluralize } from './format';
 
-/** The four changes of the list that cannot be taken back, as the page names them. */
-export type WorkflowChange = 'delete' | 'clear' | 'repair' | 'startFresh';
+/** The changes that cannot be taken back, as the page names them: four of the list of workflows, and two of the history of the runs. */
+export type WorkflowChange =
+  'delete' | 'clear' | 'repair' | 'startFresh' | 'clearHistory' | 'startFreshHistory';
 
 /**
  * What the page says of a run that did not start, for each answer of the closed list. Nothing is said of a run that the user did not confirm: they pressed Cancel, and know it. None of it
@@ -48,7 +55,7 @@ export function droppedWords(dropped: number): string {
 }
 
 /**
- * What the page says of a change that was not made, for each reason of the closed list and for each of the four changes (what was not done is said in the words of the change). Nothing is
+ * What the page says of a change that was not made, for each reason of the closed list and for each of the six changes (what was not done is said in the words of the change). Nothing is
  * said of a change that the user did not confirm: they pressed Cancel, and know it. None of it repeats a word that a workflow or a failure wrote.
  */
 export function changeRefusalWords(
@@ -56,11 +63,12 @@ export function changeRefusalWords(
   reason: WorkflowChangeRefusal,
 ): string | null {
   const notDone = CHANGE_NOT_DONE[change];
+  const { what, file, list } = CHANGE_OF[change];
   switch (reason) {
     case 'declined':
       return null;
     case 'private':
-      return `A private session is on, so ${notDone}. End it to change your workflows.`;
+      return `A private session is on, so ${notDone}. End it to change ${what}.`;
     case 'busy':
       return `Beekeeper is busy with a task or with a window that asks you something, so ${notDone}. Try again when it is done.`;
     case 'missing':
@@ -68,26 +76,38 @@ export function changeRefusalWords(
     case 'not-needed':
       return CHANGE_NOT_NEEDED[change];
     case 'changed':
-      return `What you were asked about is not what is there any more (the list changed, or a stop, a private session or the switch came while the window was open), so ${notDone}. The list below is as it is now.`;
+      return `What you were asked about is not what is there any more (the ${list} changed, or a stop, a private session or the switch came while the window was open), so ${notDone}. The ${list} below is as it is now.`;
     case 'needs-repair':
       return 'Some records in the file of your workflows could not be read, and deleting would lose them, so nothing was deleted. Repair the list first.';
     case 'unreadable':
-      return `The file of your workflows cannot be read right now, so ${notDone}.`;
+      return `${file} cannot be read right now, so ${notDone}.`;
     case 'failed':
       return `The change could not be written to your disk, so ${notDone}.`;
     case 'unknown':
-      return 'It is not known whether the change was made: the write failed after the file was put in place. The list below is what the file holds now.';
+      return `It is not known whether the change was made: the write failed after the file was put in place. The ${list} below is what the file holds now.`;
     case 'unavailable':
       return `Something went wrong, so ${notDone}.`;
   }
 }
 
-/** What was not done, for the four changes: the end of "so nothing was ...". */
+/** What each change is of, for the words about it: the workflows, or the history of the runs (what it is, its file with the capital that begins a sentence, and what its list is called). */
+const CHANGE_OF: Readonly<Record<WorkflowChange, { what: string; file: string; list: string }>> = {
+  delete: { what: 'your workflows', file: 'The file of your workflows', list: 'list' },
+  clear: { what: 'your workflows', file: 'The file of your workflows', list: 'list' },
+  repair: { what: 'your workflows', file: 'The file of your workflows', list: 'list' },
+  startFresh: { what: 'your workflows', file: 'The file of your workflows', list: 'list' },
+  clearHistory: { what: 'the history', file: 'The file of the history', list: 'history' },
+  startFreshHistory: { what: 'the history', file: 'The file of the history', list: 'history' },
+};
+
+/** What was not done, for the six changes: the end of "so nothing was ...". */
 const CHANGE_NOT_DONE: Readonly<Record<WorkflowChange, string>> = {
   delete: 'nothing was deleted',
   clear: 'nothing was deleted',
   repair: 'the list was not repaired',
   startFresh: 'the file was not put aside',
+  clearHistory: 'nothing was deleted',
+  startFreshHistory: 'the file was not put aside',
 };
 
 /** What is said when there is nothing to do, for each of the changes that can have nothing to do. */
@@ -96,7 +116,61 @@ const CHANGE_NOT_NEEDED: Readonly<Record<WorkflowChange, string>> = {
   clear: 'There is no workflow to delete.',
   repair: 'Every record in the file could be read, so there is nothing to repair.',
   startFresh: 'The file is not damaged, so it was not put aside.',
+  clearHistory: 'There is no run to delete.',
+  startFreshHistory: 'The file of the history is not damaged, so it was not put aside.',
 };
+
+/** Where the file of the history stands, when it cannot be listed: the words for each state that is not `ready`. */
+export const HISTORY_STATE_WORDS: Readonly<Record<Exclude<HistoryState, 'ready'>, string>> = {
+  locked:
+    'Another program has the file of the history open, or you may not read it. It is left as it is and read again when you open this page.',
+  damaged:
+    'The file of the history is not what Beekeeper expects, so it is kept as it is and not written over. Starting again puts it aside, and never deletes it, and begins an empty history.',
+  unavailable:
+    'The file of the history could not be read. It is read again when you open this page.',
+};
+
+/** What the page says when the file of the history has records that could not be read: they are left out, and the next run that is kept writes the file again without them. */
+export function historyDroppedWords(dropped: number): string {
+  const one = dropped === 1;
+  return `${one ? '1 record' : `${dropped} records`} in the file of the history could not be read and ${one ? 'is' : 'are'} left out. The next run that is kept writes the file again without ${one ? 'it' : 'them'}.`;
+}
+
+/** How a run ended, in words: one for each way that a run ends. */
+export const ENDING_WORDS: Readonly<Record<RunEnding, string>> = {
+  done: 'Done',
+  stopped: 'Stopped by you',
+  declined: 'You said no to a step',
+  refused: 'A step was refused',
+  failed: 'A step did not work',
+  'not-allowed': 'Not run: a step is not allowed in a workflow',
+  'not-approved': 'Not run: it was not what you approved',
+  'missing-value': 'Not run: a value that it needs was missing',
+  'too-long': 'Stopped: it took too long',
+};
+
+/** How long a run took: whole seconds below a minute, then minutes and seconds, then hours and minutes. */
+export function durationWords(ms: number): string {
+  if (ms < 1000) return 'under a second';
+  const seconds = Math.round(ms / 1000);
+  if (seconds < 60) return pluralize(seconds, 'second');
+  const minutes = Math.floor(seconds / 60);
+  const rest = seconds % 60;
+  if (minutes < 60) return rest === 0 ? `${minutes} min` : `${minutes} min ${rest} s`;
+  return `${Math.floor(minutes / 60)} h ${minutes % 60} min`;
+}
+
+/** How many of the steps of a run went well. */
+export function stepsWords(done: number, count: number): string {
+  return `${done} of ${pluralize(count, 'step')} done`;
+}
+
+/** The step of a workflow that did not work most often, in words: its place and how many of the runs it did not work in. */
+export function troubleWords({ step, notWorking, runs }: HistoryTrouble): string {
+  if (runs === 1) return `Step ${step} did not work in its only run.`;
+  const share = notWorking === runs ? `all ${runs}` : `${notWorking} of its ${runs}`;
+  return `Step ${step} did not work in ${share} runs.`;
+}
 
 /** One field of the form of a run: what the user typed or chose, as the field gives it (a text, whether it is checked). */
 export type FieldState = string | boolean;
