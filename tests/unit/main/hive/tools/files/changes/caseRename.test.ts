@@ -14,8 +14,10 @@ import {
   DOWNLOADS,
   KB,
   NOW,
+  OWN_DATA,
   type ChangesWorld,
 } from '../../support/changesHarness';
+import { Relinked } from '../../support/relinkedOps';
 
 const FROM = `${DOWNLOADS}\\Report.PDF`;
 const TO = `${DOWNLOADS}\\report.pdf`;
@@ -313,6 +315,74 @@ const status = (card: Card): StatusCard => {
   if (card.kind !== 'status') throw new Error('not a status card');
   return card;
 };
+
+describe('a file that waits is taken back only through the folder that was changed', () => {
+  const ELSEWHERE = `${OWN_DATA}\\Downloads`;
+
+  /**
+   * The renaming of one file that strands it: the disk refuses the way out of the name that it waits under while the file is renamed, and lets it be once the folder has been made what
+   * `then` makes it, so that the try that follows would move it.
+   */
+  async function stranding(then: (ops: Relinked) => void) {
+    const ops = new Relinked();
+    const made = changesWorld({ ops });
+    const id = ops.file(FROM, KB, NOW - DAY);
+    let held = true;
+    windowsMoves(made, (from) => (held && from === WAITING ? 32 : null));
+    const overWindows = made.ops.move.bind(made.ops);
+    made.ops.move = async (from, to, proceed) => {
+      const result = await overWindows(from, to, proceed);
+      if (result === 'stranded') {
+        held = false;
+        then(ops);
+      }
+      return result;
+    };
+    const applied = await lowercase(made);
+    return { it: made, ops, id, applied };
+  }
+
+  it('does not take it back, when the renaming is over, through a folder that was made a link to a protected place', async () => {
+    const {
+      it: w,
+      ops,
+      id,
+      applied,
+    } = await stranding((ops) => ops.junction(DOWNLOADS, ELSEWHERE));
+    expect(applied).toMatchObject({ moved: 0, failed: 1, stranded: 1 });
+    expect(ops.pathOf(id)).toBe(WAITING);
+    ops.unlink(DOWNLOADS);
+    expect(await undoLast(w)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(ops.pathOf(id)).toBe(FROM);
+  });
+
+  it('keeps the move when the file is not found there because the folder was moved, rather than letting it go', async () => {
+    const { it: w, applied } = await stranding((ops) => {
+      ops.junction(DOWNLOADS, ELSEWHERE);
+      ops.remove(WAITING);
+    });
+    expect(applied).toMatchObject({ failed: 1, stranded: 1 });
+    expect(w.changes.lastChange()).not.toBeNull();
+  });
+
+  it('does not take it back in an undo through a folder that was made a link between the look at the file and the call', async () => {
+    const ops = new Relinked();
+    const made = changesWorld({ ops });
+    const id = ops.file(WAITING, KB, NOW - DAY);
+    made.storage.state.file = { version: 1, batches: [record(id, 'planned')] };
+    ops.onCall = (call, path) => {
+      if (call === 'facts' && path === WAITING) ops.junction(DOWNLOADS, ELSEWHERE);
+    };
+    expect(await made.changes.undo('cut-off', made.signal)).toEqual({
+      ok: true,
+      restored: 0,
+      left: 1,
+      stoppedBy: null,
+    });
+    expect(ops.pathOf(id)).toBe(WAITING);
+    expect(made.changes.lastChange()).not.toBeNull();
+  });
+});
 
 describe('what is said of a file that is left under its name of the wait', () => {
   const done = (over: Partial<Applied> = {}) => ({

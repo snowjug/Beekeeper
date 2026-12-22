@@ -40,6 +40,10 @@ const OBSERVATION_CHARS = 3000;
 /** The owner of the plans of a call that does not say which task it is: none is made by one, since the executor always says. */
 const NO_TASK = 'task';
 
+/** The answer to a plan whose steps do not fit in the question that the user is asked. */
+const TOO_LONG_TO_ASK =
+  'The question that the user is asked shows every step of a renaming, and these steps do not fit in it. Use fewer steps or shorter words, or rename the files from the bar, where the preview shows all of them.';
+
 const organizeArgs = z
   .object({
     folder: z.enum(FOLDERS),
@@ -198,6 +202,9 @@ export function createFileChangeTools(
         };
       }
       const question = taskQuestionWords(stored);
+      if (question === null) {
+        return { ok: false, message: TOO_LONG_TO_ASK };
+      }
       return {
         ok: true,
         command: 'tools-apply-file-plan',
@@ -206,6 +213,8 @@ export function createFileChangeTools(
           kind: 'file.move',
           summary: question.summary,
           detail: question.detail,
+          // The question shows all of the steps of a renaming, or the step is not asked about: a cut in the middle could hide one.
+          detailIsWhole: true,
           audit: stored.kind === 'rename' ? 'Rename files in a folder' : 'Sort files into folders',
           target: { path: stored.root },
         },
@@ -260,6 +269,20 @@ export function createFileChangeTools(
         });
         if (!planned.ok) {
           return { cards: [planRefusalCard(ctx, planned, service.folders())], failed: true };
+        }
+        // A plan whose steps the user could not be shown whole is one that a task cannot do: it is said now, so that fewer or shorter steps are tried.
+        if (taskQuestionWords(planned.plan) === null) {
+          return {
+            cards: [
+              statusCard(ctx, {
+                tone: 'warning',
+                icon: 'warning',
+                title: 'These steps are too long to ask about',
+                detail: `${TOO_LONG_TO_ASK} Nothing was changed.`,
+              }),
+            ],
+            failed: true,
+          };
         }
         return { cards: planCards(ctx, planned.plan) };
       },

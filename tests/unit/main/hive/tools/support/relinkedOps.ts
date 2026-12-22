@@ -17,6 +17,13 @@ export class Relinked extends FakeOps {
     return this;
   }
 
+  /** The folder is the plain folder that it was again. */
+  unlink(path: string): this {
+    this.asLink.delete(this.key(path));
+    this.leads.delete(this.key(path));
+    return this;
+  }
+
   /** The folder is still a folder, but where it really is has changed. */
   moveReally(path: string, real: string): this {
     this.leads.set(this.key(path), real);
