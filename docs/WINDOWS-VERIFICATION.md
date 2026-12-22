@@ -2041,6 +2041,8 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 
 ### AG-17: Plug-ins of agent tools
 
+`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent.
+
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
 request on the internet are what only a person sees.
 

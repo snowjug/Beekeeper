@@ -4,10 +4,10 @@
  * UX-11); parts run at the same time (AG-11), the Memory Bee is given what was remembered (AG-05), a bee is refused what is
  * not of its job (AG-13), and a bee of the user's does its part (AG-14); the Guardian Bee's no holds (AG-08), orders that
  * were read make a step ask (GU-09) and a change can be undone (GU-18); the test command of a project runs on Windows
- * (AG-07); a card number in a note never reaches the model (GU-07); and no page is given the microphone once it is switched
+ * (AG-07); a plug-in is approved in a window and asked about at each request (AG-17); a card number in a note never reaches the model (GU-07); and no page is given the microphone once it is switched
  * off (GU-01).
  */
-import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
@@ -40,6 +40,21 @@ const openSettings = (app: ElectronApplication, section: string) =>
     };
     hooks.__beekeeper.ctx.openers.openSettings(to);
   }, section);
+
+/** The window of Windows cannot be pressed by a test: it is answered as its second button would be, and what it showed is kept in `__asked`. */
+const answerWindows = (app: ElectronApplication) =>
+  app.evaluate(({ dialog }) => {
+    const asked: string[] = [];
+    (globalThis as Record<string, unknown>)['__asked'] = asked;
+    dialog.showMessageBox = (...args: unknown[]) => {
+      const options = args.at(-1) as { message: string; detail?: string };
+      asked.push(`${options.message}\n${options.detail ?? ''}`);
+      return Promise.resolve({ response: 1, checkboxChecked: false });
+    };
+  });
+
+const windowsAsked = (app: ElectronApplication) =>
+  app.evaluate(() => ((globalThis as Record<string, unknown>)['__asked'] as string[]).join('\n'));
 
 /** How many results came back in what a model was asked. */
 const resultsOf = ({ messages }: Asked): number =>
@@ -353,30 +368,76 @@ test.describe('The test command of a project', () => {
       },
     });
     try {
-      // The window of Windows cannot be pressed by a test: it is answered as its second button would be, and what it showed kept.
-      await launched.app.evaluate(({ dialog }) => {
-        const asked: string[] = [];
-        (globalThis as Record<string, unknown>)['__asked'] = asked;
-        dialog.showMessageBox = (...args: unknown[]) => {
-          const options = args.at(-1) as { message: string; detail?: string };
-          asked.push(`${options.message}\n${options.detail ?? ''}`);
-          return Promise.resolve({ response: 1, checkboxChecked: false });
-        };
-      });
-      const page = await openAssistant(launched.app);
-      const box = page.getByRole('textbox', { name: 'Ask Beekeeper' });
-      await box.fill('check that the project passes its tests and then tell me how they went');
-      await box.press('Enter');
-      await expect(page.getByText('The tests ran.').first()).toBeVisible({ timeout: 60_000 });
-      const asked = await launched.app.evaluate(
-        () => (globalThis as Record<string, unknown>)['__asked'] as string[],
+      // The window of Windows that asks is answered by the test.
+      await answerWindows(launched.app);
+      const page = await ask(
+        launched.app,
+        'check that the project passes its tests and then tell me how they went',
       );
-      expect(asked.join('\n')).toContain('node test.js');
+      await expect(page.getByText('The tests ran.').first()).toBeVisible({ timeout: 60_000 });
+      expect(await windowsAsked(launched.app)).toContain('node test.js');
       expect(model.asked.at(-1)).toContain('all 3 tests passed é');
     } finally {
       await launched.close();
       model.close();
       rmSync(folder, { recursive: true, force: true });
+    }
+  });
+});
+
+test.describe('A plug-in', () => {
+  test.setTimeout(120_000);
+
+  const weather = {
+    format: 1,
+    id: 'weather',
+    name: 'Weather',
+    description: 'The weather of a town.',
+    hosts: ['api.example.org'],
+    tools: [
+      {
+        name: 'today',
+        description: 'The weather in a town today.',
+        params: { town: { type: 'string', description: 'The town.', maxLength: 40 } },
+        url: 'https://api.example.org/v1/today?q={town}',
+      },
+    ],
+  };
+
+  test('[AG-17] is approved in a window of Windows, and a task asks before each request, with the whole address', async () => {
+    const model = await startModel((asked) =>
+      resultsOf(asked) === 0
+        ? {
+            tool: 'use_plugin',
+            args: { plugin: 'weather', tool: 'today', args: { town: 'Paris' } },
+          }
+        : 'The weather was not asked.',
+    );
+    const launched = await launchApp({
+      settings: { ai: { ...tasks(model.url), agentPlugins: true } },
+    });
+    try {
+      const folder = join(launched.userData, 'plugins', 'weather');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'plugin.json'), JSON.stringify(weather));
+      await answerWindows(launched.app);
+      await openSettings(launched.app, 'ai');
+      const settings = await pageFor(launched.app, 'settings');
+      await settings.getByRole('button', { name: 'Look again' }).click();
+      await settings.getByRole('button', { name: 'Approve Weather' }).click();
+      await expect(
+        settings.getByRole('button', { name: 'Remove the approval of Weather' }),
+      ).toBeVisible({ timeout: 30_000 });
+      expect(await windowsAsked(launched.app)).toContain('api.example.org');
+
+      // The request is never sent here: the question is left unanswered, and nothing goes to the site.
+      const page = await ask(launched.app, 'use the weather plug-in for Paris');
+      await expect(page.getByText('https://api.example.org/v1/today?q=Paris')).toBeVisible({
+        timeout: 60_000,
+      });
+    } finally {
+      await launched.close();
+      model.close();
     }
   });
 });
