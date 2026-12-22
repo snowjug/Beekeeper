@@ -153,6 +153,14 @@ describe('what is kept from the model', () => {
     expect([...sensitivePieces([piece, 'Open the file'], [secret])]).toEqual([0]);
   });
 
+  it.each([
+    ['a hyphenated value split between two pieces', ['correct-', 'horse'], [0, 1]],
+    ['a value split over narrow pieces', ['Open', 'cor', 'rect-ho', 'rse here', 'Save'], [1, 2, 3]],
+    ['only the piece that holds all of it', ['Open', 'correct-horse', 'Save'], [1]],
+  ])('is %s (VI-01)', (_name, pieces, held) => {
+    expect([...sensitivePieces(pieces, ['correct-horse'])].sort()).toEqual(held);
+  });
+
   it('is every line of a long key block that was read whole before', () => {
     const [begin, end] = ['BEGIN', 'END'].map((word) => `-----${word} PRIVATE ${'KEY'}-----`);
     const body = (tail: string) => `MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA${tail}`;
