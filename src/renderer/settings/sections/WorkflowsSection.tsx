@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
 import type { WorkflowChangeAnswer, WorkflowItem } from '@shared/hive/workflowPage';
+import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { useController, useSettingsStore, useView } from '../context';
@@ -15,6 +16,7 @@ import {
   IMPORT_REFUSAL_WORDS,
   PHRASE_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
+  SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   UNDO_REFUSAL_WORDS,
   undoneWords,
@@ -31,7 +33,7 @@ import { WorkflowRow, type Said } from './workflows/WorkflowRow';
  * One switch of the workflows. It shows what the app has; when the change could not be saved to the disk it is still what the app has (until Beekeeper is started again), and the page says so
  * next to the switch. The words are kept by the window (see `saveFailures`), so that they are there again when the user comes back from another page.
  */
-function useWorkflowsSwitch(key: 'enabled' | 'history'): {
+function useWorkflowsSwitch(key: 'enabled' | 'history' | 'offers'): {
   change: (on: boolean) => void;
   notice: ReactNode;
 } {
@@ -62,7 +64,7 @@ function useNow(everyMs: number): number {
  * it in a window of Windows that this page cannot press, as the user names a file in one; every control is disabled while one is asked about, so that a press is never dropped without a word, and what came of
  * a press is told next to the control that was pressed, where it can be seen.
  */
-function WorkflowsBody({ enabled }: { enabled: boolean }) {
+function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: boolean }) {
   const controller = useController();
   const { view, failed, refresh } = useWorkflowsView();
   const now = useNow(60_000);
@@ -208,6 +210,35 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
       } catch (error) {
         controller.report('workflows:setPhrase', error);
         setSaid({ key: item.id, text: PHRASE_REFUSAL_WORDS.unavailable, tone: 'warning' });
+        return false;
+      }
+    },
+    [controller],
+  );
+
+  /** Gives a workflow the time at which it is offered, or takes it away, and says why when it could not. */
+  const setSchedule = useCallback(
+    async (item: WorkflowItem, rule: ScheduleRule | null): Promise<boolean> => {
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:setSchedule', {
+          id: item.id,
+          rule,
+        });
+        if (!answer.ok) {
+          setSaid({ key: item.id, text: SCHEDULE_REFUSAL_WORDS[answer.reason], tone: 'warning' });
+          return false;
+        }
+        setSaid({
+          key: item.id,
+          text: rule === null ? 'The time was taken away.' : 'The time was saved.',
+          tone: 'success',
+        });
+        return true;
+      } catch (error) {
+        controller.report('workflows:setSchedule', error);
+        setSaid({ key: item.id, text: SCHEDULE_REFUSAL_WORDS.unavailable, tone: 'warning' });
         return false;
       }
     },
@@ -410,6 +441,12 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
           here, and you can delete it.
         </InlineNotice>
       )}
+      {view.offersPaused && offering && enabled ? (
+        <InlineNotice tone="warning">
+          An emergency stop holds back the offers. Turn{' '}
+          <strong>Offer workflows at their times</strong> off and on again to be told again.
+        </InlineNotice>
+      ) : null}
       {view.private ? (
         <InlineNotice icon="lock">
           A private session is on. Nothing is run, kept or deleted in it, and the list below is what
@@ -524,6 +561,8 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
                 onStop={stopEverything}
                 onDelete={deleteOne}
                 onPhrase={setPhrase}
+                onSchedule={setSchedule}
+                offering={offering}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);
                   else deletes.current.set(item.id, node);
@@ -570,6 +609,7 @@ export function WorkflowsSection() {
   const { workflows } = useView();
   const keep = useWorkflowsSwitch('enabled');
   const history = useWorkflowsSwitch('history');
+  const offers = useWorkflowsSwitch('offers');
 
   return (
     <SectionPage section="workflows">
@@ -589,8 +629,16 @@ export function WorkflowsSection() {
           onChange={history.change}
           below={history.notice}
         />
+        <ToggleRow
+          label="Offer workflows at their times"
+          description="At its time, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
+          checked={workflows.offers}
+          disabled={!workflows.enabled}
+          onChange={offers.change}
+          below={offers.notice}
+        />
       </SettingsGroup>
-      <WorkflowsBody enabled={workflows.enabled} />
+      <WorkflowsBody enabled={workflows.enabled} offering={workflows.offers} />
     </SectionPage>
   );
 }

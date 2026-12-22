@@ -27,6 +27,7 @@ import { createFakeLogger, createFakeServices, createFakeSystem, NOW } from '../
 import {
   fakeModel,
   fakePhrases,
+  fakeSchedules,
   FakeWorkflowFiles,
   sha256,
   workflowOf,
@@ -157,6 +158,9 @@ function workflowsWorld(
     reads: () => false,
     model: fakeModel().port,
     notice: () => undefined,
+    schedules: fakeSchedules().document,
+    offersEnabled: () => false,
+    notify: () => undefined,
     changed: () => undefined,
     confirm: {
       ask: (_page, _owner, signal) =>

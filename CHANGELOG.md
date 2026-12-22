@@ -60,6 +60,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A workflow from your words (Settings > Workflows, LE-05).** Write what a new workflow should do, such as `open Notepad, then set the volume to 20`, and press **Draft it…**: a model turns it into steps, which you
   see, with what you wrote, in a window of Windows, with the values that it chose marked, and they are kept only if you say yes there. Nothing is run while it is drafted, and Esc or **Stop** ends the request. The
   model is sent your words and the tools that a workflow can use, and nothing else of yours. Unit-tested with a fake model, never run with a real one or on Windows: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
+- **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows at their times** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
+  due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
+  away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
+  from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
 
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and

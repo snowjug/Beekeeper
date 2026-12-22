@@ -112,6 +112,8 @@ You can also write what a new workflow should do and press **Draft it…** on th
 the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
 screen and no conversation. What the model answers is turned into steps that you see, with what you wrote, in a window of Windows before anything is kept, and nothing is run. If you keep the workflow, the first
 words of what you wrote are its name.
+A workflow that you give a time (**Offer it at a time…**, with **Offer workflows at their times** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
+notification with the name of the workflow says that it is due (Windows may show it on the lock screen, as your notification settings say).
 The PC doctor is off until you turn it on in Settings > Doctor, and a task that wants to look at your PC asks you first (Settings > Guardian >
 What runs on this PC: never, ask for each task, always). It reads how busy the processors are, the memory in use, the room on your drives, how long it has
 been since a restart and which programs use the most, and, for a complaint about the internet, how the PC is connected (which adapters are up, what Windows says that the connection

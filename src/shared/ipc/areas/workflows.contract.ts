@@ -9,9 +9,11 @@ import {
   type WorkflowPhraseAnswer,
   type WorkflowRunAnswer,
   type WorkflowSaveTaskAnswer,
+  type WorkflowScheduleAnswer,
   type WorkflowUndoAnswer,
   type WorkflowsView,
 } from '../../hive/workflowPage';
+import { scheduleRuleSchema } from '../../hive/workflowSchedule';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '../../hive/workflowTransfer';
 import { isWorkflowId } from '../../hive/workflowStore';
 
@@ -66,6 +68,12 @@ export const workflowsInvokeSchemas = {
     output: out<WorkflowExportAnswer>(),
   },
   'workflows:import': { input: z.void(), output: out<WorkflowImportAnswer>() },
+  'workflows:setSchedule': {
+    input: z
+      .object({ id: z.string().refine(isWorkflowId), rule: scheduleRuleSchema.nullable() })
+      .strict(),
+    output: out<WorkflowScheduleAnswer>(),
+  },
   'workflows:setPhrase': {
     // What the service takes is shorter (`PHRASE_LIMITS`): a longer text is refused there, and the page is told that it is too long.
     input: z
