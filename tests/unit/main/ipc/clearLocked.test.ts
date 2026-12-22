@@ -11,6 +11,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type * as NodeFs from 'node:fs';
 import type * as NodeFsPromises from 'node:fs/promises';
 import { emptyUsageFile, monthKeyOf, UsageFileSchema } from '@shared/ai/usage';
+import type { TaskView } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import { SettingsSchema, type SettingsView } from '@shared/settings';
 import { StoreLockedError } from '@shared/storeLocked';
@@ -43,6 +44,7 @@ const { SecureKeys } = await import('@main/services/secureKeys');
 const { createNotesService, openNotesStore } = await import('@main/services/notes');
 const { HistoryServiceImpl, openHistoryStore } = await import('@main/services/history');
 const { TimersServiceImpl, openTimersStore } = await import('@main/services/timers');
+const { HiveActivity } = await import('@main/hive/monitor/activity');
 
 const NOW = new Date(2026, 11, 21, 12).getTime();
 
@@ -135,6 +137,12 @@ function core() {
   };
   // What the program holds in memory of the conversation: a clear and a delete of the history make it forget (ME-03).
   const assistantService = { forgetConversation: vi.fn(), forgetHistory: vi.fn() };
+  const forgotten = vi.fn();
+  const hiveActivity = new HiveActivity({
+    enabled: () => true,
+    isPrivate: () => false,
+    forget: forgotten,
+  });
   const ctx = {
     logger: { ...quiet(), scope: () => quiet() },
     models: { onProgress: vi.fn(), getStatus: vi.fn() },
@@ -142,6 +150,7 @@ function core() {
     history,
     timers,
     assistantService,
+    hiveActivity,
   } as unknown as AppContext;
   registerCoreHandlers(router as unknown as IpcRouter, ctx);
   const call = (channel: string, input?: unknown): Promise<unknown> => {
@@ -149,8 +158,18 @@ function core() {
     if (!handler) return Promise.reject(new Error(`no handler for ${channel}`));
     return Promise.resolve().then(() => handler(input, { role: 'settings', sender: {} }));
   };
-  return { call, notes, history, timers, assistantService };
+  return { call, notes, history, timers, assistantService, hiveActivity, forgotten };
 }
+
+/** A task of the Queen that is over, as the history of the tasks is handed it. */
+const OVER: TaskView = {
+  id: 'task-1',
+  instruction: 'open the report',
+  state: 'succeeded',
+  steps: [],
+  startedAt: NOW - 5_000,
+  endedAt: NOW,
+};
 
 describe('Clear notes, in Settings > Privacy, while the file of the notes cannot be read', () => {
   it('is an error that says that nothing was deleted, and not a success, and every note is there when the program lets go', async () => {
@@ -203,6 +222,31 @@ describe('Clear history, in Settings > Privacy and in the history of the bar, wh
     const { call } = core();
 
     await expect(call('assistant:clearHistory')).resolves.toBe(0);
+  });
+
+  it('forgets how the tasks went with it (AG-16), and counts those with what it cleared', async () => {
+    keep('history.json', HISTORY);
+    const { call, hiveActivity, forgotten } = core();
+    hiveActivity.recording()?.(OVER);
+    expect(hiveActivity.kept()).toBe(1);
+
+    await expect(call('assistant:clearHistory')).resolves.toBe(3);
+
+    expect(hiveActivity.kept()).toBe(0);
+    // The tasks that ended, which the bar and the page list, are let go with it.
+    expect(forgotten).toHaveBeenCalledTimes(1);
+  });
+
+  it('forgets none of how the tasks went when it could not clear the history: nothing was deleted, and it says so', async () => {
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['read']);
+    const { call, hiveActivity, forgotten } = core();
+    hiveActivity.recording()?.(OVER);
+
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/nothing was deleted/);
+
+    expect(hiveActivity.kept()).toBe(1);
+    expect(forgotten).not.toHaveBeenCalled();
   });
 
   it('does not hide another failure of a clear behind that message', async () => {

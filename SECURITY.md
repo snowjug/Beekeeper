@@ -787,6 +787,13 @@ architecture is built around "renderers cannot do anything the main process has 
   the result say where. It does not promise that the program will not start (another entry, a scheduled task or a shortcut may start it, and the words say so), nor that the next sign-in will be
   faster (nothing is measured). It is not in the register of what can be undone (GU-18): Windows turns the entry on again in the two places that the words name, and a second place that remembers
   would be a second thing that can be wrong.
+- **Explaining an error code reads nothing, sends nothing and says only the words of its table.** The tool `explain_error` (`src/main/hive/doctor/tools.ts`) takes one text of 1 to 160 characters (a strict schema, nothing
+  else) and finds a code in it with fixed patterns (a value in hex, a name that the table has, a 32-bit number in decimal, an error number, or an event with a provider of the table and its id); the table
+  (`src/shared/hive/doctor/errors.ts`, about a hundred and forty codes, the stop codes of `stopcodes.ts` and the events of `events.ts`) is code, and the words of an answer are in it. **The answer never repeats a word
+  of the text that it was given** (not a name that the table lacks, not a provider that it lacks, not the words around the code), so an instruction that is pasted with a code reaches nobody, and for a code that is not
+  in the table it says only what kind of code it is and that anything more is from general knowledge and a guess for this PC. It opens no file, key, process, log or connection, runs no helper and starts nothing; it is a step of
+  the plan of kind `info.query` (risk observe, no capability, so nothing is asked) with fixed words for the audit log ("Explain a Windows error code") that say nothing of the code, and it is the Queen's alone
+  (`explain_error` is in `QUEEN_ONLY_TOOLS`, so no bee has it). What it says to try first is advice in words: nothing is run for it, and a check or a fix that it names is a step of its own, which is asked as any step is.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1314,6 +1321,27 @@ architecture is built around "renderers cannot do anything the main process has 
   call is made at a time, whichever of the two tools: nobody is handed a part while others work on theirs. Each bee is a task of its own for Guardian (its own id, its own limits, a copy
   of the permissions, the tree of the request: one question to the user at a time, taint and privacy for all), a stop reaches each, a bee that fails does not take down the others, and the
   step of the Queen tells how each went in words of ours. The time of the task stops counting only while every bee that works waits for the user, and starts again as soon as one goes on.
+- **What the page of the Hive is shown is projected by hand in one place, and what is kept of a task is numbers (AG-15, AG-16, UX-11).** `liveOf` (`src/shared/hive/activity.ts`) makes what
+  Settings > Hive is told of each task, copied field by field and never spread from a view. A task that is private is no more than `{ private: true, id: 'private', state }` (not its id, its words, its
+  steps, its bees, its times or what it used); a task is private when it began in a private session, when the user spoke to it in one (`hearInPrivate`) and when a part of it was handed to a bee in one,
+  which Guardian makes of the whole request in the tree that the task shares with its bees (`TaskManager.privateRun` asks the tree whenever the task is shown, kept or told of, so that it stays so after the
+  session ends). A task that is not private is what its card in the bar shows: the request cut to 300 characters, the newest 100 steps with the line that each wrote (which can hold words of the
+  request or of what a tool touched, such as a file name or a search), the bees and what they used; not what a model said with its tool calls, the question that the task asked (a step that asked one is told
+  as "Asked you a question", for its line holds the question), the answer or the detail of a step. The projection is explicit because the schemas of the router (`out<T>()`) only type what is returned and do not
+  check it. `hive:activity`, `hive:clearActivity`, `hive:kept` (a number, for the words of "Clear history" in Settings > Privacy, which is not sent the tasks) and the event `hive:activityChanged` are for the
+  Settings window alone (the bar, which steers a task, is not given them, and Settings is not given `hive:control`, `hive:amend`, `hive:answer` or `hive:tasks`). The monitor
+  (`src/main/hive/monitor/monitor.ts`) sends only while the Settings window is loaded, at most four times a second and always the newest snapshot, each with a number that grows so that the page drops one
+  that comes late; the preload does not keep what comes before the page of the Hive listens (`keepsBacklog`), since the page asks for the picture when it opens and an older one may hold what has been made
+  private or cleared since. The history (`src/main/hive/monitor/activity.ts`) is in memory and nowhere else: the newest 200 tasks that are over, each made by `recordOf` and checked through a strict schema
+  (`src/shared/hive/monitor.ts`) that has a place for numbers and the closed words of the states and for none of the request, the answer, a step, the name of a tool or of a file, so that the history is never
+  a second copy of what a task held. A task is recorded only if it was admitted while "Save conversation history" was on and no private session was, and only if nothing has happened since that makes the
+  record one of what was not to be kept: a private session that began or ended, the switch turned and a clear each void every task that was admitted before them (a ticket bound to counters of each, as
+  `WorkflowHistory` does for its runs; a change that was told and cannot be said to be either is counted as one). The manager does not offer a private task for a record, and a run of a workflow is never
+  recorded. Turning the switch off stops new records and does not erase those that are kept. "Clear the record" and "Clear history" (Settings > Privacy and the history of the bar) erase them, let go of the
+  tasks that ended that the bar and the page list (`TaskManager.forgetFinished`, with what was kept of them for the draft of a workflow), and are never refused (the conversation history is cleared first, and
+  when it cannot be, nothing of the Hive is). What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
+  Settings > AI says); the checks of Guardian Bee are not attributed to a task, and a cost is an estimate at the prices that the user entered. What it does not do: the times are how long a task or a part took and
+  not how long it was busy, a page that is left open shows what it was told last, and the Settings window holds the live view in memory for as long as its page is open.
 
 ## Dependencies
 

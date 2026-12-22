@@ -85,6 +85,7 @@ export const SETTINGS_PAGES = [
   'ai',
   'memory',
   'workflows',
+  'hive',
   'privacy',
   'doctor',
   'guardian',

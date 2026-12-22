@@ -390,6 +390,15 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   program if it is open now, that another entry or another way of starting may still start it, and that what it does to the next sign-in was not measured. See DO-08 in
   `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which first byte of an approval means what, and that Task Manager shows the entry as
   disabled after the change, have not been checked on Windows.
+- **The PC doctor says in plain words what a code that Windows showed means (DO-10).** When you paste or read out a code and ask what it is (`what does error 0x80070005 mean`, `windows update
+failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does event 41 Kernel-Power mean`), a seventh tool, `explain_error`, looks it up in a fixed table of about a hundred and forty
+  codes (system errors, the statuses of the kernel that a crash of a program shows, errors of Windows Update and of the servicing that installs updates, the stop codes of blue screens, and the events
+  of the system log that the doctor counts) and says what it means and what to try first, and that the code says what Windows could not do and not why it happened on this PC. A code can be given as
+  hex (`0x80070005`, or eight digits), by name (`ERROR_ACCESS_DENIED`, `E_ACCESSDENIED`), in decimal as a log or a script writes it (`-2147024891`, `-1073741819`) or as an error number (`error 1603`, a
+  system error); a number that is both a stop code and a system error (`0x7e`) is told as the two, and the user is asked which one they saw. A code that is not in the table is told by its kind, with the
+  words that the model has to say that anything more is from general knowledge and a guess for this PC. The answer is made of the words of the table and never repeats a word of what was pasted, the tool
+  reads nothing of the PC, sends nothing, asks nobody (a look-up) and is the Queen's alone; it is there only when Settings > Doctor is on. See DO-10 in `docs/WINDOWS-VERIFICATION.md`; the table is
+  taken from the public lists of Microsoft and has not been compared with a Windows (`net helpmsg`, Event Viewer).
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -512,6 +521,16 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   to the model and is only checked for orders, but text that only a style sheet or a class hides is shown to the model, since style sheets are not read; what a page says is data
   in a block of the web: orders in it hold every change of the request to your click. A page that is made of tags that never end costs no more time than its length. Once what you asked Beekeeper to remember was given to a model of the request, no page is read. Unit-tested with a fake connection and against a server on this PC, never run on
   Windows (see AG-03 in `docs/WINDOWS-VERIFICATION.md`); a computer that uses a proxy for the internet cannot read pages yet.
+- **Settings > Hive shows what the bees are doing, and how the tasks of this session went (AG-15, AG-16, UX-11).** A new page between Workflows and Privacy. **Right now** shows the task that runs, or
+  the one that ended last (and the others that ended lately, to choose from): the Queen and each bee as the cells of a hive, each with how it stands in words and a mark, how many steps it took and what
+  its calls to a language model came to; choose a cell (a button, reached with the keyboard) to see only its steps, with when each came, or **All agents**. It is told of every change by the main process,
+  at most four times a second, and says nothing of the time that passes. A private task (one begun in a private session, one that you spoke to in one, or one that a bee was handed a part of in one) is shown
+  as no more than that it is there and how it stands, and the question that a task asked you is not in the line of its step. **How tasks went** shows, for the Queen over each task
+  and for each kind of bee over each part it took, how many there were, how many went well, how long they took, how many steps, how many tokens and what that cost (an estimate at the prices you entered;
+  calls that have no price are counted apart; the numbers are those of Settings > AI), and the tasks that ended lately. It is numbers and the states of the tasks and no word of what you asked or what
+  was said, it is kept in memory for this session only (the newest 200 tasks, none on the disk, gone when Beekeeper closes), it follows **Save conversation history** and is not kept in a private
+  session, and **Clear the record** here or **Clear history** in Settings > Privacy erases it, and lets go of the tasks that ended that **Right now** lists. The checks of Guardian Bee are not counted in a task. Unit-tested with the real Queen, the real chat runner
+  and the real meter, never run on Windows (see AG-15 in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
