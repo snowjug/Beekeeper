@@ -24,6 +24,8 @@ function setup() {
     clear: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
     repair: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
     startFresh: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
+    clearHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
+    startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
   };
   registerWorkflowHandlers({ router: router as never, service: service as never });
   const call = (channel: string, input?: unknown, role = 'settings'): unknown => {
@@ -57,6 +59,8 @@ describe('the IPC of the workflows', () => {
         'workflows:clear',
         'workflows:repair',
         'workflows:startFresh',
+        'workflows:clearHistory',
+        'workflows:startFreshHistory',
       ] as const) {
         expect(canInvoke(role, channel), `${role} ${channel}`).toBe(role === 'settings');
       }
@@ -183,6 +187,42 @@ describe('the IPC of the workflows', () => {
     },
   );
 
+  it.each(['workflows:clearHistory', 'workflows:startFreshHistory'] as const)(
+    'takes the stamp of the history that the page saw for %s, as the service writes it, and nothing else',
+    (channel) => {
+      const takes = (payload: unknown): boolean => validateInvoke(channel, payload).ok;
+      for (const good of [
+        'ready|0|0|',
+        'ready|3|200|run-000001',
+        `damaged|999999999|0|${'Z'.repeat(40)}`,
+        'locked|0|0|',
+        'unavailable|12|7|A_b-c-1234567890',
+      ]) {
+        expect(takes({ stamp: good }), good).toBe(true);
+      }
+      for (const bad of [
+        undefined,
+        {},
+        { stamp: '' },
+        { stamp: 7 },
+        { stamp: null },
+        { stamp: 'ready|0|0' },
+        { stamp: 'ready|0|0|run 1' },
+        { stamp: 'ready|0|0|run-1\n' },
+        { stamp: 'absent|0|0|' },
+        { stamp: 'ready|-1|0|' },
+        { stamp: 'ready|1000000000|0|' },
+        { stamp: 'ready|0|1000|' },
+        { stamp: `ready|0|0|${'Z'.repeat(41)}` },
+        { stamp: 'ready|0|0|', revision: 1 },
+        { stamp: 'ready|0|0|', confirm: true },
+        { revision: 1 },
+      ]) {
+        expect(takes(bad), JSON.stringify(bad)).toBe(false);
+      }
+    },
+  );
+
   it('asks the service to delete, clear, repair and start again as the settings window, for the revision that was sent, and hands it nothing else', () => {
     const { call, service } = setup();
     expect(call('workflows:delete', { id: ID, revision: 4 })).toEqual({ ok: true });
@@ -196,5 +236,18 @@ describe('the IPC of the workflows', () => {
     for (const one of [service.delete, service.clear, service.repair, service.startFresh]) {
       expect(one).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('asks the service to delete the history and to start it again as the settings window, for the stamp that was sent, and hands it nothing else', () => {
+    const { call, service } = setup();
+    expect(call('workflows:clearHistory', { stamp: 'ready|2|5|run-000005' })).toEqual({ ok: true });
+    expect(service.clearHistory).toHaveBeenCalledWith('ready|2|5|run-000005', 'settings');
+    expect(call('workflows:startFreshHistory', { stamp: 'damaged|0|0|' })).toEqual({ ok: true });
+    expect(service.startFreshHistory).toHaveBeenCalledWith('damaged|0|0|', 'settings');
+    for (const one of [service.clearHistory, service.startFreshHistory]) {
+      expect(one).toHaveBeenCalledTimes(1);
+    }
+    expect(service.delete).not.toHaveBeenCalled();
+    expect(service.clear).not.toHaveBeenCalled();
   });
 });

@@ -250,7 +250,9 @@ export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }
   | { readonly kind: 'clear'; readonly count: number }
   | { readonly kind: 'repair'; readonly dropped: number }
-  | { readonly kind: 'startFresh' };
+  | { readonly kind: 'startFresh' }
+  | { readonly kind: 'clearHistory'; readonly count: number }
+  | { readonly kind: 'startFreshHistory' };
 
 /** Fixed words, and the name of one workflow as data. */
 export function destructiveConfirmation(change: DestructiveChange): ConfirmPage {
@@ -288,6 +290,22 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
         message: 'Start the workflows again?',
         detail: said(
           'The file of your workflows cannot be read. It is put aside, never deleted, and the list begins empty.',
+        ).join('\n'),
+        ok: 'Start again',
+      };
+    case 'clearHistory':
+      return {
+        message: 'Delete the history of the runs?',
+        detail: said(
+          `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
+        ).join('\n'),
+        ok: 'Delete history',
+      };
+    case 'startFreshHistory':
+      return {
+        message: 'Start the history of the runs again?',
+        detail: said(
+          'The file of the history cannot be read. It is put aside, never deleted, and the history begins empty. Your workflows are not touched.',
         ).join('\n'),
         ok: 'Start again',
       };
