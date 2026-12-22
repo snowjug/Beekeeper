@@ -1837,8 +1837,8 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
 
-`tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, and that a bee is refused a
-tool that is not of its job. The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, that two parts that only look
+things up run at the same time, that the Memory Bee is given what was asked to be remembered, and that a bee is refused a tool that is not of its job. The steps below are the rest.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
 (`remember that I like tea for breakfast`). Guardian on its default level "Ask every time". Ask the requests as they are written: the words "first ..., then ..." make a request of

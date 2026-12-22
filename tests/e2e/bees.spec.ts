@@ -1,9 +1,11 @@
 /**
  * The Hive and Guardian in the built app, with a model of this test: the Queen hands a part to the Scout Bee and passes its
  * answer to the Worker Bee by its name, and Settings > Hive shows who did what (AG-01, AG-09, AG-10, AG-12, AG-15, AG-16,
- * UX-11); a bee is refused what is not of its job (AG-13), and a bee of the user's does its part (AG-14); the test command of
- * a project runs on Windows (AG-07); a card number in a note never reaches the model (GU-07); and no page is given the
- * microphone once it is switched off (GU-01).
+ * UX-11); parts run at the same time (AG-11), the Memory Bee is given what was remembered (AG-05), a bee is refused what is
+ * not of its job (AG-13), and a bee of the user's does its part (AG-14); the Guardian Bee's no holds (AG-08), orders that
+ * were read make a step ask (GU-09) and a change can be undone (GU-18); the test command of a project runs on Windows
+ * (AG-07); a card number in a note never reaches the model (GU-07); and no page is given the microphone once it is switched
+ * off (GU-01).
  */
 import { mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { homedir } from 'node:os';
@@ -118,6 +120,66 @@ test.describe('The Hive', () => {
 
 test.describe('Bees of their own', () => {
   test.setTimeout(120_000);
+
+  test('[AG-11] two parts that only look things up are done at the same time', async () => {
+    let scouts = 0;
+    let bothAsked = () => undefined as void;
+    const both = new Promise<void>((resolve) => (bothAsked = resolve));
+    const model = await startModel(async (asked) => {
+      if (textOf(asked.messages[0]?.content).includes('You are the Scout Bee')) {
+        scouts += 1;
+        if (scouts === 2) bothAsked();
+        // The first is answered only once the second has asked: one after the other, neither would be answered in time.
+        await Promise.race([both, new Promise((resolve) => setTimeout(resolve, 15_000))]);
+        return scouts === 2 ? 'Seen together.' : 'Seen alone.';
+      }
+      if (resultsOf(asked) > 0) return 'Both looked.';
+      const part = (note: string) => ({ bee: 'scout', note });
+      return { tool: 'delegate_many', args: { jobs: [part('The time.'), part('The date.')] } };
+    });
+    const launched = await launchApp({
+      settings: { ai: { ...tasks(model.url), agentTeamEnabled: true } },
+    });
+    try {
+      const page = await ask(launched.app, 'find out the time and the date and then tell me both');
+      await expect(page.getByText('Both looked.').first()).toBeVisible({ timeout: 60_000 });
+      expect(model.asked.at(-1)).toContain('Seen together.');
+      expect(model.asked.at(-1)).not.toContain('Seen alone.');
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+
+  test('[AG-05] the Memory Bee is given what the user asked to be remembered, for its part', async () => {
+    const model = await startModel((asked) => {
+      if (textOf(asked.messages[0]?.content).includes('You are the Memory Bee')) {
+        return asked.messages.some((message) => textOf(message.content).includes('oat porridge'))
+          ? 'It is oat porridge.'
+          : 'Nothing is remembered about it.';
+      }
+      return resultsOf(asked) === 0
+        ? { tool: 'delegate', args: { bee: 'memory', note: 'What is eaten for breakfast?' } }
+        : 'Your breakfast was looked up.';
+    });
+    const launched = await launchApp({
+      settings: { memory: { enabled: true }, ai: { ...tasks(model.url), agentTeamEnabled: true } },
+    });
+    try {
+      const page = await ask(launched.app, 'remember that my breakfast is oat porridge');
+      await expect(page.getByText(/I.ll remember|Remembered/i).first()).toBeVisible({
+        timeout: 30_000,
+      });
+      await ask(launched.app, 'check what my breakfast is and then tell me');
+      await expect(page.getByText('Your breakfast was looked up.').first()).toBeVisible({
+        timeout: 60_000,
+      });
+      expect(model.asked.at(-1)).toContain('It is oat porridge.');
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
 
   test('[AG-13] a bee that calls a tool that is not of its job is refused, and nothing is done', async () => {
     const model = await startModel(({ messages }) => {
