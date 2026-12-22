@@ -5,6 +5,7 @@
  * around either of them. It only ever adds names: the wording itself is still checked.
  */
 import { BUILTIN_BLOCKED_APPS } from '@shared/guardian/policy';
+import { programNameOfFile } from '@shared/hive/tools/windows/program';
 import { matchAliases, queryVariants } from './appAliases';
 import { builtinApps, isUriTarget } from './builtinApps';
 
@@ -43,7 +44,7 @@ export function programOfShortcutTarget(target: string): string | null {
   const dot = base.lastIndexOf('.');
   if (dot <= 0) return null;
   const ending = base.slice(dot);
-  if (ending === '.exe') return base.slice(0, dot);
+  if (ending === '.exe') return programNameOfFile(base);
   return INTERPRETERS[ending] ?? null;
 }
 

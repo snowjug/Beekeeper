@@ -1,4 +1,5 @@
 import { failureForLog } from '@shared/failure';
+import { programNameOfFile } from '@shared/hive/tools/windows/program';
 import type { Logger } from '@shared/logger';
 import { aliasesRunningAs, displayNameFor, type AppAlias } from './appAliases';
 import { AppIndex } from './appIndex';
@@ -102,12 +103,8 @@ function isProcessGone(error: unknown): boolean {
 const identityOf = (process: ProcessIdentity): string =>
   `${process.pid}:${process.name.toLowerCase()}`;
 
-/** "WINWORD.EXE", " Winword " and "winword" name one program: the name of its file in lower case, without ".exe". */
-const programKey = (text: string): string =>
-  text
-    .trim()
-    .toLowerCase()
-    .replace(/\.exe$/, '');
+/** "WINWORD.EXE", " Winword " and "winword" name one program: the name of its file in lower case, without ".exe" (see `programNameOfFile`). */
+const programKey = (text: string): string => programNameOfFile(text.trim().toLowerCase());
 
 /** What a shortcut starts, as `leadOfShortcut` tells it. */
 interface Lead {

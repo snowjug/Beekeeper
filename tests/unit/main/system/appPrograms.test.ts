@@ -60,6 +60,8 @@ describe('the program that a shortcut starts', () => {
     ['C:\\scripts\\BUILD.CMD', 'cmd'],
     ['  C:\\Windows\\System32\\notepad.exe  ', 'notepad'],
     ['\\\\server\\share\\tool.exe', 'tool'],
+    // A file that the shorter name would be taken for another by keeps its whole name, as the arranger compares it.
+    ['C:\\tools\\tool.exe.exe', 'tool.exe.exe'],
   ])('is the program %s -> %s', (target, program) => {
     expect(programOfShortcutTarget(target)).toBe(program);
   });
