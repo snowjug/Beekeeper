@@ -6356,10 +6356,38 @@ describe('the voice system and a live conversation', () => {
     expect(bed.live.starts).toHaveLength(1);
   });
 
+  it('does nothing more when main says that the bar is gone or the screen is locked: no microphone is opened', async () => {
+    await talking({ outcomes: [{ ok: false, reason: 'hidden', kind: null }] });
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().notice).toBeNull();
+    expect(store().live).toBeNull();
+  });
+
   it('does nothing more when a stop came while it was starting', async () => {
     await talking({ outcomes: [{ ok: false, reason: 'stopped', kind: null }] });
     expect(store().notice).toBeNull();
     expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('says nothing of a start that fails after something else has taken the loop', async () => {
+    let finish: (outcome: LiveStartOutcome) => void = () => undefined;
+    const fake = fakeLive();
+    const bed = await boot({
+      settings: LIVE_ON,
+      live: (handlers) => ({
+        ...fake.make(handlers),
+        start: () => new Promise<LiveStartOutcome>((done) => (finish = done)),
+      }),
+    });
+    bed.system.toggleConversation();
+    await settle();
+    // The hotkey comes while the live conversation is still starting.
+    void bed.hooks.startListening('hotkey');
+    await settle();
+    finish({ ok: false, reason: 'failed', kind: 'network' });
+    await settle();
+    expect(store().notice).toBeNull();
+    expect(hoisted.openMic).toHaveBeenCalledOnce();
   });
 
   it('opens no second microphone from a button that an earlier failure left, which it takes away', async () => {

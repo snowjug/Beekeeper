@@ -634,6 +634,11 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 ### VI-01: Translate a selection in place
 
+`npm run test:e2e` runs the flow of steps 1, 2 and 5 in the app with a model server of the test on this PC
+(`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
+original** and **Results** work, Esc closes, and a card number on the screen is never sent. What is left for a person is a
+real model, the scaling and the second monitor of step 1, and Narrator.
+
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
@@ -999,6 +1004,11 @@ Settings > Voice > **Live conversation** is off by default. It needs a cloud ser
 protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the models of Settings > AI with its key) or a local
 server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
 of this has met a real service or a real room.
+
+`npm run test:e2e` talks, in the app, with a realtime server of the test on this PC and Chromium's fake microphone
+(`tests/e2e/live.spec.ts`): the session asks for no tools, the microphone reaches the server, the words of its answer are
+shown, and both the button and the bar going away end the conversation. Sound, a real service and a room are the steps
+below.
 
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
    shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
@@ -1384,6 +1394,10 @@ What is built (the same narrow reading: a timeline of the saved requests; tasks 
 word that you type (in the request or the first line of its answer, in any case), and the words that matched are marked in the text as plain letters. **Typed**, **Voice** and **Circle** (with **All**) show only the requests that
 were made that way, when more than one way was used; a conversation is what it was whatever is shown, and its line says "2 of 4 requests" when some are hidden. The status line, which a screen reader reads, says how many
 requests and conversations are shown.
+
+`npm run test:e2e` runs, in the app over a `history.json` of the test (`tests/e2e/history.spec.ts`), the search and the
+**Voice** filter of steps 1 and 2, and the delete of a conversation of ME-03 step 2 (**Keep** has the focus, and the file
+no longer holds the words). The keyboard over the rows and Narrator stay manual.
 
 1. In the History of the bar, press Tab to the search box (**Search history**) and type `note`: the requests that have `note` in them (also `Notepad`, in any case) are listed with those letters marked, and the status line
    under the filter says how many requests there are. Type `zzz`: "Nothing matches your search." and "No requests."
