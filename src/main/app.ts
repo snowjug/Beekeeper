@@ -21,6 +21,7 @@ import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usag
 import { failureForLog, listed } from '@shared/failure';
 import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import { changedBees } from '@shared/hive/agents/custom';
+import { doctorSwitches } from '@shared/hive/doctor/settings';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
@@ -81,6 +82,7 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
+import { createHistoryStore } from './doctor/historyStore';
 import { createLiveSampler } from './doctor/live';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
@@ -891,6 +893,16 @@ export function bootstrap(mainDir: string): AppContext {
     privateSession,
     rollback,
   });
+  // What the doctor remembers of the kinds of problem that its checks found (DO-16), off until "Remember what the doctor finds" is on: sealed as the memory is, and nothing of a
+  // private session. A session that begins or ends, and a switch that is turned, are told to it, so that what was begun before is not written after.
+  const doctorHistory = createHistoryStore({
+    dir: join(paths.userData, 'doctor-history'),
+    secret: safeStorage,
+    enabled: () => doctorSwitches(settings.get().doctor).remember,
+    isPrivate: () => privateSession.isOn(),
+    logger,
+  });
+  privateSession.onChange(() => doctorHistory.modeChanged());
   // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
   // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
   const doctor = createDoctor({
@@ -904,6 +916,7 @@ export function bootstrap(mainDir: string): AppContext {
     documents: () => app.getPath('documents'),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
+    history: doctorHistory,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
@@ -913,6 +926,7 @@ export function bootstrap(mainDir: string): AppContext {
     allowed: () => settings.get().guardian.diagnosticsAccess !== 'deny',
     sample: createLiveSampler(),
     look: (signal) => doctor.service.look(signal),
+    history: doctorHistory,
     logger,
   });
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
@@ -1312,6 +1326,13 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // "Remember what the doctor finds" turned, or the doctor did: told to the store, so that what was begun before is not written after.
+    if (
+      previous.doctor.enabled !== next.doctor.enabled ||
+      previous.doctor.remember !== next.doctor.remember
+    ) {
+      doctorHistory.modeChanged();
+    }
     // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
     // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
     if (

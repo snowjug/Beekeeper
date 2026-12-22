@@ -27,6 +27,8 @@ export const DoctorSchema = z.object({
   monitor: z.boolean().default(false),
   /** A notice when the monitor finds a problem, silent and at most one a day. */
   notify: z.boolean().default(false),
+  /** Remembering, on this PC and sealed, which kinds of problem its checks found, to say when one comes back (DO-16). It goes to the model that plans a task with what a check found. */
+  remember: z.boolean().default(false),
 });
 
 export type DoctorSettings = z.infer<typeof DoctorSchema>;
@@ -38,6 +40,7 @@ export interface DoctorSwitches {
   history: boolean;
   monitor: boolean;
   notify: boolean;
+  remember: boolean;
 }
 
 export function doctorSwitches(settings: DoctorSettings): DoctorSwitches {
@@ -49,5 +52,6 @@ export function doctorSwitches(settings: DoctorSettings): DoctorSwitches {
     history: enabled && settings.history,
     monitor,
     notify: monitor && settings.notify,
+    remember: enabled && settings.remember,
   };
 }

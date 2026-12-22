@@ -36,6 +36,7 @@ import type {
   StartupOffRequest,
   StartupOutcome,
 } from '@main/hive/doctor/ports';
+import type { HistoryStore } from '@main/hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
 import { createFakeLogger } from '../../commands/helpers';
 
@@ -558,6 +559,8 @@ export function setup(
     sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
     /** The doctor is given timers that the clock drives (see `FakeTimers`), and the setup says them. Not asked for: the doctor sets no timer. */
     timers?: boolean;
+    /** Where the doctor remembers its checks; none is given unless a test is about that. */
+    history?: HistoryStore;
   } = {},
 ): Setup {
   const clock = new FakeClock();
@@ -583,6 +586,7 @@ export function setup(
         return Promise.resolve();
       }),
     ...(timers === undefined ? {} : { later: timers.later }),
+    ...(options.history === undefined ? {} : { history: options.history }),
     newId: () => `d${(counter += 1).toString()}`,
     logger,
   });
