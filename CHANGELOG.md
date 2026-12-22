@@ -638,6 +638,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   nothing, and the numbers of the list that you were shown are still its numbers. A write that was kept after the list is what "that" is about, as it was. What "that" is about is one thing, the last answer's, and
   nothing older takes its place when that has gone stale (five minutes after its request, or a forget since): five minutes after the "remember that" that was refused, "forget that" forgot the memory of the list
   (the refusal was five minutes old before the list, which was shown while the write waited, was), and after "That has changed" it forgot the memory that was kept before the list. Both are now nothing.
+  And what an answer said of "that" and of the numbers is published when that answer ends, and only if it is shown: a request that you stopped (Esc, "stop") after its change had begun, which is made whole but whose answer you
+  never see, no longer makes a memory or a list of its own what "forget that" deletes, and an answer that decided before another one ended and ended after it is the last thing that you were told.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the

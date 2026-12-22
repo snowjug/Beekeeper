@@ -40,11 +40,14 @@ interface Shown {
 }
 
 /**
- * Whether the answer to ONE request said what "that" and the numbers are about (a memory kept, a list shown, a forget). It is made for each answer and is not read from what all the answers did together:
- * answers overlap (a list is shown while a memory waits to be written), and what another answer said is no saying of this one.
+ * What the answer to ONE request says of "that" and of the numbers (a memory kept, a list shown, a forget), to be published when the answer ends, and only if it is shown. It is made for each answer and is not
+ * read from what all the answers did together: answers overlap (a list is shown while a memory waits to be written), and what another answer said is no saying of this one.
  */
 interface Said {
-  named: boolean;
+  /** What the numbers are of after this answer (null: of no list), or undefined when the answer says nothing of them. */
+  listed?: Shown | null;
+  /** What "that" is after this answer (null: nothing), or undefined when the answer says nothing of it. */
+  subject?: Shown | null;
 }
 
 /** How long a list that was shown is what "forget that" is about. */
@@ -236,16 +239,14 @@ export class MemoryAssistant {
 
   constructor(private readonly deps: MemoryAssistantDeps) {}
 
-  /** A list was shown, or none: the numbers are of it, and it is what "that" is about, as the last thing that was named. */
+  /** A list is shown, or none: the numbers are of it, and it is what "that" is about, as the last thing that was named. Said by the answer, and published when it ends. */
   private setListed(shown: Shown | null, said: Said): void {
-    this.listed = shown;
-    this.subject = shown;
-    said.named = true;
+    said.listed = shown;
+    said.subject = shown;
   }
 
   private setSubject(shown: Shown | null, said: Said): void {
-    this.subject = shown;
-    said.named = true;
+    said.subject = shown;
   }
 
   /** A thing that was shown now, to the store as it is. */
@@ -286,19 +287,26 @@ export class MemoryAssistant {
     onTurn?: () => void,
   ): Promise<MemoryAnswer | null> {
     const now = at.getTime();
-    const said: Said = { named: false };
+    const said: Said = {};
     const answer = await this.dispatch(request, now, this.guardFor(signal, onTurn), said);
-    // "That" is about what the last answer named, and nothing else: a memory that was kept, a list that was shown, a forget. An answer that said nothing of the kind (words that were refused or not understood,
-    // a number that is not on the list, a forget that read-only mode refused, a memory that is off or cannot be read, a write that failed, and any answer that is added later) leaves it about nothing. It is made here,
-    // for every answer at once, and not where each of them is made: what was left by an earlier answer (a list of one memory, the memory that was kept last) would be deleted by "forget that", though the last thing
-    // that the user was told was about no memory. That is a subject with nothing in it, which takes the place of what was the subject (and so nothing older comes back when it goes stale); the numbers of the list that was
-    // shown stay its numbers ("forget number 1" is a request that names its memory), and what the user asks for again is a thing shown anew. Each answer is judged by what it said itself (`said`), when it ends: an
-    // answer that waits for a write may end after a list was shown, and that list is not what it named, so a count that the answers made together would take a refusal for a list. A request that was stopped was
-    // never answered to the user, and what "that" meant stays. "Forget that" is the request that uses what "that" is about: it is left as it is.
-    if (request.type !== 'forget-that' && !said.named && signal?.aborted !== true) {
-      this.setSubject(this.shownNow([], now), said);
-    }
+    // A request that was stopped (Esc, "stop") is never answered to the user, though what it changed is changed (a file is never left half written): what they were never shown is not what "that" or a number may mean,
+    // so nothing of what it said is published. What is published is published here, when the answer ends, and not where it was decided: answers overlap, and "that" is what the one that ENDED last said (c-adv 044752 F1).
+    if (signal?.aborted !== true) this.publish(request, now, said);
     return answer;
+  }
+
+  /**
+   * "That" is about what the last answer named, and nothing else: a memory that was kept, a list that was shown, a forget. An answer that said nothing of the kind (words that were refused or not understood, a number
+   * that is not on the list, a forget that read-only mode refused, a memory that is off or cannot be read, a write that failed, and any answer that is added later) leaves it about nothing. It is made here, for every
+   * answer at once, and not where each of them is made: what was left by an earlier answer (a list of one memory, the memory that was kept last) would be deleted by "forget that", though the last thing that the user
+   * was told was about no memory. That is a subject with nothing in it, which takes the place of what was the subject (and so nothing older comes back when it goes stale); the numbers of the list that was shown stay
+   * its numbers ("forget number 1" is a request that names its memory), and what the user asks for again is a thing shown anew. "Forget that" is the request that uses what "that" is about: it leaves it, unless it said
+   * something of it.
+   */
+  private publish(request: MemoryRequest, now: number, said: Said): void {
+    if (said.listed !== undefined) this.listed = said.listed;
+    if (said.subject !== undefined) this.subject = said.subject;
+    else if (request.type !== 'forget-that') this.subject = this.shownNow([], now);
   }
 
   private async dispatch(
@@ -355,8 +363,8 @@ export class MemoryAssistant {
     const typed = typedMemoryOf(text);
     if (typed !== null) {
       const held = this.heldOfBrowser(typed.value);
-      if (held?.kind === 'same') return this.alreadyKept(now, held.item, guard, said);
-      if (held?.kind === 'other') return this.differentBrowser(now, held.item, guard, said);
+      if (held?.kind === 'same') return this.alreadyKept(now, held.item, said);
+      if (held?.kind === 'other') return this.differentBrowser(now, held.item, said);
     }
     const result =
       typed === null
@@ -365,11 +373,14 @@ export class MemoryAssistant {
     // The store looks again at the turn of the change: another request for the same key may have been kept between what was looked at and now.
     if (!result.ok && result.reason === 'held' && typed !== null) {
       const taken = this.heldOfBrowser(typed.value);
-      if (taken?.kind === 'same') return this.alreadyKept(now, taken.item, guard, said);
-      if (taken?.kind === 'other') return this.differentBrowser(now, taken.item, guard, said);
+      if (taken?.kind === 'same') return this.alreadyKept(now, taken.item, said);
+      if (taken?.kind === 'other') return this.differentBrowser(now, taken.item, said);
     }
     if (!result.ok) return this.say(now, REFUSED[result.reason]);
-    this.touch([{ id: result.item.id, version: result.item.version }], now, guard, said);
+    this.setSubject(
+      this.shownNow([{ id: result.item.id, version: result.item.version }], now),
+      said,
+    );
     return {
       cards: [
         this.status(now, {
@@ -401,35 +412,15 @@ export class MemoryAssistant {
     return other === null ? null : { kind: 'other', item: other };
   }
 
-  /**
-   * What "that" is about once something was kept, or offered for forgetting. A request that the user stopped (Esc, "stop") after its change had begun is made
-   * whole, for a file is never left half written, but its answer is not shown to them: what they were never shown is not what "that" may mean, and the list that
-   * they asked for in the meantime is the last thing that they saw.
-   */
-  private touch(
-    items: Array<{ id: string; version: number }>,
-    now: number,
-    guard: MemoryGuard,
-    said: Said,
-  ): void {
-    if (guard() === 'cancelled') return;
-    this.setSubject(this.shownNow(items, now), said);
-  }
-
   /** The browser that is told is the one that is kept already: nothing is changed, and "that" is the memory that is kept, which the user has just spoken of. */
-  private alreadyKept(now: number, item: MemoryItem, guard: MemoryGuard, said: Said): MemoryAnswer {
-    this.touch([{ id: item.id, version: item.version }], now, guard, said);
+  private alreadyKept(now: number, item: MemoryItem, said: Said): MemoryAnswer {
+    this.setSubject(this.shownNow([{ id: item.id, version: item.version }], now), said);
     return this.say(now, ALREADY);
   }
 
   /** Another browser is told than the one that is kept: nothing is changed, and the old one is offered for forgetting, which is the next thing to say. */
-  private differentBrowser(
-    now: number,
-    old: MemoryItem,
-    guard: MemoryGuard,
-    said: Said,
-  ): MemoryAnswer {
-    this.touch([{ id: old.id, version: old.version }], now, guard, said);
+  private differentBrowser(now: number, old: MemoryItem, said: Said): MemoryAnswer {
+    this.setSubject(this.shownNow([{ id: old.id, version: old.version }], now), said);
     return {
       cards: [
         this.status(now, {
