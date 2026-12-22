@@ -756,7 +756,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that the shortcut names still hold, so never stays never. What was asked about is that app: another shortcut or
   packaged app of the same name is not opened in its place. Nothing
   is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
-  letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
+  letter that Windows says is a network drive, or that `subst` made to stand for a share or for a folder of such a drive,
+  both of which it says without contacting the server, or that it cannot say
   anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
   you, before you were asked, so a shortcut whose target is on a share or on a mapped drive, is a link or has a link on

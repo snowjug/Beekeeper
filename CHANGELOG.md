@@ -870,6 +870,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **The names and descriptions of workflows keep a readable width in a small window:** the buttons of a row go beneath them when the two do not fit side by side.
 - **An answer read aloud keeps the paragraph of a list item that follows a quoted or indented block of code in it.**
 - **Green status lines of the light theme are darker, so that their small text can be read.**
+- **A `subst` drive letter that stands for a network share is treated as one,** so that nothing on the server is looked at or contacted through it.
 - **An answer that is read aloud is no longer stopped by its own echo after the app was busy for a moment:** what the microphone hears is judged against what sounded when it was heard.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.
