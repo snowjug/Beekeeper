@@ -258,6 +258,16 @@ describe('"copy that" after a model in the cloud answered (c-wire 165355 F1)', (
     expect(w.services.ui.copyToClipboard).toHaveBeenCalledWith('बैठक **शुक्रवार** को है।\nधन्यवाद');
   });
 
+  it('keeps no word of the answer in the history when it is copied (c-sec 183544 F1)', async () => {
+    const { w, assistant, ask } = cloudAssistant();
+    const saved = vi.spyOn(w.services.history, 'add');
+    await (await ask())();
+    await assistant.submit('copy that', 'voice');
+    expect(saved.mock.calls.map(([entry]) => entry.summary).join(' | ')).not.toMatch(
+      /बैठक|धन्यवाद/u,
+    );
+  });
+
   it('takes no answer once another request has begun, also one that is not over yet (c-adv 184342 F2)', async () => {
     const { w, assistant, yes } = await cloudAsked();
     const slow = slowRequest(w);
