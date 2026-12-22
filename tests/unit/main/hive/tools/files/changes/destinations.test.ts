@@ -191,6 +191,17 @@ describe('a folder that files would be lost to sight in: hidden, or only in the 
     expect(world.ops.log).toEqual([]);
   });
 
+  it('that is in one that was hidden after the plan is not made, and takes no file', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, OCTOBER);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    const plan = await planFor(world, 'kind-and-month');
+    world.ops.hiddenFolders.add(world.ops.key(`${DOWNLOADS}\\Documents`));
+    const outcome = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(outcome).toMatchObject({ moved: 0, shut: 1 });
+    expect(world.ops.log).toEqual([]);
+  });
+
   it('that cannot be made takes no file, which is said to have failed and why, not to have changed', async () => {
     const world = changesWorld();
     world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
