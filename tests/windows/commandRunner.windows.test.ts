@@ -68,11 +68,11 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
     ['node -e "process.exit(3)"', 3],
     ['exit 7', 7],
     ['.\\fail.cmd', 5],
-  ])('gives the exit status of %s', async (command, code) => {
+  ])('[AG-07] gives the exit status of %s', async (command, code) => {
     await expect(runner.run(request(command))).resolves.toMatchObject({ ok: true, code });
   });
 
-  it('gives what the command wrote on both outputs', async () => {
+  it('[AG-07] gives what the command wrote on both outputs', async () => {
     const result = await runner.run(
       request("node -e \"console.log('out-line'); console.error('err-line')\""),
     );
@@ -80,14 +80,14 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
     expect(result.ok && result.output).toContain('err-line');
   });
 
-  it('does not find a program of the folder by its bare name, so that a planted one cannot take the place of the real one', async () => {
+  it('[AG-07] does not find a program of the folder by its bare name, so that a planted one cannot take the place of the real one', async () => {
     const result = await runner.run(request('planted'));
     expect(result).toMatchObject({ ok: true });
     expect(result.ok && result.code).not.toBe(0);
     expect(result.ok && /^planted\r?$/m.test(result.output)).toBe(false);
   });
 
-  it('ends a program that the command left running when it ended', async () => {
+  it('[AG-07] ends a program that the command left running when it ended', async () => {
     const mark = join(folder, 'left.pid');
     await expect(runner.run(request(`node spawner.js "${mark}"`))).resolves.toMatchObject({
       ok: true,
@@ -96,7 +96,7 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
     expect(await gone(Number(readFileSync(mark, 'utf8')))).toBe(true);
   });
 
-  it('ends all that the command started at a stop', async () => {
+  it('[AG-07] ends all that the command started at a stop', async () => {
     const mark = join(folder, 'stopped.pid');
     const stop = new AbortController();
     const running = runner.run(request(`node spawner.js "${mark}" wait`, { signal: stop.signal }));

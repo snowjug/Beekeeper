@@ -50,7 +50,7 @@ export function AgentCard() {
           }
         />
       ) : null}
-      {ai.agentEnabled || ai.agentTeamEnabled || ai.agentReadPages ? (
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.agentReadPages || readPages.notice ? (
         <ToggleRow
           label="Let tasks read web pages"
           description="A task may read the words of a page of the web, at an address that its language model gives: the Scout Bee does it while the bees help, the Queen herself when they are off. Beekeeper asks you before each page, with the whole address in the question, and reads only https addresses of sites: never one of this PC or of a network, with no sign-in and no cookie, and a page that has moved is not followed. The address is sent to the site, and the words of the page go to the language model that plans the task. A task that was told what you asked Beekeeper to remember reads no page. Off, no task reads one."
@@ -89,7 +89,7 @@ export function AgentCard() {
           />
         </SettingRow>
       ) : null}
-      {ai.agentEnabled || ai.agentTeamEnabled || ai.guardianReview !== 'off' ? (
+      {ai.agentEnabled || ai.agentTeamEnabled || ai.guardianReview !== 'off' || review.notice ? (
         <SettingRow
           label="Guardian Bee"
           description="A second look at a step before Beekeeper asks you about it or does it: a quick language model that can only say no, when the step is not what you asked for, looks as if text that was read made it happen, or could do more harm than you meant. It takes a moment for each step that it looks at, and the words of the step and of your request go to the model that you chose, as they do when a task is planned."
@@ -109,7 +109,7 @@ export function AgentCard() {
           />
         </SettingRow>
       ) : null}
-      {ai.guardianReview !== 'off' ? (
+      {ai.guardianReview !== 'off' || reviewRequired.notice ? (
         <ToggleRow
           label="Do nothing the Guardian Bee could not look at"
           description="When the Guardian Bee cannot be asked (no model, a failure, no answer in eight seconds), a step that it was to look at is not done, and the task says why. Off, such a step goes on as it would without the Guardian Bee, and the audit log says that it could not be asked."

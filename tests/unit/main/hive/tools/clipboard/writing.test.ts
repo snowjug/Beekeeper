@@ -11,6 +11,7 @@ import {
   type WritingNote,
   type WritingRefusal,
 } from '@main/hive/tools/clipboard/writing';
+import { writingQuestion } from '@main/hive/tools/clipboard/writingPresent';
 import { LOCAL_CHARS } from '@main/hive/tools/files/summaries/engine';
 
 const COPY = 'The meeting is moved to Friday. Please tell the team.';
@@ -110,6 +111,23 @@ function pc(
 }
 
 type World = ReturnType<typeof pc>['world'];
+
+describe('the question before a model in the cloud', () => {
+  // The half-space of Persian and a full-width letter are seen as they are: the question shows what would be sent, not a rewriting of it.
+  it('shows the text as it would be sent (c-adv 184342 F4)', () => {
+    const text = 'Save \u0645\u06cc\u200c\u0631\u0648\u0645 \uff26ile';
+    const prepared: PreparedWriting = {
+      task: { kind: 'summarize' },
+      source: { kind: 'current' },
+      text,
+      cut: false,
+      model: CLOUD,
+      private: false,
+      session: 0,
+    };
+    expect(writingQuestion(prepared).detail).toContain(text);
+  });
+});
 
 describe('writing what was copied (TO-05)', () => {
   it('reads the copy once, waiting for the probe, and gives it as data to a model on this PC that is told what to do', async () => {

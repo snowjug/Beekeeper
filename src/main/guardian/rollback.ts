@@ -45,7 +45,7 @@ export type UndoVerdict = 'as-left' | 'changed' | 'gone';
 export interface UndoHandler<K extends RollbackKind> {
   /** Whether the thing is as the step left it, or as a try that failed was found to leave it (`own`, from `left`). It changes nothing. */
   verify(data: RollbackDataByKind[K], signal: AbortSignal, own?: unknown): Promise<UndoVerdict>;
-  /** Reads back how a try that failed left the thing: a later try takes that for its own, and no other change. */
+  /** Reads back how a try that failed left the thing, when it is a state that the try can leave: a later try takes that for its own, and no other change. */
   left?(data: RollbackDataByKind[K]): Promise<unknown>;
   /** Puts it back. It throws when it cannot. */
   undo(data: RollbackDataByKind[K], signal: AbortSignal): Promise<void>;

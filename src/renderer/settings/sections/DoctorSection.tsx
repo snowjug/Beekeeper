@@ -149,7 +149,12 @@ export function DoctorSection() {
         <HistoryNotice />
       </SettingsGroup>
 
-      {doctor.enabled ? <HealthGroup forgotten={forgotten} /> : null}
+      {doctor.enabled ? (
+        <HealthGroup
+          // A turn of a switch or a forgetting begins the check anew: what was found before, or is still being found, is let go (c-cor 192159 F1).
+          generation={`${String(doctor.history)} ${String(doctor.remember)} ${forgotten}`}
+        />
+      ) : null}
 
       <RememberedGroup
         on={doctor.enabled && doctor.remember}

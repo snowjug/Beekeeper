@@ -1214,6 +1214,22 @@ function Get-Rows {
       expect(ran.stdout.trim()).toBe('other,home,');
     }, 120_000);
 
+    // c-win 143230 F4: a helper that cannot be loaded is said, and the other checks are made.
+    it('says that the router could not be asked when the helper of the route cannot be loaded', () => {
+      const copy = withRows(
+        [
+          `function Invoke-DnsProbe { return @{ Ok = $false; Json = '{"result":"failed","ms":null}' } }`,
+          `function Get-RouterOfRoute { throw [System.InvalidOperationException]::new('no compiler') }`,
+        ].join('\n'),
+      );
+      const data = dataOf(pwsh(['-File', join(copy, 'doctor-network.ps1'), '-Probe', '1'])) as {
+        probes: { router: unknown; lookup: unknown } | null;
+        gaps: Array<{ part: string }>;
+      };
+      expect(data.probes).toMatchObject({ router: null, lookup: { result: 'failed' } });
+      expect(data.gaps.map((gap) => gap.part)).toContain('probes');
+    }, 120_000);
+
     // c-win 192342 F3.
     it('asks for the page by the address of the name only when it did not come by the name and no proxy is used', () => {
       const ran = command(

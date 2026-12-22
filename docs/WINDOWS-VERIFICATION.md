@@ -1180,7 +1180,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
 restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
 arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
-follow-ups of the other steps need the real service and folders.
+follow-ups of the other steps need the real service and folders. `npm run verify:windows` runs steps 8 and 9 against the real files of Windows (`tests/windows/extras/context.windows.test.ts`).
 
 1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
 2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
@@ -2548,7 +2548,7 @@ Set-up: Settings > Doctor on and **Tell me when something needs attention** on; 
 
 ### DO-11: What kept happening over time
 
-`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder. The rest needs hours and Electron:
+`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder; it also holds a file of the history open in another program and checks that the history stays closed until the file is let go and can be removed. The rest needs hours and Electron:
 
 Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 
@@ -2813,8 +2813,8 @@ told, which a model may or may not repeat: the audit log (Settings > Guardian > 
    window, ask `look at my screen and tell me exactly what the Notepad window says`. The answer has no password and no number (it may say that lines are blacked out). Ask the same with the switch off:
    the answer may repeat them. With the switch on, open a picture of a card number in a viewer (not Notepad): its digits, as far as they are read, are blacked out; note here what the reading missed.
    An answer does not show what was sent (Notepad is read without a picture), so check the picture itself: in a terminal in the repository run `node scripts/record-model-pictures.mjs --out C:\bk-pictures` (it passes each request on to Ollama on this PC and writes every picture of it there),
-   write `password: hunter2swordfish` and `4111 1111 1111 1111` in large letters in Paint, save the picture and open it in Photos, set **Address of Ollama** (Settings > AI > Language models) to `http://127.0.0.1:18789/v1`, and ask `look at my screen and tell me what the picture says`. The task card shows the step
-   "Look at the screen". In the pictures of `C:\bk-pictures` the password and the digits are filled with opaque black, as far as they were read, and the rest of the screen is as it was; the answer has neither. With the switch off the new picture is not painted over. Set the address back, stop the script (Ctrl+C) and delete `C:\bk-pictures`.
+   then **minimise that terminal** without closing it (Beekeeper takes no picture while a terminal is on the screen, even covered by another window). Write `password: hunter2swordfish` and `4111 1111 1111 1111` in large letters in Paint, save the picture and open it in Photos, set **Address of Ollama** (Settings > AI > Language models) to `http://127.0.0.1:18789/v1`, and ask `look at my screen and tell me what the picture says`. The task card shows the step
+   "Look at the screen", and `C:\bk-pictures` gets a new picture each time. In it the password and the digits are filled with opaque black, as far as they were read, and the rest of the screen is as it was; the answer has neither. With the switch off the next new picture is not painted over. Set the address back, stop the script (Ctrl+C) and delete `C:\bk-pictures`.
 7. (A bee, and the memories.) With the bees on (see AG-02) and the switch on, ask `check the weather in Paris using a scout bee and tell it that my card is 4111 1111 1111 1111`. If the planner passes
    the number on in its note to the bee (a model may not), the audit log has a line "tool: 1 value hidden (1 card number) from the model" and nothing of the number. With the memory on (Settings > Memory)
    and the switch on, type `remember that my reimbursement IBAN is ES91 2100 0418 4502 0005 1332`: the list of memories shows it whole, and a task that is planned afterwards is given `[account number hidden]` in its place (a model that

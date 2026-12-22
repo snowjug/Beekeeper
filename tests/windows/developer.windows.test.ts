@@ -193,6 +193,25 @@ describe.skipIf(!enabled)(
       }
     });
 
+    // c-adv 132639 F2: a protected place that is named on a substituted drive stands for its folder on the real drive.
+    it('[AG-07] keeps agents out of the real folder of a protected place that is named on a substituted drive', async () => {
+      const letter = [...'PQRSTUVWXY'].find((at) => !existsSync(`${at}:\\`));
+      expect(letter).toBeDefined();
+      const drive = `${letter}:`;
+      execFileSync('subst', [drive, join(root, '..')]);
+      try {
+        const kept = createProjectReader({
+          disk,
+          drives: createLazyDrivePort(),
+          protectedRoots: () => [`${drive}\\shop\\src`],
+          profile: () => undefined,
+        });
+        expect(await kept.check(root, signal)).toEqual({ ok: false, reason: 'protected' });
+      } finally {
+        execFileSync('subst', [drive, '/d']);
+      }
+    });
+
     it('[AG-07] reads where a junction leads without opening it, and keeps agents out of where a protected junction leads', async () => {
       const keys = join(root, '..', 'keys');
       symlinkSync(join(root, 'src'), keys, 'junction');

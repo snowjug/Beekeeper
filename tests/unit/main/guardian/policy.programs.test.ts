@@ -125,14 +125,28 @@ describe('a rule for a program of Windows that draws its window as another', () 
   it.each(['Control Panel', 'control', 'control.exe'])(
     'holds a rule for "%s" for the Control Panel’s windows of File Explorer, and for no folder',
     (app) => {
-      for (const title of ['Control Panel', 'All Control Panel Items', 'Programs and Features']) {
+      for (const title of [
+        'Control Panel',
+        'All Control Panel Items',
+        'Programs and Features',
+        'Control Panel\\Programs\\Programs and Features',
+      ]) {
         expect(isOffLimits(never(app), { app: 'explorer.exe', title }, programsOf), title).toBe(
           true,
         );
       }
-      expect(isOffLimits(never(app), { app: 'explorer.exe', title: 'Documents' }, programsOf)).toBe(
-        false,
-      );
+      // c-adv 181305 F5: a folder that only has such words in its name is a folder.
+      for (const title of [
+        'Documents',
+        'control panel backups',
+        'Power Options notes',
+        'System and Security meeting',
+        'network and internet screenshots',
+      ]) {
+        expect(isOffLimits(never(app), { app: 'explorer.exe', title }, programsOf), title).toBe(
+          false,
+        );
+      }
       expect(isOffLimits(never(app), { app: 'explorer.exe' }, programsOf)).toBe(false);
     },
   );

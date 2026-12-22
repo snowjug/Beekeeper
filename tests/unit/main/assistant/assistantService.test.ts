@@ -1719,6 +1719,10 @@ describe('a request for the Queen', () => {
       'search the repo for TODO',
       'search my project for hello',
       'search the repo for the google key',
+      // c-adv 181305 F3 and others: what is quoted is what is looked for, not where.
+      'search my project for "online"',
+      'search my project for "stay online"',
+      'search the repo for "on the web"',
     ])('"%s" is a task of the Queen while the project folder is read', async (request) => {
       const { result, built } = await asked(request);
       expect(result.speech).toBe('On it.');

@@ -20,6 +20,7 @@ import { parseRelative } from '@shared/hive/developer/paths';
 import { singleLine, stripHidden } from '@shared/guardian/text';
 import { sizeText } from '@shared/hive/tools/fileQuery';
 import { statusCard } from '../../commands/lib/status';
+import { maskQuotes } from '../../commands/lib/thisPc';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import { hasHiddenLabel, hideSensitive } from '../../guardian/mask';
 import { previewWidth, WRITE_PREVIEW_LINES } from '../../workflows/confirmation';
@@ -144,7 +145,7 @@ export function describeRefusal(reason: ProjectReason): string {
     case 'binary':
       return 'That file is not text.';
     case 'changed':
-      return 'That changed while it was read, so nothing of it was given. Ask again.';
+      return 'That changed meanwhile, so nothing of it was given or changed. Ask again.';
     case 'unreadable':
       return 'That could not be read (it may be in use, or need more rights).';
     case 'stopped':
@@ -163,6 +164,8 @@ export function describeRefusal(reason: ProjectReason): string {
       return 'That could not be written: it may be read-only, or in use.';
     case 'stranded':
       return 'The file could not be changed, and Windows left it under another name beside it, which begins with .bk-old- and ends with .tmp: rename that file back, it holds the text as it was.';
+    case 'conflict':
+      return 'Another program wrote to that file while it was being changed, so the change was not made. What that program wrote is kept beside it, in a file whose name begins with .bk- and ends with .tmp: tell the user.';
     case 'scratch':
       return 'That is a file that Beekeeper keeps while it changes another, so it is not read.';
     case 'not-allowed':
@@ -579,8 +582,12 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     });
     if (!result.ok) return refused(describeRefusal(result.reason));
     remember(task, result.path);
+    const left =
+      result.left === undefined
+        ? ''
+        : ` The text from before could not be removed: it is beside the file as ${result.left}, which the user can delete.`;
     return {
-      cards: [textOf(ctx, done(result.path))],
+      cards: [textOf(ctx, `${done(result.path)}${left}`)],
       sensitive: 'project-files',
       stepNote: result.path,
     };
@@ -691,7 +698,8 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     claims: (text, commandId) =>
       on() &&
       ((LOOKS_ELSEWHERE.has(commandId) &&
-        !SAYS_ONLINE.test(text) &&
+        // What is in quotes is what is looked for, not where: "search my project for “online”" is not a search of the web.
+        !SAYS_ONLINE.test(maskQuotes(text)) &&
         SEARCHES_THE_PROJECT.test(text)) ||
         // "run the tests" is no app to open.
         (testable() && commandId === 'open-app' && RUNS_THE_TESTS.test(text))),

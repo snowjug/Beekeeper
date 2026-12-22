@@ -1,10 +1,17 @@
 import { useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, ToggleRow } from '@renderer/components/forms';
+import { TEST_COMMAND_CHARS } from '@shared/hive/settings';
 import { useController, useView } from '../../context';
 import { TextField } from '../../ui/fields';
 import { InlineNotice } from '../../ui/InlineNotice';
 import { useRestrictiveSetting } from './restrictive';
+
+/** A command that is too long is not kept: the settings would take it for none, which switches the tests off. */
+const tooLong = (command: string): string | null =>
+  command.length > TEST_COMMAND_CHARS
+    ? `At most ${TEST_COMMAND_CHARS} characters. Put a longer command in a script of the project.`
+    : null;
 
 /**
  * The project folder that a task may read (AG-07): the switch, and the folder, which this page cannot name: it asks the main process to show the folder dialog of Windows, or takes the folder away. The
@@ -22,7 +29,12 @@ export function ProjectFolderRows() {
   const folder = ai.developerFolder;
   const runs = ai.developerTestCommand !== '';
 
-  if (!ai.agentEnabled && !ai.agentTeamEnabled && !ai.agentDeveloper && folder === '') return null;
+  // While a change did not reach the disk its row stays, with its words, though the new value would hide it.
+  const failed = [reading, edits, kept, testing].some((row) => row.notice !== undefined);
+
+  if (!ai.agentEnabled && !ai.agentTeamEnabled && !ai.agentDeveloper && folder === '' && !failed) {
+    return null;
+  }
 
   const choose = async (): Promise<void> => {
     setChoosing(true);
@@ -64,7 +76,7 @@ export function ProjectFolderRows() {
           </>
         }
       />
-      {ai.agentDeveloper || folder !== '' ? (
+      {ai.agentDeveloper || folder !== '' || kept.notice ? (
         <SettingRow
           label="Project folder"
           description={
@@ -93,7 +105,7 @@ export function ProjectFolderRows() {
           </div>
         </SettingRow>
       ) : null}
-      {ai.agentDeveloper && folder !== '' ? (
+      {(ai.agentDeveloper && folder !== '') || edits.notice ? (
         <ToggleRow
           label="Let tasks change files of that folder"
           description="A task may replace whole lines of a file of the folder, or make a new one, after you confirmed it in a window of Windows that shows every line that is taken out or put in. Files whose names say that they hold passwords or keys, links and version-control folders are never written. The Queen makes the change; the Developer Bee only says what it would be."
@@ -102,7 +114,7 @@ export function ProjectFolderRows() {
           below={edits.notice}
         />
       ) : null}
-      {ai.agentDeveloper && folder !== '' ? (
+      {(ai.agentDeveloper && folder !== '') || testing.notice ? (
         <SettingRow
           label="Test command"
           description="What runs the tests of the folder, such as npm test or python -m pytest. A task may then ask to run it: Beekeeper shows it in a window of Windows and, only when you allow it, runs it in the folder as you would in a terminal. It runs the code of the project with your rights, so allow it only for code that you trust. Variables whose names say that they hold keys, tokens or passwords are not given to it, and the models read what it writes, as they read a file. Empty: nothing is run."
@@ -113,6 +125,7 @@ export function ProjectFolderRows() {
             placeholder="npm test"
             value={ai.developerTestCommand}
             onCommit={testing.change}
+            validate={tooLong}
             debounceMs={0}
             mono
           />

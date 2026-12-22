@@ -95,10 +95,15 @@ function Read-Proxy {
 
 # The internet checks: the lookup of the name, the router of the way to it (when it can be told), and, only when the name was found, a small page. Only called with -Probe 1.
 function Read-Probes {
+  param($Gaps)
   $lookup = Invoke-DnsProbe $script:ProbeHost 5000
   $router = 'null'
-  $way = Get-RouterOfRoute $lookup.V4 $script:Gateways
-  if ($null -ne $way) { $router = Invoke-PingProbe $way 4 1000 }
+  try {
+    $way = Get-RouterOfRoute $lookup.V4 $script:Gateways
+    if ($null -ne $way) { $router = Invoke-PingProbe $way 4 1000 }
+  } catch {
+    Add-Gap $Gaps 'probes' (Get-GapCode $_.Exception)
+  }
   $fetch = 'null'
   if ($lookup.Ok) {
     $fetch = Invoke-WebProbe $script:ProbeUrl $script:ProbePage 5000
@@ -131,7 +136,7 @@ try {
   }
   if ($Probe -eq 1) {
     try {
-      $probesJson = Read-Probes
+      $probesJson = Read-Probes $gaps
     } catch {
       Add-Gap $gaps 'probes' (Get-GapCode $_.Exception)
     }

@@ -14,14 +14,17 @@ import {
 /** How much of what would be pasted the question shows. */
 const PREVIEW_CHARS = 300;
 
-/** One line of the words, with the line breaks shown: they are part of what is pasted. */
-const oneLine = (text: string, max: number): string => {
-  const flat = asShown(text)
+/** One line, with the line breaks shown: they are part of what is pasted. */
+const flatten = (text: string, max: number): string => {
+  const flat = text
     .replace(/\r\n|[\n\r\u2028\u2029]/gu, ' ⏎ ')
     .replace(/\s+/gu, ' ')
     .trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
+
+/** A name or a title, as a person reads it. The words that are pasted are shown as they are (`shown`, what no reader sees left out). */
+const oneLine = (text: string, max: number): string => flatten(asShown(text), max);
 
 const count = (value: number, noun: string): string =>
   `${value.toLocaleString('en-US')} ${noun}${value === 1 ? '' : 's'}`;
@@ -40,7 +43,7 @@ export function transferQuestion(prepared: PreparedTransfer): { title: string; d
   return {
     title: `Paste into ${oneLine(app, 40)}?`,
     detail: [
-      `“${oneLine(prepared.window.title, 80)}” gets ${amount}${selected}: “${oneLine(prepared.shown, PREVIEW_CHARS)}”.`,
+      `“${oneLine(prepared.window.title, 80)}” gets ${amount}${selected}: “${flatten(prepared.shown, PREVIEW_CHARS)}”.`,
       kept,
       ...prepared.warnings,
     ].join(' '),
