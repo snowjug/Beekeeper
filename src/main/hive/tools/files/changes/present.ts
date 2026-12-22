@@ -627,6 +627,14 @@ export function appliedCard(
           detail:
             'I could not write down what I was going to do: the record that lets you undo it, and the log of what Beekeeper does. Try again in a moment.',
         });
+      case 'session-ended':
+        return statusCard(ctx, {
+          tone: 'neutral',
+          icon: 'lock',
+          title: 'The private session ended',
+          detail:
+            'What was asked for in it may not change files any more, since it would be written down as the change of no session. Nothing was changed.',
+        });
       case 'stopped':
         return statusCard(ctx, {
           tone: 'neutral',

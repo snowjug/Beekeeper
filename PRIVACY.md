@@ -213,7 +213,7 @@ the first line of the answer ("Rename files in Downloads"), never the name of a 
 A task (tasks with several steps, when you have switched them on) can sort and rename files too, with the same switch and only after you say yes. **Planning it tells the model that plans the task what the plan comes to, before you are
 asked:** the name of the folder, how many files would go into how many folders or get other names, the names of those folders (the ones of your rules for Downloads among them), the first names of the files (up to four of each folder,
 or the old and the new names of the first twelve), how many files are left where they are and why, and, for renaming, the steps with their words. That goes, as the result of any other step does, to a model on this PC or to the one in
-the cloud that you chose under AI ("Keep questions on this PC" rules the cloud out). The record, the audit log and what you are asked are the same as for the bar.
+the cloud that you chose under AI ("Keep questions on this PC" rules the cloud out). The record, the audit log and what you are asked are the same as for the bar. A task that began in a private session stays private: what it changes is kept in memory only, and once the session is over it can no longer look at or change files.
 
 The clipboard history (Settings > Tools > Remember what I copy, off until you turn it on) keeps the text that you copy, for you to find again and put back with a few
 words in the bar ("show my clipboard history", "copy number 2 again"). It is kept in memory, up to 50 items for a day (five pinned items for a week), and is gone when

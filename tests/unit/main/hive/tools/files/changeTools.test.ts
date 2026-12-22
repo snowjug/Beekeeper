@@ -169,7 +169,31 @@ describe('the tools that sort and rename files', () => {
     expect(planned.ok && planned.slots).toEqual({
       request: { folder: 'downloads', strategy: 'kind' },
       owner: 'task-9',
+      isPrivate: expect.any(Function) as () => boolean,
     });
+  });
+
+  it('ask whether the task is private when the command runs, and not when the call is planned', () => {
+    const { byName } = toolsOver({ 'task-1:plan-1': SAMPLE_PLAN });
+    let kept = false;
+    const context = { now: NOW, taskId: 'task-1', isPrivate: () => kept };
+    for (const [name, args] of [
+      ['plan_organize_files', { folder: 'downloads', strategy: 'kind' }],
+      [
+        'plan_rename_files',
+        { folder: 'downloads', selection: EVERY_FILE, steps: [{ op: 'case', to: 'lower' }] },
+      ],
+      ['apply_file_plan', { planId: 'plan-1' }],
+    ] as const) {
+      const tool = byName(name);
+      kept = false;
+      const planned = tool.plan(tool.args.parse(args), context);
+      if (!planned.ok) throw new Error(planned.message);
+      const slots = planned.slots as { isPrivate: () => boolean };
+      expect(slots.isPrivate()).toBe(false);
+      kept = true;
+      expect(slots.isPrivate()).toBe(true);
+    }
   });
 
   it('ask about what a stored plan comes to when it is to be done, in the words of the plan and not of a model, as a step that changes files', () => {
@@ -287,7 +311,11 @@ describe('what the commands that the tools run answer, in cards that say that no
         ...(withService ? { changes: fake.service } : {}),
       },
     });
-    const result = await module.run(slots, runContext({ services }));
+    // A call of a command says whether its task is private; one of the tests says so itself.
+    const result = await module.run(
+      { isPrivate: () => false, ...(slots as object) },
+      runContext({ services }),
+    );
     return { fake, result, cards: result.cards };
   }
 
@@ -305,7 +333,18 @@ describe('what the commands that the tools run answer, in cards that say that no
       { folder: 'downloads', strategy: 'kind' },
       'task-1',
       expect.anything(),
+      { privateTask: false },
     );
+  });
+
+  it.each([
+    ['tools-plan-organize-files', 'plan', SORT_SLOTS],
+    ['tools-plan-rename-files', 'planRename', RENAME_SLOTS],
+    ['tools-apply-file-plan', 'apply', { planId: 'plan-1', owner: 'task-1' }],
+  ] as const)('tells the engine that a private task is one (%s)', async (id, asked, slots) => {
+    const { fake } = await run(id, { ...slots, isPrivate: () => true });
+    expect(fake[asked]).toHaveBeenCalledTimes(1);
+    expect(fake[asked].mock.calls[0]?.at(-1)).toEqual({ privateTask: true });
   });
 
   it('says of a plan for renaming that files get other names, and lists the old and the new name of each', async () => {
@@ -317,7 +356,12 @@ describe('what the commands that the tools run answer, in cards that say that no
     expect(listing(cards[1]).markdown).toBe(renameLines(RENAME_PLAN));
     expect(listing(cards[1]).markdown).toContain('\u2192');
     expect(result.failed).toBeUndefined();
-    expect(fake.planRename).toHaveBeenCalledWith(RENAME_SLOTS.request, 'task-1', expect.anything());
+    expect(fake.planRename).toHaveBeenCalledWith(
+      RENAME_SLOTS.request,
+      'task-1',
+      expect.anything(),
+      { privateTask: false },
+    );
   });
 
   it.each([

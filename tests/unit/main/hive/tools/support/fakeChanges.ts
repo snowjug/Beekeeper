@@ -1,6 +1,7 @@
 import { vi } from 'vitest';
 import type {
   ApplyOutcome,
+  Asker,
   FileChanges,
   HoldReason,
   LastChange,
@@ -127,17 +128,25 @@ export const SAMPLE_SURVEY: FolderSurvey = {
 /** The service that the commands of the bar use for changing files, with spies and the answers that a test sets. */
 export function fakeChanges(options: FakeChangesOptions = {}) {
   const plan = vi.fn(
-    (_request: Parameters<FileChanges['plan']>[0], _owner: string, _signal: AbortSignal) =>
-      Promise.resolve<PlanOutcome>(options.plan ?? { ok: true, plan: SAMPLE_PLAN }),
+    (
+      _request: Parameters<FileChanges['plan']>[0],
+      _owner: string,
+      _signal: AbortSignal,
+      _asker?: Asker,
+    ) => Promise.resolve<PlanOutcome>(options.plan ?? { ok: true, plan: SAMPLE_PLAN }),
   );
   const planRename = vi.fn(
-    (_request: Parameters<FileChanges['planRename']>[0], _owner: string, _signal: AbortSignal) =>
-      Promise.resolve<PlanOutcome>(options.planRename ?? { ok: true, plan: RENAME_PLAN }),
+    (
+      _request: Parameters<FileChanges['planRename']>[0],
+      _owner: string,
+      _signal: AbortSignal,
+      _asker?: Asker,
+    ) => Promise.resolve<PlanOutcome>(options.planRename ?? { ok: true, plan: RENAME_PLAN }),
   );
   const survey = vi.fn((_folder: string, _signal: AbortSignal) =>
     Promise.resolve<SurveyOutcome>(options.survey ?? { ok: true, survey: SAMPLE_SURVEY }),
   );
-  const apply = vi.fn((_id: string, _owner: string, _signal: AbortSignal) =>
+  const apply = vi.fn((_id: string, _owner: string, _signal: AbortSignal, _asker?: Asker) =>
     Promise.resolve<ApplyOutcome>(
       options.apply ?? {
         ok: true,

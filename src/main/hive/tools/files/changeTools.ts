@@ -31,7 +31,7 @@ import {
 import type { FilePlan } from './changes/types';
 import { hiddenModule } from '../hidden';
 import type { FileChangesService } from '../services';
-import { defineTool, type HiveTool } from '../types';
+import { defineTool, type HiveTool, type ToolContext } from '../types';
 import type { FileWorkTools } from './tools';
 
 const FOLDERS = ['documents', 'desktop', 'downloads', 'pictures'] as const;
@@ -57,15 +57,20 @@ const renameArgs = z
 
 const applyArgs = z.object({ planId: z.string().min(1).max(100) }).strict();
 
-/** What the commands that the tools run are given: the request, and who owns the plan. */
+/** What the commands that the tools run are given: the request, who owns the plan, and whether the task is private (asked when the command runs). */
 interface PlanSlots<R> {
   request: R;
   owner: string;
+  isPrivate: () => boolean;
 }
 interface ApplySlots {
   planId: string;
   owner: string;
+  isPrivate: () => boolean;
 }
+
+/** A call that does not say whether its task is private is one of no private task. */
+const privacyOf = (ctx: ToolContext): (() => boolean) => ctx.isPrivate ?? (() => false);
 
 /** The plan as a model is told it: what it comes to, what it leaves, the id that applies it, and the first names. Nothing has been changed, and it says so. */
 function planCards(ctx: RunContext, plan: FilePlan): CommandResult['cards'] {
@@ -129,6 +134,7 @@ export function createFileChangeTools(
         slots: {
           request: { folder: args.folder, strategy: args.strategy },
           owner: ctx.taskId ?? NO_TASK,
+          isPrivate: privacyOf(ctx),
         } satisfies PlanSlots<{ folder: string; strategy: Strategy }>,
         gate: {
           kind: 'file.list',
@@ -157,6 +163,7 @@ export function createFileChangeTools(
         slots: {
           request: { folder: args.folder, selection: args.selection, steps: args.steps },
           owner: ctx.taskId ?? NO_TASK,
+          isPrivate: privacyOf(ctx),
         } satisfies PlanSlots<RenameRequest>,
         gate: {
           kind: 'file.list',
@@ -194,7 +201,7 @@ export function createFileChangeTools(
       return {
         ok: true,
         command: 'tools-apply-file-plan',
-        slots: { planId: args.planId, owner } satisfies ApplySlots,
+        slots: { planId: args.planId, owner, isPrivate: privacyOf(ctx) } satisfies ApplySlots,
         gate: {
           kind: 'file.move',
           summary: question.summary,
@@ -224,8 +231,13 @@ export function createFileChangeTools(
         if (refused !== null || service === undefined) {
           return refused ?? { cards: [heldCard(ctx, 'off')], failed: true };
         }
-        const { request, owner } = slots as PlanSlots<{ folder: string; strategy: Strategy }>;
-        const planned = await service.plan(request, owner, ctx.signal);
+        const { request, owner, isPrivate } = slots as PlanSlots<{
+          folder: string;
+          strategy: Strategy;
+        }>;
+        const planned = await service.plan(request, owner, ctx.signal, {
+          privateTask: isPrivate(),
+        });
         if (!planned.ok) {
           return { cards: [planRefusalCard(ctx, planned, service.folders())], failed: true };
         }
@@ -242,8 +254,10 @@ export function createFileChangeTools(
         if (refused !== null || service === undefined) {
           return refused ?? { cards: [heldCard(ctx, 'off')], failed: true };
         }
-        const { request, owner } = slots as PlanSlots<RenameRequest>;
-        const planned = await service.planRename(request, owner, ctx.signal);
+        const { request, owner, isPrivate } = slots as PlanSlots<RenameRequest>;
+        const planned = await service.planRename(request, owner, ctx.signal, {
+          privateTask: isPrivate(),
+        });
         if (!planned.ok) {
           return { cards: [planRefusalCard(ctx, planned, service.folders())], failed: true };
         }
@@ -260,10 +274,12 @@ export function createFileChangeTools(
         if (refused !== null || service === undefined) {
           return refused ?? { cards: [heldCard(ctx, 'off')], failed: true };
         }
-        const { planId, owner } = slots as ApplySlots;
+        const { planId, owner, isPrivate } = slots as ApplySlots;
         // What the plan is for is read before it is claimed: the claim takes it out of the store.
         const stored = service.peek(planId, owner);
-        const outcome = await service.apply(planId, owner, ctx.signal);
+        const outcome = await service.apply(planId, owner, ctx.signal, {
+          privateTask: isPrivate(),
+        });
         const card = appliedCard(
           ctx,
           outcome,
