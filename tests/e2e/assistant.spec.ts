@@ -134,11 +134,19 @@ test.describe('assistant bar', () => {
       const question = page.locator('[data-card-kind="confirm"]');
       await expect(question).toContainText('Paste into bkverifyto?');
       await question.getByRole('button', { name: 'Paste' }).click();
-      const refused = page.getByText('I could not bring bkverifyto to the front');
-      await expect(page.getByText('Sent to bkverifyto').or(refused)).toBeVisible();
+      // The card, not the line that is read aloud, which says the same words.
+      const card = page.locator('[data-card-kind="status"]');
+      const refused = card.getByText('I could not bring bkverifyto to the front', { exact: true });
+      await expect(card.getByText('Sent to bkverifyto', { exact: true }).or(refused)).toBeVisible();
       // Windows may not let the bar bring a window forward when a test, not a person, pressed the button.
       test.skip(await refused.isVisible(), 'Windows did not bring the window forward.');
-      await expect.poll(() => (existsSync(pasted) ? readFileSync(pasted, 'utf8') : '')).toBe(words);
+      // What did not arrive is told with what the window noted, so that a failure says why.
+      await expect
+        .poll(() => {
+          const got = existsSync(pasted) ? readFileSync(pasted, 'utf8') : '';
+          return got === words ? got : `${JSON.stringify(got)}\n${apps.said(pasted)}`;
+        })
+        .toBe(words);
     } finally {
       await launched.close();
       await apps.dispose();
@@ -208,7 +216,9 @@ test.describe('assistant bar', () => {
       await ask('start focus mode');
       await expect.poll(() => where().state).toBe('Minimized');
       const page = await ask('end focus');
-      await expect(page.getByText('Focus ended')).toBeVisible();
+      await expect(
+        page.locator('[data-card-kind="status"]').getByText(/^Focus ended/),
+      ).toBeVisible();
       // Beekeeper does not bring windows back: it stays where focus put it, and a window of the program that opens now is left alone.
       expect(where().state).toBe('Minimized');
       apps.start('bkverifyfrom', 'beekeeper e2e second window', 'paste', second);
