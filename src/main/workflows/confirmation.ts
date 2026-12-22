@@ -408,23 +408,26 @@ export const WRITE_PREVIEW_LINES = 150;
 
 /** Said above a change that is shown with marks. */
 const MARKS_SAID =
-  'Here → stands for a tab, · for a blank at the end of a line or one of several in a name, and ‹U+…› for a character by its number.';
+  'Here → stands for a tab, · for a blank at the end of a line, one of a long run of them or one of several in a name, and ‹U+…› for a character by its number.';
 /** The marks themselves, where the text has them, and blanks that are neither a space nor a tab: written by their numbers, so that a mark is always one of ours. */
 const WRITTEN_BY_NUMBER = /[‹→·]|[^\S \t\r\n]/g;
+/** A run of blanks inside a line that can be more than a line of the window holds, whose pieces would be cut down to nothing: each blank of it is marked. */
+const LONG_RUN = new RegExp(` {${LONG_BLANKS},}`, 'g');
 
 const byNumber = (character: string): string =>
   `‹U+${(character.codePointAt(0) ?? 0).toString(16).toUpperCase().padStart(4, '0')}›`;
 
 /**
- * A line of a change as it is shown, so that no two lines that differ look the same: the tabs, and the blanks at its end, which a window does not show, are marks (c-win 155019 F5, c-sec 162204 F1).
- * Its first two characters, the mark of a line that is taken out or put in, are Beekeeper's.
+ * A line of a change as it is shown, so that no two lines that differ look the same: the tabs, the blanks at its end, which a window does not show, and long runs of blanks, which would be lost where the
+ * line is broken, are marks (c-win 155019 F5, c-sec 162204 F1, c-sec 172820 F1). Its first two characters, the mark of a line that is taken out or put in, are Beekeeper's.
  */
 export function shownLine(line: string): string {
   const written = line.replace(WRITTEN_BY_NUMBER, byNumber);
   const content = written.slice(2);
   const body = content.replace(/[ \t]+$/, '');
   const end = content.slice(body.length).replace(/ /g, '·').replace(/\t/g, '→');
-  return `${written.slice(0, 2)}${body.replace(/\t/g, '→   ')}${end}`;
+  const marked = body.replace(LONG_RUN, (run) => '·'.repeat(run.length)).replace(/\t/g, '→   ');
+  return `${written.slice(0, 2)}${marked}${end}`;
 }
 
 /** A path as it is shown: a run of blanks in it is marked, so that two names never look the same (c-sec 162204 F4). */

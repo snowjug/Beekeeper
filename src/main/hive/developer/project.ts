@@ -15,6 +15,7 @@ import { replaceLines } from '@shared/hive/developer/edit';
 import {
   folderProblem,
   isSafeName,
+  isScratchName,
   isSecretName,
   isSkippedFolder,
 } from '@shared/hive/developer/paths';
@@ -92,6 +93,10 @@ export type ProjectReason =
   | 'exists'
   | 'not-utf8'
   | 'unwritable'
+  /** Windows could not put the change in place and left the file that was there under another name, where it could not be moved back from. */
+  | 'stranded'
+  /** A file that Beekeeper keeps while it changes another (`.bk-old-…`, `.bk-write-…`). */
+  | 'scratch'
   /** Right before it was put in place, a switch, the folder or read-only mode said no. */
   | 'not-allowed';
 
@@ -485,8 +490,9 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     left?: number,
     took?: (count: number) => void,
   ): Promise<Uint8Array> {
-    // Every way to the bytes of a file comes through here: a file of secrets is not read, however it was asked for.
+    // Every way to the bytes of a file comes through here: a file of secrets is not read, however it was asked for, nor one of Beekeeper's own.
     if (isSecretName(names[names.length - 1] ?? '')) refuse('secret');
+    if (isScratchName(names[names.length - 1] ?? '')) refuse('scratch');
     const no = fileRefusal(found.facts);
     if (no !== null) refuse(no);
     let file: ProjectFile;
@@ -624,6 +630,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       refuse('not-allowed');
     }
     if (result === 'exists') refuse('exists');
+    if (result === 'stranded') refuse('stranded');
     if (result !== 'moved') refuse('unwritable');
   }
 
@@ -638,6 +645,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     const name = at[at.length - 1];
     if (name === undefined) return refuse('not-a-file');
     if (isSecretName(name)) refuse('secret');
+    if (isScratchName(name)) refuse('scratch');
     const project = await open(root, check);
     const found = await walk(project, at, check);
     const no = fileRefusal(found.facts);
@@ -666,6 +674,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
             refuse('changed');
           const there = await facts(found.path);
           if (there === null || there.id !== found.facts.id) refuse('changed');
+          // Nothing of ours has it open when Windows puts the new text over it (closing it again below does nothing).
+          await file.close();
           await put(look, check, (proceed) => disk.replace(temp, found.path, proceed));
         },
       );
@@ -685,6 +695,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     const name = at[at.length - 1];
     if (name === undefined || !isSafeName(name)) return refuse('not-a-file');
     if (isSecretName(name)) refuse('secret');
+    if (isScratchName(name)) refuse('scratch');
     const project = await open(root, check);
     const above = at.slice(0, -1);
     const folder = await walk(project, above, check);
@@ -764,7 +775,12 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       }
       if (child === null || child.hidden || child.placeholder) budget.left += 1;
       else if (child.kind === 'folder' && !isSkippedFolder(name)) folders.push([name, child]);
-      else if (child.kind === 'file' && child.links === 1 && !isSecretName(name)) {
+      else if (
+        child.kind === 'file' &&
+        child.links === 1 &&
+        !isSecretName(name) &&
+        !isScratchName(name)
+      ) {
         files.push([name, child]);
       } else budget.left += 1;
     }
@@ -866,6 +882,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         const name = at[at.length - 1];
         if (name === undefined) return refuse('not-a-file');
         if (isSecretName(name)) refuse('secret');
+        if (isScratchName(name)) refuse('scratch');
         const project = await open(root, check);
         const found = await walk(project, at, check);
         const text = decode(await bytesOf(project, at, found, check));
@@ -1015,6 +1032,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         else {
           // A search that is aimed at one file says why that file is not read, as a read of it would.
           if (isSecretName(at[at.length - 1] ?? '')) refuse('secret');
+          if (isScratchName(at[at.length - 1] ?? '')) refuse('scratch');
           const no = fileRefusal(start.facts);
           if (no !== null) refuse(no);
           await look(at, start.path, start.facts, true);

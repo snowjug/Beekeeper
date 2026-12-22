@@ -72,6 +72,13 @@ describe('the question about lines that a task would write', () => {
     expect(await shownFor({ preview: [other] })).not.toBe(first);
   });
 
+  // c-sec 172820 F1: a run of blanks wider than a line of the window was cut to nothing where the line was broken, so eighty blanks looked like eight.
+  it('shows each blank of a long run inside a line', async () => {
+    const long = await shownFor({ preview: [`+ x${' '.repeat(80)}y`] });
+    expect(long).toContain('·'.repeat(80));
+    expect(long).not.toBe(await shownFor({ preview: [`+ x${' '.repeat(8)}y`] }));
+  });
+
   // c-sec 162204 F4: the name was in a title that is cut, and its blanks were made one.
   it('shows the whole path of the file, however long, with its runs of blanks marked', async () => {
     const long = `C:\\code\\${'a'.repeat(120)}\\install.ps1`;

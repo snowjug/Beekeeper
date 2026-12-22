@@ -814,7 +814,8 @@ architecture is built around "renderers cannot do anything the main process has 
   taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. Only a file that a read would give, without the
   read-only attribute, is changed, only when those lines are there exactly once and the file did not change meanwhile. The new content goes to a file of its own beside it, checked to be inside the folder, and
   is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
-  the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was. The question says when the file can run as
+  the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
+  and what that name is like). A file that Beekeeper keeps for this (`.bk-write-…`, `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
   A file that another program saves in the instant between the last look and the call is written over.

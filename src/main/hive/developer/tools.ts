@@ -134,6 +134,10 @@ export function describeRefusal(reason: ProjectReason): string {
       return 'That file is not UTF-8 text, so it is not changed.';
     case 'unwritable':
       return 'That could not be written: it may be read-only, or in use.';
+    case 'stranded':
+      return 'The file could not be changed, and Windows left it under another name beside it, which begins with .bk-old- and ends with .tmp: rename that file back, it holds the text as it was.';
+    case 'scratch':
+      return 'That is a file that Beekeeper keeps while it changes another, so it is not read.';
     case 'not-allowed':
       return 'Changing the project was not allowed any more when it came to it (a switch, the folder or read-only mode), so nothing was changed.';
   }
