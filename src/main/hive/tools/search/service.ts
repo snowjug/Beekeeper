@@ -87,6 +87,8 @@ export interface AppSearch {
     limit?: number,
     options?: { indexedOnly?: boolean },
   ): Promise<readonly { app: { name: string }; score: number }[]>;
+  /** Waits (at most `waitMs`) until the packaged apps are listed; without it they are taken to be. */
+  packagedAppsListed?(waitMs: number): Promise<boolean>;
 }
 
 export interface UniversalSearch {

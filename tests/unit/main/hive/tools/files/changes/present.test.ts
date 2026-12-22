@@ -357,10 +357,10 @@ describe('what is said of a change that was taken back', () => {
     expect(status(undoneCard(ctx, undone())).detail).toBeUndefined();
     expect(status(undoneCard(ctx, undone({ restored: 1 }))).title).toBe('Put back 1 file');
     expect(status(undoneCard(ctx, undone({ restored: 5, left: 2 }))).detail).toBe(
-      '2 files stayed where they are: changed since, not there any more, or the old place is taken.',
+      '2 files stayed where they are: changed since, or not there any more.',
     );
     expect(status(undoneCard(ctx, undone({ restored: 6, left: 1 }))).detail).toBe(
-      '1 file stayed where it is: changed since, not there any more, or the old place is taken.',
+      '1 file stayed where it is: changed since, or not there any more.',
     );
   });
 

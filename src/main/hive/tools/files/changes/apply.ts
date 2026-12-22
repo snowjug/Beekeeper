@@ -83,6 +83,15 @@ async function retried(
   return back;
 }
 
+/**
+ * Whether the folder at the path is the very one that the change made: a folder that took its place since is someone else's, and one whose identity was not recorded cannot be told from it, so both
+ * are left.
+ */
+async function isMadeByChange(ops: FileOpsPort, batch: UndoBatch, path: string): Promise<boolean> {
+  const id = batch.folderIds?.[path];
+  return id !== undefined && (await ops.facts(path))?.id === id;
+}
+
 export interface ApplyEnv {
   ops: FileOpsPort;
   journal: UndoJournal;
@@ -112,6 +121,8 @@ export interface Applied {
   unmade?: number;
   /** How many of the files counted in `skipped` were left because their folder could not take them any more (hidden, only in the cloud, a link, protected or gone). Not there when there is none. */
   shut?: number;
+  /** How many of the files counted in `skipped` were left because something else has, by now, the name that they would get. Not there when there is none. */
+  taken?: number;
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
@@ -140,10 +151,15 @@ export async function applyPlan(
   // Every move is looked at once more before anything is done: what has changed since the plan was made is left out of the record, so that the record says what will be done.
   const folderOf = new Map(plan.moves.map((move) => [move.from, move.folder]));
   const recorded: RecordedMove[] = [];
+  /** The files that are left because something else has the name that they would get. */
+  let taken = 0;
   for (const move of plan.moves) {
     if (signal.aborted) return 'stopped';
     if (!sameFile(await ops.facts(move.from), move.was)) continue;
-    if (!(await placeIsFree(ops, move.from, move.to, move.was.id))) continue;
+    if (!(await placeIsFree(ops, move.from, move.to, move.was.id))) {
+      taken += 1;
+      continue;
+    }
     recorded.push({ from: move.from, to: move.to, was: move.was, state: 'planned' });
   }
 
@@ -156,6 +172,8 @@ export async function applyPlan(
     madeFolders: [],
     moves: recorded,
     state: 'applying',
+    // Said to have left some of it until the end says otherwise, so that a change that is cut off has.
+    ...(plan.asked === undefined ? {} : { asked: { ...plan.asked, more: true } }),
   };
   if (!(await journal.begin(batch, origin))) return 'no-record';
 
@@ -210,7 +228,11 @@ export async function applyPlan(
           unmade.add(folder.name.toLowerCase());
           break;
         }
-        if (made === 'made') batch.madeFolders.push(path);
+        if (made === 'made') {
+          batch.madeFolders.push(path);
+          const id = (await ops.facts(path))?.id;
+          if (id) batch.folderIds = { ...batch.folderIds, [path]: id };
+        }
         if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) {
           refused.add(folder.name.toLowerCase());
           break;
@@ -275,6 +297,7 @@ export async function applyPlan(
         failed += 1;
       } else {
         move.state = 'skipped';
+        if (result === 'exists') taken += 1;
       }
       sinceSave += 1;
       if (sinceSave >= env.saveEvery) {
@@ -315,6 +338,7 @@ export async function applyPlan(
           (folder) => folder === relative || folder.startsWith(`${relative}\\`),
         );
         if (holdsFiles) continue;
+        if (!(await isMadeByChange(ops, batch, path))) continue;
         if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) continue;
         const removal = await ops.removeFolderIfEmpty(path, proceed);
         if (removal === 'held') break;
@@ -324,6 +348,9 @@ export async function applyPlan(
       }
     } finally {
       batch.state = 'done';
+      if (batch.asked !== undefined) {
+        batch.asked = { ...batch.asked, more: plan.capped || moved < plan.moves.length };
+      }
       await journal.save(batch);
     }
   }
@@ -336,6 +363,7 @@ export async function applyPlan(
     ...(stranded.size > 0 ? { stranded: stranded.size } : {}),
     ...(notMade > 0 ? { unmade: notMade } : {}),
     ...(shutOut > 0 ? { shut: shutOut } : {}),
+    ...(taken > 0 ? { taken } : {}),
     stoppedBy,
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))
@@ -346,8 +374,10 @@ export async function applyPlan(
 
 export interface Undone {
   restored: number;
-  /** Files that were not put back: they are gone, they changed since they were moved, or something is at their old place. */
+  /** Files that were not put back: they are gone, they changed since they were moved, something is at their old place, or they could not be read or moved now. */
   left: number;
+  /** How many of those counted in `left` stay in the record, for another undo to try (not the `stranded`, which are told of by themselves). Not there when there is none. */
+  kept?: number;
   /** How many of those counted in `left` wait under the name that they wait under (`waitingPathOf`), for the next undo to put back. Not there when there is none. */
   stranded?: number;
   stoppedBy: 'stop' | 'hold' | null;
@@ -373,7 +403,11 @@ export async function undoBatch(
   let restored = 0;
   let left = 0;
   let stranded = 0;
+  /** Of the `left`, the ones that are let go of: no other undo looks for them. */
+  let gone = 0;
   let stoppedBy: Undone['stoppedBy'] = null;
+  /** Whether every folder that the change made has been looked at: when a stop, a hold or a disk that fails cuts that off, the rest is for another undo. */
+  let cleared = batch.kind !== 'organize';
   const stays = (folder: string): Promise<boolean> =>
     folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
   /** A file that waits under its name, taken back to the name that it had, tried again while it is held. */
@@ -412,6 +446,7 @@ export async function undoBatch(
       /** A move that can never be taken back is let go of, and told of: a move that the record has as planned may have been made, and the file that it was for is not where it was wanted. */
       const letGo = (): void => {
         left += 1;
+        gone += 1;
         move.state = 'skipped';
       };
       /** The file is where it came from already: a move that was made is done, and one that was not never was. */
@@ -525,18 +560,39 @@ export async function undoBatch(
     }
     // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
     if (stoppedBy === null && batch.kind === 'organize') {
+      let cut = false;
       for (const path of [...batch.madeFolders].reverse()) {
-        // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
-        // hold has come: nothing on the disk is changed after that.
-        if (!proceed()) break;
+        // Only the folder that the change made, and only while it is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not
+        // once a stop or a reason to hold has come: nothing on the disk is changed after that.
+        if (!proceed()) {
+          cut = true;
+          break;
+        }
+        if (!(await isMadeByChange(ops, batch, path))) continue;
         if (!(await stays(path))) continue;
-        if ((await ops.removeFolderIfEmpty(path, proceed)) === 'held') break;
+        const removal = await ops.removeFolderIfEmpty(path, proceed);
+        if (removal === 'held') {
+          cut = true;
+          break;
+        }
+        if (removal === 'removed' || removal === 'missing') {
+          batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+        }
       }
+      cleared = !cut;
     }
   } finally {
     const open = batch.moves.some((move) => move.state === 'moved' || move.state === 'planned');
-    batch.state = open ? 'partly-undone' : 'undone';
+    // Folders that were not looked at yet are still to be undone.
+    batch.state = open || (!cleared && batch.madeFolders.length > 0) ? 'partly-undone' : 'undone';
     await env.journal.save(batch);
   }
-  return { restored, left, ...(stranded > 0 ? { stranded } : {}), stoppedBy };
+  const kept = left - gone - stranded;
+  return {
+    restored,
+    left,
+    ...(kept > 0 ? { kept } : {}),
+    ...(stranded > 0 ? { stranded } : {}),
+    stoppedBy,
+  };
 }

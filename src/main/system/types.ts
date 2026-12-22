@@ -153,6 +153,8 @@ export interface SystemApi {
    * apps (which are listed after the others).
    */
   findApps(query: string, limit?: number, options?: { indexedOnly?: boolean }): Promise<AppMatch[]>;
+  /** Waits (at most `waitMs`) until the packaged apps are part of what `findApps` looks in; false when they are not yet. */
+  packagedAppsListed?(waitMs: number): Promise<boolean>;
   /**
    * The installed apps that start a program, told by what each starts and never by what it is called: a shortcut of the Start menu by where it leads, a built-in app by the program that shows its windows, a packaged app by the
    * programs that its name stands for. `program` is the name of the program's file ("winword", and "WINWORD.EXE" is the same), as a window of it has: it is no name of an app, and `findApps` does not find an app by it. The one

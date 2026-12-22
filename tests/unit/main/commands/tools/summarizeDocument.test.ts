@@ -72,6 +72,7 @@ function fakeSummaries(
         request: { messages: [] },
         private: false,
         session: 0,
+        since: 0,
       };
       return Promise.resolve({ ok: true, prepared });
     },

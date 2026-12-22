@@ -35,7 +35,7 @@ import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
-import { directoryNameOf, foldersOf } from './userFolders';
+import { directoryNameOf, folderNamed, foldersOf } from './userFolders';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
 import { registerWorkspacesHandlers } from './workspaces/handlers';
@@ -216,6 +216,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
   const journal = createUndoJournal({ storage: ports.storage, isPrivate: ports.isPrivate, now });
   // Sorting, renaming, undoing and removing copies are one at a time, whichever engine does them.
   const oneAtATime = createOneAtATime();
+  const userFolders = () => foldersOf(deps.files);
   const engine = createFileChanges({
     ops: ports.ops,
     roots: () => deps.files.roots(),
@@ -226,10 +227,12 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     newId: ports.newId,
     hold,
     rules: () => deps.settings().tools.downloadRules,
+    // The rules are for the folder that Windows calls Downloads, whatever its directory is called.
+    isDownloads: (root) =>
+      folderNamed(userFolders(), 'Downloads')?.path.toLowerCase() === root.toLowerCase(),
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
     oneAtATime,
   });
-  const userFolders = () => foldersOf(deps.files);
   const folders = (): string[] => userFolders().map((folder) => folder.name);
   // The engines find a folder by the name of its directory, which for a folder that was moved is not the name that a request says.
   const onDisk = <R extends { folder: string }>(request: R): R => ({
@@ -261,15 +264,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
   return {
     service: {
       ...engine,
-      plan: (request, owner, signal, asker) => {
-        const found = onDisk(request);
-        // The engine takes the rules for any directory that is called Downloads: only the folder of downloads may ask for them.
-        const another =
-          request.strategy === 'rules' &&
-          request.folder.toLowerCase() !== 'downloads' &&
-          found.folder.toLowerCase() === 'downloads';
-        return engine.plan(another ? request : found, owner, signal, asker);
-      },
+      plan: (request, owner, signal, asker) => engine.plan(onDisk(request), owner, signal, asker),
       planRename: (request, owner, signal, asker) =>
         engine.planRename(onDisk(request), owner, signal, asker),
       survey: (folder, signal) => engine.survey(directoryNameOf(userFolders(), folder), signal),
