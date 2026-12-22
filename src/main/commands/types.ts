@@ -34,6 +34,8 @@ export interface ParseContext {
   now: Date;
   /** Most recent turn last, at most 5. */
   turns: readonly ConversationTurn[];
+  /** The words that these were read from name the user's own things (`lib/thisPc.ts`): no command that sends words out takes them. */
+  keepWords?: boolean;
 }
 
 export interface CommandMatch<S> {
