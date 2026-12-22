@@ -136,7 +136,9 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   /** The scope of the request that a check is made for; how its privacy is asked again is kept with the request. */
   const scopeFor = (taskId: string, isPrivate: (() => boolean) | undefined): string => {
     const scope = taskScope(taskId);
-    if (isPrivate !== undefined) service.notePrivacy(scope, isPrivate);
+    service.notePrivacy(scope, isPrivate ?? (() => false));
+    // Planned in a private session: private for the doctor after it ends too.
+    if (privateNow()) service.privateBegan();
     return scope;
   };
   /** Whether nothing of the request may be kept now: a step of it was planned private, or a private session is on. */
@@ -377,6 +379,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
               return { ok: false, message: describeNoReport('private') };
             }
             const scope = taskScope(ctx.taskId);
+            // A private session that came and went during the request keeps its report from being written too.
+            if (service.privacyOf(scope)()) {
+              return { ok: false, message: describeNoReport('private') };
+            }
             const kept = service.reportOf(scope);
             if (kept.checks.length === 0 && kept.fixes.length === 0) {
               return { ok: false, message: describeNoReport('empty') };

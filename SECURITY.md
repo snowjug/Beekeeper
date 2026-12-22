@@ -1004,7 +1004,8 @@ architecture is built around "renderers cannot do anything the main process has 
   be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
   name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends (dated by when it was seen), under the store's
   epoch of the task's first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90 days are taken out of the file at the start, every few hours,
-  when the page is read and when a check uses it. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
+  when the page is read and when a check uses it. A private session that begins while the doctor is working for a request keeps that request private for the doctor after the session has ended too: nothing of it is
+  remembered, said from memory or saved in a report. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
   found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
 - **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,

@@ -90,6 +90,10 @@ describe('app.ts puts the PC doctor in', () => {
     expect(registered[0]?.['cancel']).toBe('() => doctor.service.cancelAll()');
   });
 
+  it('tells the doctor of a private session that begins, so that what it is doing stays private after it ends', () => {
+    expect(app.text).toContain('if (on) doctor.service.privateBegan();');
+  });
+
   it('ends what it is doing, and voids what it offered, when it is switched off, and only then', () => {
     const [change] = callbacksOf('settings.onChange');
     if (change === undefined) throw new Error('nothing is told of a change of the settings');
