@@ -85,7 +85,10 @@ export interface HiveToolsDeps {
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
   /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
-  transfer?: Pick<TransferDeps, 'windows' | 'pasteKeys' | 'programsOfName' | 'mayPaste' | 'audit'>;
+  transfer?: Pick<
+    TransferDeps,
+    'windows' | 'pasteKeys' | 'copyKeys' | 'holdBar' | 'programsOfName' | 'mayPaste' | 'audit'
+  >;
 }
 
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
@@ -452,6 +455,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     noteForeground() {
       windows?.noteForeground();
+      transfer?.noteForeground();
     },
     refresh() {
       changes?.refresh();

@@ -1542,12 +1542,17 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Everyday tools (HiveTools): pasting what was copied into another app (TO-18).** It is off until you turn it on (Settings > Tools > Paste into other apps). It is a command of the bar only, for no model or task,
   and the words have to name the clipboard or an item of the history's list, and an app. The app is found by the name of its program (or a known name of it, "word" for winword.exe), never by the title of a window,
   and the frontmost of its windows is taken; a minimized or missing one is said so. Nothing is pasted into a terminal (by its program or by its window class, whatever runs in it), a remote desktop or a virtual
-  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or a program that
-  runs as administrator (Windows would drop the keys); an editor with a terminal inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
+  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or, while Beekeeper
+  does not run as administrator, a program that does (or one that will not say): Windows would drop the keys, and a Beekeeper that you run as administrator can paste into such a window. An editor with a terminal
+  inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
   step of a task (`pasteRules`), but not the clipboard permission of the tasks: you asked for this one. The copy is read through the same gate as rewriting it (TO-05). **Nothing happens before the yes** to a
   card that shows the window, how much and how it begins; at the yes the window (its process, program and title), the rules, the switch, read-only mode and the copy (the clipboard's change number, or the item)
   are looked at again, and the keys are sent only while that window is in front and the clipboard holds what was shown. Your clipboard is not written again (Ctrl+V pastes what is there); an item of the history is
-  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **What it does not cover:**
+  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **Taking a selection** ("copy
+  the selected text from Chrome into Notepad", or "the selected text into …" for the window that was in front when the bar was opened, noted only while the switch is on) is one more step before the question: the
+  source window is brought to the front and Ctrl+C is pressed there, only while it is still in front with the title that the rules were asked about, and the copy is taken only when it is that program's and the
+  same gate lets it be read. No Ctrl+C is pressed in a terminal or an editor with a terminal inside (it stops what runs), a remote desktop, a password manager or another program left alone. The copy stays on
+  your clipboard, and the log says which program it was copied from. **What it does not cover:**
   Beekeeper cannot see where the cursor is, so a paste can go to a browser's address bar (its suggestions get the text) or a chat box, and it cannot tell that a paste landed ("I pressed Ctrl+V"). Not yet seen on
   Windows.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in

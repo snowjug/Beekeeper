@@ -3303,12 +3303,15 @@ into.
 3. With **Remember what I copy** on and two copies kept, `show my clipboard history`, then `paste item 2 into Notepad`: item 2 is pasted, and pasting once more by hand (Ctrl+V) gives item 2 again.
 4. The wrong window: close Word, keep a browser tab titled "Reset your password" open and ask `paste what I copied into Word`: "I see no open window of word", and nothing moves. Minimize Notepad and ask for it: "notepad is minimized".
 5. Never: ask to paste into the Command Prompt (`cmd`), Windows Terminal (`windows terminal`), a Python console, `file explorer`, a remote desktop window and your password manager: each is refused and nothing is typed. With two lines copied,
-   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused.
+   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused (with Beekeeper started as usual; a Beekeeper that you run as administrator can paste into it).
 6. Changed since the question: ask to paste into Notepad, then copy something else before pressing **Paste**: "The clipboard changed". Ask again, switch Notepad to another file (another tab) before pressing it: "The window changed".
 7. Guardian: give Notepad **Never** in Settings > Guardian > Rules for apps: "Guardian does not allow this". Read-only mode on: the paste is refused before it asks. In a private session (GU-14) the audit log has no words for the paste; otherwise
    it has "Pasting N characters of what was copied into notepad" and no word of the text.
 8. A browser: ask to paste into the browser with the cursor in the address bar: the card warns that the text goes to the search suggestions there.
 9. Held keys: press **Paste** while holding Ctrl or Shift: nothing is pasted, or it waits until you let go (write down which).
+10. A selection: select a sentence in the browser, open the bar over it and type `copy the selected text into Notepad`: the browser stays selected, the bar stays, the card says "selected in chrome" and that your clipboard now holds it; **Paste** puts it in
+    Notepad. `copy the selected text from Word into Notepad` with text selected in a Word window behind others does the same. With nothing selected: "Nothing was copied". In VS Code and in a Command Prompt: nothing is pressed (a running
+    command keeps running).
 
 ### TO-10: Window management and arrangement
 
