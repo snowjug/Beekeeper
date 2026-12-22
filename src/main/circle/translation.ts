@@ -79,19 +79,29 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
   ].flatMap(hiddenWords);
 }
 
+/** A hidden value of this many characters or more is held back also inside a longer word. */
+const INSIDE_LENGTH = 4;
+
 /**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
- * held back wherever it is repeated.
+ * held back wherever it is repeated, also inside a longer word: the overlay joins a word broken over two lines, and
+ * punctuation may stand against it.
  */
 export function sensitivePieces(
   pieces: readonly string[],
   secrets: Iterable<string> = [],
 ): Set<number> {
   const hidden = new Set([...secrets, ...[...pieces, pieces.join('\n')].flatMap(hiddenWords)]);
+  // A value that was read broken at the end of a line has a hyphen that the joined word has not.
+  const inside = [...hidden]
+    .map((word) => word.replace(/-$/u, ''))
+    .filter((word) => word.length >= INSIDE_LENGTH);
+  const isHidden = (word: string): boolean =>
+    hidden.has(word) || inside.some((value) => word.includes(value));
   const found = new Set<number>();
   pieces.forEach((text, index) => {
-    if (wordsOf(text).some((word) => hidden.has(word))) found.add(index);
+    if (wordsOf(text).some(isHidden)) found.add(index);
   });
   return found;
 }

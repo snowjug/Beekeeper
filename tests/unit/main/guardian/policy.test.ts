@@ -125,6 +125,9 @@ describe('the autonomy levels', () => {
     ['power.shutdown', 'ask-risky', 'none', 'ask', 'always-ask'],
     ['trash.empty', 'ask', 'none', 'ask', 'always-ask'],
     ['trash.empty', 'suggest', 'none', 'deny', 'suggest-only'],
+    ['code.run', 'allow-list', 'allow', 'ask', 'always-ask'],
+    ['code.run', 'ask-risky', 'none', 'ask', 'always-ask'],
+    ['code.run', 'suggest', 'none', 'deny', 'suggest-only'],
   ];
 
   it.each(rows)('%s at "%s" with app rule %s -> %s (%s)', (kind, autonomy, rule, verdict, code) => {

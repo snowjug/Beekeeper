@@ -133,7 +133,9 @@ the worst. The roadmap asks for this number to be published with the release.
     (`net use X: \\server\share`) and a file `sharecheck.txt` on it, make a link with `mklink /D "%USERPROFILE%\Documents\Share link" X:\`
     (it needs Developer Mode or an administrator), ask `find files named sharecheck`: the card says nothing matches, and asking to open
     `%USERPROFILE%\Documents\Share link\sharecheck.txt` is refused. This relies on `GetDriveTypeW` saying that `X:` is a network drive,
-    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`.
+    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`. The same with
+    `subst Y: \\server\share` (or `subst Y: X:\`) and a link to `Y:\` is refused too; `npm run verify:windows` asks Windows what a
+    letter that `subst` made stands for (the administrative share of this PC stands in for a server).
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
     `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
     is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File
@@ -636,16 +638,16 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 `npm run test:e2e` runs the flow of steps 1, 2 and 5, and a part of step 3, in the app with a model server of the test on
 this PC (`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
-original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another or
-leaves the screen, a trembling click keeps the translation, and Enter on **Results** takes the keyboard there. What is left
-for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
+original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another,
+leaves the screen or is under the bar, a trembling click keeps the translation, and Enter on **Results** takes the keyboard
+there. What is left for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
 
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
    Hindi by …, on this PC" (or "in the cloud"). Check that the boxes cover their originals at 150 % scaling and on a second
-   monitor, and that none lies on another or leaves the screen: a piece that does not fit is kept in the original, said in
-   the bar and listed in **Results**.
+   monitor, and that none lies on another, leaves the screen or is under the bar: a piece that does not fit is kept in the
+   original, said in the bar and listed in **Results**. The bar stands at the bottom, or else where no translation is.
 2. Press **Show original**, then **Show translation**; **Results** lists the translations (with the keyboard there); **Show
    on the screen** puts the results away again; the ✕ of the bar dismisses the selection; Esc closes the overlay.
 3. Click the selection without moving it, also with a slightly shaky hand: the translation stays. Move or resize it: the
@@ -1178,7 +1180,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
 restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
 arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
-follow-ups of the other steps need the real service and folders.
+follow-ups of the other steps need the real service and folders. `npm run verify:windows` runs steps 8 and 9 against the real files of Windows (`tests/windows/extras/context.windows.test.ts`).
 
 1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
 2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
@@ -1192,6 +1194,9 @@ follow-ups of the other steps need the real service and folders.
 8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
    `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
    conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
+9. With the switch on, ask something, then keep the erase mark from being removed (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context.erase", 'OpenOrCreate', 'Read', 'ReadWrite')`), start a private session and end it, ask `weather in Paris`, quit from the tray, start again and ask
+   `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
 
 ## HiveMemory
 
@@ -2001,6 +2006,11 @@ checks on the real file system that a junction, a hidden file and a file with tw
 8. Switch **Let tasks change files of that folder** on and ask `in my project, change the price in src\price.ts to 2`: a window of Windows opens over the bar with the lines marked `-` and `+`. Press Cancel: the file
    is unchanged. Ask again and go on to **Allow**: the file has the new lines, its line breaks as before (check in an editor that shows them). Ask to make a new file `src\notes.txt`, and then to make it again: the
    second says that there is a file of that name. Ask to change `.env`: refused. Press Esc while the window is open: it closes and nothing changes.
+9. In the folder put a small test: `package.json` with `"scripts": { "test": "node test.js" }` and `test.js` that prints a line and ends with `process.exit(1)`. Under the folder type `npm test` in **Test command**, then ask
+   `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
+   `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
+   Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
+   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system.
 
 ### AG-04: The Vision Bee looks at the screen
 
@@ -2535,7 +2545,7 @@ Set-up: Settings > Doctor on and **Tell me when something needs attention** on; 
 
 ### DO-11: What kept happening over time
 
-`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder. The rest needs hours and Electron:
+`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder; it also holds a file of the history open in another program and checks that the history stays closed until the file is let go and can be removed. The rest needs hours and Electron:
 
 Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 
@@ -2800,8 +2810,8 @@ told, which a model may or may not repeat: the audit log (Settings > Guardian > 
    window, ask `look at my screen and tell me exactly what the Notepad window says`. The answer has no password and no number (it may say that lines are blacked out). Ask the same with the switch off:
    the answer may repeat them. With the switch on, open a picture of a card number in a viewer (not Notepad): its digits, as far as they are read, are blacked out; note here what the reading missed.
    An answer does not show what was sent (Notepad is read without a picture), so check the picture itself: in a terminal in the repository run `node scripts/record-model-pictures.mjs --out C:\bk-pictures` (it passes each request on to Ollama on this PC and writes every picture of it there),
-   write `password: hunter2swordfish` and `4111 1111 1111 1111` in large letters in Paint, save the picture and open it in Photos, set **Address of Ollama** (Settings > AI > Language models) to `http://127.0.0.1:18789/v1`, and ask `look at my screen and tell me what the picture says`. The task card shows the step
-   "Look at the screen". In the pictures of `C:\bk-pictures` the password and the digits are filled with opaque black, as far as they were read, and the rest of the screen is as it was; the answer has neither. With the switch off the new picture is not painted over. Set the address back, stop the script (Ctrl+C) and delete `C:\bk-pictures`.
+   then **minimise that terminal** without closing it (Beekeeper takes no picture while a terminal is on the screen, even covered by another window). Write `password: hunter2swordfish` and `4111 1111 1111 1111` in large letters in Paint, save the picture and open it in Photos, set **Address of Ollama** (Settings > AI > Language models) to `http://127.0.0.1:18789/v1`, and ask `look at my screen and tell me what the picture says`. The task card shows the step
+   "Look at the screen", and `C:\bk-pictures` gets a new picture each time. In it the password and the digits are filled with opaque black, as far as they were read, and the rest of the screen is as it was; the answer has neither. With the switch off the next new picture is not painted over. Set the address back, stop the script (Ctrl+C) and delete `C:\bk-pictures`.
 7. (A bee, and the memories.) With the bees on (see AG-02) and the switch on, ask `check the weather in Paris using a scout bee and tell it that my card is 4111 1111 1111 1111`. If the planner passes
    the number on in its note to the bee (a model may not), the audit log has a line "tool: 1 value hidden (1 card number) from the model" and nothing of the number. With the memory on (Settings > Memory)
    and the switch on, type `remember that my reimbursement IBAN is ES91 2100 0418 4502 0005 1332`: the list of memories shows it whole, and a task that is planned afterwards is given `[account number hidden]` in its place (a model that
@@ -3296,7 +3306,7 @@ and one that is marked as private is not (the model is a stand-in), and the end-
 
 Set-up: the packaged app on a Windows 11 PC with **Paste into other apps** switched on in Settings > Tools (off at a fresh install: look first that `paste what I copied into Notepad` says "Pasting into other apps is off"). Notepad, Word (or
 WordPad), a browser, Windows Terminal or a Command Prompt, VS Code if you have it. Nothing of this was run on Windows when it was written. `npm run verify:windows` checks with the real window classes that a console window is never pasted
-into.
+into, and pastes a copy and a selection from one small app of its own into another with the engine and adapters of the app.
 
 1. Copy a sentence in Notepad, open an empty Word document and click in it. Type `paste what I copied into Word`: a card "Paste into winword?" shows the window's title, how much and the beginning of the text, and says that your clipboard is
    not changed. Press **Paste**: Word comes to the front and the sentence is where the cursor was; the bar says "Sent to winword". History holds your words and that it was asked, nothing of the text.
@@ -3478,7 +3488,7 @@ Set-up: Settings > Tools > **Meetings and daily routines** on. It is the daily b
 
 1. Say (or type) `start a meeting for 2 minutes`: "Meeting started", with a button for focus mode (nothing starts by itself). Two minutes later the timer "Meeting ends" rings.
 2. `meeting note: we ship on Friday` and `action item: send the report` by voice: each says it was noted, and `show my notes` lists them as "Meeting <time>: ..." and "Action (meeting <time>): ...".
-3. `end the meeting`: the summary has both, and the button **Remind me tomorrow: send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
+3. `end the meeting`: the summary has both (action items numbered), and the button **Remind me tomorrow (item 1): send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
 4. `wrap up my day`: tomorrow's reminders, the timers still to come today and the notes of today.
 5. Switch the tool off: `start a meeting` goes where it went before (it may open an app called "meeting") and says that the switch is off.
 

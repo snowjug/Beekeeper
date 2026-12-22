@@ -129,6 +129,18 @@ test.describe('workflows', () => {
         'E2E note',
       );
 
+      // At the smallest size of the window the words of the row keep their room beside its four actions.
+      await launched.app.evaluate(({ BrowserWindow }) => {
+        BrowserWindow.getAllWindows()
+          .find((win) => win.webContents.getURL().includes('/settings/index.html'))
+          ?.setSize(780, 560);
+      });
+      const words = page
+        .getByRole('listitem')
+        .filter({ has: row })
+        .getByText(/^1 step · /);
+      await expect.poll(async () => (await words.boundingBox())?.width ?? 0).toBeGreaterThan(240);
+
       await page.getByRole('button', { name: 'Undo: E2E note' }).click();
       await expect(page.getByText('Put back 1 change.')).toBeVisible();
       await expect.poll(() => notes(launched)).not.toContain('Priya');

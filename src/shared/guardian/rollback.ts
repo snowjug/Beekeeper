@@ -188,6 +188,7 @@ export const NOT_UNDONE: Readonly<Partial<Record<ActionKind, string>>> = {
   'message.send': 'A message that was sent cannot be taken back.',
   'note.clear': 'The notes are removed for good.',
   'system.setting': 'A setting of Windows is not put back by Beekeeper.',
+  'code.run': 'What a command did is not kept by Beekeeper.',
   'system.theme': 'The theme as it was is not kept: switch it back yourself.',
   'power.lock': 'Sign in again to get back to your session.',
   'app.forceClose': 'Open the program again yourself. What was not saved in it is lost.',

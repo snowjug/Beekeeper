@@ -79,6 +79,7 @@ function restricts(patch: SettingsPatch): boolean {
     patch.ai?.agentDeveloper !== undefined ||
     patch.ai?.agentDeveloperEdits !== undefined ||
     patch.ai?.developerFolder !== undefined ||
+    patch.ai?.developerTestCommand !== undefined ||
     patch.ai?.agentPlugins !== undefined ||
     patch.ai?.guardianReview !== undefined ||
     patch.ai?.guardianReviewRequired !== undefined ||

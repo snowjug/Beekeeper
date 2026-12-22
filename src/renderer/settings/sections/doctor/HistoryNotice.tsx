@@ -42,14 +42,21 @@ export function HistoryNotice() {
     await load();
   };
 
-  if (!left) return null;
   return (
-    <InlineNotice
-      tone="warning"
-      action={<LinkButton onClick={() => void remove()}>Try again</LinkButton>}
-    >
-      The history of how busy this PC is could not be deleted completely. Nothing of it is used or
-      added to until it is; Beekeeper tries again every hour and when it starts.
-    </InlineNotice>
+    <>
+      {/* There before the warning is, so that a screen reader is told when it comes (c-ui 173820 F2). */}
+      <span role="status" className="sr-only">
+        {left ? 'Deleting the history did not finish.' : ''}
+      </span>
+      {left ? (
+        <InlineNotice
+          tone="warning"
+          action={<LinkButton onClick={() => void remove()}>Try again</LinkButton>}
+        >
+          The history of how busy this PC is could not be deleted completely. Nothing of it is used
+          or added to until it is; Beekeeper tries again every hour and when it starts.
+        </InlineNotice>
+      ) : null}
+    </>
   );
 }

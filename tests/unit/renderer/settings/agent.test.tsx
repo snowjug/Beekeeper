@@ -13,6 +13,7 @@ import {
   wholeNumber,
 } from '@renderer/settings/lib/agent';
 import {
+  asPatch,
   clearToasts,
   makeView,
   renderWithController,
@@ -334,6 +335,36 @@ describe('Let tasks read a project folder', () => {
       within(card()).getByText(/a file is changed only after you confirmed it\./),
     ).toBeInTheDocument();
     expect(within(card()).queryByText(/Nothing in the folder is changed or run/)).toBeNull();
+    h.stop();
+  });
+
+  // AG-07c: the command is the user's own words; empty, nothing is run.
+  it('takes the test command of the folder, says what it means to set one, and saves nothing until it is left', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(
+      withAi({
+        llmProviders: [OLLAMA],
+        agentEnabled: true,
+        agentDeveloper: true,
+        developerFolder: 'C:\\Users\\Ana\\code\\shop',
+      }),
+    );
+    const field = within(card()).getByRole('textbox', { name: 'Test command of the project' });
+
+    expect(field).toHaveValue('');
+    expect(
+      within(card()).getByText(/It runs the code of the project with your rights/),
+    ).toBeInTheDocument();
+    await user.type(field, 'npm test');
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    await user.tab();
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { developerTestCommand: 'npm test' } }]),
+    );
+    expect(
+      within(card()).getByText(/the test command below is run only after you confirmed it\./),
+    ).toBeInTheDocument();
     h.stop();
   });
 });
@@ -676,4 +707,62 @@ describe('the helpers of the card', () => {
       '30',
     ]);
   });
+});
+
+// c-adv 181305 F2, c-cor 183957 F1: the main process keeps what restricts in memory though the disk refused it, so the row that held the only word that it comes back on went with the new value.
+describe('a restriction of the tasks that could not be saved', () => {
+  const FOLDER = 'C:\\Users\\Ana\\code\\shop';
+  const FAILED = 'Beekeeper could not save that setting to your disk.';
+  type User = ReturnType<typeof userEvent.setup>;
+
+  it.each<[string, Partial<View['ai']>, (user: User) => Promise<void>]>([
+    [
+      'reading web pages',
+      { agentReadPages: true },
+      (user) => user.click(screen.getByRole('switch', { name: 'Let tasks read web pages' })),
+    ],
+    [
+      'reading the project folder',
+      { agentDeveloper: true },
+      (user) => user.click(screen.getByRole('switch', { name: 'Let tasks read a project folder' })),
+    ],
+    [
+      'the project folder',
+      { developerFolder: FOLDER },
+      (user) => user.click(screen.getByRole('button', { name: 'Remove folder' })),
+    ],
+    [
+      'the Guardian Bee',
+      { guardianReview: 'every' },
+      (user) => user.selectOptions(screen.getByRole('combobox', { name: 'Guardian Bee' }), 'off'),
+    ],
+    [
+      'the plug-ins',
+      { agentPlugins: true },
+      (user) => user.click(screen.getByRole('switch', { name: 'Let tasks use plug-ins' })),
+    ],
+  ])(
+    'says so where it was made, though nothing else keeps it there: %s',
+    async (_what, ai, off) => {
+      const user = userEvent.setup();
+      let view = makeView(withAi(ai));
+      const h = await startController({
+        view,
+        handlers: {
+          'settings:get': () => view,
+          'settings:update': (patch) => {
+            view = applyPatch(view, asPatch(patch));
+            throw new Error(`Error invoking remote method 'settings:update': Error: ${FAILED}`);
+          },
+          'plugins:list': () => ({ folder: 'C:\\Users\\Ana\\plugins', plugins: [] }),
+        },
+      });
+      renderWithController(<AiSection />, h.controller);
+
+      await off(user);
+
+      expect(await screen.findByText(FAILED)).toBeInTheDocument();
+      h.stop();
+    },
+  );
 });

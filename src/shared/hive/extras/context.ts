@@ -47,6 +47,8 @@ export const ContextFileSchema = z
   .object({
     version: z.literal(CONTEXT_FILE_VERSION),
     turns: z.array(KeptTurnSchema).max(CONTEXT_LIMITS.turns),
+    /** The token of the mark of an erase that was owed when this was written: the erase is not of this document. */
+    after: z.string().max(64).optional(),
   })
   .strict();
 

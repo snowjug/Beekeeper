@@ -1,4 +1,4 @@
-import { act, screen, waitFor, within } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import type { ReactElement } from 'react';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -127,6 +127,40 @@ describe('Privacy section', () => {
     expect(screen.queryByText(/could not keep the last conversation/)).not.toBeInTheDocument();
     h.stop();
   });
+
+  it.each([
+    [
+      'after a clear',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(screen.getByRole('button', { name: 'Clear history' }));
+        await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+      },
+    ],
+    ['when the window is looked at again', () => Promise.resolve(fireEvent.focus(window))],
+  ])(
+    'asks again whether the last conversation was kept %s, so that an old warning goes (c-ui 173833 F2)',
+    async (_when, look) => {
+      const user = userEvent.setup();
+      let unkept = true;
+      const { h } = await mount(<PrivacySection />, {
+        view: makeView((view) => {
+          view.privacy.keepConversation = true;
+        }),
+        handlers: {
+          'assistant:history': history,
+          'assistant:clearHistory': () => 3,
+          'context:status': () => ({ unkept }),
+        },
+      });
+      await screen.findByText(/could not keep the last conversation/);
+      unkept = false;
+      await look(user);
+      await waitFor(() =>
+        expect(screen.queryByText(/could not keep the last conversation/)).not.toBeInTheDocument(),
+      );
+      h.stop();
+    },
+  );
 
   it('clearing history needs a second press, then reports how many items went', async () => {
     const user = userEvent.setup();

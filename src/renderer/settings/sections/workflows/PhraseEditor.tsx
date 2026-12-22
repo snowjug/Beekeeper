@@ -100,7 +100,7 @@ export function PhraseEditor({ item, disabled, onSave }: PhraseEditorProps) {
         disabled={saving}
         onChange={(event) => setWords(event.target.value)}
         onKeyDown={keyed}
-        className="h-8 min-w-48 flex-1 rounded-control border border-line bg-sunken px-3 text-[13px] text-fg disabled:opacity-50"
+        className="h-8 min-w-48 flex-1 rounded-control border border-line bg-sunken px-3 text-[13px] text-fg placeholder:text-fg-muted disabled:opacity-50"
       />
       <Button type="submit" size="sm" disabled={disabled || saving || words.trim() === ''}>
         Save

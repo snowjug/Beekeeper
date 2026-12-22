@@ -179,11 +179,12 @@ import { createLazyPlaceFile } from './system/placeFile';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createElectronTrash } from './system/trash.electron';
+import { createCommandRunner } from './system/commandRunner';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyPasteTarget } from './system/pasteTarget';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { createDurableMove } from './system/win32Move';
-import { trackScreenUse } from './screenIndicator';
+import { trackCommandRuns, trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -1536,6 +1537,9 @@ export function bootstrap(mainDir: string): AppContext {
     permitted: () => settings.get().guardian.fileAccess !== 'deny',
     editable: () => settings.get().ai.agentDeveloperEdits,
     readOnly: readOnlyNow,
+    // The command that the user wrote for the tests of the folder: run only after the window that shows it, held so that all it starts can be ended, and shown in the tray while it runs.
+    runner: trackCommandRuns(createCommandRunner(), (running) => tray.setCommandRunning(running)),
+    testCommand: () => settings.get().ai.developerTestCommand,
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({

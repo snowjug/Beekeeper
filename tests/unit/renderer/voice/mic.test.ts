@@ -99,6 +99,21 @@ describe('openMic: a microphone that opens', () => {
     expect(session.readLevel()).toBeCloseTo(ANALYSER_LEVEL);
   });
 
+  it('says how long a chunk waited for a busy page: by the clock of the audio, and never less than nothing', async () => {
+    const mic = browser();
+    const session = await openMic('default');
+    const ages: Array<number | undefined> = [];
+    session.onSamples((_samples, _rate, ageMs) => ages.push(ageMs));
+    const context = mic.contexts[0];
+    if (context !== undefined) context.currentTime = 2;
+    const chunk = Float32Array.of(0.1);
+    mic.worklet().post(chunk, 1.2);
+    // A chunk that ends after the time that the context tells of, or that does not say when it ended, has no age.
+    mic.worklet().post(chunk, 2.1);
+    mic.worklet().post(chunk, Number.NaN);
+    expect(ages).toEqual([expect.closeTo(800, 6), 0, 0]);
+  });
+
   it('does not resume a context that runs already', async () => {
     const mic = browser({ resume: new Error('a context that runs is not resumed') }, 'running');
     await expect(openMic('default')).resolves.toMatchObject({ sampleRate: 16_000 });

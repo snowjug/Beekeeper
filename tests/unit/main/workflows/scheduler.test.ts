@@ -710,6 +710,24 @@ describe('a change of the zone', () => {
     ]);
   });
 
+  it('is seen at the end of a wait that is cut, and the time of the new zone is offered, not that of the old one (c-cor 142657 F3)', () => {
+    const { clock, scheduler, offers, state } = setup({ deps: { maxWaitMs: MINUTE } });
+    scheduler.set([daily('a', '08:00')]);
+    // London is an hour ahead of UTC in June.
+    state.zone = 'Europe/London';
+    clock.advanceTo(at('2026-06-10T09:00:00Z'));
+    expect(offers).toEqual([due('a', '2026-06-10T07:00:00Z')]);
+  });
+
+  it('offers at that look a time that the new zone made due within the grace', () => {
+    const { clock, scheduler, offers, state } = setup({ deps: { maxWaitMs: MINUTE } });
+    scheduler.set([daily('a', '08:00')]);
+    clock.advanceTo(at('2026-06-10T07:00:30Z'));
+    state.zone = 'Europe/London';
+    clock.advanceBy(MINUTE);
+    expect(offers).toEqual([due('a', '2026-06-10T07:00:00Z')]);
+  });
+
   it('offers nothing and does not stop when the zone is not one that is known', () => {
     const { clock, scheduler, offers, state } = setup();
     state.zone = 'Not/AZone';

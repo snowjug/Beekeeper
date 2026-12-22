@@ -129,7 +129,7 @@ architecture is built around "renderers cannot do anything the main process has 
   (`holdQuit`). A change that the disk would not keep (it is full, another program holds the file, the document could not be sealed) is not lost in silence: the store holds the last such problem until
   a change is kept again, shows it to the Settings window in the field `problem` of `learned:view` (which says nothing of the change; the window is told that something changed by `learned:changed`) and writes one fixed line to the log. What is limited: the folder is the user's own, so a program that runs as the same user of Windows can ask Windows to open the
   key as the app does (as for the memory), and a restored backup of the folder brings back what it held; the file that a private session was begun over may have been staged
-  (encrypted) a moment before the write was refused, and is removed. Not run on Windows (see ME-04 in `docs/WINDOWS-VERIFICATION.md`).
+  (encrypted) a moment before the write was refused, and is removed. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows (see ME-04 in `docs/WINDOWS-VERIFICATION.md`).
 - **What Beekeeper counts of the apps and the folders is a bounded list of cleaned names in the same sealed document, counted for the user's own requests, and read for one thing: the order of a question's choices.**
   (ME-05, the same switch `memory.learn`.) The document also holds the apps that were opened (150 at most), the words said when one of a few apps was picked (60) and the folders that hold the files that were
   opened or shown (100), each with a count that stops at a million and the times of its first and last use. A name is text that a program, a shortcut or a folder chose, so it is not trusted: it is made as it is
@@ -146,7 +146,7 @@ architecture is built around "renderers cannot do anything the main process has 
   the same key, opens nothing and says so. What a path is, file or folder, is asked of the disk when it is shown and is never remembered from a search, so that the name of a file cannot be kept as a folder.
   `learned:forgetItem` (one app, and the words that it was picked for, or one folder) is answered for the Settings window only, with a payload that the router checks (the kind of app, one of the four places, one to six
   names), and the page is given every counter (at most 150 apps and 100 folders), so that each can be forgotten. What is limited: a folder is counted also when a task of the Queen opens or shows a file (the port cannot tell her tool from the bar's; the counts of folders are listed and used for nothing), a program that
-  runs as the same user can read what a count says as it can for the rest of the document, and a restored backup of the folder brings back what it held. Not run on Windows (see ME-05 in
+  runs as the same user can read what a count says as it can for the rest of the document, and a restored backup of the folder brings back what it held. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows (see ME-05 in
   `docs/WINDOWS-VERIFICATION.md`).
 - **What Beekeeper noticed of the user's preferences is derived when it is shown, kept only as the user's own decision, and applied by one command for the user's own request.** (ME-07, the same switch `memory.learn`.) The
   document holds at most fifty decisions (an app kept or refused for some words, pinned to the app, or a browser refused): what is suggested is made from the counters each time that the page is shown by two rules with
@@ -160,7 +160,7 @@ architecture is built around "renderers cannot do anything the main process has 
   is applied by nothing: the button makes the memory keep "my browser is X" through `MemoryStore.remember` with the typed key that the memory's grammar reads from those words, so that it is refused as the memory refuses
   (it is off, a private session, read-only mode, full, a browser held), and what is kept is a memory that the user lists and forgets there. What is limited: a kept app is opened by its kind and key, which a program that
   can add a shortcut of the same name can also make (the same as for any request by name: the Guardian rules for programs hold before it is started); and the words that were kept (30 letters of a closed set at most)
-  are on the card of the user's own request. Not run on Windows (see ME-07 in `docs/WINDOWS-VERIFICATION.md`).
+  are on the card of the user's own request. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows (see ME-07 in `docs/WINDOWS-VERIFICATION.md`).
 - **The tidying of what was learned is rules and numbers, ages things by what was kept and not by the clock, and never touches the memory.** (ME-13, the same switch `memory.learn`.) `consolidate` is a pure function of the
   learned document: tasks that ended more than 30 days before the newest task or counter are folded into the totals of their UTC month (at most 24 calendar months, a closed list of kinds, saturating counts) and apps, folders
   and picks last used more than 90 days before it are forgotten; the decisions of the user (`prefs`) are never aged. The PC's clock is not an input of the ageing: a time later than tomorrow is not taken for the newest, and
@@ -173,7 +173,7 @@ architecture is built around "renderers cannot do anything the main process has 
   and forgetting a part takes its lines. `learned:changed` now carries nothing and the page asks again: no view is made for a page that did not ask, and a view is what reads the memory for the browser, so nothing of
   the memory (a file that the user asked Beekeeper to keep, and that these functions never import) is read by a tidying, by a recorded task or by the timer (a test counts the calls). The memories that use nearly the same words
   are compared by the Settings window on the list that it shows, and nothing of that is kept or sent. What is limited: a month is a UTC month; a leftover older copy of the file (another program holds it open) holds what was
-  tidied away, encrypted, until it can be removed, and the page says so while it stands. Not run on Windows (see ME-13 in `docs/WINDOWS-VERIFICATION.md`).
+  tidied away, encrypted, until it can be removed, and the page says so while it stands. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows (see ME-13 in `docs/WINDOWS-VERIFICATION.md`).
 - **The pointing out in the bar says nothing of what was learned, decides nothing, and is voided by the switch, a forget and a private session.** (ME-14, its own switch `memory.suggestions`, off by default, and it needs
   `memory.learn`.) The bar asks (`suggestions:next`), says that it drew the card (`suggestions:shown`) and says what the user pressed (`suggestions:answer`): three channels for the `assistant` window only, with strict
   schemas (an id of letters, digits, `-` and `_`, 80 at most, and one of three answers). What `next` gives is an id and a kind: no app, no word, no number, so nothing that was learned is on the screen (a task that reads the
@@ -191,7 +191,7 @@ architecture is built around "renderers cannot do anything the main process has 
   that could not be kept (the disk refused, what came of it is not known, or the main process could not be asked) are told to the user in a notice that has **Open Settings** (the card may come back; Settings > Memory
   switches the suggestions off for good), and a refusal that only says that the offer or the switch had gone is not (c-adv 005826 F3). The page lists what was noticed and offers **Show suggestions
   again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
-  Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
+  Beekeeper learns how apps are opened); and what `npm run verify:windows` checks of its file passes on a Windows runner, the card itself has not been seen there (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
 - **Deleting a request from the history reaches what the program holds in memory, is told as done only when the file holds it, and the grouping and the search are the page's own.** (ME-03, ME-09.)
   `assistant:deleteHistory` is a channel for the `assistant` window only (Settings has the clear of all of them), with a strict schema: 1 to 200 names of 1 to 200 characters, and nothing else in the message. The handler
   takes the names out of the history (`HistoryServiceImpl.remove`: it needs a file that can be read, as a clear does, and it takes away the copy that the end of the program could not put in place, also when none of the
@@ -210,13 +210,13 @@ architecture is built around "renderers cannot do anything the main process has 
   then searched and filtered, and a delete of a conversation sends the names of all of its requests as they were drawn (the id of a conversation is a name for the page, and is never sent); what the main process is
   sent are names and never words, and the words of a search are never sent at all. The words that matched are marked as pieces of the text that React puts in as text (`markWords`: no `innerHTML`, no pattern made of the
   words of the user; a test puts `<img onerror>` in a request). What is limited: what a backup or a
-  synchronisation already copied of `history.json` is not reached. Not run on Windows (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
+  synchronisation already copied of `history.json` is not reached. Its end-to-end test and checks on real files pass on a Windows runner; no person has tried it (see ME-03 and ME-09 in `docs/WINDOWS-VERIFICATION.md`).
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. An erase is first marked in a file of its own beside the folder (`context.erase`), which names the requests of the document by their history ids. While the mark is there and the
-  document holds one of them (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the mark cannot be read
-  or names nothing. A mark that could not be taken away after the document was erased or written anew names none of the new one, which is brought back.
+  newest turn that may not be kept. Before each erase a file of its own beside the folder (`context.erase`) is given a new random token, which every document written after it carries. While that mark is there and the
+  document does not carry its token (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the mark cannot
+  be read. A mark that could not be taken away after the erase does not hold back a later document, which carries its token.
   At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
@@ -298,7 +298,7 @@ architecture is built around "renderers cannot do anything the main process has 
   not come from a file, holds no value that was not in the user's words and takes no value without a default. At its time (the clock of the PC; a time missed by more than two minutes, as by a PC that slept, is
   skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
   still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
-  switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+  switch is turned off and on (a file of the times that another program holds locked keeps the hold once it lets go). No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow is handed to Beekeeper to work out only with a yes to the words of the task (LE-04, LE-09).** **Work it out…** (`workflows:adapt`: an id) is offered for a workflow that may be given a time (nothing
   in it chosen by a model or read from elsewhere, no value without a default, not from a file). The main process writes the task from the kept workflow (its name, what it is for, and each step as its tool says
   it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task.
@@ -758,7 +758,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that the shortcut names still hold, so never stays never. What was asked about is that app: another shortcut or
   packaged app of the same name is not opened in its place. Nothing
   is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
-  letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
+  letter that Windows says is a network drive, or that `subst` made to stand for a share or for a folder of such a drive,
+  both of which it says without contacting the server, or that it cannot say
   anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
   you, before you were asked, so a shortcut whose target is on a share or on a mapped drive, is a link or has a link on
@@ -821,7 +822,7 @@ architecture is built around "renderers cannot do anything the main process has 
   from the step that it looks at. A picture that you circle and ask about goes as you chose it, and a switch that is turned on while a task runs covers what comes after, not what the task has seen. It finds only what has a shape that it knows, and OCR can miss or misread a word, so
   it is a help and not a promise: a password that has no name beside it is not found.
 - **A task can read the files of one project folder, which may be hostile (AG-07).** With **Let tasks read a project folder** on (Settings > AI, off until you switch it on) and a folder chosen, the tools `project_list`,
-  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is run, and nothing is changed unless the second switch below is on. A project that was cloned or downloaded can
+  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed unless the second switch below is on, and nothing is run unless you gave a test command (below). A project that was cloned or downloaded can
   hold any name, any link and any text, so both are held to rules. The folder is named by the folder window of the main process, never by a page (a page can only take it away): a folder of this PC (not a share, not a
   drive that is not known to be local), never a drive, the profile or a folder above it, one that holds, is or lies in a place that agents are kept out of (`protectedPaths`), or one in a folder of keys or of a version control, and
   reached through no link and leading where it says (a junction put on the way after it was looked at, and a drive that stands for another folder, are refused; a protected place that is itself a link is also held to
@@ -841,10 +842,18 @@ architecture is built around "renderers cannot do anything the main process has 
   read-only attribute, is changed, only when those lines are there exactly once and the file did not change meanwhile. The new content goes to a file of its own beside it, checked to be inside the folder, and
   is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
   the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
-  and what that name is like). A file that Beekeeper keeps for this (`.bk-write-…`, `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
+  and what that name is like). After the call, the file that was there is compared with the one the user was shown, and the new one with the text they were shown: where another program saved the file, or
+  changed the new text, in the instant before the call, the change is undone and what that program wrote is kept beside it (never removed). A file that Beekeeper keeps for this (`.bk-write-…`,
+  `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
-  A file that another program saves in the instant between the last look and the call is written over.
+- **The test command of the project runs your code (AG-07c).** A **Test command** (Settings > AI, under the project folder; empty, so off, until you type one) is the only thing that a task can have run:
+  `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
+  folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked. It is run as
+  you would type it (`cmd /d /s /c`), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray) or passes 5 minutes; if it
+  cannot be held, it is not run. Windows is told not to look for a program in the folder (`NoDefaultCurrentDirectoryInExePath`, so that a planted `npm.cmd` is not run), the variables whose names say that they
+  hold keys, tokens or passwords are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
+  the code it runs have your rights, files that it loads may have been changed by others, and a program that asks Windows to start it outside the job (a service, a scheduled task) is not ended.
 - **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
   approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
   instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
@@ -926,7 +935,8 @@ architecture is built around "renderers cannot do anything the main process has 
   not passed to another bee after it. What this does not reach: what the model of a cloud provider was already sent is with that provider, and the answer and the cards of the task stay with the finished task as above.
 - **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
   .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
-  user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a
+  user switched the internet checks on), sends no packet and no request. It takes no argument from a model but that one (a number that is 0 or 1; anything else is refused; the app also
+  hands it the folder where its compiled helper is kept), and what it prints is a
   word of a closed list for each thing (the kind of adapter, whether it has an address that a network gave, a way out, whose name servers it uses, what Windows says that it reaches, the
   kind of proxy) and a speed: the name of an adapter, the name of a network, an address, the name of a server and the text of a proxy setting are read to be told apart and are never
   printed, and the schema that holds the reply has no field that could carry them (a field that is not named makes the reply no reading). It is the same step kind (`system.inspect`) and

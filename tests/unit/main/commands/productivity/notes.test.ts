@@ -179,6 +179,18 @@ describe('listing and searching notes', () => {
     expect(match?.slots).not.toMatchObject({ action: 'list' });
   });
 
+  it.each(['then', 'then and now', 'back then', 'if then'])(
+    'finds "%s" in a search that names the notes after its words',
+    (query) => {
+      const h = createHarness();
+      const match = notesCommand.match(
+        normalizeInput(`find ${query} in my notes`),
+        h.parseContext(),
+      );
+      expect(match?.slots).toMatchObject({ action: 'list', query });
+    },
+  );
+
   it('still searches for words with "then" in them, which come after the word "notes"', () => {
     const h = createHarness();
     const match = notesCommand.match(

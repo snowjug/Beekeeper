@@ -43,10 +43,11 @@ function world(
     enabled: over.enabled ?? true,
     isPrivate: false,
     name: over.name === undefined ? 'Morning' : over.name,
+    zone: 'UTC',
   };
   const offers = new WorkflowOffers({
     now: () => clock.now,
-    timeZone: () => 'UTC',
+    timeZone: () => mode.zone,
     setTimer: (run, ms) => {
       ids += 1;
       timers.set(ids, { at: clock.now + ms, run });
@@ -144,6 +145,57 @@ describe('a due time of a workflow', () => {
     expect(w.notices).toEqual([]);
   });
 
+  it('keeps the hold once the file of the times that a stop found locked is read again (c-win 153329 F2, c-sec 142652 F1)', async () => {
+    const holds = holdsFake();
+    const write = holds.hold;
+    let locked = true;
+    holds.hold = (next) => (locked ? Promise.reject(new Error('locked')) : write(next));
+    const w = world({ holds });
+    w.offers.set([]);
+    w.offers.stopped('takeover');
+    await Promise.resolve();
+    expect(holds.value).toBe(false);
+    locked = false;
+    // The file is read again: its times are handed in.
+    w.offers.set([EIGHT]);
+    expect(holds.value).toBe(true);
+    expect(w.offers.paused()).toBe(true);
+  });
+
+  it('writes that the hold is let go, once the locked file is read again, when the offers were turned on meanwhile', async () => {
+    const holds = holdsFake(true);
+    const write = holds.hold;
+    let locked = true;
+    holds.hold = (next) => (locked ? Promise.reject(new Error('locked')) : write(next));
+    // A file that cannot be read holds nothing that is known.
+    holds.held = () => !locked && holds.value;
+    const w = world({ holds });
+    w.offers.set([]);
+    w.offers.resume();
+    await Promise.resolve();
+    locked = false;
+    w.offers.set([EIGHT]);
+    expect(holds.value).toBe(false);
+    expect(w.offers.paused()).toBe(false);
+  });
+
+  it('writes a letting go that could not be written after a hold that was', async () => {
+    const holds = holdsFake();
+    const write = holds.hold;
+    let locked = false;
+    holds.hold = (next) => (locked ? Promise.reject(new Error('locked')) : write(next));
+    const w = world({ holds });
+    w.offers.set([]);
+    w.offers.stopped('takeover');
+    // Another program takes the file before the offers are turned on again.
+    locked = true;
+    w.offers.resume();
+    await Promise.resolve();
+    locked = false;
+    w.offers.set([EIGHT]);
+    expect(holds.value).toBe(false);
+  });
+
   it('is held back though the hold cannot be kept, which is logged', async () => {
     const holds = { ...holdsFake(), hold: () => Promise.reject(new Error('locked')) };
     const w = world({ holds });
@@ -187,6 +239,17 @@ describe('a due time of a workflow', () => {
     w.offers.set([EIGHT]);
     w.pass(w.at(9));
     expect(w.notices).toEqual([]);
+  });
+
+  it('offers at the time of the new zone once the zone of the PC changes (c-cor 142657 F3)', () => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    // Eight in the Azores is nine in UTC in December.
+    w.mode.zone = 'Atlantic/Azores';
+    w.pass(w.at(8, 30));
+    expect(w.notices).toEqual([]);
+    w.pass(w.at(9));
+    expect(w.notices).toHaveLength(1);
   });
 
   it('is worked out again after the PC woke, and offered when it is within the grace', () => {

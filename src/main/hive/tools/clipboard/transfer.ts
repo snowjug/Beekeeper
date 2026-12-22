@@ -288,6 +288,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
     signal: AbortSignal,
   ): Promise<{ ok: true; text: string; sequence: number } | TransferRefused> {
     const app = programOf(window);
+    // The module of the clipboard is loaded at its first question, which it cannot answer yet: it is loaded before the changes are counted.
+    await deps.probe.ready?.();
+    if (signal.aborted) return refused('stopped');
     const release = deps.holdBar?.();
     try {
       if (!(await deps.windows.activate(window, signal))) {

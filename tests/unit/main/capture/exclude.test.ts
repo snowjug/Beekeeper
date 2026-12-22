@@ -159,6 +159,19 @@ describe('a picture that the user takes', () => {
     ).resolves.toBe(shot);
   });
 
+  // c-cor 083725 F1: the signal of the time limit was aborted and nothing waited for it: a probe that never answered held the picture for ever.
+  it('is not taken when the windows are not told within the time, however the probe takes its signal', async () => {
+    const take = vi.fn(() => Promise.resolve(picture()));
+    await expect(
+      captureExcluding(
+        rules(() => new Promise(() => undefined)),
+        () => SCREEN,
+        take,
+      ),
+    ).rejects.toBeInstanceOf(CaptureNotChecked);
+    expect(take).not.toHaveBeenCalled();
+  });
+
   it('is not taken, or not given, where the windows cannot be told', async () => {
     const take = vi.fn(() => Promise.resolve(picture()));
     for (const windows of [

@@ -1,3 +1,4 @@
+import { useState } from 'react';
 import { isGuideOnly } from '@shared/guardian/policy';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
@@ -50,6 +51,8 @@ export function DoctorSection() {
   const { doctor, ai, guardian } = useView();
   const setDoctor = useSetter('doctor');
   const updateDoctor = useSectionUpdater('doctor');
+  // Counts the forgettings on this page: what a check showed before one goes with what was forgotten.
+  const [forgotten, setForgotten] = useState(0);
 
   return (
     <SectionPage section="doctor">
@@ -146,9 +149,15 @@ export function DoctorSection() {
         <HistoryNotice />
       </SettingsGroup>
 
-      {doctor.enabled ? <HealthGroup /> : null}
+      {doctor.enabled ? (
+        // A turn of a switch or a forgetting begins the group anew: what a check found before, or is still finding, is let go (c-cor 192159 F1).
+        <HealthGroup key={`${String(doctor.history)} ${String(doctor.remember)} ${forgotten}`} />
+      ) : null}
 
-      <RememberedGroup on={doctor.enabled && doctor.remember} />
+      <RememberedGroup
+        on={doctor.enabled && doctor.remember}
+        onForget={() => setForgotten((count) => count + 1)}
+      />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

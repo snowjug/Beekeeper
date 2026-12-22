@@ -225,6 +225,18 @@ describe('what was played, for the judge of a voice over it', () => {
     expect(sink.pushed.map((piece) => piece.samples[0])).not.toContain(0.375);
   });
 
+  // c-adv 144719 F4: a short clip that was handed over takes no room, and gives none.
+  it('counts nothing for a clip that was handed over whole, however short: a consumed clip does not widen the bound', () => {
+    const { sink, reference } = setup();
+    reference.add(clip(0.1, 0.125), RATE, 0, 1);
+    reference.slice(0, 100);
+    reference.add(clip(120.5, 0.25), RATE, 1_000, 1);
+
+    reference.slice(1_000, 100);
+
+    expect(sink.pushed.map((piece) => piece.samples[0])).toEqual([0.125]);
+  });
+
   it('counts only what is still to be handed over against that bound: what the microphone has passed makes room', () => {
     const { sink, reference } = setup();
     reference.add(clip(100, 0.125), RATE, 0, 1);

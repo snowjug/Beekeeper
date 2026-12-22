@@ -200,8 +200,9 @@ export function WorkflowRow({
 
   return (
     <li className="flex flex-col gap-2 px-4 py-3">
-      <div className="flex items-start gap-3">
-        <div className="min-w-0 flex-1">
+      {/* The actions go beneath the summary where the two do not fit beside each other, so that the words keep a readable width. */}
+      <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
+        <div className="min-w-0 flex-1 basis-64">
           <p
             dir="auto"
             className="text-[14px] leading-5 font-medium [overflow-wrap:anywhere] text-fg"
@@ -224,7 +225,7 @@ export function WorkflowRow({
               : ''}
           </p>
         </div>
-        <div className="flex shrink-0 items-center gap-2">
+        <div className="ml-auto flex shrink-0 items-center gap-2">
           {item.undoable > 0 ? (
             <Button
               ref={undoButton}

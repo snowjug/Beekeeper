@@ -319,6 +319,29 @@ describe('PC doctor page', () => {
     h.stop();
   });
 
+  // c-ui 173820 F2: a deletion that fails is said to a screen reader too.
+  it('announces that a history switched off could not be deleted', async () => {
+    let left = false;
+    const { h } = await mount(
+      (view) => {
+        view.doctor.enabled = true;
+        view.doctor.history = true;
+      },
+      { handlers: { 'doctor:history': () => ({ left }) } },
+    );
+    await userEvent
+      .setup()
+      .click(screen.getByRole('switch', { name: 'Keep a history of how busy this PC is' }));
+    left = true;
+    h.emit('doctor:memoryChanged', {});
+    await waitFor(() =>
+      expect(screen.getAllByRole('status').map((node) => node.textContent)).toContain(
+        'Deleting the history did not finish.',
+      ),
+    );
+    h.stop();
+  });
+
   describe('what the doctor remembers', () => {
     const on = (view: View) => {
       view.doctor.enabled = true;
@@ -368,6 +391,18 @@ describe('PC doctor page', () => {
       h.stop();
     });
 
+    // c-ui 173820 F4: what cannot be read is deleted when it is forgotten, and no copy is put aside.
+    it('says that what cannot be read is deleted by forgetting it', async () => {
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:memory': () => ({ state: 'unreadable', problems: [], helped: [] }),
+        },
+      });
+      expect(await screen.findByText(/deletes it for good/)).toBeInTheDocument();
+      expect(screen.queryByText(/aside/)).toBeNull();
+      h.stop();
+    });
+
     // c-adv 100525 F5, c-cor 094732 F5, c-wire 095747 F1, c-ui 100918 F1: the page stayed as it was.
     it('hides the list the moment a private session begins, and asks again when it ends or what is kept changes', async () => {
       let secret = false;
@@ -390,10 +425,11 @@ describe('PC doctor page', () => {
 
       secret = true;
       h.emit('guardian:state', { privateSession: true });
-      expect(
-        await screen.findByText(/Nothing is shown or noted in a private session/),
-      ).toBeVisible();
+      // Gone at once; the notice is waited for while the group of the page fades in.
       expect(screen.queryByText(/OldBrowser/)).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByText(/Nothing is shown or noted in a private session/)).toBeVisible(),
+      );
 
       secret = false;
       h.emit('guardian:state', { privateSession: false });
@@ -456,6 +492,125 @@ describe('PC doctor page', () => {
       expect(await screen.findByText(/so nothing is read/)).toBeInTheDocument();
       await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
       expect(screen.getAllByText(/so nothing is read/)).toHaveLength(1);
+      h.stop();
+    });
+
+    // c-sec 141535 F2, c-adv 144934 F3: what a check found may hold what kept happening and what was remembered; it goes with them, and an answer on its way does too.
+    it('lets go of what a check found when a private session begins, also while it is under way', async () => {
+      let answers: Array<(value: unknown) => void> = [];
+      const found = {
+        ok: true,
+        takenAt: Date.now(),
+        headline: '1 warning or note',
+        findings: [
+          {
+            severity: 'warning',
+            title: 'Memory is often almost full',
+            summary: 'Over 6 hours that Beekeeper watched.',
+          },
+        ],
+        figures: [],
+        unread: [],
+      };
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:check': () => new Promise((resolve) => answers.push(resolve as never)),
+        },
+      });
+      const user = userEvent.setup();
+      const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
+
+      await user.click(check());
+      answers.shift()?.(found);
+      expect(await screen.findByText(/6 hours that Beekeeper watched/)).toBeInTheDocument();
+      h.emit('guardian:state', { privateSession: true });
+      expect(screen.queryByText(/6 hours that Beekeeper watched/)).toBeNull();
+
+      await user.click(check());
+      h.emit('guardian:state', { privateSession: false });
+      h.emit('guardian:state', { privateSession: true });
+      answers.shift()?.(found);
+      await waitFor(() => expect(check()).toHaveTextContent('Check now'));
+      expect(screen.queryByText(/6 hours that Beekeeper watched/)).toBeNull();
+      answers = [];
+      h.stop();
+    });
+
+    // c-cor 192159 F1: switching the history off and on again does not bring back what a check found with it.
+    it('lets go of what a check found when the history is switched off and on again', async () => {
+      const answers: Array<(value: unknown) => void> = [];
+      const { h } = await mount(
+        (view) => {
+          view.doctor.enabled = true;
+          view.doctor.history = true;
+        },
+        {
+          handlers: {
+            'doctor:check': () => new Promise((resolve) => answers.push(resolve as never)),
+          },
+        },
+      );
+      const found = {
+        ok: true,
+        takenAt: Date.now(),
+        headline: '1 warning or note',
+        findings: [{ severity: 'warning', title: 'Memory', summary: 'Often full, watched.' }],
+        figures: [],
+        unread: [],
+      };
+      const user = userEvent.setup();
+      const toggle = () =>
+        screen.getByRole('switch', { name: 'Keep a history of how busy this PC is' });
+      const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
+
+      await user.click(check());
+      answers.shift()?.(found);
+      expect(await screen.findByText(/Often full, watched/)).toBeInTheDocument();
+      await user.click(toggle());
+      await user.click(toggle());
+      expect(screen.queryByText(/Often full, watched/)).toBeNull();
+
+      // Also an answer that was on its way while the switch turned.
+      await user.click(check());
+      await user.click(toggle());
+      await user.click(toggle());
+      answers.shift()?.(found);
+      await waitFor(() => expect(check()).toHaveTextContent('Check now'));
+      expect(screen.queryByText(/Often full, watched/)).toBeNull();
+      h.stop();
+    });
+
+    it('lets go of what a check found when the memory is forgotten', async () => {
+      const { h } = await mount(
+        (view) => {
+          view.doctor.enabled = true;
+          view.doctor.remember = true;
+        },
+        {
+          handlers: {
+            'doctor:memory': () => ({
+              state: 'ready',
+              problems: [{ label: 'Memory almost full', days: 2, lastDay: '2026-12-21' }],
+              helped: [],
+            }),
+            'doctor:forgetMemory': () => ({ ok: true }),
+            'doctor:check': () => ({
+              ok: true,
+              takenAt: Date.now(),
+              headline: '1 warning or note',
+              findings: [{ severity: 'warning', title: 'Memory', summary: 'Before, chrome.' }],
+              figures: [],
+              unread: [],
+            }),
+          },
+        },
+      );
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Check now' }));
+      expect(await screen.findByText(/Before, chrome/)).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: 'Forget' }));
+      await user.click(screen.getByRole('button', { name: 'Yes, forget it' }));
+      await waitFor(() => expect(screen.queryByText(/Before, chrome/)).toBeNull());
       h.stop();
     });
 

@@ -79,6 +79,7 @@ export class TrayController {
   private tray: Tray | null = null;
   private state: TrayState = 'idle';
   private screen = false;
+  private command = false;
   private recording = false;
   private theme: 'light' | 'dark' = 'dark';
   private frame = 0;
@@ -106,6 +107,13 @@ export class TrayController {
   setScreenInUse(inUse: boolean): void {
     if (inUse === this.screen) return;
     this.screen = inUse;
+    this.refresh();
+  }
+
+  /** A task runs the command of a project, or no longer does (AG-07c): the icon carries the dot, and the hover text and the menu say so and let the user stop it from anywhere. */
+  setCommandRunning(running: boolean): void {
+    if (running === this.command) return;
+    this.command = running;
     this.refresh();
   }
 
@@ -156,8 +164,9 @@ export class TrayController {
     const until = this.focusUntil();
     const focus = until === null ? '' : ` - focus ${until}`;
     const screen = this.screen ? ' - using your screen' : '';
+    const command = this.command ? ' - running a command' : '';
     const recording = this.recording ? ' - recording what you do' : '';
-    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${screen}${recording}${focus}`;
+    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${screen}${command}${recording}${focus}`;
     // The longest phrase beside a long hotkey does not fit: it is cut here, with a sign that it was, and not by Windows without one.
     return text.length <= TOOLTIP_MAX ? text : `${text.slice(0, TOOLTIP_MAX - 1)}\u2026`;
   }
@@ -192,7 +201,7 @@ export class TrayController {
     const name = this.state === 'listening' ? `listening-${this.frame}` : this.state;
     const file = join(this.deps.assetsDir, 'tray', `tray-${name}-${this.theme}.ico`);
     const plain = this.load(file);
-    return this.screen || this.recording ? this.marked(file, plain) : plain;
+    return this.screen || this.command || this.recording ? this.marked(file, plain) : plain;
   }
 
   private load(file: string): NativeImage {
@@ -243,6 +252,13 @@ export class TrayController {
             { type: 'separator' },
           ]
         : [];
+    const command: MenuItemConstructorOptions[] =
+      this.command && actions.stopScreen !== undefined
+        ? [
+            { label: 'Stop the command that is running', click: () => actions.stopScreen?.() },
+            { type: 'separator' },
+          ]
+        : [];
     const recording: MenuItemConstructorOptions[] =
       this.recording && actions.stopRecording !== undefined
         ? [
@@ -252,6 +268,7 @@ export class TrayController {
         : [];
     return Menu.buildFromTemplate([
       ...screen,
+      ...command,
       ...recording,
       { label: 'Open Beekeeper', click: () => actions.toggleAssistant() },
       { label: 'Circle to Search', click: () => actions.openCircle() },

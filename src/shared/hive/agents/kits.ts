@@ -213,6 +213,8 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   // Changing a file of the project folder (AG-07b) is the Queen's: the Developer Bee reads it and says what to change.
   'project_edit',
   'project_create',
+  // And so is running its test command (AG-07c).
+  'project_test',
 ];
 
 /**
