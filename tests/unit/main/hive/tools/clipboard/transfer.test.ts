@@ -13,6 +13,7 @@ import {
   type TransferNote,
   type TransferSource,
 } from '@main/hive/tools/clipboard/transfer';
+import { transferQuestion } from '@main/hive/tools/clipboard/transferPresent';
 
 const signal = new AbortController().signal;
 
@@ -521,5 +522,14 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       ok: false,
       reason: 'stopped',
     });
+  });
+});
+
+describe('what the question of a paste shows', () => {
+  // The half-space of Persian and a full-width letter are pasted as they are, so they are shown as they are.
+  it('is the text as it is pasted, with the joiners that writing needs (c-adv 184342 F4)', async () => {
+    const { world, prepare } = pc();
+    world.clipboard = 'Save \u0645\u06cc\u200c\u0631\u0648\u0645 \uff26ile.txt';
+    expect(transferQuestion(await prepare()).detail).toContain(world.clipboard);
   });
 });

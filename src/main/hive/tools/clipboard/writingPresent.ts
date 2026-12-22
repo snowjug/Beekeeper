@@ -10,10 +10,13 @@ import type { PreparedWriting, Refused, WritingRefusal, Written } from './writin
 /** How much of what would be sent the question shows. */
 const PREVIEW_CHARS = 300;
 
-const oneLine = (text: string, max: number): string => {
-  const flat = asShown(text).replace(/\s+/gu, ' ').trim();
+const flatten = (text: string, max: number): string => {
+  const flat = text.replace(/\s+/gu, ' ').trim();
   return flat.length > max ? `${flat.slice(0, max - 1)}…` : flat;
 };
+
+/** A name, as a person reads it. The words that would be sent are shown as they are (they are what no reader sees left out already). */
+const oneLine = (text: string, max: number): string => flatten(asShown(text), max);
 
 /** What is called what, for each thing that can be done. */
 function words(task: WritingTask): {
@@ -95,7 +98,7 @@ export function writingQuestion(prepared: PreparedWriting): { title: string; det
   return {
     title: 'Send what you copied to a model in the cloud?',
     detail:
-      `${oneLine(prepared.model.label, 60)} would be given ${amount}, which begins: “${oneLine(prepared.text, PREVIEW_CHARS)}”. ` +
+      `${oneLine(prepared.model.label, 60)} would be given ${amount}, which begins: “${flatten(prepared.text, PREVIEW_CHARS)}”. ` +
       'It is given no tools, and nothing else is sent.',
   };
 }
