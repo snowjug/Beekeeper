@@ -56,6 +56,8 @@ export const VOICE_LANGUAGES = ['auto', 'en', 'hi'] as const;
 export type VoiceLanguage = (typeof VOICE_LANGUAGES)[number];
 
 export const VoiceSchema = z.object({
+  /** Whether Beekeeper may open the microphone at all (GU-01): the wake word, push to talk, dictation and the microphone tests. On, as it always was. Switched in Settings > Guardian. */
+  microphoneAllowed: z.boolean().default(true),
   micDeviceId: z.string().max(300).default('default'),
   ttsEnabled: z.boolean().default(true),
   ttsVoiceUri: z.string().max(300).default(''),

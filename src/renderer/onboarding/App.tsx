@@ -91,10 +91,10 @@ export function App({ bridge, openMic = openSystemMic, actionCooldownMs = 450 }:
     if (nav.index > 0) setIntro(false);
   }, [nav.index, announce]);
 
-  // The microphone is only ever open on its own screen.
+  // The microphone is only ever open on its own screen, and not after it was switched off in Settings > Guardian.
   useEffect(() => {
-    if (step.id !== 'microphone') stopMic();
-  }, [step.id, stopMic]);
+    if (step.id !== 'microphone' || !settings.microphoneAllowed) stopMic();
+  }, [step.id, settings.microphoneAllowed, stopMic]);
 
   useEffect(() => {
     const message = modelState ? modelAnnouncement(previousModel.current, modelState) : null;

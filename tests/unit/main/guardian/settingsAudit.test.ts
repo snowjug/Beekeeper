@@ -196,11 +196,40 @@ describe('auditing the Guardian settings', () => {
       }),
       logger,
     });
-    const change = (previous: GuardianSettings, next: GuardianSettings): void => {
-      listener?.({ guardian: next }, { guardian: previous });
+    const change = (
+      previous: GuardianSettings,
+      next: GuardianSettings,
+      microphone: { before: boolean; after: boolean } = { before: true, after: true },
+    ): void => {
+      listener?.(
+        { guardian: next, voice: { microphoneAllowed: microphone.after } },
+        { guardian: previous, voice: { microphoneAllowed: microphone.before } },
+      );
     };
     return { change, records, logger, stop, listening: () => listener !== null };
   }
+
+  // GU-01: the permission for the microphone is one of the things that may be loosened.
+  it('puts the microphone being switched off and allowed again on record, with what else changed', () => {
+    const { change, records } = setup();
+    change(defaults, defaults, { before: true, after: false });
+    change(defaults, changed({ readOnly: true }), { before: false, after: true });
+    expect(records.map((record) => record.note)).toEqual([
+      'microphone off',
+      'read-only on; microphone allowed',
+    ]);
+  });
+
+  // GU-06: switching the black-out off loosens what a picture that the user takes may show.
+  it('puts the black-out of sensitive programs being switched on and off on record', () => {
+    const { change, records } = setup();
+    change(defaults, changed({ coverInCaptures: true }));
+    change(changed({ coverInCaptures: true }), defaults);
+    expect(records.map((record) => record.note)).toEqual([
+      'black out sensitive programs on',
+      'black out sensitive programs off',
+    ]);
+  });
 
   it('puts a change on record, with who made it', () => {
     const { change, records } = setup();

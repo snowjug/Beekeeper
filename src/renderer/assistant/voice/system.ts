@@ -1207,7 +1207,12 @@ export function createVoiceSystem({
    */
   const bargeWanted = (): boolean => {
     const voice = store.getState().settings?.voice;
-    return listening !== undefined && voice?.bargeIn === true && bargeInAvailable(voice);
+    return (
+      listening !== undefined &&
+      voice?.microphoneAllowed === true &&
+      voice.bargeIn === true &&
+      bargeInAvailable(voice)
+    );
   };
 
   // Turned off, or the voice changed to one that cannot be listened over, while the microphone listens over an answer: nothing
@@ -1227,6 +1232,13 @@ export function createVoiceSystem({
       state.settings !== before.settings &&
       active?.engine === 'azure' &&
       !azureWanted(state.settings)
+    ) {
+      dispatch({ type: 'stop' });
+    }
+    // The microphone was switched off (Settings > Guardian): a capture that is being opened or heard is given up, as in any stop.
+    if (
+      state.settings?.voice.microphoneAllowed === false &&
+      (loop.capture === 'opening' || loop.capture === 'listening')
     ) {
       dispatch({ type: 'stop' });
     }

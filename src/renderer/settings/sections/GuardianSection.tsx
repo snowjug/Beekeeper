@@ -54,8 +54,9 @@ const INCOMPLETE_STOP_TOAST_MS = 10_000;
 
 export function GuardianSection() {
   const controller = useController();
-  const { guardian } = useView();
+  const { guardian, voice } = useView();
   const setGuardian = useSetter('guardian');
+  const setVoice = useSetter('voice');
   const hasAllowRule = guardian.appRules.some((rule) => rule.access === 'allow');
 
   const stopNow = async (): Promise<void> => {
@@ -128,6 +129,15 @@ export function GuardianSection() {
           description="Agents can look (within the permissions below) and answer, but every step that would change something is refused. The commands you speak or type follow the same rule: those that only look or answer (the time, a calculation, your notes) still work, and those that change something (opening or closing an app, a timer or a note, the volume, a web search) are refused."
           checked={guardian.readOnly}
           onChange={(on) => setGuardian('readOnly', on)}
+        />
+      </SettingsGroup>
+
+      <SettingsGroup title="Microphone">
+        <ToggleRow
+          label="Allow the microphone"
+          description="The wake word, push to talk, dictation and the microphone tests use it. Off, Beekeeper does not open the microphone at all and lets go of what it has open. Reading answers aloud still works."
+          checked={voice.microphoneAllowed}
+          onChange={(on) => setVoice('microphoneAllowed', on)}
         />
       </SettingsGroup>
 

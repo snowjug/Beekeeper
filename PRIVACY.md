@@ -161,7 +161,8 @@ recognizer you chose is ready (3 seconds in all at the most) are given to that r
 you say after it: they go to a service only if that recognizer is in the cloud (Azure Speech), and they are never saved. The wake word listens
 locally and forwards audio to the recognizer only while someone is speaking, and acts only on a finished result. The speech models are loaded into memory
 only while you use them and are released after three idle minutes (the wake word's own model stays loaded while it listens, and for fifteen minutes after you
-turn it off or pause it).
+turn it off or pause it). **Allow the microphone** in Settings > Guardian (on unless you switch it off) stops all of this: no page of Beekeeper is given the microphone, the wake word and dictation stop, and what was
+listening lets go of it.
 
 A **live conversation** (Settings > Voice, off by default) is different: while one that you started is on, the sound of
 your microphone is sent to the cloud service that you chose there, which answers in speech; see the table below.

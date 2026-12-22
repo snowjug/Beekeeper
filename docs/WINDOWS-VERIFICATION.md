@@ -2230,6 +2230,16 @@ programs to use most of the memory.
 
 ## HiveGuardian
 
+### GU-01: Explicit microphone and screen capture permissions
+
+1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
+   within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
+2. With it off: press the assistant hotkey and hold to talk (push to talk), press the dictation hotkey in Notepad, say the wake phrase, and press **Test microphone** (the button is greyed). Nothing listens;
+   the assistant says that microphone access is turned off and names Settings > Guardian, and the dictation pill says "The microphone is off in Settings > Guardian".
+3. Switch it on again and repeat: everything listens as before, and the audit log says "microphone allowed".
+4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill says it was cancelled, the indicator goes out. Do the same with **Interrupt by
+   talking** on while an answer is read aloud: the reading goes on, the indicator goes out.
+
 ### GU-02: Visible microphone and screen activity indicators
 
 This covers what a task that works the screen shows. Same set-up as DR-02.
@@ -2244,6 +2254,8 @@ This covers what a task that works the screen shows. Same set-up as DR-02.
 4. Press Esc twice while the line is showing: the task stops and the line goes away.
 5. Start the task again. From its first look, the tray icon carries a small red dot (on a light and on a dark taskbar, at 100% and 150% display scaling), its hover text ends with "using your screen", and
    right-clicking it has **Stop the task that is using your screen** at the top: choose it and the task stops, the dot goes and the item is gone. The dot also stays while the icon animates for the microphone.
+6. Ask `look at my screen and tell me what is open`. When the task has answered, its card says "This task looked at your screen." under the answer, and a task that did not look (`what time is it`) says
+   nothing of the kind.
 
 ### GU-04: Emergency stop independent of AI reasoning
 
@@ -3048,8 +3060,8 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
-19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
-    start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+    `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
     another arrangement: the task says that it cannot.
 

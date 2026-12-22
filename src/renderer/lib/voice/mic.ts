@@ -32,7 +32,7 @@ export function toMicError(error: unknown): MicError {
 
 export const MIC_ERROR_HELP: Record<MicErrorKind, string> = {
   denied:
-    'Microphone access is turned off. Allow desktop apps to use the microphone in Windows Settings, then try again.',
+    'Microphone access is turned off. Allow the microphone in Settings > Guardian, and let desktop apps use it in Windows Settings, then try again.',
   'no-device':
     'I cannot find a microphone. Plug one in or pick another device in Settings > Voice.',
   busy: 'Another app is using the microphone. Close it and try again.',

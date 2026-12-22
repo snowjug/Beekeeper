@@ -120,6 +120,28 @@ describe('Voice section: microphone test', () => {
     h.stop();
   });
 
+  // GU-01: the switch of Settings > Guardian.
+  it('lets go of the microphone and offers no test once the microphone is switched off', async () => {
+    const user = userEvent.setup();
+    const { session, stop } = fakeMicSession();
+    mic.openMic.mockResolvedValue(session);
+    const { h } = await mount();
+
+    await user.click(screen.getByRole('button', { name: 'Test microphone' }));
+    await screen.findByRole('button', { name: 'Stop test' });
+    act(() =>
+      h.emit(
+        'settings:changed',
+        makeView((view) => (view.voice.microphoneAllowed = false)),
+      ),
+    );
+
+    await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Test microphone' })).toBeDisabled();
+    expect(screen.getByText(/The microphone is off in Settings > Guardian/)).toBeInTheDocument();
+    h.stop();
+  });
+
   it('stops the test when another device is chosen', async () => {
     const user = userEvent.setup();
     const { session, stop } = fakeMicSession();

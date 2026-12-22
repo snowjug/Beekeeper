@@ -35,7 +35,7 @@ export const DEFAULT_TIMINGS: DictationTimings = {
 
 const SETTLE_POLL_MS = 40;
 
-const CANCEL_REASONS = ['escape', 'pill', 'toggle'] as const;
+const CANCEL_REASONS = ['escape', 'pill', 'toggle', 'mic-off'] as const;
 type CancelReason = (typeof CANCEL_REASONS)[number];
 
 /** Why a text was not typed, as the log says it: what this file gives, and what the injector reports. */
@@ -182,11 +182,13 @@ export class DictationController implements DictationFeature {
     this.failQuietly(session, abortMessage(reason));
   }
 
-  /** Esc, the pill's close button or a second hotkey press while transcribing. */
+  /** Esc, the pill's close button, a second hotkey press while transcribing, or the microphone being switched off. */
   cancel(reason: CancelReason): void {
     const session = this.session;
     if (!session || session.ended) return;
     if (this.state === 'typing' || this.state === 'idle' || this.state === 'finishing') return;
+    // What was recorded before the microphone was switched off is still written: only an open microphone is given up.
+    if (reason === 'mic-off' && this.state === 'transcribing') return;
     this.deps.logger.info(`Dictation cancelled (${listed(reason, CANCEL_REASONS)})`);
     this.end(session);
     this.deps.pill.stop(false);
@@ -235,6 +237,10 @@ export class DictationController implements DictationFeature {
       const settings = this.deps.settings();
       if (!settings.dictation.enabled) {
         await this.fail(session, MESSAGES.disabled);
+        return;
+      }
+      if (!settings.voice.microphoneAllowed) {
+        await this.fail(session, MESSAGES.micOff);
         return;
       }
 

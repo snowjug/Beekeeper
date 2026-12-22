@@ -294,7 +294,12 @@ export function bootstrap(mainDir: string): AppContext {
     captures,
     logger,
   });
-  installSecurity({ dev, devOrigin, logger });
+  installSecurity({
+    dev,
+    devOrigin,
+    logger,
+    microphoneAllowed: () => settings.get().voice.microphoneAllowed,
+  });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
   // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
   const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
@@ -1330,6 +1335,11 @@ export function bootstrap(mainDir: string): AppContext {
     live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    // The microphone was switched off (GU-01): what holds it open lets go of it. (The wake word is looked at with every change of the voice settings, below.)
+    if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
+      features?.dictation.cancel('mic-off');
+      windows.send('assistant', 'assistant:stopListening', { submit: false });
+    }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
