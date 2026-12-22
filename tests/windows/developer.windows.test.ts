@@ -5,16 +5,19 @@
  */
 import { execFileSync } from 'node:child_process';
 import {
+  closeSync,
   existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
+  openSync,
   readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
   writeFileSync,
+  writeSync,
 } from 'node:fs';
 import { homedir } from 'node:os';
 import { join } from 'node:path';
@@ -152,6 +155,31 @@ describe.skipIf(!enabled)(
       expect(readFileSync(file, 'utf8')).toBe('new\n');
       expect(readFileSync(`${file}:Zone.Identifier`, 'utf8')).toContain('ZoneId=3');
       expect(readdirSync(join(root, 'src')).filter((name) => name.startsWith('.bk-'))).toEqual([]);
+    });
+
+    // c-win 195749 F1: what a program that had the file open saves after the change goes into the file of before, which is kept while it can be written.
+    it('[AG-07] keeps the file of before while a program has it open to write, and loses nothing that it saves', async () => {
+      const file = join(root, 'src', 'held.txt');
+      writeFileSync(file, 'old\n');
+      const handle = openSync(file, 'r+');
+      try {
+        const result = await reader.edit(
+          root,
+          ['src', 'held.txt'],
+          ['old'],
+          ['new'],
+          signal,
+          ALLOWED,
+        );
+        expect(result).toMatchObject({ ok: true });
+        const left = result.ok ? (result.left ?? '') : '';
+        expect(left).toMatch(/^\.bk-old-/);
+        writeSync(handle, 'saved late\n', 0);
+        expect(readFileSync(file, 'utf8')).toBe('new\n');
+        expect(readFileSync(join(root, 'src', left), 'utf8')).toBe('saved late\n');
+      } finally {
+        closeSync(handle);
+      }
     });
 
     it('[AG-07] writes nothing to a file that is read-only, has two names, or is reached through a junction', async () => {

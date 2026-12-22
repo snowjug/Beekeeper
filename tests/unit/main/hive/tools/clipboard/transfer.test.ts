@@ -60,6 +60,8 @@ function pc(items: string[] = []) {
     beforeCopy: () => undefined as void,
     /** What happens while the engine waits for the copy. */
     duringWait: () => undefined as void,
+    /** How long the history was told to record nothing. */
+    hushed: [] as number[],
     copies: 0,
     held: 0,
     now: 0,
@@ -95,6 +97,7 @@ function pc(items: string[] = []) {
         const text = 'number' in ref ? world.items[ref.number - 1] : undefined;
         return text === undefined ? { ok: false, reason: 'not-found' } : { ok: true, value: text };
       },
+      hush: (ms) => void world.hushed.push(ms),
     },
     windows: {
       visible: () => Promise.resolve(world.windows),
@@ -490,6 +493,22 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       });
       expect(world.copies).toBe(1);
       expect(wordless(world.notes)).toBe(true);
+    });
+
+    it('has the history hush when a copy that it asked for may still land after it has ended (c-cor 200540 F1 F3)', async () => {
+      const { world, transfer } = pc();
+      world.windows = [WORD, NOTEPAD];
+      world.private = true;
+      world.selection = null;
+      world.duringWait = () => end(world, transfer);
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        reason: 'session-ended',
+      });
+      expect(world.hushed).toHaveLength(1);
+      expect(world.hushed[0]).toBeGreaterThan(1_600);
+      world.now += 60_000;
+      transfer.endPrivateSession();
+      expect(world.hushed).toHaveLength(1);
     });
 
     it('holds a request that a session began in the middle of to that session, and drops one that a whole session passed', async () => {

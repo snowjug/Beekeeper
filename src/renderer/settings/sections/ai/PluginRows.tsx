@@ -29,12 +29,14 @@ export function PluginRows() {
   const [list, setList] = useState<PluginList | null>(null);
   const [busy, setBusy] = useState(false);
   const [refused, setRefused] = useState<{ id: string; message: string } | null>(null);
+  const [unread, setUnread] = useState(false);
   const on = ai.agentPlugins;
 
   const load = useCallback(async (): Promise<void> => {
     const found = await controller.run('Could not read the plug-ins', (bridge) =>
       bridge.invoke('plugins:list'),
     );
+    setUnread(found === undefined);
     if (found !== undefined) setList(found);
   }, [controller]);
 
@@ -90,6 +92,20 @@ export function PluginRows() {
               </InlineNotice>
             ) : null}
             {rowGone ? refusal : null}
+            {/* The toast goes, and without a list there is nothing else to try again with. */}
+            {on && unread ? (
+              <InlineNotice
+                tone="warning"
+                live
+                action={
+                  <Button size="sm" variant="ghost" onClick={() => void load()}>
+                    Try again
+                  </Button>
+                }
+              >
+                Beekeeper could not read the plug-ins folder.
+              </InlineNotice>
+            ) : null}
           </>
         }
       />

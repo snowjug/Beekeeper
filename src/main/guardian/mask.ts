@@ -8,6 +8,8 @@
  * whose check is right, a number of an ID. It leaves addresses and phone numbers alone (a task needs them: "e-mail Priya"), and it leans towards leaving a value than towards hiding a word.
  */
 
+import { stripHidden } from '@shared/guardian/text';
+
 export const HIDDEN_KINDS = ['card', 'password', 'key', 'account', 'id'] as const;
 export type HiddenKind = (typeof HIDDEN_KINDS)[number];
 
@@ -473,6 +475,12 @@ export function hideSensitive(text: string, options: { keepLines?: boolean } = {
   let now = text;
   for (const pass of PASSES) now = pass(now, hide);
   return { text: now, hidden, count };
+}
+
+/** A text of a window or a picture, where a value may run over its lines or wide blanks: it is looked for in them joined, and the text stays as it is where nothing is found. */
+export function hideJoined(text: string): string {
+  const joined = hideSensitive(stripHidden(text).replace(/\s+/g, ' '));
+  return joined.count === 0 ? text : joined.text;
 }
 
 /** What was hidden, for the audit log: how many of what, and nothing of the values. */

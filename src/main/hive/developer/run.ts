@@ -39,6 +39,7 @@ const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f]/g;
 /** What was written out as lines a person reads: without colours and controls, a line that a program wrote over itself (a progress bar) as it ended up. */
 export function readable(output: string): string {
   return output
+    .replace(/\ufeff/g, '')
     .replace(SEQUENCES, '')
     .split('\n')
     .map((line) => {

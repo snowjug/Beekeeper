@@ -87,9 +87,15 @@ export const processGroup: Contain = (pid) => {
   return { end, close: end };
 };
 
-/** Names of variables that hold keys, tokens or passwords, and of the variables of this program: none is given to a command, whose output a model is shown. */
+/**
+ * Names of variables that hold keys, tokens or passwords (`GITHUB_PAT`, `MYSQL_PWD`, `AWS_ACCESS_KEY_ID`, `npm_config__auth`), and of the variables of this program: none is given to a command,
+ * whose output a model is shown.
+ */
 const WITHHELD =
-  /(?:api[_-]?key|token|secret|passw(?:or)?d|credential)|_key$|^key$|^(?:electron|beekeeper|azure_openai|azure_speech)_/i;
+  /(?:api[_-]?key|token|secret|passw(?:or)?d|credential|conn(?:ection)?_?str(?:ing)?)|(?:^|_)(?:key|pat|pwd|pass|dsn)(?:_|$)|_auth$|^(?:electron|beekeeper|azure_openai|azure_speech)_/i;
+/** A value that carries a password itself: an address with a user and a password, or a connection string with one. */
+const HOLDS_PASSWORD =
+  /:\/\/[^/\s:@]*:[^/\s@]+@|(?:^|;)\s*(?:password|pwd|accountkey|sharedaccesskey)\s*=/i;
 
 /** What a command is started with: no colours and no questions, and Windows does not look for a program in the folder that it runs in (a planted `npm.cmd`). */
 const SET: Readonly<Record<string, string>> = {
@@ -104,15 +110,21 @@ export function commandEnv(env: NodeJS.ProcessEnv): NodeJS.ProcessEnv {
   const taken = new Set(Object.keys(SET).map((name) => name.toLowerCase()));
   const kept = Object.entries(env).filter(
     ([name, value]) =>
-      value !== undefined && !WITHHELD.test(name) && !taken.has(name.toLowerCase()),
+      value !== undefined &&
+      !WITHHELD.test(name) &&
+      !HOLDS_PASSWORD.test(value) &&
+      !taken.has(name.toLowerCase()),
   );
   return { ...Object.fromEntries(kept), ...SET };
 }
 
-/** The command after the wait for the line that lets it start. On Windows its exit status is then given by `exit`, which a batch file that ends the line does not always give. */
+/**
+ * The command after the wait for the line that lets it start. On Windows the console is set to UTF-8 first, in which what is written is read (cmd and PowerShell write in the code page of the
+ * console), and its exit status is then given by `exit`, which a batch file that ends the line does not always give.
+ */
 export function gated(command: string, platform: string): string {
   return platform === 'win32'
-    ? `set /p BK_GO=& ${command} & call exit %^errorlevel%`
+    ? `set /p BK_GO=& %SystemRoot%\\System32\\chcp.com 65001 >nul& ${command} & call exit %^errorlevel%`
     : `read -r BK_GO; ${command}`;
 }
 

@@ -131,6 +131,38 @@ describe('the words of an Office file', () => {
     });
   });
 
+  it('take out what was deleted and commented though a value of its start tag holds an end tag, and drop what follows a start tag that cannot be read', () => {
+    const content =
+      '<office:text><text:tracked-changes a="</text:tracked-changes>">SECRET</text:tracked-changes>' +
+      '<text:p><office:annotation a="</office:annotation>">NOTE</office:annotation>Kept.</text:p>' +
+      '<text:p><office:annotation a="unclosed>HIDDEN</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Kept.',
+    });
+  });
+
+  // c-cor 200329 F2: the words of an end tag in a comment, in CDATA or in a value further in end nothing.
+  it('take out all of what was deleted and commented though words of an end tag stand further in', () => {
+    const content =
+      '<office:text><text:tracked-changes><!-- </text:tracked-changes> --><text:p>SECRET</text:p></text:tracked-changes>' +
+      '<text:p><office:annotation><text:span a="</office:annotation>">NOTE</text:span><![CDATA[</office:annotation>]]><text:p>MORE</text:p></office:annotation>Kept.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Kept.',
+    });
+  });
+
+  // c-cor 205911 F3: what a comment holds is not part of the document, though it looks like an element.
+  it('take out what a comment of the XML holds', () => {
+    const content =
+      '<office:text><!-- <office:annotation>PRIVATE</office:annotation> --><text:p>Vis<!-- x -->ible.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'Visible.',
+    });
+  });
+
   it('leave what names no character as it was written', () => {
     const body = paragraph('a &#xD800; &#55296; &#65; b');
     const file = zipOf([{ name: 'word/document.xml', content: wordXml(body) }]);
@@ -179,6 +211,28 @@ describe('the words of an Office file', () => {
       ok: true,
       text: 'Slide 1:\nThe current plan\n\nSlide 2:\nThe old plan',
     });
+  });
+
+  // c-adv 193933 F7: a prefix means what the element around it declares, so that a section list that binds "p" anew names no slide of the list.
+  it('are read in the order of the list, though a part further in gives the prefix of the list another meaning', () => {
+    const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
+    const main = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+    const file = zipOf([
+      {
+        name: 'ppt/presentation.xml',
+        content:
+          `<p:presentation xmlns:p="${main}"><!-- <p:sldIdLst> --><p:sldIdLst><p:sldId id="257" r:id="r2"/><p:sldId id="256" r:id="r1"/></p:sldIdLst>` +
+          '<p:extLst><p:ext><p:sectionLst xmlns:p="http://schemas.microsoft.com/office/powerpoint/2010/main"><p:section name="Main"><p:sldIdLst><p:sldId id="257"/><p:sldId id="256"/></p:sldIdLst></p:section></p:sectionLst></p:ext></p:extLst></p:presentation>',
+      },
+      {
+        name: 'ppt/_rels/presentation.xml.rels',
+        content:
+          '<Relationships><Relationship Id="r1" Type="x" Target="slides/slide1.xml"/><Relationship Id="r2" Type="x" Target="slides/slide2.xml"/></Relationships>',
+      },
+      { name: 'ppt/slides/slide1.xml', content: slide('Old') },
+      { name: 'ppt/slides/slide2.xml', content: slide('New') },
+    ]);
+    expect(text(file, 'slides')).toEqual({ ok: true, text: 'Slide 1:\nNew\n\nSlide 2:\nOld' });
   });
 
   it('are not cut down to the slides whose relationship is written as they expect', () => {

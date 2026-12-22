@@ -584,7 +584,8 @@ export function commandConfirmation(
   folder: string,
 ): Confirmation {
   const [command = '', ...changed] = preview;
-  const shown = [folder, command, ...changed].map(shownPath);
+  // A tab is run as it is written, so it is shown as a mark and not as a blank.
+  const shown = [folder, command, ...changed].map((text) => shownPath(text).replace(/\t/g, '→'));
   const marked = shown.some((text, index) => text !== [folder, command, ...changed][index]);
   const [where = '', line = '', ...files] = shown;
   return paged(

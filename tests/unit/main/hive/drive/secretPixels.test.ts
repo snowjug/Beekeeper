@@ -43,6 +43,19 @@ describe('the places of a picture that are covered', () => {
     );
   });
 
+  it('covers a number whose groups were each read on a line of its own, and every line of it', () => {
+    const boxes = secretBoxes(
+      readingOf(
+        ...line('Card 4111 1111', 200),
+        ...line('1111 1111 paid', 220),
+        ...line('Saved to your documents', 240),
+      ),
+    );
+
+    expect([...new Set(boxes.map((box) => box.y))]).toEqual([196, 216]);
+    expect(boxes).toHaveLength(6);
+  });
+
   it('follow the lines that the reading gives, however the words of a line stand', () => {
     // A line that is read on a slant: by where they stand, these words are on different lines.
     const slanted = ['4111', '1111', '1111', '1111'].map((word, at) => ({

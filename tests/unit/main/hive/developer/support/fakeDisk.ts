@@ -4,7 +4,13 @@
  */
 import { win32 } from 'node:path';
 import type { DriveKind, DrivePort } from '@main/system/drives';
-import type { Facts, PlaceResult, ProjectDisk, ProjectFile } from '@main/hive/developer/disk';
+import type {
+  Facts,
+  PlaceResult,
+  ProjectDisk,
+  ProjectFile,
+  RemoveResult,
+} from '@main/hive/developer/disk';
 
 export interface Marks {
   hidden?: boolean;
@@ -155,6 +161,17 @@ export class FakeDisk implements ProjectDisk {
     return this.open(path);
   }
 
+  /** As the handle of Windows: removed only where it holds what is expected; no program of the fake has it open to write. */
+  removeSame(path: string, expected: Uint8Array): Promise<RemoveResult> {
+    this.trace('removeSame', path);
+    const node = this.follow(path, false);
+    if (node?.kind !== 'file' || !node.data.equals(Buffer.from(expected))) {
+      return Promise.resolve('changed');
+    }
+    this.remove(path);
+    return Promise.resolve('removed');
+  }
+
   /** As ReplaceFileW: the file at `from` takes the place of the one at `to`, which must be there and is left at `backup`. */
   replace(from: string, to: string, backup: string, proceed: () => boolean): Promise<PlaceResult> {
     this.trace('replace', to);
@@ -270,6 +287,15 @@ export class FakeDisk implements ProjectDisk {
 
   realpath(path: string): Promise<string> {
     this.trace('realpath', path);
+    return Promise.resolve().then(() => this.resolved(path));
+  }
+
+  realpathNow(path: string): string {
+    this.trace('realpath', path);
+    return this.resolved(path);
+  }
+
+  private resolved(path: string): string {
     const resolve = (at: string, depth: number): string => {
       const { names } = this.names(at);
       let done = win32.parse(win32.normalize(at)).root;
@@ -285,7 +311,7 @@ export class FakeDisk implements ProjectDisk {
       }
       return done;
     };
-    return Promise.resolve().then(() => resolve(path, 0));
+    return resolve(path, 0);
   }
 
   async *entries(path: string): AsyncIterable<string> {

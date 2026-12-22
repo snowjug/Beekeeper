@@ -610,14 +610,34 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked).not.toHaveBeenCalled();
   });
 
-  it('holds back a word joined from a short value broken at the end of a line (c-adv 190728 F1)', async () => {
-    let shown = page(textAt(10, 100, 'Password: abc-'));
+  it.each([
+    ['on its own', 'Password: abc-', 'abc-'],
+    ['read with quotes around it', 'Password: "ab-"', 'ab-'],
+  ])(
+    'holds back a word joined from a short value broken at the end of a line, %s (c-adv 190728 F1, c-wire 195631 F2)',
+    async (_how, labelled, broken) => {
+      let shown = page(textAt(10, 100, labelled));
+      const { service, asked } = circle({ reading: () => shown });
+      await service.recognize('session-translate', SCREEN);
+      shown = page(textAt(10, 300, `This word is ${broken}`), textAt(10, 326, 'cdefgh'));
+      const read = await service.recognize('session-translate', SCREEN);
+      const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+      expect(pieces).toEqual([`This word is ${broken.slice(0, -1)}cdefgh`]);
+      await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+        ok: false,
+      });
+      expect(asked).not.toHaveBeenCalled();
+    },
+  );
+
+  it('holds back a hyphenated value that the overlay joins without its hyphen (c-sec 200945 F1)', async () => {
+    let shown = page(textAt(10, 100, 'Password: correct-horse'));
     const { service, asked } = circle({ reading: () => shown });
     await service.recognize('session-translate', SCREEN);
-    shown = page(textAt(10, 300, 'This word is abc-'), textAt(10, 326, 'fghijk'));
+    shown = page(textAt(10, 300, 'This word is correct-'), textAt(10, 326, 'horse'));
     const read = await service.recognize('session-translate', SCREEN);
     const pieces = segmentsOf(read.lines).map((segment) => segment.text);
-    expect(pieces).toEqual(['This word is abcfghijk']);
+    expect(pieces).toEqual(['This word is correcthorse']);
     await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
       ok: false,
     });

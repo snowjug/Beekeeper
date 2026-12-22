@@ -71,6 +71,15 @@ describe('a manifest', () => {
     expect(parse(value).success).toBe(false);
   });
 
+  // c-cor 093831 F4: the first host that the address began with was taken, so a host that begins another one refused the address of the longer one, by the order of the list.
+  it.each([[['example.com', 'example.com.au']], [['example.com.au', 'example.com']]])(
+    'takes an address of a host that another one begins, with the hosts %j',
+    (hosts) => {
+      const value = manifest({ hosts, tools: [tool('https://example.com.au/x')] });
+      expect(parse(value).success).toBe(true);
+    },
+  );
+
   it('is written the one way, whatever the order of its fields', () => {
     const a = ManifestSchema.parse(manifest());
     const b = ManifestSchema.parse(Object.fromEntries(Object.entries(manifest()).reverse()));

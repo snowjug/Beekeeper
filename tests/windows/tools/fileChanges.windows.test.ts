@@ -140,20 +140,22 @@ describe.skipIf(!enabled)(
       return changes.undo(changes.lastChange()?.id ?? 'no change', signal);
     }
 
-    /** A second program that has the file open and lets nothing else touch it (no sharing at all) until it is let go, which a check does as soon as it has what it needs and the end of every check does for it. */
+    /** A second program that runs `script`, which says "held" once it holds what it holds, until it is let go, which a check does as soon as it has what it needs and the end of every check does for it. */
     interface Program {
       release(): Promise<void>;
     }
 
-    function holdOpen(path: string): Promise<Program> {
+    function hold(
+      script: string,
+      options: { env?: NodeJS.ProcessEnv; cwd?: string } = {},
+    ): Promise<Program> {
       return new Promise((resolve, reject) => {
-        const script =
-          "$held = [System.IO.File]::Open($env:BEEKEEPER_HELD_FILE, 'Open', 'Read', 'None'); [Console]::Out.WriteLine('held'); [Console]::Out.Flush(); Start-Sleep -Seconds 120";
         const child = spawn(
           'powershell.exe',
           ['-NoProfile', '-NonInteractive', '-Command', script],
           {
-            env: { ...process.env, BEEKEEPER_HELD_FILE: path },
+            cwd: options.cwd,
+            env: { ...process.env, ...options.env },
             stdio: ['ignore', 'pipe', 'ignore'],
             windowsHide: true,
           },
@@ -167,7 +169,7 @@ describe.skipIf(!enabled)(
         };
         programs.push(program);
         const timer = setTimeout(() => {
-          reject(new Error('PowerShell did not open the file in time.'));
+          reject(new Error('PowerShell did not take hold in time.'));
         }, 60_000);
         let said = '';
         child.stdout.on('data', (chunk: Buffer) => {
@@ -183,10 +185,23 @@ describe.skipIf(!enabled)(
         });
         child.on('exit', () => {
           clearTimeout(timer);
-          reject(new Error('PowerShell ended before it had the file open.'));
+          reject(new Error('PowerShell ended before it took hold.'));
         });
       });
     }
+
+    const SAY_HELD_AND_WAIT =
+      "[Console]::Out.WriteLine('held'); [Console]::Out.Flush(); Start-Sleep -Seconds 120";
+
+    /** A program that has the file open and lets nothing else touch it (no sharing at all). */
+    const holdOpen = (path: string): Promise<Program> =>
+      hold(
+        `$held = [System.IO.File]::Open($env:BEEKEEPER_HELD_FILE, 'Open', 'Read', 'None'); ${SAY_HELD_AND_WAIT}`,
+        { env: { BEEKEEPER_HELD_FILE: path } },
+      );
+
+    /** A program whose current folder this is: Windows lets no one take the folder away while it runs. */
+    const holdFolder = (path: string): Promise<Program> => hold(SAY_HELD_AND_WAIT, { cwd: path });
 
     afterEach(async () => {
       for (const program of programs.splice(0)) await program.release();
@@ -328,6 +343,25 @@ describe.skipIf(!enabled)(
       const again = await planFor(changes, 'kind');
       expect(await changes.apply(again.id, USER, signal)).toMatchObject({ ok: true, moved: 1 });
       expect(readFileSync(join(root, 'Documents', 'open.pdf'), 'utf8')).toBe('open');
+    }, 120_000);
+
+    it('[TO-06] does not say the folders are gone while Windows refuses to take one away, and takes it away when asked again', async () => {
+      const { root } = scratch();
+      write(join(root, 'Report.pdf'), 'pdf');
+      const changes = engineOver(root);
+      const plan = await planFor(changes, 'kind');
+      expect(await changes.apply(plan.id, USER, signal)).toMatchObject({ ok: true, moved: 1 });
+      const program = await holdFolder(join(root, 'Documents'));
+
+      expect(await undoLast(changes)).toMatchObject({ ok: true, restored: 1 });
+      expect(readFileSync(join(root, 'Report.pdf'), 'utf8')).toBe('pdf');
+      expect(existsSync(join(root, 'Documents'))).toBe(true);
+      expect(changes.lastChange()).toMatchObject({ files: 0 });
+
+      await program.release();
+      await undoLast(changes);
+      expect(existsSync(join(root, 'Documents'))).toBe(false);
+      expect(changes.lastChange()).toBeNull();
     }, 120_000);
 
     it('[TO-06] puts nothing in a folder that is a junction to somewhere else, and leaves the files that were to go there', async () => {

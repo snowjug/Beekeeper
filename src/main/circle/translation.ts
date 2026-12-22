@@ -83,13 +83,32 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
 const INSIDE_LENGTH = 3;
 /** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
 const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
+/** A line-end hyphen, also with quotes or brackets after it. */
+const BROKEN_VALUE = /-[^\p{L}\p{N}]*$/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
+/** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
+const unbroken = (text: string): string => text.replace(/[\s-]+/gu, '');
+
+/** The pieces that a value runs over when they are read on without spaces and hyphens: one, or more where lines broke it. */
+function spannedBy(pieces: readonly string[], values: readonly string[]): number[] {
+  const texts = pieces.map(unbroken);
+  const owners = texts.flatMap((text, index) => Array<number>(text.length).fill(index));
+  const whole = texts.join('');
+  return values.flatMap((value) => {
+    const found: number[] = [];
+    for (let at = whole.indexOf(value); at !== -1; at = whole.indexOf(value, at + 1)) {
+      found.push(...owners.slice(at, at + value.length));
+    }
+    return found;
+  });
+}
 
 /**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
  * held back wherever it is repeated: with other marks around it, inside a longer word (the overlay joins a word broken
- * over two lines), and a shorter one between marks or at the start of a word when its line broke after it.
+ * over two lines), across lines and pieces that broke it, and a shorter one between marks, or at the start of a part
+ * between marks when its line broke after it.
  */
 export function sensitivePieces(
   pieces: readonly string[],
@@ -97,17 +116,23 @@ export function sensitivePieces(
 ): Set<number> {
   const hidden = new Set([...secrets, ...[...pieces, pieces.join('\n')].flatMap(hiddenWords)]);
   const values = [...hidden]
-    .map((word) => ({ value: word.replace(AROUND, ''), broken: word.endsWith('-') }))
+    .map((word) => ({ value: word.replace(AROUND, ''), broken: BROKEN_VALUE.test(word) }))
     .filter(({ value }) => value !== '');
   const isHidden = (word: string): boolean =>
     hidden.has(word) ||
     values.some(({ value, broken }) =>
       value.length >= INSIDE_LENGTH
         ? word.includes(value)
-        : word.split(BETWEEN).includes(value) ||
-          (broken && value.length > 1 && word.startsWith(value)),
+        : word
+            .split(BETWEEN)
+            .some(
+              (part) => part === value || (broken && value.length > 1 && part.startsWith(value)),
+            ),
     );
-  const found = new Set<number>();
+  const long = values
+    .map(({ value }) => unbroken(value))
+    .filter((value) => value.length >= INSIDE_LENGTH);
+  const found = new Set(spannedBy(pieces, long));
   pieces.forEach((text, index) => {
     if (wordsOf(text).some(isHidden)) found.add(index);
   });
