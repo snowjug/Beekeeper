@@ -83,6 +83,15 @@ async function retried(
   return back;
 }
 
+/**
+ * Whether the folder at the path is the very one that the change made: a folder that took its place since is someone else's, and one whose identity was not recorded cannot be told from it, so both
+ * are left.
+ */
+async function isMadeByChange(ops: FileOpsPort, batch: UndoBatch, path: string): Promise<boolean> {
+  const id = batch.folderIds?.[path];
+  return id !== undefined && (await ops.facts(path))?.id === id;
+}
+
 export interface ApplyEnv {
   ops: FileOpsPort;
   journal: UndoJournal;
@@ -210,7 +219,11 @@ export async function applyPlan(
           unmade.add(folder.name.toLowerCase());
           break;
         }
-        if (made === 'made') batch.madeFolders.push(path);
+        if (made === 'made') {
+          batch.madeFolders.push(path);
+          const id = (await ops.facts(path))?.id;
+          if (id) batch.folderIds = { ...batch.folderIds, [path]: id };
+        }
         if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) {
           refused.add(folder.name.toLowerCase());
           break;
@@ -315,6 +328,7 @@ export async function applyPlan(
           (folder) => folder === relative || folder.startsWith(`${relative}\\`),
         );
         if (holdsFiles) continue;
+        if (!(await isMadeByChange(ops, batch, path))) continue;
         if (!(await folderStaysInside(ops, env.places, plan.root, rootReal, path))) continue;
         const removal = await ops.removeFolderIfEmpty(path, proceed);
         if (removal === 'held') break;
@@ -526,9 +540,10 @@ export async function undoBatch(
     // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
     if (stoppedBy === null && batch.kind === 'organize') {
       for (const path of [...batch.madeFolders].reverse()) {
-        // Only a folder that is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not once a stop or a reason to
-        // hold has come: nothing on the disk is changed after that.
+        // Only the folder that the change made, and only while it is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not
+        // once a stop or a reason to hold has come: nothing on the disk is changed after that.
         if (!proceed()) break;
+        if (!(await isMadeByChange(ops, batch, path))) continue;
         if (!(await stays(path))) continue;
         if ((await ops.removeFolderIfEmpty(path, proceed)) === 'held') break;
       }

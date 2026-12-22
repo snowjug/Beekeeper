@@ -62,6 +62,11 @@ function written(moves: RecordedMove[], over: Partial<UndoBatch> = {}): UndoBatc
   };
 }
 
+/** The identity of the sorted folder that a record says it made, as the engine writes it. */
+const documentsOf = (world: ChangesWorld): Record<string, string> => ({
+  [`${DOWNLOADS}\\Documents`]: world.ops.idOf(`${DOWNLOADS}\\Documents`) ?? '',
+});
+
 const moveOf = (
   id: string,
   from: string,
@@ -308,7 +313,7 @@ describe('a record that is behind the disk', () => {
           moveOf(back, `${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`),
           moveOf(sorted, `${DOWNLOADS}\\b.pdf`, `${DOWNLOADS}\\Documents\\b.pdf`),
         ],
-        { madeFolders: [`${DOWNLOADS}\\Documents`] },
+        { madeFolders: [`${DOWNLOADS}\\Documents`], folderIds: documentsOf(world) },
       ),
     );
     expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });

@@ -423,7 +423,12 @@ describe('putting the old names back', () => {
       const world = changesWorld();
       const id = world.ops.file(`${DOWNLOADS}\\new.txt`, KB, LONG_AGO);
       world.ops.folder(`${DOWNLOADS}\\Empty`);
-      recordOf(world, { madeFolders: [`${DOWNLOADS}\\Empty`] }, id);
+      const empty = `${DOWNLOADS}\\Empty`;
+      recordOf(
+        world,
+        { madeFolders: [empty], folderIds: { [empty]: world.ops.idOf(empty) ?? '' } },
+        id,
+      );
       expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
       expect(world.ops.has(`${DOWNLOADS}\\Empty`)).toBe(true);
       expect(world.ops.log.filter((line) => line.startsWith('rmdir '))).toEqual([]);

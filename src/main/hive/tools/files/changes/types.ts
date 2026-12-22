@@ -111,6 +111,8 @@ export interface UndoBatch {
   rootReal: string;
   /** The folders that the batch made, so that undo removes those that it leaves empty. */
   madeFolders: string[];
+  /** The identity of each folder that was made, by its path: only the very folder that was made is taken away, and one that has none here is left. */
+  folderIds?: Record<string, string>;
   moves: RecordedMove[];
   state: BatchState;
 }

@@ -22,6 +22,7 @@ const batch = z.object({
   root: z.string().max(1000),
   rootReal: z.string().max(1000),
   madeFolders: z.array(z.string().max(1000)).max(2000),
+  folderIds: z.record(z.string().max(1000), z.string().max(200)).optional(),
   moves: z
     .array(
       z.object({

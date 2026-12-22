@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { parseJournalFile } from '@main/hive/tools/files/changes/journal';
 import {
   changesWorld,
   DOWNLOADS,
@@ -189,6 +190,63 @@ describe('the folders that a sorting made, looked at the whole way before each i
         `move ${DOWNLOADS}\\b.pdf > ${DOWNLOADS}\\Documents\\2026-10\\b.pdf`,
       ]);
     });
+  });
+
+  // c-adv 164736 F9 (P2): a folder is taken away only when it is the very one that was made.
+  it('leaves empty folders that took the place of the ones that it made, when the sorting is undone', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    ops.file(`${DOWNLOADS}\\a.pdf`, KB, OCTOBER);
+    const plan = await planFor(world);
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const documents = `${DOWNLOADS}\\Documents`;
+    const month = `${documents}\\2026-10`;
+    // The user takes the file and the folders away, and makes folders of the same names for something else.
+    ops.remove(`${month}\\a.pdf`).remove(month).remove(documents).folder(month);
+    const replacements = [ops.idOf(documents), ops.idOf(month)];
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    await world.changes.undo(last.id, world.signal);
+    expect([ops.idOf(documents), ops.idOf(month)]).toEqual(replacements);
+    expect(rmdirs(ops)).toEqual([]);
+  });
+
+  it('leaves a folder that took the place of one that it made while the files were moved', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    const busy = `${DOWNLOADS}\\a.pdf`;
+    ops.file(busy, KB, OCTOBER);
+    ops.held.add(ops.key(busy));
+    const plan = await planFor(world);
+    const month = `${DOWNLOADS}\\Documents\\2026-10`;
+    let replacement: string | null = null;
+    ops.onCall = (call) => {
+      if (call !== 'move') return;
+      ops.onCall = null;
+      replacement = ops.remove(month).folder(month).idOf(month);
+    };
+    await world.changes.apply(plan.id, 'user', world.signal);
+    expect(ops.idOf(month)).toBe(replacement);
+    expect(rmdirs(ops)).toEqual([]);
+  });
+
+  it('knows the folders that it made after the record is read again, and leaves one that the record has no identity for', async () => {
+    const ops = new Relinked();
+    const world = changesWorld({ ops });
+    ops.file(`${DOWNLOADS}\\a.pdf`, KB, OCTOBER);
+    const plan = await planFor(world);
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const [record] = parseJournalFile(JSON.parse(JSON.stringify(world.storage.state.file))).batches;
+    if (record === undefined) throw new Error('no record');
+    expect(record.folderIds?.[`${DOWNLOADS}\\Documents`]).toBe(ops.idOf(`${DOWNLOADS}\\Documents`));
+    // As a record without the identities of its folders: what it made cannot be told from what took its place.
+    delete record.folderIds;
+    await world.journal.save(record);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    expect(await world.changes.undo(last.id, world.signal)).toMatchObject({ restored: 1 });
+    expect(ops.has(`${DOWNLOADS}\\Documents\\2026-10`)).toBe(true);
+    expect(rmdirs(ops)).toEqual([]);
   });
 
   it('goes on to take away the folders that are what they were when one is not', async () => {
