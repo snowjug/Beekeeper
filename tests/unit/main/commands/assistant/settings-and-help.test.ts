@@ -83,6 +83,42 @@ describe('settings: phrases', () => {
   });
 });
 
+describe('dashboard: phrases (UX-10)', () => {
+  it.each([
+    'dashboard',
+    'open dashboard',
+    'open my dashboard',
+    'show my dashboard',
+    'show the dashboard',
+    'open the Beekeeper dashboard',
+    'bring up my dashboard',
+    'go to the assistant dashboard',
+  ])('%s', (text) => {
+    expect(matchOf(settingsAndHelpCommand, text)).toEqual({
+      slots: { action: 'dashboard' },
+      score: 0.97,
+    });
+  });
+
+  it.each(['open the xbox dashboard', 'open the grafana dashboard', 'open dashboard app'])(
+    'leaves %j to the other commands',
+    (text) => {
+      expect(matchOf(settingsAndHelpCommand, text)).toBeNull();
+    },
+  );
+
+  it('opens the dashboard and says so', () => {
+    const services = createFakeServices();
+    const result = settingsAndHelpCommand.run({ action: 'dashboard' }, runContext({ services }));
+    expect(services.ui.openDashboard).toHaveBeenCalledTimes(1);
+    expect(services.ui.openSettings).not.toHaveBeenCalled();
+    expect(result).toMatchObject({ speech: 'Opening your dashboard.', autoCloseMs: 1200 });
+    expect((result as { cards: StatusCard[] }).cards[0]).toMatchObject({
+      title: 'Opening your dashboard',
+    });
+  });
+});
+
 describe('help: phrases', () => {
   it.each([
     'what can you do',

@@ -104,6 +104,7 @@ export class FakeUi implements UiBridge {
   copyError: Error | null = null;
 
   openSettings(): void {}
+  openDashboard(): void {}
   openCircleToSearch(): void {}
   startCapture(): void {}
   openCaptureStudio(): void {}

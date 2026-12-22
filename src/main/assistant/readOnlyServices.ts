@@ -62,6 +62,7 @@ export const READ_ONLY_EFFECTS = {
   } satisfies Record<keyof TimersService, Effect>,
   ui: {
     openSettings: 'looks',
+    openDashboard: 'looks',
     openCircleToSearch: 'looks',
     startCapture: 'looks',
     openCaptureStudio: 'changes',
