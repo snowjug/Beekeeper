@@ -282,6 +282,21 @@ describe('history persistence', () => {
     rmSync(dir, { recursive: true, force: true });
   });
 
+  // c-wire 104955 F1: a task that is under way when the app quits is written as running by the flush of the quit (no finished view comes), and is read as stopped at the next start.
+  it('reads a task that was still under way when the program ended as stopped', () => {
+    const filePath = join(dir, 'history.json');
+    const store = openHistoryStore(filePath);
+    createHistoryService({ store }).add(
+      entry('sort out my desk', { task: { state: 'running', steps: 0 } }),
+    );
+    store.flushSync();
+    expect(JSON.parse(readFileSync(filePath, 'utf8'))).toMatchObject({
+      entries: [{ task: { state: 'running' } }],
+    });
+    const reloaded = createHistoryService({ store: openHistoryStore(filePath) });
+    expect(reloaded.list()[0]?.task).toEqual({ state: 'stopped', steps: 0 });
+  });
+
   it('is stored as JSON and reloaded', async () => {
     const filePath = join(dir, 'history.json');
     const store = openHistoryStore(filePath);
