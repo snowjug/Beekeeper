@@ -2344,8 +2344,10 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script, nothing of it in `npm run verify:windows`), from what the checks of
-the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents, and how it treats a junction there, have not been tried on Windows.**
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction. The rest needs the app:
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script), from what the checks of
+the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents has not been tried on Windows.**
 
 1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
 <date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
@@ -2373,6 +2375,8 @@ Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no
 5. Turn the doctor off: the Health now group is gone.
 
 ### DO-16: What the doctor remembers
+
+`npm run verify:windows` writes a kind of problem and a fix that helped, sealed, into a folder of its own, reads them back and forgets them (the key is not sealed by Windows there). The rest needs the app:
 
 Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
 programs to use most of the memory.
