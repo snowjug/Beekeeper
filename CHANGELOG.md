@@ -851,7 +851,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 - **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
 - **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.
-- **A change of the time zone is worked out before anything that waited is offered,** so that a time of the old zone is not offered early or late.
+- **A change of the time zone is worked out before anything that waited is offered,** so that a time of the old zone is not offered early; a time whose hour has already passed in the new zone is still offered as it was due, once.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed

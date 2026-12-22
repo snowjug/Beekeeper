@@ -30,6 +30,7 @@ export const SCHEDULER_GRACE_MS = 2 * 60 * 1000;
 export const SCHEDULER_LOOK_MS = 60 * 1000;
 /** The longest delay that a timer supports (2^31 - 1 ms, about 24.8 days): a longer wait is made of several. */
 const MAX_TIMEOUT_MS = 2_147_483_647;
+const HALF_DAY_MS = 12 * 60 * 60 * 1000;
 
 /** What an offer is made of: which schedule, for which workflow, and the time that was due (not the time that it is). */
 export interface ScheduleDue {
@@ -263,11 +264,34 @@ export class WorkflowScheduler {
     if (generation !== this.generation) return;
     this.armed = false;
     this.handle = undefined;
-    // The zone was changed while it waited: the times are worked out again before what the old zone made due is offered, and one that the new zone made due within the grace is offered at once.
+    // The zone was changed while it waited: the times are worked out again before what the old zone made due is offered.
     const now = this.zone();
-    if (now !== null && now !== zone) this.recompute(SCHEDULER_GRACE_MS);
+    if (now !== null && now !== zone) this.rezone();
     this.settle();
     this.arm();
+  }
+
+  /**
+   * The times in the zone that the clock is in now. A time that was due by the old zone waits for its instance in the new one while that is still to come (and is offered at once within the grace of it); when the
+   * instance passed long ago in the new zone, the time that was due is offered, for none other is left of that day. Everything else is worked out again, with the grace.
+   */
+  private rezone(): void {
+    let now: number;
+    try {
+      now = this.deps.now();
+    } catch {
+      return;
+    }
+    const due: { entry: Entry; at: number }[] = [];
+    for (const entry of this.entries) {
+      if (entry.next !== null && entry.next <= now) due.push({ entry, at: entry.next });
+    }
+    this.recompute(SCHEDULER_GRACE_MS);
+    for (const { entry, at } of due) {
+      // Zones are no more than half a day from each other for the same wall-clock time of one day, nearly always.
+      const instance = this.nextOf(entry.schedule, Math.max(at - HALF_DAY_MS, entry.handled ?? 0));
+      entry.next = instance !== null && instance > now - SCHEDULER_GRACE_MS ? instance : at;
+    }
   }
 
   private settle(): void {
