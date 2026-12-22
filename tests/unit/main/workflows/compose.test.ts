@@ -1148,6 +1148,25 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     expect(w.views.at(-1)?.workflows[0]?.trigger?.unwatched).toBe(true);
     w.workflows.dispose();
   });
+  it('cancels an export that writes when the switch goes off, though it comes back on (c-win 203320 F2)', async () => {
+    const w = make();
+    attached(w);
+    await w.workflows.store.save(workflowOf(1));
+    let stopped = false;
+    w.transfers.ports.write = (_path, _text, asked) => {
+      for (const enabled of [false, true]) {
+        w.mode.enabled = enabled;
+        w.workflows.modeChanged();
+      }
+      stopped = asked?.() ?? false;
+      return Promise.resolve(false);
+    };
+    const exported = w.call('workflows:export', { id: 'wf-000001' }) as Promise<unknown>;
+    await flush();
+    w.transfers.saves[0]?.choose('C:\\out.json');
+    await expect(exported).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(stopped).toBe(true);
+  });
 });
 
 describe('learning a workflow by watching (LE-01, LE-02)', () => {

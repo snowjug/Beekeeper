@@ -436,6 +436,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       history.modeChanged();
       if (service === null) store.modeChanged();
       else service.modeChanged();
+      transfer?.modeChanged();
       offers?.rearm();
       armTriggers();
       publish();
