@@ -72,6 +72,10 @@ export interface DoctorToolsDeps {
   internetChecks?: () => boolean;
   /** Where a saved report goes; without it there is no tool that saves one. */
   reports?: ReportStore;
+  /** A private session is on now, whatever the request was when it began: no report is saved in one. Off when not given. */
+  privateNow?: () => boolean;
+  /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. Allowed when not given. */
+  mayChange?: () => boolean;
 }
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
@@ -126,6 +130,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const { service, enabled, reports } = deps;
   /** The internet checks are on: asked at every use, and off when the caller did not say. */
   const internetOn = (): boolean => deps.internetChecks?.() === true;
+  const privateNow = (): boolean => deps.privateNow?.() === true;
   /** Whether the request that asked for a report is private, by its scope: asked again when the file is written. */
   const privacy = new Map<string, () => boolean>();
   /** What a check found is kept for the request, for a report that the user may save. */
@@ -319,8 +324,9 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
               return { ok: false, message: 'The PC doctor can only be used inside a task.' };
             }
             if (!enabled()) return { ok: false, message: describeNoReport('off') };
-            if (ctx.isPrivate?.() === true)
+            if (ctx.isPrivate?.() === true || privateNow()) {
               return { ok: false, message: describeNoReport('private') };
+            }
             const scope = taskScope(ctx.taskId);
             const kept = service.reportOf(scope);
             if (kept.checks.length === 0 && kept.fixes.length === 0) {
@@ -578,24 +584,38 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         'Save a diagnostic report',
         async (slots, ctx): Promise<CommandResult> => {
           const { scope, name } = ReportSlots.parse(slots);
-          if (!enabled()) return notDone(ctx, describeNoReport('off'));
-          // A request that was told something in a private session after the question was put saves nothing.
           const isPrivate = privacy.get(scope);
           privacy.delete(scope);
-          if (isPrivate?.() === true) return notDone(ctx, describeNoReport('private'));
+          // Why nothing may be written now: asked before the folder is looked at, right before each file is made and once it is written (c-sec 075047 F1, F2).
+          const refusal = (): string | null => {
+            if (!enabled()) return describeNoReport('off');
+            // A request that was told something in a private session after the question was put, or a private session that began meanwhile.
+            if (isPrivate?.() === true || privateNow()) return describeNoReport('private');
+            if (ctx.signal.aborted || deps.mayChange?.() === false) {
+              return describeRefusal('not-allowed');
+            }
+            return null;
+          };
+          const no = refusal();
+          if (no !== null) return notDone(ctx, no);
           const kept = service.reportOf(scope);
           if (kept.checks.length === 0 && kept.fixes.length === 0) {
             return notDone(ctx, describeNoReport('forgotten'));
           }
-          if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
-            return notDone(ctx, describeRefusal('not-allowed'));
-          }
+          let saved: string | null;
           try {
-            await reports.save(name, buildReport(kept, ctx.now.getTime()));
+            saved = await reports.save(name, buildReport(kept, ctx.now.getTime()), {
+              signal: ctx.signal,
+              // Guardian's last word (read-only mode) is asked first, and nothing is awaited after what is asked here.
+              mayWrite: async () =>
+                (ctx.beforeHandoff === undefined || (await ctx.beforeHandoff())) &&
+                refusal() === null,
+            });
           } catch (error) {
             ctx.logger.warn('A diagnostic report could not be written', failureForLog(error));
             return notDone(ctx, describeNoReport('failed'));
           }
+          if (saved === null) return notDone(ctx, refusal() ?? describeRefusal('not-allowed'));
           // The full path holds the name of the account of the user: the model is told the folder as Windows shows it.
           return {
             cards: [words(ctx, `Saved the report "${name}" in Documents\\Beekeeper\\Reports.`)],

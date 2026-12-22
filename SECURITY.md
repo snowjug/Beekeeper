@@ -919,7 +919,9 @@ architecture is built around "renderers cannot do anything the main process has 
   `src/main/hive/doctor/report.ts` from the checks and fixes of the request that the doctor keeps in memory (as long as what it finds is kept), each in a fenced block longer than any run of backticks in it, so that a
   program name cannot become Markdown, and never a word of a model. The name is fixed (`Beekeeper report <date> <time>.md`), the folder is `Documents\Beekeeper\Reports`, the file is opened so that it never replaces
   one, and nothing is written when `Beekeeper` or `Reports` there is a link. It is a `file.write` for Guardian (asked, refused in read-only and "Suggest only" mode), is refused in a private session and when the
-  doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). **What this does not promise:** the check for a link and the write are
+  doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). Whether it may still be written is asked again right before the
+  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now): a no, or a stop while it
+  is written, leaves no file, and only a file that this save made is ever removed. **What this does not promise:** the check for a link and the write are
   two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only. The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while

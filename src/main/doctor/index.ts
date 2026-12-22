@@ -40,6 +40,10 @@ export interface DoctorOptions {
   later?: (milliseconds: number, run: () => void) => () => void;
   /** The folder of the user's documents, where a saved report goes; without it no report is offered. */
   documents?: () => string;
+  /** A private session is on now: no report is saved in one. */
+  privateNow?: () => boolean;
+  /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. */
+  mayChange?: () => boolean;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -123,6 +127,8 @@ export function createDoctor(options: DoctorOptions): Doctor {
       service,
       enabled: options.enabled,
       internetChecks,
+      ...(options.privateNow === undefined ? {} : { privateNow: options.privateNow }),
+      ...(options.mayChange === undefined ? {} : { mayChange: options.mayChange }),
       ...(options.documents === undefined
         ? {}
         : { reports: createReportStore({ documents: options.documents }) }),

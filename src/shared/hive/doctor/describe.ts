@@ -298,7 +298,7 @@ export function describeNoReport(
     case 'forgotten':
       return 'What was found is forgotten now (it is kept for half an hour), so no report was written. Check again and save it then.';
     case 'failed':
-      return 'The report could not be written, so nothing was saved.';
+      return 'The report could not be written.';
   }
 }
 
