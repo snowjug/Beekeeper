@@ -179,6 +179,10 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'test_internet',
   'check_events',
   'check_startup',
+  // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
+  'plan_organize_files',
+  'plan_rename_files',
+  'apply_file_plan',
 ];
 
 const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
