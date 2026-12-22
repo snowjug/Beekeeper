@@ -844,6 +844,13 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       symlinkSync(elsewhere, reports, 'junction');
       await expect(store.save('report.md', '# third\n', guard)).rejects.toThrow('is a link');
       expect(readdirSync(elsewhere)).toEqual([]);
+
+      // A Documents folder that a junction leads to another folder of this PC is followed there, and is no network drive (the security review of the phase gate).
+      const linked = join(documents, 'linked');
+      symlinkSync(elsewhere, linked, 'junction');
+      const through = createReportStore({ documents: () => linked, drives });
+      await through.look?.();
+      expect(through.remote?.()).toBe(false);
     } finally {
       rmSync(documents, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }

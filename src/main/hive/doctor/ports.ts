@@ -89,7 +89,7 @@ export class ReportStays extends Error {
 export interface ReportStore {
   /** The folder of the reports, as a full path. */
   folder(): string;
-  /** The folder is on a network drive (a letter that is mapped to a share), as far as is known. */
+  /** The folder is on a network drive (a letter that is mapped to a share) or a link leads it to one, as far as is known. */
   remote?(): boolean;
   /**
    * Finds out where Documents is now and what kind of drive that is, for the question about a report: it is made at once, with no time to find out then, so a check

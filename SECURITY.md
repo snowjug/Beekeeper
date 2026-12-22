@@ -1052,7 +1052,7 @@ architecture is built around "renderers cannot do anything the main process has 
   file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now, and whether what the text was
   made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
   is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind (by a notice of the PC too, as a stop can drop the answer). A
-  Documents folder on a network drive (a mapped letter too) or
+  Documents folder on a network drive (a mapped letter too), one that a link (at it or above it) leads to a share or somewhere that cannot be told, or one
   in OneDrive is said in the question. Each check asks Windows where Documents is (Electron keeps the first answer), and the report is written into the very folder that the question named. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
