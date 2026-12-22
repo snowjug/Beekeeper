@@ -174,6 +174,13 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
     [controller, refresh],
   );
 
+  /** A stop, as Esc in the bar is: what is being put back ends. The Esc of the bar does not reach this window, so the row that is putting back asks for it. */
+  const stopEverything = useCallback((): void => {
+    void controller.bridge
+      .invoke('guardian:stop')
+      .catch((error: unknown) => controller.report('guardian:stop', error));
+  }, [controller]);
+
   /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
   const importOne = useCallback(async (): Promise<void> => {
     focusAfter.current = () => importButton.current;
@@ -443,6 +450,7 @@ function WorkflowsBody({ enabled }: { enabled: boolean }) {
                 onRun={run}
                 onExport={exportOne}
                 onUndo={undoOne}
+                onStop={stopEverything}
                 onDelete={deleteOne}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);

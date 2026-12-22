@@ -1533,7 +1533,7 @@ workflow, and was left out.`
 
 Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and **Keep a history of the runs** both on, and two workflows kept (call them A, of three steps, and B).
 
-1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…**.
+1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…** (unless the file holds records that cannot be read: then it says how many, and **Delete history…** deletes them, naming them in its window).
 2. Run A (**Run: <name>** and then **Run workflow**), and then B. When they are over the history lists `B` and `A`, the newest first, each with `Done` and `3 of 3 steps done` (B has its own number of steps), how long it took
    (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
 3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
@@ -1611,11 +1611,12 @@ A change that was changed again since is left as it is.` and names the workflow 
    while the window of **Undo…** is open and press **Put back**: the same words, and nothing was put back.
 6. Press **Undo…**, and while the window is open say `stop` (or press Esc in the bar): the window closes, nothing is put back, and the page says nothing. Again, and begin a private session (the lock in the bar): the
    window closes, nothing is put back, the page says `What you were asked about is not what is there any more (the workflow was changed or deleted, or a private session or the switch came while the window was open), so
-nothing was put back.`, and **Undo…** is off while the private session lasts. With **Keep tasks as workflows, and run them** turned off the page does not list the workflows at all, so there is no **Undo…** to press; turn
-   it on again and the row has it again (the service itself does not look at that switch).
-   Stop it while it is put back: make a workflow of several changes of the volume (`set the volume to 20, then 30, then 40, then 50`), run it, press **Undo…** and **Put back**, and say `stop` or press Esc in the same
-   moment. It is quick, so it may take a few tries, and what you write down is whether the stop ever came between two changes: when it does, the page says `Put back 1 of 4 changes, and then it was stopped. 3 were left as they are.`
-   (or `Nothing was put back: it was stopped first.`), and the volume is where the last change that was put back left it, never further.
+nothing was put back.`, and **Undo…** is off while the private session lasts. With **Keep tasks as workflows, and run them** turned off the page still lists what was kept, with **Undo…** and **Delete** (and
+   without **Run** and **Export…**), and **Undo…** works as before.
+   Stop it while it is put back: make a workflow of several changes of the volume (`set the volume to 20, then 30, then 40, then 50`), run it, press **Undo…** and **Put back**, and say `stop`, or press Esc (in the bar, or
+   on the Settings page itself) or the **Stop** that the row has while it is put back, in the same moment. It is quick, so it may take a few tries, and what you write down is whether the stop ever came between two
+   changes: when it does, the page says `Put back 1 of 4 changes, and then it was stopped. 3 were left as they are.` (or `Nothing was put back: it was stopped first.`), and the volume is where the last change that was
+   put back left it, never further.
 7. Run A twice and press **Undo…**: it puts back what the second run changed, and the row has no **Undo…** afterwards (the first run is not asked about). Delete A, keep it again and look at the row: no **Undo…**, since
    that is another workflow.
 8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).

@@ -31,6 +31,8 @@ export interface WorkflowRowProps {
   onExport: (item: WorkflowItem) => Promise<void>;
   /** Asks for what the last run of this workflow changed to be put back; resolves when the user has decided in the window of Windows. */
   onUndo: (item: WorkflowItem) => Promise<void>;
+  /** A stop, which ends what is being put back. */
+  onStop: () => void;
   /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
   onDelete: (item: WorkflowItem) => Promise<void>;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
@@ -55,6 +57,7 @@ export function WorkflowRow({
   onRun,
   onExport,
   onUndo,
+  onStop,
   onDelete,
   deleteRef,
 }: WorkflowRowProps) {
@@ -95,6 +98,16 @@ export function WorkflowRow({
     if (button !== null && !button.disabled) button.focus();
     setBack(null);
   }, [back]);
+
+  // While what a run changed is put back, Esc ends it here too: the Esc of the bar does not reach this window (c-wire 073434 F1).
+  useEffect(() => {
+    if (!undoing) return;
+    const pressed = (event: globalThis.KeyboardEvent): void => {
+      if (event.key === 'Escape' && !event.isComposing) onStop();
+    };
+    window.addEventListener('keydown', pressed);
+    return () => window.removeEventListener('keydown', pressed);
+  }, [undoing, onStop]);
 
   const run = async (): Promise<void> => {
     setWaiting(true);
@@ -296,10 +309,18 @@ export function WorkflowRow({
           Waiting for you in the window of Windows in which you name the file.
         </p>
       ) : undoing ? (
-        <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
-          Waiting for you in the window of Windows that asks whether to put back what the run
-          changed.
-        </p>
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 text-[12px] leading-[18px] text-fg-muted">
+            <p id={formId} role="status">
+              Waiting for you in the window of Windows that asks whether to put back what the run
+              changed.
+            </p>
+            <p>Once you say yes it is put back: Esc or Stop ends it.</p>
+          </div>
+          <Button size="sm" onClick={onStop}>
+            Stop
+          </Button>
+        </div>
       ) : deleting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows that asks whether to delete it.

@@ -472,9 +472,13 @@ export class WorkflowService {
       owner,
       (history) => {
         if (history.state !== 'ready') return 'unreadable';
-        return history.runs.length === 0
+        return history.runs.length === 0 && history.dropped === 0
           ? 'not-needed'
-          : destructiveConfirmation({ kind: 'clearHistory', count: history.runs.length });
+          : destructiveConfirmation({
+              kind: 'clearHistory',
+              count: history.runs.length,
+              dropped: history.dropped,
+            });
       },
       async () => answerOf((await this.deps.history.clear()).outcome),
     );

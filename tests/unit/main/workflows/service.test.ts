@@ -2261,6 +2261,19 @@ describe('changes that cannot be taken back', () => {
       expect(w.confirmer.busy).toBe(false);
     });
 
+    it('asks for a history that holds only records that could not be read, and names them, for they are in the file too (c-wire 073434 F2)', async () => {
+      const w = world();
+      w.history.dropped = 2;
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      expect(w.windows.opened[0]?.page.detail.replace(/\n/g, ' ')).toContain(
+        '2 records that could not be read, which go too',
+      );
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.history.clears).toBe(1);
+    });
+
     it('says one run in the singular', async () => {
       const w = world();
       w.history.runs = [runOf(1)];
@@ -2331,9 +2344,8 @@ describe('changes that cannot be taken back', () => {
       },
     );
 
-    it('has nothing to delete, and asks nothing, when no run is kept, even when records were left out', async () => {
+    it('has nothing to delete, and asks nothing, when no run is kept and no record was left out', async () => {
       const w = world();
-      w.history.dropped = 2;
       await expect(w.service.clearHistory(stamp(w), 'settings')).resolves.toEqual({
         ok: false,
         reason: 'not-needed',

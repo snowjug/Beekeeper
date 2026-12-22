@@ -1085,6 +1085,8 @@ describe('Workflows page: the history of the runs', () => {
     const h = await mount({ main: view({ history: historyOf({ dropped: 2 }) }) });
     expect(await screen.findByText(historyDroppedWords(2))).toBeInTheDocument();
     expect(screen.getByText(/The history is off, so no run is kept/)).toBeInTheDocument();
+    // They are in the file, so they can be deleted though no run is listed (c-wire 073434 F2).
+    expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeEnabled();
     h.stop();
   });
 
@@ -1867,6 +1869,34 @@ describe('Workflows page: Undo', () => {
       '1 change of its last run can be put back',
     );
     expect(screen.getByText('Workflow 2').closest('li')).not.toHaveTextContent('put back');
+    h.stop();
+  });
+
+  it('ends what is being put back with Esc or Stop on this page, for the Esc of the bar does not reach it, and takes no Esc for a stop otherwise (c-wire 073434 F1)', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { undoable: 1 })] }),
+      handlers: {
+        ...undoing(async () => {
+          await held.promise;
+          return { ok: true, undone: 0, left: 1, stopped: true };
+        }),
+        'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(0);
+    await user.click(undoButton('Workflow 1'));
+    await screen.findByRole('button', { name: 'Stop' });
+    await user.keyboard('{Escape}');
+    await user.click(screen.getByRole('button', { name: 'Stop' }));
+    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
+    held.open();
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Stop' })).toBeNull());
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(2);
     h.stop();
   });
 

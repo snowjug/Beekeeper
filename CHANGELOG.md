@@ -653,8 +653,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   Windows (Cancel is the lit button) says how many and names the workflow, and on **Put back** the register puts them back, the last one first, as it does for a single change in Settings > Guardian: a
   change that was changed again since, or is too old, is left as it is, and the page says how many were put back and how many were left. Read-only mode, the places that Guardian protects and the audit
   log hold it as they hold any change, and the emergency stop ends all of it, not only the change that is in flight (a stop, or a private session that begins, ends what is being put back, and the page says
-  how many were put back before it; "forget that" said then is that stop, and forgets no memory). It is not done in a private session or while a task is under way (the changes of a run that goes on are not all there yet), and the row is on the page while the switch
-  of the workflows is on. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. Unit-tested with a fake window, a fake
+  how many were put back before it; "forget that" said then is that stop, and forgets no memory; Esc or **Stop** on the Settings page ends it too). It is not done in a private session, while a task is under way (the
+  changes of a run that goes on are not all there yet) or while Settings > Guardian puts a change back, and the row keeps it with the switch
+  of the workflows off. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. Unit-tested with a fake window, a fake
   register and the real one with the real stop, never run on Windows: see LE-15 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed

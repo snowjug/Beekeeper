@@ -324,7 +324,7 @@ export type DestructiveChange =
   | { readonly kind: 'clear'; readonly count: number; readonly dropped: number }
   | { readonly kind: 'repair'; readonly dropped: number }
   | { readonly kind: 'startFresh' }
-  | { readonly kind: 'clearHistory'; readonly count: number }
+  | { readonly kind: 'clearHistory'; readonly count: number; readonly dropped: number }
   | { readonly kind: 'startFreshHistory' }
   | { readonly kind: 'undoRun'; readonly name: string; readonly count: number };
 
@@ -378,9 +378,17 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
     case 'clearHistory':
       return {
         message: 'Delete the history of the runs?',
-        detail: said(
-          `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
-        ).join('\n'),
+        detail: [
+          ...said(
+            `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
+          ),
+          // What could not be read goes with them, and no copy of it is kept.
+          ...(change.dropped === 0
+            ? []
+            : said(
+                `The file also holds ${plural(change.dropped, 'record', 'records')} that could not be read, which ${change.dropped === 1 ? 'goes' : 'go'} too.`,
+              )),
+        ].join('\n'),
         ok: 'Delete history',
       };
     case 'startFreshHistory':

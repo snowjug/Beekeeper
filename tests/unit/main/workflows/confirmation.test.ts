@@ -417,7 +417,7 @@ describe('the windows that ask before a change that cannot be taken back', () =>
       ],
     ],
     [
-      { kind: 'clearHistory', count: 1 } as const,
+      { kind: 'clearHistory', count: 1, dropped: 0 } as const,
       'Delete the history of the runs?',
       'Delete history',
       [
@@ -426,12 +426,23 @@ describe('the windows that ask before a change that cannot be taken back', () =>
       ],
     ],
     [
-      { kind: 'clearHistory', count: 5 } as const,
+      { kind: 'clearHistory', count: 5, dropped: 0 } as const,
       'Delete the history of the runs?',
       'Delete history',
       [
         '5 runs will be deleted from this PC, and this cannot be undone.',
         'Your workflows are not deleted.',
+      ],
+    ],
+    [
+      { kind: 'clearHistory', count: 0, dropped: 2 } as const,
+      'Delete the history of the runs?',
+      'Delete history',
+      [
+        '0 runs will be deleted from this PC, and this cannot be undone.',
+        'Your workflows are not deleted.',
+        'The file also holds 2 records that could not be read, which go',
+        'too.',
       ],
     ],
     [
