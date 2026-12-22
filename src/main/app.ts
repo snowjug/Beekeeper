@@ -658,8 +658,11 @@ export function bootstrap(mainDir: string): AppContext {
       workflows.stoppable() ||
       rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
-    // The bar may show the history (pinned, say) when a task that a request started is over: it is told to read it again.
-    historyChanged: () => windows.send('assistant', 'assistant:historyChanged', null),
+    // The bar may show the history (pinned, say), and the dashboard the newest requests, when a task that one started is over: they are told to read it again.
+    historyChanged: () => {
+      windows.send('assistant', 'assistant:historyChanged', null);
+      windows.send('settings', 'assistant:historyChanged', null);
+    },
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.

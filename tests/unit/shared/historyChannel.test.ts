@@ -55,11 +55,12 @@ describe('assistant:deleteHistory', () => {
 });
 
 describe('assistant:historyChanged', () => {
-  it('is told to the bar only, and has nothing in it: the bar asks for the list again, so that no word of a request is sent for it', () => {
+  it('is told to the bar and the settings window (its dashboard lists the newest requests), and has nothing in it: they ask for the list again, so that no word of a request is sent for it', () => {
     expect(WINDOW_ROLES.filter((role) => canReceive(role, 'assistant:historyChanged'))).toEqual([
       'assistant',
+      'settings',
     ]);
-    expect(EVENT_CHANNELS['assistant:historyChanged']).toEqual(['assistant']);
+    expect(EVENT_CHANNELS['assistant:historyChanged']).toEqual(['assistant', 'settings']);
     expect(eventSchemas['assistant:historyChanged'].safeParse(null).success).toBe(true);
     expect(eventSchemas['assistant:historyChanged'].safeParse({ text: 'a request' }).success).toBe(
       false,

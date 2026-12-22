@@ -199,6 +199,10 @@ describe('the dashboard', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() => expect(card('Recent requests')).toHaveTextContent('No saved requests.'));
+    // A task that is over is told while the dashboard is looked at (c-wire 104955 F2).
+    setRecent(entries);
+    act(() => h.emit('assistant:historyChanged', null));
+    await waitFor(() => expect(card('Recent requests')).toHaveTextContent('sort out my desk'));
     h.stop();
   });
 
