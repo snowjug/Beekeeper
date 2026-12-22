@@ -24,6 +24,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
 import { ERRORS } from '@shared/hive/doctor/errors';
 import { emptyHistory, localDay, withHelped, withSeen } from '@shared/hive/doctor/history';
+import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SERVICES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { judge } from '@shared/hive/doctor/verify';
@@ -186,9 +187,10 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(probes?.fetch?.result, 'the page was not the one that was expected').toBe('ok');
     expect(probes?.fetch?.ms).toBeGreaterThanOrEqual(0);
     // A router that is asked four times (one that does not answer a ping says so, and is no fault). It is the router of the way that Windows uses (GetBestInterface): a PC with a real
-    // adapter that is up, has an address from a network and a way out has one, unless the way out is a link that is not counted, such as a VPN (c-win 143230 F2).
+    // adapter that is up, has an address from a network and a way out has one, unless the way to the address that is asked is a link that is not counted, such as a VPN (c-win 143230 F2,
+    // c-win 192732 F2: a split tunnel routes each destination apart).
     const realWayOut = shell(
-      "$route = Find-NetRoute -RemoteIPAddress '1.1.1.1' | Select-Object -First 1; (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex -ErrorAction SilentlyContinue).HardwareInterface; exit 0",
+      `$to = [System.Net.Dns]::GetHostAddresses('${INTERNET_CHECK_HOST}') | Where-Object { $_.AddressFamily -eq 'InterNetwork' } | Select-Object -First 1; $route = Find-NetRoute -RemoteIPAddress $to.IPAddressToString | Select-Object -First 1; (Get-NetAdapter -InterfaceIndex $route.InterfaceIndex -ErrorAction SilentlyContinue).HardwareInterface; exit 0`,
     );
     const wayOut =
       realWayOut === 'True' &&
@@ -379,15 +381,25 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
 
   /** Runs a command of the test itself in Windows PowerShell and gives what it printed. */
   function shell(script: string): string {
-    const done = spawnSync(WINDOWS_POWERSHELL, [...WINDOWS_POWERSHELL_FLAGS, '-Command', script], {
-      encoding: 'utf8',
-      timeout: 60_000,
-    });
+    const done = spawnSync(
+      WINDOWS_POWERSHELL,
+      [
+        ...WINDOWS_POWERSHELL_FLAGS,
+        '-Command',
+        // UTF-8 out, whatever code page the console has: a profile may have any letter (c-win 192732 F1).
+        `[Console]::OutputEncoding = New-Object System.Text.UTF8Encoding $false; ${script}`,
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
     if (done.status !== 0) {
       throw new Error(`PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`);
     }
     return done.stdout.trim();
   }
+
+  it('[DO-08] gets the paths of the PC from PowerShell whole, also with letters that a console code page lacks', () => {
+    expect(shell("Write-Output ('Zo' + [char]0x00EB + [char]0x0142)")).toBe('Zo\u00eb\u0142');
+  });
 
   // DO-08: a file of our own in the Startup folder of this account, made for the test and removed after. It holds nothing, so nothing would start if it were left behind.
   it('[DO-08] lists a shortcut in the Startup folder of this account by its name, with no program, as on', async () => {
