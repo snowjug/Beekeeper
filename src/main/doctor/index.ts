@@ -13,6 +13,7 @@ import { createPowerShellRunner, type PowerShellRunner } from '../system/powersh
 import { createCollectors } from './collectors';
 import { createFixPorts } from './fixes';
 import { createProgramPolicy } from './policy';
+import { createReportStore } from './reportStore';
 
 export interface DoctorOptions {
   /** The folder that holds `scripts/`: the resources of the app when it is packaged, the folder `resources` of the project when it is not. */
@@ -37,6 +38,12 @@ export interface DoctorOptions {
   sleep?: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** Runs something once after a while, and gives the way to call it off. Default: a timer that does not keep the program alive. */
   later?: (milliseconds: number, run: () => void) => () => void;
+  /** The folder of the user's documents, where a saved report goes; without it no report is offered. */
+  documents?: () => string;
+  /** A private session is on now: no report is saved in one. */
+  privateNow?: () => boolean;
+  /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. */
+  mayChange?: () => boolean;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -116,6 +123,15 @@ export function createDoctor(options: DoctorOptions): Doctor {
   });
   return {
     service,
-    family: createDoctorTools({ service, enabled: options.enabled, internetChecks }),
+    family: createDoctorTools({
+      service,
+      enabled: options.enabled,
+      internetChecks,
+      ...(options.privateNow === undefined ? {} : { privateNow: options.privateNow }),
+      ...(options.mayChange === undefined ? {} : { mayChange: options.mayChange }),
+      ...(options.documents === undefined
+        ? {}
+        : { reports: createReportStore({ documents: options.documents }) }),
+    }),
   };
 }

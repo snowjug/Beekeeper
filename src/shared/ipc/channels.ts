@@ -7,6 +7,7 @@ import type { WindowRole } from '../windows';
 import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
 import { DEVELOPER_INVOKE } from './areas/developer.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
+import { DOCTOR_INVOKE } from './areas/doctor.channels';
 import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
 import { FOCUS_EVENTS, FOCUS_INVOKE } from './areas/focus.channels';
 import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
@@ -55,6 +56,7 @@ export const INVOKE_CHANNELS = {
   ...CLIPBOARD_INVOKE,
   ...WORKSPACES_INVOKE,
   ...FOCUS_INVOKE,
+  ...DOCTOR_INVOKE,
   ...DEVELOPER_INVOKE,
   ...LIVE_INVOKE,
 

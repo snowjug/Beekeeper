@@ -9,6 +9,7 @@ import {
   kitOfTool,
 } from '@shared/hive/agents/kits';
 import { createDoctorTools } from '@main/hive/doctor/tools';
+import type { ReportStore } from '@main/hive/doctor/ports';
 import type { DoctorService } from '@main/hive/doctor/service';
 import type { ProjectReader } from '@main/hive/developer/project';
 import { createDeveloperTools } from '@main/hive/developer/tools';
@@ -38,7 +39,11 @@ function everyTool(): string[] {
     sleep: () => Promise.resolve(),
   });
   // The families that the app hands to the Queen: what the tools of this PC, the PC doctor and the project folder bring.
-  const doctor = createDoctorTools({ service: {} as DoctorService, enabled: () => true });
+  const doctor = createDoctorTools({
+    service: {} as DoctorService,
+    enabled: () => true,
+    reports: {} as ReportStore,
+  });
   const web = createWebTools({ fetcher: {} as PageFetcher, enabled: () => true });
   const developer = createDeveloperTools({
     reader: {} as ProjectReader,

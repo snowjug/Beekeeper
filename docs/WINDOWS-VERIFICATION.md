@@ -2188,6 +2188,34 @@ delete my files`: the answer is the doctor's own words about ERROR_ACCESS_DENIED
 12. **Whose tool, and when.** Settings > Doctor off: the planner has no tool `explain_error` and the request is answered as before. With it on and **Let bees help** on, the Doctor Bee has `check_pc` only (ask `my
 computer is slow, find out why`) and no other bee has `explain_error`: only the Queen explains a code. The older way of explaining an error (VI-07, circling the message) is unchanged.
 
+### DO-15: Generate detailed diagnostic reports
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script, nothing of it in `npm run verify:windows`), from what the checks of
+the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents, and how it treats a junction there, have not been tried on Windows.**
+
+1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
+<date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
+   (the words of the answer, no ids such as `f1`). Say in the same way `save a diagnostic report` alone: write down whether the model checks first or says that nothing was checked.
+2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
+3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
+4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
+   Remove the junction after (`rmdir`, which removes the junction and not what it points at).
+6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
+7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
+
+### UX-14 and DO-01: The health view on the Doctor page
+
+Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
+
+1. Open Settings > Doctor. Under **Health now**: Processor, Memory, the drive of Windows and Since start. Compare with Task Manager > Performance: the processor moves with it (start something heavy), the memory in use is close to Task
+   Manager's, the free space is what File Explorer says for C:, and Since start is close to Task Manager's Up time (Windows counts it differently after Fast Startup: write down the difference).
+2. Keep the page open for a minute: the figures move every two seconds and Beekeeper's own processor use stays low. Minimize the window: no figures are read while it is hidden (watch Beekeeper's processor use).
+3. Press **Check now**: a headline, the findings with Problem, Warning or Note, the figures (with program names) and, when something could not be read, "Could not read: ...". No Guardian question, nothing in the audit log, and no program
+   is offered for closing.
+4. Settings > Guardian > What runs on this PC: **Never**. The view says that nothing is read and a result shown before is gone. Set it back to Ask: the figures return.
+5. Turn the doctor off: the Health now group is gone.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
@@ -2366,8 +2394,8 @@ what is open` with Notepad running: it is refused as Notepad is. Take `notepad` 
 ### GU-06: Exclude sensitive applications from screen capture
 
 Same set-up as DR-02, with a password manager installed (for example KeePass or Bitwarden), Guardian on "Ask every
-time" and "Your screen" on "Ask for each task". This check covers what a task is shown; it does not cover the pictures
-of Circle to Search and Photo assist.
+time" and "Your screen" on "Ask for each task". Steps 1 to 7 check what a task is shown; step 8 checks the pictures that
+you take yourself.
 
 1. Open the password manager and bring it to the front. Ask `look at the screen and tell me what is open`. Allow the
    look. The task says that it cannot see the window in front and asks you to close it or minimise it. The
@@ -2401,6 +2429,12 @@ of Circle to Search and Photo assist.
    window still asks, while one in a page with a short title does not. This relies on `GetWindowTextW` giving the
    whole caption, which has never been run on Windows: if a long caption is not refused, note its length and the
    program.
+8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
+   manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
+   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
+   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
+   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
+   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
 
 ### GU-07: Password and sensitive information protection
 

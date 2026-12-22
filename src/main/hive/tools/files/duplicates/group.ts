@@ -31,6 +31,8 @@ export interface GroupOptions {
   maxHashedBytes?: number;
   /** Whether the time of the search is up. */
   expired?: () => boolean;
+  /** Aborted when the time of the search is up: it ends a read that is under way. */
+  deadline?: AbortSignal;
 }
 
 export type Grouping = { sets: DuplicateSet[]; complete: boolean; unreadable: number } | 'stopped';
@@ -58,6 +60,9 @@ export async function findSets(
   const partial = options.partialBytes ?? PARTIAL_BYTES;
   const budget = options.maxHashedBytes ?? MAX_HASHED_BYTES;
   const expired = options.expired ?? (() => false);
+  // What ends a read: the stop, or the end of the time.
+  const reading =
+    options.deadline === undefined ? signal : AbortSignal.any([signal, options.deadline]);
   let read = 0;
   let unreadable = 0;
   let complete = true;
@@ -88,9 +93,13 @@ export async function findSets(
         return null;
       }
       read += limit === null ? file.was.sizeBytes : Math.min(file.was.sizeBytes, limit);
-      const hash = await hashes.hash(file.path, limit, signal);
+      const hash = await hashes.hash(file.path, limit, reading);
       if (hash === null) {
         if (signal.aborted) return null;
+        if (reading.aborted) {
+          complete = false;
+          return null;
+        }
         unreadable += 1;
         continue;
       }

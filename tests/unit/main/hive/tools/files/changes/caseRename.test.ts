@@ -221,6 +221,26 @@ describe('a rename that only changes the letters, over a Windows that refuses th
     expect(w.changes.lastChange()).toBeNull();
   });
 
+  it('says that it was stopped when a stop comes while a file that an undo stranded is taken back', async () => {
+    const { it: w } = world({
+      sleep: () => {
+        w.hold.reason = 'read-only';
+        return Promise.resolve();
+      },
+    });
+    let held = false;
+    windowsMoves(w, (from) => (held && from === WAITING ? 32 : null));
+    await lowercase(w);
+    held = true;
+    expect(await undoLast(w)).toEqual({
+      ok: true,
+      restored: 0,
+      left: 1,
+      stranded: 1,
+      stoppedBy: 'hold',
+    });
+  });
+
   it.each([
     ['before the second call was made', 'planned'],
     ['after the move was written down as made', 'moved'],

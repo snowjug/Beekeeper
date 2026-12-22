@@ -5,6 +5,8 @@
 import { win32 } from 'node:path';
 import type { Card, CardAction, TextCard } from '@shared/cards';
 import { formatBytes } from '@shared/hive/doctor/text';
+import type { DuplicateScope, KeepPolicy } from '@shared/hive/tools/duplicates';
+import type { FileKindName } from '@shared/hive/tools/fileKinds';
 import { statusCard } from '../../../../commands/lib/status';
 import type { RunContext } from '../../../../commands/types';
 import type { HoldReason } from '../changes/engine';
@@ -49,6 +51,25 @@ export function leftAlone(left: DuplicatePlan['left']): string {
       return count === 0 ? [] : [plural(count, ...LEFT_WORDS[why])];
     })
     .join(', ');
+}
+
+/** What the files are called in words that ask about them, by their kind. */
+const NOUN_OF: Partial<Record<FileKindName, string>> = {
+  image: 'photos',
+  video: 'videos',
+  document: 'documents',
+  audio: 'music',
+};
+
+/** The words that ask for a search of a folder with these choices, as the bar takes them: what a button of a card says. */
+export function searchWords(
+  options: { kinds: readonly FileKindName[]; keep: KeepPolicy; scope: DuplicateScope },
+  folder: string,
+): string {
+  const noun = (options.kinds[0] === undefined ? undefined : NOUN_OF[options.kinds[0]]) ?? 'files';
+  const all = options.scope === 'all' ? 'all ' : '';
+  const keep = options.keep === 'original' ? '' : `, keep the ${options.keep}`;
+  return `find ${all}duplicate ${noun} in my ${folder}${keep}`;
 }
 
 /** Whether a folder is one that OneDrive keeps on the user's other devices as well. */
@@ -100,7 +121,8 @@ export function duplicateCards(
           {
             type: 'command',
             label: 'Include other folders',
-            text: `remove all duplicate files in ${folder.toLowerCase()}`,
+            // The same search, with the other folders too.
+            text: searchWords({ ...plan, scope: 'all' }, folder.toLowerCase()),
           },
         ]
       : [];

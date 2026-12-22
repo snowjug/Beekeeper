@@ -7,6 +7,7 @@ import {
   wantsErrorExplained,
   wantsEvents,
   wantsNetwork,
+  wantsReport,
   wantsServices,
   wantsStartup,
 } from '@shared/hive/doctor/intent';
@@ -560,6 +561,29 @@ describe('a request about programs that crash or freeze', () => {
     'close the word document',
   ])('is not about crashes: %s', (text) => {
     expect(wantsCrashes(text)).toBe(false);
+  });
+});
+
+// DO-15: a request to save what the doctor found.
+describe('a request for a report', () => {
+  it.each([
+    'save a diagnostic report',
+    'make me a diagnostic report',
+    'write a report of what you found',
+    'create a pc report',
+    'save what you found',
+    'export a health report',
+  ])('is one: %s', (text) => {
+    expect(wantsReport(text)).toBe(true);
+  });
+
+  it.each([
+    'write a report about the french revolution',
+    'save the file',
+    'make a report for my boss',
+    'save a diagnostic report on my phone',
+  ])('is not one: %s', (text) => {
+    expect(wantsReport(text)).toBe(false);
   });
 });
 

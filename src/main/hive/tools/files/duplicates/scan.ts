@@ -6,7 +6,7 @@
  */
 import { win32 } from 'node:path';
 import { kindOfFileName, type FileKindName } from '@shared/hive/tools/fileKinds';
-import { protectedFolder, type Places } from '../changes/guard';
+import { folderStays, protectedFolder, samePath, type Places } from '../changes/guard';
 import { nameProblem, pathFits } from '../changes/names';
 import { whyLeft } from '../changes/organize';
 import type { FileOpsPort } from '../changes/ports';
@@ -136,6 +136,19 @@ export async function scanForCopies(
     return (await protectedFolder(env.ops, env.places, root, rootReal, path)) ? 'protected' : null;
   };
 
+  /** Whether the way from the searched folder to this one is still plain folders: a folder replaced by a link since it was seen is not listed, and nothing in it is looked at. */
+  const stillPlain = async (folder: string): Promise<boolean> => {
+    const real = await env.ops.realpath(root);
+    if (real === null || !samePath(real, rootReal)) return false;
+    let path = root;
+    for (const part of win32.relative(root, folder).split('\\')) {
+      if (part === '') continue;
+      path = win32.join(path, part);
+      if ((await env.ops.facts(path))?.kind !== 'folder') return false;
+    }
+    return true;
+  };
+
   // The folders are looked through level by level: a folder that is found goes to the end of the line.
   const folders = [{ path: root, depth: 0 }];
   for (const { path, depth } of folders) {
@@ -143,6 +156,13 @@ export async function scanForCopies(
     if (looked >= maxLooked || env.expired?.() === true) {
       complete = false;
       break;
+    }
+    // The folder is looked at again as it is now: one that was replaced by a link since it was found would be listed where the link leads.
+    if (!(await folderStays(env.ops, env.places, root, rootReal, path))) {
+      if (depth === 0) return 'unreadable';
+      count('link');
+      complete = false;
+      continue;
     }
     const names = await env.ops.names(path);
     if (names === null) {
@@ -158,11 +178,16 @@ export async function scanForCopies(
     }
     for (const name of [...names].sort(byName)) {
       if (signal.aborted) return 'stopped';
-      if (looked >= maxLooked) {
+      if (looked >= maxLooked || env.expired?.() === true) {
         complete = false;
         break;
       }
       looked += 1;
+      if (!(await stillPlain(path))) {
+        count('link');
+        complete = false;
+        break;
+      }
       const child = win32.join(path, name);
       const facts = await env.ops.facts(child);
       if (facts?.kind === 'folder') {

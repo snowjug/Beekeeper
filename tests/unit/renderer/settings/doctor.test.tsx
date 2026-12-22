@@ -28,8 +28,23 @@ const TOOL_MODEL: LlmProvider = {
 
 type View = Parameters<NonNullable<Parameters<typeof makeView>[0]>>[0];
 
+const LIVE = {
+  ok: true as const,
+  health: {
+    cpuPercent: 17,
+    memory: { usedBytes: 12 * 2 ** 30, totalBytes: 16 * 2 ** 30 },
+    systemDrive: { name: 'C:', freeBytes: 40 * 2 ** 30, totalBytes: 200 * 2 ** 30 },
+    uptimeSeconds: 3 * 86_400 + 2 * 3600,
+  },
+};
+
 async function mount(configure: (view: View) => void = () => undefined, extra: StartOptions = {}) {
-  const h = await startController({ ...extra, view: makeView(configure), section: 'doctor' });
+  const h = await startController({
+    ...extra,
+    view: makeView(configure),
+    section: 'doctor',
+    handlers: { 'doctor:live': () => LIVE, ...extra.handlers },
+  });
   const ui = renderWithController(<DoctorSection />, h.controller);
   return { h, ...ui };
 }
@@ -238,5 +253,59 @@ describe('PC doctor page', () => {
       expect(screen.queryByText(text)).toBeNull();
     }
     h.stop();
+  });
+
+  describe('the health of this PC', () => {
+    const on = (view: View) => {
+      view.doctor.enabled = true;
+    };
+
+    it('is not there, and nothing is asked, while the doctor is off', async () => {
+      const { h } = await mount();
+      expect(screen.queryByText('Health now')).toBeNull();
+      expect(h.inputsOf('doctor:live')).toEqual([]);
+      h.stop();
+    });
+
+    it('shows the figures while the doctor is on, and what a check found when it is asked for', async () => {
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:check': () => ({
+            ok: true,
+            takenAt: Date.now(),
+            headline: 'I found a problem',
+            findings: [
+              { severity: 'problem', title: 'Memory is almost full', summary: '96% is in use.' },
+            ],
+            figures: [{ label: 'Memory in use', value: '96%' }],
+            unread: ['your drives (it failed)'],
+          }),
+        },
+      });
+      expect(await screen.findByText('17%')).toBeInTheDocument();
+      expect(screen.getByText('75% (12.0 GB of 16.0 GB)')).toBeInTheDocument();
+      expect(screen.getByText('40.0 GB free of 200 GB')).toBeInTheDocument();
+      expect(screen.getByText('3 days 2 hr')).toBeInTheDocument();
+      expect(h.inputsOf('doctor:check')).toEqual([]);
+
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      expect(await screen.findByText(/Problem: Memory is almost full/)).toBeInTheDocument();
+      expect(screen.getByText('96%')).toBeInTheDocument();
+      expect(screen.getByText(/Could not read: your drives/)).toBeInTheDocument();
+      h.stop();
+    });
+
+    it('says why, and shows nothing that was found before, when nothing may be shown', async () => {
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:live': () => ({ ok: false, reason: 'not-allowed' }),
+          'doctor:check': () => ({ ok: false, reason: 'not-allowed' }),
+        },
+      });
+      expect(await screen.findByText(/so nothing is read/)).toBeInTheDocument();
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      expect(screen.getAllByText(/so nothing is read/)).toHaveLength(1);
+      h.stop();
+    });
   });
 });
