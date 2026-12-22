@@ -737,6 +737,44 @@ describe('the mode', () => {
     await run;
   });
 
+  it('leaves out, and counts, a call of a tool that was not offered, which a model may make up (c-adv 122650 F2)', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = [{ name: 'get_time', args: { focus: 'time' } }];
+    await expect(w.call('workflows:draft', { description: 'tell me the time' })).resolves.toEqual({
+      ok: false,
+      reason: 'nothing',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+
+    w.model.calls = [
+      { name: 'open_app', args: { name: 'notepad' } },
+      { name: 'get_time', args: { focus: 'time' } },
+    ];
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened[0]?.page.detail).toContain(
+      '1 step of the draft cannot be in a workflow',
+    );
+    w.windows.press(0, false);
+    await answer;
+  });
+
+  it('counts the calls that are past the most that are kept among the steps that are left out (c-adv 122650 F3)', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = Array.from({ length: 101 }, () => ({
+      name: 'open_app',
+      args: { name: 'notepad' },
+    }));
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    const shown = w.windows.opened.map((one) => one.page.detail).join('\n');
+    expect(shown).toContain('51 steps of the draft cannot be in a workflow');
+    w.windows.press(0, false);
+    await answer;
+  });
+
   it('drops a draft when the page of the settings is gone, and opens no window about it', async () => {
     const w = make();
     attached(w);

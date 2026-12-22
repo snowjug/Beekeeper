@@ -210,7 +210,7 @@ type Kept =
 
 /** What a request to a model for a draft came to: its calls, or why there is no draft. */
 type Asked =
-  | { readonly ok: true; readonly calls: readonly RecordedCall[] }
+  | { readonly ok: true; readonly calls: readonly RecordedCall[]; readonly over: number }
   | {
       readonly ok: false;
       readonly reason: 'model' | 'changed' | 'stopped';
@@ -613,12 +613,17 @@ export class WorkflowService {
       if (tools.length === 0 || !this.deps.model.isAvailable(DRAFT_OPTIONS)) {
         return { ok: false, reason: 'no-model' };
       }
+      const stops = this.stops;
       const asked = await this.askModel(description, tools);
       if (!asked.ok) return asked;
-      // Looked at again before a window is opened, whoever told of a change of the mode.
+      // Looked at again before a window is opened, whoever told of a change of the mode, and a stop that came once the model had answered.
       if (!this.allowed()) return { ok: false, reason: 'changed' };
+      if (this.stops !== stops) return { ok: false, reason: 'stopped' };
+      // A workflow holds the tools that were offered and no other: a call of another one, which a model may make up, is left out.
+      const offered = new Set(tools.map((tool) => tool.name));
+      const calls = asked.calls.filter((call) => offered.has(call.tool));
       const collected = collectWorkflow(
-        { instruction: description, memoriesGiven: false, words: [], calls: asked.calls },
+        { instruction: description, memoriesGiven: false, words: [], calls },
         { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
         'drafted',
       );
@@ -627,7 +632,8 @@ export class WorkflowService {
       }
       const { workflow, skipped } = collected;
       const review = reviewWorkflow(workflow, {}, this.deps.describe);
-      const confirmation = draftConfirmation(review, description, skipped.length);
+      const leftOut = skipped.length + asked.over + (asked.calls.length - calls.length);
+      const confirmation = draftConfirmation(review, description, leftOut);
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
       return await this.askToKeep(workflow, confirmation.pages, 'settings', () => true);
     } catch (error) {
@@ -658,7 +664,7 @@ export class WorkflowService {
         if (answer.finish === 'length' || answer.finish === 'filtered') {
           return { ok: false, reason: 'model', message: UNFINISHED_ANSWER };
         }
-        return { ok: true, calls: answer.calls };
+        return { ok: true, calls: answer.calls, over: answer.over };
       }
     } catch (error) {
       if (!controller.signal.aborted) {

@@ -800,6 +800,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **An exported workflow file is on the disk before Beekeeper says it was written,** replaces a read-only file that you agreed to replace, and can have a long name.
 - **A spoken Stop still reaches its task when the question closes while the words are checked.**
 - **Closing Settings while a workflow is drafted drops the draft:** no question about it appears afterwards with no window behind it.
+- **A draft holds only tools that were offered to the model,** says how many of its calls were left out, those past the hundred included, and a stop is obeyed up to the moment that the window opens.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

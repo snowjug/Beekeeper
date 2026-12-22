@@ -1885,6 +1885,21 @@ describe('drafting a workflow from words (LE-05)', () => {
     expect(w.service.isDrafting()).toBe(false);
   });
 
+  it('opens no window for a draft that a stop ended once the model had answered (c-adv 122650 F1)', async () => {
+    const w = drafting();
+    let stopped = false;
+    // The page is told that the model is not asked any more, and a stop comes then, before the window is opened.
+    w.changed.mockImplementation(() => {
+      if (stopped || w.service.isDrafting() || w.model.requests.length === 0) return;
+      stopped = true;
+      w.service.stopped();
+    });
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(stopped).toBe(true);
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.store.list()).toHaveLength(0);
+  });
+
   it('is ended when the switch or a private session changes', async () => {
     const w = drafting();
     w.model.wait = gate().promise;
