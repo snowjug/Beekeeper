@@ -455,8 +455,8 @@ either. E-mail addresses and phone numbers stay as they are. The audit log says 
   (counts only, never what was asked or answered) and clears it; with no model left it stays while anything is counted.
   When another program holds `usage.json` (an antivirus, a backup), what is spent meanwhile is kept in memory and in
   `%APPDATA%\Beekeeper\usage.unsaved.json` next to it, so that quitting does not forget it and a limit still holds at the next
-  start: the same counts and nothing else, made only when something is owed, and emptied when it is written to `usage.json`
-  or when you clear the usage.
+  start: the same counts and nothing else. A count is in that file as well until `usage.json` has it on the disk, and it is
+  emptied then, or when you clear the usage.
 - Private session (the lock button in the assistant bar, or Settings > Guardian): until you end it or quit Beekeeper,
   nothing you ask is added to the history, and when it ends the conversation so far is forgotten, a request that is
   still being worked on at that moment included. It lives in memory

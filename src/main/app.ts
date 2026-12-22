@@ -445,8 +445,7 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => UsageFileSchema.parse(raw),
     logger,
   });
-  // What was counted while a program held `usage.json`, and could not be written to it, is kept here as well, so that the end of the program does not lose it and the next start counts it. Nothing is made
-  // on the disk until a count could not be written.
+  // What is counted is kept here as well until `usage.json` has it on the disk, so that a program that holds that file, or the end of the program, does not lose it: the next start counts it.
   const usageLeftover = new JsonStore<UsageFile>({
     filePath: join(paths.userData, 'usage.unsaved.json'),
     defaults: emptyUsageFile,
