@@ -716,7 +716,7 @@ const STATUS_ERRORS: readonly ErrorEntry[] = [
     0xc0000409,
     'STATUS_STACK_BUFFER_OVERRUN',
     'crash',
-    'A program found that it had damaged its own memory and stopped itself on purpose (what Windows calls a fail-fast stop): a fault in the program, or in something that it loaded.',
+    'A program stopped itself on purpose because it found something that it could not go on with (what Windows calls a fail-fast stop). Damaged memory of the program is one of the reasons; there are others, and the code alone does not say which. It is a fault in the program, or in something that it loaded.',
   ),
   status(
     0xc0000428,
@@ -822,7 +822,7 @@ export const EVENT_WORDS: Readonly<Record<EventArea, string>> = {
     'Windows recorded that the PC was not shut down the way that it should be: a power cut, a crash, a freeze that ended with the power button, or a blue screen leaves this behind. The record does not say which.',
   bugcheck:
     'Windows recorded a blue screen, with its stop code: Windows stopped because something went wrong that it could not go on with.',
-  disk: 'Windows logged a sign of a failing drive: a bad block, a controller error, a failure that the drive predicts, an error while it read or wrote its paging file, or a damaged file system. Back up your files.',
+  disk: 'Windows logged a sign of a failing drive: a bad block, a controller error, a failure that the drive predicts, a read or write of the drive that failed, or a damaged file system. Back up your files.',
   retries:
     'A drive had to retry or be reset. A few are normal, after the PC sleeps or with a loose cable; many mean that the drive, its cable or the driver of its controller is struggling.',
   hardware:
@@ -856,8 +856,15 @@ export function shapeOf(value: number): string {
   if (top === 0x8007) return 'a system error of Windows, as a program reports it';
   if (top === 0x8024) return 'a Windows Update error';
   if (top === 0x800f) return 'an error of the servicing that installs updates and features';
-  if ((value & 0xc0000000) >>> 0 === 0xc0000000)
-    return 'a status of the Windows kernel (NTSTATUS), the kind that a crash of a program shows';
+  if ((value & 0xc0000000) >>> 0 === 0xc0000000) {
+    // The same two bits are on an HRESULT of a component: the facility tells them apart, and one that is not known is not named.
+    const facility = (value >>> 16) & 0x0fff;
+    if (facility === 0)
+      return 'a status of the Windows kernel (NTSTATUS), the kind that a crash of a program shows';
+    if (facility === 0x00d)
+      return 'an error of Windows Media or Media Foundation, which play and record sound and video';
+    return 'an error code of a Windows component';
+  }
   if (top === 0x8004) return 'an error that a Windows component or a program defines for itself';
   if (top === 0x8000 || top === 0x8001 || top === 0x8002 || top === 0x8003)
     return 'a general error code of a Windows component (HRESULT)';
@@ -965,6 +972,44 @@ const PROVIDER_WORDS: ReadonlyArray<{ provider: string; pattern: RegExp }> = WAT
   },
 );
 
+/** How many words after the id, and before the word "event", a provider may stand to be the one of that event. */
+const PROVIDER_AFTER = 6;
+const PROVIDER_BEFORE = 3;
+
+/** The provider that stands in these words, the first of them or the last of them. */
+function providerIn(words: readonly string[], last: boolean): string | undefined {
+  const said = words.join(' ');
+  let best: { provider: string; at: number } | undefined;
+  for (const one of PROVIDER_WORDS) {
+    const at = one.pattern.exec(said)?.index;
+    if (at !== undefined && (best === undefined || (last ? at > best.at : at < best.at))) {
+      best = { provider: one.provider, at };
+    }
+  }
+  return best?.provider;
+}
+
+/**
+ * The event that the words name: the number that is written with "event" ("event 41", "event id: 7", "disk 7 event"), and the provider beside it. A number somewhere else in a text
+ * that has the word "event" and a word like "disk" in it is no event: it may be the error that is asked about.
+ */
+function eventIn(text: string): ErrorQuery | null {
+  const words = (part: string): string[] => part.split(/\s+/).filter((word) => word !== '');
+  const written = [
+    ...text.matchAll(/\bevent(?:\s*id)?\s*[:#]?\s*(\d{1,5})(?![0-9a-z])/g),
+    ...text.matchAll(/(?<![0-9a-z.])(\d{1,5})\s+event\b/g),
+  ];
+  for (const match of written) {
+    const id = Number(match[1]);
+    if (id < 1 || id > 65_535) continue;
+    const before = words(text.slice(0, match.index)).slice(-PROVIDER_BEFORE);
+    const after = words(text.slice(match.index + match[0].length)).slice(0, PROVIDER_AFTER);
+    const provider = providerIn(after, false) ?? providerIn(before, true);
+    if (provider !== undefined) return { kind: 'event', provider, id };
+  }
+  return null;
+}
+
 /**
  * What the user asks about, from the words that were given, the first of these that is there: an event of the System log (the word "event", a provider of the table and its id: "event 41
  * Kernel-Power"), a value in hex ("0x80070005", or eight hex digits alone), the name of an error that the table has, a whole code in decimal ("-2147024891", as a log or a script writes an
@@ -976,19 +1021,16 @@ export function parseErrorQuery(raw: unknown): ErrorQuery | null {
   if (text.length === 0 || text.length > 160) return null;
 
   if (/\bevent\b/.test(text)) {
-    const provider = PROVIDER_WORDS.find((one) => one.pattern.test(text))?.provider;
-    const written =
-      /\bevent(?:\s*id)?\s*[:#]?\s*(\d{1,5})(?![0-9a-z])/.exec(text) ??
-      /(?:^|[^0-9a-z])(\d{1,5})(?![0-9a-z])/.exec(text);
-    const id = written?.[1] === undefined ? 0 : Number(written[1]);
-    if (provider !== undefined && id >= 1 && id <= 65_535) return { kind: 'event', provider, id };
+    const event = eventIn(text);
+    if (event !== null) return event;
   }
 
   const hex = /(?:^|[^0-9a-z_])0x([0-9a-f]{1,8})(?![0-9a-z])/.exec(text);
   if (hex?.[1] !== undefined) {
     return { kind: 'value', value: Number.parseInt(hex[1], 16), decimal: false };
   }
-  const long = /(?:^|[^0-9a-z_])([89a-f][0-9a-f]{7})(?![0-9a-z])/.exec(text);
+  // Eight hex digits that start as a failure does ("80070005") or have a letter among them ("0000007e", as a dump writes a stop code); other eight decimal digits are a number.
+  const long = /(?:^|[^0-9a-z_])(?=[89a-f]|\d*[a-f])([0-9a-f]{8})(?![0-9a-z])/.exec(text);
   if (long?.[1] !== undefined) {
     return { kind: 'value', value: Number.parseInt(long[1], 16), decimal: false };
   }

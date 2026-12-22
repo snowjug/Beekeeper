@@ -1,5 +1,6 @@
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
+  Appearance,
   AssistantShowEvent,
   CardUpdateEvent,
   StreamEvent,
@@ -22,6 +23,7 @@ import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { friendlyError } from '@renderer/settings/lib/errors';
 import { CLEARED_WORDS, deletedWords } from './history/words';
 import { describeCard, useAssistantStore, type HistoryFilter } from './store';
@@ -190,6 +192,8 @@ export class AssistantController {
   private stopSignals = 0;
   /** Counts the changes of focus mode that main told: an answer to a question that was asked before one is older than it, and is not put over it. */
   private focusTold = 0;
+  /** Paints the newest of the looks (the theme and the accent) that the bar is told. */
+  private readonly keepLook = createLookKeeper();
   /** Where the voice loop stood once the latest of those stops had been put into it: see `endOlder`. */
   private loopAtStop = 0;
   /** How many requests wait for the main process to answer them: the words of an answer that is made can come before it. */
@@ -242,7 +246,7 @@ export class AssistantController {
         this.store.getState().setFocus(view);
       }),
       bridge.on('guardian:approval', ({ card }) => this.onApproval(card)),
-      bridge.on('theme:changed', ({ theme }) => this.applyTheme(theme)),
+      bridge.on('theme:changed', (look) => this.applyLook(look)),
       bridge.on('assistant:historyChanged', () => this.onHistoryChanged()),
       bridge.on('toast:show', (toast) =>
         showToast({
@@ -280,7 +284,7 @@ export class AssistantController {
     this.store.getState().setSettings(settings);
     if (guardian !== null) this.store.getState().setPrivateSession(guardian.privateSession);
     if (focus !== null && focusAsked === this.focusTold) this.store.getState().setFocus(focus);
-    this.applyTheme(info.theme);
+    this.applyLook(lookOf(info));
     // The main process counts what a stop interrupts: it is told when the bar starts speaking and when it ends.
     const offSpeaking = this.store.subscribe((state, previous) => {
       if (state.speaking === previous.speaking) return;
@@ -296,9 +300,8 @@ export class AssistantController {
     };
   }
 
-  applyTheme(theme: 'light' | 'dark'): void {
-    document.documentElement.dataset['theme'] = theme;
-    this.store.getState().setTheme(theme);
+  applyLook(look: Appearance): void {
+    if (this.keepLook(look)) this.store.getState().setTheme(look.theme);
   }
 
   // ---- visibility ---------------------------------------------------------------------------

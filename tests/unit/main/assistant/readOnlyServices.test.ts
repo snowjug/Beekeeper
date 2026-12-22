@@ -107,6 +107,7 @@ describe('what the services saw of read-only mode while a command ran', () => {
   it('saw nothing when the command only looked, whatever the mode was', async () => {
     const { watch } = watched(true);
     await watch.services.system.findApps('notepad');
+    await watch.services.system.findAppsByProgram('notepad');
     expect(watch.refused()).toBe(false);
     expect(watch.changed()).toBe(false);
   });

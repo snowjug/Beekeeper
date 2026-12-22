@@ -6,8 +6,9 @@
  * what was forgotten cannot be read again from a copy of the file that was made before.
  *
  * Deleting is a promise and a write is a convenience, so the order of the two is held: the calls are done one at a time, in the order in which they were made, and a write
- * that is waiting is never made after an erase that was asked for later (only the last of the writes that wait is made at all). Nothing is ever written in the clear: where
- * the machine cannot seal, nothing is written.
+ * that is waiting is never made after an erase that was asked for later (only the last of the writes that wait is made at all). A flush answers with what came of the write
+ * or erase that was asked for last, so that a write that was not made never counts as one that was. Nothing is ever written in the clear: where the machine cannot seal,
+ * nothing is written.
  */
 import { createCipheriv, createDecipheriv } from 'node:crypto';
 import { failureForLog } from '@shared/failure';
@@ -122,9 +123,10 @@ const noop = (): void => undefined;
 
 export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
   const logger = deps.logger ?? silentLogger;
-  /** How many writes were asked for, and how many of them had been asked for when the last erase was: a write is made only if no later write and no erase was asked for after it. */
+  /** How many writes and erases were asked for: a write is made only if neither a later write nor a later erase was asked for. */
   let asked = 0;
-  let erasedAt = 0;
+  /** What came of the last of them, which is what came of a write that it took the place of too. */
+  let outcome: Promise<boolean> = Promise.resolve(true);
   /** The key that opens what is on the disk, once it is known. */
   let known: Buffer | null = null;
   let queue: Promise<void> = Promise.resolve();
@@ -231,27 +233,29 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
     },
 
     save(items) {
-      asked += 1;
-      const mine = asked;
-      void inTurn(async () => {
+      const mine = (asked += 1);
+      outcome = inTurn(async () => {
         // A later write will say it better, and an erase that was asked for after this write is not undone by it.
-        if (mine !== asked || mine <= erasedAt) return;
+        if (mine !== asked) return null;
         await write(items);
-      });
+        return !failed;
+      }).then((reached) => reached ?? outcome);
     },
 
     erase(): Promise<boolean> {
-      erasedAt = asked;
-      return inTurn(async () => {
+      asked += 1;
+      const erased = inTurn(async () => {
         const removed = await removeAll();
         // What was forgotten is not sealed by the key that stays in a copy: a new key is made for what comes after.
         known = null;
         if (removed) failed = false;
         return removed;
       });
+      outcome = erased;
+      return erased;
     },
 
-    flush: () => inTurn(() => Promise.resolve(!failed)),
+    flush: () => outcome,
 
     failed: () => failed,
   };

@@ -14,6 +14,7 @@ import type {
 } from '@shared/hive/tools/workspaces/ipc';
 import { INVOKE_CHANNELS } from '@shared/ipc/channels';
 import { WORKSPACES_INVOKE } from '@shared/ipc/areas/workspaces.channels';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import { WINDOW_ROLES, type WindowRole } from '@shared/windows';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
@@ -320,11 +321,12 @@ describe('the channels of the settings window for the workspaces', () => {
   it('list what is kept, whatever the switch says, and say when the file cannot be read', async () => {
     const world = composed();
     const listing = (await world.ask('settings', 'workspaces:list')) as WorkspacesListing;
-    expect(listing).toEqual({ ready: true, workspaces: [writing] });
+    expect(listing).toEqual({ ready: true, workspaces: [writing], onDisk: true });
     world.store.locked = true;
     expect(await world.ask('settings', 'workspaces:list')).toEqual({
       ready: false,
       workspaces: [],
+      onDisk: false,
     });
   });
 
@@ -337,7 +339,12 @@ describe('the channels of the settings window for the workspaces', () => {
         { kind: 'url', url: 'https://example.com/a' },
       ],
     })) as WorkspaceSaveResult;
-    expect(made).toMatchObject({ ok: true, replaced: false, workspace: { name: 'Reading' } });
+    expect(made).toMatchObject({
+      ok: true,
+      replaced: false,
+      onDisk: true,
+      workspace: { name: 'Reading' },
+    });
     const changed = (await world.ask('settings', 'workspaces:save', {
       id: idOf(1),
       name: 'Writing',
@@ -358,6 +365,18 @@ describe('the channels of the settings window for the workspaces', () => {
       expect(refused, JSON.stringify(items)).toMatchObject({ ok: false, reason: 'invalid' });
     }
     expect(world.store.read().workspaces.map((one) => one.name)).toEqual(['Writing', 'Reading']);
+  });
+
+  it('refuse a name that the words of the bar cannot start, and say which names are allowed, whatever the page did', async () => {
+    const world = composed();
+    for (const name of ['Work (client)', 'Work: Acme', 'Work/Study', 'New']) {
+      const refused = (await world.ask('settings', 'workspaces:save', {
+        name,
+        items: [{ kind: 'app', app: 'word' }],
+      })) as WorkspaceSaveResult;
+      expect(refused, name).toEqual({ ok: false, reason: 'invalid', message: SAYABLE_NAME_RULE });
+    }
+    expect(world.store.read().workspaces.map((one) => one.name)).toEqual(['Writing']);
   });
 
   it('refuse a name that is kept, a workspace that is not there and a call that is not what a call may be', async () => {
@@ -387,6 +406,29 @@ describe('the channels of the settings window for the workspaces', () => {
     await expect(
       world.ask('settings', 'workspaces:delete', { id: idOf(1), all: true }),
     ).rejects.toThrow();
+  });
+
+  it('say whether the file has a workspace that was kept, and write what waits when the list is asked for', async () => {
+    const world = composed();
+    world.store.onDisk = false;
+    const input = { name: 'Reading', items: [{ kind: 'app', app: 'kindle' }] };
+    expect(await world.ask('settings', 'workspaces:save', input)).toMatchObject({
+      ok: true,
+      onDisk: false,
+    });
+    expect(await world.ask('settings', 'workspaces:list')).toMatchObject({
+      ready: true,
+      onDisk: false,
+    });
+    world.store.onDisk = true;
+    expect(await world.ask('settings', 'workspaces:list')).toMatchObject({
+      ready: true,
+      onDisk: true,
+    });
+    // A call that is refused kept nothing, and says nothing of the disk.
+    expect(
+      await world.ask('settings', 'workspaces:save', { name: 'WRITING', items: input.items }),
+    ).toEqual({ ok: false, reason: 'exists' });
   });
 
   it('delete a workspace at once, in any mode, and say whether the file has it', async () => {

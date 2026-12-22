@@ -10,6 +10,7 @@ import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
+import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { focusEventSchemas, focusInvokeSchemas } from './areas/focus.contract';
@@ -23,7 +24,7 @@ import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
-import { workspacesInvokeSchemas } from './areas/workspaces.contract';
+import { workspacesEventSchemas, workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
 import type {
   AiTestResult,
@@ -123,6 +124,7 @@ export const invokeSchemas = {
   ...clipboardInvokeSchemas,
   ...workspacesInvokeSchemas,
   ...focusInvokeSchemas,
+  ...developerInvokeSchemas,
   ...liveInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
@@ -296,6 +298,7 @@ export const eventSchemas = {
   ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,
+  ...workspacesEventSchemas,
   ...liveEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),

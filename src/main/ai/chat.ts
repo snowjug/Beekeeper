@@ -59,6 +59,11 @@ export interface ChatRequest {
    * run, as one that a spending limit keeps out is. Providers never see this field.
    */
   memoryDerived?: string;
+  /**
+   * The messages as they may be sent now, asked for before each provider that the request is tried on: what was forgotten since the request was made (a provider failed after it) is
+   * not sent to the next one. Given only when the conversation holds something that expires. Providers never see this field.
+   */
+  refresh?: () => readonly ChatMessage[];
 }
 
 export type FinishReason = 'stop' | 'tool-calls' | 'length' | 'filtered';

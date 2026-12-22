@@ -249,6 +249,18 @@ describe('the chip of focus mode', () => {
     },
   );
 
+  it('looks at the clock again when the end that it is told moves, as when the clock of the PC is set back', () => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date(2026, 10, 10, 15, 0, 0));
+    chip(on(Date.now() + 30 * MINUTE));
+    const group = screen.getByRole('group', { name: 'Focus mode' });
+    expect(group).toHaveTextContent('Focus: 30 minutes left');
+    // The clock is set back an hour, and main tells of the same focus by the new clock: the minutes left are the same.
+    vi.setSystemTime(new Date(2026, 10, 10, 14, 0, 0));
+    act(() => useAssistantStore.getState().setFocus(on(Date.now() + 30 * MINUTE)));
+    expect(group).toHaveTextContent('Focus: 30 minutes left');
+  });
+
   it('is told once a minute and not in a live region: the minutes going by are not announced', () => {
     vi.useFakeTimers();
     vi.setSystemTime(new Date(2026, 10, 10, 15, 0, 0));

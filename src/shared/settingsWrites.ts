@@ -47,6 +47,14 @@ export const SETTINGS_VALUES = {
   },
 } as const satisfies { readonly [R in Writer]?: ValueLists };
 
+/**
+ * What no window may set, whatever its role: the only values that a window may give these fields (a name with no value puts the field back to its default, which is always one of them). The project
+ * folder of agents is chosen with a dialog of the main process (`hive:chooseProjectFolder`), so that a page can take it away and nothing more.
+ */
+export const MAIN_ONLY_VALUES = {
+  ai: { developerFolder: [''] },
+} as const satisfies ValueLists;
+
 type Element<T> = T extends readonly (infer E)[] ? E : never;
 type Listed<R extends Writer> = (typeof SETTINGS_WRITES)[R];
 
@@ -64,14 +72,14 @@ export type SettingsPatchFor<R extends WindowRole> = R extends 'settings'
 /**
  * The fields of a change, as `section.field`, that the window of `role` may not change. A field is in a change when its name
  * is, whatever its value is: a name with no value puts the field back to its default. A field that the window may change only
- * to some values (see `SETTINGS_VALUES`) is also in the change when its value is not one of them; a name with no value is
+ * to some values (see `SETTINGS_VALUES`, and `MAIN_ONLY_VALUES` for every window) is also in the change when its value is not one of them; a name with no value is
  * not, since the default of such a field is one of them. A window that has no list may change none.
  */
 export function refusedFields(
   role: WindowRole,
   change: Readonly<Record<string, unknown>>,
 ): string[] {
-  if (role === 'settings') return [];
+  if (role === 'settings') return mainOnly(change);
   const lists: Readonly<Partial<Record<WindowRole, Readonly<Record<string, readonly string[]>>>>> =
     SETTINGS_WRITES;
   const offers: Readonly<
@@ -96,4 +104,19 @@ export function refusedFields(
     }
   }
   return refused;
+}
+
+/** The fields of a change that carry a value that only the main process may give them. */
+function mainOnly(change: Readonly<Record<string, unknown>>): string[] {
+  const held: Readonly<Record<string, Readonly<Record<string, readonly unknown[]>>>> =
+    MAIN_ONLY_VALUES;
+  return Object.entries(change).flatMap(([section, fields]) => {
+    if (typeof fields !== 'object' || fields === null) return [];
+    return Object.entries(fields as Record<string, unknown>)
+      .filter(([field, value]) => {
+        const only = held[section]?.[field];
+        return only !== undefined && value !== undefined && !only.includes(value);
+      })
+      .map(([field]) => `${section}.${field}`);
+  });
 }

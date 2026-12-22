@@ -3,6 +3,7 @@ import { failureForLog } from '@shared/failure';
 import type { Point } from '@shared/geometry';
 import type { Bridge } from '@shared/ipc/bridge';
 import type { PinAction, PinInfo } from '@shared/ipc/types';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { clampOpacity, clampScale, opacityFromWheel, stepScale, zoomFromWheel } from './zoom';
 
 export type PinButton = 'copy' | 'save';
@@ -75,10 +76,6 @@ function nextFrame(callback: () => void): () => void {
   return () => window.cancelAnimationFrame(id);
 }
 
-export function applyTheme(theme: 'light' | 'dark'): void {
-  document.documentElement.dataset['theme'] = theme;
-}
-
 /**
  * The page of one pinned screenshot. The main process owns the window, so zoom, opacity and moves
  * are requests: the page applies them to its own state at once (so a fast wheel keeps compounding)
@@ -97,6 +94,8 @@ export class PinController {
   private latest: PinInfo | null = null;
   private disposed = false;
   private readonly timers = new Map<PinButton, number>();
+  /** Paints the newest of the looks (the theme and the accent) that the pin is told. */
+  private readonly keepLook = createLookKeeper();
 
   constructor(
     private readonly bridge: Bridge<'pin'>,
@@ -110,12 +109,12 @@ export class PinController {
   async start(): Promise<void> {
     this.unsubscribes = [
       this.bridge.on('pin:update', (info) => this.applyUpdate(info)),
-      this.bridge.on('theme:changed', ({ theme }) => applyTheme(theme)),
+      this.bridge.on('theme:changed', (look) => void this.keepLook(look)),
     ];
-    // The theme is cosmetic: until it arrives the page follows the system setting.
+    // The look is cosmetic: until it arrives the page follows the system setting.
     const theme = this.bridge
       .invoke('app:info')
-      .then((app) => applyTheme(app.theme))
+      .then((app) => void this.keepLook(lookOf(app)))
       .catch(() => undefined);
     try {
       const info = await this.bridge.invoke('pin:getInfo');

@@ -104,6 +104,9 @@ describe('Pill', () => {
     );
     expect(screen.getByTestId('pill-language')).toHaveTextContent('हि');
     expect(screen.getByTestId('pill-language')).toHaveAttribute('title', 'Hindi');
+    // The accent of the person (UX-17) is on the badge and the ring of the microphone: the orb and the wave keep Beekeeper's own colors, as in the bar.
+    expect(screen.getByTestId('pill-language')).toHaveClass('bg-accent/15', 'text-accent-text');
+    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveClass('border-accent');
   });
 
   it('does not invite the user to speak before the microphone is open', () => {

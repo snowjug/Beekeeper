@@ -8,6 +8,8 @@ import {
   MAX_PROGRAM_NAME,
   ProgramNameSchema,
   programIdentity,
+  programNameOfFile,
+  sameProgram,
 } from '../windows/program';
 
 const MINUTE = 60_000;
@@ -47,8 +49,9 @@ export const FocusAppsSchema = z
 export const MAX_PICKABLE_PROGRAMS = 40;
 
 /**
- * The programs that have a window, as the picker of Settings offers them: the name of the file in lower case without a path and without ".exe" (the name that is kept, and that a window is compared with), once
- * each however it is written, the ones that no list may hold (a path, a switch) left out, in order of name, and no more than the picker shows.
+ * The programs that have a window, as the picker of Settings offers them: the name of the file in lower case without a path and without ".exe" (the name that is kept, and that a window is compared with: the
+ * whole name of a file that the shorter one would take for another, see `programNameOfFile`), once each however it is written, the ones that no list may hold (a path, a switch) or would keep as another
+ * program left out, in order of name, and no more than the picker shows.
  */
 export function pickablePrograms(
   apps: readonly (string | null)[],
@@ -58,10 +61,10 @@ export function pickablePrograms(
   for (const app of apps) {
     if (app === null) continue;
     const file = app.split(/[\\/]/).at(-1) ?? '';
-    const parsed = ProgramNameSchema.safeParse(file.replace(/\.exe$/i, '').toLowerCase());
-    if (!parsed.success) continue;
+    const parsed = ProgramNameSchema.safeParse(programNameOfFile(file).toLowerCase());
+    if (!parsed.success || !sameProgram(parsed.data, file)) continue;
     const key = focusKey(parsed.data);
-    if (hasLetterOrDigit(parsed.data) && !names.has(key)) names.set(key, parsed.data);
+    if (!names.has(key)) names.set(key, parsed.data);
   }
   return [...names.values()].sort((a, b) => (a < b ? -1 : a > b ? 1 : 0)).slice(0, limit);
 }

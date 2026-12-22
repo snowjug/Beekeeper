@@ -49,10 +49,13 @@ function world(options: { workspaces?: ReturnType<typeof workspace>[]; windows?:
         ? false
         : [listed('1', 'winword.exe', { x: 100, y: 100, width: 800, height: 600 })],
   });
-  held.open.apps.set('word', [found(shortcut('Word', 'winword'))]);
-  held.open.apps.set('winword', [found(shortcut('Word', 'winword'))]);
+  held.open.install('Word', 'winword');
+  const findAppsByProgram = vi.fn((program: string) =>
+    held.open.findAppsByProgram(program).then((matches) => [...matches]),
+  );
   const system = createFakeSystem({
     findApps: vi.fn((query: string) => held.open.findApps(query).then((matches) => [...matches])),
+    findAppsByProgram,
     launchApp: vi.fn((app: InstalledApp, signal?: AbortSignal, lastLook?: LastLook) =>
       held.open.launchApp(app, signal ?? held.signal, lastLook ?? (() => undefined)),
     ),
@@ -101,7 +104,7 @@ function world(options: { workspaces?: ReturnType<typeof workspace>[]; windows?:
     await request.run(signal);
     return request.outcome?.();
   };
-  return { ...held, services, system, say, asked, questions, yes };
+  return { ...held, services, system, findAppsByProgram, say, asked, questions, yes };
 }
 
 describe('the words that reach the command', () => {
@@ -481,8 +484,37 @@ describe('making a workspace of the windows on the screen', () => {
     });
     expect(status(result.cards[0]).detail).toContain('Word');
     expect(result.speech).toBe('Saved.');
+    expect(result.autoCloseMs).toBe(4000);
     expect(w.service.list().map((one) => one.name)).toEqual(['Writing Desk']);
     expect(w.questions()).toBe(0);
+    // The program that the window has is looked for among the apps that start it, as many as a name is looked for among.
+    expect(w.findAppsByProgram).toHaveBeenCalledWith('winword', 8);
+  });
+
+  it('says in a warning, and leaves the card on the screen, when the file does not have the workspace yet', async () => {
+    const w = world({ workspaces: [] });
+    w.store.onDisk = false;
+    const result = await w.say('save my windows as writing');
+    expect(status(result.cards[0])).toMatchObject({
+      tone: 'warning',
+      title: 'Saved the writing workspace, but only in memory',
+    });
+    expect(result.speech).toBe('Saved, but only in memory for now.');
+    expect(result.autoCloseMs).toBeUndefined();
+    expect(result.failed).toBeUndefined();
+    // It is kept in memory all the same, and the file was asked for.
+    expect(w.service.list().map((one) => one.name)).toEqual(['writing']);
+    expect(w.store.flushes).toBe(1);
+  });
+
+  it('says the same of a workspace that is replaced while the file does not have it yet', async () => {
+    const w = world();
+    await w.say('save my windows as writing');
+    w.store.onDisk = false;
+    expect(status(await w.yes())).toMatchObject({
+      tone: 'warning',
+      title: 'Replaced the Writing workspace, but only in memory',
+    });
   });
 
   it('asks before it replaces a workspace that is kept, and replaces it only after the yes', async () => {
@@ -517,6 +549,37 @@ describe('making a workspace of the windows on the screen', () => {
   });
 
   it.each([
+    [
+      'deleted and made again under its name',
+      (w: ReturnType<typeof world>) => {
+        w.service.remove(idOf(1));
+        w.service.save({ name: 'Writing', items: [{ kind: 'app', app: 'excel' }] });
+      },
+    ],
+    [
+      'changed',
+      (w: ReturnType<typeof world>) => {
+        w.service.save({ id: idOf(1), name: 'Writing', items: [{ kind: 'app', app: 'excel' }] });
+      },
+    ],
+    ['deleted', (w: ReturnType<typeof world>) => w.service.remove(idOf(1))],
+  ])(
+    'replaces nothing on a yes to a question about a workspace that was %s since it was asked',
+    async (_how, change) => {
+      const w = world();
+      await w.say('save my windows as writing');
+      change(w);
+      const held = w.service.list();
+      const outcome = status(await w.yes());
+      expect(outcome.title).toBe('That changed after you were asked');
+      expect(outcome.detail).toBe(
+        'The Writing workspace was changed or deleted, so nothing was replaced. Ask again to keep the windows that are open then.',
+      );
+      expect(w.service.list()).toEqual(held);
+    },
+  );
+
+  it.each([
     ['off', 'Workspaces are off', false],
     ['read-only', 'Read-only mode is on', false],
     ['windows-off', 'Arranging windows is off', false],
@@ -533,6 +596,27 @@ describe('making a workspace of the windows on the screen', () => {
     expect(status(result.cards[0]).title).toBe(title);
     expect(result.failed ?? false).toBe(failed);
     expect(w.service.list()).toEqual([]);
+  });
+});
+
+describe('the names that a workspace is kept under', () => {
+  it('are the names that the words of the bar start it by: every workspace that is kept can be started by its name, and none is kept that cannot', async () => {
+    const w = world({ workspaces: [] });
+    for (const name of ['Work client', 'My Writing', 'c++', 'Café', "Bob's notes", 'Plan B.']) {
+      expect(w.service.save({ name, items: [word] }), name).toMatchObject({ ok: true });
+      const asked = await w.say(`start my ${name} workspace`);
+      expect(confirmation(asked.cards.at(-1)), name).toMatchObject({
+        action: 'workspace',
+        title: `Start the ${name} workspace?`,
+      });
+    }
+    for (const name of ['Work (client)', 'Work: Acme', 'Work/Study', 'New']) {
+      expect(w.service.save({ name, items: [word] }), name).toMatchObject({
+        ok: false,
+        reason: 'invalid',
+      });
+    }
+    expect(w.service.list()).toHaveLength(6);
   });
 });
 

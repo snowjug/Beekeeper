@@ -222,6 +222,24 @@ const PHRASES: Record<string, readonly string[]> = {
     'clean up my documents folder',
     'organize my pictures by type and month',
   ],
+  'suggest-organization': [
+    'how should I organize my downloads?',
+    'suggest a way to sort my pictures',
+    "what's the best way to organize my documents",
+    'suggest how to tidy up my desktop',
+    'help me organize my downloads',
+  ],
+  // Copies of files: it looks and shows them, and removes only after a click, which is tried in tests/unit/main/commands/tools/duplicateFiles.test.ts.
+  'find-duplicates': [
+    'find duplicate files in downloads',
+    'remove duplicate photos in my pictures',
+    'find duplicates in documents, keep the newest',
+    'delete all duplicate files in my downloads',
+    'which files are duplicates in downloads',
+    'are there any duplicate videos on my desktop?',
+    'clean up duplicate music',
+    'get rid of the duplicate files in my downloads folder',
+  ],
   'undo-file-changes': [
     'undo the file sorting',
     'undo the last file changes',

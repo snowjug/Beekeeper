@@ -14,6 +14,7 @@ import {
   deriveAccent,
   HEX_COLOUR,
   inkOn,
+  KNOB_CONTRAST,
   luminance,
   normalizeHex,
   paintedOver,
@@ -191,16 +192,35 @@ describe('the colours that an accent gives a theme', () => {
     expect(failures).toEqual([]);
   });
 
-  it('set the four properties of the tokens, and no others', () => {
+  it('set the five properties of the tokens, and no others', () => {
     expect(ACCENT_PROPERTIES).toEqual({
       accent: '--bk-accent',
       accentText: '--bk-accent-text',
       accentContrast: '--bk-accent-contrast',
       focus: '--bk-focus',
+      knob: '--bk-accent-knob',
     });
     expect(Object.keys(deriveAccent('#ff5a5f', 'dark')).sort()).toEqual(
       Object.keys(ACCENT_PROPERTIES).sort(),
     );
+  });
+
+  it('keep the knob of a switch white where white shows on the fill as well as on the honey of the brand, and make it dark where it would not', () => {
+    expect(contrastRatio('#ffffff', '#ffb300')).toBeGreaterThanOrEqual(KNOB_CONTRAST);
+    for (const theme of THEMES) {
+      for (const id of ACCENT_PRESET_IDS) {
+        if (id === 'honey') continue;
+        expect(deriveAccent(ACCENT_PRESETS[id].hex, theme).knob, `${id} ${theme}`).toBe('#ffffff');
+      }
+    }
+    // A colour that is nearly white, or yellow, in the dark theme: a white knob would be lost in it.
+    for (const hex of ['#ffffff', '#ffff00', '#f0f0ff']) {
+      expect(deriveAccent(hex, 'dark').knob, hex).toBe(ACCENT_INK);
+    }
+    // In the light theme the fill is darkened until it stands on the white page, and a white knob shows on it.
+    for (const hex of ['#ffffff', '#ffff00', '#f0f0ff']) {
+      expect(deriveAccent(hex, 'light').knob, hex).toBe('#ffffff');
+    }
   });
 
   it('give the ring of the focus the colour of the accent as text, which holds more than the 3:1 that a ring needs', () => {

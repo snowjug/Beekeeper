@@ -45,13 +45,15 @@ export interface InstalledApp {
   /**
    * For a shortcut: the program that it starts, as the rules for apps name programs (no folder, no ".exe", lower case),
    * told from where it leads and not from what it is called. Null when that is not known (the shortcut cannot be read, or
-   * it leads to a folder or a document); absent where shortcuts are not looked into, and for the other kinds, whose
-   * program the name tells.
+   * it leads to a folder or a document); absent where shortcuts are not looked into. For a built-in app: the program whose
+   * windows it shows, as its entry of the catalog says it (absent where another program draws them, a console). Absent for
+   * a packaged app, whose program is not read.
    */
   program?: string | null;
   /**
-   * For a shortcut: true when the program that it starts takes what to start from its arguments (File Explorer itself, a
-   * script host), which are not read, so what it starts is not told by where it leads. Absent otherwise.
+   * For a shortcut: true when where it leads does not tell what it runs: the program takes it from its arguments (File
+   * Explorer itself, a script host, a shell), which are not read, or a shell runs the file that it leads to (a batch
+   * file). Absent otherwise.
    */
   opaque?: boolean;
 }
@@ -132,6 +134,12 @@ export interface SystemApi {
   // --- apps -----------------------------------------------------------------
   /** Fuzzy-matches installed apps (Start Menu shortcuts, UWP apps) plus built-in aliases. Best first. */
   findApps(query: string, limit?: number): Promise<AppMatch[]>;
+  /**
+   * The installed apps that start a program, told by what each starts and never by what it is called: a shortcut of the Start menu by where it leads, a built-in app by the program that shows its windows, a packaged app by the
+   * programs that its name stands for. `program` is the name of the program's file ("winword", and "WINWORD.EXE" is the same), as a window of it has: it is no name of an app, and `findApps` does not find an app by it. The one
+   * whose own name fits the program best first (a browser has a shortcut for each web app that it made, and all of them start the browser); none when no app is told to start it.
+   */
+  findAppsByProgram(program: string, limit?: number): Promise<AppMatch[]>;
   /**
    * Launches an app previously returned by findApps. Arbitrary paths are never launched. A `signal` that aborts
    * before the program is started stops the call, which then rejects with the reason and starts nothing; one that aborts

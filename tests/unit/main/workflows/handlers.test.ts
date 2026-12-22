@@ -27,13 +27,21 @@ function setup() {
     clearHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
   };
-  registerWorkflowHandlers({ router: router as never, service: service as never });
+  const transfer = {
+    exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
+    importWorkflow: vi.fn(() => ({ ok: true, id: 'wf-000002', kept: 'saved' })),
+  };
+  registerWorkflowHandlers({
+    router: router as never,
+    service: service as never,
+    transfer: transfer as never,
+  });
   const call = (channel: string, input?: unknown, role = 'settings'): unknown => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input, { role, sender: { id: 1 } });
   };
-  return { handlers, service, call };
+  return { handlers, service, transfer, call };
 }
 
 const ID = 'wf-000001';
@@ -54,6 +62,8 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:view'), `${role} view`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:run'), `${role} run`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:saveTask'), `${role} saveTask`).toBe(role === 'assistant');
+      expect(canInvoke(role, 'workflows:export'), `${role} export`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:import'), `${role} import`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -119,6 +129,48 @@ describe('the IPC of the workflows', () => {
     ]) {
       expect(takes(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('takes the id of a workflow to export, and never a path or a name for the file: the user names it in a window of Windows', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:export', payload).ok;
+    expect(takes({ id: ID })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { id: 'short' },
+      { id: `${ID}\u200b` },
+      { id: 7 },
+      { id: ID, path: 'C:\\Users\\me\\x.json' },
+      { id: ID, name: 'x' },
+      { id: ID, text: '{}' },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('takes nothing to import: no path, no file and no text come from a page, for the user names the file in a window of Windows', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:import', payload).ok;
+    expect(takes(undefined)).toBe(true);
+    for (const bad of [
+      {},
+      { path: 'C:\\Users\\me\\x.json' },
+      { text: '{}' },
+      { workflow: {} },
+      'C:\\x.json',
+      null,
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('asks the transfer to export the workflow that the page named, and to import, and hands it nothing else', () => {
+    const { call, transfer } = setup();
+    expect(call('workflows:export', { id: ID })).toEqual({ ok: true });
+    expect(transfer.exportWorkflow).toHaveBeenCalledTimes(1);
+    expect(transfer.exportWorkflow).toHaveBeenCalledWith(ID);
+    expect(call('workflows:import')).toEqual({ ok: true, id: 'wf-000002', kept: 'saved' });
+    expect(transfer.importWorkflow).toHaveBeenCalledTimes(1);
+    expect(transfer.importWorkflow).toHaveBeenCalledWith();
   });
 
   it('asks the service for the view, and for a run as the settings window and for the values given', () => {

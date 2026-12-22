@@ -27,6 +27,7 @@ import type {
   Workspaces,
 } from '../../hive/tools/workspaces/service';
 import { defineCommand, type RunContext } from '../types';
+import { hasDevanagari } from '../hindi/script';
 import { handOn } from './handOn';
 
 /**
@@ -65,6 +66,7 @@ function openPortsOf(ctx: RunContext, files: FileToolsService): OpenPorts {
   const { system, ui } = ctx.services;
   return {
     findApps: (query, limit) => system.findApps(query, limit),
+    findAppsByProgram: (program, limit) => system.findAppsByProgram(program, limit),
     launchApp: (app, signal, lastLook) => system.launchApp(app, signal, lastLook),
     openFile: async (path, signal, beforeHandoff) => {
       const attempt = await files.open(path, signal, beforeHandoff);
@@ -153,7 +155,7 @@ const CAPTURE_REFUSALS = new Set<string>(['off', 'read-only', 'windows-off', 'pr
 /** What a capture came to, as a card. */
 function capturedCard(ctx: RunContext, result: CaptureOutcome, name: string): Card {
   return result.ok
-    ? savedCard(ctx, result.workspace, result.replaced, result.left)
+    ? savedCard(ctx, result.workspace, result.replaced, result.left, result.onDisk)
     : captureFailureCard(ctx, result.reason, name);
 }
 
@@ -187,7 +189,7 @@ async function capture(
         // The workspace keeps the name that it has: it is replaced, and not renamed by the capitals of the words that asked for it.
         outcome = capturedCard(
           ctx,
-          await workspaces.capture(existing.name, ports, signal, { replace: true }),
+          await workspaces.capture(existing.name, ports, signal, { replacing: existing }),
           existing.name,
         );
       },
@@ -198,7 +200,12 @@ async function capture(
 
   const result = await workspaces.capture(name, ports, ctx.signal);
   const card = capturedCard(ctx, result, name);
-  if (result.ok) return { cards: [card], speech: 'Saved.', autoCloseMs: 4000 };
+  if (result.ok) {
+    // A workspace that the file does not have yet is not said to be saved and is not taken off the screen: the person is to read what is the case.
+    return result.onDisk
+      ? { cards: [card], speech: 'Saved.', autoCloseMs: 4000 }
+      : { cards: [card], speech: 'Saved, but only in memory for now.' };
+  }
   return { cards: [card], ...(CAPTURE_REFUSALS.has(result.reason) ? {} : { failed: true }) };
 }
 
@@ -242,6 +249,8 @@ export const workspaceCommand = defineCommand<Slots>({
     "What's in my writing workspace",
     'Delete the writing workspace',
   ],
+
+  readsAsSaid: (slots) => 'name' in slots && hasDevanagari(slots.name),
 
   match(input) {
     const parsed = parseWorkspace(input.text);

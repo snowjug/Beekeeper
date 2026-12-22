@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Card, StatusCard } from '@shared/cards';
 import { EVERY_FILE } from '@shared/hive/tools/fileRename';
 import { waitingPathOf } from '@shared/hive/tools/waitingName';
@@ -14,8 +14,10 @@ import {
   DOWNLOADS,
   KB,
   NOW,
+  OWN_DATA,
   type ChangesWorld,
 } from '../../support/changesHarness';
+import { Relinked } from '../../support/relinkedOps';
 
 const FROM = `${DOWNLOADS}\\Report.PDF`;
 const TO = `${DOWNLOADS}\\report.pdf`;
@@ -50,7 +52,7 @@ function windowsMoves(
     },
     getLastError: () => last,
   };
-  const port = noReplaceMoveOver(native, { sleep: () => Promise.resolve() });
+  const port = noReplaceMoveOver(native);
   world.ops.move = (from, to, proceed) =>
     port.move(from, to, proceed).then((result) => (result === 'not-found' ? 'missing' : result));
 }
@@ -84,8 +86,11 @@ function record(id: string, state: 'planned' | 'moved'): UndoBatch {
   };
 }
 
-function world(): { it: ChangesWorld; id: string } {
-  const made = changesWorld();
+function world(options: Parameters<typeof changesWorld>[0] = {}): {
+  it: ChangesWorld;
+  id: string;
+} {
+  const made = changesWorld(options);
   const id = made.ops.file(FROM, KB, NOW - DAY);
   return { it: made, id };
 }
@@ -156,8 +161,14 @@ describe('a rename that only changes the letters, over a Windows that refuses th
     expect(made.changes.lastChange()).toMatchObject({ files: 1 });
   });
 
-  it('says that it was stopped when a stop came between the two calls and the file could not be put back', async () => {
-    const { it: w, id } = world();
+  it('says that it was stopped when a stop came between the two calls and the file could not be put back, and waits for nothing', async () => {
+    let waits = 0;
+    const { it: w, id } = world({
+      sleep: () => {
+        waits += 1;
+        return Promise.resolve();
+      },
+    });
     windowsMoves(w, (from) => {
       if (from !== WAITING) return null;
       w.hold.reason = 'read-only';
@@ -171,6 +182,43 @@ describe('a rename that only changes the letters, over a Windows that refuses th
       stoppedBy: 'hold',
     });
     expect(w.ops.pathOf(id)).toBe(WAITING);
+    expect(waits).toBe(0);
+  });
+
+  it('waits a little longer each time between the tries that put a file back, and stops trying after the last', async () => {
+    const slept: number[] = [];
+    const { it: w, id } = world({
+      sleep: (milliseconds) => {
+        slept.push(milliseconds);
+        return Promise.resolve();
+      },
+    });
+    let tries = 0;
+    windowsMoves(w, (from) => {
+      if (from !== WAITING) return null;
+      tries += 1;
+      return 32;
+    });
+    expect(await lowercase(w)).toMatchObject({ failed: 1, stranded: 1 });
+    expect(slept).toEqual([50, 150, 450]);
+    // The second call, the way back at once, and four tries of the engine.
+    expect(tries).toBe(6);
+    expect(w.ops.pathOf(id)).toBe(WAITING);
+  });
+
+  it('gives a file its name back in an undo that had left it under its name of the wait for a moment', async () => {
+    const { it: w, id } = world();
+    let refusals = 0;
+    windowsMoves(w, (from) => {
+      if (from !== WAITING || refusals === 0) return null;
+      refusals -= 1;
+      return 32;
+    });
+    await lowercase(w);
+    refusals = 3;
+    expect(await undoLast(w)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(w.ops.pathOf(id)).toBe(FROM);
+    expect(w.changes.lastChange()).toBeNull();
   });
 
   it.each([
@@ -313,6 +361,106 @@ const status = (card: Card): StatusCard => {
   if (card.kind !== 'status') throw new Error('not a status card');
   return card;
 };
+
+describe('a file that waits is taken back only through the folder that was changed', () => {
+  const ELSEWHERE = `${OWN_DATA}\\Downloads`;
+
+  /**
+   * The renaming of one file that strands it: the disk refuses the way out of the name that it waits under while the file is renamed, and lets it be once the folder has been made what
+   * `then` makes it, so that the try that follows would move it.
+   */
+  async function stranding(then: (ops: Relinked) => void) {
+    const ops = new Relinked();
+    const made = changesWorld({ ops });
+    const id = ops.file(FROM, KB, NOW - DAY);
+    let held = true;
+    windowsMoves(made, (from) => (held && from === WAITING ? 32 : null));
+    const overWindows = made.ops.move.bind(made.ops);
+    made.ops.move = async (from, to, proceed) => {
+      const result = await overWindows(from, to, proceed);
+      if (result === 'stranded') {
+        held = false;
+        then(ops);
+      }
+      return result;
+    };
+    const applied = await lowercase(made);
+    return { it: made, ops, id, applied };
+  }
+
+  it('does not take it back, when the renaming is over, through a folder that was made a link to a protected place', async () => {
+    const {
+      it: w,
+      ops,
+      id,
+      applied,
+    } = await stranding((ops) => ops.junction(DOWNLOADS, ELSEWHERE));
+    expect(applied).toMatchObject({ moved: 0, failed: 1, stranded: 1 });
+    expect(ops.pathOf(id)).toBe(WAITING);
+    ops.unlink(DOWNLOADS);
+    expect(await undoLast(w)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
+    expect(ops.pathOf(id)).toBe(FROM);
+  });
+
+  it('renames nothing once the folder is made a link during a wait, whoever it is that waits (c-adv 065009 F1)', async () => {
+    const ops = new Relinked();
+    let held = true;
+    const swap = (): void => {
+      held = false;
+      ops.junction(DOWNLOADS, ELSEWHERE);
+    };
+    const made = changesWorld({
+      ops,
+      sleep: () => {
+        swap();
+        return Promise.resolve();
+      },
+    });
+    const id = ops.file(FROM, KB, NOW - DAY);
+    windowsMoves(made, (from) => (held && from === WAITING ? 32 : null));
+    // A wait on a timer of its own, as the move once made, is one too.
+    const timer = globalThis.setTimeout;
+    const timers = vi
+      .spyOn(globalThis, 'setTimeout')
+      .mockImplementation((handler: () => void, milliseconds?: number) => {
+        swap();
+        return timer(handler, milliseconds);
+      });
+    try {
+      expect(await lowercase(made)).toMatchObject({ failed: 1, stranded: 1 });
+    } finally {
+      timers.mockRestore();
+    }
+    expect(ops.pathOf(id)).toBe(WAITING);
+  });
+
+  it('keeps the move when the file is not found there because the folder was moved, rather than letting it go', async () => {
+    const { it: w, applied } = await stranding((ops) => {
+      ops.junction(DOWNLOADS, ELSEWHERE);
+      ops.remove(WAITING);
+    });
+    expect(applied).toMatchObject({ failed: 1, stranded: 1 });
+    expect(w.changes.lastChange()).not.toBeNull();
+  });
+
+  it('does not take it back in an undo through a folder that was made a link between the look at the file and the call', async () => {
+    const ops = new Relinked();
+    const made = changesWorld({ ops });
+    const id = ops.file(WAITING, KB, NOW - DAY);
+    made.storage.state.file = { version: 1, batches: [record(id, 'planned')] };
+    ops.onCall = (call, path) => {
+      if (call === 'facts' && path === WAITING) ops.junction(DOWNLOADS, ELSEWHERE);
+    };
+    expect(await made.changes.undo('cut-off', made.signal)).toEqual({
+      ok: true,
+      restored: 0,
+      left: 1,
+      stoppedBy: null,
+    });
+    expect(ops.pathOf(id)).toBe(WAITING);
+    expect(made.changes.lastChange()).not.toBeNull();
+  });
+});
 
 describe('what is said of a file that is left under its name of the wait', () => {
   const done = (over: Partial<Applied> = {}) => ({

@@ -53,6 +53,8 @@ export function changesWorld(
     limits?: { moves?: number; looked?: number; saveEvery?: number };
     /** What writes the notes, in place of a list that keeps them: the adapter of the audit log, to see what it writes. */
     audit?: (note: AuditNote) => boolean;
+    /** The wait between the tries that put a file back from the name that it waits under. Default: none. */
+    sleep?: (milliseconds: number) => Promise<void>;
   } = {},
 ): ChangesWorld {
   const ops = options.ops ?? new FakeOps();
@@ -85,6 +87,7 @@ export function changesWorld(
     },
     hold: () => hold.reason,
     rules: () => rules,
+    sleep: options.sleep ?? (() => Promise.resolve()),
     audit:
       options.audit ??
       ((record) => {

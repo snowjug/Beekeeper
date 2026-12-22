@@ -15,6 +15,7 @@ import {
 } from '@shared/hive/doctor/readings';
 import {
   parseClose,
+  parseCrashes,
   parseEvents,
   parseHealth,
   parseNetwork,
@@ -858,6 +859,76 @@ describe('the system log, as a script says it', () => {
     expect(parseEvents(log({ groups: codes(MAX_EVENT_GROUPS + 1) }), NOW, asked)).toEqual({
       status: 'gap',
       gap: { part: 'system-log', code: 'invalid' },
+    });
+  });
+});
+
+describe('the programs that crashed or froze, as a script says them', () => {
+  const day = 20261221;
+  const crashes = (row: Record<string, unknown> = {}, more: Record<string, unknown> = {}) => ({
+    takenAt: NOW - 700,
+    windowDays: 7,
+    groups: [
+      {
+        kind: 'crash',
+        program: 'chrome.exe',
+        code: 'c0000005',
+        count: 3,
+        days: [day],
+        lastAt: NOW - 1000,
+        ...row,
+      },
+    ],
+    others: 0,
+    ids: [
+      { id: 1000, returned: 3, cut: false },
+      { id: 1002, returned: 0, cut: false },
+    ],
+    unread: false,
+    gaps: [],
+    ...more,
+  });
+  const read = (data: unknown) => parseCrashes(data, NOW, { windowDays: 7 });
+
+  it('is a reading with the name as a plain name of a program, and a name that is not one is no name', () => {
+    expect(read(crashes())).toMatchObject({
+      status: 'ok',
+      data: { groups: [{ program: 'chrome', code: '0xc0000005', count: 3 }], unread: false },
+    });
+    expect(read(crashes({ program: 'a\u202eexe.scr' }))).toMatchObject({
+      status: 'ok',
+      data: { groups: [{ program: null }] },
+    });
+    // A query that was not answered is a part that was not read.
+    expect(read(crashes({}, { ids: [{ id: 1000, returned: 3, cut: false }] }))).toMatchObject({
+      data: { unread: true },
+    });
+  });
+
+  it.each([
+    ['a text of a record', crashes({ message: 'x' })],
+    ['a code with a freeze', crashes({ kind: 'hang' })],
+    ['a day that is no day', crashes({ days: [20261301] })],
+    ['a day twice', crashes({ days: [day, day] })],
+    ['more days than records', crashes({ count: 1, days: [day, day - 1] })],
+    ['another window', crashes({}, { windowDays: 30 })],
+    ['an id that was not asked', crashes({}, { ids: [{ id: 1001, returned: 0, cut: false }] })],
+    [
+      'the same id twice',
+      crashes(
+        {},
+        {
+          ids: [
+            { id: 1000, returned: 0, cut: false },
+            { id: 1000, returned: 0, cut: false },
+          ],
+        },
+      ),
+    ],
+  ])('is no reading with %s', (_name, data) => {
+    expect(read(data)).toEqual({
+      status: 'gap',
+      gap: { part: 'application-log', code: 'invalid' },
     });
   });
 });

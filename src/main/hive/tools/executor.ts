@@ -504,7 +504,11 @@ function stepRunner(
     if (!parsed.success) {
       return outcome(name, 'refused', `${name}: bad arguments`, describeArgsProblem(parsed.error));
     }
-    const planned = tool.plan(parsed.data, { now: now(), taskId: task.taskId });
+    const planned = tool.plan(parsed.data, {
+      now: now(),
+      taskId: task.taskId,
+      isPrivate: () => task.tree.isPrivate,
+    });
     if (!planned.ok)
       return outcome(name, 'refused', `${name}: ${planned.message}`, planned.message);
     if (planned.forgetting !== undefined) keeps(planned.forgetting);
@@ -738,6 +742,7 @@ function stepRunner(
         'A picture reached the model without its words having been read, so it was not checked.',
       );
     }
+    if (result.sensitive !== undefined) task.taintRead(result.sensitive);
     const data =
       text === '' || text === 'Done.'
         ? ''

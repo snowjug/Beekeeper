@@ -8,7 +8,8 @@ import type { BeforeHandoff } from '../../../commands/types';
 
 /**
  * An app that is installed, as a workspace looks at it: what the PC's `findApps` tells (the shape that `system/types` gives it; a program of the hive does not import the adapters, so it is said again here, and
- * the services of a command that hand in the real ones must fit it: a change of that shape is told by the compiler). `program` is the program that a shortcut starts, in lower case without ".exe", when it is known.
+ * the services of a command that hand in the real ones must fit it: a change of that shape is told by the compiler). `program` is the program that a shortcut starts or that a built-in app shows its windows as, in lower
+ * case without ".exe", when it is known.
  */
 export interface InstalledAppRef {
   name: string;
@@ -45,6 +46,12 @@ export type FileOpened = { ok: true; value: boolean } | { ok: false; reason: str
 export interface OpenPorts {
   /** The installed apps that a name comes to (Start Menu shortcuts, packaged apps), best first. */
   findApps(query: string, limit: number): Promise<readonly AppMatchRef[]>;
+  /**
+   * The installed apps that start a program, told by what each starts and not by what it is called, the one whose name also fits best first: the name of the program that a window has ("winword") is no name of an app
+   * ("Word"), and `findApps` does not find an app by it. A shortcut that does not tell what it runs (a batch file, a shell with arguments of its own), one that opens a document or a folder, and, for a program whose
+   * app Beekeeper knows by name, one that is not called so (a web app of a browser) are not among them.
+   */
+  findAppsByProgram(program: string, limit: number): Promise<readonly AppMatchRef[]>;
   /** Starts an app that `findApps` gave. `lastLook` is asked right before it is started and throws to say no. */
   launchApp(app: InstalledAppRef, signal: AbortSignal, lastLook: LastLookRef): Promise<void>;
   /** Opens a file in the program that Windows has for it: only inside the folders of the user, and only while the tools for files are on. */

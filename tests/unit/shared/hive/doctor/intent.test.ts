@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
 import {
   asksWhatUses,
+  wantsCrashes,
   wantsDoctor,
   wantsErrorExplained,
   wantsEvents,
@@ -246,8 +247,13 @@ describe('a long request that is about the connection', () => {
     'Check my internet connection because it has been dropping repeatedly since this morning and I have already restarted the router twice without seeing any improvement at all',
     'Please check my wifi, it keeps disconnecting on my laptop every few minutes today, although my phone works perfectly fine on the very same network all day long',
     'My internet has been really slow all day long and I have tried turning the router off and on again and nothing helps at all so please find out why',
+    'Check my PC: my phone is online, but my internet is down.',
+    'my phone works but the wifi on this computer keeps dropping',
+    'my connection keeps dropping',
+    'connection is really slow today',
+    'my connection to the internet keeps cutting out',
+    'the internet connection is unstable',
   ])('is about the connection: %s', (text) => {
-    expect(text.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsNetwork(text)).toBe(true);
   });
 
@@ -255,8 +261,12 @@ describe('a long request that is about the connection', () => {
     'Write a long message to my cousin about the holiday we are planning for next summer in the mountains, the food there and the people that we want to visit',
     'My phone has had no internet since this morning at the office and I have restarted it twice and removed the network and added it again without any luck',
     'My internet is slow and there may be a virus or some other malware on this computer because strange windows keep opening up by themselves every single morning now',
+    'my phone has no internet',
+    'I lost connection to the meeting',
+    'the database connection is broken',
+    'my bluetooth connection is dead',
+    'the connection to the server is down',
   ])('is not about the connection: %s', (text) => {
-    expect(text.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsNetwork(text)).toBe(false);
   });
 
@@ -489,6 +499,22 @@ describe('a request to be told what an error code means', () => {
     expect(wantsErrorExplained(text), text).toBe(false);
   });
 
+  // c-adv 021735 F3: a word that only happens to be there is no sum, and the words of an error's name say nothing of the request.
+  it.each([
+    'What does error 0x80070005 mean? It happened three times.',
+    'Can you explain this hex error code 0x80070005?',
+    'What does ERROR_VIRUS_INFECTED mean?',
+  ])('is for an explanation, whatever words happen to be in it: %s', (text) => {
+    expect(wantsErrorExplained(text)).toBe(true);
+  });
+
+  it.each(['what is 0x80070005 + 0x20', 'what is 0x80070005 times 2'])(
+    'is a sum and no question of an error: %s',
+    (text) => {
+      expect(wantsErrorExplained(text)).toBe(false);
+    },
+  );
+
   it('is not taken for a request by a long text that has a code in it', () => {
     const long =
       'what does error 0x80070005 mean and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
@@ -506,6 +532,34 @@ describe('a request to be told what an error code means', () => {
     const text = random.text(0, 60, TROUBLE);
     expect(() => wantsErrorExplained(text)).not.toThrow();
     expect(typeof wantsErrorExplained(text)).toBe('boolean');
+  });
+});
+
+// DO-05: programs that crash or freeze, asked about outright.
+describe('a request about programs that crash or freeze', () => {
+  it.each([
+    'chrome keeps crashing',
+    'why does word keep closing',
+    'my games are freezing',
+    'which programs crashed',
+    'outlook is not responding',
+    'my browser closes by itself',
+    'check for crashed apps',
+    'what apps keep crashing',
+  ])('is for the doctor: %s', (text) => {
+    expect(wantsCrashes(text)).toBe(true);
+    expect(wantsDoctor(text)).toBe(true);
+  });
+
+  it.each([
+    'my phone apps keep crashing',
+    'the stock market keeps crashing',
+    'why does the shop keep closing early',
+    'sign up for the crash course in excel',
+    'open chrome',
+    'close the word document',
+  ])('is not about crashes: %s', (text) => {
+    expect(wantsCrashes(text)).toBe(false);
   });
 });
 

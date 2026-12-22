@@ -61,8 +61,8 @@ export const WATCHED_PROVIDERS: readonly WatchedProvider[] = [
   },
   {
     provider: 'disk',
-    // 7 is a bad block, 11 a controller error, 52 a failure that the drive predicts and 51 an error during a PAGING operation (Windows could not read or write the paging file, which is what
-    // a failing drive or a cable does): the signs of a failing drive. 153 is a retry. Not 15: "the device is not ready for access yet" is a boot, a card reader or an optical drive, no retry.
+    // 7 is a bad block, 11 a controller error, 52 a failure that the drive predicts and 51 an error during a "paging operation" (any read or write that goes through memory, of the paging file or
+    // of any other file): the signs of a failing drive. 153 is a retry. Not 15: "the device is not ready for access yet" is a boot, a card reader or an optical drive, no retry.
     events: [
       { id: 7, area: 'disk', levels: FAILURE },
       { id: 11, area: 'disk', levels: FAILURE },

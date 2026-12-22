@@ -178,7 +178,10 @@ describe('Guardian page: what agents read', () => {
     expect(description).toHaveTextContent(
       /e-mail addresses and phone numbers are left as they are/,
     );
-    expect(description).toHaveTextContent(/A picture of the screen is not covered/);
+    expect(description).toHaveTextContent(
+      /On a picture of the screen that a task takes, the lines where one was read are painted over/,
+    );
+    expect(description).toHaveTextContent(/what the reading misses or misreads stays on it/);
 
     await user.click(toggle);
 

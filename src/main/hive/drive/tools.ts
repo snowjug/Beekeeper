@@ -43,9 +43,11 @@ import {
   type DesktopPort,
   type EngineStart,
   type ObserveOptions,
+  type PictureCover,
   type ScreenReading,
   type ScreenTextPort,
 } from './ports';
+import { secretBoxes } from './secretPixels';
 import { readPlaces, type PlaceReading } from './placeText';
 import { editOfChord, MAX_FIELD_CHARS, PASTE, TypedField, type FieldEdit } from './typedField';
 import { sendsByKeys, sendsByTyping } from './sending';
@@ -74,6 +76,13 @@ export interface DriveToolsDeps {
    * read is handed over as unchecked, and the task is treated as one that read an injection.
    */
   screenText: ScreenTextPort;
+  /**
+   * Whether passwords and card numbers are hidden from what tasks read, right now (Settings > Guardian; GU-07): then what the words of a picture show of them is painted over before the picture goes to a
+   * model, and a picture that cannot be checked or painted goes to none. Without it nothing is painted.
+   */
+  hideSecrets?: () => boolean;
+  /** What paints over a picture. Without it, a picture with something to hide goes to no model. */
+  cover?: PictureCover;
   /**
    * Whether the window in front may be looked at. A window that may not (a password manager, a program the user
    * said never) is not shown to anybody: its picture is dropped where it is taken, and its words are not read.
@@ -209,6 +218,9 @@ const SCREEN_OFF =
   'Screen use was switched off, so Beekeeper cannot look at the screen or work it any more. Say what you could not do.';
 const SCREEN_OFF_AFTER =
   'The step was done, but screen use was switched off, so there is no picture of the result. Say what you did and that you cannot see what came of it.';
+/** Passwords and card numbers are hidden from tasks, and this picture could not be checked or painted (GU-07): it is not shown, and nothing is done on it. */
+const NOT_COVERED =
+  'The picture could not be checked for passwords and card numbers, so it is not shown. Look again, or read the window instead.';
 
 /** The user switched the screen off while a step was under way: no picture is taken, or the one taken is dropped. */
 class ScreenOff extends Error {
@@ -1026,6 +1038,28 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   }
 
   /**
+   * The picture of a view as it goes to a model: while passwords and card numbers are hidden from what tasks read (GU-07), those that its words show are painted over first. Null when that cannot be
+   * done (the words could not be read, or the picture could not be painted): such a picture goes to no model.
+   */
+  async function forModel(
+    view: ScreenView,
+    reading: ScreenReading | null,
+  ): Promise<Picture | null> {
+    if (deps.hideSecrets?.() !== true) return pictureOf(view);
+    if (reading === null) return null;
+    const boxes = secretBoxes(reading);
+    if (boxes.length === 0) return pictureOf(view);
+    try {
+      const covered = await deps.cover?.(view.png, reading, boxes);
+      return covered === undefined || covered === null
+        ? null
+        : pictureOf({ ...view, png: covered });
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * A look at the screen for a task, tried once more when the engine stumbled: a look changes nothing, so it is safe
    * to repeat. A step never is. It is taken of the monitor the task works on, so that what is done next lands on the
    * same one, unless it is told another (null: the whole screen).
@@ -1741,12 +1775,18 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         return failure(ctx, `${TOOK_OVER_AT_LOOK} Look at the screen again.`);
       }
       looks.setReading(taskId, hashOf(view.png), reading);
-      // Reading the words takes a while: the user may have taken the screen back meanwhile, and then neither the
+      const picture = await forModel(view, reading);
+      // Reading the words (and painting over them) takes a while: the user may have taken the screen back meanwhile, and then neither the
       // picture nor what is written on it goes anywhere.
+      if (looks.takeoverCount() !== takeovers) {
+        return failure(ctx, `${TOOK_OVER_AT_LOOK} Look at the screen again.`);
+      }
       if (deps.mayCapture?.() === false) {
         looks.lose(taskId, SCREEN_OFF);
         return failure(ctx, SCREEN_OFF);
       }
+      // A step is not taken on a picture that the model was not shown.
+      if (picture === null) looks.lose(taskId, NOT_COVERED);
       return {
         cards: [
           note(
@@ -1754,10 +1794,11 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             [
               describeView({ ...view, activeWindow: nameable(view.activeWindow) }),
               ...wordsLines(written),
+              ...(picture === null ? [NOT_COVERED] : []),
             ].join('\n'),
           ),
         ],
-        pictures: [pictureOf(view)],
+        ...(picture === null ? {} : { pictures: [picture] }),
         ...(written === null ? { unscanned: true } : {}),
       };
     }),
@@ -1973,17 +2014,29 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // The picture that goes to the model has its words read first, like that of a look: an instruction that shows
         // only after the step is found here, and a picture that cannot be read is handed over as unchecked.
         const afterRead = changed ? await readScreen(after, ctx.signal) : null;
+        const picture = afterRead === null ? null : await forModel(after, afterRead.reading);
         // The user took over meanwhile: the picture is of a screen that may be no more, and neither it nor its words go
         // on. The step was done, and the model is told that what came of it is not shown.
         if (looks.takeoverCount() !== takeoversAtPicture) return doneUnseen(ENGINE_WORDS.paused);
         if (afterRead !== null) looks.setReading(taskId, afterHash, afterRead.reading);
         const afterWords = afterRead === null ? '' : afterRead.text;
         if (changed && deps.mayCapture?.() === false) throw new ScreenOff();
+        const covered = changed && picture !== null;
+        if (changed && picture === null) looks.lose(taskId, NOT_COVERED);
         return {
-          cards: [note(ctx, [said.join(' '), ...wordsLines(afterWords)].join('\n'))],
+          cards: [
+            note(
+              ctx,
+              [
+                said.join(' '),
+                ...wordsLines(afterWords),
+                ...(changed && picture === null ? [NOT_COVERED] : []),
+              ].join('\n'),
+            ),
+          ],
           ...(changed
             ? {
-                pictures: [pictureOf(after)],
+                ...(covered ? { pictures: [picture] } : {}),
                 ...(afterWords === null ? { unscanned: true } : {}),
               }
             : meant

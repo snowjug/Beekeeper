@@ -204,6 +204,29 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     );
   }, 180_000);
 
+  it('[DO-05] reads the Application log under Windows PowerShell 5.1: the programs that crashed or froze by name and code, both queries answered, and not a path or a word of a record', async () => {
+    const reading = await collectors.crashes(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { groups, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the application log could not be read').toEqual([]);
+    expect(unread).toBe(false);
+    expect(windowDays).toBe(7);
+    for (const group of groups) {
+      expect(group.count).toBeGreaterThanOrEqual(1);
+      expect(group.days.length).toBeLessThanOrEqual(group.count);
+      if (group.program !== null) expect(group.program).not.toMatch(/[\\/:]/);
+      if (group.code !== null) expect(group.code).toMatch(/^0x[0-9a-f]{8}$/);
+    }
+    const raw = JSON.stringify(
+      await runner.run(
+        'doctor-crashes',
+        { Days: 7, MaxPerId: 1000 },
+        { signal, timeoutMs: 90_000 },
+      ),
+    );
+    expect(raw).not.toMatch(/C:\\\\|\.dll|Faulting|Report Id/i);
+  }, 180_000);
+
   it('[DO-09] reads the services of the table under Windows PowerShell 5.1: each is told or is absent, the start types are what Get-Service says, the services that should always run do, and not a name that Windows gave, a path or an account is in the reply', async () => {
     const reading = await collectors.services(signal);
     if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
@@ -443,18 +466,20 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       shell(
         `$v = (Get-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue).'${name}'; if ($null -eq $v) { 'none' } else { [System.BitConverter]::ToString($v).Replace('-', '').ToLower() }`,
       );
-    const identityOf = async () => {
+    // By its list and name: an entry that is off has no identity, which is kept for an entry that is on only.
+    const entryOf = async () => {
       const reading = await collectors.startup(signal);
       if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
-      return reading.data.items.find((item) => item.identity?.hexName === hexName);
+      return reading.data.items.find((item) => item.source === 'run-user' && item.name === name);
     };
     try {
       shell(`Set-ItemProperty -Path '${RUN}' -Name '${name}' -Value '${command}'`);
-      const entry = await identityOf();
-      expect(entry, 'the doctor made no identity of the throw-away entry').toBeDefined();
+      const entry = await entryOf();
+      expect(entry, 'the doctor did not read the throw-away entry').toBeDefined();
       expect(entry?.state).toBe('on');
       const identity = entry?.identity;
       if (identity == null) throw new Error('no identity');
+      expect(identity.hexName).toBe(hexName);
       expect(identity.valueKind).toBe('string');
       expect(identity.prior).toBe('none');
       const request = { source: 'run-user', ...identity } as const;
@@ -462,7 +487,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'turned-off' });
       // Twelve bytes, the first of them 03: what Task Manager shows as disabled.
       expect(approval()).toMatch(/^03[0-9a-f]{22}$/);
-      expect((await identityOf())?.state, 'the reading says that it is off now').toBe('off');
+      expect((await entryOf())?.state, 'the reading says that it is off now').toBe('off');
       // The entry itself was not touched.
       expect(shell(`(Get-ItemProperty -Path '${RUN}' -Name '${name}').'${name}'`)).toBe(command);
       expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'already-off' });

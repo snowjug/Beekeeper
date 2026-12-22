@@ -1,6 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import { snapRect } from '@shared/hive/tools/windows/layout';
-import type { WorkspaceItem } from '@shared/hive/tools/workspaces/model';
+import type { Workspace, WorkspaceItem } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
+import { builtinApps } from '@main/system/builtinApps';
+import type { InstalledApp } from '@main/system/types';
 import { FULL, listed } from '../windows/support';
 import { found, idOf, shortcut, workspace, workspacesWorld } from './support';
 
@@ -48,6 +51,39 @@ describe('the workspaces that are kept', () => {
       expect(outcome, JSON.stringify(input)).toMatchObject({ ok: false, reason: 'invalid' });
     }
     expect(world.store.writes).toBe(0);
+  });
+
+  it('are not saved under a name that cannot be said to start them: the words that say which names are allowed come back, and nothing is written', () => {
+    const world = workspacesWorld();
+    for (const name of ['Work (client A)', 'Work: Acme', 'Work/Study', 'New', 'workspace 2']) {
+      expect(world.service.save({ name, items: [word] }), name).toEqual({
+        ok: false,
+        reason: 'invalid',
+        message: SAYABLE_NAME_RULE,
+      });
+    }
+    expect(world.store.writes).toBe(0);
+  });
+
+  it('keep, list and take away a workspace that was kept under a name that cannot be said, before there was such a rule, and keep it changed only by a name that can', () => {
+    const old = workspace('Work (client A)', [word], 1);
+    const world = workspacesWorld({ workspaces: [old] });
+    expect(world.service.list().map((one) => one.name)).toEqual(['Work (client A)']);
+    expect(world.service.find('work  (CLIENT a)')?.id).toBe(idOf(1));
+    expect(world.service.save({ id: idOf(1), name: 'Work (client A)', items: [chrome] })).toEqual({
+      ok: false,
+      reason: 'invalid',
+      message: SAYABLE_NAME_RULE,
+    });
+    expect(world.service.save({ id: idOf(1), name: 'Work client A', items: [chrome] })).toEqual({
+      ok: true,
+      workspace: { id: idOf(1), name: 'Work client A', items: [chrome] },
+      replaced: true,
+    });
+
+    const other = workspacesWorld({ workspaces: [old] });
+    expect(other.service.remove(idOf(1))).toMatchObject({ ok: true });
+    expect(other.service.list()).toEqual([]);
   });
 
   it('do not take an id that a person typed: an id is made for a new one, and a workspace that is changed is named by its own', () => {
@@ -264,18 +300,95 @@ describe('starting a workspace', () => {
     expect(world.open.launched).toEqual(['Word']);
   });
 
-  it('finds an app that was kept by the name of its program through the shortcut that leads to that program', async () => {
+  it('finds an app that was kept by the name of its program among the apps that start that program, and asks what is called so only when none does', async () => {
     const world = workspacesWorld({
       workspaces: [workspace('Writing', [{ kind: 'app', app: 'winword.exe' }], 1)],
     });
-    world.open.apps.set('winword', [
-      found(shortcut('Word Viewer', 'wordview'), 0.9),
-      found(shortcut('Word', 'winword'), 0.7),
+    world.open.install('Word', 'winword');
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+    expect(world.open.programQueries).toEqual(['winword']);
+    expect(world.open.queries).toEqual([]);
+    expect(world.open.launched).toEqual(['Word']);
+
+    // A name that no program has is looked for by what it is called, after the programs.
+    const named = workspacesWorld({ workspaces: [workspace('Writing', [word], 1)] });
+    named.open.apps.set('word', [found(shortcut('Word', 'winword'))]);
+    await named.service.start(idOf(1), named.open, named.signal);
+    expect(named.open.programQueries).toEqual(['word']);
+    expect(named.open.queries).toEqual(['word']);
+    expect(named.open.launched).toEqual(['Word']);
+  });
+
+  it('opens the app that starts the program whose name also fits when several do', async () => {
+    const world = workspacesWorld({
+      workspaces: [workspace('Work', [{ kind: 'app', app: 'chrome' }], 1)],
+    });
+    world.open.programs.set('chrome', [
+      found(shortcut('Google Chrome', 'chrome'), 0.98),
+      found(shortcut('Gmail', 'chrome'), 0.5),
+      found(shortcut('YouTube', 'chrome'), 0.5),
     ]);
     const outcome = await world.service.start(idOf(1), world.open, world.signal);
     expect(outcome).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
-    expect(world.open.queries).toEqual(['winword']);
-    expect(world.open.launched).toEqual(['Word']);
+    expect(world.open.launched).toEqual(['Google Chrome']);
+  });
+
+  it('does not take the only app that starts a program for it when its name does not say so: what is called so is opened, and nothing when there is none', async () => {
+    const world = workspacesWorld({
+      workspaces: [
+        workspace(
+          'Work',
+          [
+            { kind: 'app', app: 'cmd' },
+            { kind: 'app', app: 'devenv' },
+          ],
+          1,
+        ),
+      ],
+    });
+    world.open.programs.set('cmd', [found(shortcut('Deploy', 'cmd'), 0.5)]);
+    world.open.apps.set('cmd', [found(shortcut('Command Prompt', 'cmd'), 0.98)]);
+    world.open.programs.set('devenv', [found(shortcut('Visual Studio 2022', 'devenv'), 0.5)]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      items: [{ result: 'opened' }, { result: 'not-found' }],
+    });
+    expect(world.open.queries).toEqual(['cmd', 'devenv']);
+    expect(world.open.launched).toEqual(['Command Prompt']);
+  });
+
+  it('keeps a window by the name of the only app that starts its program, however little the name says of it, and opens that app by that name', async () => {
+    const world = workspacesWorld({
+      windows: [listed('1', 'devenv.exe', snapRect(FULL.work, 'left'))],
+    });
+    const studio = shortcut('Visual Studio 2022', 'devenv');
+    world.open.programs.set('devenv', [found(studio, 0.5)]);
+    world.open.apps.set('visual studio 2022', [found(studio, 1)]);
+    const made = await world.service.capture('Work', world.open, world.signal);
+    expect(made).toMatchObject({
+      ok: true,
+      workspace: { items: [{ kind: 'app', app: 'Visual Studio 2022', slot: 'left' }] },
+    });
+    if (!made.ok) throw new Error('The workspace was not made.');
+    const outcome = await world.service.start(made.workspace.id, world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+    expect(world.open.launched).toEqual(['Visual Studio 2022']);
+  });
+
+  it('says that more than one app comes to a program that two apps start alike, and opens none of them, whatever the names say of it', async () => {
+    const world = workspacesWorld({
+      workspaces: [workspace('Work', [{ kind: 'app', app: 'wfica32' }], 1)],
+    });
+    world.open.programs.set('wfica32', [
+      found(shortcut('Citrix Workspace', 'wfica32'), 0.5),
+      found(shortcut('Citrix Receiver', 'wfica32'), 0.5),
+    ]);
+    world.open.apps.set('wfica32', [found(shortcut('Citrix Workspace', 'wfica32'), 0.95)]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, items: [{ result: 'unclear' }] });
+    expect(world.open.launched).toEqual([]);
   });
 
   it('never opens an app that only comes close when two do, and says so, and says when there is none', async () => {
@@ -366,10 +479,13 @@ describe('starting a workspace', () => {
     const first = world.service.start(idOf(1), world.open, world.signal);
     const second = world.service.start(idOf(1), world.open, world.signal);
     await new Promise((resolve) => setImmediate(resolve));
-    expect(world.open.queries).toEqual(['word']);
+    // Only the first has begun: it is held at its first look for the app.
+    expect(world.open.programQueries).toEqual(['word']);
+    expect(world.open.queries).toEqual([]);
     world.open.findGate = null;
     release();
     await Promise.all([first, second]);
+    expect(world.open.programQueries).toEqual(['word', 'word']);
     expect(world.open.queries).toEqual(['word', 'word']);
     expect(world.open.launched).toEqual(['Word', 'Word']);
   });
@@ -750,6 +866,97 @@ describe('the windows of a workspace', () => {
     expect(world.windows?.placer.placed.map((move) => move.id)).toEqual(['2']);
   });
 
+  it('are found by the program that a built-in app shows its windows as, which its entry of the catalog says: "File Explorer" is "explorer", the Calculator is "calculatorapp"', async () => {
+    const entry = (name: string): InstalledApp => {
+      const app = builtinApps().find((one) => one.name === name);
+      if (app === undefined) throw new Error(`There is no built-in app called ${name}.`);
+      return app;
+    };
+    const tools = workspace(
+      'Tools',
+      [
+        { kind: 'app', app: 'File Explorer', slot: 'left' },
+        { kind: 'app', app: 'Task Manager', slot: 'right' },
+        { kind: 'app', app: 'Calculator', slot: 'top' },
+      ],
+      1,
+    );
+    const world = workspacesWorld({
+      workspaces: [tools],
+      windows: [
+        listed(
+          '1',
+          'explorer.exe',
+          { x: 100, y: 100, width: 800, height: 600 },
+          { title: 'Downloads' },
+        ),
+        listed('2', 'taskmgr.exe', { x: 200, y: 200, width: 700, height: 500 }),
+        listed('3', 'calculatorapp.exe', { x: 300, y: 300, width: 400, height: 500 }),
+      ],
+    });
+    for (const name of ['File Explorer', 'Task Manager', 'Calculator']) {
+      world.open.apps.set(name.toLowerCase(), [found(entry(name), 1)]);
+    }
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      slots: [
+        { app: 'File Explorer', slot: 'left', result: 'placed' },
+        { app: 'Task Manager', slot: 'right', result: 'placed' },
+        { app: 'Calculator', slot: 'top', result: 'placed' },
+      ],
+    });
+    expect(world.arranged.map((request) => request.subject)).toEqual([
+      { kind: 'apps', names: ['explorer'], byProgram: true },
+      { kind: 'apps', names: ['taskmgr'], byProgram: true },
+      { kind: 'apps', names: ['calculatorapp'], byProgram: true },
+    ]);
+    expect(world.windows?.placer.placed.map((move) => move.id)).toEqual(['1', '2', '3']);
+  });
+
+  it('are found by the name that the workspace holds when the app tells no program: a packaged app of the Store, a shortcut that leads to no program that can be told', async () => {
+    const reading = workspace(
+      'Reading',
+      [
+        { kind: 'app', app: 'microsoft.photos', slot: 'left' },
+        { kind: 'app', app: 'viewer.exe', slot: 'right' },
+        { kind: 'app', app: 'odd', slot: 'top' },
+      ],
+      1,
+    );
+    const world = workspacesWorld({
+      workspaces: [reading],
+      windows: [
+        listed('1', 'microsoft.photos.exe'),
+        listed('2', 'viewer.exe'),
+        listed('3', 'odd.exe'),
+      ],
+    });
+    world.open.apps.set('microsoft.photos', [
+      found(
+        {
+          name: 'Photos',
+          key: 'photos',
+          kind: 'uwp',
+          target: 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App',
+        },
+        1,
+      ),
+    ]);
+    world.open.apps.set('viewer', [found(shortcut('Viewer', null), 1)]);
+    world.open.apps.set('odd', [found(shortcut('Odd', ''), 1)]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      slots: [{ result: 'placed' }, { result: 'placed' }, { result: 'placed' }],
+    });
+    expect(world.arranged.map((request) => request.subject)).toEqual([
+      { kind: 'apps', names: ['microsoft.photos'], byProgram: true },
+      { kind: 'apps', names: ['viewer'], byProgram: true },
+      { kind: 'apps', names: ['odd'], byProgram: true },
+    ]);
+  });
+
   it('says that arranging windows was turned off while the windows were waited for, and not that the workspace was stopped', async () => {
     const world = arranged();
     world.onSleep.run = (count) => {
@@ -886,8 +1093,8 @@ describe('the workspace that the windows on the screen make', () => {
   function capturing(options: { found?: boolean } = {}) {
     const world = workspacesWorld({ windows: screen() });
     if (options.found !== false) {
-      world.open.apps.set('winword', [found(shortcut('Word', 'winword'), 0.8)]);
-      world.open.apps.set('chrome', [found(shortcut('Google Chrome', 'chrome'), 0.8)]);
+      world.open.install('Word', 'winword', 0.8);
+      world.open.install('Google Chrome', 'chrome', 0.8);
     }
     return world;
   }
@@ -908,8 +1115,34 @@ describe('the workspace that the windows on the screen make', () => {
       },
       replaced: false,
       left: 0,
+      onDisk: true,
     });
     expect(world.store.file.workspaces).toHaveLength(1);
+  });
+
+  it('says whether the file has what was kept, and asks it only when something was kept', async () => {
+    const world = capturing();
+    world.store.onDisk = false;
+    expect(await world.service.capture('Writing', world.open, world.signal)).toMatchObject({
+      ok: true,
+      onDisk: false,
+    });
+    // It is kept all the same, and the file was asked once.
+    expect(world.service.list()).toHaveLength(1);
+    expect(world.store.flushes).toBe(1);
+
+    world.policy.readOnly = true;
+    expect(await world.service.capture('Other', world.open, world.signal)).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    world.policy.readOnly = false;
+    if (world.windows !== undefined) world.windows.screen.windows = [];
+    expect(await world.service.capture('Other', world.open, world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    expect(world.store.flushes).toBe(1);
   });
 
   it('keeps the name of the program when no installed app leads to it, and never a title', async () => {
@@ -931,9 +1164,64 @@ describe('the workspace that the windows on the screen make', () => {
 
   it('keeps the name of the program when the app that leads to it has a name that no workspace can hold', async () => {
     const world = capturing();
-    world.open.apps.set('winword', [found(shortcut('Word: the 2021 edition', 'winword'), 0.8)]);
+    world.open.programs.set('winword', [found(shortcut('Word: the 2021 edition', 'winword'), 0.8)]);
     const outcome = await world.service.capture('Writing', world.open, world.signal);
     expect(outcome).toMatchObject({ ok: true, workspace: { items: [{ app: 'winword' }, {}, {}] } });
+  });
+
+  it('keeps the name of the program when the name of the app would come to another app when it is started', async () => {
+    const world = capturing();
+    // "Word" is the name of an app that starts another program than the one that was seen.
+    world.open.apps.set('word', [found(shortcut('Word Viewer', 'wordview'), 0.9)]);
+    const outcome = await world.service.capture('Writing', world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      workspace: { items: [{ app: 'winword' }, { app: 'Google Chrome' }, { app: 'notepad' }] },
+    });
+  });
+
+  it('keeps the name of the program when two apps start it and neither is clearly the one', async () => {
+    const world = capturing();
+    world.open.programs.set('chrome', [
+      found(shortcut('Google Chrome', 'chrome'), 0.5),
+      found(shortcut('Chrome Canary', 'chrome'), 0.5),
+    ]);
+    const outcome = await world.service.capture('Writing', world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      workspace: { items: [{ app: 'Word' }, { app: 'chrome' }, { app: 'notepad' }] },
+    });
+  });
+
+  it('names a built-in app as its entry of the catalog does, and keeps the name of the program of a packaged app, which tells none', async () => {
+    const explorer = builtinApps().find((one) => one.name === 'File Explorer');
+    if (explorer === undefined) throw new Error('There is no File Explorer in the catalog.');
+    const world = workspacesWorld({
+      windows: [
+        listed('1', 'explorer.exe', snapRect(FULL.work, 'left'), { title: 'Downloads' }),
+        listed('2', 'windowsterminal.exe', snapRect(FULL.work, 'right')),
+      ],
+    });
+    world.open.programs.set('explorer', [found(explorer, 0.98)]);
+    world.open.apps.set('file explorer', [found(explorer, 1)]);
+    const terminal: InstalledApp = {
+      name: 'Windows Terminal',
+      key: 'windows terminal',
+      kind: 'uwp',
+      target: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App',
+    };
+    world.open.programs.set('windowsterminal', [found(terminal, 0.98)]);
+    world.open.apps.set('windows terminal', [found(terminal, 1)]);
+    const outcome = await world.service.capture('Tools', world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      workspace: {
+        items: [
+          { kind: 'app', app: 'File Explorer', slot: 'left' },
+          { kind: 'app', app: 'windowsterminal', slot: 'right' },
+        ],
+      },
+    });
   });
 
   it('is not saved over a name that is kept, unless that is asked', async () => {
@@ -943,12 +1231,79 @@ describe('the workspace that the windows on the screen make', () => {
       ok: false,
       reason: 'exists',
     });
+    const [kept] = world.service.list();
+    if (kept === undefined) throw new Error('Nothing was kept.');
     const outcome = await world.service.capture('Writing', world.open, world.signal, {
-      replace: true,
+      replacing: kept,
     });
-    expect(outcome).toMatchObject({ ok: true, replaced: true });
+    expect(outcome).toMatchObject({ ok: true, replaced: true, workspace: { id: kept.id } });
     expect(world.service.list()).toHaveLength(1);
     expect(world.service.list()[0]?.items).toHaveLength(3);
+  });
+
+  it('replaces only the workspace that it was agreed to replace, as it was: one that was changed or deleted since, or while the programs were looked for, is left as it is', async () => {
+    const excel: WorkspaceItem = { kind: 'app', app: 'excel' };
+    const changes: Record<string, (world: ReturnType<typeof capturing>, kept: Workspace) => void> =
+      {
+        changed: (world, kept) => world.service.save({ ...kept, items: [excel] }),
+        'deleted and made again': (world, kept) => {
+          world.service.remove(kept.id);
+          world.service.save({ name: kept.name, items: [excel] });
+        },
+        deleted: (world, kept) => world.service.remove(kept.id),
+      };
+    for (const [how, change] of Object.entries(changes)) {
+      for (const when of ['before', 'during'] as const) {
+        const world = capturing();
+        const saved = world.service.save({ name: 'Writing', items: [chrome] });
+        if (!saved.ok) throw new Error('Nothing was kept.');
+        let release: () => void = () => undefined;
+        world.open.findGate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        if (when === 'before') change(world, saved.workspace);
+        const pending = world.service.capture('Writing', world.open, world.signal, {
+          replacing: saved.workspace,
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+        if (when === 'during') change(world, saved.workspace);
+        const held = world.service.list();
+        release();
+        expect(await pending, `${how} ${when}`).toEqual({ ok: false, reason: 'changed' });
+        expect(world.service.list(), `${how} ${when}`).toEqual(held);
+        // Nothing is looked at for one that is known to be changed already.
+        if (when === 'before') expect(world.open.programQueries).toEqual([]);
+      }
+    }
+  });
+
+  it('replaces the workspace when only another one changed meanwhile, and says that the file cannot be used when it cannot be read any more', async () => {
+    const world = capturing();
+    const saved = world.service.save({ name: 'Writing', items: [chrome] });
+    if (!saved.ok) throw new Error('Nothing was kept.');
+    let release: () => void = () => undefined;
+    const gated = (): void => {
+      world.open.findGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    gated();
+    const pending = world.service.capture('Writing', world.open, world.signal, {
+      replacing: saved.workspace,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    world.service.save({ name: 'Reading', items: [word] });
+    release();
+    expect(await pending).toMatchObject({ ok: true, replaced: true });
+
+    gated();
+    const locked = world.service.capture('Writing', world.open, world.signal, {
+      replacing: world.service.find('writing') ?? saved.workspace,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    world.store.locked = true;
+    release();
+    expect(await locked).toEqual({ ok: false, reason: 'locked' });
   });
 
   it('is refused while the switch is off or read-only mode is on, and when the windows cannot be looked at, or there are none', async () => {
@@ -978,12 +1333,15 @@ describe('the workspace that the windows on the screen make', () => {
     expect(world.store.writes).toBe(0);
   });
 
-  it('is refused for a name that is none, and when the arranging of windows is not there', async () => {
+  it('is refused for a name that is none or that cannot be said, and when the arranging of windows is not there', async () => {
     const world = capturing();
-    expect(await world.service.capture('   ', world.open, world.signal)).toMatchObject({
-      ok: false,
-      reason: 'invalid',
-    });
+    for (const name of ['   ', 'Work (client A)', 'New']) {
+      expect(await world.service.capture(name, world.open, world.signal), name).toMatchObject({
+        ok: false,
+        reason: 'invalid',
+      });
+    }
+    expect(world.store.writes).toBe(0);
     const without = workspacesWorld();
     expect(await without.service.capture('Writing', without.open, without.signal)).toEqual({
       ok: false,
@@ -1050,7 +1408,7 @@ describe('the workspace that the windows on the screen make', () => {
       listed(String(index + 1), `app${String(index)}.exe`),
     );
     const world = workspacesWorld({ windows: many });
-    const outcome = await world.service.capture('Everything', world.open, world.signal);
+    const outcome = await world.service.capture('Everything open', world.open, world.signal);
     expect(outcome).toMatchObject({ ok: true, left: 4 });
     expect(outcome.ok ? outcome.workspace.items.length : 0).toBe(8);
   });

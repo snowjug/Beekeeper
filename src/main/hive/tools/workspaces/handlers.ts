@@ -17,11 +17,16 @@ export interface WorkspacesHandlerDeps {
 }
 
 export function registerWorkspacesHandlers({ router, workspaces }: WorkspacesHandlerDeps): void {
-  router.handle('workspaces:list', (): WorkspacesListing => ({
-    ready: workspaces.ready(),
-    workspaces: [...workspaces.list()],
-  }));
-  router.handle('workspaces:save', (input): WorkspaceSaveResult => workspaces.save(input));
+  router.handle('workspaces:list', async (): Promise<WorkspacesListing> => {
+    const ready = workspaces.ready();
+    const listed = [...workspaces.list()];
+    // Asking for the list writes what is waiting (a change that could not be written is tried again here), and says whether the file has it: it has nothing while it cannot be read.
+    return { ready, workspaces: listed, onDisk: await workspaces.flush() };
+  });
+  router.handle('workspaces:save', async (input): Promise<WorkspaceSaveResult> => {
+    const saved = workspaces.save(input);
+    return saved.ok ? { ...saved, onDisk: await workspaces.flush() } : saved;
+  });
   router.handle('workspaces:delete', async ({ id }): Promise<WorkspaceDeleteResult> => {
     const removed = workspaces.remove(id);
     if (!removed.ok) return removed;

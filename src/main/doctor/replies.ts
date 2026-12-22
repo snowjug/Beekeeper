@@ -5,6 +5,7 @@
  * numbers and of names that `programName` keeps, and of nothing else.
  */
 import { z } from 'zod';
+import { CRASH_SOURCES } from '@shared/hive/doctor/crashes';
 import {
   EVENT_LEVELS,
   takesLevel,
@@ -21,6 +22,7 @@ import {
   GAP_PARTS,
   LOOKUP_RESULTS,
   MAX_ADAPTERS,
+  MAX_CRASH_GROUPS,
   MAX_EVENT_GROUPS,
   MAX_MEMBERS,
   MAX_PINGS,
@@ -33,6 +35,8 @@ import {
   STARTUP_SOURCES,
   STARTUP_STATES,
   type AdapterReading,
+  type CrashGroup,
+  type CrashesReading,
   type EventGroup,
   type EventsReading,
   type Gap,
@@ -458,6 +462,101 @@ export function parseEvents(
   return {
     status: 'ok',
     data: { at, windowDays: reply.windowDays, groups, unread, gaps: reply.gaps },
+  };
+}
+
+const CrashRowSchema = z
+  .object({
+    kind: z.enum(['crash', 'hang']),
+    program: z.string().max(80).nullable(),
+    code: z
+      .string()
+      .regex(/^[0-9a-f]{8}$/)
+      .nullable(),
+    count: z.number().int().min(1).max(100_000),
+    days: z.array(z.number().int()).min(1).max(32),
+    lastAt: epochMs,
+  })
+  .strict();
+
+const CrashesReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowDays: z.number().int().min(1).max(31),
+    groups: z.array(CrashRowSchema).max(MAX_CRASH_GROUPS),
+    others: z.number().int().min(0).max(1_000_000),
+    ids: z
+      .array(
+        z
+          .object({
+            id: z.number().int(),
+            returned: z.number().int().min(0).max(100_000),
+            cut: z.boolean(),
+          })
+          .strict(),
+      )
+      .max(CRASH_SOURCES.length),
+    unread: z.boolean(),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+export interface CrashesReplyOptions {
+  /** How many days of the log the helper was asked to read: a reply for another window is no reading. */
+  windowDays: number;
+}
+
+/**
+ * What the Application log holds of the programs that crashed or stopped responding, or why it could not be read. The schema has no field for a path, a version or the text of a
+ * record, and a name is kept only when it is a plain name of a program (else it is no name): any program can write to that log. A code with a hang, a day that is no day, more days than
+ * records or than the window spans, or a window that was not asked for make the reply no reading.
+ */
+export function parseCrashes(
+  data: unknown,
+  now: number,
+  options: CrashesReplyOptions,
+): Reading<CrashesReading> {
+  const parsed = CrashesReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('application-log');
+  const reply = parsed.data;
+  if (reply.windowDays !== options.windowDays) return invalid('application-log');
+  if (new Set(reply.ids.map((one) => one.id)).size !== reply.ids.length) {
+    return invalid('application-log');
+  }
+  if (reply.ids.some((one) => !CRASH_SOURCES.some((source) => source.id === one.id))) {
+    return invalid('application-log');
+  }
+  const at = stamp(reply.takenAt, now);
+  const groups: CrashGroup[] = [];
+  for (const row of reply.groups) {
+    if (row.kind === 'hang' && row.code !== null) return invalid('application-log');
+    if (row.days.length > row.count || row.days.length > reply.windowDays + 1) {
+      return invalid('application-log');
+    }
+    if (!row.days.every(isDayNumber) || new Set(row.days).size !== row.days.length) {
+      return invalid('application-log');
+    }
+    groups.push({
+      kind: row.kind,
+      program: row.program === null ? null : programName(row.program),
+      code: row.code === null ? null : `0x${row.code}`,
+      count: row.count,
+      days: [...row.days],
+      lastAt: Math.min(row.lastAt, at),
+    });
+  }
+  return {
+    status: 'ok',
+    data: {
+      at,
+      windowDays: reply.windowDays,
+      groups,
+      others: reply.others,
+      cut: reply.ids.some((one) => one.cut),
+      // A query that was not answered is a part that was not read, whether or not the script said so.
+      unread: reply.unread || reply.ids.length < CRASH_SOURCES.length,
+      gaps: reply.gaps,
+    },
   };
 }
 

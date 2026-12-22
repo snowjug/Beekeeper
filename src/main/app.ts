@@ -45,6 +45,7 @@ import { createUiBridge } from './assistant/uiBridge';
 import { createOcrService } from './capture/ocr';
 import { resolveOcrAssets } from './capture/ocr-assets';
 import { withIdleRelease } from './capture/ocrIdle';
+import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
 import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
@@ -78,6 +79,7 @@ import { createDiskFileOps } from './hive/tools/files/changes/disk';
 import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
+import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
@@ -105,9 +107,13 @@ import { createHiveTools } from './hive/tools/compose';
 import { focusView } from './hive/tools/focus/handlers';
 import { focusStop } from './hive/tools/focus/stop';
 import { createWebTools } from './hive/web/tools';
+import { createNodeProjectDisk } from './hive/developer/disk';
+import { registerDeveloperHandlers } from './hive/developer/handlers';
+import { createProjectReader } from './hive/developer/project';
+import { createDeveloperTools } from './hive/developer/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
-import { registerCoreHandlers } from './ipc/handlers';
+import { NOT_SAVED, registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
 import { createElectronNotifier } from './notifier.electron';
@@ -138,16 +144,19 @@ import { createClipboardForeground } from './system/clipboardForeground';
 import { createDiskSealedFiles } from './system/clipboardFiles';
 import { createLazyClipboardProbe } from './system/clipboardProbe';
 import { createElectronClipboardText } from './system/clipboardText.electron';
-import { createLazyDrivePort } from './system/drives';
+import { createLazyDrivePort, createLazyFixedDrives } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
+import { createFolderPicker } from './system/folderDialog';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
+import { trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -158,6 +167,7 @@ import { EdgeGlowController } from './windows/edgeGlow';
 import { WindowManager } from './windows/manager';
 import { createWorkflows } from './workflows/compose';
 import { createElectronConfirm } from './workflows/electronConfirm';
+import { createElectronTransferPorts } from './workflows/electronFiles';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -475,6 +485,7 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
+    transfer: createElectronTransferPorts(() => windows.get('settings')),
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
@@ -708,6 +719,9 @@ export function bootstrap(mainDir: string): AppContext {
       openSettings: () => openers.openSettings(),
       setStartWithWindows: (enabled) => settings.update({ general: { startWithWindows: enabled } }),
       endFocus: () => endFocus(),
+      stopScreen: () => {
+        stop.trigger('ui');
+      },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
           const message = updateNotification(state);
@@ -819,7 +833,10 @@ export function bootstrap(mainDir: string): AppContext {
     protectedPaths: () => protectedRoots,
     programsOf,
     // The Guardian Bee: a second look at a step before anyone is asked, by a quick language model that can only say no. Off until the user says so (Settings > AI), asked at every step.
-    reviewer: createStepReviewer({ model: chat }),
+    reviewer: createStepReviewer({
+      model: chat,
+      hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+    }),
     reviewMode: () => settings.get().ai.guardianReview,
     reviewRequired: () => settings.get().ai.guardianReviewRequired,
     logger,
@@ -1006,6 +1023,12 @@ export function bootstrap(mainDir: string): AppContext {
         timer.unref();
         return () => clearInterval(timer);
       },
+      // Finding and removing copies (Settings > Tools, off until the user turns it on): hashes read from the disk, the Recycle Bin of Windows (which Electron never passes over), fixed drives only.
+      copies: {
+        hashes: createDiskHashes(),
+        trash: createElectronTrash(),
+        isFixed: createLazyFixedDrives(),
+      },
     },
     // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
     // recorded), reads the text through Electron, and asks a probe of its own which window is in front; what Beekeeper itself copies is not recorded.
@@ -1043,7 +1066,10 @@ export function bootstrap(mainDir: string): AppContext {
     // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows
     // that it arranges are those of the arranging of windows above.
     workspaces: {
-      store: workspaceStoreOver(workspacesFile),
+      // The page of Settings that is open shows what the bar keeps or deletes.
+      store: workspaceStoreOver(workspacesFile, () =>
+        windows.broadcast('workspaces:changed', null),
+      ),
       isPrivate: () => privateSession.isOn(),
       newId: randomUUID,
       logger,
@@ -1075,6 +1101,21 @@ export function bootstrap(mainDir: string): AppContext {
   // A history that was left on in an earlier session starts looking again with the program.
   hiveTools.refresh();
   services.tools = hiveTools.services;
+  // The files of the one project folder that the user chose, read for a task (AG-07): off until Settings > AI has the switch on and a folder. Nothing in it is changed or run, a drive that is not of this
+  // PC is not looked at, and no place that agents are kept out of is in it.
+  const projectReader = createProjectReader({
+    disk: createNodeProjectDisk(createLazyFileFlagsPort()),
+    drives,
+    protectedRoots: () => protectedRoots,
+    profile: () => app.getPath('home'),
+  });
+  const projectFiles = createDeveloperTools({
+    reader: projectReader,
+    enabled: () => settings.get().ai.agentDeveloper,
+    folder: () => settings.get().ai.developerFolder,
+    hide: () => settings.get().guardian.hideSecrets,
+    permitted: () => settings.get().guardian.fileAccess !== 'deny',
+  });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
     selfPid: process.pid,
@@ -1107,7 +1148,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family, pageReader],
+    families: [hiveTools.family, doctor.family, pageReader, projectFiles],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -1120,6 +1161,7 @@ export function bootstrap(mainDir: string): AppContext {
       // The words on a picture of the screen, read on this PC: their text for the model, and where each of them is, by
       // which a step is judged besides what the model says it does.
       screenText: createScreenText(ocr),
+      cover: createPictureCover(),
       // What is in a window (its controls and the words in view), asked of Windows UI Automation by a helper script that is
       // run with the signal of the task, for the tools that read a window and point at one of its controls.
       windowReader: createWindowReader({
@@ -1163,6 +1205,16 @@ export function bootstrap(mainDir: string): AppContext {
   });
   hiveMonitor.start();
   registerHiveHandlers({ router, manager: queen.manager, monitor: hiveMonitor });
+  // The project folder of agents is named by the dialog of Windows, over the settings window, and by nothing that a page sends.
+  registerDeveloperHandlers({
+    router,
+    reader: projectReader,
+    settings,
+    pickFolder: createFolderPicker(() => windows.get('settings')),
+    notSaved: NOT_SAVED,
+  });
+  // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.
+  queen.manager.onChange(trackScreenUse((inUse) => tray.setScreenInUse(inUse)));
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));

@@ -162,7 +162,11 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
     kinds: ['system.inspect'],
     words: 'looking at what runs on the PC and what is wrong with it (the fixes are the Queen’s)',
   },
-  developer: { tools: [], kinds: [], words: 'reading and editing the files of one project' },
+  developer: {
+    tools: ['project_list', 'project_read', 'project_search'],
+    kinds: ['file.list', 'file.read'],
+    words: 'reading the files of the one project folder that the user chose',
+  },
 };
 
 /** The tools that the planner answers itself, and that no bee is ever given: it asks the user, and it hands steps to the bees. */
@@ -186,6 +190,7 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'check_events',
   'check_startup',
   'check_services',
+  'check_crashes',
   'explain_error',
   // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
   'plan_organize_files',
@@ -195,9 +200,15 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
 
 /**
  * The tools that the Queen has only while no bee is asked for that has them: what is read from the internet (a page of the web) is read by the bee for it, which knows nothing of the
- * user, and not by the planner, which has the user's request, the notes and the memories. With the bees off the planner has them, as she has every other tool.
+ * user, and not by the planner, which has the user's request, the notes and the memories. The files of the project folder are read by their bee too: what a cloned repository says is kept in the
+ * bee's conversation, and the Queen is given what the bee found, as data. With the bees off the planner has them, as she has every other tool.
  */
-export const BEE_FIRST_TOOLS: readonly string[] = ['fetch_page'];
+export const BEE_FIRST_TOOLS: readonly string[] = [
+  'fetch_page',
+  'project_list',
+  'project_read',
+  'project_search',
+];
 
 const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
   TOOL_KITS.flatMap((kit) => KITS[kit].tools.map((tool): [string, ToolKit] => [tool, kit])),

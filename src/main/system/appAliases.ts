@@ -233,6 +233,11 @@ export function programsOfKnownApp(name: string): string[] {
   return [...programs];
 }
 
+/** The aliases whose apps show their windows as this program (the name of its file, without ".exe", in lower case). */
+export function aliasesRunningAs(program: string): AppAlias[] {
+  return APP_ALIASES.filter((alias) => alias.processes?.includes(program) === true);
+}
+
 function titleCase(text: string): string {
   return text
     .split(' ')

@@ -96,6 +96,19 @@ describe('the fields of a change that a window may not change', () => {
     expect(refusedFields('onboarding', { ai: {}, voice: undefined })).toEqual([]);
   });
 
+  it('include a project folder that a window names, whatever its role: a folder is chosen with a dialog of the main process, and a window may only take it away', () => {
+    expect(refusedFields('settings', { ai: { developerFolder: 'C:\\code' } })).toEqual([
+      'ai.developerFolder',
+    ]);
+    expect(
+      refusedFields('settings', { ai: { developerFolder: '', agentDeveloper: true } }),
+    ).toEqual([]);
+    expect(refusedFields('settings', { ai: { developerFolder: undefined } })).toEqual([]);
+    expect(refusedFields('onboarding', { ai: { developerFolder: '' } })).toEqual([
+      'ai.developerFolder',
+    ]);
+  });
+
   it.each(WINDOW_ROLES.filter((role) => role !== 'settings' && role !== 'onboarding'))(
     'are all of them for the %s window, which has no list',
     (role) => {

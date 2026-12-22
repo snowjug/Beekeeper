@@ -152,7 +152,7 @@ export function GuardianSection() {
       <SettingsGroup title="What agents read">
         <ToggleRow
           label="Hide passwords and card numbers from tasks"
-          description="What a task reads (the words on your screen, a file, a note, what another bee found) has its passwords, card numbers, keys and ID numbers replaced by a label such as “[card number hidden]” before any language model sees it. Your screen and your files are not changed, and e-mail addresses and phone numbers are left as they are. A picture of the screen is not covered: what it shows goes to the model as it did. Off, a task reads everything as it always did."
+          description="What a task reads (the words on your screen, a file, a note, what another bee found) has its passwords, card numbers, keys and ID numbers replaced by a label such as “[card number hidden]” before any language model sees it. Your screen and your files are not changed, and e-mail addresses and phone numbers are left as they are. On a picture of the screen that a task takes, the lines where one was read are painted over before the picture is sent, and a picture that cannot be checked is not sent; what the reading misses or misreads stays on it. Off, a task reads everything as it always did."
           checked={guardian.hideSecrets}
           onChange={(on) => setGuardian('hideSecrets', on)}
         />

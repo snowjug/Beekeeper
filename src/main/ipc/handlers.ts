@@ -17,7 +17,7 @@ import type { IpcRouter } from './router';
 const MIC_PRIVACY_URI = 'ms-settings:privacy-microphone';
 
 /** Said to the page when a setting that restricts could not be written to the disk. Nothing of the setting or of the disk is in it. */
-const NOT_SAVED =
+export const NOT_SAVED =
   'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
 
 /** Said to the page when what it asked to clear is in a file that another program has open, which cannot be read: nothing of it was deleted. Nothing of the file is in it. */
@@ -59,8 +59,9 @@ function forgettingToo<T>(forget: () => void, take: () => T): T {
 
 /**
  * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
- * user copies), Guardian, the privacy settings, "keep questions on this PC", a live conversation turned off and the bees that the user made (one that is turned off, or has tools taken away, must not come back with them). A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
- * history or a watch of the PC that comes back on.
+ * user copies), Guardian, the privacy settings, "keep questions on this PC", a live conversation turned off, the bees that the user made (one that is turned off, or has tools taken away, must not come back with them), the
+ * reading of pages and of the project folder. A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a history, a watch of the PC or a reading that
+ * comes back on.
  */
 function restricts(patch: SettingsPatch): boolean {
   return (
@@ -72,6 +73,9 @@ function restricts(patch: SettingsPatch): boolean {
     patch.privacy !== undefined ||
     patch.ai?.localOnly !== undefined ||
     patch.ai?.customBees !== undefined ||
+    patch.ai?.agentReadPages !== undefined ||
+    patch.ai?.agentDeveloper !== undefined ||
+    patch.ai?.developerFolder !== undefined ||
     patch.voice?.liveConversation === false
   );
 }

@@ -141,6 +141,14 @@ const NOT_THE_CONNECTION =
 const ANOTHER_DEVICE =
   /\b(?:phone|iphone|android|tablet|ipad|tv|television|printer|xbox|playstation|ps5|kindle|alexa)\b/;
 
+/** The words before a "connection" that make it that of this PC. */
+const OWN_CONNECTION =
+  'my|our|the|this|internet|wifi|wireless|network|ethernet|broadband|wired|lan|home|office|hotspot|no|lost|lose|losing|slow|bad|poor|unstable|flaky|spotty|unreliable|weak|terrible|awful|crappy|useless';
+/** A "connection" that is not this PC's internet connection: of something else by the word before it (a database, a Bluetooth device), or to something else (a meeting, a server). */
+const ELSEWHERE_CONNECTION = new RegExp(
+  `(?<!(?:^| )(?:${OWN_CONNECTION}) )(?<!^)\\bconnections?\\b|\\bconnections? (?:to|with|between) (?!(?:(?:my|the|our|this) )?(?:internet|web|wifi|wireless|network|router|modem)\\b)`,
+  'g',
+);
 /** What is asked of the connection outright: to check it, to fix it, whether it works, whether the PC is on it. */
 const NETWORK_THINGS = 'internet|wifi|wireless|network|ethernet|broadband|connection';
 const NETWORK_ASKS: readonly RegExp[] = [
@@ -274,7 +282,8 @@ export function wantsDoctor(text: string): boolean {
     networkTroubleOf(flat) ||
     eventsTroubleOf(flat) ||
     startupTroubleOf(flat) ||
-    servicesTroubleOf(flat)
+    servicesTroubleOf(flat) ||
+    crashTroubleOf(flat)
   );
 }
 
@@ -306,13 +315,11 @@ function eventsTroubleOf(flat: string): boolean {
 }
 
 /**
- * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for. A
- * request that is longer than the router takes may still say so (it is asked only of the words of a task that is under way): as a whole or in one of its clauses, so that what is said of a
- * phone in one does not take back what is said of this PC in another.
+ * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for. It is
+ * asked of the words of a task that is under way, which may be longer than a request that the router takes, and it is true when it is so as a whole or in one of its clauses: what is said of
+ * a phone in one does not take back what is said of this PC in another.
  */
 export function wantsNetwork(text: string): boolean {
-  const asked = askedOf(text);
-  if (asked !== null) return networkTroubleOf(asked.flat);
   const spoken = words(text);
   if (spoken.length === 0 || spoken.length > MAX_WORDS_ABOUT_THE_CONNECTION) return false;
   if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
@@ -406,13 +413,52 @@ function servicesTroubleOf(flat: string): boolean {
   return SERVICE_ASKS.some((pattern) => pattern.test(flat));
 }
 
+/** The programs that people name, and the words for one that is not named. */
+const PROGRAM_SUBJECTS =
+  'apps?|applications?|programs?|software|games?|browsers?|chrome|edge|firefox|word|excel|outlook|powerpoint|onenote|teams|zoom|skype|spotify|steam|discord|slack|whatsapp|photoshop|premiere|vlc|file explorer|explorer|onedrive|vs code|visual studio|obs';
+/** How a program is said to crash or to freeze. */
+const CRASHING =
+  "(?:crash(?:es|ed|ing)?|freez(?:es|ing)|froze|frozen|(?:stops?|stopped|not|isn't) responding|hangs|hanging|hung|(?:keeps?|kept) closing|clos(?:es|ing) (?:by itself|on its own|suddenly|randomly|unexpectedly))";
+const CRASH_ASKS: readonly RegExp[] = [
+  // "chrome keeps crashing", "my games are freezing", "word is not responding".
+  new RegExp(
+    `\\b(?:${PROGRAM_SUBJECTS}) (?:(?:keeps?|kept|is|are|has|have|was|just|always|constantly|randomly|suddenly|sometimes|still|again|really) )*${CRASHING}\\b`,
+  ),
+  // "why does chrome keep closing", "why is my browser freezing".
+  new RegExp(
+    `\\bwhy (?:does|do|is|are|did|has|have) (?:(?:my|the|this) )?(?:${PROGRAM_SUBJECTS}) (?:keep )?(?:${CRASHING}|closing)\\b`,
+  ),
+  // "which programs crashed", "what apps keep crashing".
+  new RegExp(
+    `\\b(?:which|what) (?:of my )?(?:programs?|apps?|applications?) (?:(?:have|has|keeps?|are|is) )?${CRASHING}\\b`,
+  ),
+  /\b(?:crashed|crashing|frozen|hung) (?:programs?|apps?|applications?)\b/,
+];
+
+/**
+ * Whether the request is about programs that crash or freeze (DO-05): what the check of the crashes is for. The PC that crashes or restarts by itself is a matter of the System log
+ * (see `wantsEvents`), and a program on another device is none of this PC's.
+ */
+export function wantsCrashes(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && crashTroubleOf(asked.flat);
+}
+
+function crashTroubleOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return CRASH_ASKS.some((pattern) => pattern.test(flat));
+}
+
 /**
  * Whether the request is about the connection of this PC: the internet, the Wi-Fi, the network said to be slow, down or dropping, or asked about outright. A request about
  * another device (a phone, a TV), about a measure of speed (that is no check of the doctor), or about what only has the word in its name (a browser, a bank) is not.
  */
 function networkTroubleOf(flat: string): boolean {
   // "Wi-Fi" and "wi fi" are one word.
-  const said = flat.replace(/\bwi fi\b/g, 'wifi').replace(NOT_THE_CONNECTION, ' ');
+  const said = flat
+    .replace(/\bwi fi\b/g, 'wifi')
+    .replace(NOT_THE_CONNECTION, ' ')
+    .replace(ELSEWHERE_CONNECTION, ' ');
   if (SPEED_TEST.test(said) || ANOTHER_DEVICE.test(said)) return false;
   if (NETWORK_ASKS.some((pattern) => pattern.test(said))) return true;
   const spoken = said.split(/\s+/).filter((word) => word !== '');
@@ -441,9 +487,13 @@ function troubleOf(spoken: readonly string[]): boolean {
 /** What is asked of an error: what it means, what it is, how to fix it, why it came. */
 const ERROR_ASKS =
   /\b(?:mean|means|meaning|explain|what(?:'s| is| are| does)|why (?:am i getting|do i get|did i get|is it saying)|how (?:do i|can i|to) fix|fix|help|error|errors|code|failed|failure|bsod|bug check|stop code)\b/;
-/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20"). */
+/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20", "what is 0x80070005 in decimal"): not a word that only happens to be there ("it happened three times"). */
 const ARITHMETIC =
-  /\b(?:decimal|binary|octal|hexadecimal|hex|convert|calculate|plus|minus|times|divided|sum|multiply)\b/;
+  /\b(?:convert|calculate|multiply|sum of|difference of)\b|\b(?:in|to|into|as) (?:decimal|binary|octal|hex|hexadecimal)\b|\b(?:decimal|binary|octal) (?:value|form|number|equivalent)\b|\b(?:0x[0-9a-f]+|\d+) (?:plus|minus|times|divided by|multiplied by) (?:0x[0-9a-f]+|\d+)\b/;
+/** The same, written with a sign: the signs are not words, so they are looked for in the text as it is. */
+const SIGNED_SUM = /(?:0x[0-9a-f]+|\b\d+)\s*[+*\u00d7]\s*(?:0x[0-9a-f]+|\d+)\b/i;
+/** The name of an error, as it is pasted: the words in it ("virus" in ERROR_VIRUS_INFECTED) say nothing of what is asked about. */
+const ERROR_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
 /** A word that says that the number is an error. */
 const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|blue screen)\b/;
 
@@ -453,10 +503,11 @@ const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|
  * conversion is not, and neither is a code on another device.
  */
 export function wantsErrorExplained(text: string): boolean {
-  const asked = askedOf(text);
+  const asked = askedOf(text.replace(ERROR_NAME, 'error'));
   if (asked === null) return false;
   const { flat } = asked;
-  if (ARITHMETIC.test(flat) || ANOTHER_DEVICE.test(flat) || !ERROR_ASKS.test(flat)) return false;
+  if (ARITHMETIC.test(flat) || SIGNED_SUM.test(text) || ANOTHER_DEVICE.test(flat)) return false;
+  if (!ERROR_ASKS.test(flat)) return false;
   const query = parseErrorQuery(text);
   if (query === null) return false;
   if (query.kind === 'value' && query.value < 0x80000000) {
