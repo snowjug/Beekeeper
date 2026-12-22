@@ -346,6 +346,7 @@ const CASES = [
   "$out.gRooted = Test-FolderAsked '\\Users\\ana'",
   "$out.gDriveRelative = Test-FolderAsked 'C:Users\\ana'",
   "$out.gSlashes = Test-FolderAsked 'C:/Users/ana'",
+  "$out.gSlashInside = Test-FolderAsked 'C:\\Users\\ana\\Link/Startup'",
   "$out.gEmpty = Test-FolderAsked ''",
   '$script:Asked.Clear()',
   "try { [void](Get-StartupFolderFiles '\\\\server\\share\\Startup' 10); $out.shareListed = 'no error' } catch { $out.shareListed = Get-GapCode $_.Exception; $out.shareListedMessage = $_.Exception.Message }",
@@ -969,6 +970,8 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
         'gRooted',
         'gDriveRelative',
         'gSlashes',
+        // A slash is a separator for Windows as much as a backslash is: a part that holds one is two parts, of which the first would be walked through before it is asked about.
+        'gSlashInside',
         'gEmpty',
       ]) {
         expect(out[key], key).toEqual({ says: false, asked: [] });

@@ -16,6 +16,7 @@ import {
   mkdtempSync,
   readFileSync,
   rmSync,
+  symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { createServer, type Server } from 'node:http';
@@ -1390,6 +1391,33 @@ function Get-FolderFilePaths {
           'ATTR C:\\Users\\ana\\Link',
         ]);
       }, 120_000);
+
+      // The cases above say what a Windows would of a drive and of a link; these two helpers are the ones that really ask, so they are asked here of a real folder and a real link (a symbolic link is
+      // a link on Linux as a junction or a symbolic link is on Windows), and what they answer is what the check goes by.
+      it.skipIf(process.platform === 'win32')(
+        'asks the real file system through its two helpers: a link is told as one, a folder gives the files that it holds, and a part that is not there is not found',
+        () => {
+          const base = mkdtempSync(join(home, 'real-'));
+          const target = join(base, 'target');
+          mkdirSync(target);
+          writeFileSync(join(target, 'A.lnk'), 'x');
+          symlinkSync(target, join(base, 'link'));
+          const ran = command(`
+$says = [ordered]@{}
+$says.plain = [string](Get-PathAttributes '${target}')
+$says.link = [string](Get-PathAttributes '${join(base, 'link')}')
+$list = Get-FolderFilePaths '${target}'
+$says.files = @($list)
+try { [void](Get-PathAttributes '${join(base, 'nowhere')}'); $says.missing = 'no error' } catch [System.IO.FileNotFoundException] { $says.missing = 'not found' }
+[Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
+          const said = JSON.parse(ran.stdout) as Record<string, unknown>;
+          expect(said['plain']).toBe('Directory');
+          expect(String(said['link'])).toMatch(/ReparsePoint/);
+          expect(said['files']).toEqual([join(target, 'A.lnk')]);
+          expect(said['missing']).toBe('not found');
+        },
+        120_000,
+      );
     });
 
     // c-adv F5 (P1): `Directory.Exists` is false for a folder that this account may not look into, and the reader told it as empty: the entries of an unreadable Startup folder vanished

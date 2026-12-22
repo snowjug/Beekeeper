@@ -711,13 +711,14 @@ function New-DeclinedError {
 
 # Whether a folder may be asked what it holds. The doctor uses the network for the internet checks that the user turned on and for nothing else, and a Startup folder that Windows has redirected
 # to a share on another computer (a path that begins with two backslashes, or a drive that is a share) or that is reached through a link (a link may lead to a share) would make this PC contact
-# that computer, and sign in to it, only to list it. So only a folder that is written in full with a drive letter, is on the drive that Windows is on (a drive of another letter may be a share, and
-# asking a drive what it is can ask the server) and has no link in its path is looked at. The parts of the path are asked about one by one from the drive down, so that nothing below a link is ever
+# that computer, and sign in to it, only to list it. So only a folder that is written in full with a drive letter and with backslashes alone (a slash separates parts as well, and a part that held one would
+# be walked through before it was asked about), is on the drive that Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its
+# path is looked at. The parts of the path are asked about one by one from the drive down, so that nothing below a link is ever
 # asked; a part that is not there ends the walk (there is nothing to protect where there is nothing, and the listing says that the folder is not there). The check and the listing are two steps:
 # a link made between them is not caught.
 function Test-LocalFolder {
   param([string]$Path)
-  if ($Path -notmatch '^[A-Za-z]:\\[^:]*$') { return $false }
+  if ($Path -notmatch '^[A-Za-z]:\\[^:/]*$') { return $false }
   if ($Path -match '(^|\\)[. ]+(\\|$)') { return $false }
   $letter = Get-WindowsDriveLetter
   if ($null -eq $letter -or -not $Path.Substring(0, 1).Equals($letter, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
