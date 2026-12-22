@@ -103,8 +103,8 @@ export interface StepReviewerDeps {
 export function createStepReviewer(deps: StepReviewerDeps): StepReviewer {
   const nonceOf = deps.newNonce ?? ((): string => randomBytes(8).toString('hex'));
   const hide = deps.hide ?? ((text: string): string => text);
-  // What is not seen is taken out first: taken out after (as a block of data is made), it would put a hidden value back together.
-  const told = (text: string): string => hide(stripHidden(text));
+  // What is not seen is taken out and runs of blanks are one space first: taken out after (as a block of data is made), it would put a hidden value back together.
+  const told = (text: string): string => hide(stripHidden(text).replace(/[^\S\n]+/g, ' '));
   return {
     review: async (step, signal) => {
       if (signal.aborted) return null;
