@@ -8,6 +8,10 @@ import {
 
 const out = <T>() => z.custom<T>();
 
+export const paletteEventSchemas = {
+  'palette:forget': out<null>(),
+};
+
 export const paletteInvokeSchemas = {
   'palette:query': {
     input: z

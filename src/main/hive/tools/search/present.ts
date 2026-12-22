@@ -70,7 +70,7 @@ const bullets = (lines: readonly string[]): string => lines.map((line) => `- ${l
 
 const quoted = (text: string, max: number): string => codeSpan(shownText(text, max));
 
-function markdownOf(results: SearchResults): string {
+function markdownOf(results: SearchResults, offered: boolean): string {
   const sections: [string, string][] = [
     ['Files', results.files.length === 0 ? '' : foundRows(results.files)],
     ['Notes', bullets(results.notes.map((note) => quoted(note, 100)))],
@@ -85,7 +85,9 @@ function markdownOf(results: SearchResults): string {
     ['You asked before', bullets(results.history.map((text) => quoted(text, 100)))],
     [
       'Clipboard history',
-      results.clipboard ? 'It is not read here: press “Search clipboard history”.' : '',
+      results.clipboard
+        ? `It is not read here: ${offered ? 'press “Search clipboard history”' : 'say “show my clipboard history”'}.`
+        : '',
     ],
   ];
   return sections
@@ -122,7 +124,7 @@ export function resultCards(
     sensitive: true,
     summary: SUMMARY,
   };
-  const markdown = markdownOf(results);
+  const markdown = markdownOf(results, buttons.clipboard !== null);
   if (markdown === '') return [header];
   const actions = [
     ...results.apps.map(buttons.app),

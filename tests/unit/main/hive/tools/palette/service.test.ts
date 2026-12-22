@@ -3,6 +3,8 @@ import { SettingsSchema, type Settings } from '@shared/settings';
 import type { PaletteItem } from '@shared/hive/tools/palette';
 import { createPalette, type PaletteDeps } from '@main/hive/tools/palette/service';
 import type { FoundFile } from '@main/hive/tools/ports';
+import { rankApps } from '@main/system/appRanking';
+import type { InstalledApp } from '@main/system/types';
 
 const file = (name: string, kind: 'file' | 'folder' = 'file'): FoundFile => ({
   path: `C:\\Users\\me\\Documents\\${name}`,
@@ -200,6 +202,39 @@ describe('the palette', () => {
       expect.objectContaining({ title: 'budget.exe', action: 'reveal' }),
     ]);
     expect(JSON.stringify(items)).not.toContain('C:\\');
+  });
+
+  it('lists an app whose name the words begin, and gives a file its whole name, however long', async () => {
+    const w = world();
+    // "notep" scores under the line for a typo (0.743), and is the beginning of the name.
+    w.state.apps = [
+      { app: { name: 'Notepad' }, score: 0.743 },
+      { app: { name: 'Nothing Like' }, score: 0.6 },
+    ];
+    const long = 'Q3 board report on the merger of the northern and southern offices, final';
+    w.state.found = [file(`${long} APPROVED.docx`), file(`${long} DRAFT.docx`)];
+    const { items } = await createPalette(w.deps).query('notep', 'slow');
+    expect(items.map((item) => item.title)).toEqual([
+      'Notepad',
+      `${long} APPROVED.docx`,
+      `${long} DRAFT.docx`,
+    ]);
+  });
+
+  it('lists Notepad for "notep" by the real ranking of apps, as the checklist of Windows says', async () => {
+    const w = world();
+    const installed = ['Notepad', 'Notion', 'Paint'].map((name): InstalledApp => ({
+      name,
+      key: name.toLowerCase(),
+      kind: 'builtin',
+      target: `${name.toLowerCase()}.exe`,
+    }));
+    const palette = createPalette({
+      ...w.deps,
+      apps: { findApps: (query, limit) => Promise.resolve(rankApps(query, installed, limit)) },
+    });
+    expect(ids((await palette.query('notep', 'slow')).items)).toContain('app:Notepad');
+    expect(ids((await palette.query('notep', 'slow')).items)).not.toContain('app:Notion');
   });
 
   it('looks for no app or file for a sentence, and for no file while its switch is off, in a private session or without permission', async () => {

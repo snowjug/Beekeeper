@@ -145,8 +145,19 @@ describe('the words that search everything', () => {
     'search for public recipes; search my pc for confidential payroll',
     'look up confidential payroll on my pc',
     'search on my pc for confidential payroll',
+    // c-cor 145438 F3: a later part that acts on what was found keeps the search here, whatever place is named.
+    'search everything for payroll and look it up on youtube',
+    'search everything for the lease to read it online',
+    'then search everything for payroll',
   ])('keep "%s" on this PC', (text) => {
     expect(idFor(text)).toBe('search-everything');
+  });
+
+  it.each([
+    'search everything for salt and pepper on youtube',
+    'search everything for cats, dogs on youtube',
+  ])('leave "%s" to the web: its words say where', (text) => {
+    expect(engine.parse(text, parseContext())?.command.sendsWords).toBe(true);
   });
 
   // c-cor 135709 F1, c-adv 141432 F3, c-cor 154153: a search of the user's own folders or of what Beekeeper keeps is never the web's either.
@@ -245,5 +256,29 @@ describe('a search of everything from the bar', () => {
   it('asks what to look for when no word was given', async () => {
     const result = await run(world(), 'search everything');
     expect(result.cards[0]).toMatchObject({ title: 'What should I look for?' });
+  });
+
+  it.each(['thanks', 'for me', 'please', '6" ruler'])(
+    'offers a clipboard history search of the very words, "%s"',
+    async (query) => {
+      const result = await run(world(), `search everything for "${query}"`);
+      const list = result.cards[1] as TextCard;
+      const action = list.actions?.find((one) => one.label === 'Search clipboard history');
+      if (action?.type !== 'command') throw new Error('no button');
+      expect(engine.parse(action.text, parseContext())).toMatchObject({
+        command: { id: 'clipboard-history' },
+        slots: { action: 'list', query },
+      });
+    },
+  );
+
+  it('offers no button for words or a name that would be read as others, and says how else to look', async () => {
+    const result = await run(
+      world(true, { ...RESULTS, apps: [], workspaces: ['workspace writing'] }),
+      `search everything for '6" thanks'`,
+    );
+    const list = result.cards[1] as TextCard;
+    expect(list.actions).toBeUndefined();
+    expect(list.markdown).toContain('say “show my clipboard history”');
   });
 });

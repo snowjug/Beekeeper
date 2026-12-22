@@ -10,3 +10,10 @@ export const MAX_NAME = 40;
 export function workspaceKey(name: string): string {
   return name.normalize('NFKC').toLowerCase().replace(/\s+/g, ' ').trim();
 }
+
+/** Whether the name that the words of "start my <name> workspace" were read as is this workspace's: itself, or with the "my" or "the" that the words took away. */
+export function saysWorkspace(said: string, name: string): boolean {
+  const kept = workspaceKey(name);
+  const key = workspaceKey(said);
+  return kept === key || kept === `my ${key}` || kept === `the ${key}`;
+}

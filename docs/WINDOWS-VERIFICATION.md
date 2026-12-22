@@ -3151,7 +3151,7 @@ Set-up: in Settings > Tools > **Search everything** every place switched on, **L
 2. Type `notep`: **Open Notepad** is listed; click it: Notepad opens. Type `writ`: **Start writing** is listed; pick it: the workspace asks as usual.
 3. Type `note` and click the row **Notes**: the field holds its example; Enter once says that it is the example, Enter again runs it.
 4. Type `what is the weather like tomorrow?`: no files or apps are listed, and Enter sends it as before. With no row picked, the Up arrow brings back the request before.
-5. With **Read-only mode** on, picking a file says that nothing was opened. In a private session no file and no workspace is listed.
+5. With **Read-only mode** on, picking a file says that nothing was opened. In a private session no file and no workspace is listed, and starting one while the list shows files takes the list away at once.
 6. With Narrator on, the field is read as a combo box, the number of matches is said, and each row is read as the arrows pick it.
 
 ### TO-04: Smart clipboard history
