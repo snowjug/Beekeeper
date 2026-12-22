@@ -299,6 +299,38 @@ describe('a PC that is on the network but not on the internet', () => {
     expect(only(outputs, 'net-no-internet').finding.evidence).toEqual(['net.verdict']);
   });
 
+  // c-adv F4 (P1): `local` was told only for an adapter that is up and has an address. With no real adapter that is connected (none is listed: the connection is a virtual switch; or all are
+  // down) every rule was skipped, and the answer was "nothing looks wrong" beside a record that says that the internet is not reached.
+  it.each([
+    ['no adapter is listed', []],
+    [
+      'every adapter is down',
+      [
+        adapter({ up: false, speedMbps: null, address: 'none', gateway: false, dns: 'none' }),
+        adapter({
+          kind: 'ethernet',
+          up: false,
+          speedMbps: null,
+          address: 'none',
+          gateway: false,
+          dns: 'none',
+        }),
+      ],
+    ],
+  ])(
+    'is told when Windows says that it reaches the local network only and %s',
+    (_what, adapters) => {
+      const { outputs, book } = run(networkOf({ adapters, connectivity: 'local' }));
+      expect(rules(outputs)).toEqual(['net-no-internet']);
+      expect(only(outputs, 'net-no-internet').finding.summary).toMatch(
+        /^Windows says that this PC reaches the local network but not the internet\./,
+      );
+      expect(book.get('net.verdict')?.value).toBe(
+        'it reaches the local network but not the internet',
+      );
+    },
+  );
+
   it('is not told when the internet is reached, whatever the cable is like', () => {
     // A phone that shares its connection has no gateway of the kind that a router has, and works.
     expect(

@@ -671,16 +671,21 @@ function Open-StartupKey {
   }
 }
 
-# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not there has none. At most `$Max` names, the
-# first of them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
+# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). Only a folder that is not there has none: a folder that this
+# account may not look into, or that cannot be read, is an exception (the caller names the source as one that was not read, and never as an empty one). At most `$Max` names, the first of
+# them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
 function Get-StartupFolderFiles {
   param([string]$Path, [int]$Max)
   $names = [System.Collections.Generic.List[string]]::new()
-  if ([string]::IsNullOrEmpty($Path) -or -not [System.IO.Directory]::Exists($Path)) { return , $names }
-  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) {
-    $name = [System.IO.Path]::GetFileName($file)
-    if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-    $names.Add($name)
+  if ([string]::IsNullOrEmpty($Path)) { return , $names }
+  try {
+    foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) {
+      $name = [System.IO.Path]::GetFileName($file)
+      if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+      $names.Add($name)
+    }
+  } catch [System.IO.DirectoryNotFoundException] {
+    return , $names
   }
   $names.Sort([System.StringComparer]::OrdinalIgnoreCase)
   if ($names.Count -gt $Max) { $names.RemoveRange($Max, $names.Count - $Max) }

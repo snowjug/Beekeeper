@@ -44,7 +44,7 @@ import {
   type StartupReading,
 } from '@shared/hive/doctor/readings';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
-import { entryName, programName } from '@shared/hive/doctor/text';
+import { entryName, programName, startupProgramName } from '@shared/hive/doctor/text';
 import type { CloseOutcome, StartupOffRequest, StartupOutcome } from '../hive/doctor/ports';
 
 const percent = z.number().min(0).max(100);
@@ -501,7 +501,8 @@ const StartupReplySchema = z
 
 /**
  * What starts when the user signs in, or why it could not be read. A name or a program that is not a plain name (one that a reader would see otherwise than it is written, a path, a quote) is
- * told as none, and never cleaned: the entry is kept, since it is there. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
+ * told as none, and never cleaned: the entry is kept, since it is there. The program is the file name that the script made (its ending already taken off): one that cleaning would
+ * change (a blank at its ends, a second ending) is none too, and an entry whose program is none has no identity. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
  * or unread, a source that is both, a source that is unread and has entries, one that has more entries than a source may be read for, a name twice in a source (Windows does not tell
  * two names apart that differ in case), a program for the entry of a Startup folder (nothing is made of the command of a file), and a source that is unread or cut with no word that says
  * so among the gaps (a reading that is not whole is never told as one that is).
@@ -541,6 +542,9 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
       return invalid('startup');
     }
     const name = entryName(row.name);
+    // The script has taken the ending off the program already: the name is held to what it is, as it is (see `startupProgramName`), and an entry whose program is none has no identity,
+    // since nothing is ever offered for it.
+    const program = row.program === null ? null : startupProgramName(row.program);
     if (row.name !== null) {
       // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
       const seen = perSource.get(row.source) ?? new Set<string>();
@@ -552,10 +556,10 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     items.push({
       source: row.source,
       name,
-      program: row.program === null ? null : programName(row.program),
+      program,
       state: row.state,
       identity:
-        row.pin === null || name === null
+        row.pin === null || name === null || program === null
           ? null
           : {
               hexName: row.pin.n,

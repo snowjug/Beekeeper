@@ -254,6 +254,10 @@ const CASES = [
   String.raw`$progs.spaceName = Get-StartupProgram '"C:\Program Files\My App\my app.exe"'`,
   String.raw`$progs.leading = Get-StartupProgram '   "C:\apps\foo.exe"'`,
   String.raw`$progs.afterQuote = Get-StartupProgram '"C:\apps\foo.exe"x'`,
+  // The name is what the file is called, with ONE ending taken off and nothing else cleaned (the reader holds it to that: a second ending and a blank are no name of a known program).
+  String.raw`$progs.doubleExt = Get-StartupProgram '"C:\apps\Spotify.exe.exe" --autostart'`,
+  String.raw`$progs.blankBeforeExt = Get-StartupProgram '"C:\apps\Spotify .exe" --autostart'`,
+  String.raw`$progs.blankAtStart = Get-StartupProgram '"C:\apps\ Spotify.exe" --autostart'`,
   String.raw`$progs.cmd = Get-StartupProgram 'cmd.exe /c start foo'`,
   String.raw`$progs.cmdQuoted = Get-StartupProgram '"C:\Windows\System32\cmd.exe" /c "C:\apps\spotify.exe"'`,
   String.raw`$progs.powershell = Get-StartupProgram 'powershell.exe -File x.ps1'`,
@@ -781,6 +785,9 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
         leading: 'foo',
         // What follows the closing quote is what the program is given, and is not looked at.
         afterQuote: 'foo',
+        doubleExt: 'Spotify.exe',
+        blankBeforeExt: 'Spotify ',
+        blankAtStart: ' Spotify',
         // A program that starts other programs, a launcher, a browser and a script host say nothing of which program they start.
         cmd: null,
         cmdQuoted: null,

@@ -26,6 +26,10 @@ describe('a complaint about a restart that nobody asked for', () => {
       'i got a blue screen',
       'check the event log',
       'what errors does my pc have',
+      // c-adv F2 (P1): what the PC does is a complaint whatever it was doing at the time.
+      'my pc crashes when I play a game',
+      'my computer blue screens during a video call',
+      'my pc restarts while playing music',
     ]) {
       expect(on.queen.port.takes(request), request).toBe(true);
     }
