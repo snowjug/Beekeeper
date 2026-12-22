@@ -49,6 +49,36 @@ interface Place {
   taken: Set<string>;
 }
 
+/** What a folder holds that may be sorted, and what is left where it is and why: the one look at the folder that a plan and a suggestion are made of. */
+export interface FolderScan {
+  candidates: { name: string; facts: FileFacts }[];
+  skips: PlanSkip[];
+  /** How many entries were looked at, and whether the folder has more than are looked at. */
+  looked: number;
+  more: boolean;
+}
+
+export async function scanFolder(
+  env: Pick<PlanEnv, 'ops' | 'maxLooked'>,
+  root: string,
+  now: number,
+  signal: AbortSignal,
+): Promise<FolderScan | 'stopped' | 'unreadable'> {
+  const names = await env.ops.names(root);
+  if (names === null) return 'unreadable';
+  const looked = [...names].sort(byName).slice(0, env.maxLooked);
+  const candidates: FolderScan['candidates'] = [];
+  const skips: PlanSkip[] = [];
+  for (const name of looked) {
+    if (signal.aborted) return 'stopped';
+    const facts = await env.ops.facts(win32.join(root, name));
+    const why = whyLeft(name, facts, now);
+    if (why !== null || facts === null) skips.push({ name, why: why ?? 'unreadable' });
+    else candidates.push({ name, facts });
+  }
+  return { candidates, skips, looked: looked.length, more: names.length > env.maxLooked };
+}
+
 export async function makeOrganizePlan(
   env: PlanEnv,
   root: string,
@@ -58,31 +88,22 @@ export async function makeOrganizePlan(
 ): Promise<FilePlan | 'stopped' | 'unreadable'> {
   const { ops } = env;
   const rootName = win32.basename(root);
-  const names = await ops.names(root);
-  if (names === null) return 'unreadable';
-
   const now = env.now();
-  const looked = [...names].sort(byName).slice(0, env.maxLooked);
-  const skips: PlanSkip[] = [];
-  const candidates: { name: string; facts: FileFacts; bucket: string[] }[] = [];
+  const scan = await scanFolder(env, root, now, signal);
+  if (typeof scan === 'string') return scan;
+  const { skips } = scan;
   const spelled = new Map<string, string>();
-  for (const name of looked) {
-    if (signal.aborted) return 'stopped';
-    const facts = await ops.facts(win32.join(root, name));
-    const why = whyLeft(name, facts, now);
-    if (why !== null || facts === null) {
-      skips.push({ name, why: why ?? 'unreadable' });
-      continue;
-    }
+  const candidates = scan.candidates.map(({ name, facts }) => ({
+    name,
+    facts,
     // A folder that two rules spell in two ways is one folder, under the spelling that was met first.
-    const bucket = bucketOf(strategy, name, facts.modifiedAt, rootName, env.rules).map((part) => {
+    bucket: bucketOf(strategy, name, facts.modifiedAt, rootName, env.rules).map((part) => {
       const known = spelled.get(part.toLowerCase());
       if (known !== undefined) return known;
       spelled.set(part.toLowerCase(), part);
       return part;
-    });
-    candidates.push({ name, facts, bucket });
-  }
+    }),
+  }));
 
   // Each folder that files would go to: whether it is there, whether it can hold files, and what is in it, so that no name is taken twice.
   const seen = new Map<string, Place>();
@@ -117,7 +138,7 @@ export async function makeOrganizePlan(
 
   const moves: PlanMove[] = [];
   const counts = new Map<string, number>();
-  let capped = names.length > env.maxLooked;
+  let capped = scan.more;
   for (const candidate of candidates) {
     if (signal.aborted) return 'stopped';
     if (moves.length >= env.maxMoves) {
@@ -168,7 +189,7 @@ export async function makeOrganizePlan(
       count,
     })),
     ...tallySkips(skips),
-    looked: looked.length,
+    looked: scan.looked,
     capped,
     createdAt: now,
   };

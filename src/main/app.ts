@@ -161,6 +161,7 @@ import { EdgeGlowController } from './windows/edgeGlow';
 import { WindowManager } from './windows/manager';
 import { createWorkflows } from './workflows/compose';
 import { createElectronConfirm } from './workflows/electronConfirm';
+import { createElectronTransferPorts } from './workflows/electronFiles';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -478,6 +479,7 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
+    transfer: createElectronTransferPorts(() => windows.get('settings')),
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,

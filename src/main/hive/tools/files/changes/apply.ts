@@ -30,21 +30,26 @@ async function spelledAs(ops: FileOpsPort, path: string): Promise<string | null>
 
 /**
  * A file that was given the letters of another case by way of the name that it waits under (`waitingPathOf`), and was left there (the PC failed between the two calls, or the way back was
- * refused), put back under the name that it had: only the very file (by its identity), and only to a place that is free. `back` when it was; `absent` when no such file waits (nothing is left to
- * put back); `stuck` when it waits there and cannot be moved now (its old place is taken, or the move was refused); `later` when what waits there cannot be read now; `held` when the last word
- * said no.
+ * refused), put back under the name that it had: only the very file (by its identity), only to a place that is free, and only in a folder that `folderStays` says is still the one that was
+ * changed (not moved, not a link, not protected), asked right before the call as before every move. `back` when it was; `absent` when no such file waits (nothing is left to put back); `stuck`
+ * when it waits there and cannot be moved now (its old place is taken, or the move was refused); `later` when what waits there cannot be read now, or its folder is not as it was; `held` when
+ * the last word said no.
  */
 async function backFromWaiting(
   ops: FileOpsPort,
   move: RecordedMove,
+  folderStays: () => Promise<boolean>,
   proceed?: () => boolean,
 ): Promise<'back' | 'absent' | 'stuck' | 'later' | 'held'> {
   const waiting = waitingPathOf(move.from);
   const found = await ops.facts(waiting);
-  if (found === null) return 'absent';
   if (isUnknown(found)) return 'later';
-  if (found.kind !== 'file' || found.id !== move.was.id) return 'absent';
+  if (found === null || found.kind !== 'file' || found.id !== move.was.id) {
+    // A folder that is not as it was says nothing of the file: it must not be taken for one that no longer waits.
+    return (await folderStays()) ? 'absent' : 'later';
+  }
   if (!(await placeIsFree(ops, waiting, move.from, move.was.id))) return 'stuck';
+  if (!(await folderStays())) return 'later';
   const result = await ops.move(waiting, move.from, proceed);
   return result === 'moved' ? 'back' : result === 'held' ? 'held' : 'stuck';
 }
@@ -220,9 +225,11 @@ export async function applyPlan(
       }
     }
     // A file that was left under its name of the wait gets one more try to be put back, now that the others are done and whatever held it may have let go (the way back is never held back by
-    // the last word: a file is not left under a name that is not its own). What cannot be put back is left in the record as it is.
+    // the last word: a file is not left under a name that is not its own). What cannot be put back is left in the record as it is. Only a rename can strand a file, so it is in the sorted folder.
+    const rootStays = async (): Promise<boolean> =>
+      (await checkRoot(ops, env.places, plan.root, rootReal)).ok;
     for (const move of stranded) {
-      const back = await backFromWaiting(ops, move);
+      const back = await backFromWaiting(ops, move, rootStays);
       if (back === 'back' || back === 'absent') {
         stranded.delete(move);
         move.state = 'failed';
@@ -377,7 +384,12 @@ export async function undoBatch(
           left += 1;
         } else if (onlyCase(move.from, move.to)) {
           // At neither of its names: a rename of the letters that was cut off, or whose way back was refused, leaves the file under the name that it waits under.
-          const waiting = await backFromWaiting(ops, move, proceed);
+          const waiting = await backFromWaiting(
+            ops,
+            move,
+            async () => (await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok,
+            proceed,
+          );
           if (waiting === 'back') {
             restored += 1;
             done();

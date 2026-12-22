@@ -8,6 +8,7 @@ import type {
   WorkflowSaveTaskAnswer,
   WorkflowsView,
 } from '../../hive/workflowPage';
+import type { WorkflowExportAnswer, WorkflowImportAnswer } from '../../hive/workflowTransfer';
 import { isWorkflowId } from '../../hive/workflowStore';
 
 const out = <T>() => z.custom<T>();
@@ -52,6 +53,11 @@ export const workflowsInvokeSchemas = {
     input: z.object({ taskId: TaskIdSchema }).strict(),
     output: out<WorkflowSaveTaskAnswer>(),
   },
+  'workflows:export': {
+    input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
+    output: out<WorkflowExportAnswer>(),
+  },
+  'workflows:import': { input: z.void(), output: out<WorkflowImportAnswer>() },
   'workflows:delete': {
     input: z
       .object({

@@ -1548,6 +1548,28 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
     Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
 12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
 
+### LE-12: Take a workflow out to a file, and bring one in
+
+The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Have one workflow kept (LE-03) and a folder on the Desktop to put files in.
+
+1. In Settings > Workflows press **Export: <name>**. The save window of Windows opens over the Settings window and blocks it, headed **Export a workflow**, with `<name>.workflow.json` proposed and the type
+   **Beekeeper workflow**. While it is open, ask the bar for a task and press **Keep as a workflow** on a card of a task that went well: the bar says that a window is open already, and no second window opens.
+2. Name a file on the Desktop and save. The page says that the workflow was exported to the file that you chose, and does not say where. Open the file in Notepad: one line of JSON that begins `{"description":`, has a
+   `"digest"` of 64 characters right after it (then `"format":"beekeeper-workflow"`) and ends with `"version":1}`. It holds no path and no name of a user.
+3. Export again, to the same file: **Windows** asks whether to replace it (write down if it does not). Say no: the file is as it was (its time is the same). Close the save window by its box, and again by Esc: the page says nothing.
+4. Press **Import a workflow…**. The open window of Windows opens, headed **Import a workflow**, for one file, with the type **Beekeeper workflow**. Choose the file that you exported. A window of Windows asks **Keep this
+   workflow from a file?**: it says that the workflow comes from a file, names it after `Name:`, and lists every step, and every text and number that each is given after `In the file, and not from your words:`, on lines that begin
+   with `| `. **Cancel** is the lit button. Press Cancel, then do it again and press Esc, then again and close it by its box: nothing is kept, and the page says nothing.
+5. Import it once more and press **Keep workflow**. Because the same workflow is kept already (the hash of what it holds is the same), the page says **You have this workflow already, so nothing was changed.** Change the
+   `"name"` in the file, delete `"digest":"…",` (the member and its comma, the second in the line) and import it: the page says that the workflow is kept, and the list has it with `imported from a file`. Press **Run** on it: the review of the run asks again, as it does for
+   any workflow.
+6. Change one letter of the name in a copy of the file and leave the `"digest"` as it was: the page says that the file is not a workflow that Beekeeper can read, and no window of confirmation opens. A file that is not JSON
+   and an empty file say the same, and a text file of 300 KB with the name `x.json` says that it is larger than the file of a workflow can be.
+7. Save a file from Notepad as **UTF-8 with BOM** and import it: it is read like any other. Choose a folder named `x.json` in the open window: write down whether Windows lets you (Beekeeper says that it cannot be read).
+8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
+   whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
+   confirmation opens, and nothing is kept.
+
 ## The Hive: specialized agents
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
@@ -2660,9 +2682,11 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     what was moved is put back, and a file that was not moved yet is not touched.
 15. A task (it needs a model, local or cloud): switch on **Organize files and folders** and ask for more than one step, so that the Queen takes it and not the bar: `first sort my downloads by type, then tell me how many files are in each folder` (if the bar sorts them with its own preview instead, write down
     the words). The task card shows a step "Look at the files of downloads to plan sorting them by kind of file": Guardian asks once for the permission to read files, and
-    then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders, the number of files in each, two names of each, and what is left where it is; the
-    file names in it are whole, and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
-    (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice.
+    then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders and the number of files in each, two names of the biggest ones where there is room, and what is left where it is; the
+    file names in it are whole, the question ends with `"undo the sorting" puts them back`, nothing in it is cut with "…", and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
+    (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice. Then turn a private session on, start the same task, and end the session while the question is open: a yes moves nothing (the plan was of the session) and `file-changes.json` has nothing of it.
+16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (the same counts as the preview of
+    that way). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
 
 ### TO-07: Bulk file renaming
 
@@ -2700,8 +2724,8 @@ own, and that was not run on Windows either.
     entry before ("Renaming up to 3 files in Downloads") and one after ("Renamed 3 files in Downloads"), and one each for the undo; none holds the name of a file, and in a private session (GU-14) none has any words. In History the request is listed with your words and the first line of the answer ("Rename files in Downloads"), and no name of a file that was in the folder.
 11. The record that lets a renaming be undone is the one of sorting (`file-changes.json`): quit Beekeeper from the tray icon after a renaming, start it again and say `undo the renaming`: the question is about the old names, and they are put back. Kill the process in Task Manager while a few hundred files are being renamed, start it again and say `undo the renaming`: what was renamed gets its old name back, and a file that was not renamed yet is not touched.
 12. A task that renames (it needs a model, local or cloud): with the same switch on, ask for more than one step, so that the Queen takes it: `first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names`. The task step "Look at the files of downloads to plan giving them
-    other names: replace "IMG" with "Holiday"" runs (Guardian asks once for the permission to read files); nothing is renamed yet. The question says "Rename N files in Downloads: replace "IMG" with "Holiday"" with the first old and new names (`IMG_1.jpg -> Holiday_1.jpg`) and the files that stay. Say yes: the names are as the question said, and
-    `undo the renaming` puts the old names back. Then ask the task for a plan that Windows would refuse (`add "a/b" at the start` is no step that the tool takes: the model is told so and nothing happens), and for steps that make a name that is taken (the card says "whose new name is taken").
+    other names: replace "IMG" with "Holiday"" runs (Guardian asks once for the permission to read files); nothing is renamed yet. The question says "Rename N files in Downloads: replace "IMG" with "Holiday"", then "Steps: …", the first old and new names (`"IMG_1.jpg" -> "Holiday_1.jpg"`) and the files that stay, with nothing cut with "…". Say yes: the names are as the question said, and
+    `undo the renaming` puts the old names back. Then ask the task for a plan that Windows would refuse (`add "a/b" at the start` is no step that the tool takes: the model is told so and nothing happens), and for steps that make a name that is taken (the card says "whose new name is taken"). Ask it for eight replacements of long words (sixty letters each): the task is told that the steps are too long to ask about, no question is asked and nothing is renamed.
 
 ### TO-09: Download folder organization
 
@@ -2864,6 +2888,9 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 13. A file that cannot be read. Open `workspaces.json` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment): `list my workspaces` says that Beekeeper cannot use the workspaces right now, Settings says that they cannot be read, and nothing is written over the file.
     When the program lets go it all works again. A file that is not JSON (quit Beekeeper, put `{` in it, start it): the file is put aside as `workspaces.json.corrupt-<time>`, there are no workspaces, and a new one can be kept.
 14. History. After `start my writing workspace` the History of the bar lists what you typed and the first card ("The writing workspace opens 3 things"), and never a path, an address or a title of a window; Beekeeper's log holds no name of a file or address either.
+15. Found by the program. With Word installed (skip if it is not), put a Word window on the screen and save a workspace: the card names it "Word", as the Start menu does, not "winword"; close it and start the workspace: Word opens and its window takes its place. Do the same with a built-in app (Task Manager, File Explorer): it opens and is placed.
+16. Names that can be said. In Settings > Tools > Workspaces name a new workspace `Work (client A)`: it is refused next to the name, with the rule of which names are allowed, and nothing is kept. `Writing 2` is kept.
+17. A change that cannot be written. Tick **Read-only** in the Properties of `workspaces.json` (Windows does not let a file be replaced then), change a workspace and save it: Settings says that it is kept in memory only, with **Try again**; delete one: it says it was removed from the list but not from the disk. Untick Read-only and press **Try again**: the file holds both.
 
 ### TO-16: Focus mode
 
@@ -2909,7 +2936,7 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 16. What it keeps. `settings.json` holds the list of programs (names) and nothing else of focus, and no other file is made; History lists what you typed and "Focus is on for 25 minutes" and no name from the list; Beekeeper's log and the audit
     log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
 17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
-    With **Arrange my windows** off it says to turn it on.
+    With **Arrange my windows** off it says to turn it on. Make the settings window as narrow as it goes: a program with a long name wraps inside its button and stays in the card.
 
 ### UX-17: Accent color
 
@@ -2918,12 +2945,12 @@ Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first.
 1. Nothing changes until you choose. A fresh install is honey, as before: Settings, the bar, the switches and the buttons look as they did.
 2. Choosing. In Settings > General > Appearance, **Accent color**, choose **Green**: the switches, the chosen segment, the links, the ring of the focus (Tab through the page) and the buttons of Settings turn green at once; open the bar: the
    same green. Choose **Honey** again: everything is as at first. Arrow keys move through the colors, and Narrator says each name and which one is chosen.
-3. Your own color. Choose **Custom**, type `#ff00aa` and press Tab: every window follows. Type `blue`: the field says what to type and nothing changes. Type `#fff`: it is written as `#ffffff`, the text on the buttons and the knob of a
-   switch that is on are dark, and nothing is lost in white.
+3. Your own color. Choose **Custom**, type `#ff00aa` and press Tab: every window follows. Type `blue`: the field says what to type and nothing changes. Type `#fff`: it is written as `#ffffff`. With Theme **Dark** the switches that are on are
+   white with a dark knob and the buttons have dark text; with Theme **Light** the color is darkened to a grey that shows on the white page, with a white knob and dark text. Nothing is lost in white in either.
 4. Both themes. With a color chosen, switch Theme to Light and Dark (and set System and change the scheme of Windows): the shades change and the text stays readable in both (check a selected button, a link, a switch and the battery card).
 5. Warnings stay amber. With Blue chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is amber with a lock, not blue.
-6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), dictation (Alt+Shift+D), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
-   with a screenshot under way: the pin follows.
+6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
+   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
 7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show honey for a moment before it is told the color: write down if you see it).
 8. High contrast. Turn on a Windows contrast theme: the names of the colors and the check mark of the chosen one can be seen in Settings.
 
