@@ -3,6 +3,7 @@ import { Button } from '@renderer/components/Button';
 import { TRANSLATE_CODES, TRANSLATE_LANGUAGES, type TranslateCode } from '@shared/circle/translate';
 import { useController } from '../context';
 import { useCircleStore } from '../store';
+import { onlyInResults } from './layout';
 import { translatorWords } from './words';
 
 /** "Translate here" under the text of the selection: the language, the model that would do it, and what came of it. */
@@ -83,7 +84,7 @@ function Translated() {
     setFocusResults(false);
   }, [focusAsked, setFocusResults]);
   if (translate.status !== 'done') return null;
-  const crowded = translate.drawn?.crowded ?? 0;
+  const crowded = onlyInResults(translate.drawn);
   const notes = [
     translate.notice,
     translate.cut ? 'Some of it may be missing: the model ran out of room.' : undefined,

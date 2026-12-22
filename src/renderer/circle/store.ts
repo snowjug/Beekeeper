@@ -3,7 +3,7 @@ import type { TranslateCode, Translator } from '@shared/circle/translate';
 import type { Rect } from '@shared/geometry';
 import type { CircleSession, OcrResultDto } from '@shared/ipc/types';
 import type { SettingsViewFor } from '@shared/settingsViews';
-import type { BarPlace } from './translate/layout';
+import type { Drawn } from './translate/layout';
 import type { Segment } from './translate/segments';
 
 /** The settings as far as the main process gives them to the circle. */
@@ -53,8 +53,8 @@ export type TranslateState =
       notice?: string;
       cut: boolean;
       held: number;
-      /** What is drawn over the screen, once measured, and how many pieces could not be drawn so that they can be read. */
-      drawn?: { boxes: Rect[]; crowded: number; bar?: BarPlace };
+      /** What is drawn over the screen, once measured. */
+      drawn?: Drawn;
     };
 
 export interface CircleState {
