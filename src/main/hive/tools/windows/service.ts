@@ -567,15 +567,23 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app, result: 'stopped' });
         continue;
       }
-      // And the rules for apps, which may have changed while the windows before this one were moved.
-      if (keptFrom(mayTouch, probed.get(move.window.id))) {
+      // And the rules for apps, which may have changed while the windows before this one were moved, and which the placer asks again after every wait of its own.
+      const shown = probed.get(move.window.id);
+      const mayChange = (): boolean => !keptFrom(mayTouch, shown);
+      if (!mayChange()) {
         results.push({ app, result: 'blocked' });
         continue;
       }
-      const outcome = await deps.placer.place(key, move.target, signal);
+      const outcome = await deps.placer.place(key, move.target, signal, mayChange);
       if (outcome.ok) {
         held.push({ key, app, before, after: outcome.standing });
         results.push({ app, result: 'moved' });
+      } else if (outcome.reason === 'blocked') {
+        // A rule came while Windows was waited for: what had been done by then (a window that was restored first) is written down, so that it can be put back.
+        const left = await deps.placer.read(key);
+        if (left !== null && !stillThere(left, before))
+          held.push({ key, app, before, after: left });
+        results.push({ app, result: 'blocked' });
       } else if (outcome.reason === 'not-where-put') {
         // It went somewhere, though not where it was asked to: that can be put back too.
         if (outcome.standing !== undefined)
@@ -766,13 +774,15 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
           const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
           if (stopped !== null) return { ok: false, reason: stopped };
           // And the rules for apps, which may have changed while the windows before this one were minimized.
-          if (keptFrom(mayTouch, window)) continue;
+          const mayChange = (): boolean => !keptFrom(mayTouch, window);
+          if (!mayChange()) continue;
           tried += 1;
           // Quietly: what focus does on its own takes the keys from nobody.
           const outcome = await deps.placer.place(
             key,
             { state: 'minimize', quietly: true },
             signal,
+            mayChange,
           );
           if (outcome.ok) {
             remember(handled);
@@ -783,7 +793,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
           } else if (outcome.reason === 'refused') {
             // A program with more rights than Beekeeper: it is not tried again.
             remember(released);
-          } else if (outcome.reason !== 'gone' && outcome.reason !== 'not-the-same') {
+          } else if (!['gone', 'not-the-same', 'blocked'].includes(outcome.reason)) {
             const failures = (tries.get(window.id) ?? 0) + 1;
             tries.set(window.id, failures);
             if (failures >= MAX_KEEP_TRIES) remember(released);
