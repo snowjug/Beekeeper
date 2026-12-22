@@ -743,7 +743,8 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
   (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each id of each provider of a closed table (`src/shared/hive/doctor/events.ts`,
   held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each id (an id that
-  wrote more is told as "at least"; a provider that cannot be read, or is not reached in the time that the check has, is named as one and is never taken for nothing, and what the other providers
+  wrote more is told as "at least"; a provider that cannot be read, or is not reached in the time that the check has, is named as one and is never taken for nothing, what it read of the ids that it
+  did reach stands (a query that fails costs only its own id, and the time spent costs the ids after it), and what the other providers
   of its area counted is told as "at least" with its name). It never reads the message of a record, never renders or prints one, and of the
   values of a record reads only the first of the blue screen (the hex code at its very beginning, which the schema holds to `0x` and up to eight digits); what it prints is, for each id,
   level and code, how many records there are, on how many days, when the newest was written and whether the query was cut, and the schema that holds the reply has no field that could carry
