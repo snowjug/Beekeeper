@@ -423,9 +423,9 @@ function readTag(html: string, from: number): Tag | null {
         value = html.slice(valueFrom, at);
       }
     }
-    if (WANTED.has(key) && attributes?.has(key) !== true) {
+    if (WANTED.has(key)) {
       attributes ??= new Map<string, string>();
-      attributes.set(key, value);
+      if (!attributes.has(key)) attributes.set(key, value);
     }
   }
   return null;
