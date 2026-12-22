@@ -26,7 +26,10 @@ const LEFT_WORDS: Readonly<Record<LeftAlone, readonly [string, string]>> = {
   hidden: ['hidden thing', 'hidden things'],
   link: ['link', 'links'],
   downloading: ['file that is being downloaded', 'files that are being downloaded'],
-  placeholder: ['file that is not on this PC', 'files that are not on this PC'],
+  placeholder: [
+    'file or folder that is not on this PC',
+    'files or folders that are not on this PC',
+  ],
   linked: ['file with a second name', 'files with a second name'],
   recent: ['file changed a moment ago', 'files changed a moment ago'],
   name: [

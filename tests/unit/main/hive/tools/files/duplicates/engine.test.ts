@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DuplicateRequest } from '@shared/hive/tools/duplicates';
 import { createDuplicates } from '@main/hive/tools/files/duplicates/engine';
-import type { DuplicatePlan } from '@main/hive/tools/files/duplicates/plan';
+import { makeDuplicatePlan, type DuplicatePlan } from '@main/hive/tools/files/duplicates/plan';
 import { DAY, DOWNLOADS, NOW, OWN_DATA } from '../../support/changesHarness';
 import { copiesWorld, type CopiesWorld } from '../../support/copiesHarness';
 import { Relinked } from '../../support/relinkedOps';
@@ -117,6 +117,43 @@ describe('a search for copies', () => {
     downloads(world);
     await found(world);
     expect(world.audits).toEqual([]);
+  });
+
+  it('has one time for the whole search, which starts before the walk and ends the reading too', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    const time = new AbortController();
+    const order: string[] = [];
+    world.ops.onCall = (call) => {
+      if (call === 'names') order.push('walk');
+    };
+    const plan = await makeDuplicatePlan(
+      {
+        ops: world.ops,
+        places: { roots: world.deps.roots, protectedPaths: world.deps.protectedPaths },
+        hashes: {
+          hash: (_path, _limit, read) => {
+            // The time of the search runs out in the middle of this read.
+            time.abort();
+            order.push(`read ended: ${String(read.aborted)}`);
+            return Promise.resolve(null);
+          },
+        },
+        now: () => NOW,
+        newId: () => 'plan-1',
+        deadline: (milliseconds) => {
+          order.push(`time of ${String(milliseconds)}`);
+          return time.signal;
+        },
+      },
+      REQUEST,
+      DOWNLOADS,
+      DOWNLOADS,
+      false,
+      signal,
+    );
+    expect(order).toEqual(['time of 90000', 'walk', 'walk', 'read ended: true']);
+    expect(plan).toMatchObject({ partial: true, unreadable: 0 });
   });
 });
 
