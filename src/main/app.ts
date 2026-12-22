@@ -604,8 +604,12 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
+    // Guardian) are what a stop ends: "forget that" is their stop too.
+    stoppable: () =>
+      confirmations.activeCount() > 0 ||
+      workflows.stoppable() ||
+      rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,

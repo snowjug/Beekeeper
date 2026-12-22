@@ -613,6 +613,11 @@ export class WorkflowService {
     this.deps.store.modeChanged();
   }
 
+  /** Whether what a run changed is being put back now, which a stop ends. */
+  puttingBack(): boolean {
+    return this.undoing !== null;
+  }
+
   /**
    * A stop: the window is closed, what waits for a click is taken back, and what is being put back ends (the register ends the whole series for a stop, and the signal that it was given is aborted as well).
    * The run that is under way is stopped by the stop itself. How many windows were closed (none or one), for the report of the stop.
