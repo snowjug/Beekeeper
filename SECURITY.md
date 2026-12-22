@@ -787,6 +787,13 @@ architecture is built around "renderers cannot do anything the main process has 
   the result say where. It does not promise that the program will not start (another entry, a scheduled task or a shortcut may start it, and the words say so), nor that the next sign-in will be
   faster (nothing is measured). It is not in the register of what can be undone (GU-18): Windows turns the entry on again in the two places that the words name, and a second place that remembers
   would be a second thing that can be wrong.
+- **Explaining an error code reads nothing, sends nothing and says only the words of its table.** The tool `explain_error` (`src/main/hive/doctor/tools.ts`) takes one text of 1 to 160 characters (a strict schema, nothing
+  else) and finds a code in it with fixed patterns (a value in hex, a name that the table has, a 32-bit number in decimal, an error number, or an event with a provider of the table and its id); the table
+  (`src/shared/hive/doctor/errors.ts`, about a hundred and forty codes, the stop codes of `stopcodes.ts` and the events of `events.ts`) is code, and the words of an answer are in it. **The answer never repeats a word
+  of the text that it was given** (not a name that the table lacks, not a provider that it lacks, not the words around the code), so an instruction that is pasted with a code reaches nobody, and for a code that is not
+  in the table it says only what kind of code it is and that anything more is from general knowledge and a guess for this PC. It opens no file, key, process, log or connection, runs no helper and starts nothing; it is a step of
+  the plan of kind `info.query` (risk observe, no capability, so nothing is asked) with fixed words for the audit log ("Explain a Windows error code") that say nothing of the code, and it is the Queen's alone
+  (`explain_error` is in `QUEEN_ONLY_TOOLS`, so no bee has it). What it says to try first is advice in words: nothing is run for it, and a check or a fix that it names is a step of its own, which is asked as any step is.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

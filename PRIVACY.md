@@ -117,7 +117,10 @@ service (the question says so before you answer it). The name of a program reach
 only by the number that the check gave it: it cannot name a program or a process, so nothing that a model writes decides what is closed or turned off. Closing a program or turning off a startup entry
 always asks for your click. Turning off an entry changes one value of your own account (the switch that Task Manager keeps for it) and nothing else, and nothing is deleted. What was found is kept for the task, and forgotten when it ends, when you switch the doctor off, and half an hour after it was found (the name of
 a program and its process ids are let go with it). What the answer of the task says of it is a part of the answer, which stays in memory with the finished task as any answer does
-(the last ten tasks, none in a private session, until Beekeeper ends).
+(the last ten tasks, none in a private session, until Beekeeper ends). When you ask what an error code means (`what does error 0x80070005 mean`), the code is looked up in a table that is part of
+Beekeeper (about a hundred and forty codes, and the events of the log that the doctor counts): nothing of your PC is read for it, nothing is sent by the look-up and nothing of it is kept, and the answer
+is made of the words of the table and none of yours. The words that you wrote to ask reach the model as any words of yours do (to a model on this PC they stay here, and to a model in the cloud they go with the task,
+to the provider that you chose under AI and to no other service).
 
 Your voice is processed **on this PC** by the on-device Whisper recognizer (or the small Vosk model if you chose it), and
 replies are spoken by the on-device voice. Audio is not recorded to disk, and neither recognised text from dictation nor
