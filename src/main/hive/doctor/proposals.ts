@@ -2,8 +2,8 @@
  * The offers of fixes, and what becomes of each. An offer is a transaction, not a suggestion: it is made by code from what was measured, it never changes
  * (what it is, what it is done to and what is expected of it are frozen when it is made), it belongs to one scope (a task of the Queen, or the page of the health
  * dashboard) and is no one else's, it is good for a while, and it can be taken up once. Taking it up reserves it, before anything is awaited, so that two requests
- * for the same offer cannot both go on; one fix at a time runs in the whole program. A new reading of a scope voids the offers that it made before: an id never
- * comes to mean something else.
+ * for the same offer cannot both go on; one fix at a time runs in the whole program. A new reading of a scope voids the offers that it made before, except the ones that it offers
+ * again (the same effect keeps its id, so that an answer that was given to it still holds): an id never comes to mean another effect.
  *
  *   offered -> applying -> applied | failed | unknown          (voided and expired are ends that nothing took up)
  *
@@ -104,6 +104,26 @@ function redacted(proposal: Proposal): Proposal {
   });
 }
 
+/**
+ * What an offer is the effect of: the kind of fix and what it is done to, and nothing of what a reading says of it (the words, the numbers, the evidence, the processes that were running).
+ * The same program is the same program whatever the case of its name, and the same startup entry is the one with the same name, kind of value, command and approval (its private identity):
+ * an entry that changed is not the one that was looked at.
+ */
+function effectOf(offer: Pick<ProposalDraft, 'kind' | 'target'>): string {
+  const target = offer.target;
+  if (target.kind === 'programs')
+    return [offer.kind, target.kind, target.name.toLowerCase()].join('|');
+  return [
+    offer.kind,
+    target.kind,
+    target.source,
+    target.hexName,
+    target.valueKind,
+    target.fingerprint,
+    target.prior,
+  ].join('|');
+}
+
 export class ProposalBook {
   private readonly scopes = new Map<Scope, ScopeState>();
   private inFlight: { scope: Scope; id: string } | null = null;
@@ -111,46 +131,83 @@ export class ProposalBook {
   constructor(private readonly deps: ProposalBookDeps) {}
 
   /**
-   * Makes offers of the drafts, in a new reading of the scope: what its group offered before, and nobody took up, is voided (the offers of the other group stand). Room is made first (see
-   * `room`) and no more offers are made than fit, the first of the drafts, so that every offer that is told of is in the book.
+   * Makes offers of the drafts, in a new reading of the scope: what its group offered before, and nobody took up, is voided (the offers of the other group stand), except what the new
+   * reading offers again: an offer that stands keeps its id when a draft has the same effect (see `effectOf`), and takes what the new reading says of it, so that a "no" that was said to
+   * it (kept by the id that was asked) is still the answer, and an id still never means another effect. Room is made first (see `room`) and no more offers are made than fit, the first of
+   * the drafts, so that every offer that is told of is in the book.
    */
   offer(scope: Scope, drafts: readonly ProposalDraft[], group: OfferGroup = 'pc'): Proposal[] {
     const state = this.stateOf(scope);
     state.generation += 1;
+    const standing = new Map<string, Entry>();
     for (const entry of state.entries.values()) {
-      if (entry.status === 'offered' && entry.proposal.group === group) this.end(entry, 'voided');
+      if (this.live(entry) !== 'offered' || entry.proposal.group !== group) continue;
+      const key = effectOf(entry.proposal);
+      if (!standing.has(key)) standing.set(key, entry);
     }
-    return this.make(scope, state, group, drafts.slice(0, this.room(state, drafts.length)));
+    // The draft that comes first for an effect has the offer that stands for it; another draft of the same effect is a new offer.
+    const kept = new Set<Entry>();
+    const carried = drafts.map((draft) => {
+      const entry = standing.get(effectOf(draft));
+      if (entry === undefined || kept.has(entry)) return undefined;
+      kept.add(entry);
+      return entry;
+    });
+    for (const entry of state.entries.values()) {
+      if (entry.status === 'offered' && entry.proposal.group === group && !kept.has(entry)) {
+        this.end(entry, 'voided');
+      }
+    }
+    const room = this.room(state, carried.filter((entry) => entry === undefined).length, kept);
+    // The first of the drafts that fit: what is carried over needs no room, and what is new needs one place each.
+    let made = 0;
+    let fits = 0;
+    while (fits < drafts.length && (carried[fits] !== undefined || made < room)) {
+      if (carried[fits] === undefined) made += 1;
+      fits += 1;
+    }
+    // An offer that the cut leaves out of the reading is not told of, and is not left to be taken up.
+    carried.slice(fits).forEach((entry) => {
+      if (entry !== undefined) this.end(entry, 'voided');
+    });
+    return drafts
+      .slice(0, fits)
+      .map((draft, index) => this.make(scope, state, group, draft, carried[index]));
   }
 
   /** Adds an offer to the reading that the scope has, and voids nothing: what follows from a fix that was done (forcing a program that did not close). */
   add(scope: Scope, draft: ProposalDraft, group: OfferGroup = 'pc'): Proposal | undefined {
     const state = this.scopes.get(scope);
     if (state === undefined || state.generation === 0 || this.room(state, 1) < 1) return undefined;
-    return this.make(scope, state, group, [draft])[0];
+    return this.make(scope, state, group, draft);
   }
 
+  /** The offer of a draft: a new one with the next id, or (for an offer that stands for the same effect) that one, with what the new reading says of it. */
   private make(
     scope: Scope,
     state: ScopeState,
     group: OfferGroup,
-    drafts: readonly ProposalDraft[],
-  ): Proposal[] {
+    draft: ProposalDraft,
+    carried?: Entry,
+  ): Proposal {
     const now = this.deps.now();
-    return drafts.map((draft) => {
+    let id = carried?.proposal.id;
+    if (id === undefined) {
       state.counter += 1;
-      const proposal: Proposal = deepFreeze({
-        ...structuredClone(draft),
-        id: `f${state.counter.toString()}`,
-        scope,
-        group,
-        generation: state.generation,
-        createdAt: now,
-        expiresAt: now + this.deps.lifetimeMs,
-      });
-      state.entries.set(proposal.id, { proposal, status: 'offered' });
-      return proposal;
+      id = `f${state.counter.toString()}`;
+    }
+    const proposal: Proposal = deepFreeze({
+      ...structuredClone(draft),
+      id,
+      scope,
+      group,
+      generation: state.generation,
+      createdAt: now,
+      expiresAt: now + this.deps.lifetimeMs,
     });
+    if (carried === undefined) state.entries.set(id, { proposal, status: 'offered' });
+    else carried.proposal = proposal;
+    return proposal;
   }
 
   /** The offer of this id in this scope, as it was made while it stands; once it is over only that it was is left of it (see `redacted`). Nothing for an id that this scope never made, whatever another scope has. */
@@ -282,15 +339,17 @@ export class ProposalBook {
   /**
    * Makes room for the offers that are about to be made, and says how many of them fit (at most `MAX_OFFERS_PER_SCOPE` are kept in a scope): what is over (voided, expired, settled) is
    * let go first, the oldest first, and then the oldest of what still stands, so that a scope that checks one group again and again does not push out the standing offers of the other
-   * while it keeps the voided ones. What is being applied is never let go.
+   * while it keeps the voided ones. What is being applied is never let go, and neither are the offers in `keep` (the ones that the new reading offers again).
    */
-  private room(state: ScopeState, wanted: number): number {
+  private room(state: ScopeState, wanted: number, keep: ReadonlySet<Entry> = new Set()): number {
     const fits = Math.min(wanted, MAX_OFFERS_PER_SCOPE);
     for (const standing of [false, true]) {
       for (const [id, entry] of state.entries) {
         if (state.entries.size + fits <= MAX_OFFERS_PER_SCOPE) break;
         const status = this.live(entry);
-        if (status === 'applying' || (status === 'offered') !== standing) continue;
+        if (keep.has(entry) || status === 'applying' || (status === 'offered') !== standing) {
+          continue;
+        }
         state.entries.delete(id);
       }
     }

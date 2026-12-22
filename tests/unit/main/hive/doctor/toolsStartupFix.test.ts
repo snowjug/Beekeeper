@@ -219,6 +219,26 @@ describe('what a model may not do with the offers of the startup check', () => {
 
   it('cannot take up an offer that a newer check of the startup entries took back, and the offer of the newer one works', async () => {
     const s = withEntries(setup());
+    // The second check finds Spotify's entry with another command: it is not the entry that was looked at, so the first offer is taken back and the new one has a new id (Steam keeps f2).
+    let reads = 0;
+    s.world.onRead = (part) => {
+      if (part !== 'startup') return;
+      reads += 1;
+      if (reads === 2) {
+        s.world.override = {
+          startup: {
+            status: 'ok',
+            data: startupOf([
+              startupItem('Spotify', {
+                identity: identityOf('Spotify', { fingerprint: 'cd'.repeat(32) }),
+              }),
+              startupItem('Steam', { identity: STEAM }),
+              startupItem('OneDrive', { identity: identityOf('OneDrive') }),
+            ]),
+          },
+        };
+      }
+    };
     const built = queenFor(s, [
       [call('check_startup', {}, 'a'), done],
       [call('check_startup', {}, 'b'), done],
@@ -265,6 +285,33 @@ describe('what a model may not do with the offers of the startup check', () => {
     ).toHaveLength(1);
     expect(s.world.startups).toEqual([]);
     expect(steps(built)[1]).toMatchObject({ state: 'declined' });
+  });
+
+  // c-adv F3 (P1): a new check of the startup entries gave the same entry a new id, and the planner keeps a "no" by the call (the tool and the id), so the question was asked again with no word
+  // from the user. An offer that stands keeps its id when the same entry is offered again.
+  it('is not asked again, after a new check of the startup entries, about the entry that the user said no to: the same entry has the same offer', async () => {
+    const s = withEntries(setup());
+    const built = queenFor(s, [
+      [call('check_startup', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('check_startup', {}, 'c'), done],
+      [call('apply_fix', { fix: 'f1' }, 'd'), done],
+      [text('I left it as it is.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title === TURN_OFF_SPOTIFY ? 'declined' : 'approved');
+    await run(built, 'my pc takes forever to boot');
+    expect(toldAfter(built, 2)).toContain('The user said no');
+    // The second check tells the same ids for the same entries: Spotify is still f1 and Steam is still f2.
+    const again = toldAfter(built, 3);
+    expect(again).toContain(`- f1: ${TURN_OFF_SPOTIFY}.`);
+    expect(again).toContain('- f2: Turn off Steam');
+    expect(toldAfter(built, 4)).toContain('You already tried exactly this');
+    expect(
+      built.approvals.asked.filter((asked) => asked.prompt.title === TURN_OFF_SPOTIFY),
+    ).toHaveLength(1);
+    expect(s.world.startups).toEqual([]);
   });
 });
 

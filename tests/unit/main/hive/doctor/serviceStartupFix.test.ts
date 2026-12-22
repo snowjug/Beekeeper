@@ -86,12 +86,19 @@ describe('what a check of the startup entries offers', () => {
       ['f2', 'disable-startup'],
       ['f3', 'disable-startup'],
     ]);
-    // A newer check of the PC takes back the fix that the earlier one offered, and not the startup entries that were offered.
+    // A newer check of the PC that offers the same fix keeps it under its id, and does not touch the startup entries.
+    await s.service.diagnose(TASK, signal());
+    expect(s.service.offered(TASK).map((offer) => [offer.id, offer.kind])).toEqual([
+      ['f1', 'close-app'],
+      ['f2', 'disable-startup'],
+      ['f3', 'disable-startup'],
+    ]);
+    // A newer check of the PC that offers nothing takes back the fix that the earlier one offered, and not the startup entries that were offered.
+    s.world.world = { ...s.world.world, programs: [] };
     await s.service.diagnose(TASK, signal());
     expect(s.service.offered(TASK).map((offer) => [offer.id, offer.kind])).toEqual([
       ['f2', 'disable-startup'],
       ['f3', 'disable-startup'],
-      ['f4', 'close-app'],
     ]);
     expect(await s.service.apply(TASK, 'f1', { signal: signal() })).toEqual({
       ok: false,
@@ -100,12 +107,38 @@ describe('what a check of the startup entries offers', () => {
     });
   });
 
-  it('takes back what a check of the startup entries offered before when it is made again, and an id is not used for another offer', async () => {
+  // c-adv F3 (P1): an entry that is checked again keeps its offer and its id (the planner keeps a "no" by the id that was asked); an entry that is not the one that was looked at (its command
+  // changed) is another effect, and an id is never used for another offer.
+  it('offers an entry again under its id when the startup entries are checked again, and takes back what the newer check does not offer again', async () => {
     const s = setup();
     await checked(s);
-    await checked(s);
-    expect(s.service.offered(TASK).map((offer) => offer.id)).toEqual(['f3', 'f4']);
-    expect(await s.service.apply(TASK, 'f1', { signal: signal() })).toEqual({
+    const again = await checked(s);
+    expect(again.proposals.map((offer) => offer.id)).toEqual(['f1', 'f2']);
+    expect(again.findings.map((finding) => [finding.rule, finding.fixes])).toEqual([
+      ['startup-optional', ['f1', 'f2']],
+    ]);
+    expect(s.service.offered(TASK).map((offer) => offer.id)).toEqual(['f1', 'f2']);
+    // The command of Steam is another one now: it is another entry than the one that was looked at, with an offer of its own, and the old offer is taken back. Spotify is as it was.
+    s.world.override = {
+      startup: {
+        status: 'ok',
+        data: startupOf([
+          startupItem('Spotify', { identity: SPOTIFY }),
+          startupItem('Steam', {
+            identity: identityOf('Steam', {
+              valueKind: 'expand',
+              prior: '020000000000000000000000',
+              fingerprint: 'cd'.repeat(32),
+            }),
+          }),
+        ]),
+      },
+    };
+    const changed = await s.service.diagnoseStartup(TASK, signal());
+    if (!changed.ok) throw new Error('the check was refused');
+    expect(changed.diagnosis.proposals.map((offer) => offer.id)).toEqual(['f1', 'f3']);
+    expect(s.service.offered(TASK).map((offer) => offer.id)).toEqual(['f1', 'f3']);
+    expect(await s.service.apply(TASK, 'f2', { signal: signal() })).toEqual({
       ok: false,
       refusal: 'not-offered',
       status: 'voided',

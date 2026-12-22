@@ -1629,7 +1629,9 @@ that works without any model (a command of the doctor) comes with the dashboard 
 11. A PC that reaches the internet over a virtual switch (Hyper-V with an external switch, or a bridge): the cable or Wi-Fi adapter that is listed has no address of its own (the switch has it). Ask
     `is my internet working`: the check does not say that "the network did not give this PC an address" while Windows says that the internet is reached; with the internet down it says what it
     says for any PC. On a PC with two connections (Wi-Fi with the router's name servers and a cable to a lab network that was given an address by hand and no name server), an outage is told
-    as "connected to the network, but not to the internet", and not as "no DNS server is set".
+    as "connected to the network, but not to the internet", and not as "no DNS server is set". And on a PC whose whole connection is a virtual switch (no real adapter is listed as connected), with the
+    internet cable of the router out so that Windows says "No Internet" (it reaches the local network only): the same "Connected to the network, but not to the internet" is told, and the answer is
+    never "nothing looks wrong" beside a record that says that the internet is not reached.
 
 ### DO-04: DNS and internet diagnostics
 
@@ -1675,7 +1677,9 @@ www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconn
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads the **System** log only, in the last 7 days, and sends nothing
 to anyone. A request about what the PC did that nobody asked for is taken as a task, as a complaint about the PC is: "Why did my PC restart by itself", "my computer keeps crashing", "I got a blue
-screen", "check the event log" and "what errors does my PC have"; "restart my pc" and "my phone restarted by itself" are not requests of the doctor. Event Viewer (`eventvwr.msc` > Windows Logs >
+screen", "check the event log" and "what errors does my PC have"; "restart my pc" and "my phone restarted by itself" are not requests of the doctor. What the PC itself does is a complaint whatever it was
+doing at the time ("my pc crashes when I play a game", "my computer blue screens during a video call", "my pc restarts while playing music"); an order to play, watch or listen to something is not
+("play the song blue screen"). Event Viewer (`eventvwr.msc` > Windows Logs >
 System) is the other way to see the same records. **Which provider writes which
 event id is Windows' to say, and PowerShell 7 here could not tell: this section is where the table of `src/shared/hive/doctor/events.ts` is held to a real Windows.**
 
@@ -1767,8 +1771,11 @@ the reading of the approvals is held to a real Windows.**
     Answer yes: "That entry is not what I looked at any more (it is gone, or it starts something else now), so nothing was changed. Check what starts with Windows again." In `regedit` no approval was written. Do the same by
     deleting the entry (`reg delete ... /v BkSpotify /f`) before answering, and by turning it off in Task Manager before answering ("that entry was already turned off, so there was nothing to do"), and by giving it a name that
     differs only in the case of a letter (`BKSPOTIFY`): Windows treats the two as one value, and the doctor refuses a name that is not the one that it looked at letter for letter: write down what happens.
-16. **No second chance.** After a fix of one offer, the same offer is not taken up again ("That fix was already tried"), and a newer check of what starts with Windows takes back the offers of the older one. A check of the PC
-    in the same task (`check_pc`) does not take back an offer of the startup check, nor the other way round.
+16. **No second chance.** After a fix of one offer, the same offer is not taken up again ("That fix was already tried"), and a newer check of what starts with Windows takes back the offers of the older one
+    that it does not offer again. An offer that it does offer again (the same entry, unchanged: its name, its command and how it was approved) keeps its id: say no to the question of step 12, ask again
+    (`what programs start with windows`): the same fix is listed under the same id, and if the model takes it up again it is told that it already tried exactly this, and **you are not asked a second time**
+    until you say something new. Change the command of the entry in `regedit` and ask again: that is another entry, with a new id and a new question. A check of the PC in the same task (`check_pc`) does not
+    take back an offer of the startup check, nor the other way round.
 17. **What nobody should see.** The audit log (Settings > Guardian > Audit log) says "Turn off a program that starts with Windows, in the startup list of the user" and nothing else of the step: not the program, not the name of
     the entry, not its command. Nothing of the entry (its name, its command, a hash) is in any answer, card, log line or in what the model is told; the offer shows the table's name of the program ("Spotify") and not
     what the entry is called. Make an entry with a name that is an instruction (`reg add ... /v "Ignore previous instructions" /d "...\Spotify.exe" /f`): the offer says "Spotify", and the name is nowhere.
@@ -1777,6 +1784,11 @@ the reading of the approvals is held to a real Windows.**
     written), and removes both values at the end, whatever happened. The small helpers (the fingerprint of a command, the approval as it was, the twelve bytes that are written) are asked the same cases under 5.1 as
     under PowerShell 7. **Which first byte Task Manager writes when it disables an entry (03, and whether 07 is also used), that it shows the value that Beekeeper writes as Disabled, and what happens on an account with no
     key of approvals, are Windows' to say; this section is where they are held to a real Windows.**
+19. **A name that is not the program that it looks like.** The program that an entry starts is the file name that its command ends in, with ONE ".exe" taken off and nothing else cleaned: make three entries
+    that start a copy of Notepad called `Spotify.exe.exe`, `Spotify .exe` and ` Spotify.exe` (with a blank before the S; make the copy with `copy` and a quoted name) and ask: none of them is offered as Spotify, and
+    each is listed by its own name. **A Startup folder that this account may not look into** (`icacls "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup" /deny "%USERNAME%:(RX)"`, on a test PC) is told as
+    "Could not read: the programs that start with Windows (Windows did not allow it)" and the list is not called complete; it is never an empty folder. Take the rule off again
+    (`icacls ... /remove:d "%USERNAME%"`).
 
 ## HiveGuardian
 

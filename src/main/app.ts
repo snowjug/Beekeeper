@@ -533,6 +533,8 @@ export function bootstrap(mainDir: string): AppContext {
     streamer: ai,
     queen: {
       takes: (text) => queen?.port.takes(text) ?? false,
+      // A command that is sure of a request (the figure of the whole PC for "what is using my memory") leaves it to the Queen when a family of her tools says that it is for it all the same.
+      claims: (text, commandId) => queen?.port.claims(text, commandId) ?? false,
       start: (text) =>
         queen?.port.start(text) ?? {
           ok: false,

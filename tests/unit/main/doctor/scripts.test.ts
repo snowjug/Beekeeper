@@ -9,6 +9,7 @@
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -603,13 +604,21 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
     );
 
     it('refuses a name of more than 480 digits as an argument that was not understood', async () => {
+      // 241 letters are 482 digits, and a name that is good UTF-8: it is the length that is refused, and not what the digits say.
       const ran = await scriptAsync('doctor-close.ps1', [
         '-Targets',
-        `4194000:1766318400000:${'ab'.repeat(241)}`,
+        `4194000:1766318400000:${hexOf('a'.repeat(241))}`,
         '-Mode',
         'polite',
       ]);
       expect(() => dataOf(ran)).toThrow(/targets were not understood/);
+      const longest = await scriptAsync('doctor-close.ps1', [
+        '-Targets',
+        `4194000:1766318400000:${hexOf('a'.repeat(240))}`,
+        '-Mode',
+        'polite',
+      ]);
+      expect(dataOf(longest)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
     }, 120_000);
 
     // c-win F1 (P0), c-sec F2: a Process that is only asked for its name and its start holds nothing between two questions, so its id could go to another program after the check
@@ -1179,6 +1188,29 @@ function Read-WatchedEvents { param($Watch, [DateTime]$Since, [int]$Max) return 
       expect(unread).toEqual(WATCHED_PROVIDERS.map((watched) => watched.provider));
     }, 120_000);
 
+    it('gives the reader of the records the end of its whole time, counted from its budget: one moment for every id of every provider, which is looked at before each id', () => {
+      const seen = join(home, 'deadline.txt');
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  [System.IO.File]::AppendAllText($env:BK_SEEN, [string](([DateTime]$script:EventsDeadline - [DateTime]::UtcNow).TotalSeconds) + [Environment]::NewLine)
+  return , @()
+}`);
+      eventsRun(copy, [], { BK_SEEN: seen });
+      const left = readFileSync(seen, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => Number(line));
+      expect(left).toHaveLength(WATCHED_PROVIDERS.length);
+      for (const seconds of left) {
+        expect(seconds).toBeGreaterThan(20);
+        expect(seconds).toBeLessThanOrEqual(40);
+      }
+      // The same moment all along: what is left only goes down.
+      expect(left).toEqual([...left].sort((a, b) => b - a));
+    }, 120_000);
+
     it('counts nothing that the table does not name, even when Windows hands it over: a record of another id, another level or with no time is not counted', () => {
       const copy = withRows(`${RECORDS}
 function Test-WindowsHere { return $true }
@@ -1232,6 +1264,33 @@ function Test-WindowsHere { return $true }`;
       const unread = reading.status === 'ok' ? reading.data.unread : [];
       expect(unread).toEqual([...STARTUP_SOURCES]);
     }, 120_000);
+
+    // c-adv F5 (P1): `Directory.Exists` is false for a folder that this account may not look into, and the reader told it as empty: the entries of an unreadable Startup folder vanished
+    // from the list and from the notice of what was not read. Only a folder that is not there is empty; any other failure is the collector's, which names the source as unread.
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'does not take a Startup folder that it may not look into for an empty one (it is denied), and takes one that is not there for empty',
+      () => {
+        const parent = mkdtempSync(join(home, 'locked-'));
+        const startup = join(parent, 'Startup');
+        mkdirSync(startup);
+        writeFileSync(join(startup, 'Important.lnk'), 'x');
+        const elsewhere = mkdtempSync(join(home, 'open-'));
+        chmodSync(parent, 0);
+        try {
+          const ran = command(`
+$says = [ordered]@{}
+try { $list = Get-StartupFolderFiles '${startup}' 40; $says.locked = @($list).Count } catch { $says.locked = Get-GapCode $_.Exception }
+try { $list = Get-StartupFolderFiles '${join(elsewhere, 'nowhere')}' 40; $says.missing = @($list).Count } catch { $says.missing = Get-GapCode $_.Exception }
+[Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
+          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0 });
+        } finally {
+          chmodSync(parent, 0o700);
+          rmSync(parent, { recursive: true, force: true });
+          rmSync(elsewhere, { recursive: true, force: true });
+        }
+      },
+      120_000,
+    );
 
     it('tells each entry by its name, the program that it starts and whether Windows has it on, and never a command, a path or an argument', () => {
       const copy = withRows(`${ENTRIES}

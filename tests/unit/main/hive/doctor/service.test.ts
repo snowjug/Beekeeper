@@ -313,6 +313,13 @@ describe('what the doctor refuses to do', () => {
   it('does not take up an offer that was voided by a newer reading, and says which it is', async () => {
     const s = setup();
     await diagnosed(s);
+    // Chrome was closed and Edge started, using as much: the newer reading offers another effect, so the first offer is voided and the new one has a new id.
+    s.world.world = {
+      ...s.world.world,
+      programs: s.world.world.programs.map((one) =>
+        one.name === 'chrome' ? { ...one, name: 'edge' } : one,
+      ),
+    };
     await diagnosed(s);
     expect(await s.service.apply(TASK, 'f1', { signal: signal() })).toEqual({
       ok: false,
@@ -320,6 +327,17 @@ describe('what the doctor refuses to do', () => {
       status: 'voided',
     });
     expect(fixOf(await s.service.apply(TASK, 'f2', { signal: signal() })).completion).toBe(
+      'confirmed',
+    );
+  });
+
+  // c-adv F3 (P1): what a newer reading offers again keeps its id, so that what was said of the offer (a "no", an approval that is being asked) still holds.
+  it('keeps the id of an offer that a newer reading offers again, and takes up that one', async () => {
+    const s = setup();
+    await diagnosed(s);
+    await diagnosed(s);
+    expect(s.service.offered(TASK).map((offer) => offer.id)).toEqual(['f1']);
+    expect(fixOf(await s.service.apply(TASK, 'f1', { signal: signal() })).completion).toBe(
       'confirmed',
     );
   });
@@ -699,16 +717,16 @@ describe('the doctor lets go of what it offered', () => {
     expect(timers.pending).toBe(0);
     await diagnosed(s);
     expect(timers.pending).toBe(1);
-    // A newer reading voids the offers of the first and makes others: one timer still waits.
+    // A newer reading offers the same again (under its id, with the time counted from it): one timer still waits.
     await diagnosed(s);
     expect(timers.pending).toBe(1);
     timers.advance(THRESHOLDS.offerMs - 1);
     expect(timers.pending).toBe(1);
-    // The time of the first reading came and went (its offers were voided), and the timer waits for the end of the second one.
+    // The end of the offer came, and the timer is not kept for what is over.
     timers.advance(1);
     timers.advance(1);
     expect(timers.pending).toBe(0);
-    expect(s.service.proposal(TASK, 'f2')?.status).toBe('expired');
+    expect(s.service.proposal(TASK, 'f1')?.status).toBe('expired');
   });
 
   it('waits again for the end of the next offer after it swept the first, and sweeps that one too when its time comes', async () => {
