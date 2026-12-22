@@ -341,6 +341,8 @@ export function bootstrap(mainDir: string): AppContext {
   // Where focus mode stands and the way to end it, for the tray (the everyday tools set these once they are made, below).
   let focusNow: () => FocusView = () => ({ active: false });
   let endFocus: () => void = () => undefined;
+  // Whether the palette is opening a file, which a stop ends (set once the everyday tools are made, below).
+  let paletteOpening: () => boolean = () => false;
   const assistant = new AssistantController({
     windows,
     logger,
@@ -736,11 +738,12 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
-    // Guardian) are what a stop ends: "forget that" is their stop too.
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed, a change that is being put back (what a run changed, or from Settings >
+    // Guardian) and a file that the palette is opening are what a stop ends: "forget that" is their stop too.
     stoppable: () =>
       confirmations.activeCount() > 0 ||
       workflows.stoppable() ||
+      paletteOpening() ||
       rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     conversationChanged: () => void conversationKeeper.sync(),
@@ -1418,6 +1421,7 @@ export function bootstrap(mainDir: string): AppContext {
   stop.register({ id: STOP_OPERATIONS.palette, cancel: () => hiveTools.stopPalette() });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
+  paletteOpening = () => hiveTools.paletteOpening();
   const focus = hiveTools.services.focus;
   if (focus !== undefined) {
     focusNow = () => focusView(focus.status());

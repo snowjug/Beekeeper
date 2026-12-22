@@ -62,6 +62,8 @@ export interface Palette {
   hide(): void;
   /** A stop, a change of the settings or the end of a private session: as `hide`, and what is being opened is not. Returns how many opens that ended. */
   end(): number;
+  /** Whether a file that was picked is still being opened: a stop ends it, so "forget that" is that stop and not a question for the memory. */
+  opening(): boolean;
 }
 
 /** The words of a text, as they are matched: lower case, by letters and digits. */
@@ -286,6 +288,8 @@ export function createPalette(deps: PaletteDeps): Palette {
     },
 
     hide,
+
+    opening: () => opening.size > 0,
 
     end() {
       hide();
