@@ -801,15 +801,22 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(outcome.observation).toContain('Read-only mode was switched on while the test command');
   });
 
-  // c-adv 205104 F3
-  it('hides a card number that the command wrote over several lines, while hiding is on', async () => {
-    const split = `before\n4111\n1111\n1111\n1111\nafter`;
+  // c-adv 205104 F3, c-sec 213428 F2: also where its groups are padded, spaced wide or have blank lines between them.
+  it.each([
+    '4111\n1111\n1111\n1111',
+    '4111\n 1111\n 1111\n 1111',
+    '4111 \n1111 \n1111 \n1111 ',
+    '4111\n\n1111\n\n1111\n\n1111',
+    'total 4111  1111  1111  1111',
+  ])('hides a card number that the command wrote as %j, while hiding is on', async (card) => {
+    const output = `before\n${card}\nafter`;
     const w = testing(
       { guardian: { hideSecrets: true } },
-      { ok: true, code: 0, output: split, cut: false, timedOut: false },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
     );
     const outcome = await runTests(w);
     expect(outcome.observation).not.toContain('4111');
+    expect(outcome.observation).not.toContain('1111');
     expect(outcome.observation).toContain('before');
     expect(outcome.observation).toContain('after');
   });
