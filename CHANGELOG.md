@@ -750,6 +750,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
   real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
   that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own, when none was made yet; they name the three tools that a task has for it now.
+- **A file that waits under its temporary name is taken back only through the folder that was changed.** The recovery of a case-only rename that was cut off moved the file without looking at the folder again, so a
+  folder that had been moved into a protected place, with a link put where it was, had the file renamed there. It is looked at as before every move; when it is not as it was, the file stays where it waits and the move
+  stays in the record for another undo.
 - **A private task's work on files is never written to disk.** A task that began in a private session stays private when the session ends, but its tools asked only whether a private session was on now: a plan and
   a sorting made after the end were written to `file-changes.json`. The tools are told that the task is private now, the engine keeps what such a task changes in memory only, and once no private session is on it may not
   look at or change anything for it.
