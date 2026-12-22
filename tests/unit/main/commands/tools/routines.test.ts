@@ -151,7 +151,7 @@ describe('a meeting', () => {
     const summary = text(ended.cards[0]);
     expect(summary.markdown).toContain('(25 minutes)');
     expect(summary.markdown).toContain('**Notes**\n- We ship on Friday');
-    expect(summary.markdown).toContain('**Action items**\n- send the report to Priya');
+    expect(summary.markdown).toContain('**Action items**\n1. send the report to Priya');
     expect(ended.speech).toBe('The meeting is over: 1 note and 1 action item.');
     expect(commands(summary)).toEqual([
       expect.stringMatching(
@@ -275,6 +275,21 @@ describe('a meeting', () => {
     w.state.on = false;
     await w.say(commands(summary)[4] ?? '');
     expect(w.spies.schedule).toHaveBeenCalledWith(expect.objectContaining({ label: 'task 5' }));
+  });
+
+  // c-ui 173820 F1: items that begin alike get buttons that are told apart, each for its own item.
+  it('names each reminder button by its item, also when the items begin alike', async () => {
+    const w = world();
+    await w.say('start a meeting');
+    await w.say('action item: send the quarterly report to the finance team in London');
+    await w.say('action item: send the quarterly report to the finance team in Paris');
+    const summary = text((await w.say('end the meeting')).cards[0]);
+    const labels = (summary.actions ?? []).map((action) => action.label);
+    expect(new Set(labels).size).toBe(2);
+    await w.say(commands(summary)[1] ?? '');
+    expect(w.spies.schedule).toHaveBeenCalledWith(
+      expect.objectContaining({ label: 'send the quarterly report to the finance team in Paris' }),
+    );
   });
 
   // c-adv 164344 F5: the focus button asks for the length that it says.
