@@ -42,7 +42,7 @@ export function PluginRows() {
     if (on) void load();
   }, [on, load]);
 
-  if (!on && !ai.agentEnabled) return null;
+  if (!on && !ai.agentEnabled && !plugins.notice) return null;
 
   const act = async (work: () => Promise<void>): Promise<void> => {
     setBusy(true);

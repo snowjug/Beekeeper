@@ -20,6 +20,7 @@ import { parseRelative } from '@shared/hive/developer/paths';
 import { singleLine, stripHidden } from '@shared/guardian/text';
 import { sizeText } from '@shared/hive/tools/fileQuery';
 import { statusCard } from '../../commands/lib/status';
+import { maskQuotes } from '../../commands/lib/thisPc';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import { hasHiddenLabel, hideSensitive } from '../../guardian/mask';
 import { previewWidth, WRITE_PREVIEW_LINES } from '../../workflows/confirmation';
@@ -697,7 +698,8 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     claims: (text, commandId) =>
       on() &&
       ((LOOKS_ELSEWHERE.has(commandId) &&
-        !SAYS_ONLINE.test(text) &&
+        // What is in quotes is what is looked for, not where: "search my project for “online”" is not a search of the web.
+        !SAYS_ONLINE.test(maskQuotes(text)) &&
         SEARCHES_THE_PROJECT.test(text)) ||
         // "run the tests" is no app to open.
         (testable() && commandId === 'open-app' && RUNS_THE_TESTS.test(text))),

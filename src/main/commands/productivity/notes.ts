@@ -237,13 +237,14 @@ function parseDelete(text: string): CommandMatch<NotesSlots> | null {
 function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesSlots> | null {
   const nounAt = tokens.findIndex((token) => isNoteWord(token));
   if (nounAt < 0) return null;
-  // "read the file, then save a note": the note is what a later step makes, not what is listed.
-  if (tokens.slice(0, nounAt).some((token) => bare(token) === 'then')) return null;
 
+  // Read before the veto below: what is looked for in "find back then in my notes" is words of a search.
   const inNotes = FIND_IN_NOTES.exec(text);
   if (inNotes !== null && !isNoteWord(inNotes[1])) {
     return { slots: { action: 'list', query: inNotes[1] ?? '' }, score: 0.95 };
   }
+  // "read the file, then save a note": the note is what a later step makes, not what is listed.
+  if (tokens.slice(0, nounAt).some((token) => bare(token) === 'then')) return null;
 
   const verb = matchLeadingVerb(text, LIST_VERBS);
   const first = tokens[0] ?? '';
