@@ -179,6 +179,23 @@ describe('a due time of a workflow', () => {
     expect(w.offers.paused()).toBe(false);
   });
 
+  it('writes a letting go that could not be written after a hold that was', async () => {
+    const holds = holdsFake();
+    const write = holds.hold;
+    let locked = false;
+    holds.hold = (next) => (locked ? Promise.reject(new Error('locked')) : write(next));
+    const w = world({ holds });
+    w.offers.set([]);
+    w.offers.stopped('takeover');
+    // Another program takes the file before the offers are turned on again.
+    locked = true;
+    w.offers.resume();
+    await Promise.resolve();
+    locked = false;
+    w.offers.set([EIGHT]);
+    expect(holds.value).toBe(false);
+  });
+
   it('is held back though the hold cannot be kept, which is logged', async () => {
     const holds = { ...holdsFake(), hold: () => Promise.reject(new Error('locked')) };
     const w = world({ holds });
