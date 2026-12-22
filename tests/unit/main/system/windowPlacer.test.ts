@@ -1,6 +1,7 @@
 import { getEventListeners } from 'node:events';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaceOutcome, WindowKey, WindowPlacerPort } from '@main/hive/tools/windows/ports';
+import { createWindowArranger } from '@main/hive/tools/windows/service';
 import type { KoffiLike } from '@main/system/win32';
 import {
   bindWin32Placer,
@@ -11,6 +12,7 @@ import {
 } from '@main/system/windowPlacer';
 import type { Rect } from '@shared/hive/tools/windows/types';
 import { FakeBarWindow } from '../../support/fakeBarWindow';
+import { FULL, listed } from '../hive/tools/windows/support';
 
 const barDisplay = {
   id: 1,
@@ -2506,6 +2508,21 @@ describe('the placer of this PC', () => {
     expect(log).toEqual(['held', 'let go']);
   });
 
+  it('hands the rules that a caller carries on to the placer that it makes', async () => {
+    const { desktop } = scene();
+    const placer = createLazyWindowPlacer({
+      platform: 'win32',
+      load: () => Promise.resolve(koffiOf(desktop)),
+      sleep: desktop.sleep,
+    });
+    await placer.warm();
+    expect(await placer.place(KEY, { state: 'maximize' }, signal, () => false)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(desktop.shows).toEqual([]);
+  });
+
   it('is warmed by a call that waits for the module, once, and then tells the window in front at once', async () => {
     const { desktop } = scene();
     desktop.front = HANDLE;
@@ -2691,5 +2708,75 @@ describe('SetWindowPlacement through the asynchronous call of koffi', () => {
     expect(started).toHaveLength(4);
     for (const call of started.slice(1)) call.done(null, 1);
     await expect(Promise.all([...waiting.slice(1), again])).resolves.toEqual([1, 1, 1]);
+  });
+});
+
+describe('a rule that comes while a window is being moved (c-wire 115906 F1)', () => {
+  it('ends the move before the next call that changes the window: one that was restored is not put in its place', async () => {
+    const { desktop, placer } = scene({ window: { show: SW_SHOWMAXIMIZED } });
+    let allowed = true;
+    desktop.onWait = () => {
+      allowed = false;
+    };
+    expect(await placer.place(KEY, { rect: LEFT_HALF }, signal, () => allowed)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(desktop.shows).toEqual([SW_RESTORE]);
+    expect(desktop.positions).toEqual([]);
+  });
+
+  it('asks for no second restore of a window that comes back maximized', async () => {
+    const { desktop, placer } = scene({
+      window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+    });
+    let allowed = true;
+    desktop.onWait = () => {
+      allowed = false;
+    };
+    expect(await placer.place(KEY, { state: 'restore' }, signal, () => allowed)).toEqual({
+      ok: false,
+      reason: 'blocked',
+    });
+    expect(desktop.shows).toEqual([SW_RESTORE]);
+  });
+
+  it('is asked through the arranging of windows of a task, which writes down what it had done so that it can be put back', async () => {
+    const { desktop, placer } = scene({ window: { show: SW_SHOWMAXIMIZED } });
+    const arranger = createWindowArranger({
+      probe: {
+        visible: () => Promise.resolve([listed(KEY.id, 'notepad.exe', undefined, { pid: PID })]),
+      },
+      placer,
+      monitors: () => [FULL],
+      policy: () => ({ enabled: true, readOnly: false }),
+      selfPid: 1,
+      now: () => 0,
+    });
+    let allowed = true;
+    desktop.onWait = () => {
+      allowed = false;
+    };
+    const outcome = await arranger.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['notepad'], byProgram: true },
+      },
+      signal,
+      { mayTouch: () => allowed },
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [{ app: 'notepad', result: 'blocked' }],
+      undoable: true,
+    });
+    expect(desktop.positions).toEqual([]);
+    // What had been done by then, the restore, is put back by "put my windows back".
+    expect(await arranger.undo(signal)).toMatchObject({
+      ok: true,
+      windows: [{ result: 'restored' }],
+    });
+    expect((await placer.read(KEY))?.state).toBe('maximized');
+    arranger.dispose();
   });
 });

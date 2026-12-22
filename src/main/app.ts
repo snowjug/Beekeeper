@@ -1256,7 +1256,7 @@ export function bootstrap(mainDir: string): AppContext {
       selfPid: process.pid,
       // The names that people know apps by ("file explorer" is explorer, "word" is winword) find the windows of those programs before a title is looked in.
       knownPrograms: programsOfKnownApp,
-      // What Guardian is told of the other names of a program: a task's rules for apps are held to them at each window.
+      // The programs that a name stands for: a rule for apps may call an app as Windows shows it, and a task's windows are held to it by their files.
       programsOf,
       logger,
     },
