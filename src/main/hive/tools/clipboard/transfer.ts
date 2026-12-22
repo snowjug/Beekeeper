@@ -507,8 +507,34 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         return failed(signal.aborted ? 'stopped' : 'not-activated');
       }
       await sleep(ACTIVATE_SETTLE_MS);
+      const isAsked = (front: ProbedWindow): boolean =>
+        front.id === window.id &&
+        front.pid === window.pid &&
+        front.app === window.app &&
+        front.title === window.title &&
+        front.titleCut === window.titleCut;
+      // Why nothing more is done, or null. What is in front is read again each time: the waits may have let a tab or a document change (a rule may name its title), another window take the handle, the
+      // person say stop or the private session end.
+      const halted = (): TransferRefused | null => {
+        if (signal.aborted) return refused('stopped', { app });
+        if (sessionOver()) return refused('session-ended', { app });
+        if (!deps.enabled()) return refused('off', { app });
+        const front = deps.windows.foregroundNow?.() ?? null;
+        if (front === null || !isAsked(front)) return refused('moved', { app });
+        const still = hold(front, original);
+        return 'ok' in still ? still : null;
+      };
       let sequence = prepared.sequence;
       if (source.kind === 'item') {
+        // The clipboard is not written for a paste that is not to be made, nor with an item that was deleted while the window came forward.
+        const again = await read(source);
+        if (!again.ok) return failed(again.reason);
+        if (again.text !== original) return failed('no-item');
+        const why = halted();
+        if (why !== null) {
+          note('end', false);
+          return why;
+        }
         try {
           await deps.text.write(original);
         } catch {
@@ -521,19 +547,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         }
         sequence = written.sequence;
       }
-      // What is in front is read again right before the keys: the waits above may have let a tab or a document change (a rule may name its title), another window take the handle, or the private session end.
-      const isAsked = (front: ProbedWindow): boolean =>
-        front.id === window.id &&
-        front.pid === window.pid &&
-        front.app === window.app &&
-        front.title === window.title &&
-        front.titleCut === window.titleCut;
-      const guard = (): boolean => {
-        if (signal.aborted || !deps.enabled() || sessionOver()) return false;
-        if (deps.probe.sequence() !== sequence) return false;
-        const front = deps.windows.foregroundNow?.() ?? null;
-        return front !== null && isAsked(front) && !('ok' in hold(front, original));
-      };
+      // Asked once more right before the keys.
+      const guard = (): boolean => deps.probe.sequence() === sequence && halted() === null;
       const outcome = await deps.pasteKeys(guard);
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return failed(outcome.reason);
