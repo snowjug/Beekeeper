@@ -110,8 +110,12 @@ function unescape(text: string): string {
 /** What is taken out of an OpenDocument's text before its markup: what was deleted while changes were tracked, and the comments. */
 const NOT_TEXT = ['text:tracked-changes', 'office:annotation'] as const;
 
+/** A start tag as XML writes it: a ">" may stand in the value of an attribute. */
+const START_TAG = /<(?:[^<>"']|"[^"]*"|'[^']*')*>/y;
+
 /** The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. */
 function without(xml: string, name: string): string {
+  const closing = new RegExp(`</${name}\\s*>`, 'g');
   let out = '';
   let at = 0;
   while (at < xml.length) {
@@ -124,13 +128,14 @@ function without(xml: string, name: string): string {
       continue;
     }
     out += xml.slice(at, open);
-    const end = xml.indexOf('>', open);
-    if (end !== -1 && xml[end - 1] === '/') {
-      at = end + 1;
+    START_TAG.lastIndex = open;
+    const tag = START_TAG.exec(xml)?.[0];
+    if (tag?.endsWith('/>') === true) {
+      at = open + tag.length;
       continue;
     }
-    const close = xml.indexOf(`</${name}>`, open);
-    at = close === -1 ? xml.length : close + name.length + 3;
+    closing.lastIndex = open;
+    at = closing.exec(xml) === null ? xml.length : closing.lastIndex;
   }
   return out + xml.slice(at);
 }
@@ -159,23 +164,52 @@ function part(bytes: Buffer, entries: readonly ZipEntry[], name: string): string
 
 const SLIDE = /^ppt\/slides\/slide(\d{1,6})\.xml$/;
 
-/** The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when they do not say it. */
+/** The value of an attribute of a tag, written with either kind of quote. `name` is a pattern. */
+function attributeOf(tag: string, name: string): string | undefined {
+  const match = new RegExp(`\\s${name}\\s*=\\s*(?:"([^"]*)"|'([^']*)')`).exec(tag);
+  const value = match?.[1] ?? match?.[2];
+  return value === undefined ? undefined : unescape(value);
+}
+
+/** The part that a relationship of the presentation means by its target: a URI, relative to ppt/presentation.xml or from the root of the package. Empty, which is no part, when it names none there. */
+function partNamed(target: string): string {
+  try {
+    const url = new URL(target, 'pack://package/ppt/presentation.xml');
+    if (url.protocol !== 'pack:' || url.host !== 'package') return '';
+    return decodeURIComponent(url.pathname.slice(1));
+  } catch {
+    return '';
+  }
+}
+
+/**
+ * The parts of the slides in the order of the presentation, as its list of slides and their relationships say, or null when it lists none. A listed slide that they do not lead to is given a
+ * name that no part has, so that the presentation is not read at all, rather than in part.
+ */
 function slideOrder(bytes: Buffer, entries: readonly ZipEntry[]): string[] | null {
   const presentation = part(bytes, entries, 'ppt/presentation.xml');
-  const relations = part(bytes, entries, 'ppt/_rels/presentation.xml.rels');
-  if (presentation === null || relations === null) return null;
+  if (presentation === null) return null;
+  const relations = part(bytes, entries, 'ppt/_rels/presentation.xml.rels') ?? '';
   const targets = new Map<string, string>();
-  for (const [tag] of relations.matchAll(/<Relationship\b[^<>]*>/g)) {
-    const id = /\sId="([^"]*)"/.exec(tag)?.[1];
-    const target = /\sTarget="([^"]*)"/.exec(tag)?.[1];
-    if (id !== undefined && target !== undefined) {
-      targets.set(id, target.startsWith('/') ? target.slice(1) : `ppt/${target}`);
-    }
+  for (const [tag] of relations.matchAll(/<(?:[\w.-]+:)?Relationship\b[^<>]*>/g)) {
+    const id = attributeOf(tag, 'Id');
+    const target = attributeOf(tag, 'Target');
+    if (id !== undefined && target !== undefined) targets.set(id, partNamed(target));
   }
-  const listed = [
-    ...presentation.matchAll(/<(?:[\w.-]+:)?sldId\b[^<>]*?\s[\w.-]+:id="([^"<>]*)"/g),
-  ].map((match) => targets.get(match[1] ?? ''));
-  const parts = listed.filter((name): name is string => name?.startsWith('ppt/slides/') === true);
+  // The list of the slides is in the namespace of the presentation itself, whatever prefix stands for it; its sections name them again, by number alone, in another.
+  const spaces = new Map<string, string>();
+  for (const [, prefix = '', quoted, single] of presentation.matchAll(
+    /\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+  )) {
+    if (!spaces.has(prefix)) spaces.set(prefix, quoted ?? single ?? '');
+  }
+  // A prefix that is bound to nothing stands for itself.
+  const spaceOf = (prefix: string): string =>
+    spaces.get(prefix.slice(0, -1)) ?? `unbound ${prefix}`;
+  const own = spaceOf(/<((?:[\w.-]+:)?)presentation[\s/>]/.exec(presentation)?.[1] ?? '');
+  const parts = [...presentation.matchAll(/<((?:[\w.-]+:)?)sldId\b[^<>]*>/g)]
+    .filter((match) => spaceOf(match[1] ?? '') === own)
+    .map(([tag]) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '');
   return parts.length === 0 ? null : parts;
 }
 

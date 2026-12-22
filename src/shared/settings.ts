@@ -13,6 +13,7 @@ import { TRANSLATE_CODES } from './circle/translate';
 import { recoverBees } from './hive/agents/custom';
 import { aiAgentShape, TestCommandSchema } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
+import { recoverDownloadRules } from './hive/tools/downloadRules';
 import { ToolsSchema } from './hive/tools/settings';
 import { DEFAULT_HOTKEYS } from './constants';
 import { GuardianSchema } from './guardian/policy';
@@ -335,8 +336,8 @@ export function applySettingsPatch(settings: Settings, patch: SettingsPatch): Se
  */
 export function parseStoredSettings(raw: unknown): Settings {
   if (typeof raw !== 'object' || raw === null) return structuredClone(DEFAULT_SETTINGS);
-  const record = withRecoveredAccent(
-    withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>)),
+  const record = withRecoveredRules(
+    withRecoveredAccent(withRecoveredBees(withoutUnusableEndpoint(raw as Record<string, unknown>))),
   );
   const whole = SettingsSchema.safeParse(record);
   if (whole.success) return whole.data;
@@ -366,6 +367,18 @@ function withRecoveredAccent(record: Record<string, unknown>): Record<string, un
   const typed = typeof accentCustom === 'string' ? normalizeHex(accentCustom) : null;
   if (typed !== null) kept['accentCustom'] = typed;
   return { ...record, general: kept };
+}
+
+/**
+ * A rule for Downloads whose folder is kept otherwise than it is shown is given the shown name, or left out (`recoverDownloadRules`): the whole of the
+ * settings of the tools would otherwise be reset for it, every switch with them.
+ */
+function withRecoveredRules(record: Record<string, unknown>): Record<string, unknown> {
+  const tools = record['tools'];
+  if (typeof tools !== 'object' || tools === null || Array.isArray(tools)) return record;
+  const rules = (tools as Record<string, unknown>)['downloadRules'];
+  if (rules === undefined) return record;
+  return { ...record, tools: { ...tools, downloadRules: recoverDownloadRules(rules) } };
 }
 
 /**

@@ -10,6 +10,11 @@ import type { PaletteItem } from '@shared/hive/tools/palette';
 import { ControllerContext } from '@renderer/assistant/context';
 import { AssistantController } from '@renderer/assistant/controller';
 import { InputBar } from '@renderer/assistant/InputBar';
+import {
+  PALETTE_AGAIN_MS,
+  PALETTE_SLOW_MS,
+  PaletteDriver,
+} from '@renderer/assistant/palette/driver';
 import { useAssistantStore } from '@renderer/assistant/store';
 import { useToastStore } from '@renderer/components/Toast';
 import { baseHandlers, createBridge, VIEW, voice, type Handler } from './support';
@@ -32,6 +37,10 @@ const ROWS: Record<'quick' | 'slow', PaletteItem[]> = {
   ],
 };
 const WAIT = { timeout: 5000 };
+/** Answers the slow ask with these rows and the quick one with none, so that no row comes twice. */
+const slowRows =
+  (items: PaletteItem[]): Handler =>
+  (input) => ({ items: (input as { part: string }).part === 'slow' ? items : [] });
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -232,7 +241,7 @@ describe('the palette', () => {
       const ref = `r${index}`;
       return { id: `file:${ref}`, kind: 'file', title, folder: 'Documents', ref, action: 'open' };
     });
-    const { field, user } = await bar({ 'palette:query': () => ({ items }) });
+    const { field, user } = await bar({ 'palette:query': slowRows(items) });
     await user.type(field, 'board');
     const rows = await screen.findAllByRole('option', {}, WAIT);
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(
@@ -242,6 +251,21 @@ describe('the palette', () => {
     expect(screen.getByText(/final DRAFT\.docx$/)).not.toHaveClass('truncate');
     await user.keyboard('{ArrowDown}');
     expect(screen.getByText(titles[0] as string)).toBeInTheDocument();
+  });
+
+  it('never cuts an emoji of a long name in two', async () => {
+    // The emoji lies where a cut after a count of code units would fall inside its pair.
+    const title =
+      'Quarterly board presentation stakeholder comments \u{1F600} - signed Q4 DRAFT.docx';
+    const items: PaletteItem[] = [
+      { id: 'file:r1', kind: 'file', title, folder: 'Documents', ref: 'r1', action: 'open' },
+    ];
+    const { field, user } = await bar({ 'palette:query': slowRows(items) });
+    await user.type(field, 'board');
+    const row = await screen.findByRole('option', {}, WAIT);
+    const pieces = Array.from(row.querySelectorAll('span'), (span) => span.textContent ?? '');
+    // With the `u` flag a pair is one character: only a half on its own is a surrogate.
+    for (const piece of pieces) expect(piece, piece).not.toMatch(/\p{Surrogate}/u);
   });
 
   it('ignores a key that is held down, and takes the list away with the bar', async () => {
@@ -257,5 +281,34 @@ describe('the palette', () => {
     expect(fake.inputsOf('window:openSettings')).toEqual([]);
     await act(async () => void (await controller.close('escape').catch(() => undefined)));
     expect(screen.queryByRole('listbox')).toBeNull();
+  });
+});
+
+describe('apps that are listed after the slow rows', () => {
+  it('are asked for once more, and take the place of the first ones', async () => {
+    vi.useFakeTimers();
+    try {
+      const [app, file] = ROWS.slow as [PaletteItem, PaletteItem];
+      const fake = createBridge(
+        baseHandlers({
+          'palette:query': (input) => {
+            const { part } = input as { part: 'quick' | 'slow' | 'apps' };
+            if (part === 'slow') return { items: [file], again: true };
+            return { items: part === 'apps' ? [app] : [] };
+          },
+        }),
+      );
+      const state = useAssistantStore.getState();
+      state.setSettings({ ...VIEW, tools: { palette: true } });
+      state.setInput('pai');
+      new PaletteDriver(fake.bridge, useAssistantStore).typed('pai');
+      await vi.advanceTimersByTimeAsync(PALETTE_SLOW_MS);
+      expect(useAssistantStore.getState().palette?.items).toEqual([file]);
+      await vi.advanceTimersByTimeAsync(PALETTE_AGAIN_MS);
+      expect(fake.inputsOf('palette:query').at(-1)).toEqual({ text: 'pai', part: 'apps' });
+      expect(useAssistantStore.getState().palette?.items).toEqual([app, file]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

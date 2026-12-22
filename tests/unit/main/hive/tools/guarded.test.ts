@@ -166,6 +166,7 @@ describe('the services of a step that can be stopped', () => {
     const reads: Record<Guarded, string[]> = {
       system: [
         'findApps',
+        'packagedAppsListed',
         'findAppsByProgram',
         'findOpenApps',
         'getVolume',

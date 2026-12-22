@@ -578,6 +578,52 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(['password:']);
   });
 
+  it('holds back a word that the overlay joins from a value once shown beside its label (c-adv 171426 F1)', async () => {
+    let shown = page(textAt(10, 100, 'Password:'), textAt(10, 130, 'antidisestablish-'));
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(
+      textAt(10, 300, 'This word is antidisestablish-'),
+      textAt(10, 326, 'mentarianism'),
+    );
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual(['This word is antidisestablishmentarianism']);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    ['a short value shown again between brackets (c-sec 192018 F2)', 'CVV: 123', 'Code (123)'],
+    [
+      'a value read with quotes, shown again without them (c-cor 192358 F1)',
+      'Password: "hunter2!x9"',
+      'Log in (hunter2!x9).',
+    ],
+  ])('sends neither a value nor %s', async (_what, shown, repeated) => {
+    const { service, asked } = await circleThatRead(rows(shown, repeated));
+    await expect(
+      service.translate('session-translate', [shown, repeated], 'es'),
+    ).resolves.toMatchObject({ ok: false });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('holds back a word joined from a short value broken at the end of a line (c-adv 190728 F1)', async () => {
+    let shown = page(textAt(10, 100, 'Password: abc-'));
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(textAt(10, 300, 'This word is abc-'), textAt(10, 326, 'fghijk'));
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual(['This word is abcfghijk']);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(
       rows('this is the password:', 'Remember me', 'Winter2024!'),

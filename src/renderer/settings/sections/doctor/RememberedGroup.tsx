@@ -11,7 +11,7 @@ import { pluralize } from '../../lib/format';
 import { ConfirmButton } from '../../ui/ConfirmButton';
 import { InlineNotice } from '../../ui/InlineNotice';
 
-export function RememberedGroup({ on }: { on: boolean }) {
+export function RememberedGroup({ on, onForget }: { on: boolean; onForget: () => void }) {
   const controller = useController();
   const [view, setView] = useState<DoctorMemoryView | null>(null);
   // Only the answer of the last question is shown: one that was asked before a private session began says what it hides.
@@ -50,6 +50,8 @@ export function RememberedGroup({ on }: { on: boolean }) {
   }, [controller, load]);
 
   const forget = async (): Promise<void> => {
+    // What was shown elsewhere with what is remembered goes now, whatever comes of the forgetting.
+    onForget();
     const result = await controller.run('Could not forget what the doctor remembers', (bridge) =>
       bridge.invoke('doctor:forgetMemory'),
     );
@@ -78,7 +80,7 @@ export function RememberedGroup({ on }: { on: boolean }) {
         <InlineNotice icon="lock">Nothing is shown or noted in a private session.</InlineNotice>
       ) : view.state === 'unreadable' ? (
         <InlineNotice tone="warning">
-          What was remembered cannot be read. Forgetting it puts the file aside and begins again.
+          What was remembered cannot be read. Forgetting it deletes it for good and begins again.
         </InlineNotice>
       ) : nothing ? (
         <SettingRow label="Nothing yet" description="It notes what your next checks find." />

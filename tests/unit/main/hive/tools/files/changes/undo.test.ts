@@ -246,6 +246,11 @@ describe('taking the last change back', () => {
     };
     await world.journal.begin(cut);
     await ops.makeFolder(`${DOWNLOADS}\\Documents`);
+    // As the engine writes it once the folder is made: with the identity of what it made.
+    await world.journal.save({
+      ...cut,
+      folderIds: { [`${DOWNLOADS}\\Documents`]: ops.idOf(`${DOWNLOADS}\\Documents`) ?? '' },
+    });
     await ops.move(`${DOWNLOADS}\\a.pdf`, `${DOWNLOADS}\\Documents\\a.pdf`);
     await ops.move(`${DOWNLOADS}\\b.pdf`, `${DOWNLOADS}\\Documents\\b.pdf`);
     expect(world.changes.lastChange()).toMatchObject({ root: DOWNLOADS, files: 3 });
@@ -486,6 +491,7 @@ describe('putting back from a folder that is not what it was when the files were
       root: DOWNLOADS,
       rootReal: DOWNLOADS,
       madeFolders: [`${DOCUMENTS}\\Empty`],
+      folderIds: { [`${DOCUMENTS}\\Empty`]: ops.idOf(`${DOCUMENTS}\\Empty`) ?? '' },
       moves: [
         // goes back to somewhere that is not the folder that was sorted
         move(a, `${DOCUMENTS}\\a.docx`, `${DOWNLOADS}\\Documents\\a.docx`),

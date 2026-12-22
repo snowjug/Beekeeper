@@ -79,19 +79,37 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
   ].flatMap(hiddenWords);
 }
 
+/** A hidden value of this many characters or more is held back wherever it stands, also inside a longer word. */
+const INSIDE_LENGTH = 3;
+/** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
+const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
+const BETWEEN = /[^\p{L}\p{N}]+/u;
+
 /**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
- * held back wherever it is repeated.
+ * held back wherever it is repeated: with other marks around it, inside a longer word (the overlay joins a word broken
+ * over two lines), and a shorter one between marks or at the start of a word when its line broke after it.
  */
 export function sensitivePieces(
   pieces: readonly string[],
   secrets: Iterable<string> = [],
 ): Set<number> {
   const hidden = new Set([...secrets, ...[...pieces, pieces.join('\n')].flatMap(hiddenWords)]);
+  const values = [...hidden]
+    .map((word) => ({ value: word.replace(AROUND, ''), broken: word.endsWith('-') }))
+    .filter(({ value }) => value !== '');
+  const isHidden = (word: string): boolean =>
+    hidden.has(word) ||
+    values.some(({ value, broken }) =>
+      value.length >= INSIDE_LENGTH
+        ? word.includes(value)
+        : word.split(BETWEEN).includes(value) ||
+          (broken && value.length > 1 && word.startsWith(value)),
+    );
   const found = new Set<number>();
   pieces.forEach((text, index) => {
-    if (wordsOf(text).some((word) => hidden.has(word))) found.add(index);
+    if (wordsOf(text).some(isHidden)) found.add(index);
   });
   return found;
 }

@@ -72,6 +72,7 @@ function fakeSummaries(
         request: { messages: [] },
         private: false,
         session: 0,
+        since: 0,
       };
       return Promise.resolve({ ok: true, prepared });
     },
@@ -87,6 +88,7 @@ function fakeSummaries(
       };
       return Promise.resolve(summary);
     },
+    refresh: () => undefined,
     endPrivateSession: () => undefined,
   };
   return { summaries, calls };

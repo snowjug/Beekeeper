@@ -30,8 +30,10 @@ import {
 } from './changes/present';
 import type { FilePlan, PlanKind } from './changes/types';
 import { hiddenModule } from '../hidden';
+import type { UserFolder } from '../ports';
 import type { FileChangesService } from '../services';
 import { defineTool, type HiveTool, type ToolContext } from '../types';
+import { asUserFolder, folderNamed } from '../userFolders';
 import type { FileWorkTools } from './tools';
 
 const FOLDERS = ['documents', 'desktop', 'downloads', 'pictures'] as const;
@@ -40,11 +42,11 @@ const OBSERVATION_CHARS = 3000;
 /** The owner of the plans of a call that does not say which task it is: none is made by one, since the executor always says. */
 const NO_TASK = 'task';
 
-/** What a model is told of a plan that takes only the first files: a sorting can be done again for the rest, a renaming done again would rename the same files twice. */
+/** What a model is told of a plan that takes only the first files: the change planned again after this one goes on with the rest. */
 const CAPPED: Readonly<Record<PlanKind, string>> = {
   organize: 'This is only the first part of the folder: sort it again after this one for the rest.',
   rename:
-    'This is only the first part of the files: doing the same steps again would change the names that this changes once more.',
+    'This is only the first part of the files: plan the same steps again after this one for the rest (what is renamed by then is left as it is).',
 };
 
 /** The answer to a plan whose steps do not fit in the question that the user is asked. */
@@ -88,15 +90,19 @@ function planCards(ctx: RunContext, plan: FilePlan): CommandResult['cards'] {
   const rootName = win32.basename(plan.root);
   const left = leftWords(plan.skippedCount, plan.kind);
   if (plan.moves.length === 0) {
+    const nothing =
+      left === ''
+        ? `No file in ${rootName} may be changed this way. Nothing was changed.`
+        : `Left where they are: ${left}. Nothing was changed.`;
     return [
       statusCard(ctx, {
         tone: 'neutral',
         icon: 'check',
         title: plan.kind === 'rename' ? 'There is nothing to rename' : 'There is nothing to sort',
         detail:
-          left === ''
-            ? `No file in ${rootName} may be changed this way. Nothing was changed.`
-            : `Left where they are: ${left}. Nothing was changed.`,
+          plan.kind === 'rename' && plan.capped
+            ? `${rootName} has more files than one plan looks at, and none that was looked at may be changed: name a kind or an extension of file to look at fewer. Nothing was changed.`
+            : nothing,
       }),
     ];
   }
@@ -125,10 +131,10 @@ function planCards(ctx: RunContext, plan: FilePlan): CommandResult['cards'] {
 
 export function createFileChangeTools(
   changes: FileChangesService | undefined,
-  roots: () => readonly string[],
+  folders: () => readonly (string | UserFolder)[],
 ): FileWorkTools {
   const rootOf = (folder: string): string | undefined =>
-    roots().find((root) => win32.basename(root).toLowerCase() === folder);
+    folderNamed(folders().map(asUserFolder), folder)?.path;
 
   const planOrganize = defineTool({
     name: 'plan_organize_files',

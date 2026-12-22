@@ -74,6 +74,20 @@ export const renameFilesCommand = defineCommand<RenameWords>({
     const { plan } = planned;
     if (plan.moves.length === 0) {
       const left = leftWords(plan.skippedCount, 'rename');
+      // Part of a folder that has nothing to rename says nothing of the rest of it.
+      if (plan.capped) {
+        return {
+          cards: [
+            statusCard(ctx, {
+              tone: 'neutral',
+              icon: 'info',
+              title: 'I only looked at part of that folder',
+              detail: `Your ${words.folder} folder has more files than I look at in one go, and I found none to rename among those that I looked at. Say a kind or an extension of file (photos, pdf) to look at fewer.${left === '' ? '' : ` Left as they are: ${left}.`}`,
+            }),
+          ],
+          speech: 'I only looked at part of that folder.',
+        };
+      }
       return {
         cards: [
           statusCard(ctx, {

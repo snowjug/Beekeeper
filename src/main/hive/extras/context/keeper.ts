@@ -4,6 +4,7 @@
  * the history, a switch turned off. At the start it is brought back only when the newest saved request is the newest that was
  * kept; the words come from the History, so a request that was deleted there cannot come back.
  */
+import { randomUUID } from 'node:crypto';
 import type { ConversationTurn, HistoryEntry } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { holdsSecret } from '@shared/guardian/secret';
@@ -107,12 +108,13 @@ export function restoredFrom(
   return found.sort((a, b) => b.place - a.place).map(({ kept, row }) => toTurn(kept, row));
 }
 
-/** What outlives the program of an erase that is owed: a mark beside the folder of the document, for one that cannot be changed now. */
+/** What outlives the program of the erases that are owed: marks beside the folder of the document, which a program that holds its files does not hold. */
 export interface OwedMark {
-  /** Owes the erase of the document that holds these turns (none named when they cannot be read). */
-  set(ids: readonly string[]): void;
+  /** Owes the erase of the document that there is now, in a mark of its own: what is written from now on names it. */
+  set(token: string): void;
+  /** Takes away every mark that can be taken away, and throws when one cannot. */
   clear(): void;
-  /** The turns that the mark names, or null when no erase is owed. */
+  /** The tokens of the marks ('' for one that names none), or null when no erase is owed. */
   read(): readonly string[] | null;
 }
 
@@ -169,16 +171,15 @@ export class ContextKeeper {
   }
 
   /**
-   * Whether the erase that a mark owes is of this document. A document that holds none of the turns that the mark names was
-   * written after it: the mark could not be taken away when the older one was erased or written anew, and is taken away now.
+   * Whether an erase that is marked is of this document. One that names every mark there is was written after each of those
+   * erases was asked for: the marks could not be taken away then, and are taken away now.
    */
   private owedFor(view: SealedView<ContextFile>): boolean {
-    const owed = this.deps.mark.read();
-    if (owed === null) return false;
+    const tokens = this.deps.mark.read();
+    if (tokens === null) return false;
     const newer =
       view.state === 'ready' &&
-      owed.length > 0 &&
-      !view.value.turns.some((turn) => owed.includes(turn.id));
+      tokens.every((token) => token !== '' && view.value.after?.includes(token) === true);
     if (newer) this.forgetOwed();
     return !newer;
   }
@@ -240,11 +241,20 @@ export class ContextKeeper {
   }
 
   private write(): Promise<SealedResult<undefined>> {
-    return this.deps.store.record(() => ({
-      kind: 'write',
-      next: { version: CONTEXT_FILE_VERSION, turns: keptOf(this.deps.turns()) },
-      result: undefined,
-    }));
+    return this.deps.store.record(() => {
+      const after = (this.deps.mark.read() ?? [])
+        .filter((token) => token !== '')
+        .slice(0, CONTEXT_LIMITS.marks);
+      return {
+        kind: 'write',
+        next: {
+          version: CONTEXT_FILE_VERSION,
+          turns: keptOf(this.deps.turns()),
+          ...(after.length === 0 ? {} : { after }),
+        },
+        result: undefined,
+      };
+    });
   }
 
   private forgetOwed(): void {
@@ -267,10 +277,8 @@ export class ContextKeeper {
   private async erase(): Promise<void> {
     if (!this.mayExist) return;
     // Said before it is tried: the program may end while it is, or before an erase that failed is tried again.
-    const view = this.deps.store.view();
-    if (view.state !== 'absent') {
-      const ids = view.state === 'ready' ? view.value.turns.map((turn) => turn.id) : [];
-      this.marking(() => this.deps.mark.set(ids));
+    if (this.deps.store.view().state !== 'absent') {
+      this.marking(() => this.deps.mark.set(randomUUID()));
     }
     const removed = await this.deps.store.destroy(this.deps.remove);
     if (removed.ok) {

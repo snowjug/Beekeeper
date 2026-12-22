@@ -127,8 +127,14 @@ export function withBucket(
 export interface Trends {
   /** Of the last day, when enough of it was watched: hours of looks, and the shares of them that were high. */
   day: { hours: number; memoryShare: number; cpuShare: number | null } | null;
-  /** The drive of Windows, when it is filling up: what it loses a day, what is free and in how long it is full at that rate. */
-  drive: { lostBytes: number; days: number; freeBytes: number; fullInDays: number } | null;
+  /** The drive of Windows, when it is filling up: what it lost, what it usually loses a day, what is free and in how long it is full at that rate. */
+  drive: {
+    lostBytes: number;
+    perDayBytes: number;
+    days: number;
+    freeBytes: number;
+    fullInDays: number;
+  } | null;
 }
 
 export function trendsOf(history: TrendHistory, now: number): Trends {
@@ -183,5 +189,5 @@ function driveTrend(history: TrendHistory, now: number): Trends['drive'] {
   const fullInDays = last.free / perDay;
   return fullInDays > TRENDS.driveFullWithinDays
     ? null
-    : { lostBytes, days: days.length, freeBytes: last.free, fullInDays };
+    : { lostBytes, perDayBytes: perDay, days: days.length, freeBytes: last.free, fullInDays };
 }

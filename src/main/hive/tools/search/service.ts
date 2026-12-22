@@ -81,10 +81,14 @@ export interface SearchPorts {
 
 /** The apps of the PC that a name may mean, the closest first, as the system layer finds them (which the Hive does not import). */
 export interface AppSearch {
+  /** `indexedOnly`: do not wait for the packaged apps, answer from what is listed by now. */
   findApps(
     query: string,
     limit?: number,
+    options?: { indexedOnly?: boolean },
   ): Promise<readonly { app: { name: string }; score: number }[]>;
+  /** Waits (at most `waitMs`) until the packaged apps are listed; without it they are taken to be. */
+  packagedAppsListed?(waitMs: number): Promise<boolean>;
 }
 
 export interface UniversalSearch {

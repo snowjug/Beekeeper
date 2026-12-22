@@ -133,7 +133,9 @@ the worst. The roadmap asks for this number to be published with the release.
     (`net use X: \\server\share`) and a file `sharecheck.txt` on it, make a link with `mklink /D "%USERPROFILE%\Documents\Share link" X:\`
     (it needs Developer Mode or an administrator), ask `find files named sharecheck`: the card says nothing matches, and asking to open
     `%USERPROFILE%\Documents\Share link\sharecheck.txt` is refused. This relies on `GetDriveTypeW` saying that `X:` is a network drive,
-    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`.
+    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`. The same with
+    `subst Y: \\server\share` (or `subst Y: X:\`) and a link to `Y:\` is refused too; `npm run verify:windows` asks Windows what a
+    letter that `subst` made stands for (the administrative share of this PC stands in for a server).
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
     `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
     is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File
@@ -636,16 +638,16 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 `npm run test:e2e` runs the flow of steps 1, 2 and 5, and a part of step 3, in the app with a model server of the test on
 this PC (`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
-original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another or
-leaves the screen, a trembling click keeps the translation, and Enter on **Results** takes the keyboard there. What is left
-for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
+original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another,
+leaves the screen or is under the bar, a trembling click keeps the translation, and Enter on **Results** takes the keyboard
+there. What is left for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
 
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
    Hindi by …, on this PC" (or "in the cloud"). Check that the boxes cover their originals at 150 % scaling and on a second
-   monitor, and that none lies on another or leaves the screen: a piece that does not fit is kept in the original, said in
-   the bar and listed in **Results**.
+   monitor, and that none lies on another, leaves the screen or is under the bar: a piece that does not fit is kept in the
+   original, said in the bar and listed in **Results**. The bar stands at the bottom, or else where no translation is.
 2. Press **Show original**, then **Show translation**; **Results** lists the translations (with the keyboard there); **Show
    on the screen** puts the results away again; the ✕ of the bar dismisses the selection; Esc closes the overlay.
 3. Click the selection without moving it, also with a slightly shaky hand: the translation stays. Move or resize it: the
@@ -1178,7 +1180,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
 restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
 arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
-follow-ups of the other steps need the real service and folders.
+follow-ups of the other steps need the real service and folders. `npm run verify:windows` runs steps 8 and 9 against the real files of Windows (`tests/windows/extras/context.windows.test.ts`).
 
 1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
 2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
@@ -1192,6 +1194,9 @@ follow-ups of the other steps need the real service and folders.
 8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
    `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
    conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
+9. With the switch on, ask something, then hold a mark so that it cannot be removed (in PowerShell:
+   `$m = "$env:APPDATA\Beekeeper\context.erase.test"; New-Item -ItemType File -Force $m | Out-Null; $f = [IO.File]::Open($m, 'Open', 'Read', 'ReadWrite')`), start a private session and end it, ask
+   `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
 
 ## HiveMemory
 
@@ -2123,7 +2128,7 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
 
 ### DO-14: Verify whether a fix worked
 
-`npm run verify:windows` ends a program of its own that holds 1 GB with the fix helper (DO-13), measures again from the real counters and checks that the judgement is "improved".
+`npm run verify:windows` ends a program of its own with the fix helper (DO-13) that holds at least 1 GiB, or 6 % of the physical memory when that is more (about 3.8 GiB on a PC with 64 GiB), measures again from the real counters and checks that the judgement is "improved".
 
 1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
    few seconds after, within a few points. The answer of the task says the same and no more.
@@ -2540,7 +2545,7 @@ Set-up: Settings > Doctor on and **Tell me when something needs attention** on; 
 
 ### DO-11: What kept happening over time
 
-`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder. The rest needs hours and Electron:
+`npm run verify:windows` makes a ten-minute record of the real figures, writes it to a folder of its own, reads it back and removes the folder; it also holds a file of the history open in another program and checks that the history stays closed until the file is let go and can be removed. The rest needs hours and Electron:
 
 Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 
@@ -3064,8 +3069,8 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
    `put my files back` work at any time). The question says "Put back 9 files in Downloads?" with **Put them back**; press it. The card says "Put back 9 files", every file is where it was, and the nine folders that the
    sorting made are gone (`Old stuff` was never touched). `undo the sorting` again says that there is nothing to undo.
 4. A file that is not as the sorting left it: sort again, and then put a new file called `budget.xlsx` in Downloads and undo. The sorted `budget.xlsx` stays in `Spreadsheets` (its old place is taken), the new file is
-   not touched, the card says that 1 file stayed ("changed since, not there any more, or the old place is taken"), and the other eight are back. Sort again and delete `Images\photo café.JPG` before the undo: the card says that 1 file
-   stayed, and nothing else is changed; `undo the sorting` again says that there is nothing to undo (a file that is gone is let go of, so that it does not stand in front of an earlier sorting). Sort again, open the sorted
+   not touched, the card says that 1 file stayed for now ("I could not read or move it, or the old place is taken. Say "undo" again to try once more."), and the other eight are back. Sort again and delete `Images\photo café.JPG` before the undo: the card says that 1 file
+   stayed ("changed since, or not there any more"), and nothing else is changed; `undo the sorting` again says that there is nothing to undo (a file that is gone is let go of, so that it does not stand in front of an earlier sorting). Sort again, open the sorted
    `Documents\Q3 report.docx` in Word, add a word and save it (its size and its date change), and undo: that file stays in `Documents` (1 file stayed), as the question said, and the other files are back. Sort again, move `Downloads\Documents` into another folder of the same drive (outside Downloads) and make a junction in its old place with `mklink /J` (the new place is
    its target): `undo the sorting` puts back the files of the other folders, leaves what is in the junction where it is (the card says that those files stayed), and does not read or move anything through the junction.
 5. A name that is taken: put `Report 2026.pdf` in Downloads again, with an older file `Documents\Report 2026.pdf` already in place, and `organize my downloads by type`: the line of `Documents` has no "new folder"
@@ -3090,7 +3095,7 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
 12. The stop: sort a folder with hundreds of files (copy a few hundred small files into Downloads first), press **Move the files** and then the emergency stop (GU-04: Escape twice) while it moves: it stops between two
     files, the card says how far it got ("I was stopped after N of M"), and **Undo** puts back what was moved. Nothing on the disk changes after the stop: no file moves, no folder is made, and the folders that
     were made for files that did not get their turn stay, empty, until the undo takes them away (look at Downloads in File Explorer right after the stop, and again after **Undo**; a stop that came before the first file was moved leaves
-    a change with nothing to undo, and its empty folders stay until you delete them). The same goes for read-only mode
+    a change with nothing to undo, and its empty folders stay until you delete them). A stop or read-only mode that comes while an undo takes those folders away leaves some of them: `undo the sorting` then asks "Remove the empty folders that the sorting made in Downloads?", and they go once you say yes. The same goes for read-only mode
     turned on, or the permission to use files turned off, while it moves (Settings > Guardian): the files that have not moved stay, and the card says "Changes were turned off, so I stopped after N of M". A stop that comes in the
     few milliseconds between the last look at a file and its move, or at a folder and its removal, cannot be hit by hand: unit tests make the stop, and each of the reasons to hold, come at that moment, on a disk in memory and with the native
     module still to load (`tests/unit/main/hive/tools/files/changes/lastWord.test.ts`, `tests/unit/main/system/noReplaceMove.test.ts`), and never on Windows itself.
@@ -3124,7 +3129,7 @@ own, and that was not run on Windows either.
 3. Type `undo the renaming` (a bare `undo` right after the renaming means the renaming, and `undo that` too, for 30 minutes). The question says "Put back the old names of 3 files in Downloads?" with **Put the names back**; press it. The card says "Put back 3 files" and every file has the name that it had, letter for letter.
    `undo the sorting` right after a renaming says "The last change was a renaming" and puts nothing back; `undo the changes` and `put my files back` ask about the last change, whichever it is. `undo the renaming` again says that there is nothing to undo.
 4. The case of letters, and a name that only changes in case: type `rename my files in downloads to lowercase`. The preview lists `Holiday Notes.TXT` → `holiday notes.txt` (the ending too: that is the only change that an ending gets), `Report.PDF` → `report.pdf` and `IMG_1.jpg` → `img_1.jpg`; `report draft.pdf` is
-   not in the list (it is `report draft.pdf` already: "1 file that the steps leave as it is"). Press the button, and read the names in **File Explorer** (a Windows search does not tell case): `holiday notes.txt` and `report.pdf`. If the card says that some files "changed since the preview and kept their names",
+   not in the list (it is `report draft.pdf` already: "1 file that the steps leave as it is"). Press the button, and read the names in **File Explorer** (a Windows search does not tell case): `holiday notes.txt` and `report.pdf`. If the card says that some files "changed since the preview and kept their names", or that the new name is taken now,
    Windows refused to rename a name to itself in other letters, and the way by a name of its own (below) did not work either: write that down, with the name and the file system of the drive, as the finding. The one call that never replaces is tried first; when Windows answers it as a name that is taken (183, 80) or with no access (5), which a review said it does on a path in its long form and which was not seen, the file goes to `.beekeeper-case-`, eight hex digits and its ending in its folder, and from there to the new letters. Look in the folder after each of the steps with `dir /a`: no such name is left. If one is, the card has said so ("left in its folder under a temporary name"); say `undo the renaming`, which puts it back, and write down what happened. Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
    in File Explorer before the undo: the undo leaves that file (the card says that 1 file stayed) and puts the others back.
 5. Several steps in the order that they are said: `rename my files in downloads: replace spaces with underscores, add "2026-" at the start and add the date at the end`. `Holiday Notes.TXT` becomes `2026-Holiday_Notes 2026-11-10.TXT`, with the day that File Explorer shows as its date of change, in the time zone of the PC, as year, month, day.
@@ -3147,6 +3152,7 @@ own, and that was not run on Windows either.
 12. A task that renames (it needs a model, local or cloud): with the same switch on, ask for more than one step, so that the Queen takes it: `first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names`. The task step "Look at the files of downloads to plan giving them
     other names: replace "IMG" with "Holiday"" runs (Guardian asks once for the permission to read files); nothing is renamed yet. The question says "Rename N files in Downloads: replace "IMG" with "Holiday"", then "Steps: …", the first old and new names (`"IMG_1.jpg" -> "Holiday_1.jpg"`) and the files that stay, with nothing cut with "…". Say yes: the names are as the question said, and
     `undo the renaming` puts the old names back. Then ask the task for a plan that Windows would refuse (`add "a/b" at the start` is no step that the tool takes: the model is told so and nothing happens), and for steps that make a name that is taken (the card says "whose new name is taken"). Ask it for eight replacements of long words (sixty letters each): the task is told that the steps are too long to ask about, no question is asked and nothing is renamed.
+13. More files than one renaming takes: copy 600 small files of one kind (more than a minute old) into Downloads and type `add "x-" to the start of the names of my files in downloads`. The first card says that this is only the first part of the files and to ask for the same again when it is done; press the button: 500 files are renamed. Say the same words again: the preview lists only files that have no "x-" yet, and says that 500 files were renamed so already; after the button every file has one "x-" (none has two). Then say the words a third time: now every name would get another "x-", which the preview shows; close the question.
 
 ### TO-08: Duplicate file detection
 
@@ -3173,7 +3179,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
    Add `Slides` with the kinds `pptx, key` and no words: "2. Slides" with ".pptx and .key files". Press the arrow of rule 2 (**Move the rule for Slides up**): the two swap, and the arrow of the first rule is grey. Press it again on the other
    one to put them back in order, and remove a rule with its bin button and add it again. Quit Beekeeper from the tray icon and start it again: the rules are as they were (they are in `settings.json` in the folder of Beekeeper's data).
 2. What a rule refuses, each with a red line under the fields that says why, and nothing saved (look at `settings.json` after each, or at the list): an empty folder; `Work\Invoices`, `Tax:2026` and `All*` ("A folder name cannot have any of these"); `Tax.` ("cannot end with a dot or a space");
-   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
+   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); `Tax  papers` with two spaces, or a name with a zero-width space pasted into it ("can hold only what shows on the screen"); kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
    the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most". The folder field takes 60 characters and no more: a longer name that is pasted into it is cut at 60 (one written by hand into the file is step 8).
 3. With the two rules of step 1 in place, say `organize my downloads`. The first card says "Sort Downloads by your rules, then by kind of file"; the second lists **Invoices** · 2 files · new folder (`Invoice March.pdf`, `amazon RECEIPT.pdf`), **Slides** · 2 files (`deck.pptx`, `talk.KEY`), **Documents** · 1 file (`holiday.pdf`),
    **Images** · 1 file and **Other** · 1 file; the third asks "Move 7 files into 5 folders in Downloads?". Press **Move the files**: the files are where the card said, `talk.KEY` kept its capitals, and Downloads has no other new folder. Say `undo the sorting`, press **Put them back**: every file is where it was
@@ -3186,7 +3192,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
    where it was. Put the files back: the folder stays, with `old.pdf`. A rule whose folder is `Downloads` itself puts its files in `Downloads (sorted)`. A rule whose folder is a junction to somewhere else, or a file with that name, leaves its files where they are ("1 file whose folder is taken by something else") and puts nothing through the junction.
 7. The footer under the rules says what they do; with **Organize files and folders** off, it adds that they are used when that is on. Switch it off and say `organize my downloads`: the bar says that organizing files is off and where to turn it on; the rules are still in the list.
 8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a folder name of 61 characters, a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
-   anything was said about it, and put the file right again.
+   anything was said about it, and put the file right again. A rule whose folder has two spaces in a row is not such a mistake: it comes back with one, and the other settings stay.
 9. The history and the audit log: `organize my downloads` is in History with the first line of its answer ("Sort Downloads by your rules, then by kind of file") and no file name or folder of a rule; the audit entries are the ones of TO-06 (no file name, no name of a rule's folder).
 
 ### TO-13: Document summarization
@@ -3289,18 +3295,18 @@ and one that is marked as private is not (the model is a stand-in), and the end-
 
 1. Copy a rude sentence in Notepad and keep Notepad open. Type `make what I copied more polite`: a card "Rewritten to be polite" shows the new wording as plain text, and under it "By …, on this PC. Your clipboard is unchanged." Paste in Notepad: it is still your sentence. Press the card's Copy button and paste: it is the new wording.
 2. `translate my clipboard into Hindi`, `fix the grammar of my clipboard` and `summarize my clipboard` each give a card of their own. `translate my clipboard` asks which language; `translate my clipboard into Klingon` says that it cannot, and names the languages. Say `copy that` right after an answer: the clipboard holds the answer. History holds your words and that it was done, nothing of the text or the answer.
-3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history`, then `translate clipboard item 2 into French` and `summarize item 1`: each card is about that item. `summarize item 1` without the list shown just before is not taken for this.
+3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history` and then `summarize item 1`: the card is about the first item of the list. Then `translate clipboard item 2 into French`: the card is about the second. A bare item number counts only right after the list was shown; after anything else, name the clipboard, as in `summarize clipboard item 1`.
 4. Left alone: copy a password with the copy button of your password manager and type `summarize my clipboard`: "That copy is left alone". Copy a key (`sk-` followed by 32 letters and digits) in Notepad and ask again: the same. Copy text in Notepad, close Notepad and ask: "I cannot tell where that was copied from" (write down if it answers instead). Copy a picture and ask: "There is no text on the clipboard".
 5. A dictation paste: copy a password with your password manager, dictate a sentence into Notepad (the paste puts your earlier copy back) and type `summarize my clipboard`: a password that looks like one is left alone. Write down what happens with a passphrase of plain words.
 6. Rewrite a sentence that holds `https://example.com`: the address is as it was, and nothing in the card can be clicked.
-7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud". With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
+7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud", and `copy that` then puts it on the clipboard (History says "Copied the last answer" and nothing of it). With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
 8. Read-only mode (GU-10) on: a model on this PC still answers, a cloud model is refused. In a private session (GU-14) the audit log has no words for it; otherwise it has "Giving N characters of what was copied to … on this PC" and no word of the text.
 
 ### TO-18: Cross-application content transfer
 
 Set-up: the packaged app on a Windows 11 PC with **Paste into other apps** switched on in Settings > Tools (off at a fresh install: look first that `paste what I copied into Notepad` says "Pasting into other apps is off"). Notepad, Word (or
 WordPad), a browser, Windows Terminal or a Command Prompt, VS Code if you have it. Nothing of this was run on Windows when it was written. `npm run verify:windows` checks with the real window classes that a console window is never pasted
-into.
+into, and pastes a copy and a selection from one small app of its own into another with the engine and adapters of the app.
 
 1. Copy a sentence in Notepad, open an empty Word document and click in it. Type `paste what I copied into Word`: a card "Paste into winword?" shows the window's title, how much and the beginning of the text, and says that your clipboard is
    not changed. Press **Paste**: Word comes to the front and the sentence is where the cursor was; the bar says "Sent to winword". History holds your words and that it was asked, nothing of the text.
@@ -3308,12 +3314,15 @@ into.
 3. With **Remember what I copy** on and two copies kept, `show my clipboard history`, then `paste item 2 into Notepad`: item 2 is pasted, and pasting once more by hand (Ctrl+V) gives item 2 again.
 4. The wrong window: close Word, keep a browser tab titled "Reset your password" open and ask `paste what I copied into Word`: "I see no open window of word", and nothing moves. Minimize Notepad and ask for it: "notepad is minimized".
 5. Never: ask to paste into the Command Prompt (`cmd`), Windows Terminal (`windows terminal`), a Python console, `file explorer`, a remote desktop window and your password manager: each is refused and nothing is typed. With two lines copied,
-   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused.
+   `paste what I copied into VS Code` is refused; with one line it works. A program started "as administrator" is refused (with Beekeeper started as usual; a Beekeeper that you run as administrator can paste into it).
 6. Changed since the question: ask to paste into Notepad, then copy something else before pressing **Paste**: "The clipboard changed". Ask again, switch Notepad to another file (another tab) before pressing it: "The window changed".
 7. Guardian: give Notepad **Never** in Settings > Guardian > Rules for apps: "Guardian does not allow this". Read-only mode on: the paste is refused before it asks. In a private session (GU-14) the audit log has no words for the paste; otherwise
    it has "Pasting N characters of what was copied into notepad" and no word of the text.
 8. A browser: ask to paste into the browser with the cursor in the address bar: the card warns that the text goes to the search suggestions there.
 9. Held keys: press **Paste** while holding Ctrl or Shift: nothing is pasted, or it waits until you let go (write down which).
+10. A selection: select a sentence in the browser, open the bar over it and type `copy the selected text into Notepad`: the browser stays selected, the bar stays, the card says "selected in chrome" and that your clipboard now holds it; **Paste** puts it in
+    Notepad. `copy the selected text from Word into Notepad` with text selected in a Word window behind others does the same. With nothing selected: "Nothing was copied". In VS Code and in a Command Prompt: nothing is pressed (a running
+    command keeps running).
 
 ### TO-10: Window management and arrangement
 
@@ -3479,7 +3488,7 @@ Set-up: Settings > Tools > **Meetings and daily routines** on. It is the daily b
 
 1. Say (or type) `start a meeting for 2 minutes`: "Meeting started", with a button for focus mode (nothing starts by itself). Two minutes later the timer "Meeting ends" rings.
 2. `meeting note: we ship on Friday` and `action item: send the report` by voice: each says it was noted, and `show my notes` lists them as "Meeting <time>: ..." and "Action (meeting <time>): ...".
-3. `end the meeting`: the summary has both, and the button **Remind me tomorrow: send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
+3. `end the meeting`: the summary has both (action items numbered), and the button **Remind me tomorrow (item 1): send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
 4. `wrap up my day`: tomorrow's reminders, the timers still to come today and the notes of today.
 5. Switch the tool off: `start a meeting` goes where it went before (it may open an app called "meeting") and says that the switch is off.
 

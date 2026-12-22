@@ -112,6 +112,17 @@ describe('app.ts puts the everyday tools in', () => {
     expect(summaries).toContain('audit: summaryAudit(');
   });
 
+  it('tells them when "Keep questions on this PC" turns, so that a summary that a model in the cloud is writing ends at once', () => {
+    const conditions = everyNode(app).flatMap((node) =>
+      ts.isIfStatement(node) &&
+      node.thenStatement.getText(app).replace(/\s+/g, '') === '{hiveTools.refresh();}'
+        ? [node.expression.getText(app)]
+        : [],
+    );
+    expect(conditions).toHaveLength(1);
+    expect(conditions[0]).toContain('next.ai.localOnly !== previous.ai.localOnly');
+  });
+
   it('writes the record of what was moved to a document of its own in the folder of the data of the user, which is checked as it is read', () => {
     const stores = givenTo('JsonStore').filter((store) =>
       (store['filePath'] ?? '').includes('file-changes.json'),
@@ -121,6 +132,8 @@ describe('app.ts puts the everyday tools in', () => {
       filePath: "join(paths.userData, 'file-changes.json')",
       defaults: 'emptyJournal',
       parse: 'parseJournalFile',
+      // Written ahead of every move, so the move that is on the disk when it returns.
+      durable: '{ move: createDurableMove() }',
     });
   });
 

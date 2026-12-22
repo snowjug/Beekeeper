@@ -9,7 +9,7 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
-import { asksThisPc, keepsWords } from '../commands/lib/thisPc';
+import { asksThisPc, handsOnWhatIsFound, keepsWords } from '../commands/lib/thisPc';
 import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -125,12 +125,12 @@ function readings(text: string): string[] {
 }
 
 /**
- * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they are a task of several steps ("… and email it"), words about the
- * user's own things, since she plans with a model that is given the words.
+ * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they go on to hand on what is found ("… and send it to sam"), words
+ * about the user's own things, since she plans with a model that is given the words.
  */
 function keptFromTheQueen(text: string): boolean {
   return readings(text).some(
-    (read) => asksThisPc(read) || (keepsWords(read) && !inSeveralSteps(text)),
+    (read) => asksThisPc(read) || (keepsWords(read) && !handsOnWhatIsFound(read)),
   );
 }
 
@@ -196,6 +196,16 @@ export class AssistantService {
   private turns: ConversationTurn[] = [];
   /** The last answer and whose it is: the row of the history of the request that it answers, so that a delete of the row takes the answer out whatever the turns are (they are five). */
   private last: { text: string; owner: AnswerOwner } | null = null;
+  /**
+   * The confirm cards of the newest request, with its run, the generation it was made in and its row: what one of them comes to, once it is agreed to, is what "copy that" means (`noteSettled`) as long as
+   * no other request has begun.
+   */
+  private asked: {
+    confirmIds: ReadonlySet<string>;
+    run: AbortController;
+    generation: number;
+    row: string | null;
+  } | null = null;
   /** The answers that are being written, by their cards: the row of the request is known only when its turn is made, after the answer has begun. */
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
@@ -243,6 +253,27 @@ export class AssistantService {
 
   getLastAnswerText(): string | null {
     return this.last?.text ?? null;
+  }
+
+  /**
+   * An action that was agreed to on its confirm card has run and says what it did, such as the text that a model in the cloud wrote once it was agreed to. That is what "copy that" means when the card is one of
+   * the newest request: nothing is taken once another request has begun, also one that is not over yet, nor for a request that was forgotten or deleted from the history since.
+   */
+  noteSettled(confirmId: string, card: Card): void {
+    const asked = this.asked;
+    if (asked === null || !asked.confirmIds.has(confirmId)) return;
+    if (this.abort !== asked.run || this.generation !== asked.generation) return;
+    this.noteAnswer([card], asked.row);
+  }
+
+  private noteAnswer(cards: readonly Card[], row: string | null): void {
+    const answer = answerTextOf(cards);
+    if (answer) {
+      this.last = { text: answer, owner: { row, withdrawn: false } };
+    } else if (cards.some((card) => card.sensitive === true)) {
+      // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
+      this.last = null;
+    }
   }
 
   /**
@@ -340,6 +371,9 @@ export class AssistantService {
     }
     if (this.last !== null && this.last.owner.row !== null && going.has(this.last.owner.row)) {
       this.last = null;
+    }
+    if (this.asked !== null && this.asked.row !== null && going.has(this.asked.row)) {
+      this.asked = null;
     }
     const kept = this.turns.filter(
       (turn) => turn.historyId === undefined || !going.has(turn.historyId),
@@ -583,12 +617,13 @@ export class AssistantService {
     if (current) {
       this.turns = [...this.turns, turn].slice(-MAX_TURNS);
       this.deps.conversationChanged?.();
-      const answer = answerTextOf(result.cards);
-      if (answer) {
-        this.last = { text: answer, owner: { row, withdrawn: false } };
-      } else if (result.cards.some((card) => card.sensitive === true)) {
-        // An answer that holds what the user keeps private has no text for "copy that": the one before it is not given instead.
-        this.last = null;
+      this.noteAnswer(result.cards, row);
+      // Only the newest request: one that was replaced while it ran does not take the place of the one that was said after it.
+      if (this.abort === controller) {
+        const confirmIds = result.cards.flatMap((card) =>
+          card.kind === 'confirm' ? [card.confirmId] : [],
+        );
+        this.asked = { confirmIds: new Set(confirmIds), run: controller, generation, row };
       }
     }
 

@@ -11,6 +11,8 @@ export const CONTEXT_LIMITS = {
   idChars: 100,
   placeChars: 200,
   fileBytes: 8_000,
+  /** Marks of erases that a document names (more than this many left in place, and it is erased at the next start). */
+  marks: 16,
 } as const;
 /** How long after its request a restored turn is used. */
 export const CONTEXT_KEEP_MS = 30 * 60 * 1000;
@@ -47,6 +49,8 @@ export const ContextFileSchema = z
   .object({
     version: z.literal(CONTEXT_FILE_VERSION),
     turns: z.array(KeptTurnSchema).max(CONTEXT_LIMITS.turns),
+    /** The tokens of the marks of erases that were there when this was written: none of those erases is of this document. */
+    after: z.array(z.string().max(64)).max(CONTEXT_LIMITS.marks).optional(),
   })
   .strict();
 

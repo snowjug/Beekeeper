@@ -3,7 +3,6 @@
  * given. Each feature has its own switch in Settings > Tools (all off), which its service looks at for every call, and which decides whether its
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
-import { win32 } from 'node:path';
 import { isOffLimits } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
@@ -36,6 +35,7 @@ import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
+import { directoryNameOf, folderNamed, foldersOf } from './userFolders';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
 import { registerWorkspacesHandlers } from './workspaces/handlers';
@@ -85,7 +85,10 @@ export interface HiveToolsDeps {
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
   /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
-  transfer?: Pick<TransferDeps, 'windows' | 'pasteKeys' | 'programsOfName' | 'mayPaste' | 'audit'>;
+  transfer?: Pick<
+    TransferDeps,
+    'windows' | 'pasteKeys' | 'copyKeys' | 'holdBar' | 'programsOfName' | 'mayPaste' | 'audit'
+  >;
 }
 
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
@@ -213,6 +216,7 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
   const journal = createUndoJournal({ storage: ports.storage, isPrivate: ports.isPrivate, now });
   // Sorting, renaming, undoing and removing copies are one at a time, whichever engine does them.
   const oneAtATime = createOneAtATime();
+  const userFolders = () => foldersOf(deps.files);
   const engine = createFileChanges({
     ops: ports.ops,
     roots: () => deps.files.roots(),
@@ -223,10 +227,18 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     newId: ports.newId,
     hold,
     rules: () => deps.settings().tools.downloadRules,
+    // The rules are for the folder that Windows calls Downloads, whatever its directory is called.
+    isDownloads: (root) =>
+      folderNamed(userFolders(), 'Downloads')?.path.toLowerCase() === root.toLowerCase(),
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
     oneAtATime,
   });
-  const folders = (): string[] => deps.files.roots().map((root) => win32.basename(root));
+  const folders = (): string[] => userFolders().map((folder) => folder.name);
+  // The engines find a folder by the name of its directory, which for a folder that was moved is not the name that a request says.
+  const onDisk = <R extends { folder: string }>(request: R): R => ({
+    ...request,
+    folder: directoryNameOf(userFolders(), request.folder),
+  });
   const holdCopies = holdOf(deps, 'duplicates');
   const copies =
     ports.copies === undefined
@@ -252,13 +264,25 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
   return {
     service: {
       ...engine,
+      plan: (request, owner, signal, asker) => engine.plan(onDisk(request), owner, signal, asker),
+      planRename: (request, owner, signal, asker) =>
+        engine.planRename(onDisk(request), owner, signal, asker),
+      survey: (folder, signal) => engine.survey(directoryNameOf(userFolders(), folder), signal),
       unavailable: hold,
       folders,
       hasRules: () => deps.settings().tools.downloadRules.length > 0,
     },
     ...(copies === undefined
       ? {}
-      : { duplicates: { ...copies, unavailable: holdCopies, folders } }),
+      : {
+          duplicates: {
+            ...copies,
+            find: (request, owner, signal, asked) =>
+              copies.find(onDisk(request), owner, signal, asked),
+            unavailable: holdCopies,
+            folders,
+          },
+        }),
     refresh() {
       copies?.recheck();
     },
@@ -369,7 +393,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
         });
 
   // The tools that change the files of the user: always made (the kits of the bees name them, and a test names every tool that there is), offered only when the engine is there and the switch is on.
-  const changeTools = createFileChangeTools(changes?.service, () => deps.files.roots());
+  const changeTools = createFileChangeTools(changes?.service, () => foldersOf(deps.files));
   // The tools for windows, focus mode and workspaces, made and offered as those are.
   const pcTools = createPcTools({
     focusActive: () => focus?.status().active === true,
@@ -452,9 +476,11 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     noteForeground() {
       windows?.noteForeground();
+      transfer?.noteForeground();
     },
     refresh() {
       changes?.refresh();
+      summaries?.refresh();
       clipboard?.refresh();
       windows?.refresh();
       workspaces?.refresh();

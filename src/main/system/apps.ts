@@ -38,7 +38,12 @@ import {
 
 export type AppsApi = Pick<
   SystemApi,
-  'findApps' | 'findAppsByProgram' | 'launchApp' | 'findOpenApps' | 'closeApp'
+  | 'findApps'
+  | 'findAppsByProgram'
+  | 'launchApp'
+  | 'findOpenApps'
+  | 'closeApp'
+  | 'packagedAppsListed'
 > & {
   /** Rescans the Start menu in the background-friendly way; resolves with the number of indexed apps. */
   refreshApps(): Promise<number>;
@@ -477,11 +482,21 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   }
 
   return {
-    async findApps(query, limit = 5): Promise<AppMatch[]> {
+    async packagedAppsListed(waitMs) {
+      await index.snapshot();
+      await index.waitForUwp(waitMs);
+      return index.isUwpLoaded;
+    },
+
+    async findApps(query, limit = 5, options): Promise<AppMatch[]> {
       const text = query.trim();
       if (text === '') return [];
       let matches = rankApps(text, await index.snapshot(), limit);
-      if (!index.isUwpLoaded && (matches[0]?.score ?? 0) < STRONG_MATCH_SCORE) {
+      if (
+        options?.indexedOnly !== true &&
+        !index.isUwpLoaded &&
+        (matches[0]?.score ?? 0) < STRONG_MATCH_SCORE
+      ) {
         await index.waitForUwp(uwpWaitMs);
         matches = rankApps(text, await index.snapshot(), limit);
       }

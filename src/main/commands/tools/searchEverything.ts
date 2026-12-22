@@ -23,7 +23,7 @@ import { SECOND_STEP } from './summarizeDocument';
 
 const ALL_PLACES = String.raw`(?:everything|everywhere|(?:all\s+(?:of\s+)?)?my\s+(?:stuff|things))`;
 const WHAT = String.raw`(?:\s+(?:for|about)\s+(.+))?`;
-const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?`;
+const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+|of\s+)?`;
 /** Each with the score of what it takes: "... on my pc" gives way to the file search, which takes it at more. */
 const PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
   [new RegExp(String.raw`${LOOK}${ALL_PLACES}${WHAT}$`), 0.98],
@@ -75,11 +75,15 @@ const fromVerb = (part: string): string => {
 /** A search of this PC whose words say what none of the patterns do: it is answered here, and never falls through to what sends words out. */
 const UNCLEAR = { slots: { query: '', unclear: true as const }, score: 0.55 };
 
+/** "do a search on my pc for x": the same as "search on my pc for x", with nothing of it left undone. */
+const DO_A_SEARCH = /^(?:do|run|perform)\s+(?:me\s+)?(?:a\s+|another\s+)?(?=search\b)/;
+
 /** What is looked for, and whether more was asked than is done. */
-function lookedFor(text: string): {
+function lookedFor(said: string): {
   slots: { query: string; rest?: true; unclear?: true };
   score: number;
 } {
+  const text = said.replace(DO_A_SEARCH, '');
   if (/^find\s+and\s+replace\b/.test(text)) return UNCLEAR;
   // What is in quotes is what is looked for, whatever it says.
   const second = SECOND_STEP.exec(maskQuotes(text));

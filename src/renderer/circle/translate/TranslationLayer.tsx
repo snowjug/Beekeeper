@@ -1,16 +1,17 @@
 import { useEffect, useLayoutEffect, useRef, useState, type CSSProperties } from 'react';
 import { Button, IconButton } from '@renderer/components/Button';
 import { TRANSLATE_LANGUAGES } from '@shared/circle/translate';
-import type { Rect, Size } from '@shared/geometry';
+import { rectIntersection, type Rect, type Size } from '@shared/geometry';
 import { useController } from '../context';
 import { useCircleStore, type TranslateState } from '../store';
 import {
-  barAtTop,
   fontSizes,
   MAX_FONT,
   MIN_FONT,
   minimumBoxes,
+  onlyInResults,
   PAD,
+  placeBar,
   placeBoxes,
   rowRoom,
   type Measured,
@@ -190,6 +191,7 @@ export function TranslationLayer() {
       />
     );
   }
+  const band = translate.drawn?.bar?.band ?? null;
   return (
     // What the boxes say is read out from the results, where it is one list.
     <div
@@ -198,7 +200,7 @@ export function TranslationLayer() {
       data-testid="circle-translation"
     >
       {layout.boxes.map((box, index) =>
-        box ? (
+        box && !(band && rectIntersection(box, band)) ? (
           <div
             key={index}
             lang={translate.language}
@@ -229,25 +231,30 @@ export function TranslationBar() {
   const shown = translate.status === 'done' && translate.of === result && !sheetOpen;
   const toggle = useRef<HTMLButtonElement>(null);
   const bar = useRef<HTMLDivElement>(null);
-  const [atTop, setAtTop] = useState(false);
   const drawn = translate.status === 'done' ? translate.drawn : undefined;
+  const boxes = drawn?.boxes;
+  const place = drawn?.bar;
+  const hidden = translate.status === 'done' && translate.hidden;
+  const crowded = hidden ? 0 : onlyInResults(drawn);
   // The results that had the focus are gone: the bar that takes their place takes it.
   useEffect(() => {
     if (shown) toggle.current?.focus();
   }, [shown]);
+  // Measured again when what it says changes: the notice of pieces left out can make it larger, or wrap it.
   useLayoutEffect(() => {
-    if (!bar.current || !drawn) return;
+    if (!bar.current || !boxes) return;
+    const { width, height } = bar.current.getBoundingClientRect();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
-    setAtTop(barAtTop(bar.current.getBoundingClientRect(), drawn.boxes, viewport));
-  }, [shown, drawn]);
+    controller.translationBarPlaced(boxes, placeBar({ width, height }, boxes, viewport));
+  }, [controller, shown, boxes, crowded, hidden]);
   if (!shown || translate.status !== 'done') return null;
-  const crowded = translate.hidden ? 0 : (drawn?.crowded ?? 0);
   return (
     <div
       ref={bar}
       role="group"
       aria-label="Translation"
-      className={`bk-glass fixed left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-[24px] px-4 py-2 text-[13px] ${atTop ? 'top-6' : 'bottom-6'}`}
+      className={`bk-glass fixed left-1/2 z-30 flex w-max max-w-[calc(100%-2rem)] -translate-x-1/2 flex-wrap items-center justify-center gap-2 rounded-[24px] px-4 py-2 text-[13px] ${place ? '' : 'bottom-6'}`}
+      style={place ? { top: place.top } : undefined}
     >
       <span className="font-semibold">
         AI translation into {TRANSLATE_LANGUAGES[translate.language].name}

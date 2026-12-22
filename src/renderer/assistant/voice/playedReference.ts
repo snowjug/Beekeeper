@@ -83,5 +83,7 @@ export class PlayedReference implements ReferenceTap {
         clip.next += piece;
       }
     }
+    // What was handed over entirely is let go of: it takes no room of the bound, and gives none.
+    this.clips = this.clips.filter((clip) => clip.next < clip.samples.length);
   }
 }

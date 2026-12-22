@@ -123,6 +123,7 @@ import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
 import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createHiveTools } from './hive/tools/compose';
+import type { UserFolder } from './hive/tools/ports';
 import { focusView } from './hive/tools/focus/handlers';
 import { focusStop } from './hive/tools/focus/stop';
 import { createWebTools } from './hive/web/tools';
@@ -182,6 +183,7 @@ import { createCommandRunner } from './system/commandRunner';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyPasteTarget } from './system/pasteTarget';
 import { createLazyWindowProbe } from './system/windowProbe';
+import { createDurableMove } from './system/win32Move';
 import { trackCommandRuns, trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -382,6 +384,10 @@ export function bootstrap(mainDir: string): AppContext {
     // What was agreed to, with a click or a countdown, is not done once read-only mode is on.
     readOnly: () => settings.get().guardian.readOnly,
     onSettled: (event) => {
+      // What an agreed-to action came to (the text that a model in the cloud wrote, for one) is what "copy that" means.
+      if (event.status === 'executed' && event.card !== undefined) {
+        assistantService.noteSettled(event.confirmId, event.card);
+      }
       const replacement = replacementForSettled(event, statusCard);
       if (replacement === null) return;
       windows.send('assistant', 'assistant:cardUpdate', {
@@ -1253,10 +1259,18 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
-  const userFolders = (): string[] =>
-    (['documents', 'desktop', 'downloads', 'pictures'] as const).flatMap((name) => {
+  // Each with the name that Windows knows it by, which it keeps when it is moved to a directory of another name.
+  const userFolders = (): UserFolder[] =>
+    (
+      [
+        ['documents', 'Documents'],
+        ['desktop', 'Desktop'],
+        ['downloads', 'Downloads'],
+        ['pictures', 'Pictures'],
+      ] as const
+    ).flatMap(([id, name]) => {
       try {
-        return [app.getPath(name)];
+        return [{ name, path: app.getPath(id) }];
       } catch {
         return [];
       }
@@ -1308,6 +1322,8 @@ export function bootstrap(mainDir: string): AppContext {
     defaults: emptyJournal,
     parse: parseJournalFile,
     logger,
+    // What is about to be moved is on the disk before anything is moved, so that a power cut cannot leave a change that nothing can take back.
+    durable: { move: createDurableMove() },
   });
   // The workspaces of the user (a name for a few apps, files and pages that are opened together): a document of the user data folder with what the user wrote or what was taken from the screen (names of
   // programs, paths of files, addresses of pages), never the text of a document. A file that is not one is put aside by the store and not written over.
@@ -1326,6 +1342,8 @@ export function bootstrap(mainDir: string): AppContext {
   // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
   const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
+  // And the probe that says which window is in front, so that "the selected text" can be taken from it the first time the bar is opened.
+  void toolsWindowProbe.foregroundNow?.();
   const fileOps = createDiskFileOps({
     fs: diskFs,
     flags: createLazyFileFlagsPort(),
@@ -1462,6 +1480,9 @@ export function bootstrap(mainDir: string): AppContext {
         blocksInput: (window) => pasteTarget.blocksInput(window),
       },
       pasteKeys: (guard) => pasteTarget.pasteKeys(guard),
+      copyKeys: (guard) => pasteTarget.copyKeys(guard),
+      // The bar stays while the selection is copied in another window, and has the keys again after.
+      holdBar: () => assistant.holdBlur(),
       programsOfName: programsOfKnownApp,
       mayPaste: pasteRules({ guardian: () => settings.get().guardian, programsOf }),
       audit: transferAudit({
@@ -1781,13 +1802,14 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       doctorHistory.modeChanged();
     }
-    // A switch of the everyday tools turned, or read-only mode or the permission to use files did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, a
-    // search for copies that may not go on stops reading, and the windows that are being arranged or put back are ended (the service looks at the switch and at the mode again at every window,
-    // and this is what tells it at once).
+    // A switch of the everyday tools turned, or read-only mode, the permission to use files or "Keep questions on this PC" did: the clipboard history starts, stops, or forgets what it kept, now, and not at
+    // its next look, a search for copies that may not go on stops reading, a summary that a model may no longer write is ended, and the windows that are being arranged or put back are ended (the service
+    // looks at the switch and at the mode again at every window, and this is what tells it at once).
     if (
       JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
       next.guardian.readOnly !== previous.guardian.readOnly ||
-      next.guardian.fileAccess !== previous.guardian.fileAccess
+      next.guardian.fileAccess !== previous.guardian.fileAccess ||
+      next.ai.localOnly !== previous.ai.localOnly
     ) {
       hiveTools.refresh();
     }

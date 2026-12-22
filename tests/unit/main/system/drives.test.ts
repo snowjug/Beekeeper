@@ -8,15 +8,26 @@ import {
 } from '@main/system/drives';
 import type { KoffiLike } from '@main/system/win32';
 
-/** The raw call, answering by the root that it is given as Windows would: the root is UTF-16 ended by a zero. */
-function windows(types: Record<string, number>): Win32Drives & { roots: string[] } {
+/**
+ * The raw calls, answering by the name that they are given as Windows would: names are UTF-16 ended by a zero. A letter that is not listed in `devices` stands for a volume of a disk; `null` is a call
+ * that fails.
+ */
+function windows(
+  types: Record<string, number>,
+  devices: Record<string, string | null> = {},
+): Win32Drives & { roots: string[] } {
   const roots: string[] = [];
+  const text = (name: Buffer): string => name.toString('utf16le').replace(/\0$/, '');
   return {
     roots,
     getDriveTypeW(root) {
-      const text = root.toString('utf16le').replace(/\0$/, '');
-      roots.push(text);
-      return types[text.toLowerCase()] ?? 1;
+      roots.push(text(root));
+      return types[text(root).toLowerCase()] ?? 1;
+    },
+    queryDosDeviceW(name, target) {
+      const device = devices[text(name).toLowerCase()];
+      if (device === null) return 0;
+      return target.write(`${device ?? '\\Device\\HarddiskVolume3'}\0\0`, 'utf16le') / 2;
     },
   };
 }
@@ -78,17 +89,61 @@ describe('the kind of a drive', () => {
       getDriveTypeW: () => {
         throw new Error('the call failed');
       },
+      queryDosDeviceW: () => 0,
     });
     expect(await port.kindOf('C:\\')).toBe('unknown');
   });
 
-  it('is bound to GetDriveTypeW of kernel32', () => {
+  it('is bound to GetDriveTypeW and QueryDosDeviceW of kernel32', () => {
     const func = vi.fn((_definition: string) => () => 3);
     const load = vi.fn((_library: string) => ({ func }));
     const bound = bindWin32Drives({ load });
     expect(load).toHaveBeenCalledWith('kernel32.dll');
     expect(func).toHaveBeenCalledWith('uint32 GetDriveTypeW(void *lpRootPathName)');
+    expect(func).toHaveBeenCalledWith(
+      'uint32 QueryDosDeviceW(void *lpDeviceName, void *lpTargetPath, uint32 ucchMax)',
+    );
     expect(bound.getDriveTypeW(Buffer.alloc(0))).toBe(3);
+  });
+});
+
+// c-win 055945 F2: a SUBST looks like a fixed disk whatever it stands for.
+describe('the kind of a letter that SUBST made', () => {
+  it.each([
+    ['a share', '\\??\\UNC\\server\\share', 'remote'],
+    ['a folder of a mapped letter', '\\??\\Z:\\folder', 'remote'],
+    ['a folder of a disk of this PC', '\\??\\C:\\work', 'local'],
+    ['a volume of this PC', '\\??\\Volume{0f1e2d3c-0000-0000-0000-100000000000}\\', 'local'],
+    ['a redirector of the network', '\\Device\\Mup\\server\\share', 'remote'],
+    ['something else of the system', '\\??\\GLOBALROOT\\Device\\Mup\\server', 'unknown'],
+    ['a chain that comes round', '\\??\\X:\\', 'unknown'],
+  ] as const)('that stands for %s is judged by it', async (_what, device, kind) => {
+    const port = createDrivePort(windows({ 'x:\\': 3, 'c:\\': 3, 'z:\\': 4 }, { 'x:': device }));
+    expect(await port.kindOf('X:\\')).toBe(kind);
+  });
+
+  it('is unknown when Windows cannot say what the letter stands for', async () => {
+    const port = createDrivePort(windows({ 'x:\\': 3 }, { 'x:': null }));
+    expect(await port.kindOf('X:\\')).toBe('unknown');
+  });
+
+  it('is not a fixed drive when it stands for a share or a memory stick', async () => {
+    const native = windows(
+      { 'x:\\': 3, 'y:\\': 3, 'e:\\': 2 },
+      { 'x:': '\\??\\UNC\\server\\share', 'y:': '\\??\\E:\\' },
+    );
+    const isFixed = createLazyFixedDrives({
+      platform: 'win32',
+      load: () =>
+        Promise.resolve({
+          load: () => ({
+            func: (definition: string) =>
+              definition.includes('GetDriveTypeW') ? native.getDriveTypeW : native.queryDosDeviceW,
+          }),
+        } as unknown as KoffiLike),
+    });
+    expect(await isFixed('X:\\file.txt')).toBe(false);
+    expect(await isFixed('Y:\\file.txt')).toBe(false);
   });
 });
 

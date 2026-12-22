@@ -256,6 +256,7 @@ describe('a rename that only changes the letters, over a Windows that refuses th
       ok: true,
       restored: 0,
       left: 1,
+      kept: 1,
       stoppedBy: null,
     });
     made.ops.unknown.clear();
@@ -345,7 +346,13 @@ describe('the undo of a case-only rename of a file that was changed since', () =
     await lowercase(w);
     w.ops.edit(TO, 2 * KB, NOW);
     w.ops.unreadable.add(w.ops.key(DOWNLOADS));
-    expect(await undoLast(w)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+    expect(await undoLast(w)).toEqual({
+      ok: true,
+      restored: 0,
+      left: 1,
+      kept: 1,
+      stoppedBy: null,
+    });
     expect(w.changes.lastChange()).not.toBeNull();
   });
 });
@@ -448,6 +455,7 @@ describe('a file that waits is taken back only through the folder that was chang
       ok: true,
       restored: 0,
       left: 1,
+      kept: 1,
       stoppedBy: null,
     });
     expect(ops.pathOf(id)).toBe(WAITING);
@@ -504,7 +512,7 @@ describe('what is said of a file that is left under its name of the wait', () =>
     );
     expect(card.title).toBe('No file was put back');
     expect(card.detail).toBe(
-      '1 file stayed where it is: changed since, not there any more, or the old place is taken. 1 file is left in its folder under a temporary name that begins with .beekeeper-case-: say "undo" again to put it back.',
+      '1 file stayed where it is: changed since, or not there any more. 1 file is left in its folder under a temporary name that begins with .beekeeper-case-: say "undo" again to put it back.',
     );
   });
 });

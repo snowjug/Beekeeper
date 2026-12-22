@@ -6,12 +6,14 @@ import type { AppRef } from '@shared/hive/tools/clipboard/capture';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import {
   createClipboardTransfer,
+  type ClipboardTransfer,
   type PasteOutcome,
   type PasteVerdict,
   type PreparedTransfer,
   type TransferNote,
   type TransferSource,
 } from '@main/hive/tools/clipboard/transfer';
+import { transferQuestion } from '@main/hive/tools/clipboard/transferPresent';
 
 const signal = new AbortController().signal;
 
@@ -34,6 +36,8 @@ function pc(items: string[] = []) {
     classes: new Map<string, string | null>(),
     elevated: false,
     activates: true,
+    /** Whether the native module of the clipboard is loaded: until it is, the lazy probe tells nothing. */
+    loaded: true,
     sequence: 7,
     clipboard: 'Hello from Beekeeper',
     owner: { pid: 100, app: 'winword.exe' } as AppRef | null,
@@ -49,12 +53,26 @@ function pc(items: string[] = []) {
     notes: [] as TransferNote[],
     /** Another program copies this while an item is being written. */
     rival: null as string | null,
+    /** What is selected in the window in front; null when nothing is. */
+    selection: 'the selected words' as string | null,
+    /** Who the copy that Ctrl+C brings is from, when it is not the window in front. */
+    copiedBy: null as AppRef | null,
+    beforeCopy: () => undefined as void,
+    /** What happens while the engine waits for the copy. */
+    duringWait: () => undefined as void,
+    copies: 0,
+    held: 0,
+    now: 0,
   };
   const transfer = createClipboardTransfer({
     probe: {
-      sequence: () => world.sequence,
+      sequence: () => (world.loaded ? world.sequence : null),
       owner: () => world.owner,
       excluded: () => false,
+      ready: () =>
+        Promise.resolve().then(() => {
+          world.loaded = true;
+        }),
     },
     text: {
       read: () => Promise.resolve(world.clipboard),
@@ -96,6 +114,27 @@ function pc(items: string[] = []) {
       world.keys += 1;
       return Promise.resolve({ status: 'ok' });
     },
+    // Ctrl+C: the program in front puts what is selected in it on the clipboard.
+    copyKeys: (guard): Promise<PasteOutcome> => {
+      world.beforeCopy();
+      if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' });
+      world.copies += 1;
+      if (world.selection !== null) {
+        world.clipboard = world.selection;
+        world.owner = world.copiedBy ?? { pid: world.front.pid, app: world.front.app };
+        world.sequence += 1;
+      }
+      return Promise.resolve({ status: 'ok' });
+    },
+    holdBar: () => {
+      world.held += 1;
+      return () => void (world.held -= 1);
+    },
+    sleep: () => {
+      world.duringWait();
+      return Promise.resolve();
+    },
+    now: () => world.now,
     programsOfName: (name) => (name === 'word' ? ['winword'] : []),
     // A rule of the user's for a title, asked about the window as it stands.
     mayPaste: (target) =>
@@ -263,6 +302,26 @@ describe('pasting what was copied into another app (TO-18)', () => {
     expect(rival.world.keys).toBe(0);
   });
 
+  it('does not paste characters that the question would not show, nor anything of a private session that ended while the keys waited', async () => {
+    for (const hidden of ['\u202e', '\u200b', '\u001b']) {
+      const marked = pc();
+      marked.world.clipboard = `report${hidden}txt.exe`;
+      expect(await marked.transfer.prepare('notepad', { kind: 'current' }, signal)).toEqual({
+        ok: false,
+        reason: 'hidden',
+      });
+    }
+    const privately = pc();
+    privately.world.private = true;
+    const asked = await privately.prepare();
+    privately.world.beforeKeys = () => {
+      privately.world.private = false;
+      privately.transfer.endPrivateSession();
+    };
+    expect(await privately.transfer.run(asked, signal)).toMatchObject({ reason: 'session-ended' });
+    expect(privately.world.keys).toBe(0);
+  });
+
   it('does not paste a secret, and drops what was asked in a private session that ended', async () => {
     const secret = pc();
     secret.world.clipboard = `api_key=sk-proj-${'0123456789abcdef'.repeat(2)}`;
@@ -279,5 +338,198 @@ describe('pasting what was copied into another app (TO-18)', () => {
       reason: 'session-ended',
     });
     expect(privately.world.keys).toBe(0);
+  });
+});
+
+const WORD = window('7', 'winword.exe', 'Report - Word');
+
+describe('pasting what is selected in one app into another (TO-18)', () => {
+  const selection = (from: string | null): TransferSource => ({ kind: 'selection', from });
+
+  it('copies what is selected in the window that was in front when the bar was opened, and pastes it after the yes', async () => {
+    const { world, transfer } = pc();
+    world.windows = [WORD, NOTEPAD];
+    world.front = WORD;
+    transfer.noteForeground();
+    const ready = await transfer.prepare('notepad', selection(null), signal);
+    expect(ready).toMatchObject({
+      ok: true,
+      prepared: { original: 'the selected words', from: 'winword', window: NOTEPAD },
+    });
+    expect(world).toMatchObject({ copies: 1, keys: 0, held: 0 });
+    if (!ready.ok) return;
+    expect(await transfer.run(ready.prepared, signal)).toMatchObject({
+      ok: true,
+      from: 'winword',
+      app: 'notepad',
+    });
+    expect(world.keys).toBe(1);
+    expect(world.notes.map((note) => [note.copy, note.phase, note.app, note.ok])).toEqual([
+      [true, 'begin', 'winword', undefined],
+      [true, 'end', 'winword', true],
+      [undefined, 'begin', 'notepad', undefined],
+      [undefined, 'end', 'notepad', true],
+    ]);
+  });
+
+  it('loads the module of the clipboard before it counts, so that the first selection after a start is copied (c-cor 173828 F1)', async () => {
+    const { world, transfer } = pc();
+    world.loaded = false;
+    world.windows = [WORD, NOTEPAD];
+    expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+      ok: true,
+      prepared: { original: 'the selected words' },
+    });
+  });
+
+  it('copies from the app that is named, and pastes into another window than that one', async () => {
+    const { world, transfer } = pc();
+    world.windows = [NOTEPAD, WORD];
+    expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+      ok: true,
+      prepared: { from: 'winword' },
+    });
+    expect(await transfer.prepare('word', selection('word'), signal)).toEqual({
+      ok: false,
+      reason: 'same-window',
+      app: 'word',
+    });
+  });
+
+  it.each([
+    ['a terminal', 'cmd.exe', 'ConsoleWindowClass', 'source-terminal'],
+    ['an editor with a terminal inside', 'code.exe', 'X', 'source-terminal'],
+    ['a password manager', 'keepass.exe', 'X', 'source-left-alone'],
+  ])('presses no Ctrl+C in %s', async (_what, app, windowClass, reason) => {
+    const { world, transfer } = pc();
+    world.windows = [window('8', app, 'A window'), NOTEPAD];
+    world.classes.set('8', windowClass);
+    expect(
+      await transfer.prepare('notepad', selection(app.replace('.exe', '')), signal),
+    ).toMatchObject({ ok: false, reason });
+    expect(world.copies).toBe(0);
+  });
+
+  it('takes only the copy of the window that Ctrl+C went to, and says when nothing was copied', async () => {
+    const nothing = pc();
+    nothing.world.windows = [WORD, NOTEPAD];
+    nothing.world.selection = null;
+    expect(await nothing.transfer.prepare('notepad', selection('word'), signal)).toEqual({
+      ok: false,
+      reason: 'nothing-selected',
+      app: 'winword',
+    });
+    const other = pc();
+    other.world.windows = [WORD, NOTEPAD];
+    other.world.copiedBy = { pid: 555, app: 'chrome.exe' };
+    expect(await other.transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+      reason: 'moved',
+    });
+    const titled = pc();
+    titled.world.windows = [WORD, NOTEPAD];
+    titled.world.beforeCopy = () =>
+      void (titled.world.front = { ...WORD, title: 'Secret plan - Word' });
+    expect(await titled.transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+      reason: 'moved',
+    });
+    expect([nothing.world.held, other.world.held, titled.world.copies]).toEqual([0, 0, 0]);
+  });
+
+  it('has no "this window" when the bar was opened long ago, or with the switch off', async () => {
+    const late = pc();
+    late.world.front = WORD;
+    late.world.windows = [WORD, NOTEPAD];
+    late.transfer.noteForeground();
+    late.world.now = 11 * 60 * 1000;
+    expect(await late.transfer.prepare('notepad', selection(null), signal)).toEqual({
+      ok: false,
+      reason: 'no-source',
+    });
+    const off = pc();
+    off.world.front = WORD;
+    off.world.windows = [WORD, NOTEPAD];
+    off.world.enabled = false;
+    off.transfer.noteForeground();
+    off.world.enabled = true;
+    expect(await off.transfer.prepare('notepad', selection(null), signal)).toMatchObject({
+      reason: 'no-source',
+    });
+    expect([late.world.copies, off.world.copies]).toEqual([0, 0]);
+  });
+
+  describe('a private session that ends while the copy is made (c-sec 173752 F1, c-adv 184342 F1, c-cor 173828 F2)', () => {
+    /** A private session that was on ends: the app tells the engine, and the switch is off. */
+    const end = (world: { private: boolean }, transfer: ClipboardTransfer): void => {
+      world.private = false;
+      transfer.endPrivateSession();
+    };
+    const wordless = (notes: readonly TransferNote[]): boolean =>
+      notes.length > 0 && notes.every((note) => note.private === true);
+
+    it('presses no Ctrl+C once it has ended, and writes no words of the request', async () => {
+      const { world, transfer } = pc();
+      world.windows = [WORD, NOTEPAD];
+      world.private = true;
+      world.beforeCopy = () => end(world, transfer);
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        ok: false,
+        reason: 'session-ended',
+      });
+      expect(world.copies).toBe(0);
+      expect(wordless(world.notes)).toBe(true);
+    });
+
+    it('takes no preview of a copy that arrives after it has ended, and writes no words of it', async () => {
+      const { world, transfer } = pc();
+      world.windows = [WORD, NOTEPAD];
+      world.private = true;
+      world.duringWait = () => end(world, transfer);
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        ok: false,
+        reason: 'session-ended',
+      });
+      expect(world.copies).toBe(1);
+      expect(wordless(world.notes)).toBe(true);
+    });
+
+    it('holds a request that a session began in the middle of to that session, and drops one that a whole session passed', async () => {
+      const during = pc();
+      during.world.windows = [WORD, NOTEPAD];
+      during.world.beforeCopy = () => void (during.world.private = true);
+      const ready = await during.transfer.prepare('notepad', selection('word'), signal);
+      expect(ready).toMatchObject({ ok: true, prepared: { private: true } });
+      if (!ready.ok) return;
+      end(during.world, during.transfer);
+      expect(await during.transfer.run(ready.prepared, signal)).toMatchObject({
+        reason: 'session-ended',
+      });
+      const passed = pc();
+      passed.world.windows = [WORD, NOTEPAD];
+      passed.world.duringWait = () => end(passed.world, passed.transfer);
+      expect(await passed.transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        reason: 'session-ended',
+      });
+      expect([during.world.keys, passed.world.keys]).toEqual([0, 0]);
+    });
+  });
+
+  it('makes no question of a copy that was stopped while it was waited for (c-adv 184342 F3)', async () => {
+    const { world, transfer } = pc();
+    world.windows = [WORD, NOTEPAD];
+    const stop = new AbortController();
+    world.duringWait = () => stop.abort();
+    expect(await transfer.prepare('notepad', selection('word'), stop.signal)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
+  });
+});
+
+describe('what the question of a paste shows', () => {
+  // The half-space of Persian and a full-width letter are pasted as they are, so they are shown as they are.
+  it('is the text as it is pasted, with the joiners that writing needs (c-adv 184342 F4)', async () => {
+    const { world, prepare } = pc();
+    world.clipboard = 'Save \u0645\u06cc\u200c\u0631\u0648\u0645 \uff26ile.txt';
+    expect(transferQuestion(await prepare()).detail).toContain(world.clipboard);
   });
 });

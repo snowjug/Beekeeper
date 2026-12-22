@@ -1,10 +1,12 @@
 import { inspect } from 'node:util';
 import { describe, expect, it, vi, type Mock } from 'vitest';
+import { createPalette } from '@main/hive/tools/palette/service';
 import { createAppsApi } from '@main/system/apps';
 import type { DriveKind } from '@main/system/drives';
 import { resolveSystemPaths, LauncherFailed, type SpawnDetachedFn } from '@main/system/exec';
 import type { InstalledApp } from '@main/system/types';
 import { silentLogger, type Logger } from '@shared/logger';
+import { SettingsSchema } from '@shared/settings';
 import {
   childProcessError,
   createMemoryFs,
@@ -150,6 +152,59 @@ describe('findApps', () => {
     const matches = await api.findApps('photos');
     expect(matches).toEqual([]);
     expect(sleep).toHaveBeenCalledWith(6000);
+  });
+
+  it('answers from what is listed by now, without waiting, when asked for that', async () => {
+    const never = new Promise<unknown>(() => undefined);
+    const sleep = vi.fn(() => new Promise<void>(() => undefined));
+    const { api } = setup({ uwp: never, sleep });
+    const matches = await api.findApps('notep', 5, { indexedOnly: true });
+    expect(matches[0]).toMatchObject({ app: { name: 'Notepad', kind: 'builtin' } });
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
+  it('lets the palette show a packaged app without another key, however long Windows takes to list them', async () => {
+    vi.useFakeTimers();
+    try {
+      let list: (value: unknown) => void = () => undefined;
+      const late = new Promise<unknown>((resolve) => (list = resolve));
+      const { api } = setup({
+        uwp: late,
+        sleep: (ms) => new Promise<void>((resolve) => setTimeout(resolve, ms)),
+      });
+      setTimeout(
+        () => list([{ name: 'Photos', appId: 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App' }]),
+        9_000,
+      );
+      const palette = createPalette({
+        settings: () => SettingsSchema.parse({ tools: { palette: true } }),
+        isPrivate: () => false,
+        commands: () => [],
+        routes: (text) => ({ commandId: 'open-app', slots: { query: text.replace('open ', '') } }),
+        files: {
+          unavailable: () => 'off',
+          search: () => Promise.reject(new Error('not used')),
+          open: () => Promise.reject(new Error('not used')),
+          reveal: () => Promise.reject(new Error('not used')),
+        },
+        apps: api,
+        newId: () => 'r1',
+      });
+      const first = palette.query('photos', 'slow');
+      await vi.advanceTimersByTimeAsync(1_000);
+      await expect(first).resolves.toEqual({ items: [], again: true });
+      // The first follow-up ends before Windows has listed them, and says to ask again.
+      const second = palette.query('photos', 'apps');
+      await vi.advanceTimersByTimeAsync(7_500);
+      await expect(second).resolves.toMatchObject({ again: true });
+      const third = palette.query('photos', 'apps');
+      await vi.advanceTimersByTimeAsync(7_000);
+      await expect(third).resolves.toEqual({
+        items: [{ id: 'app:Photos', kind: 'app', title: 'Photos', text: 'open photos' }],
+      });
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('understands aliases and returns several candidates best first', async () => {

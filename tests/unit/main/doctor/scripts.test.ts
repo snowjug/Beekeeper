@@ -1214,6 +1214,22 @@ function Get-Rows {
       expect(ran.stdout.trim()).toBe('other,home,');
     }, 120_000);
 
+    // c-win 143230 F4: a helper that cannot be loaded is said, and the other checks are made.
+    it('says that the router could not be asked when the helper of the route cannot be loaded', () => {
+      const copy = withRows(
+        [
+          `function Invoke-DnsProbe { return @{ Ok = $false; Json = '{"result":"failed","ms":null}' } }`,
+          `function Get-RouterOfRoute { throw [System.InvalidOperationException]::new('no compiler') }`,
+        ].join('\n'),
+      );
+      const data = dataOf(pwsh(['-File', join(copy, 'doctor-network.ps1'), '-Probe', '1'])) as {
+        probes: { router: unknown; lookup: unknown } | null;
+        gaps: Array<{ part: string }>;
+      };
+      expect(data.probes).toMatchObject({ router: null, lookup: { result: 'failed' } });
+      expect(data.gaps.map((gap) => gap.part)).toContain('probes');
+    }, 120_000);
+
     // c-win 192342 F3.
     it('asks for the page by the address of the name only when it did not come by the name and no proxy is used', () => {
       const ran = command(
@@ -2488,7 +2504,8 @@ function Get-PackagedTaskStates {
   if ($Hive -ne 'CurrentUser' -or $Path -notlike '*\\AppModel\\SystemAppData') { throw 'an unexpected key' }
   $script:PackagedRefused = $true
   return , @(
-    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0'; State = 2 },
+    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0'; State = 0 },
+    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_evil'; State = 2 },
     [pscustomobject]@{ Family = 'Contoso.Tool_1'; State = 1 },
     [pscustomobject]@{ Family = 'Contoso.Tool_1'; State = 4 },
     [pscustomobject]@{ Family = 'Contoso.Off_1'; State = 0 },
@@ -2502,17 +2519,89 @@ function Get-PackagedTaskStates {
           items: [
             { source: 'packaged', name: 'Off', program: null, state: 'off', identity: null },
             { source: 'packaged', name: 'Tool', program: null, state: 'on', identity: null },
-            {
-              source: 'packaged',
-              name: 'Spotify',
-              program: 'spotify',
-              state: 'on',
-              identity: null,
-            },
+            // c-sec 151502 F1: a package of another publisher is another app, and names no program.
+            { source: 'packaged', name: 'SpotifyMusic', program: null, state: 'on' },
+            { source: 'packaged', name: 'Spotify', program: 'spotify', state: 'off' },
           ],
           cut: ['packaged'],
           unread: [],
           gaps: [{ part: 'startup', code: 'partial' }],
+        },
+      });
+    }, 120_000);
+
+    // c-cor 151245 F2: a task that cannot be read does not make its app "off".
+    it('does not tell an app as off when one of its startup tasks could not be read', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -like '*\\Contoso.App_1\\Denied') { throw [System.Security.SecurityException]::new('no') }
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.App_1') } elseif ($Path -like '*\\Contoso.App_1') { $names = @('Off', 'Denied') }
+  $key = [pscustomobject]@{ Names = $names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return 0 }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      const reading = readingOf(startupRun(copy));
+      expect(reading).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'App', program: null, state: 'unknown' }],
+          cut: ['packaged'],
+        },
+      });
+    }, 120_000);
+
+    // c-sec 151502 F3: the walk of the packages stops at its cap, and says that something was left out.
+    it('opens at most a set number of keys for the apps from the Microsoft Store', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+$script:MaxPackagedKeys = 2
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.One_1', 'Contoso.Two_1') } elseif ($Path -like '*_1') { $names = @('Task') }
+  $key = [pscustomobject]@{ Names = $names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return 2 }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      expect(readingOf(startupRun(copy))).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'One', state: 'on' }],
+          cut: ['packaged'],
+        },
+      });
+    }, 120_000);
+
+    // c-cor 181818 F3: a package whose tasks were not all read is not told as off.
+    it('does not tell an app as off when the cap came before all its startup tasks', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+$script:MaxPackagedKeys = 2
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.App_1') } elseif ($Path -like '*_1') { $names = @('Off', 'On') }
+  $key = [pscustomobject]@{ Names = $names; State = [int]($Path -like '*\\On') * 2 }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return $this.State }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      expect(readingOf(startupRun(copy))).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'App', state: 'unknown' }],
+          cut: ['packaged'],
         },
       });
     }, 120_000);

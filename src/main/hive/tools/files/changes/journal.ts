@@ -3,8 +3,10 @@
  * written nothing is moved. What each move came to is written at the end (and now and then on the way), and what was done is found out from the disk when it is read back, so
  * that a batch that was cut off (the PC lost power) can still be undone. In a private session nothing is written: the record is kept in memory and goes with the session.
  */
+import { win32 } from 'node:path';
 import { z } from 'zod';
-import type { JournalFile, UndoBatch } from './types';
+import { samePath } from './guard';
+import type { JournalFile, RecordedMove, UndoBatch } from './types';
 
 /** The most that is kept, and for how long. */
 export const MAX_BATCHES = 20;
@@ -22,6 +24,8 @@ const batch = z.object({
   root: z.string().max(1000),
   rootReal: z.string().max(1000),
   madeFolders: z.array(z.string().max(1000)).max(2000),
+  folderIds: z.record(z.string().max(1000), z.string().max(200)).optional(),
+  asked: z.object({ request: z.string().max(100), next: z.number(), more: z.boolean() }).optional(),
   moves: z
     .array(
       z.object({
@@ -67,6 +71,15 @@ export interface JournalOrigin {
   ended: number;
 }
 
+/** What the earlier parts of a renaming did, which a later one goes on after. */
+export interface DoneBefore {
+  /** The files that they renamed, by identity and by the name that each was given. */
+  ids: ReadonlySet<string>;
+  names: ReadonlySet<string>;
+  /** The number that their numbering got to. */
+  next: number;
+}
+
 export interface UndoJournal {
   /** Where a change that is being admitted now comes from: taken before the first thing is awaited, and given to `begin` with the batch. */
   origin(): JournalOrigin;
@@ -79,6 +92,11 @@ export interface UndoJournal {
   save(batch: UndoBatch): Promise<boolean>;
   /** The newest batch that has something to take back (a file that was moved, or may have been) and is not older than the time that a record is kept, or null. */
   latest(): UndoBatch | null;
+  /**
+   * What the renamings of this folder that asked for the same thing did, while each of them left some of it to do (there were more files than one change takes, it was cut off, or part of it was
+   * taken back). Once one has done all of it there is nothing: asking again then is asking for the change to be made once more.
+   */
+  doneBefore(rootReal: string, request: string): DoneBefore;
   /** Whether the record of a batch that was begun is kept: it is not for a change of a private session that ended while it was made, whose record was dropped, and nothing can take that back. */
   kept(batchId: string): boolean;
   /**
@@ -90,13 +108,18 @@ export interface UndoJournal {
   endPrivateSession(): void;
 }
 
+/** Whether the file of a move may be where the change put it. */
+const standing = (move: RecordedMove): boolean =>
+  move.state === 'moved' || move.state === 'planned';
+
 /**
- * Whether a batch has anything left to undo: a file that was moved, or one that may have been (a batch that was cut off), and that is not put back yet. A batch whose every file was refused
- * by the disk, or left out, has nothing to take back, and does not stand in front of the one before it.
+ * Whether a batch has anything left to undo: a file that was moved, or one that may have been (a batch that was cut off), and that is not put back yet, or a folder that an undo that was cut off has
+ * not taken away yet. A batch whose every file was refused by the disk, or left out, has nothing to take back, and does not stand in front of the one before it.
  */
 const undoable = (candidate: UndoBatch): boolean =>
   candidate.state !== 'undone' &&
-  candidate.moves.some((move) => move.state === 'moved' || move.state === 'planned');
+  (candidate.moves.some(standing) ||
+    (candidate.state === 'partly-undone' && candidate.madeFolders.length > 0));
 
 export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const inMemory = new Map<string, UndoBatch>();
@@ -164,6 +187,18 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
     }
   };
 
+  /** Every record that is on the disk or in memory and is not older than the time that a record is kept: an older one counts for nothing, whether or not it is off the disk yet. */
+  const records = (): UndoBatch[] => {
+    let stored: UndoBatch[] = [];
+    try {
+      stored = deps.storage.get().batches;
+    } catch {
+      stored = [];
+    }
+    const limit = deps.now() - KEEP_MS;
+    return [...stored, ...inMemory.values()].filter((candidate) => candidate.at >= limit);
+  };
+
   return {
     origin: originNow,
 
@@ -192,19 +227,37 @@ export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
 
     latest() {
       let found: UndoBatch | null = null;
-      let stored: UndoBatch[] = [];
-      try {
-        stored = deps.storage.get().batches;
-      } catch {
-        stored = [];
-      }
-      // What is older than the time that a record is kept is not offered, whether or not it has been taken off the disk yet.
-      const limit = deps.now() - KEEP_MS;
-      for (const candidate of [...stored, ...inMemory.values()]) {
-        if (candidate.at < limit || !undoable(candidate)) continue;
-        if (found === null || candidate.at >= found.at) found = candidate;
+      for (const candidate of records()) {
+        if (undoable(candidate) && (found === null || candidate.at >= found.at)) found = candidate;
       }
       return found === null ? null : copy(found);
+    },
+
+    doneBefore(rootReal, request) {
+      const ids = new Set<string>();
+      const names = new Set<string>();
+      let next = 0;
+      // The newest first (reversed first, so that of two of the same time the later one comes first). One whose every file was put back says nothing of the files.
+      const parts = records()
+        .filter(
+          (part) =>
+            part.asked?.request === request &&
+            samePath(part.rootReal, rootReal) &&
+            part.moves.some(standing),
+        )
+        .reverse()
+        .sort((a, b) => b.at - a.at);
+      for (const { asked, moves } of parts) {
+        if (asked === undefined) continue;
+        if (!asked.more && !moves.some((move) => move.state === 'undone')) break;
+        next = Math.max(next, asked.next);
+        for (const move of moves.filter(standing)) {
+          // A move that was only planned may not have been made: its file is known only by the name that it would have been given.
+          if (move.state === 'moved') ids.add(move.was.id);
+          names.add(win32.basename(move.to));
+        }
+      }
+      return { ids, names, next };
     },
 
     kept: (batchId) => !endedIds.has(batchId),

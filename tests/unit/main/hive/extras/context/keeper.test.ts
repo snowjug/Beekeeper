@@ -2,7 +2,7 @@
  * The conversation kept across a restart (LV-14): what is written of the turns, what is brought back from it and the saved
  * requests, and that it is erased as soon as nothing of it may be kept, over a folder of files that can fail.
  */
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -60,17 +60,17 @@ const WEATHER = turn('a', {
   context: { place: 'London, England', focusDay: 1 },
 });
 
-/** What outlives the program of an erase that is owed, as the disk would keep it. */
+/** What outlives the program of the erases that are owed, as the disk would keep it: each in a mark of its own. */
 function fakeMark(): OwedMark {
-  let owed: readonly string[] | null = null;
+  const marks = new Set<string>();
   return {
-    set: (ids) => {
-      owed = ids;
+    set: (token) => {
+      marks.add(token);
     },
     clear: () => {
-      owed = null;
+      marks.clear();
     },
-    read: () => owed,
+    read: () => (marks.size === 0 ? null : [...marks]),
   };
 }
 
@@ -345,7 +345,7 @@ describe('the kept conversation', () => {
     w.state.isPrivate = false;
     w.state.turns = [turn('b')];
     await w.keeper.sync();
-    expect(mark.read()).toEqual(['a']);
+    expect(mark.read()).not.toBeNull();
 
     expect(await restart(w.files, [row('b'), row('a')], NOW + MINUTE, mark)).toHaveLength(1);
     expect(w.files.stored.size).toBe(2);
@@ -354,11 +354,50 @@ describe('the kept conversation', () => {
     expect(mark.read()).toBeNull();
   });
 
-  it('erases at the next start when the mark of the owed erase names no turns', async () => {
+  it('brings back what was written after an erase of an unsaved change, also the turns that the older document held (c-adv 171426 F2)', async () => {
+    const mark = fakeMark();
+    mark.clear = () => {
+      throw new Error('EBUSY');
+    };
+    const w = setup(new FakeFiles(), mark);
+    w.state.turns = [turn('a'), turn('b')];
+    await w.keeper.sync();
+    w.state.turns = [turn('b')];
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    await w.keeper.sync();
+    w.state.turns = [turn('b'), turn('c')];
+    await w.keeper.sync();
+    const back = await restart(w.files, [row('c'), row('b')], NOW + MINUTE, mark);
+    expect(back.map((one) => one.historyId)).toEqual(['b', 'c']);
+  });
+
+  it('erases what was written after an earlier erase when a later one is owed, though the earlier mark stayed (c-adv 190728 F2, c-sec 192018 F1)', async () => {
+    const mark = fakeMark();
+    mark.clear = () => {
+      throw new Error('EBUSY');
+    };
+    const w = setup(new FakeFiles(), mark);
+    w.state.turns = [turn('a')];
+    await w.keeper.sync();
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    w.state.isPrivate = false;
+    w.state.turns = [turn('b')];
+    await w.keeper.sync();
+    w.state.removeFails = true;
+    w.files.plan('memory.bin', { fail: new Error('EPERM') });
+    w.state.isPrivate = true;
+    await w.keeper.sync();
+    expect(w.files.stored.size).toBe(2);
+    expect(await restart(w.files, [row('b')], NOW + MINUTE, mark)).toEqual([]);
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it('erases at the next start when the mark of the owed erase cannot be read', async () => {
     const w = setup();
     w.state.turns = [turn('a')];
     await w.keeper.sync();
-    w.mark.set([]);
+    w.mark.set('');
     expect(await restart(w.files, [row('a')], NOW + MINUTE, w.mark)).toEqual([]);
     expect(w.files.stored.size).toBe(0);
   });
@@ -466,22 +505,29 @@ describe('the kept conversation', () => {
     expect(w.files.stored.size).toBe(0);
   });
 
-  it('keeps the mark of an owed erase in a file beside its folder', () => {
+  it('keeps each mark of an owed erase in a file of its own beside its folder', () => {
     const dir = mkdtempSync(join(tmpdir(), 'bk-context-'));
     const mark = owedMarkFile(join(dir, 'context'));
-    const path = join(dir, 'context.erase');
     expect(mark.read()).toBeNull();
-    mark.set(['a', 'b']);
-    expect(mark.read()).toEqual(['a', 'b']);
+    mark.set('one');
+    mark.set('two');
+    expect([...(mark.read() ?? [])].sort()).toEqual(['one', 'two']);
+    expect(readdirSync(dir).sort()).toEqual(['context.erase.one', 'context.erase.two']);
     mark.clear();
-    expect(existsSync(path)).toBe(false);
     expect(mark.read()).toBeNull();
     expect(() => mark.clear()).not.toThrow();
-    // A mark of an older version (empty) or one that does not hold ids names no turns, and so is owed.
-    for (const content of ['', '{"a":1}', '[1]']) {
-      writeFileSync(path, content);
-      expect(mark.read()).toEqual([]);
-    }
+    // A mark with no token, or a longer one than any made here, names none, and so is owed; other files are no marks.
+    writeFileSync(join(dir, 'context.erase'), '');
+    writeFileSync(join(dir, `context.erase.${'x'.repeat(65)}`), '');
+    writeFileSync(join(dir, 'context.erased'), '');
+    expect(mark.read()).toEqual(['', '']);
+    // One that cannot be removed stays, and the others go.
+    mkdirSync(join(dir, 'context.erase.held'));
+    expect(() => mark.clear()).toThrow();
+    expect(mark.read()).toEqual(['held']);
+    // A folder that cannot be listed does not say that no erase is owed; one that is not there owes none.
+    expect(owedMarkFile(join(dir, 'context.erased', 'context')).read()).toEqual(['']);
+    expect(owedMarkFile(join(dir, 'missing', 'context')).read()).toBeNull();
     rmSync(dir, { recursive: true, force: true });
   });
 

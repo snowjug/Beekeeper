@@ -124,20 +124,26 @@ function CheckResult({ check }: { check: HealthCheck }) {
   );
 }
 
-export function HealthGroup() {
+/**
+ * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
+ * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1).
+ */
+function useCheck() {
   const controller = useController();
-  const live = useLiveHealth();
-  const [check, setCheck] = useState<HealthCheck | null>(null);
+  const [sessions, setSessions] = useState(0);
+  const [check, setCheck] = useState<{ under: number; result: HealthCheck } | null>(null);
   const [checking, setChecking] = useState(false);
-  /** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
-  const [said, setSaid] = useState('');
-  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
-  const refused =
-    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
+
+  useEffect(
+    () =>
+      controller.bridge.on('guardian:state', ({ privateSession }) => {
+        if (privateSession) setSessions((count) => count + 1);
+      }),
+    [controller],
+  );
 
   const run = async (): Promise<void> => {
     setChecking(true);
-    setSaid('');
     let result: HealthCheck;
     try {
       result = await controller.bridge.invoke('doctor:check');
@@ -145,51 +151,71 @@ export function HealthGroup() {
       controller.report('doctor:check', error);
       result = { ok: false, reason: 'failed' };
     }
-    setCheck(result);
-    // A refusal of what may be shown is written out above already: what is said of it is short.
-    setSaid(
-      result.ok
-        ? `${result.headline}.`
-        : result.reason === 'off' || result.reason === 'not-allowed'
-          ? 'Nothing was read.'
-          : REFUSALS[result.reason],
-    );
+    setCheck({ under: sessions, result });
     setChecking(false);
   };
 
+  return { check: check?.under === sessions ? check.result : null, checking, run };
+}
+
+/** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
+function saidOf(result: HealthCheck | null): string {
+  if (result === null) return '';
+  if (result.ok) return `${result.headline}.`;
+  // A refusal of what may be shown is written out above already: what is said of it is short.
+  return result.reason === 'off' || result.reason === 'not-allowed'
+    ? 'Nothing was read.'
+    : REFUSALS[result.reason];
+}
+
+/** The button of one check and what it found. */
+function OneCheck({ refused }: { refused: boolean }) {
+  const { check, checking, run } = useCheck();
   return (
     <>
       <span role="status" className="sr-only">
-        {said}
+        {saidOf(checking ? null : check)}
       </span>
-      <SettingsGroup
-        title="Health now"
-        footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+      <SettingRow
+        label="Check this PC"
+        description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
       >
-        {live === null || live.ok ? (
-          <dl className="grid grid-cols-2 gap-3 px-4 py-3">
-            {(live === null ? [] : tilesOf(live.health)).map((tile) => (
-              <div key={tile.label}>
-                <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
-                <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
-                  {tile.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
-        )}
-        <SettingRow
-          label="Check this PC"
-          description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
-        >
-          <Button size="sm" disabled={checking} onClick={() => void run()}>
-            {checking ? 'Checking…' : 'Check now'}
-          </Button>
-        </SettingRow>
-        {check === null || refused ? null : <CheckResult check={check} />}
-      </SettingsGroup>
+        <Button size="sm" disabled={checking} onClick={() => void run()}>
+          {checking ? 'Checking…' : 'Check now'}
+        </Button>
+      </SettingRow>
+      {check === null || refused ? null : <CheckResult check={check} />}
     </>
+  );
+}
+
+/** `generation` changes at a turn of a switch or a forgetting: the check begins anew then, and the figures stay. */
+export function HealthGroup({ generation }: { generation: string }) {
+  const live = useLiveHealth();
+  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
+  const refused =
+    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
+
+  return (
+    <SettingsGroup
+      title="Health now"
+      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+    >
+      {live === null || live.ok ? (
+        <dl className="grid grid-cols-2 gap-3 px-4 py-3">
+          {(live === null ? [] : tilesOf(live.health)).map((tile) => (
+            <div key={tile.label}>
+              <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
+              <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
+                {tile.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
+      )}
+      <OneCheck key={generation} refused={refused} />
+    </SettingsGroup>
   );
 }

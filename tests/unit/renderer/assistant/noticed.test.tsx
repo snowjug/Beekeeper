@@ -237,6 +237,39 @@ describe('the card in the bar that points out that something was noticed about a
     off();
   });
 
+  it.each(['drawn', 'being kept'] as const)(
+    'takes a card that is %s when a private session begins and ends before the screen is drawn (c-cor 170142 F1)',
+    async (when) => {
+      let release: () => void = () => undefined;
+      const kept = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const { fake, off } = await openBar({
+        'suggestions:next': () => OFFER,
+        'suggestions:shown': async () => {
+          if (when === 'being kept') await kept;
+          return { ok: true };
+        },
+      });
+      if (when === 'drawn') await card();
+      else await waitFor(() => expect(fake.inputsOf('suggestions:shown')).toHaveLength(1));
+
+      act(() => {
+        fake.emit('guardian:state', { privateSession: true });
+        fake.emit('guardian:state', { privateSession: false });
+      });
+      await act(async () => {
+        release();
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+      expect(screen.getByRole('button', { name: CHIP })).toBeInTheDocument();
+      expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+      off();
+    },
+  );
+
   it.each(['learn', 'suggestions'] as const)(
     'takes the card away when "%s" is switched off, and answers nothing: the card that was offered is void (c-cor 002123 F1)',
     async (name) => {

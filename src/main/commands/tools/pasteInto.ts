@@ -1,6 +1,7 @@
 /**
- * Pasting what was copied into another app (TO-18): "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to Chrome". The words have to name the clipboard or an item of its list,
- * and an app: the app is found by its program and never by the title of a window. A question with what would be pasted and where is always asked first.
+ * Pasting what was copied, or what is selected, into another app (TO-18): "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to Chrome", "copy the selected text from Chrome
+ * into Notepad". The words have to name what goes (the clipboard, an item of its list, or what is selected) and an app: the app is found by its program and never by the title of a window. A question with what
+ * would be pasted and where is always asked first.
  */
 import { LANGUAGE_WORDS } from '@shared/hive/tools/clipboard/writing';
 import type { TransferSource } from '../../hive/tools/clipboard/transfer';
@@ -20,6 +21,11 @@ interface Slots {
 
 const PATTERN =
   /^(?:paste|put|insert|send|type)\s+(.+?)\s+(?:in\s+to|into|in|to)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|window|program))?$/;
+/** What is selected, of the app named after "from" or "in", or of the window that was in front. */
+const SELECTION =
+  /^(?:copy|send|put|paste|take)\s+(?:(?:the|my|this)\s+)?(?:(?:selected|highlighted)\s+(?:text|words?)|selection|what\s+i(?:'ve|\s+have)?\s+(?:just\s+)?(?:selected|highlighted))(?:\s+(?:from|in)\s+(?:the\s+)?(.+?)(?:\s+(?:app|window|program))?)?\s+(?:in\s+to|into|in|to)\s+(?:the\s+|my\s+)?(.+?)(?:\s+(?:app|window|program))?$/;
+/** Words that mean the window that was in front. */
+const THIS_WINDOW = /^(?:here|this(?:\s+(?:app|window|program))?)$/;
 const CURRENT =
   /^(?:(?:my|the)\s+)?(?:clipboard(?:\s+(?:text|contents?))?|copied\s+text|what\s+i(?:'ve|\s+have)?\s+(?:just\s+)?copied)$/;
 const ITEM =
@@ -27,6 +33,23 @@ const ITEM =
 /** Where the words say a place of Beekeeper's own, a language or a second thing to do, and not an app. */
 const NOT_AN_APP =
   /^(?:clipboard(?:\s+history)?|history|notes?|a\s+(?:file|note))$|\s(?:and|then)\s|,/;
+
+const appNamed = (words: string | undefined): string | null => {
+  const app = (words ?? '').replace(/[.?!]+$/u, '').trim();
+  return app === '' || NOT_AN_APP.test(app) || LANGUAGE_WORDS.has(app) ? null : app;
+};
+
+/** The words as a paste of what is selected, or null. */
+function selectionSlots(text: string): Slots | null {
+  const found = SELECTION.exec(text);
+  if (found === null) return null;
+  const app = appNamed(found[2]);
+  const named = found[1]?.trim();
+  const thisOne = named === undefined || THIS_WINDOW.test(named);
+  const from = thisOne ? null : appNamed(named);
+  if (app === null || (!thisOne && from === null)) return null;
+  return { app, source: { kind: 'selection', from } };
+}
 
 function sourceOf(
   what: string,
@@ -47,14 +70,20 @@ export const pasteIntoCommand = defineCommand<Slots>({
   group: 'productivity',
   title: 'Paste what you copied into an app',
   icon: 'copy',
-  examples: ['Paste what I copied into Notepad', 'Put clipboard item 2 into Word'],
+  examples: [
+    'Paste what I copied into Notepad',
+    'Put clipboard item 2 into Word',
+    'Copy the selected text from Chrome into Notepad',
+  ],
 
   match(input, ctx) {
+    const selected = selectionSlots(input.text);
+    if (selected !== null) return { slots: selected, score: 0.97 };
     const found = PATTERN.exec(input.text);
     if (found === null) return null;
     const what = sourceOf(found[1] ?? '', ctx);
-    const app = (found[2] ?? '').replace(/[.?!]+$/u, '').trim();
-    if (what === null || app === '' || NOT_AN_APP.test(app) || LANGUAGE_WORDS.has(app)) return null;
+    const app = appNamed(found[2]);
+    if (what === null || app === null) return null;
     return { slots: { app, source: what.source }, score: what.score };
   },
 
@@ -64,6 +93,8 @@ export const pasteIntoCommand = defineCommand<Slots>({
       return { cards: [transferRefusalCard(ctx, { ok: false, reason: 'off' })], failed: true };
     }
     const ready = await transfer.prepare(slots.app, slots.source, ctx.signal);
+    // A question that is asked after a stop is never shown, and keeps the words until it expires.
+    if (ctx.signal.aborted) return { cards: [] };
     if (!ready.ok) return { cards: [transferRefusalCard(ctx, ready)], failed: true };
     const { prepared } = ready;
 
