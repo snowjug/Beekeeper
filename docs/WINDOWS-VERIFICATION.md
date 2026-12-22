@@ -1854,6 +1854,8 @@ the task appears. With the doctor off it is answered in words, as before.
 
 ### DO-06: Identify resource-intensive applications
 
+`npm run verify:windows` runs a copy of a runtime under a name of its own that holds 400 MB and checks that the reading names it, with what it holds and that it has no window.
+
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
 1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at the programs, startup items, services, network and error log of this PC
@@ -1871,7 +1873,18 @@ Set-up: open a browser with many tabs, or any program that holds a few gigabytes
    Explorer), the answer says that it is a program that it leaves alone, and offers nothing to close for it.
 6. Switch off Settings > Doctor > **Let tasks check this PC** and ask again: the planner has no tool for it and answers in words. Switch it on again.
 
+### DO-07: Identify problematic background processes
+
+`npm run verify:windows` runs a copy of a system program without a window from the Temp folder and checks that the check names it, says that it has no signature inside and writes no path.
+
+1. Ask `what is running in the background`. Guardian asks as for the other looks; the answer is headed "Background check" and lists the programs without a window that use the most memory, as Task Manager's Details tab
+   shows them (no window: they have no entry on the Processes tab under "Apps").
+2. Put a signed installer in your Downloads folder, run it and leave its window minimized: it is not listed (it has a window). A program that runs from Downloads with no window (a portable tool in the tray) is listed,
+   with "it has a signature inside" when it is signed. Nothing is ended, and no path is shown anywhere.
+
 ### DO-12: Recommend evidence-based solutions
+
+`npm run verify:windows` checks a PC check of the real PC: every finding stands on records that are in it. The words are checked by a person (or with a model).
 
 1. Ask `my computer feels slow, why? Tell me which figures you based that on` (the figures are asked for in the request itself: a question after the answer starts another task, which reads the
    PC again and does not remember what the first one read). The answer names the figures that were read (the memory in use, the biggest program), and they are what Task Manager's
@@ -1909,6 +1922,8 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
    done in part" and is not tried again (if you were slower than the helper, the program is closed and the step says "done"). Switch the mode off.
 
 ### DO-14: Verify whether a fix worked
+
+`npm run verify:windows` ends a program of its own that holds 1 GB with the fix helper (DO-13), measures again from the real counters and checks that the judgement is "improved".
 
 1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
    few seconds after, within a few points. The answer of the task says the same and no more.
@@ -2221,9 +2236,11 @@ after.txt`): no service differs because of the check. With Process Monitor (filt
 
 ### DO-10: Explain system errors in simple language
 
+`npm run verify:windows` checks that every system error number that the table explains is one that Windows itself knows.
+
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The step reads nothing of the PC and sends nothing: it looks a code up in a table that is
 built into Beekeeper (about a hundred and forty codes: system errors, statuses of the kernel, errors of Windows Update and of the servicing that installs updates, the stop codes of blue screens, and the events of
-the System log that the doctor counts), so there is no helper to run and nothing of it in `npm run verify:windows`. A request is one for the doctor when it asks what a code means and holds a code
+the System log that the doctor counts), so there is no helper to run. A request is one for the doctor when it asks what a code means and holds a code
 (`what does error 0x80070005 mean`, `windows update failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`); a sum (`what is 0x10 plus 0x20`) is not one. **The words of the table are taken from the public lists
 of Microsoft and from what is known of the codes, not from a Windows: this section is where they are held to one.**
 
@@ -2275,7 +2292,9 @@ the same request found: ask for the checks and the report in one request. **Whic
 6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
 7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
 
-### UX-14 and DO-01: The health view on the Doctor page
+### UX-14: The health view on the Doctor page (with DO-01)
+
+`npm run verify:windows` reads the figures of the view from the real PC (processors, memory, the drive of Windows, time since the start) with the reader that the page uses.
 
 Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
 

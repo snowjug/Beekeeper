@@ -18,6 +18,7 @@ import {
   parseEvents,
   parseHealth,
   parseNetwork,
+  parseBackground,
   parsePrograms,
   parseServices,
   parseStartup,
@@ -37,6 +38,8 @@ const EVENTS_TIMEOUT_MS = 55_000;
 const SERVICES_TIMEOUT_MS = 40_000;
 /** Two queries of the Application log, and PowerShell takes a while to start; the helper gives up on what it has not read after 30 seconds (and says so). */
 const CRASHES_TIMEOUT_MS = 45_000;
+/** A list of the processes, their windows and their files; PowerShell takes a while to start. */
+const BACKGROUND_TIMEOUT_MS = 30_000;
 
 /** The registry and two folders are read in well under a second; the helper gives up on the sources that it has not come to after 10 seconds, and PowerShell takes a while to start. */
 const STARTUP_TIMEOUT_MS = 25_000;
@@ -156,6 +159,15 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         { Days: THRESHOLDS.crashes.windowDays, MaxPerId: THRESHOLDS.crashes.maxPerId },
         CRASHES_TIMEOUT_MS,
         (data, at) => parseCrashes(data, at, { windowDays: THRESHOLDS.crashes.windowDays }),
+        signal,
+      ),
+    background: (signal) =>
+      read(
+        'background',
+        'doctor-background',
+        { SkipPid: selfPid },
+        BACKGROUND_TIMEOUT_MS,
+        parseBackground,
         signal,
       ),
   };

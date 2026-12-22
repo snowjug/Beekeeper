@@ -977,6 +977,10 @@ architecture is built around "renderers cannot do anything the main process has 
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
   before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
+- **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
+  `doctor-background.ps1`, for the processes without a window: whether the file is under a Temp folder or the Downloads folder (named from the variables of Windows and the registry, nothing asked of the folder) and
+  whether it has a signature inside it, asked only for a plain path on the drive of Windows (no share, no link); no chain or revocation is checked, so nothing is sent. No path leaves the helper, nothing is
+  ended, scanned or changed, and no program is called harmful: a warning is only "no signature inside, from Temp or Downloads".
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

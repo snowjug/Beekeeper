@@ -156,6 +156,9 @@ export const RULE_LABELS: Record<RuleId, string> = {
   'ap-crashes': 'A program that keeps crashing',
   'ap-hangs': 'A program that keeps freezing',
   'ap-many': 'Many programs failing',
+  'bg-unusual': 'A program running from a Temp or Downloads folder',
+  'bg-heavy': 'A program in the background using a lot',
+  'bg-running': 'Programs running in the background',
 };
 
 export interface RememberedProblem {
