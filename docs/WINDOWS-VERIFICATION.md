@@ -3244,7 +3244,7 @@ Set-up: in Settings > Tools > **Search everything** every place switched on, **L
 2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
 3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
 4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
-5. With **Tasks with several steps** on: `look through my documents for the budget and send it to sam`. A card asks "Start a task about your own files?" with your words and says they go to the model that plans tasks; the audit log shows no task before the press. **Cancel**: nothing happens. Say it again and press **Start the task**: the card becomes the task. `look through my documents for the budget` alone says "That asks about your own PC" and asks nothing.
+5. With **Tasks with several steps** on: `look through my documents for the budget and send it to sam`. A card asks "Start a task about your own files?" with your words and says they go to the model that plans tasks; the audit log shows no task before the press. **Cancel**: nothing happens. Say it again and press **Start the task**: the card becomes the task. `look through my documents for the budget` alone says "That asks about your own PC" and asks nothing. (`tests/e2e/localSearch.spec.ts` checks in the built app, with a model of the test, that the model is asked nothing before the press and that a question asked afterwards does not carry the words.)
 
 ### TO-01: Command palette
 
