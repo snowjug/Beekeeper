@@ -1172,7 +1172,8 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
 
 What is built: with **Keep the last conversation after a restart** (Settings > Privacy, off by default; it needs **Save conversation history**) the last few requests of the past 30 minutes are there again after a
 restart: given to the model of the next question or task, and followed up by "and tomorrow?" after the weather and by "undo" after a sorting or a renaming. Open questions, lists of files or copies and window
-arrangements are not kept. `npm run test:e2e` runs steps 2 and 3 in the app with a model of the test (`tests/e2e/context.spec.ts`).
+arrangements are not kept. `npm run test:e2e` runs step 3 in the app with a model of the test, and that the sealed file is written only with the switch on (`tests/e2e/context.spec.ts`); the weather and file
+follow-ups of the other steps need the real service and folders.
 
 1. With the switch off, ask `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: it is not taken for the weather of Paris.
 2. Turn the switch on. Ask `weather in Paris`, quit from the tray, start, and ask `and tomorrow?`: the weather of Paris tomorrow. `%APPDATA%\Beekeeper\context` holds `memory.key` and `memory.bin`; `memory.bin`
@@ -1926,7 +1927,7 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 
 1. Open a dialog that says something (for example Notepad with unsaved text, then close it, so that it asks whether to save) and ask `what does this dialog say`. The card shows **delegate** and then
    steps of the **Vision Bee** (use screen, and read window or look at screen); the question "Vision Bee: Let Beekeeper look at your screen for this task?" comes once; the answer quotes the dialog. No
-   pointer moves and nothing is typed.
+   pointer moves and nothing is typed. The planner is told to hand such a question to the bee, but the model decides: if it looks itself (no **delegate**), write down which model it was.
 2. Put a picture or a chart on the screen and ask `what does the chart on my screen show`: the answer is about what is drawn, not only the words.
 3. While the bee looks, move the mouse: the task is held and says that you took over, and goes on only when you press Resume.
 4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.

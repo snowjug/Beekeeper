@@ -346,6 +346,14 @@ describe('the kept conversation', () => {
     expect(w.mark.isSet()).toBe(false);
   });
 
+  it('brings back no follow-up of a window arrangement: what "undo" would put back is gone with the program (c-wire 151620 F1)', async () => {
+    const w = setup();
+    w.state.turns = [turn('a', { commandId: 'arrange-windows' })];
+    await w.keeper.sync();
+    const [back] = await restart(w.files, [row('a', { commandId: 'arrange-windows' })]);
+    expect(back?.commandId).toBeNull();
+  });
+
   it('keeps the calendar day that a weather answer was about (c-cor 144220 F2)', async () => {
     const w = setup();
     const context = { place: 'London, England', focusDay: 1, focusDate: '2027-01-16' };

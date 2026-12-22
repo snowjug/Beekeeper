@@ -2427,6 +2427,13 @@ describe('the Queen and the screen', () => {
       expect(requests.some((request) => shownToModel(request))).toBe(false);
     });
 
+    it('tells the planner to hand the reading of the screen to it, while it can be had (c-wire 151620 F2)', async () => {
+      const { queen, requests } = withScreen({ ...TEAM, turns: [[text('Done.'), done]] });
+      queen.port.start(ASKED);
+      await queen.manager.idle();
+      expect(JSON.stringify(requests[0]?.messages[0])).toContain('hand that to the Vision Bee');
+    });
+
     it('hands the Vision Bee no part while no model can be shown a picture', async () => {
       const noPictures = (asked?: RunOptions): boolean => !asked?.needs?.includes('vision');
       const { queen, requests, observed } = withScreen({
