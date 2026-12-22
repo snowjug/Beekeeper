@@ -377,14 +377,14 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **76** built, **25** with a foundation, **37** planned.
+**179 requirements** in 11 pillars: **41** shipped, **77** built, **25** with a foundation, **36** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        7 |             2 |          0 |      13 |
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
-| HiveMemory                   |          0 |       10 |             2 |          2 |      14 |
+| HiveMemory                   |          0 |       11 |             2 |          1 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
 | HiveTools                    |          4 |        5 |             3 |          7 |      19 |
@@ -392,7 +392,7 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **76** |        **25** |     **37** | **179** |
+| **All pillars**              |     **41** |   **77** |        **25** |     **36** | **179** |
 
 <!-- snapshot:end -->
 

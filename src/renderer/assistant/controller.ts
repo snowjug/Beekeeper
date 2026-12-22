@@ -14,7 +14,9 @@ import type {
   StatusCard,
   TimerCard,
 } from '@shared/cards';
+import type { SuggestionAnswer } from '@shared/hive/extras/suggest';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
+import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
@@ -749,6 +751,26 @@ export class AssistantController {
     section?: 'general' | 'voice' | 'hotkeys' | 'circle' | 'ai' | 'privacy' | 'updates' | 'about',
   ): void {
     void this.bridge.invoke('window:openSettings', section ? { section } : {});
+  }
+
+  // ---- what Beekeeper noticed about how apps are opened (ME-14) ------------------------------
+
+  /** Whether Beekeeper has something to point out now: the offer, or none (also when the main process cannot be asked). */
+  async suggestionOffer(): Promise<SuggestionOffer | null> {
+    const offer = await this.bridge.invoke('suggestions:next').catch(() => null);
+    // What is not an offer (a bridge that answers nothing) is none.
+    return typeof offer?.id === 'string' ? offer : null;
+  }
+
+  /** Says that the card of the offer is on the bar: true when the main process kept it, and the card may stay. */
+  async suggestionShown(id: string): Promise<boolean> {
+    const result = await this.bridge.invoke('suggestions:shown', { id }).catch(() => null);
+    return result?.ok === true;
+  }
+
+  /** What the user answered to the card. The card is gone at once; a refusal changes nothing that the user sees. */
+  async suggestionAnswer(id: string, answer: SuggestionAnswer): Promise<void> {
+    await this.bridge.invoke('suggestions:answer', { id, answer }).catch(() => null);
   }
 
   // ---- history ------------------------------------------------------------------------------

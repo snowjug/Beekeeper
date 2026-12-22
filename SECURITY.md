@@ -169,6 +169,20 @@ architecture is built around "renderers cannot do anything the main process has 
   the memory (a file that the user asked Beekeeper to keep, and that these functions never import) is read by a tidying, by a recorded task or by the timer (a test counts the calls). The memories that use nearly the same words
   are compared by the Settings window on the list that it shows, and nothing of that is kept or sent. What is limited: a month is a UTC month; a leftover older copy of the file (another program holds it open) holds what was
   tidied away, encrypted, until it can be removed, and the page says so while it stands. Not run on Windows (see ME-13 in `docs/WINDOWS-VERIFICATION.md`).
+- **The pointing out in the bar says nothing of what was learned, decides nothing, and is voided by the switch, a forget and a private session.** (ME-14, its own switch `memory.suggestions`, off by default, and it needs
+  `memory.learn`.) The bar asks (`suggestions:next`), says that it drew the card (`suggestions:shown`) and says what the user pressed (`suggestions:answer`): three channels for the `assistant` window only, with strict
+  schemas (an id of letters, digits, `-` and `_`, 80 at most, and one of three answers). What `next` gives is an id and a kind: no app, no word, no number, so nothing that was learned is on the screen (a task that reads the
+  screen, or somebody who sees it, learns nothing) and the card is fixed words (`suggestWords.ts`). `SuggestService` decides everything: the switch, learning, no private session, Guardian not in read-only mode, no task of
+  the Queen under way (`port.active()`), and `dueNow` (something noticed and not decided, by the same function that the page suggests by; never; a wait; one in a day; three in a week; a time later than tomorrow, or a wait
+  longer than 31 days, is not believed, so that a clock that was ahead cannot silence it for ever). There is one offer at a time, bound to the epoch of the store when it was made (a forget, a turned switch or a private
+  session that came and went voids it), made synchronously (no await between the check and the reservation), given again until the bar says that it drew it, kept as drawn once (the rule is asked again in the turn of the
+  store, so what the user decided meanwhile is not pointed out), and answered once (taken before anything waits, only after `shown`). The bar draws the card only after `shown` said ok, so a card on the screen has its time
+  kept; if the time cannot be kept (the disk, a forget, a private session) nothing is drawn and the offer is let go. There is no timer: a late click of the user is theirs. Look at it opens Settings > Memory through the
+  main process and changes nothing; Not now, Not again and Look at it write only the bookkeeping (`suggestions` of the document: at most three times, a count of 0 to 3, a date, a flag: no word) as a `record` of the sealed
+  store. Turning `memory.suggestions` off or on (`SuggestService.switched`, from `settings.onChange`) lets the offer go, and `shown` and `answer` look at the switch and at read-only mode, and the store asks the same word
+  again right before the file is put in place (`record(change, ticket, also)`), so that a write that waits for the disk across the switch is refused (c-cor F2). The page lists what was noticed and offers **Show suggestions
+  again** (`learned:forget` with `suggestions`), which, as every forget of a part, voids what was begun before it. What is limited: it says that something was noticed about apps, which is a little (a shoulder-surfer learns that
+  Beekeeper learns how apps are opened); and it is not run on Windows (see ME-14 in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**

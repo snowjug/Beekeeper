@@ -19,6 +19,7 @@ import {
   pathInWords,
   PROBLEM_WORDS,
   refusalInWords,
+  suggestionsInWords,
   RESULT_WORDS,
   tallyInWords,
   tidyInWords,
@@ -33,7 +34,10 @@ import { appIdOf, folderIdOf, USAGE_LIMITS } from '@shared/hive/extras/usage';
 const ASK_FAILED = 'Beekeeper could not ask for that just now. Nothing was changed.';
 
 /** Where the words of a result are shown besides the status of the whole page: in the line of a preference that the user acted on (or under the heading of its list), or under the heading of a list of counters. */
-type Place = { list: 'prefs'; row: string } | { list: 'usage'; row: 'apps' | 'folders' };
+type Place =
+  | { list: 'prefs'; row: string }
+  | { list: 'usage'; row: 'apps' | 'folders' }
+  | { list: 'suggestions'; row: 'suggestions' };
 
 /**
  * A name that a program or a model may have written is shown as text of its own direction, and never read as anything but text. `exact` keeps the spaces of the name as they are (the name of a
@@ -160,6 +164,31 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     } finally {
       setBusy(false);
       settle([`pref:${row}`, 'prefs']);
+    }
+  };
+
+  /** The pointing out in the bar comes again as if it was never shown (ME-14): what is kept of when it came and what was said of it is forgotten; what was learned is not. */
+  const showAgain = async (): Promise<void> => {
+    const here: Place = { list: 'suggestions', row: 'suggestions' };
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:forget', {
+        what: 'suggestions',
+        confirm: true,
+      });
+      if (result.ok) {
+        tell(
+          result.leftover === true ? LEFTOVER : 'Suggestions can come again.',
+          result.leftover === true ? 'warning' : 'success',
+          here,
+        );
+      } else tell(refusalInWords(result.reason, 'forget'), 'warning', here);
+    } catch (error) {
+      controller.report('learned:forget', error);
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
+    } finally {
+      setBusy(false);
+      settle(['suggestions']);
     }
   };
 
@@ -382,6 +411,26 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                   : null
               }
             />
+            <section aria-label="Suggestions in the bar">
+              <h3
+                data-focus-id="suggestions"
+                tabIndex={-1}
+                className="mb-1 text-[12px] font-semibold text-fg-muted"
+              >
+                Suggestions in the bar
+              </h3>
+              <SaidUnder said={said?.at?.list === 'suggestions' ? said : null} />
+              <p className="mb-2 text-[13px] leading-5 text-fg">
+                {suggestionsInWords(memory.suggestions, view.suggestions, now)}
+              </p>
+              <Button
+                size="sm"
+                disabled={busy || privateSession || !view.suggestions.kept}
+                onClick={() => void showAgain()}
+              >
+                Show suggestions again
+              </Button>
+            </section>
             <TidyUp
               tidy={view.tidy}
               now={now}
