@@ -97,7 +97,7 @@ describe('updates of the main process', () => {
 
   it('follows a theme change', async () => {
     const harness = await started();
-    harness.emit('theme:changed', { theme: 'dark' });
+    harness.emit('theme:changed', { theme: 'dark', accent: '#ffb300', seq: 2 });
     expect(document.documentElement.dataset['theme']).toBe('dark');
   });
 

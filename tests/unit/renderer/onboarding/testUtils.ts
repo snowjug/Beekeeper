@@ -46,6 +46,8 @@ export const APP_INFO: AppInfo = {
   portable: false,
   material: 'mica',
   theme: 'dark',
+  accent: '#ffb300',
+  appearanceSeq: 1,
   role: 'onboarding',
   osBuild: 26100,
   userDataPath: 'C:\\Users\\test\\AppData\\Roaming\\Beekeeper',

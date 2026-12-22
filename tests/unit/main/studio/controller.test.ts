@@ -83,6 +83,8 @@ describe('capture', () => {
       glowFrame: true,
       dismissAfterSeconds: 0,
       theme: 'light',
+      accent: '#ffb300',
+      appearanceSeq: 1,
     });
     expect(captures.get('session-1')).toEqual({ data: SHOT, mime: 'image/png' });
     expect(controller.describeCurrent()).toEqual(session);
@@ -107,6 +109,14 @@ describe('capture', () => {
       dismissAfterSeconds: 7,
       source: 'tray',
     });
+  });
+
+  it('tells the accent that the user chose, and the number of the look that it is of, with the session: the window has them before the first event', async () => {
+    const { controller, windows, platform } = setup();
+    platform.look.accent = '#7c4dff';
+    platform.look.seq = 5;
+    await controller.capture('tray');
+    expect(windows.sessions[0]).toMatchObject({ accent: '#7c4dff', appearanceSeq: 5 });
   });
 
   it('does not show the window until the page has decoded the image', async () => {

@@ -114,6 +114,9 @@ describe('contrast', () => {
     expect(contrastRatio('#ffffff', '#777777')).toBe(contrastRatio('#777777', '#ffffff'));
     expect(luminance('#ffffff')).toBeCloseTo(1, 5);
     expect(luminance('#000000')).toBe(0);
+    // The darkest channels are scaled by a line and not by the power: 10 of 255 is 0.003035 of the light, and a channel of 11 is on the power.
+    expect(luminance('#0a0a0a')).toBeCloseTo(0.003035, 6);
+    expect(luminance('#0b0b0b')).toBeCloseTo(0.003347, 6);
   });
 
   it('is painted over a colour by mixing the channels as the screen does', () => {
@@ -198,6 +201,30 @@ describe('the colours that an accent gives a theme', () => {
     expect(Object.keys(deriveAccent('#ff5a5f', 'dark')).sort()).toEqual(
       Object.keys(ACCENT_PROPERTIES).sort(),
     );
+  });
+
+  it('give the ring of the focus the colour of the accent as text, which holds more than the 3:1 that a ring needs', () => {
+    for (const theme of THEMES) {
+      for (const hex of ['#ff5a5f', '#2ea96b', '#8a94a6', '#000000', '#ffffff']) {
+        const tokens = deriveAccent(hex, theme);
+        expect(tokens.focus, `${hex} in the ${theme} theme`).toBe(tokens.accentText);
+      }
+    }
+  });
+
+  it('keep a grey grey: no hue is made up for a colour that has none, in either theme', () => {
+    for (const theme of THEMES) {
+      for (const grey of ['#808080', '#777777', '#555555', '#bbbbbb']) {
+        const tokens = deriveAccent(grey, theme);
+        for (const colour of [tokens.accent, tokens.accentText]) {
+          const [red, green, blue] = [1, 3, 5].map((at) => colour.slice(at, at + 2));
+          expect([green, blue], `${grey} became ${colour} in the ${theme} theme`).toEqual([
+            red,
+            red,
+          ]);
+        }
+      }
+    }
   });
 });
 

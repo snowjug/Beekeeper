@@ -32,6 +32,7 @@ import { createChatRunner } from './ai/chatRunner';
 import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
+import { wireAppearance } from './appearance';
 import { buildSettingsView } from './settingsView';
 import { AssistantService, toCommandSettings } from './assistant/assistantService';
 import { replacementForSettled } from './assistant/settledCards';
@@ -273,6 +274,8 @@ export function bootstrap(mainDir: string): AppContext {
   });
   installSecurity({ dev, devOrigin, logger });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
+  // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
+  const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
   // A window opened after the worker reported must still learn the wake-word status.
   const openers = new WindowOpeners(windows, (role) => {
     windows.send(role, 'voice:wakeStatus', wake.status);
@@ -737,6 +740,7 @@ export function bootstrap(mainDir: string): AppContext {
     settings,
     keys,
     windows,
+    appearance,
     openers,
     assistant,
     assistantService,
@@ -1197,9 +1201,6 @@ export function bootstrap(mainDir: string): AppContext {
   });
 
   nativeTheme.on('updated', () => {
-    windows.broadcast('theme:changed', {
-      theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
-    });
     windows.updateTitleBarOverlays();
     void readTaskbarTheme().then((theme) => tray.setTaskbarTheme(theme));
   });

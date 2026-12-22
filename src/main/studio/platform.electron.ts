@@ -4,13 +4,13 @@ import {
   ClipboardItem,
   dialog,
   Menu,
-  nativeTheme,
   screen,
   shell,
   webContents,
   type MenuItemConstructorOptions,
 } from 'electron';
 import type { Notifier } from '../notifier';
+import type { AppearanceState } from '../appearance';
 import type { WindowManager } from '../windows/manager';
 import { displayUnderCursor, toDisplayLike } from '../windows/assistantController';
 import type { PinMenuItem } from './pinMenu';
@@ -136,11 +136,12 @@ export function createPinWindows(windows: WindowManager): PinWindows {
 export function createElectronPlatform(
   windows: WindowManager,
   notifier: Pick<Notifier, 'notify'>,
+  appearance: Pick<AppearanceState, 'current'>,
 ): StudioPlatform {
   return {
     cursorDisplay: () => toDisplayLike(displayUnderCursor()),
     displays: () => screen.getAllDisplays().map(toDisplayLike),
-    isDark: () => nativeTheme.shouldUseDarkColors,
+    appearance: () => appearance.current(),
     onDisplayChange(listener) {
       screen.on('display-removed', listener);
       screen.on('display-metrics-changed', listener);
