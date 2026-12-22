@@ -2,17 +2,15 @@
  * "search everything for budget", "find the lease everywhere", "search my pc for taxes": one search of every place that the user chose in Settings > Tools (TO-19). Only words that say all
  * places are taken: "search for budget" is for the web and "find budget files" for the file search.
  */
-import { normalizeInput } from '@shared/assistant/normalize';
 import type { CardAction } from '@shared/cards';
 import { hasDevanagari } from '@shared/speech/text';
 import { resultCards, resultsSpeech } from '../../hive/tools/search/present';
 import { searchWords } from '../../hive/tools/search/service';
-import { openAppCommand } from '../apps-web/open-app';
+import { createCommandEngine } from '../engine';
 import { statusCard } from '../lib/status';
 import { asksThisPc } from '../lib/thisPc';
-import { defineCommand, type RunContext } from '../types';
+import { defineCommand, type ParsedIntent, type RunContext } from '../types';
 import { SECOND_STEP } from './summarizeDocument';
-import { workspaceCommand } from './workspace';
 
 const ALL_PLACES = String.raw`(?:everything|everywhere|all\s+(?:of\s+)?my\s+(?:stuff|things))`;
 const WHAT = String.raw`(?:\s+for\s+(.+))?`;
@@ -34,21 +32,34 @@ const cleaned = (query: string): string =>
     .replace(/^(?:my|the|a|an|some|any)\s+/, '')
     .trim();
 
-/** A button that says words, made only when the command of those words takes them back as meant. */
+/** A button that says words, made only when the whole engine takes them as meant: a name can be another command's ("open dashboard"). */
 function button(label: string, text: string): CardAction {
   return { type: 'command', label, text };
 }
 
+/** What the words of a button would do, by every command. */
+function routed(ctx: RunContext, text: string): ParsedIntent | null {
+  return createCommandEngine({ modules: ctx.services.listCommands() }).parse(text, {
+    now: ctx.now,
+    turns: [],
+  });
+}
+
 function appButton(ctx: RunContext, name: string): CardAction | null {
   const text = `open ${name.toLowerCase()}`;
-  const match = openAppCommand.match(normalizeInput(text), { now: ctx.now, turns: [] });
-  return match?.slots.query === name.toLowerCase() ? button(`Open ${name}`, text) : null;
+  const intent = routed(ctx, text);
+  const meant =
+    intent?.command.id === 'open-app' &&
+    (intent.slots as { query?: string }).query === name.toLowerCase();
+  return meant ? button(`Open ${name}`, text) : null;
 }
 
 function workspaceButton(ctx: RunContext, name: string): CardAction | null {
   const text = `start my ${name.toLowerCase()} workspace`;
-  const match = workspaceCommand.match(normalizeInput(text), { now: ctx.now, turns: [] });
-  return match?.slots.action === 'start' ? button(`Start ${name}`, text) : null;
+  const intent = routed(ctx, text);
+  const meant =
+    intent?.command.id === 'workspace' && (intent.slots as { action?: string }).action === 'start';
+  return meant ? button(`Start ${name}`, text) : null;
 }
 
 export const searchEverythingCommand = defineCommand<{ query: string; rest?: true }>({

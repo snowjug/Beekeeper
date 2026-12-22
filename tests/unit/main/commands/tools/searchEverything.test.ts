@@ -28,7 +28,7 @@ const RESULTS: SearchResults = {
   notes: ['Budget review on **Friday**'],
   reminders: [],
   history: [],
-  apps: ['Calculator', 'Paint.NET'],
+  apps: ['Calculator', 'Paint.NET', 'Dashboard'],
   workspaces: ['writing'],
   clipboard: true,
   partial: false,
@@ -47,7 +47,10 @@ function world(chosen = true, results: SearchResults = RESULTS) {
       }
     : createUniversalSearch({
         settings: () => SettingsSchema.parse({}),
-        files: { search: () => Promise.reject(new Error('not used')) },
+        files: {
+          search: () => Promise.reject(new Error('not used')),
+          unavailable: () => null,
+        },
       });
   const services = createFakeServices(allCommands, {
     tools: {
@@ -129,7 +132,7 @@ describe('a search of everything from the bar', () => {
     const result = await run(w, 'search everything for budget');
     expect(w.asked).toEqual(['budget']);
     expect(result.cards[0]).toMatchObject({
-      title: '5 results for “budget”',
+      title: '6 results for “budget”',
       detail: 'Not searched: what you asked before (not chosen).',
       sensitive: true,
       summary: 'Searched your things',
@@ -139,7 +142,7 @@ describe('a search of everything from the bar', () => {
     expect(list.markdown).toContain('`budget [link](https:x).xlsx`');
     expect(list.markdown).toContain('`Budget review on **Friday**`');
     expect(list.markdown).toContain('press “Search clipboard history”');
-    // An app whose name would be read as a website gets no button.
+    // An app whose name would be read as a website, or as another command ("open dashboard" is Beekeeper's own), gets no button.
     expect(list.actions?.map((action) => action.label)).toEqual([
       'Open Calculator',
       'Start writing',
