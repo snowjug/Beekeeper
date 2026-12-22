@@ -37,6 +37,10 @@ const ROWS: Record<'quick' | 'slow', PaletteItem[]> = {
   ],
 };
 const WAIT = { timeout: 5000 };
+/** Answers the slow ask with these rows and the quick one with none, so that no row comes twice. */
+const slowRows =
+  (items: PaletteItem[]): Handler =>
+  (input) => ({ items: (input as { part: string }).part === 'slow' ? items : [] });
 
 beforeEach(() => {
   vi.stubGlobal(
@@ -237,7 +241,7 @@ describe('the palette', () => {
       const ref = `r${index}`;
       return { id: `file:${ref}`, kind: 'file', title, folder: 'Documents', ref, action: 'open' };
     });
-    const { field, user } = await bar({ 'palette:query': () => ({ items }) });
+    const { field, user } = await bar({ 'palette:query': slowRows(items) });
     await user.type(field, 'board');
     const rows = await screen.findAllByRole('option', {}, WAIT);
     expect(rows.map((row) => row.getAttribute('aria-label'))).toEqual(
@@ -256,7 +260,7 @@ describe('the palette', () => {
     const items: PaletteItem[] = [
       { id: 'file:r1', kind: 'file', title, folder: 'Documents', ref: 'r1', action: 'open' },
     ];
-    const { field, user } = await bar({ 'palette:query': () => ({ items }) });
+    const { field, user } = await bar({ 'palette:query': slowRows(items) });
     await user.type(field, 'board');
     const row = await screen.findByRole('option', {}, WAIT);
     const pieces = Array.from(row.querySelectorAll('span'), (span) => span.textContent ?? '');

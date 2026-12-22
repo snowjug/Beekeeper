@@ -202,6 +202,8 @@ describe('a known folder that was moved to a directory of another name', () => {
     expect(card).toMatchObject({ title: 'Some files in Downloads are the same' });
     const press = card?.kind === 'status' ? card.actions?.[0] : undefined;
     expect(press).toMatchObject({ text: 'find all duplicate files in my downloads' });
+    const again = await assistant.submit(press?.type === 'command' ? press.text : '', 'text');
+    expect(again.cards[0]).toMatchObject({ title: '1 copy in Downloads' });
   });
 
   it('is refused rather than another folder that the engine would take for it', async () => {
