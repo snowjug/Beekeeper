@@ -597,6 +597,10 @@ export class AgentRuntime {
         case 'memories':
           run.emit(event);
           break;
+        case 'usage':
+          // What the requests of the bee came to is the task's to add up, under the name of the bee.
+          run.emit({ ...event, agent: id });
+          break;
         default:
           // What a bee thinks, which model it asked and what it said on the way are not the card's: the answer comes back to the Queen.
           break;

@@ -14,6 +14,8 @@ export function PrivacySection() {
   const { privacy } = useView();
   const setPrivacy = useSetter('privacy');
   const [historyCount, setHistoryCount] = useState<number | null>(null);
+  // How many records of how the tasks went are kept (Settings > Hive): they are history too, and go with the clear.
+  const [recordsKept, setRecordsKept] = useState<number | null>(null);
 
   useEffect(() => {
     let alive = true;
@@ -23,6 +25,12 @@ export function PrivacySection() {
         if (alive) setHistoryCount(list.total);
       })
       .catch((error: unknown) => controller.report('assistant:history', error));
+    controller.bridge
+      .invoke('hive:kept')
+      .then((records) => {
+        if (alive) setRecordsKept(records.kept);
+      })
+      .catch((error: unknown) => controller.report('hive:kept', error));
     return () => {
       alive = false;
     };
@@ -34,6 +42,7 @@ export function PrivacySection() {
     );
     if (cleared === undefined) return;
     setHistoryCount(0);
+    setRecordsKept(0);
     showToast({ title: `Cleared ${pluralize(cleared, 'item')}`, tone: 'success' });
   };
 
@@ -65,7 +74,7 @@ export function PrivacySection() {
       <SettingsGroup title="Your data">
         <ToggleRow
           label="Save conversation history"
-          description="Keeps your last 200 requests on this PC so the Up arrow can recall them. Turn off to stop saving new ones."
+          description="Keeps your last 200 requests on this PC so the Up arrow can recall them. Turn off to stop saving new ones. It also lets Beekeeper keep the numbers of how each task went, until Beekeeper closes (Settings > Hive)."
           checked={privacy.saveHistory}
           onChange={(on) => setPrivacy('saveHistory', on)}
         />
@@ -74,14 +83,18 @@ export function PrivacySection() {
           description={
             historyCount === null
               ? 'Deletes every saved conversation on this PC.'
-              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC.`
+              : `Deletes ${pluralize(historyCount, 'saved conversation')} from this PC${
+                  recordsKept === null || recordsKept === 0
+                    ? ''
+                    : `, and how ${pluralize(recordsKept, 'task')} went (Settings > Hive)`
+                }.`
           }
         >
           <ConfirmButton
             label="Clear history"
             confirmLabel="Yes, clear it"
             icon="trash-can"
-            disabled={historyCount === 0}
+            disabled={historyCount === 0 && (recordsKept ?? 0) === 0}
             onConfirm={clearHistory}
           />
         </SettingRow>
