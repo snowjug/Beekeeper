@@ -841,6 +841,12 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     deps.hideSecrets?.() === true
       ? hideSensitive(stripHidden(text).replace(/\s+/g, ' ')).text
       : text;
+  /** The words read on a picture: a number there may run over its lines or over wide blanks, so it is looked for in them joined, and they stay lines where nothing is found (GU-07). */
+  const pictureWords = (text: string | null): string | null => {
+    if (text === null || deps.hideSecrets?.() !== true) return text;
+    const joined = hideSensitive(stripHidden(text).replace(/\s+/g, ' '));
+    return joined.count === 0 ? text : joined.text;
+  };
   const screenWindow = <T extends { title: string; app: string | null; titleCut?: boolean }>(
     window: T,
   ): T => ({
@@ -1889,7 +1895,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             ctx,
             [
               describeView({ ...view, activeWindow: front === null ? null : screenWindow(front) }),
-              ...wordsLines(written),
+              ...wordsLines(pictureWords(written)),
               ...(picture === null ? [NOT_COVERED] : []),
             ].join('\n'),
           ),
@@ -2127,7 +2133,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
               ctx,
               [
                 said.join(' '),
-                ...wordsLines(afterWords),
+                ...wordsLines(pictureWords(afterWords)),
                 ...(changed && picture === null ? [NOT_COVERED] : []),
               ].join('\n'),
             ),

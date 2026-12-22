@@ -1505,6 +1505,26 @@ describe('windows that may not be looked at', () => {
   const VAULT: WindowInfo = { title: 'Vault - KeePass', app: 'keepass' };
   const mayLookAt = (window: WindowInfo): boolean => window.app !== 'keepass';
 
+  // c-sec 122528 F2: the words of the picture were masked line by line and as they were spaced, so a number over lines or wide blanks reached the model.
+  it.each([
+    ['tabs', '4111\t1111\t1111\t1111'],
+    ['two blanks', '4111  1111  1111  1111'],
+    ['lines', '4111\n1111 1111 1111'],
+  ])(
+    'hides a card number that the words of the picture show over %s, while secrets are hidden',
+    async (_what, number) => {
+      const { run, begin } = setup({
+        screens: [screen('one')],
+        screenText: `Your card\n${number}`,
+        hideSecrets: () => true,
+      });
+      const outcome = await run(begin(), 'look_at_screen');
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).toContain('[card number hidden]');
+      expect(outcome.observation).not.toContain('4111');
+    },
+  );
+
   it('does not show a picture of the window in front when it is one that may not be looked at, nor read its words', async () => {
     const { run, begin, read, desktop } = setup({
       screens: [screen('vault', VAULT)],
