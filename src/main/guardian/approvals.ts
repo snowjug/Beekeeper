@@ -29,6 +29,7 @@ export function createConfirmationApprovals(deps: ConfirmationApprovalsDeps): Ap
         action: 'agent-action',
         title: prompt.title,
         ...(prompt.detail === undefined ? {} : { detail: prompt.detail }),
+        ...(prompt.preview === undefined ? {} : { preview: prompt.preview }),
         confirmLabel: prompt.confirmLabel,
         danger: prompt.danger,
         ...(prompt.countdownSeconds === undefined

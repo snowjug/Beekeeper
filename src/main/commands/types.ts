@@ -231,6 +231,8 @@ export interface ConfirmRequest {
   action: ConfirmCard['action'];
   title: string;
   detail?: string;
+  /** What the step writes, line by line (a change of a file), shown as it is. */
+  preview?: readonly string[];
   confirmLabel: string;
   danger: boolean;
   /** When set the confirmed action runs after this many seconds unless cancelled. */
