@@ -1,6 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
-import { asksWhatUses, wantsDoctor, wantsEvents, wantsStartup } from '@shared/hive/doctor/intent';
+import {
+  asksWhatUses,
+  wantsDoctor,
+  wantsErrorExplained,
+  wantsEvents,
+  wantsStartup,
+} from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
 
 // c-wire F2: the questions of which program uses the PC, which the command that knows the figure of the whole PC cannot answer.
@@ -403,5 +409,73 @@ describe('a request about what starts with Windows or a PC that is slow to start
     const text = random.text(0, 60, TROUBLE);
     expect(() => wantsStartup(text)).not.toThrow();
     expect(typeof wantsStartup(text)).toBe('boolean');
+  });
+});
+
+// DO-10: a code that Windows showed, and the user asks what it means.
+describe('a request to be told what an error code means', () => {
+  it.each([
+    'what does error 0x80070005 mean',
+    'what is 0x80070005',
+    'explain error code 0xc0000005',
+    'windows update failed with 0x8024402c',
+    'i got 0x800f0922 how do i fix it',
+    'what does error 1603 mean',
+    'what is ERROR_ACCESS_DENIED',
+    'what does DPC_WATCHDOG_VIOLATION mean',
+    'what is stop code 0x133',
+    'what does event 41 kernel-power mean',
+    'help with error -2147024891',
+    'the installer says error code 1618',
+    'what does the status c000007b mean',
+    'what does status 5 mean',
+  ])('is one for the doctor: %j', (text) => {
+    expect(wantsErrorExplained(text), text).toBe(true);
+  });
+
+  it.each([
+    // A sum or a conversion, and a number that nothing says is an error.
+    'what is 0x1000 plus 0x20',
+    'convert 0x80070005 to decimal',
+    'what is 0x80070005 plus 1',
+    'what is 0x80070005 in decimal',
+    'what is 0xff',
+    'what is 0x10000',
+    'what does 0x12345 mean',
+    'what is 0x7fff in binary',
+    'what is 1603',
+    'what is 0x80',
+    // No code in it, or a code with no question.
+    'my pc is slow',
+    'what is the error in my code',
+    'what does event 41 mean',
+    'event 41 kernel-power',
+    'error code',
+    '0x80070005',
+    // What is not the doctor's.
+    'my phone shows error 0x80070005',
+    'my pc has a virus and shows error 0x80070005',
+    '',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsErrorExplained(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a code in it', () => {
+    const long =
+      'what does error 0x80070005 mean and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsErrorExplained(long)).toBe(false);
+    expect(wantsErrorExplained('what does error 0x80070005 mean')).toBe(true);
+  });
+
+  it('is its own request: it does not make a complaint about the PC of one, and a complaint is not one for it', () => {
+    expect(wantsDoctor('what does error 0x80070005 mean')).toBe(false);
+    expect(wantsErrorExplained('my computer is slow')).toBe(false);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsErrorExplained(text)).not.toThrow();
+    expect(typeof wantsErrorExplained(text)).toBe('boolean');
   });
 });

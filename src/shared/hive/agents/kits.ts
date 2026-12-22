@@ -175,7 +175,8 @@ export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delega
  * page from a Microsoft address (only when the user has the internet checks on), a look on the internet, and a bee that may not use the internet is not given it (the Doctor Bee looks
  * at the PC, and the Queen at the network). The check of the System log (DO-05) is the Queen's too, for now: it reads what the PC recorded of itself, which is more of the PC than the Doctor
  * Bee was given a look at. So is the check of what starts with Windows (DO-08): it reads the startup lists of the registry and the Startup folders, and the fix that goes with it (a later
- * slice) changes a setting that Guardian rates high.
+ * slice) changes a setting that Guardian rates high. And so is the explanation of an error code (DO-10): it reads nothing and changes nothing, a look-up in a table of the program, but the
+ * Doctor Bee keeps to the one look at the PC that it was given.
  */
 export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'apply_fix',
@@ -183,6 +184,7 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'test_internet',
   'check_events',
   'check_startup',
+  'explain_error',
 ];
 
 /**
