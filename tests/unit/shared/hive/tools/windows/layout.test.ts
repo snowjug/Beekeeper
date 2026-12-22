@@ -6,6 +6,7 @@ import {
   type LayoutFailure,
   type LayoutPlan,
   type Monitor,
+  type MonitorTarget,
   type Move,
   type Operation,
   type Rect,
@@ -521,10 +522,16 @@ describe('planLayout', () => {
     });
 
     const moved = (
-      to: 'next' | 'previous',
+      to: MonitorTarget,
       windows: ArrangeableWindow[],
       monitors: Monitor[] = [A, B],
     ): Rect[] => rectsOf(planLayout({ operation: { kind: 'monitor', to }, windows, monitors }));
+
+    const planned = (
+      to: MonitorTarget,
+      windows: ArrangeableWindow[],
+      monitors: Monitor[] = [A, B],
+    ): LayoutPlan => planLayout({ operation: { kind: 'monitor', to }, windows, monitors });
 
     it('keeps the place and the size that the window has in the work area, as fractions of it', () => {
       expect(moved('next', [win('w', rect(480, 260, 960, 520))])).toEqual([
@@ -539,6 +546,31 @@ describe('planLayout', () => {
       const w = win('w', rect(480, 260, 960, 520));
       expect(moved('previous', [w])).toEqual(moved('next', [w]));
       expect(moved('previous', [w], [B, A])).toEqual([rect(2560, 350, 1280, 700)]);
+    });
+
+    describe('to a monitor at a side, to the second one and to the last one', () => {
+      const onA = win('w', rect(480, 260, 960, 520));
+      const onB = win('w', rect(2560, 350, 1280, 700));
+
+      it('goes to the monitor on the right from the left one, and to the monitor on the left from the right one', () => {
+        expect(moved('right', [onA], [B, A])).toEqual([rect(2560, 350, 1280, 700)]);
+        expect(moved('left', [onB], [B, A])).toEqual([rect(480, 260, 960, 520)]);
+        expect(moved('right', [onA])).toEqual(moved('next', [onA]));
+        expect(moved('left', [onB])).toEqual(moved('previous', [onB]));
+      });
+
+      it('is refused, and does not go round to the other end, when there is no monitor on that side', () => {
+        expect(planned('left', [onA], [B, A])).toEqual(failure('no-monitor-that-way'));
+        expect(planned('right', [onB], [B, A])).toEqual(failure('no-monitor-that-way'));
+      });
+
+      it('goes to the second monitor and to the last one, from either of two monitors', () => {
+        expect(moved('second', [onA], [B, A])).toEqual([rect(2560, 350, 1280, 700)]);
+        expect(moved('last', [onA], [B, A])).toEqual([rect(2560, 350, 1280, 700)]);
+        // A window that is on the monitor that it is asked to go to stays where it is.
+        expect(moved('second', [onB], [B, A])).toEqual([onB.frame]);
+        expect(moved('last', [onB], [B, A])).toEqual([onB.frame]);
+      });
     });
 
     it('rounds each number to the nearest whole one, and a half up', () => {
@@ -602,11 +634,10 @@ describe('planLayout', () => {
       const L = monitor('l', rect(0, 0, 1920, 1080), { work: rect(0, 0, 1920, 1040) });
       const M = monitor('m', rect(1920, 0, 2560, 1440), { work: rect(1920, 0, 2560, 1400) });
       const R = monitor('r', rect(4480, 0, 1366, 768), { work: rect(4480, 0, 1366, 728) });
-      const onEach = [
-        win('on-l', rect(100, 100, 800, 600), { state: 'maximized' }),
-        win('on-m', rect(2000, 100, 800, 600), { state: 'maximized' }),
-        win('on-r', rect(4500, 100, 800, 600), { state: 'maximized' }),
-      ];
+      const onL = win('on-l', rect(100, 100, 800, 600), { state: 'maximized' });
+      const onM = win('on-m', rect(2000, 100, 800, 600), { state: 'maximized' });
+      const onR = win('on-r', rect(4500, 100, 800, 600), { state: 'maximized' });
+      const onEach = [onL, onM, onR];
 
       it('goes from the left one to the middle one to the right one, and from the right one round to the left one', () => {
         expect(moved('next', onEach, [R, L, M])).toEqual([M.work, R.work, L.work]);
@@ -616,10 +647,142 @@ describe('planLayout', () => {
         expect(moved('previous', onEach, [M, R, L])).toEqual([R.work, L.work, M.work]);
       });
 
+      it('goes to the monitor on the right from each of the first two, and is refused on the right one, whatever order the monitors are given in', () => {
+        expect(moved('right', [onL], [R, L, M])).toEqual([M.work]);
+        expect(moved('right', [onM], [M, R, L])).toEqual([R.work]);
+        expect(planned('right', [onR], [L, M, R])).toEqual(failure('no-monitor-that-way'));
+      });
+
+      it('goes to the monitor on the left from each of the last two, and is refused on the left one, whatever order the monitors are given in', () => {
+        expect(moved('left', [onR], [M, R, L])).toEqual([M.work]);
+        expect(moved('left', [onM], [R, L, M])).toEqual([L.work]);
+        expect(planned('left', [onL], [L, M, R])).toEqual(failure('no-monitor-that-way'));
+      });
+
+      it('is refused as a whole when one of the windows has no monitor on that side', () => {
+        expect(planned('right', onEach, [L, M, R])).toEqual(failure('no-monitor-that-way'));
+        expect(planned('left', onEach, [L, M, R])).toEqual(failure('no-monitor-that-way'));
+        expect(moved('right', [onL, onM], [L, M, R])).toEqual([M.work, R.work]);
+      });
+
+      it('goes to the second monitor, in the order from the left, from each of the three', () => {
+        expect(moved('second', onEach, [R, L, M])).toEqual([M.work, M.work, M.work]);
+        expect(moved('second', onEach, [M, R, L])).toEqual([M.work, M.work, M.work]);
+      });
+
+      it('goes to the last monitor, in the order from the left, from each of the three', () => {
+        expect(moved('last', onEach, [R, L, M])).toEqual([R.work, R.work, R.work]);
+        expect(moved('last', onEach, [M, L, R])).toEqual([R.work, R.work, R.work]);
+      });
+
       it('scales between monitors of other sizes, with a half going up', () => {
         const window = win('w', rect(2560, 350, 1280, 700));
         expect(moved('next', [window], [L, M, R])).toEqual([rect(4822, 182, 683, 364)]);
         expect(moved('previous', [window], [L, M, R])).toEqual([rect(480, 260, 960, 520)]);
+        expect(moved('right', [window], [L, M, R])).toEqual([rect(4822, 182, 683, 364)]);
+        expect(moved('left', [window], [L, M, R])).toEqual([rect(480, 260, 960, 520)]);
+        expect(moved('last', [window], [L, M, R])).toEqual([rect(4822, 182, 683, 364)]);
+      });
+    });
+
+    describe('with monitors that are not in a row', () => {
+      const top = monitor('top', rect(0, 0, 1920, 1080), { work: rect(0, 0, 1920, 1040) });
+      const bottom = monitor('bottom', rect(0, 1080, 1920, 1080), {
+        work: rect(0, 1080, 1920, 1040),
+      });
+      const side = monitor('side', rect(2000, 0, 1920, 1080), { work: rect(2000, 0, 1920, 1040) });
+      const maxOn = (frame: Rect): ArrangeableWindow => win('w', frame, { state: 'maximized' });
+      const onTop = maxOn(rect(100, 100, 400, 300));
+      const onBottom = maxOn(rect(100, 1200, 400, 300));
+      const onSide = maxOn(rect(2100, 100, 400, 300));
+
+      it('does not take a monitor that is above or below for one on the left or on the right', () => {
+        expect(planned('right', [onTop], [bottom, top])).toEqual(failure('no-monitor-that-way'));
+        expect(planned('left', [onBottom], [bottom, top])).toEqual(failure('no-monitor-that-way'));
+        expect(planned('right', [onBottom], [bottom, top])).toEqual(failure('no-monitor-that-way'));
+        expect(planned('left', [onTop], [bottom, top])).toEqual(failure('no-monitor-that-way'));
+        // They are still the second and the last, in the order from the left and then from the top.
+        expect(moved('second', [onTop], [bottom, top])).toEqual([bottom.work]);
+        expect(moved('last', [onBottom], [bottom, top])).toEqual([bottom.work]);
+      });
+
+      it('goes to the monitor on the side, with a gap between them or none, and to the nearest of those that are on it', () => {
+        expect(moved('right', [onTop], [bottom, side, top])).toEqual([side.work]);
+        expect(moved('right', [onBottom], [bottom, side, top])).toEqual([side.work]);
+        // Of the two on its left, the one that is beside it and not the one that is below that.
+        expect(moved('left', [onSide], [bottom, side, top])).toEqual([top.work]);
+        expect(moved('left', [onSide], [top, side, bottom])).toEqual([top.work]);
+      });
+
+      it('goes to the one of two monitors on its side that is first in the order when they are as near', () => {
+        const above = monitor('above', rect(2000, -540, 1920, 1080), {
+          work: rect(2000, -540, 1920, 1080),
+        });
+        const below = monitor('below', rect(2000, 540, 1920, 1080), {
+          work: rect(2000, 540, 1920, 1080),
+        });
+        const onLeft = maxOn(rect(100, 100, 400, 300));
+        expect(moved('right', [onLeft], [below, above, top])).toEqual([above.work]);
+        expect(moved('right', [onLeft], [top, below, above])).toEqual([above.work]);
+      });
+
+      it('does not take a monitor that lies only partly beside another for one on its side', () => {
+        const lower = monitor('lower', rect(500, 1080, 1920, 1080), {
+          work: rect(500, 1080, 1920, 1040),
+        });
+        expect(planned('right', [onTop], [top, lower])).toEqual(failure('no-monitor-that-way'));
+        expect(planned('left', [maxOn(rect(600, 1200, 400, 300))], [top, lower])).toEqual(
+          failure('no-monitor-that-way'),
+        );
+      });
+
+      it('goes to the monitor that is beside it, and not to the one that comes first in the order, when it is on the lower row', () => {
+        const lowSide = monitor('low-side', rect(2000, 1080, 1920, 1080), {
+          work: rect(2000, 1080, 1920, 1040),
+        });
+        expect(moved('left', [maxOn(rect(2100, 1200, 400, 300))], [top, bottom, lowSide])).toEqual([
+          bottom.work,
+        ]);
+        expect(moved('left', [maxOn(rect(2100, 1200, 400, 300))], [lowSide, bottom, top])).toEqual([
+          bottom.work,
+        ]);
+      });
+
+      it('goes to the monitor on its side whose centre is the nearest, and not to the one that starts nearest', () => {
+        const wide = monitor('wide', rect(0, 0, 3840, 1080), { work: rect(0, 0, 3840, 1040) });
+        const small = monitor('small', rect(1000, 1080, 500, 1080), {
+          work: rect(1000, 1080, 500, 1040),
+        });
+        const far = monitor('far', rect(3840, 0, 1920, 1080), { work: rect(3840, 0, 1920, 1040) });
+        const onFar = maxOn(rect(4000, 100, 400, 300));
+        expect(moved('left', [onFar], [small, wide, far])).toEqual([wide.work]);
+        expect(moved('left', [onFar], [far, wide, small])).toEqual([wide.work]);
+      });
+
+      it('goes to the nearest monitor on its side by the middle of its height too, when the monitors are of other heights', () => {
+        const tall = monitor('tall', rect(0, 0, 1920, 2160), { work: rect(0, 0, 1920, 2120) });
+        const below = monitor('below', rect(0, 2160, 1920, 1080), {
+          work: rect(0, 2160, 1920, 1040),
+        });
+        const high = monitor('high', rect(4000, 1000, 1920, 1080), {
+          work: rect(4000, 1000, 1920, 1040),
+        });
+        const onHigh = maxOn(rect(4100, 1100, 400, 300));
+        expect(moved('left', [onHigh], [high, below, tall])).toEqual([tall.work]);
+        expect(moved('left', [onHigh], [tall, below, high])).toEqual([tall.work]);
+      });
+
+      it('does not take a monitor whose centre is on the edge for one that lies beyond it, and takes one whose centre is a pixel beyond', () => {
+        const lowered = (x: number): Monitor =>
+          monitor('lowered', rect(x, 1080, 1920, 1080), { work: rect(x, 1080, 1920, 1040) });
+        expect(planned('right', [onTop], [top, lowered(960)])).toEqual(
+          failure('no-monitor-that-way'),
+        );
+        expect(planned('left', [onTop], [top, lowered(-960)])).toEqual(
+          failure('no-monitor-that-way'),
+        );
+        expect(moved('right', [onTop], [top, lowered(961)])).toEqual([lowered(961).work]);
+        expect(moved('left', [onTop], [top, lowered(-961)])).toEqual([lowered(-961).work]);
       });
     });
 
@@ -700,7 +863,7 @@ describe('planLayout', () => {
 
     it('is not possible with one monitor, and not with none', () => {
       const w = win('w', rect(100, 100, 400, 300));
-      for (const to of ['next', 'previous'] as const) {
+      for (const to of ['next', 'previous', 'left', 'right', 'second', 'last'] as const) {
         expect(
           planLayout({ operation: { kind: 'monitor', to }, windows: [w], monitors: [A] }),
         ).toEqual(failure('one-monitor'));

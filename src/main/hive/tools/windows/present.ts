@@ -3,7 +3,7 @@
  * says what was done or why not is ours.
  */
 import type { Card, CardAction } from '@shared/cards';
-import type { Operation } from '@shared/hive/tools/windows/types';
+import type { MonitorTarget, Operation } from '@shared/hive/tools/windows/types';
 import { PLACE_WORDS, TILE_WORDS } from '@shared/hive/tools/windows/words';
 import { statusCard } from '../../../commands/lib/status';
 import type { RunContext } from '../../../commands/types';
@@ -47,6 +47,16 @@ export function refusalCard(ctx: RunContext, reason: ArrangeRefusal): Card {
   });
 }
 
+/** The monitors that a window is asked to go to, in the words of a title. */
+const MONITOR_PLACES: Readonly<Record<MonitorTarget, string>> = {
+  next: 'another monitor',
+  previous: 'another monitor',
+  left: 'the monitor on the left',
+  right: 'the monitor on the right',
+  second: 'the second monitor',
+  last: 'the last monitor',
+};
+
 /** What was asked, in the words of a title: "Snap to the left half" and the like, for a request that could not be done. */
 function asked(operation: Operation): string {
   switch (operation.kind) {
@@ -59,7 +69,7 @@ function asked(operation: Operation): string {
           ? 'Minimize'
           : 'Restore';
     case 'monitor':
-      return 'Move to another monitor';
+      return `Move to ${MONITOR_PLACES[operation.to]}`;
     case 'tile':
       return 'Tile the windows';
   }
@@ -105,6 +115,11 @@ const FAILURES: Readonly<
   'one-monitor': {
     title: 'You have only one monitor',
     detail: 'There is no other monitor to move the window to.',
+  },
+  'no-monitor-that-way': {
+    title: 'There is no monitor that way',
+    detail:
+      'The window is already on the monitor that is furthest that way. "Move this window to my next monitor" goes round all of them.',
   },
   stopped: { title: 'Stopped', detail: 'What was done before the stop is left as it is.' },
 };

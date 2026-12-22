@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArrangeRequest } from '@shared/hive/tools/windows/types';
+import type { ArrangeRequest, MonitorTarget } from '@shared/hive/tools/windows/types';
 import { FULL, listed, MINUTE, RIGHT, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
 const snapLeft: ArrangeRequest = {
@@ -498,6 +498,31 @@ describe('what is made of the layout', () => {
     );
     expect(outcome).toEqual({ ok: false, reason });
     expect(world.placer.placed).toEqual([]);
+  });
+
+  it('moves a window to the monitor on its right, and refuses to go on past the last one, so that nothing is moved', async () => {
+    const world = windowsWorld(
+      [listed('1', 'chrome', { x: 100, y: 100, width: 800, height: 600 })],
+      { monitors: [RIGHT, FULL] },
+    );
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    const monitorMove = (to: MonitorTarget) =>
+      world.arranger.arrange(
+        { operation: { kind: 'monitor', to }, subject: { kind: 'this' } },
+        world.signal,
+      );
+    expect(await monitorMove('left')).toEqual({ ok: false, reason: 'no-monitor-that-way' });
+    expect(world.placer.placed).toEqual([]);
+    expect(await monitorMove('right')).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result: 'moved' }],
+    });
+    expect(world.placer.placed).toEqual([
+      { id: '1', target: { rect: { x: 2020, y: 100, width: 800, height: 600 } } },
+    ]);
+    expect(await monitorMove('right')).toEqual({ ok: false, reason: 'no-monitor-that-way' });
+    expect(world.placer.placed).toHaveLength(1);
   });
 
   it('cannot place a window when the monitors cannot be told', async () => {

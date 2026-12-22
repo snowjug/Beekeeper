@@ -1,8 +1,15 @@
 import { describe, expect, it } from 'vitest';
 import type { Card, ConversationTurn, StatusCard } from '@shared/cards';
+import type { Monitor } from '@shared/hive/tools/windows/types';
 import { allCommands, createCommandEngine } from '@main/commands';
 import { createFakeServices, NOW, parseContext, runContext, turn } from '../helpers';
-import { listed, windowsWorld, type WindowsWorld } from '../../hive/tools/windows/support';
+import {
+  FULL,
+  listed,
+  RIGHT,
+  windowsWorld,
+  type WindowsWorld,
+} from '../../hive/tools/windows/support';
 
 const engine = createCommandEngine({ modules: allCommands });
 const idFor = (text: string, turns: readonly ConversationTurn[] = []): string | null =>
@@ -14,12 +21,15 @@ const status = (card: Card | undefined): StatusCard => {
 };
 
 /** Chrome in front, notepad and code behind it, and the commands of the bar over the service that arranges them. */
-function world(options: { off?: boolean } = {}) {
-  const held: WindowsWorld = windowsWorld([
-    listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
-    listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
-    listed('3', 'code', { x: 300, y: 100, width: 900, height: 800 }),
-  ]);
+function world(options: { off?: boolean; monitors?: Monitor[] } = {}) {
+  const held: WindowsWorld = windowsWorld(
+    [
+      listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
+      listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
+      listed('3', 'code', { x: 300, y: 100, width: 900, height: 800 }),
+    ],
+    options.monitors === undefined ? {} : { monitors: options.monitors },
+  );
   held.placer.foreground = { id: '1', pid: 1001 };
   held.arranger.noteForeground();
   const services = createFakeServices(allCommands, {
@@ -130,6 +140,37 @@ describe('arranging windows from the bar', () => {
     const w = world();
     const card = status((await w.say('put chrome and excel side by side')).cards[0]);
     expect(card.detail).toContain('no window of excel to arrange');
+  });
+
+  it('moves the window to the monitor on a side, and says that there is none, and moves nothing, when it is on the last one that way', async () => {
+    const w = world({ monitors: [FULL, RIGHT] });
+    const refused = await w.say('move this window to the left monitor');
+    const card = status(refused.cards[0]);
+    expect(card.title).toBe('There is no monitor that way');
+    expect(card.tone).toBe('warning');
+    expect(card.detail).toBe(
+      'Move to the monitor on the left. The window is already on the monitor that is furthest that way. "Move this window to my next monitor" goes round all of them.',
+    );
+    expect(refused.failed).toBe(true);
+    expect(w.placer.placed).toEqual([]);
+    const moved = await w.say('move this window to the right monitor');
+    expect(status(moved.cards[0]).title).toBe('Moved chrome to your right monitor');
+    const again = await w.say('move this window to the right monitor');
+    expect(status(again.cards[0]).title).toBe('There is no monitor that way');
+    expect(status(again.cards[0]).detail).toContain('Move to the monitor on the right.');
+  });
+
+  it.each([
+    ['move this window to my other monitor', 'Move to another monitor.'],
+    ['move this window to the previous monitor', 'Move to another monitor.'],
+    ['move this window to the left monitor', 'Move to the monitor on the left.'],
+    ['move this window to the right monitor', 'Move to the monitor on the right.'],
+    ['move this window to my second monitor', 'Move to the second monitor.'],
+    ['move this window to my last monitor', 'Move to the last monitor.'],
+  ])('says what "%s" asked for when there is only one monitor', async (words, asked) => {
+    const card = status((await world().say(words)).cards[0]);
+    expect(card.title).toBe('You have only one monitor');
+    expect(card.detail).toBe(`${asked} There is no other monitor to move the window to.`);
   });
 
   it('refuses and says why when no window was noted', async () => {
