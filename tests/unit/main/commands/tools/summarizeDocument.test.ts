@@ -87,6 +87,7 @@ function fakeSummaries(
       };
       return Promise.resolve(summary);
     },
+    refresh: () => undefined,
     endPrivateSession: () => undefined,
   };
   return { summaries, calls };

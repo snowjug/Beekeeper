@@ -15,7 +15,14 @@ import {
 } from '@shared/hive/tools/fileQuery';
 import { buildMailDraftUrl } from '@shared/webLinks';
 import { isOpenablePath } from '../tools/fileTools';
-import type { FileSearchPort, FileSearchResult, FoundFile, MailPort } from '../tools/ports';
+import type {
+  FileSearchPort,
+  FileSearchResult,
+  FoundFile,
+  MailPort,
+  UserFolder,
+} from '../tools/ports';
+import { asUserFolder } from '../tools/userFolders';
 
 export interface DirEntry {
   name: string;
@@ -40,8 +47,8 @@ export interface FileSystemPort {
 
 export interface FilePortDeps {
   fs: FileSystemPort;
-  /** The folders where the user keeps documents, as full Windows paths. */
-  roots: () => readonly string[];
+  /** The folders where the user keeps documents, as full Windows paths, or with the name that Windows knows each by. */
+  roots: () => readonly (string | UserFolder)[];
   /** Places Guardian does not let an agent read or change. */
   protectedPaths: () => readonly string[];
   /** Opens a file with the app Windows uses for it. False when it could not. */
@@ -82,11 +89,13 @@ function wordsOf(query: string): string[] {
 export function createFilePort(deps: FilePortDeps): FileSearchPort {
   const isProtected = (path: string): boolean =>
     deps.protectedPaths().some((place) => inside(place, path));
-  const roots = (): string[] =>
+  const folders = (): UserFolder[] =>
     deps
       .roots()
-      .filter((root) => win32.isAbsolute(root) && !isProtected(root))
-      .map((root) => win32.normalize(root));
+      .map(asUserFolder)
+      .filter(({ path }) => win32.isAbsolute(path) && !isProtected(path))
+      .map(({ name, path }) => ({ name, path: win32.normalize(path) }));
+  const roots = (): string[] => folders().map((folder) => folder.path);
 
   /** The places Guardian protects as they are named and as they really are: a link can make them two places. */
   const protectedPlaces = async (): Promise<string[]> => {
@@ -104,15 +113,15 @@ export function createFilePort(deps: FilePortDeps): FileSearchPort {
   const searchRoots = async (
     places: readonly string[],
     signal: AbortSignal,
-  ): Promise<{ shown: string; real: string }[]> => {
-    const found: { shown: string; real: string }[] = [];
-    for (const shown of roots()) {
+  ): Promise<{ name: string; shown: string; real: string }[]> => {
+    const found: { name: string; shown: string; real: string }[] = [];
+    for (const { name, path: shown } of folders()) {
       if (signal.aborted) return [];
       const real = await deps.fs.realpath(shown);
       if (signal.aborted) return [];
       if (real === null) continue;
       const canonical = win32.normalize(real);
-      if (!isProtectedBy(places, canonical)) found.push({ shown, real: canonical });
+      if (!isProtectedBy(places, canonical)) found.push({ name, shown, real: canonical });
     }
     return found;
   };
@@ -138,14 +147,14 @@ export function createFilePort(deps: FilePortDeps): FileSearchPort {
     const matches: FoundFile[] = [];
     const searched: string[] = [];
     const queue: { root: string; path: string; real: string; depth: number }[] = [];
-    for (const { shown, real } of starts) {
+    for (const { name, shown, real } of starts) {
       if (signal.aborted) break;
       // A request that names a folder looks in that one, by the name that the user knows it by.
-      if (query.root !== undefined && win32.basename(shown).toLowerCase() !== query.root) continue;
+      if (query.root !== undefined && name.toLowerCase() !== query.root) continue;
       // A folder of documents that Windows keeps out of sight is no more searched than a folder inside one.
       if (await deps.fs.isHidden(shown)) continue;
       queue.push({ root: shown, path: shown, real, depth: 0 });
-      searched.push(win32.basename(shown));
+      searched.push(name);
     }
     let visited = 0;
 
@@ -245,6 +254,7 @@ export function createFilePort(deps: FilePortDeps): FileSearchPort {
 
   return {
     roots,
+    folders,
 
     find: async (query, limit, signal) => {
       const words = wordsOf(query);

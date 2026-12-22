@@ -2,7 +2,6 @@
  * The tool of the Queen that looks for files and folders by what a request says. It is a tool and a hidden command module over the files service: the
  * executor runs it like any other, through the gate, and the service looks at the switch of Settings > Tools again.
  */
-import { win32 } from 'node:path';
 import { z } from 'zod';
 import type { CommandResult } from '@shared/cards';
 import { singleLine } from '@shared/guardian/text';
@@ -18,6 +17,7 @@ import type { AnyCommandModule } from '../../../commands/types';
 import { hiddenModule } from '../hidden';
 import { line } from '../text';
 import { defineTool, type HiveTool } from '../types';
+import { folderNamed, foldersOf } from '../userFolders';
 import { refusalCard, searchCards } from './present';
 import type { FileToolsService } from './service';
 
@@ -76,8 +76,7 @@ export function createFileSearchTools(files: FileToolsService): FileWorkTools {
           message: 'Say what to look for: a word of the name, a kind of file, a time or a size.',
         };
       }
-      const where =
-        roots.find((root) => win32.basename(root).toLowerCase() === query.root) ?? first;
+      const where = folderNamed(foldersOf(files), query.root)?.path ?? first;
       return {
         ok: true,
         command: 'tools-search-files',

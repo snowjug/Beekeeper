@@ -132,6 +132,22 @@ describe('when a request says that a file changed', () => {
     expect(query.modifiedBefore, 'before').toBe(before);
   });
 
+  it.each<[string, number | undefined, number | undefined]>([
+    // Phrases that contradict each other never leave a range with nothing in it: the date that is named wins over the phrase counted from today.
+    ['photos from last week before 2024', undefined, day(2024, 1, 1)],
+    ['photos find last *.xlsx between last huge month before 2024', undefined, day(2024, 1, 1)],
+    ['photos find before 2024 large since in last week', undefined, day(2024, 1, 1)],
+    ['files older than 2 years from march', day(2026, 3, 1), day(2026, 4, 1)],
+    ['pdfs from last month since 2027', day(2027, 1, 1), undefined],
+    ['files older than 90 days from yesterday', day(2026, 11, 9), day(2026, 11, 10)],
+    // "recent" is the vaguest of them: it gives way to a date that it contradicts.
+    ['recent photos from march', day(2026, 3, 1), day(2026, 4, 1)],
+  ])('"%s" asks for a range that holds something', (text, after, before) => {
+    const query = parse(text);
+    expect(query.modifiedAfter, 'after').toBe(after);
+    expect(query.modifiedBefore, 'before').toBe(before);
+  });
+
   it('keeps the words of the date out of the name', () => {
     expect(parse('invoice from last month').words).toEqual(['invoice']);
     expect(parse('invoice march 2025').words).toEqual(['invoice']);
@@ -165,6 +181,51 @@ describe('when a request says how big a file is', () => {
     expect(parse('report bigger than 5 mb').words).toEqual(['report']);
     expect(parse('files bigger than 5 mb').include).toBe('files');
   });
+});
+
+describe('a name that a request gives after "named" or "called"', () => {
+  it.each(['large report.pdf', 'yesterday.pdf', 'last month.pdf', 'yesterday', 'last month'])(
+    'finds the small, old file called %s: no size or date is read in the name',
+    (name) => {
+      const query = parse(`files named ${name}`);
+      const old = { name, kind: 'file' as const, sizeBytes: 1024, modifiedAt: day(2026, 9, 1) };
+      expect(matchesFileQuery(query, old)).toBe(true);
+    },
+  );
+
+  it('still reads the time, the size and the place that follow the name', () => {
+    expect(parse('files named large report.pdf from last week in downloads')).toMatchObject({
+      words: ['large', 'report.pdf'],
+      root: 'downloads',
+      modifiedAfter: day(2026, 11, 2),
+      modifiedBefore: day(2026, 11, 9),
+    });
+    expect(parse('files named budget bigger than 1.5 gb')).toMatchObject({
+      words: ['budget'],
+      minBytes: 1.5 * GB,
+    });
+    expect(parse('folders called big ideas')).toMatchObject({ words: ['big', 'ideas'] });
+    expect(parse('folders called big ideas').minBytes).toBeUndefined();
+  });
+
+  it('takes a name in quotes as it is, whatever it holds', () => {
+    const query = parse('files named "huge photos from last month" from yesterday');
+    expect(query.words).toEqual(['huge', 'photos', 'from', 'last', 'month']);
+    expect(query.minBytes).toBeUndefined();
+    expect(query.modifiedAfter).toBe(day(2026, 11, 9));
+    expect(query.modifiedBefore).toBe(day(2026, 11, 10));
+  });
+
+  it('reads "called.pdf" as a name and not as the word that introduces one', () => {
+    expect(parse('find called.pdf').words).toEqual(['called.pdf']);
+  });
+
+  it.each(['constructor', '__proto__', 'toString', 'valueOf'])(
+    'keeps "%s", which every dictionary has a key for, as a word of the name',
+    (name) => {
+      expect(parse(`files ${name}`).words).toEqual([name.toLowerCase()]);
+    },
+  );
 });
 
 describe('what a request may come to at most', () => {
@@ -362,6 +423,10 @@ describe('a request that is given filters as well as words', () => {
     expect(
       refineFileQuery(parse('budget from last year'), { changedAfter: '2026-11-02' }).modifiedAfter,
     ).toBe(day(2026, 11, 2));
+    // Also the other end of the range, when the filters leave nothing between it and what they ask.
+    expect(
+      refineFileQuery(parse('budget before 2023'), { changedAfter: '2026-11-02' }).modifiedBefore,
+    ).toBeUndefined();
   });
 
   it.each(['2026-02-31', '2026-13-01', 'yesterday', '', '2026-1-1', '20261102'])(

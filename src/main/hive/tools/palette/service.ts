@@ -33,6 +33,8 @@ const APP_SCORE = 0.75;
 export const PALETTE_SLOW_MS = 1_500;
 /** How long the full list of apps is waited for before the palette answers with what is listed by now. */
 const APPS_SOON_MS = 300;
+/** How long the follow-up of that waits: longer than `findApps` itself waits for the packaged apps. */
+const APPS_LATE_MS = 7_000;
 /** The most that opening a file or showing it may take. */
 const OPEN_MS = 10_000;
 
@@ -166,14 +168,15 @@ export function createPalette(deps: PaletteDeps): Palette {
   };
 
   /**
-   * The apps of the words. When the full list takes long (the packaged apps are still being listed), what is listed by now is given, and `early` says so.
+   * The apps of the words. When the full list takes longer than `wait` (the packaged apps are still being listed), what is listed by now is given, and `early` says so.
    */
   const apps = async (
     words: readonly string[],
+    wait = APPS_SOON_MS,
   ): Promise<{ items: PaletteItem[]; early: boolean }> => {
     const query = words.join(' ');
     try {
-      let found = await within(deps.apps.findApps(query, MOST_APPS), APPS_SOON_MS);
+      let found = await within(deps.apps.findApps(query, MOST_APPS), wait);
       const early = found === 'slow';
       if (early) {
         const listed = deps.apps.findApps(query, MOST_APPS, { indexedOnly: true });
@@ -274,8 +277,9 @@ export function createPalette(deps: PaletteDeps): Palette {
       if (words.length === 0) return { items: [] };
       if (part === 'slow') return slow(asked, words);
       const name = namedIn(words);
-      if (part === 'apps')
-        return { items: paletteSlowTakes(asked) ? (await apps(name)).items : [] };
+      if (part === 'apps') {
+        return { items: paletteSlowTakes(asked) ? (await apps(name, APPS_LATE_MS)).items : [] };
+      }
       return { items: [...commands(words), ...pages(name), ...workspaces(name)] };
     },
 
