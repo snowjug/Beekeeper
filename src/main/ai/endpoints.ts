@@ -5,6 +5,7 @@
  * never a password inside the address.
  */
 import {
+  answersOnThisPc,
   isLoopbackUrl,
   safeBaseUrl,
   type ModelCapability,
@@ -60,7 +61,7 @@ export function createOpenAiCompatibleProvider(config: OpenAiCompatibleConfig): 
     label: config.label,
     kind: 'openai-compatible',
     model: config.model,
-    local: isLoopbackUrl(base),
+    local: answersOnThisPc(base, config.model),
     tier: config.tier,
     capabilities: config.capabilities,
     price: config.price,
@@ -73,7 +74,7 @@ export function createOpenAiCompatibleProvider(config: OpenAiCompatibleConfig): 
       const key = config.apiKey();
       if (key !== null && key !== '') return { Authorization: `Bearer ${key}` };
       // A server on this PC may need no key; one in the cloud is useless without it.
-      if (info.local) return {};
+      if (isLoopbackUrl(base)) return {};
       throw unconfigured(config.label);
     },
     body: { ...config.body, extra: { model: config.model } },
