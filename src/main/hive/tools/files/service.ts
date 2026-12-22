@@ -5,9 +5,9 @@
  */
 import type { CapabilityMode } from '@shared/guardian/policy';
 import { describeFileQuery, type FileQuery } from '@shared/hive/tools/fileQuery';
-import { win32 } from 'node:path';
 import type { BeforeHandoff } from '../../../commands/types';
-import type { FileSearchPort } from '../ports';
+import type { FileSearchPort, UserFolder } from '../ports';
+import { foldersOf } from '../userFolders';
 import type { FilesRefusal, SearchOutcome } from './present';
 
 export type { FilesRefusal, SearchOutcome } from './present';
@@ -20,6 +20,8 @@ export interface FileToolsService {
   unavailable(): FilesRefusal | null;
   /** The folders that are looked in, as full paths. */
   roots(): readonly string[];
+  /** The same folders, each under its name. Without it each goes by the name of its directory. */
+  folders?(): readonly UserFolder[];
   search(query: FileQuery, limit: number, signal: AbortSignal): Promise<Attempt<SearchOutcome>>;
   /**
    * Opens a file that a search found, with the program that Windows opens it in. False when it may not be, or could not. Refused while read-only mode is on, and asked again, as the
@@ -59,11 +61,12 @@ export function createFileToolsService(deps: FileToolsDeps): FileToolsService {
     (callers: BeforeHandoff | undefined): BeforeHandoff =>
     async () =>
       (callers === undefined || (await callers())) && handoffBlocked() === null;
-  const names = (): string[] => deps.files.roots().map((root) => win32.basename(root));
+  const names = (): string[] => foldersOf(deps.files).map((folder) => folder.name);
 
   return {
     unavailable,
     roots: () => deps.files.roots(),
+    folders: () => foldersOf(deps.files),
 
     search: async (query, limit, signal) => {
       const reason = unavailable();

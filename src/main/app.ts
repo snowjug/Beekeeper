@@ -123,6 +123,7 @@ import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
 import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createHiveTools } from './hive/tools/compose';
+import type { UserFolder } from './hive/tools/ports';
 import { focusView } from './hive/tools/focus/handlers';
 import { focusStop } from './hive/tools/focus/stop';
 import { createWebTools } from './hive/web/tools';
@@ -1256,10 +1257,18 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
-  const userFolders = (): string[] =>
-    (['documents', 'desktop', 'downloads', 'pictures'] as const).flatMap((name) => {
+  // Each with the name that Windows knows it by, which it keeps when it is moved to a directory of another name.
+  const userFolders = (): UserFolder[] =>
+    (
+      [
+        ['documents', 'Documents'],
+        ['desktop', 'Desktop'],
+        ['downloads', 'Downloads'],
+        ['pictures', 'Pictures'],
+      ] as const
+    ).flatMap(([id, name]) => {
       try {
-        return [app.getPath(name)];
+        return [{ name, path: app.getPath(id) }];
       } catch {
         return [];
       }
