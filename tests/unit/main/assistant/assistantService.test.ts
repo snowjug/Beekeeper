@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import type { HistoryEntry } from '@shared/cards';
+import type { CommandResult, HistoryEntry, HistoryTask } from '@shared/cards';
 import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
 import type { StreamEvent } from '@shared/ipc/types';
@@ -74,11 +74,16 @@ function setup(
     notify?: (notice: { title: string; body: string }) => void;
     /** The memory, which is asked first of what is said to it. */
     memory?: MemoryPort | null;
+    /** The phrases of the workflows. */
+    workflowPhrase?: (said: string) => CommandResult | null;
+    /** Told when the service changes the saved requests by itself. */
+    historyChanged?: () => void;
   } = {},
 ) {
   const historyAdd = vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry }));
+  const historyNote = vi.fn((_id: string, _task: HistoryTask | null) => true);
   const base = createFakeServices([], {
-    history: { add: historyAdd, list: () => [], clear: () => 0 },
+    history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
@@ -116,6 +121,8 @@ function setup(
     ...(options.isPrivate ? { isPrivate: options.isPrivate } : {}),
     ...(options.notify === undefined ? {} : { notify: options.notify }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
+    ...(options.workflowPhrase === undefined ? {} : { workflowPhrase: options.workflowPhrase }),
+    ...(options.historyChanged === undefined ? {} : { historyChanged: options.historyChanged }),
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
@@ -130,6 +137,7 @@ function setup(
     service,
     services,
     historyAdd,
+    historyNote,
     emitStream,
     logger,
     effects,
@@ -318,6 +326,120 @@ describe('AssistantService.submit', () => {
       await service.submit('calculate 2 + 2', 'text');
       expect(historyAdd).toHaveBeenCalledOnce();
       expect(historyAdd).toHaveBeenCalledWith(expect.objectContaining({ text: 'calculate 2 + 2' }));
+    });
+  });
+
+  describe('a request that the Queen takes as a task (UX-15)', () => {
+    const view = (state: TaskView['state'], steps = 0): TaskView => ({
+      id: 'task-1',
+      instruction: 'sort out my desk',
+      state,
+      steps: Array.from({ length: steps }, (_, index) => ({
+        id: `s${index}`,
+        tool: 'set volume',
+        summary: 'Changed the volume',
+        state: 'done' as const,
+        at: index,
+      })),
+      startedAt: NOW.getTime(),
+    });
+    const queen = (): QueenPort => ({
+      takes: () => true,
+      start: () => ({ ok: true, view: view('running') }),
+    });
+    const over = (service: AssistantService, isPrivate = false): void => {
+      service.followTask(view('succeeded', 2), { isPrivate });
+    };
+
+    it('is saved as a task that is under way, and the row says how it went once it is over, and the bar is told then', async () => {
+      const historyChanged = vi.fn();
+      const { service, historyAdd, historyNote } = setup({ queen: queen(), historyChanged });
+      await service.submit('sort out my desk', 'text');
+      expect(historyAdd).toHaveBeenCalledWith(
+        expect.objectContaining({
+          text: 'sort out my desk',
+          task: { state: 'running', steps: 0 },
+        }),
+      );
+      service.followTask(view('running', 1), { isPrivate: false });
+      service.followTask(view('paused', 1), { isPrivate: false });
+      expect(historyNote).not.toHaveBeenCalled();
+      expect(historyChanged).not.toHaveBeenCalled();
+
+      over(service);
+      over(service);
+      expect(historyNote.mock.calls).toEqual([['history-1', { state: 'done', steps: 2 }]]);
+      expect(historyChanged).toHaveBeenCalledOnce();
+    });
+
+    it('has its row written when the task was over before the row was saved', async () => {
+      const port = queen();
+      const built = setup({ queen: port });
+      port.start = () => {
+        built.service.followTask(view('failed', 1), { isPrivate: false });
+        return { ok: true, view: view('running') };
+      };
+      await built.service.submit('sort out my desk', 'text');
+      expect(built.historyNote.mock.calls).toEqual([['history-1', { state: 'failed', steps: 1 }]]);
+    });
+
+    it.each<[string, (built: ReturnType<typeof setup>) => boolean]>([
+      ['the task became private', () => true],
+      [
+        'the history was switched off and on',
+        ({ service }) => {
+          service.historySwitched();
+          service.historySwitched();
+          return false;
+        },
+      ],
+      [
+        'the history is off now',
+        ({ replaceSettings }) => {
+          replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: false } }));
+          return false;
+        },
+      ],
+      [
+        'a private session ended, or the history was cleared',
+        ({ service }) => {
+          service.forgetConversation();
+          return false;
+        },
+      ],
+    ])('says nothing of the task when %s meanwhile', async (_why, meanwhile) => {
+      const built = setup({ queen: queen() });
+      await built.service.submit('sort out my desk', 'text');
+      const isPrivate = meanwhile(built);
+      over(built.service, isPrivate);
+      expect(built.historyNote.mock.calls).toEqual([['history-1', null]]);
+    });
+
+    it('says nothing of the task while a private session is on', async () => {
+      let on = false;
+      const { service, historyNote } = setup({ queen: queen(), isPrivate: () => on });
+      await service.submit('sort out my desk', 'text');
+      on = true;
+      over(service);
+      expect(historyNote.mock.calls).toEqual([['history-1', null]]);
+    });
+
+    it('tells the bar nothing when the row is not there any more', async () => {
+      const historyChanged = vi.fn();
+      const { service, historyNote } = setup({ queen: queen(), historyChanged });
+      historyNote.mockReturnValue(false);
+      await service.submit('sort out my desk', 'text');
+      over(service);
+      expect(historyNote).toHaveBeenCalledOnce();
+      expect(historyChanged).not.toHaveBeenCalled();
+    });
+
+    it('writes nothing for a task that no saved request started', async () => {
+      const { service, historyAdd, historyNote } = setup({ queen: queen(), history: false });
+      await service.submit('sort out my desk', 'text');
+      expect(historyAdd).not.toHaveBeenCalled();
+      over(service);
+      expect(historyNote).not.toHaveBeenCalled();
     });
   });
 
@@ -1044,6 +1166,95 @@ describe('AI fallback streaming', () => {
       expect(services.ui.copyToClipboard).toHaveBeenCalledWith('Bees dance.');
       expect(copied.cards[0]).toMatchObject({ kind: 'status', title: 'Copied to clipboard' });
     });
+  });
+});
+
+describe('the phrase of a workflow (LE-06)', () => {
+  const PHRASE = 'begin the morning routine';
+  const CARD: CommandResult = {
+    cards: [
+      {
+        kind: 'status',
+        id: 'phrase-1',
+        createdAt: NOW.getTime(),
+        tone: 'neutral',
+        icon: 'sparkle',
+        title: 'Asked in a window to run “Morning”',
+        detail: 'It runs only if you press Run workflow there.',
+      },
+    ],
+    speech: 'Check the window to run it.',
+  };
+
+  it.each(['text', 'voice'] as const)(
+    'is asked for words that no command matches, given by %s, and its card is the answer: nothing goes to a search or to a model',
+    async (source) => {
+      const workflowPhrase = vi.fn((said: string) => (said === PHRASE ? CARD : null));
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, effects } = setup({
+        workflowPhrase,
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+        ai: true,
+      });
+
+      const result = await service.submit(PHRASE, source);
+
+      expect(result.cards).toEqual(CARD.cards);
+      expect(result.speech).toBe(CARD.speech);
+      expect(stream).not.toHaveBeenCalled();
+      expect(effects).toEqual([]);
+    },
+  );
+
+  it('gives way to a command that matches the words', async () => {
+    const workflowPhrase = vi.fn(() => CARD);
+    const { service } = setup({ workflowPhrase });
+
+    const result = await service.submit('calculate 15% of 2400', 'text');
+
+    expect(result.cards[0]).toMatchObject({ kind: 'calc' });
+    expect(workflowPhrase).not.toHaveBeenCalled();
+  });
+
+  it.each(['chip', 'circle'] as const)(
+    'is not asked for what comes from a %s: the words are not the ones that the user said or typed',
+    async (source) => {
+      const workflowPhrase = vi.fn(() => CARD);
+      const { service } = setup({ workflowPhrase });
+
+      const result = await service.submit(PHRASE, source);
+
+      expect(workflowPhrase).not.toHaveBeenCalled();
+      expect(result.cards).not.toEqual(CARD.cards);
+    },
+  );
+
+  it('goes on when the words are no phrase', async () => {
+    const workflowPhrase = vi.fn(() => null);
+    const { service } = setup({ workflowPhrase });
+
+    const result = await service.submit(PHRASE, 'text');
+
+    expect(workflowPhrase).toHaveBeenCalledWith(PHRASE);
+    expect(result.cards.length).toBeGreaterThan(0);
+  });
+
+  it('tells whether words are read as something of its own, which cannot be a phrase', async () => {
+    const { service } = setup();
+
+    for (const own of [
+      'calculate 15% of 2400',
+      'stop',
+      'never mind',
+      'remember that my desk is blue',
+      'what time is it',
+    ]) {
+      expect(service.readsAsRequest(own)).toBe(true);
+    }
+    expect(service.readsAsRequest(PHRASE)).toBe(false);
+    // A question that waits for the text of a note would take any words: they are read on their own.
+    await service.submit('take a note', 'text');
+    expect(service.readsAsRequest(PHRASE)).toBe(false);
   });
 });
 
@@ -1994,6 +2205,9 @@ describe('the requests that the checks of the Queen ask for', () => {
     'first check the weather in Paris, then check the weather in Rome',
     'first check the weather in Paris, then set an alarm for 7:30',
     'first list my notes, then tell me the time',
+    // TO-16's Windows check: "start focus for 1 minute" alone is the bar's command, which starts focus again (c-wire 083401 F2).
+    'first tell me the time, then start focus for 1 minute',
+    'put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces',
   ];
   // What one command knows: it is run by that command, which is why no check asks for these where it is about the steps of a task.
   const FOR_A_COMMAND = ['set the volume to 20', 'what is 2 plus 2', 'take a note buy milk'];

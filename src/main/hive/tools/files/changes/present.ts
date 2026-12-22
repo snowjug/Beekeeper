@@ -138,6 +138,10 @@ const SKIP_WORDS: Readonly<Record<SkipReason, readonly [string, string]>> = {
     'file whose folder is taken by something else',
     'files whose folder is taken by something else',
   ],
+  'hidden-place': [
+    'file whose folder is hidden or only in the cloud',
+    'files whose folders are hidden or only in the cloud',
+  ],
   unreadable: ['thing that could not be read', 'things that could not be read'],
   unchanged: ['file that the steps leave as it is', 'files that the steps leave as they are'],
   taken: ['file whose new name is taken', 'files whose new names are taken'],
@@ -687,6 +691,7 @@ export function appliedCard(
   }
   const { moved, skipped, failed, stoppedBy, undoable } = outcome;
   const stranded = outcome.stranded ?? 0;
+  const unmade = outcome.unmade ?? 0;
   const stopped =
     stoppedBy === null
       ? ''
@@ -695,7 +700,10 @@ export function appliedCard(
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
     skipped > 0 && stoppedBy === null ? words.stayed(skipped) : '',
-    failed - stranded > 0 ? words.couldNot(failed - stranded) : '',
+    failed - stranded - unmade > 0 ? words.couldNot(failed - stranded - unmade) : '',
+    unmade > 0
+      ? `${plural(unmade, 'file')} could not be moved: ${unmade === 1 ? 'its folder' : 'their folders'} could not be made.`
+      : '',
     stranded > 0
       ? `${underTheName(stranded)}: ${undoable ? `say "undo" to put ${stranded === 1 ? 'its old name' : 'their old names'} back` : `rename ${stranded === 1 ? 'it' : 'them'} back by hand (the ending of the name is kept)`}.`
       : '',

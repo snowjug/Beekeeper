@@ -959,14 +959,15 @@ function escapeRegExp(text: string): string {
 }
 
 /** The providers of the table as they are said ("Kernel-Power", or with the "Microsoft-Windows-" that Event Viewer shows in front): whole words, whatever the case. */
-const PROVIDER_WORDS: ReadonlyArray<{ provider: string; pattern: RegExp }> = WATCHED_PROVIDERS.map(
+const PROVIDER_WORDS: ReadonlyArray<{ provider: string; every: RegExp }> = WATCHED_PROVIDERS.map(
   (watched) => {
     const full = watched.provider.toLowerCase();
     const short = full.replace(/^microsoft-windows-/, '');
     return {
       provider: watched.provider,
-      pattern: new RegExp(
+      every: new RegExp(
         `(?:^|[^a-z0-9])(?:${escapeRegExp(full)}|${escapeRegExp(short)})(?![a-z0-9])`,
+        'g',
       ),
     };
   },
@@ -976,25 +977,45 @@ const PROVIDER_WORDS: ReadonlyArray<{ provider: string; pattern: RegExp }> = WAT
 const PROVIDER_AFTER = 6;
 const PROVIDER_BEFORE = 3;
 
-/** The provider that stands in these words, the first of them or the last of them. */
-function providerIn(words: readonly string[], last: boolean): string | undefined {
-  const said = words.join(' ');
-  let best: { provider: string; at: number } | undefined;
+const words = (part: string): string[] => part.split(/\s+/).filter((word) => word !== '');
+
+/** The provider in these words that stands nearest to the event, and how many words stand between them: the words before the event, or after it. */
+function nearestProvider(
+  side: readonly string[],
+  before: boolean,
+): { provider: string; distance: number } | undefined {
+  const said = side.join(' ');
+  let best: { provider: string; distance: number } | undefined;
   for (const one of PROVIDER_WORDS) {
-    const at = one.pattern.exec(said)?.index;
-    if (at !== undefined && (best === undefined || (last ? at > best.at : at < best.at))) {
-      best = { provider: one.provider, at };
+    for (const match of said.matchAll(one.every)) {
+      const between = before
+        ? said.slice(match.index + match[0].length)
+        : said.slice(0, match.index);
+      const distance = words(between).length;
+      if (best === undefined || distance < best.distance)
+        best = { provider: one.provider, distance };
     }
   }
-  return best?.provider;
+  return best;
 }
 
+/** The provider of an event, from the words on each side of it: the nearest one, the one before it when two are as near. */
+function providerBeside(before: string, after: string): string | undefined {
+  const sides = [
+    nearestProvider(words(before).slice(-PROVIDER_BEFORE), true),
+    nearestProvider(words(after).slice(0, PROVIDER_AFTER), false),
+  ].filter((side) => side !== undefined);
+  return sides.sort((a, b) => a.distance - b.distance)[0]?.provider;
+}
+
+/** Where a sentence ends: a full stop, a question or exclamation mark or a semicolon that is followed by a blank or by nothing. */
+const SENTENCE_END = /[.!?;](?=\s|$)/;
+
 /**
- * The event that the words name: the number that is written with "event" ("event 41", "event id: 7", "disk 7 event"), and the provider beside it. A number somewhere else in a text
- * that has the word "event" and a word like "disk" in it is no event: it may be the error that is asked about.
+ * The event that the words name: the number that is written with "event" ("event 41", "event id: 7", "disk 7 event"), and the provider beside it, in the same sentence when one is
+ * there. A number somewhere else in a text that has the word "event" and a word like "disk" in it is no event: it may be the error that is asked about.
  */
 function eventIn(text: string): ErrorQuery | null {
-  const words = (part: string): string[] => part.split(/\s+/).filter((word) => word !== '');
   const written = [
     ...text.matchAll(/\bevent(?:\s*id)?\s*[:#]?\s*(\d{1,5})(?![0-9a-z])/g),
     ...text.matchAll(/(?<![0-9a-z.])(\d{1,5})\s+event\b/g),
@@ -1002,9 +1023,11 @@ function eventIn(text: string): ErrorQuery | null {
   for (const match of written) {
     const id = Number(match[1]);
     if (id < 1 || id > 65_535) continue;
-    const before = words(text.slice(0, match.index)).slice(-PROVIDER_BEFORE);
-    const after = words(text.slice(match.index + match[0].length)).slice(0, PROVIDER_AFTER);
-    const provider = providerIn(after, false) ?? providerIn(before, true);
+    const before = text.slice(0, match.index);
+    const after = text.slice(match.index + match[0].length);
+    const provider =
+      providerBeside(before.split(SENTENCE_END).at(-1) ?? '', after.split(SENTENCE_END)[0] ?? '') ??
+      providerBeside(before, after);
     if (provider !== undefined) return { kind: 'event', provider, id };
   }
   return null;
@@ -1029,8 +1052,13 @@ export function parseErrorQuery(raw: unknown): ErrorQuery | null {
   if (hex?.[1] !== undefined) {
     return { kind: 'value', value: Number.parseInt(hex[1], 16), decimal: false };
   }
-  // Eight hex digits that start as a failure does ("80070005") or have a letter among them ("0000007e", as a dump writes a stop code); other eight decimal digits are a number.
-  const long = /(?:^|[^0-9a-z_])(?=[89a-f]|\d*[a-f])([0-9a-f]{8})(?![0-9a-z])/.exec(text);
+  // Eight hex digits that start as a failure does ("80070005") or have a letter among them ("0000007e", as a dump writes a stop code), or that the words call a stop code ("00000133");
+  // other eight decimal digits are a number.
+  const long =
+    /(?:^|[^0-9a-z_])(?=[89a-f]|\d*[a-f])([0-9a-f]{8})(?![0-9a-z])/.exec(text) ??
+    /\b(?:stop ?code|bug ?check(?: code)?|blue screen(?: code)?|bsod)\s*[:#]?\s*([0-9]{8})(?![0-9a-z])/.exec(
+      text,
+    );
   if (long?.[1] !== undefined) {
     return { kind: 'value', value: Number.parseInt(long[1], 16), decimal: false };
   }

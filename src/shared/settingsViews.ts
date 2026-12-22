@@ -23,6 +23,7 @@ type KeyNames = readonly (keyof Omit<SecretsView, 'llmKeys'>)[];
 export const SETTINGS_FIELDS = {
   assistant: {
     voice: [
+      'microphoneAllowed',
       'ttsEnabled',
       'ttsVoiceUri',
       'ttsRate',
@@ -46,6 +47,7 @@ export const SETTINGS_FIELDS = {
   studio: { capture: ['shutterSound'], voice: ['earcons'] },
   onboarding: {
     voice: [
+      'microphoneAllowed',
       'micDeviceId',
       'wakeWord',
       'wakePhrase',

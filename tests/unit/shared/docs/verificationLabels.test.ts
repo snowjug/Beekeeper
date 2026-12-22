@@ -32,6 +32,8 @@ const BUILT: Readonly<Record<string, RegExp>> = {
   'Edit: <text>': /`Edit: \$\{[^}]+\}`/,
   'Delete: <name>': /`Delete: \$\{[^}]+\}`/,
   'Run: <name>': /`Run: \$\{[^}]+\}`/,
+  'Export: <name>': /`Export: \$\{[^}]+\}`/,
+  'Undo: <name>': /`Undo: \$\{[^}]+\}`/,
 };
 
 /** Whether a name that a step of the checks puts in bold is on a screen of the application. */
@@ -89,6 +91,18 @@ describe.each([
     5,
   ],
   [
+    'the dashboard',
+    'UX-10',
+    ['Dashboard', 'Full screen', 'Exit full screen', 'Open Hive', 'Open Memory'],
+    8,
+  ],
+  [
+    'a task in the History',
+    'UX-15',
+    ['Save conversation history', 'Plan tasks', 'Cancel', 'Tasks'],
+    5,
+  ],
+  [
     'the history of the runs',
     'LE-14',
     [
@@ -99,6 +113,22 @@ describe.each([
       'Steps that did not work',
       'History of the runs',
       'Keep a history of the runs',
+    ],
+    12,
+  ],
+  [
+    'the undo of a run',
+    'LE-15',
+    [
+      'Run: <name>',
+      'Undo: <name>',
+      'Undo…',
+      'Put back',
+      'Put back what this run changed?',
+      'Export: <name>',
+      'Delete: <name>',
+      'Import a workflow…',
+      'Read-only mode',
     ],
     12,
   ],
@@ -117,6 +147,18 @@ describe.each([
     });
   },
 );
+
+// c-docs 103042 F2: UX-15 said to press **Stop** on the task card, whose button is Cancel. "Stop" is on other controls, so a look at the whole source would have called it right.
+describe('the buttons that the checks name on the task card', () => {
+  it('are buttons of the task card', () => {
+    const card = read('src/renderer/assistant/cards/tasks.tsx');
+    const pressed = [
+      ...read('docs', 'WINDOWS-VERIFICATION.md').matchAll(/\*\*([^*\n]+)\*\*\s+on the task card/g),
+    ].map((match) => match[1] ?? '');
+    expect(pressed.length).toBeGreaterThanOrEqual(3);
+    for (const name of pressed) expect(card, name).toMatch(new RegExp(`\\b${name}\\b`));
+  });
+});
 
 describe('the check of the names of controls', () => {
   it('knows a name that the application does not have, and the apostrophe of a label that it does', () => {

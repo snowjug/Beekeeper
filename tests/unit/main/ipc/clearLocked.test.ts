@@ -379,11 +379,14 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     unlock();
 
     const world = core();
+    // The bar, which lists the requests, and the dashboard of Settings, which lists the newest (c-wire 104955 F2).
+    const told = () => world.windows.send.mock.calls.map(([role, channel]) => `${role} ${channel}`);
+    const both = ['assistant assistant:historyChanged', 'settings assistant:historyChanged'];
     await world.call('assistant:deleteHistory', { ids: ['h1'] });
-    expect(world.windows.send).toHaveBeenCalledWith('assistant', 'assistant:historyChanged', null);
+    expect(told()).toEqual(both);
     world.windows.send.mockClear();
     await world.call('assistant:clearHistory');
-    expect(world.windows.send).toHaveBeenCalledWith('assistant', 'assistant:historyChanged', null);
+    expect(told()).toEqual(both);
 
     // A clear or a delete that says that a copy of the file is left was made, and the bar is told.
     keep('history.json', HISTORY);
@@ -391,9 +394,9 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     locks.hold('history.json.exit.tmp', ['remove']);
     const left = core();
     await expect(left.call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(/are gone/);
-    expect(left.windows.send).toHaveBeenCalledTimes(1);
-    await expect(left.call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
     expect(left.windows.send).toHaveBeenCalledTimes(2);
+    await expect(left.call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+    expect(left.windows.send).toHaveBeenCalledTimes(4);
   });
 
   it('a clear that says that a copy is left was made, and forgets how the tasks went and the tasks that ended as well: the rows are gone, and so are the words of the tasks', async () => {

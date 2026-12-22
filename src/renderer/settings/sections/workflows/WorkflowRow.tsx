@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
 import { SelectField } from '@renderer/components/forms';
@@ -6,6 +6,7 @@ import { isoOf, howLongAgo } from '../../lib/memory';
 import { pluralize } from '../../lib/format';
 import { initialField, SOURCE_WORDS, type FieldState, valuesOf } from '../../lib/workflows';
 import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
+import { PhraseEditor } from './PhraseEditor';
 
 /** What a press of a button of this row came to, in words, and how much it matters. */
 export interface Said {
@@ -21,14 +22,22 @@ export interface WorkflowRowProps {
   busy: boolean;
   /** A private session is on: nothing is run or deleted in it (a file may still be written, which keeps nothing). */
   private: boolean;
-  /** What the last press of Run, Export or Delete on this workflow came to, in words, or nothing. */
+  /** The workflows are on: with them off nothing is run or taken out to a file, and what was kept can still be put back and deleted. */
+  runnable: boolean;
+  /** What the last press of Run, Export, Undo or Delete on this workflow came to, in words, or nothing. */
   said: Said | null;
   /** Asks for a run with these values; resolves when the user has decided in the window of Windows. */
   onRun: (item: WorkflowItem, values: ReturnType<typeof valuesOf>) => Promise<void>;
   /** Takes the workflow out to a file that the user names in a window of Windows; resolves when that window is closed. */
   onExport: (item: WorkflowItem) => Promise<void>;
+  /** Asks for what the last run of this workflow changed to be put back; resolves when the user has decided in the window of Windows. */
+  onUndo: (item: WorkflowItem) => Promise<void>;
+  /** A stop, which ends what is being put back. */
+  onStop: () => void;
   /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
   onDelete: (item: WorkflowItem) => Promise<void>;
+  /** Gives the workflow a phrase (a voice command), or takes it away; resolves to whether it was done. */
+  onPhrase: (item: WorkflowItem, phrase: string | null) => Promise<boolean>;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
   deleteRef: (node: HTMLButtonElement | null) => void;
 }
@@ -46,31 +55,66 @@ export function WorkflowRow({
   now,
   busy,
   private: inPrivate,
+  runnable,
   said,
   onRun,
   onExport,
+  onUndo,
+  onStop,
   onDelete,
+  onPhrase,
   deleteRef,
 }: WorkflowRowProps) {
   const [asking, setAsking] = useState(false);
   const [waiting, setWaiting] = useState(false);
   const [exporting, setExporting] = useState(false);
+  const [undoing, setUndoing] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [back, setBack] = useState<'run' | 'export' | null>(null);
+  const [back, setBack] = useState<'run' | 'export' | 'undo' | null>(null);
   const [fields, setFields] = useState<Record<string, FieldState>>(() =>
     Object.fromEntries(item.params.map((param) => [param.name, initialField(param)])),
   );
   const runButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
+  const undoButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement | null>(null);
   const formId = useId();
 
-  // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it).
+  // What came of a press can be under the window: it is brought into view when it is drawn, and when it says another thing, and the focus stays where it is. (jsdom has no `scrollIntoView`.)
+  const intoView = useCallback(
+    (notice: HTMLDivElement | null): void => {
+      if (said === null || notice === null || typeof notice.scrollIntoView !== 'function') return;
+      notice.scrollIntoView({ block: 'nearest' });
+    },
+    [said],
+  );
+
+  // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it). The button that
+  // puts back what a run changed is gone when all of it was put back, and the focus goes to Run then, or to Delete while the workflows are off.
   useEffect(() => {
     if (back === null) return;
-    const button = back === 'run' ? runButton.current : exportButton.current;
+    const button =
+      back === 'run'
+        ? runButton.current
+        : back === 'export'
+          ? exportButton.current
+          : (undoButton.current ?? runButton.current ?? deleteButton.current);
     if (button !== null && !button.disabled) button.focus();
     setBack(null);
   }, [back]);
+
+  // While what a run changed is put back, Esc ends it here too: the Esc of the bar does not reach this window (c-wire 073434 F1).
+  useEffect(() => {
+    if (!undoing) return;
+    const pressed = (event: globalThis.KeyboardEvent): void => {
+      if (event.key !== 'Escape' || event.isComposing) return;
+      // Esc is taken here: it does not leave full screen as well.
+      event.preventDefault();
+      onStop();
+    };
+    window.addEventListener('keydown', pressed);
+    return () => window.removeEventListener('keydown', pressed);
+  }, [undoing, onStop]);
 
   const run = async (): Promise<void> => {
     setWaiting(true);
@@ -89,6 +133,16 @@ export function WorkflowRow({
     } finally {
       setExporting(false);
       setBack('export');
+    }
+  };
+
+  const undoIt = async (): Promise<void> => {
+    setUndoing(true);
+    try {
+      await onUndo(item);
+    } finally {
+      setUndoing(false);
+      setBack('undo');
     }
   };
 
@@ -130,39 +184,62 @@ export function WorkflowRow({
           <p className="mt-0.5 text-[12px] leading-[18px] text-fg-muted">
             {pluralize(item.stepCount, 'step')} · {SOURCE_WORDS[item.source]} ·{' '}
             <time dateTime={isoOf(item.createdAt)}>{howLongAgo(item.createdAt, now)}</time>
+            {item.undoable > 0
+              ? ` · ${pluralize(item.undoable, 'change')} of its last run can be put back`
+              : ''}
           </p>
         </div>
         <div className="flex shrink-0 items-center gap-2">
+          {item.undoable > 0 ? (
+            <Button
+              ref={undoButton}
+              size="sm"
+              icon="undo"
+              aria-label={`Undo: ${item.name}`}
+              aria-describedby={undoing ? formId : undefined}
+              disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+              onClick={() => void undoIt()}
+            >
+              Undo…
+            </Button>
+          ) : null}
+          {runnable ? (
+            <>
+              <Button
+                ref={exportButton}
+                size="sm"
+                icon="download"
+                aria-label={`Export: ${item.name}`}
+                aria-describedby={exporting ? formId : undefined}
+                disabled={busy || waiting || exporting || undoing || deleting}
+                onClick={() => void exportIt()}
+              >
+                Export…
+              </Button>
+              <Button
+                ref={runButton}
+                size="sm"
+                variant="primary"
+                icon="play"
+                aria-label={`Run: ${item.name}`}
+                aria-describedby={waiting ? formId : undefined}
+                disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+                onClick={press}
+              >
+                {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
+              </Button>
+            </>
+          ) : null}
           <Button
-            ref={exportButton}
-            size="sm"
-            icon="download"
-            aria-label={`Export: ${item.name}`}
-            aria-describedby={exporting ? formId : undefined}
-            disabled={busy || waiting || exporting || deleting}
-            onClick={() => void exportIt()}
-          >
-            Export…
-          </Button>
-          <Button
-            ref={runButton}
-            size="sm"
-            variant="primary"
-            icon="play"
-            aria-label={`Run: ${item.name}`}
-            aria-describedby={waiting ? formId : undefined}
-            disabled={busy || inPrivate || waiting || exporting || deleting}
-            onClick={press}
-          >
-            {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
-          </Button>
-          <Button
-            ref={deleteRef}
+            ref={(node) => {
+              deleteButton.current = node;
+              deleteRef(node);
+            }}
             size="sm"
             icon="trash"
             aria-label={`Delete: ${item.name}`}
             aria-describedby={deleting ? formId : undefined}
-            disabled={busy || inPrivate || waiting || exporting || deleting}
+            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
             onClick={() => void remove()}
           >
             Delete
@@ -170,7 +247,15 @@ export function WorkflowRow({
         </div>
       </div>
 
-      {asking ? (
+      {runnable ? (
+        <PhraseEditor
+          item={item}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          onSave={onPhrase}
+        />
+      ) : null}
+
+      {runnable && asking ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-sunken px-3 py-2.5">
           {item.params.map((param) => {
             const id = `${formId}-${param.name}`;
@@ -197,6 +282,7 @@ export function WorkflowRow({
                   />
                 ) : param.type === 'choice' ? (
                   <SelectField
+                    id={id}
                     label={param.label}
                     value={typeof value === 'string' ? value : ''}
                     options={param.options.map((option) => ({ value: option, label: option }))}
@@ -237,14 +323,29 @@ export function WorkflowRow({
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows in which you name the file.
         </p>
+      ) : undoing ? (
+        <div className="flex items-center justify-between gap-3">
+          <div className="min-w-0 text-[12px] leading-[18px] text-fg-muted">
+            <p id={formId} role="status">
+              Waiting for you in the window of Windows that asks whether to put back what the run
+              changed.
+            </p>
+            <p>Once you say yes it is put back: Esc or Stop ends it.</p>
+          </div>
+          <Button size="sm" onClick={onStop}>
+            Stop
+          </Button>
+        </div>
       ) : deleting ? (
         <p id={formId} role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows that asks whether to delete it.
         </p>
       ) : said === null ? null : (
-        <InlineNotice tone={said.tone} live>
-          {said.text}
-        </InlineNotice>
+        <div ref={intoView}>
+          <InlineNotice tone={said.tone} live>
+            {said.text}
+          </InlineNotice>
+        </div>
       )}
     </li>
   );

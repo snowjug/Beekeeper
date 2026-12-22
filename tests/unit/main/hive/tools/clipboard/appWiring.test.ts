@@ -84,7 +84,7 @@ describe('app.ts and the clipboard history', () => {
     ).toHaveLength(1);
   });
 
-  it('is told when read-only mode turns as well, so that the windows that are being moved are ended at once', () => {
+  it('is told when read-only mode or the permission to use files turns as well, so that what is being done is ended at once', () => {
     const [told] = callsOf('hiveTools.refresh').filter((call) => within(call, 'settings.onChange'));
     let condition: string | null = null;
     for (let up: ts.Node | undefined = told?.parent; up !== undefined; up = up.parent) {
@@ -95,6 +95,7 @@ describe('app.ts and the clipboard history', () => {
     }
     expect(condition).toContain('next.tools');
     expect(condition).toContain('next.guardian.readOnly !== previous.guardian.readOnly');
+    expect(condition).toContain('next.guardian.fileAccess !== previous.guardian.fileAccess');
   });
 
   it('stops with the program', () => {

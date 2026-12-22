@@ -181,7 +181,8 @@ export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delega
  * Bee was given a look at. So is the check of what starts with Windows (DO-08): it reads the startup lists of the registry and the Startup folders, and the fix that goes with it (a later
  * slice) changes a setting that Guardian rates high. And so is the explanation of an error code (DO-10): it reads nothing and changes nothing, a look-up in a table of the program, but the
  * Doctor Bee keeps to the one look at the PC that it was given. The check of the services of Windows (DO-09) is the Queen's as well: it reads the state of a closed table of services and what
- * the Service Control Manager wrote of them in the System log, which is more of the PC than the Doctor Bee was given a look at.
+ * the Service Control Manager wrote of them in the System log, which is more of the PC than the Doctor Bee was given a look at. And so is the check of what runs in the background (DO-07),
+ * which also looks where the files of programs without a window are, in two folders.
  */
 export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'apply_fix',
@@ -191,12 +192,20 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'check_startup',
   'check_services',
   'check_crashes',
+  'check_background',
   'save_report',
   'explain_error',
   // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
   'plan_organize_files',
   'plan_rename_files',
   'apply_file_plan',
+  // The tools for focus mode, the workspaces and the windows (TO-10, TO-11, TO-16): what is on the screen and what the user keeps is looked at and changed by the Queen, who puts each change to the user.
+  'focus_status',
+  'focus_start',
+  'list_workspaces',
+  'arrange_windows',
+  // The plug-ins that the user approved (AG-17) ask sites for answers: no bee has them.
+  'use_plugin',
 ];
 
 /**

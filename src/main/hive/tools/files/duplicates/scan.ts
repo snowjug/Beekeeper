@@ -65,6 +65,12 @@ const PROJECT_MARKS: ReadonlySet<string> = new Set([
   'makefile',
 ]);
 const PROGRAM_FILES = /\.(?:dll|sln|csproj|vbproj|vcxproj|psd1|psm1)$/;
+const EXECUTABLE = /\.exe$/;
+const INSTALLER = /\.(?:exe|msi|msix|appx)$/;
+/** The folders that sorting makes, which hold what was downloaded, installers among it, and are no program's: "Installers" and a month. */
+const SORTED_INTO = /^(?:installers|\d{4}-\d{2})$/i;
+/** The marks of version control, which are folders: sorting moves no folder, so one of these in a folder that sorting makes is a project's own. */
+const REPOSITORY_MARKS: ReadonlySet<string> = new Set(['.git', '.svn', '.hg']);
 /** Folders that are left for their name: what programs and games keep, and what PowerShell loads. */
 const USED_IN_PLACE: ReadonlySet<string> = new Set([
   'node_modules',
@@ -93,9 +99,17 @@ const LEFT: Partial<Record<SkipReason, LeftAlone>> = {
 
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The names in lower case of a folder that is a program or a project, by what is in it. */
-const usedInPlace = (names: ReadonlySet<string>): boolean =>
-  [...names].some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name));
+/**
+ * Whether a folder is a program's or a project's, by the names in it (in lower case): it has a mark of a project, a library or a project file, or a program (`.exe`) next to other things,
+ * which a program that needs no library has too. A folder of installers only is neither, and a folder that sorting makes holds whatever was downloaded, a library or a project file among it:
+ * only a repository is a project there.
+ */
+const usedInPlace = (names: ReadonlySet<string>, folder: string): boolean => {
+  const list = [...names];
+  if (SORTED_INTO.test(folder)) return list.some((name) => REPOSITORY_MARKS.has(name));
+  if (list.some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name))) return true;
+  return list.some((name) => EXECUTABLE.test(name)) && list.some((name) => !INSTALLER.test(name));
+};
 
 /** Whether a folder holds the pictures and scripts of a web page that was saved next to it ("page_files" by "page.htm"). */
 function savedPage(name: string, siblings: ReadonlySet<string>): boolean {
@@ -130,6 +144,8 @@ export async function scanForCopies(
     depth: number,
   ): Promise<LeftAlone | null> => {
     if (facts.hidden || name.startsWith('.')) return 'hidden';
+    // A folder that is only in the cloud: listing it fetches it.
+    if (facts.placeholder) return 'placeholder';
     if (nameProblem(name) !== null || !pathFits(path)) return 'name';
     if (USED_IN_PLACE.has(name.toLowerCase()) || savedPage(name, siblings)) return 'program';
     if (depth >= maxDepth) return 'deep';
@@ -164,6 +180,25 @@ export async function scanForCopies(
       complete = false;
       continue;
     }
+    // Looked at as it is now, right before it is listed: a folder that is only in the cloud is not listed, since that fetches it, nor one that was hidden since it was found. The folder that
+    // was asked for is listed hidden or not, but not fetched either.
+    const here = await env.ops.facts(path);
+    if (here?.placeholder === true) {
+      count('placeholder');
+      continue;
+    }
+    if (depth > 0) {
+      // One that is no plain folder any more (a link put in its place since it was checked) is not listed: that would list where it leads.
+      if (here?.kind !== 'folder') {
+        count(here === null ? 'unreadable' : 'link');
+        complete = false;
+        continue;
+      }
+      if (here.hidden) {
+        count('hidden');
+        continue;
+      }
+    }
     const names = await env.ops.names(path);
     if (names === null) {
       if (depth === 0) return 'unreadable';
@@ -172,7 +207,7 @@ export async function scanForCopies(
     }
     const siblings = new Set(names.map((name) => name.toLowerCase()));
     // The folder of the user's own choosing is looked at whatever is in it.
-    if (depth > 0 && usedInPlace(siblings)) {
+    if (depth > 0 && usedInPlace(siblings, win32.basename(path))) {
       count('program');
       continue;
     }

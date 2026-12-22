@@ -54,6 +54,20 @@ describe('keeping the bar up to date about a task', () => {
     expect(notify).not.toHaveBeenCalled();
   });
 
+  // c-wire 164925 F3 and c-cor 165610 F1 (P1): `TaskManager.captureChanged` sends the view of a finished task again, without its button, and an end that was seen on the bar was announced then.
+  it('does not tell of an end that was seen on the bar when the task is sent again after the bar is gone', () => {
+    const { change, send, notify, state } = setup(true);
+    change(view({ state: 'succeeded', answer: 'Done.', endedAt: 5, saveable: true }));
+    state.visible = false;
+    change(view({ state: 'succeeded', answer: 'Done.', endedAt: 5 }));
+    expect(notify).not.toHaveBeenCalled();
+    expect(send).toHaveBeenCalledTimes(2);
+
+    change(view({ id: 't2', state: 'succeeded', answer: 'Also done.', endedAt: 8 }));
+    expect(notify).toHaveBeenCalledTimes(1);
+    expect(notify).toHaveBeenCalledWith({ title: 'Task finished', body: 'Also done.' });
+  });
+
   it('says nothing about the steps of a task, only about a question and about its end', () => {
     const { change, notify } = setup();
     change(view());

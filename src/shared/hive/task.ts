@@ -115,6 +115,8 @@ export interface TaskView {
   questionId?: number;
   /** The task has looked at the screen and is working it: the card says so for as long as the task goes on. */
   usingScreen?: boolean;
+  /** The task looked at the screen at some time: the card of a task that ended says so, since a single look is over before it can be seen (GU-02). */
+  lookedAtScreen?: true;
   /**
    * The name of the program that was in front when the bar was opened, as it was told to the model of this task (VI-12, off until the user switches it on): from a fixed list, never a title or a word
    * of a window. It is there from the moment that a provider was asked with it, so that the card says what was told.

@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { RollbackDataByKind, RollbackView, UndoResult } from '@shared/guardian/rollback';
 import type { TaskView } from '@shared/hive/task';
 import type {
   ClearHistoryOutcome,
@@ -10,6 +11,9 @@ import { HISTORY_PAGE_RUNS, type WorkflowSaveTaskRefusal } from '@shared/hive/wo
 import type { SaveOutcome, StartFreshOutcome } from '@shared/hive/workflowStore';
 import { workflowsInvokeSchemas } from '@shared/ipc/areas/workflows.contract';
 import { commandToolbox } from '@main/hive/tools/toolbox';
+import { AiError, failureMessage } from '@main/ai/errors';
+import { RollbackRegistry, type UndoHandlers } from '@main/guardian/rollback';
+import { EmergencyStop } from '@main/guardian/stop';
 import type { WorkflowStartResult } from '@main/hive/queen/manager';
 import { WorkflowApprovals, type ApprovedRun } from '@main/hive/workflows/approvals';
 import type { TaskRecord } from '@main/hive/workflows/collect';
@@ -17,14 +21,18 @@ import { toolboxDescriber } from '@main/hive/workflows/describe';
 import type { ConfirmPage } from '@main/workflows/confirmation';
 import { Confirmer, type ConfirmOwner, type ConfirmPort } from '@main/workflows/confirmer';
 import { WorkflowFile } from '@main/workflows/file';
-import { WorkflowService } from '@main/workflows/service';
+import { WorkflowPhrases } from '@main/workflows/phrases';
+import { WorkflowService, type WorkflowServiceDeps } from '@main/workflows/service';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 import { runIdOf, runOf } from './historySupport';
 import {
   errno,
+  fakeModel,
+  fakePhrases,
   FakeWorkflowFiles,
   flush,
+  gate,
   idOf,
   NOW,
   PageStore,
@@ -108,7 +116,61 @@ function fakeHistory(mode: { enabled: boolean; isPrivate: boolean }) {
   return Object.assign(held, { port });
 }
 
-function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
+/** What Guardian recorded that can be put back, as the service sees it: the list, and what putting back what a task changed comes to (every change of it that is ready is put back, or what the test makes it say). */
+function fakeUndo() {
+  const held = {
+    entries: [] as RollbackView[],
+    asked: [] as string[],
+    /** The signal that each putting back was given. */
+    signals: [] as Array<AbortSignal | undefined>,
+    results: null as UndoResult[] | null,
+    breaks: null as Error | null,
+    /** When set, the putting back waits for it, as one that takes time does. */
+    gate: null as Promise<void> | null,
+  };
+  const port = {
+    list: (): readonly RollbackView[] => held.entries,
+    undoTask: async (taskId: string, options?: { signal?: AbortSignal }): Promise<UndoResult[]> => {
+      held.asked.push(taskId);
+      held.signals.push(options?.signal);
+      if (held.gate !== null) await held.gate;
+      if (held.breaks !== null) throw held.breaks;
+      if (held.results !== null) return held.results;
+      const done = held.entries.filter(
+        (entry) => entry.taskId === taskId && (entry.state === 'ready' || entry.state === 'failed'),
+      );
+      held.entries = held.entries.map((entry) =>
+        done.includes(entry) ? { ...entry, state: 'undone' as const } : entry,
+      );
+      return done.map((entry): UndoResult => ({ ok: true, entry, said: 'Put back.' }));
+    },
+  };
+  return Object.assign(held, { port });
+}
+
+/** A change that a task made and that Guardian recorded: the volume, in the state given. */
+const changeOf = (
+  n: number,
+  taskId: string | null,
+  state: RollbackView['state'] = 'ready',
+): RollbackView => ({
+  id: `rb-${n}`,
+  kind: 'volume',
+  label: 'Volume',
+  taskId,
+  at: NOW,
+  expiresAt: NOW + 3_600_000,
+  state,
+});
+
+function world(
+  start: {
+    enabled?: boolean;
+    isPrivate?: boolean;
+    /** A register of its own (a real one), in the place of the fake. */
+    register?: WorkflowServiceDeps['undo'];
+  } = {},
+) {
   const mode = { enabled: start.enabled ?? true, isPrivate: start.isPrivate ?? false };
   const files = new FakeWorkflowFiles();
   const file = new WorkflowFile({ files, sha256, pause: () => undefined });
@@ -162,16 +224,34 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
   const confirmer = new Confirmer(windows.port);
   const logger = createFakeLogger();
   const history = fakeHistory(mode);
+  const undo = fakeUndo();
+  const changed = vi.fn();
+  const reveal = vi.fn();
+  const phrases = fakePhrases();
+  /** The words that Beekeeper reads as something of its own. */
+  const own = new Set(['open notepad', 'stop']);
+  const notice = vi.fn();
+  const model = fakeModel();
+  /** Whether any tool that a draft may be offered is on. */
+  const offered = { tools: true };
   const service = new WorkflowService({
     store,
     history: history.port,
+    undo: start.register ?? undo.port,
     approvals,
     manager,
     describe: describeStep,
     schemaOf: (tool) => toolbox.get(tool)?.args,
+    model: model.port,
+    draftTools: () => (offered.tools ? toolbox.definitions() : []),
     confirmer,
+    changed,
+    reveal,
     enabled: () => mode.enabled,
     isPrivate: () => mode.isPrivate,
+    phrases: new WorkflowPhrases(phrases.document),
+    reads: (words) => own.has(words.toLowerCase()),
+    notice,
     logger,
   });
   const keep = async (n: number, change?: Parameters<typeof workflowOf>[1]): Promise<string> => {
@@ -183,6 +263,9 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
     service,
     store: realStore,
     history,
+    undo,
+    changed,
+    reveal,
     files,
     mode,
     manager,
@@ -198,6 +281,10 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
     saving,
     logger,
     keep,
+    phrases,
+    notice,
+    model,
+    offered,
   };
 }
 
@@ -532,6 +619,23 @@ describe('running a workflow', () => {
     w.startResult.next = { ok: false, reason: 'busy', message: 'busy' };
     w.windows.press(0, true);
     await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+    // Nothing runs, and the bar is not put in front for nothing.
+    expect(w.reveal).not.toHaveBeenCalled();
+  });
+
+  it('puts the bar in front once a run has begun, so that its card is seen, and says that it began even if the bar cannot be shown (c-win 170855 F1)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    expect(w.reveal).not.toHaveBeenCalled();
+    w.reveal.mockImplementation(() => {
+      throw new Error('no window');
+    });
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.manager.startWorkflow).toHaveBeenCalledBefore(w.reveal);
+    expect(loggedText(w.logger)).toContain('bar could not be shown');
   });
 
   it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
@@ -809,6 +913,612 @@ describe('what the page is told of the history of the runs', () => {
   });
 });
 
+describe('putting back what the last run of a workflow changed', () => {
+  /** Runs the workflow on the yes of the user, as the task `taskId`: that task is what the last run of the workflow is. */
+  async function ran(w: ReturnType<typeof world>, id: string, taskId = 'task-1'): Promise<void> {
+    w.startResult.next = { ok: true, view: taskView(taskId) };
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.windows.press(w.windows.opened.length - 1, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId });
+  }
+
+  /** How many changes of its last run can be put back, for each workflow, as the page is told. */
+  const undoables = (w: ReturnType<typeof world>): Record<string, number> =>
+    Object.fromEntries(w.service.view().workflows.map((one) => [one.id, one.undoable]));
+
+  /** Asks to put back, and answers the window of Windows with this. */
+  async function putBack(w: ReturnType<typeof world>, id: string, pressed: boolean) {
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    expect(w.windows.opened).toHaveLength(before + 1);
+    w.windows.press(before, pressed);
+    return asked;
+  }
+
+  it('tells the page how many changes of the last run can be put back: those that are ready, and those that failed and may be tried again, of the task and of the bees that it handed parts to, and none for a workflow that was not run', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    w.undo.entries = [
+      changeOf(1, 'task-1'),
+      changeOf(2, 'task-1', 'failed'),
+      changeOf(3, 'task-1/scout-1'),
+      changeOf(4, 'task-1', 'undone'),
+      changeOf(5, 'task-1', 'stale'),
+      changeOf(6, 'task-1', 'expired'),
+      changeOf(8, 'task-10'),
+      changeOf(9, null),
+      changeOf(10, 'task-2'),
+    ];
+    expect(undoables(w)).toEqual({ [first]: 0, [second]: 0 });
+    await ran(w, first);
+    // One that is being put back now is not one that can be put back; it is not there while the run is asked for, which would be refused.
+    w.undo.entries = [...w.undo.entries, changeOf(7, 'task-1', 'undoing')];
+    expect(undoables(w)).toEqual({ [first]: 3, [second]: 0 });
+  });
+
+  it('is of the last run only: a workflow that ran again is of its new task, and the changes of the earlier one are not offered', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-2'), changeOf(3, 'task-2')];
+    await ran(w, id, 'task-1');
+    expect(undoables(w)[id]).toBe(1);
+    await ran(w, id, 'task-2');
+    expect(undoables(w)[id]).toBe(2);
+  });
+
+  it('does not run a workflow while a change is being put back from Settings > Guardian, though no window of the workflows is open, nor when that began while its window was open (c-cor 072806 F1)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-7', 'undoing')];
+    await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.windows.opened).toHaveLength(0);
+
+    w.undo.entries = [];
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.undo.entries = [changeOf(1, 'task-7', 'undoing')];
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.service.puttingBack()).toBe(true);
+  });
+
+  it('does not remember a run that did not start', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    w.startResult.next = { ok: false, reason: 'busy', message: 'Another task is running.' };
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(undoables(w)[id]).toBe(0);
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+  });
+
+  it('asks in a native window over the settings window, with how many changes there are and the name of the workflow as data, and puts back what that task changed, and only it, on a yes', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-1'), changeOf(3, 'task-9')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+
+    expect(w.windows.opened).toHaveLength(before + 1);
+    const window = w.windows.opened[before];
+    expect(window?.owner).toBe('settings');
+    expect(window?.page).toMatchObject({
+      message: 'Put back what this run changed?',
+      ok: 'Put back',
+    });
+    expect(window?.page.detail).toContain('2 changes that the last run of this workflow made');
+    expect(window?.page.detail).toContain('| Workflow 1');
+    expect(w.undo.asked).toEqual([]);
+    w.windows.press(before, true);
+    await expect(asked).resolves.toEqual({ ok: true, undone: 2, left: 0 });
+    expect(w.undo.asked).toEqual(['task-1']);
+    expect(w.undo.entries.map((one) => one.state)).toEqual(['undone', 'undone', 'ready']);
+    expect(undoables(w)[id]).toBe(0);
+    expect(w.confirmer.busy).toBe(false);
+  });
+
+  it('puts back nothing on Cancel, and says that the user declined', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    await expect(putBack(w, id, false)).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.undo.asked).toEqual([]);
+    expect(undoables(w)[id]).toBe(1);
+  });
+
+  it.each([idOf(99), 'not an id', '', 'x'.repeat(60)])(
+    'says missing, and asks nothing, for %j',
+    async (id) => {
+      const w = world();
+      const kept = await w.keep(1);
+      w.undo.entries = [changeOf(1, 'task-1')];
+      await ran(w, kept);
+      const before = w.windows.opened.length;
+      await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'missing',
+      });
+      expect(w.windows.opened).toHaveLength(before);
+    },
+  );
+
+  it('says missing, and asks nothing, for a workflow that was not run since Beekeeper started', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('says missing, and asks nothing, for a workflow that was deleted after it was run', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    await w.store.delete(id);
+    const before = w.windows.opened.length;
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    expect(w.windows.opened).toHaveLength(before);
+  });
+
+  it.each([
+    ['nothing was recorded of it', []],
+    ['all of it was put back, or is too old, or changed again', ['undone', 'stale', 'expired']],
+  ] as const)(
+    'says that there is nothing to put back, and asks nothing, when %s',
+    async (_what, states) => {
+      const w = world();
+      const id = await w.keep(1);
+      w.undo.entries = states.map((state, at) => changeOf(at + 1, 'task-1', state));
+      await ran(w, id);
+      const before = w.windows.opened.length;
+      await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+      expect(w.windows.opened).toHaveLength(before);
+    },
+  );
+
+  it('puts back nothing, and asks nothing, in a private session, and says so', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+    w.mode.isPrivate = true;
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    expect(w.windows.opened).toHaveLength(before);
+    expect(w.undo.asked).toEqual([]);
+  });
+
+  it('is busy while a window of the workflows is open, shows nothing more, and leaves the window that is open alone', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    const open = w.windows.opened.length;
+
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'busy',
+    });
+    expect(w.windows.opened).toHaveLength(open);
+    expect(w.windows.opened[open - 1]?.signal.aborted).toBe(false);
+    // Busy, and not "there is nothing to put back", also when the run of the workflow left nothing: the window is why.
+    w.undo.entries = [];
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'busy',
+    });
+    w.windows.press(open - 1, false);
+    await run;
+  });
+
+  it('is busy, and shows no window, while a task is under way, and is ready when it is over', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+    w.running.view = taskView('task-1');
+
+    await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'busy',
+    });
+    expect(w.windows.opened).toHaveLength(before);
+    expect(w.undo.asked).toEqual([]);
+
+    w.running.view = null;
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: true, undone: 1, left: 0 });
+  });
+
+  it('puts back nothing, though the user said yes, when a task began while the window was open', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    w.running.view = taskView('task-9');
+    w.windows.press(before, true);
+
+    await expect(asked).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.undo.asked).toEqual([]);
+    expect(undoables(w)[id]).toBe(1);
+  });
+
+  describe('a stop, a private session and a second press, while it is put back', () => {
+    /** Presses Put back, and has the putting back wait until `release` is called. */
+    async function holding(w: ReturnType<typeof world>, id: string) {
+      let release: () => void = () => undefined;
+      w.undo.gate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const asked = putBack(w, id, true);
+      await flush();
+      expect(w.undo.signals).toHaveLength(1);
+      return { asked, release };
+    }
+
+    it('gives it a signal that a stop ends, and says that it was stopped, with what was put back before it', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-1')];
+      await ran(w, id);
+      const { asked, release } = await holding(w, id);
+      expect(w.undo.signals[0]?.aborted).toBe(false);
+
+      expect(w.service.stopped()).toBe(0);
+      expect(w.undo.signals[0]?.aborted).toBe(true);
+      w.undo.results = [
+        { ok: true, entry: changeOf(2, 'task-1'), said: 'Put back.' },
+        { ok: false, reason: 'stopped', message: 'It was stopped.', entry: changeOf(1, 'task-1') },
+      ];
+      release();
+      await expect(asked).resolves.toEqual({ ok: true, undone: 1, left: 1, stopped: true });
+    });
+
+    it('says that it was stopped when the register says so of what is left, though the signal of the service was not the one that ended it', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.undo.entries = [changeOf(1, 'task-1')];
+      w.undo.results = [
+        { ok: false, reason: 'stopped', message: 'It was stopped.', entry: changeOf(1, 'task-1') },
+      ];
+      await ran(w, id);
+      await expect(putBack(w, id, true)).resolves.toEqual({
+        ok: true,
+        undone: 0,
+        left: 1,
+        stopped: true,
+      });
+    });
+
+    it('is ended by a private session that begins, and not by the switch that is turned off', async () => {
+      for (const [change, aborted] of [
+        [
+          (w: ReturnType<typeof world>) => {
+            w.mode.isPrivate = true;
+          },
+          true,
+        ],
+        [
+          (w: ReturnType<typeof world>) => {
+            w.mode.enabled = false;
+          },
+          false,
+        ],
+      ] as const) {
+        const w = world();
+        const id = await w.keep(1);
+        w.undo.entries = [changeOf(1, 'task-1')];
+        await ran(w, id);
+        const { asked, release } = await holding(w, id);
+        change(w);
+        w.service.modeChanged();
+        expect(w.undo.signals[0]?.aborted).toBe(aborted);
+        release();
+        await asked;
+      }
+    });
+
+    it('is not begun a second time while it is under way, and may be asked for again when it is over', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.undo.entries = [changeOf(1, 'task-1')];
+      await ran(w, id);
+      const { asked, release } = await holding(w, id);
+      const windows = w.windows.opened.length;
+
+      await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+      // Nor is a workflow run while what a run changed is being put back: the undo would go over what the new run changes.
+      await expect(w.service.run(id, {}, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+      expect(w.windows.opened).toHaveLength(windows);
+      release();
+      await expect(asked).resolves.toEqual({ ok: true, undone: 1, left: 0 });
+      await expect(w.service.undoRun(id, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+    });
+
+    it('is ended whole, with the real register and the real stop, when a stop comes while the first change is being put back: nothing after it is put back', async () => {
+      const volume: RollbackDataByKind['volume'] = {
+        before: { percent: 65, muted: false },
+        after: { percent: 40, muted: false },
+      };
+      const stop = new EmergencyStop();
+      const looked: number[] = [];
+      const done: number[] = [];
+      let release: () => void = () => undefined;
+      const first = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const handlers: UndoHandlers = {
+        volume: {
+          verify: async () => {
+            looked.push(looked.length + 1);
+            if (looked.length === 1) await first;
+            return 'as-left';
+          },
+          undo: () => {
+            done.push(done.length + 1);
+            return Promise.resolve();
+          },
+        },
+      };
+      let counter = 0;
+      const registry = new RollbackRegistry({
+        handlers: () => handlers,
+        audit: () => ({ append: () => undefined }),
+        readOnly: () => false,
+        protectedPaths: () => [],
+        isPrivate: () => false,
+        stop,
+        now: () => NOW,
+        newId: () => `r${(counter += 1)}`,
+        logger: createFakeLogger(),
+      });
+      for (let n = 0; n < 3; n += 1) {
+        registry.record({ kind: 'volume', data: volume, taskId: 'task-1' });
+      }
+      const w = world({
+        register: {
+          list: () => registry.list(),
+          undoTask: (taskId, options) => registry.undoTask(taskId, options),
+        },
+      });
+      const id = await w.keep(1);
+      await ran(w, id);
+      expect(w.service.view().workflows[0]?.undoable).toBe(3);
+
+      const asked = w.service.undoRun(id, 'settings');
+      await flush();
+      w.windows.press(w.windows.opened.length - 1, true);
+      await flush();
+      expect(looked).toEqual([1]);
+
+      // What the application does for a stop: the register ends the whole series, and the service aborts its signal.
+      stop.trigger('esc');
+      w.service.stopped();
+      release();
+      await expect(asked).resolves.toEqual({ ok: true, undone: 0, left: 3, stopped: true });
+      expect(done).toEqual([]);
+    });
+  });
+
+  it('tells the page when a run has begun, so that the count of what can be put back is the new one’s, and not when no run began', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    expect(w.changed).not.toHaveBeenCalled();
+    await ran(w, id);
+    expect(w.changed).toHaveBeenCalledTimes(1);
+
+    w.startResult.next = { ok: false, reason: 'busy', message: 'Another task is running.' };
+    const run = w.service.run(id, {}, 'settings');
+    await flush();
+    w.windows.press(w.windows.opened.length - 1, true);
+    await expect(run).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.changed).toHaveBeenCalledTimes(1);
+  });
+
+  it('is made with the switch off as well: what a run changed is the user’s to put back', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    w.mode.enabled = false;
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: true, undone: 1, left: 0 });
+  });
+
+  it('puts back nothing when the workflow was deleted while the window was open, though the user said yes', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    await w.store.delete(id);
+    w.windows.press(before, true);
+    await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.undo.asked).toEqual([]);
+  });
+
+  it('says that what was shown is not what is there any more, and puts back nothing, when a private session or the switch closed the window', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    w.service.modeChanged();
+    expect(w.windows.opened[before]?.signal.aborted).toBe(true);
+    w.windows.press(before, true);
+    await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.undo.asked).toEqual([]);
+  });
+
+  it('says that the user declined, and puts back nothing, when a stop closed the window: Esc or "stop" is the user’s own no', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    expect(w.service.stopped()).toBe(1);
+    w.windows.press(before, true);
+    await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.undo.asked).toEqual([]);
+  });
+
+  it('says how many were put back and how many were left as they are, when the register leaves some', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-1'), changeOf(3, 'task-1')];
+    await ran(w, id);
+    w.undo.results = [
+      { ok: true, entry: changeOf(3, 'task-1'), said: 'Put back.' },
+      { ok: false, reason: 'stale', message: 'It was changed again.' },
+      { ok: false, reason: 'expired', message: 'Too old.' },
+    ];
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: true, undone: 1, left: 2 });
+  });
+
+  it('counts what is left against what is there when the putting back begins, and not against what the window asked about', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-1')];
+    await ran(w, id);
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    // The Guardian page put one of them back while the window was open.
+    w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-1', 'undone')];
+    w.windows.press(before, true);
+    await expect(asked).resolves.toEqual({ ok: true, undone: 1, left: 0 });
+  });
+
+  it('says read-only when every change was left for the read-only mode of Guardian, and says how many were left when anything else is mixed in', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1'), changeOf(2, 'task-1')];
+    await ran(w, id);
+    const refusal = (reason: 'read-only' | 'stale'): UndoResult => ({
+      ok: false,
+      reason,
+      message: 'Left as it is.',
+    });
+    w.undo.results = [refusal('read-only'), refusal('read-only')];
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: false, reason: 'read-only' });
+    w.undo.results = [refusal('read-only'), refusal('stale')];
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: true, undone: 0, left: 2 });
+  });
+
+  it('says that there is nothing to put back when the register has nothing of the task by the time that the user said yes', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    w.undo.results = [];
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: false, reason: 'not-needed' });
+  });
+
+  it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    w.undo.breaks = new Error('boom: C:\\Users\\Priya\\notes.txt');
+    await expect(putBack(w, id, true)).resolves.toEqual({ ok: false, reason: 'unavailable' });
+    expect(loggedText(w.logger)).toContain('could not be put back');
+    expect(loggedText(w.logger)).not.toContain('Priya');
+  });
+
+  it('remembers the last run of 100 workflows, and forgets the oldest when another is run', async () => {
+    const w = world();
+    const ids: string[] = [];
+    for (let n = 1; n <= 100; n += 1) {
+      ids.push(await w.keep(n));
+      w.undo.entries.push(changeOf(n, `task-${n}`));
+    }
+    for (const [at, id] of ids.entries()) await ran(w, id, `task-${at + 1}`);
+    expect(Object.values(undoables(w)).every((count) => count === 1)).toBe(true);
+
+    const last = ids[99] as string;
+    await w.store.delete(last);
+    const extra = await w.keep(101);
+    w.undo.entries.push(changeOf(101, 'task-101'));
+    await ran(w, extra, 'task-101');
+
+    const counts = undoables(w);
+    expect(counts[ids[0] as string]).toBe(0);
+    expect(counts[ids[1] as string]).toBe(1);
+    expect(counts[extra]).toBe(1);
+    await expect(w.service.undoRun(ids[0] as string, 'settings')).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+  });
+
+  it('counts a workflow that is run again as the newest, so that another one is forgotten in its place', async () => {
+    const w = world();
+    const ids: string[] = [];
+    for (let n = 1; n <= 100; n += 1) {
+      ids.push(await w.keep(n));
+      w.undo.entries.push(changeOf(n, `task-${n}`));
+    }
+    for (const [at, id] of ids.entries()) await ran(w, id, `task-${at + 1}`);
+    await ran(w, ids[0] as string, 'task-1');
+
+    await w.store.delete(ids[99] as string);
+    const extra = await w.keep(101);
+    w.undo.entries.push(changeOf(101, 'task-101'));
+    await ran(w, extra, 'task-101');
+
+    const counts = undoables(w);
+    expect(counts[ids[0] as string]).toBe(1);
+    expect(counts[ids[1] as string]).toBe(0);
+  });
+});
+
 describe('keeping a task as a workflow', () => {
   it('shows the draft in a native window over the assistant and keeps it on a yes, and tells the page the id and nothing of the draft', async () => {
     const w = world();
@@ -1009,6 +1719,197 @@ describe('keeping a task as a workflow', () => {
   });
 });
 
+describe('drafting a workflow from words (LE-05)', () => {
+  const SAID = 'open notepad and set the volume to 20';
+  const CALLS = [
+    { name: 'open_app', args: { name: 'notepad' } },
+    { name: 'set_volume', args: { action: 'set', percent: 20 } },
+  ];
+
+  const drafting = () => {
+    const w = world();
+    w.model.calls = [...CALLS];
+    return w;
+  };
+  const shown = (w: ReturnType<typeof world>): string =>
+    w.windows.opened.map((one) => one.page.detail).join('\n');
+
+  it('asks a model once with the words and the tools and nothing else, shows the steps over the settings, and keeps them only on a yes', async () => {
+    const w = drafting();
+    const answer = w.service.draft(SAID);
+    await flush();
+    expect(w.model.requests).toHaveLength(1);
+    const [asked] = w.model.requests;
+    expect(asked?.request.messages.map((one) => one.role)).toEqual(['system', 'user']);
+    expect(asked?.request.messages[1]?.content).toBe(SAID);
+    expect(asked?.request.tools).toEqual(toolbox.definitions());
+    expect(asked?.request.memory).toBeUndefined();
+    expect(asked?.options).toEqual({ needs: ['tools'], mode: 'deliberate' });
+    expect(w.windows.opened[0]?.owner).toBe('settings');
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Save this drafted workflow?',
+      ok: 'Save workflow',
+    });
+    expect(shown(w).replace(/\n/g, ' ')).toContain('Nothing has been run.');
+    expect(shown(w)).toContain(`You wrote:\n| ${SAID}`);
+    expect(shown(w)).toContain('| Open notepad');
+    expect(shown(w)).not.toContain('Chosen by the model');
+    expect(w.store.list()).toHaveLength(0);
+    w.windows.press(0, true);
+    await expect(answer).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(w.store.list()).toMatchObject([{ name: SAID, source: 'drafted', stepCount: 2 }]);
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+  });
+
+  it('says which values the model chose that are not in the words, and how many steps of the draft are left out', async () => {
+    const w = world();
+    w.model.calls = [
+      { name: 'set_volume', args: { action: 'set', percent: 55 } },
+      { name: 'set_alarm', args: { at: '2026-12-25T07:00:00Z' } },
+    ];
+    const answer = w.service.draft('make it a bit louder');
+    await flush();
+    expect(shown(w)).toContain('1 value was chosen by the model: check it.');
+    expect(shown(w)).toContain('Chosen by the model, not from your words:');
+    expect(shown(w)).toContain('1 step of the draft cannot be in a workflow, and was left out.');
+    w.windows.press(0, false);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it.each([
+    ['calls no tool', []],
+    ['calls only what a workflow cannot hold', [{ name: 'set_alarm', args: { at: 'soon' } }]],
+  ])('keeps nothing, and opens no window, when the model %s', async (_what, calls) => {
+    const w = world();
+    w.model.calls = calls;
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason: 'nothing' });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it.each([
+    ['off', (w: ReturnType<typeof world>) => void (w.mode.enabled = false)],
+    ['private', (w: ReturnType<typeof world>) => void (w.mode.isPrivate = true)],
+    ['no-model', (w: ReturnType<typeof world>) => void (w.model.available = false)],
+    ['no-model', (w: ReturnType<typeof world>) => void (w.offered.tools = false)],
+  ])('does not ask a model, and answers %s', async (reason, change) => {
+    const w = drafting();
+    change(w);
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason });
+    expect(w.model.requests).toHaveLength(0);
+  });
+
+  it('does not ask a model while a window of the workflows is open, or while another draft is under way, which the page is told of', async () => {
+    const w = drafting();
+    const held = gate();
+    w.model.wait = held.promise;
+    const first = w.service.draft(SAID);
+    await flush();
+    expect(w.service.view().drafting).toBe(true);
+    expect(w.service.isDrafting()).toBe(true);
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason: 'busy' });
+    w.changed.mockClear();
+    held.open();
+    await flush();
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.service.view().drafting).toBe(false);
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.model.requests).toHaveLength(1);
+    w.windows.press(0, false);
+    await first;
+  });
+
+  it('is ended by a stop, which counts it, and what the model would have answered is not shown', async () => {
+    const w = drafting();
+    w.model.wait = gate().promise;
+    const answer = w.service.draft(SAID);
+    await flush();
+    expect(w.service.stopped()).toBe(1);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(w.model.requests[0]?.signal.aborted).toBe(true);
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.service.isDrafting()).toBe(false);
+    expect(w.service.stopped()).toBe(0);
+  });
+
+  it('is ended when the switch or a private session changes', async () => {
+    const w = drafting();
+    w.model.wait = gate().promise;
+    const answer = w.service.draft(SAID);
+    await flush();
+    w.mode.isPrivate = true;
+    w.service.modeChanged();
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('does not look at what a model answers after a stop, even one that goes on in spite of it', async () => {
+    const w = drafting();
+    const held = gate();
+    w.model.wait = held.promise;
+    w.model.deaf = true;
+    const answer = w.service.draft(SAID);
+    await flush();
+    w.service.stopped();
+    held.open();
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('does not keep a draft when the mode changes while its window is open', async () => {
+    const w = drafting();
+    const answer = w.service.draft(SAID);
+    await flush();
+    w.mode.enabled = false;
+    w.service.modeChanged();
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
+  it.each(['length', 'filtered'] as const)(
+    'makes no draft of an answer that was cut short or held back (%s), for steps may be missing',
+    async (finish) => {
+      const w = drafting();
+      w.model.finish = finish;
+      await expect(w.service.draft(SAID)).resolves.toEqual({
+        ok: false,
+        reason: 'model',
+        message: 'The model did not finish its answer.',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+    },
+  );
+
+  it('opens no window when a private session began while the model was asked, though nothing was told of it', async () => {
+    const w = drafting();
+    w.model.asked = () => {
+      w.mode.isPrivate = true;
+    };
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('says why the model did not answer, in words that hold no key', async () => {
+    const w = drafting();
+    w.model.fails = new AiError('budget', failureMessage('budget', 'x'));
+    await expect(w.service.draft(SAID)).resolves.toEqual({
+      ok: false,
+      reason: 'model',
+      message: failureMessage('budget', 'x'),
+    });
+    w.model.fails = new Error('sk-secret went wrong');
+    const answer = await w.service.draft(SAID);
+    expect(answer).toEqual({
+      ok: false,
+      reason: 'model',
+      message: failureMessage('server', 'The language model'),
+    });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(loggedText(w.logger)).not.toContain(SAID);
+  });
+});
+
 describe('the mode of the workflows', () => {
   it('closes the window that is open, takes back what waits for a click, and tells the manager and the store, whatever changed', async () => {
     const w = world();
@@ -1075,6 +1976,23 @@ describe('changes that cannot be taken back', () => {
       await flush();
       w.windows.press(0, false);
       await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('deletes nothing when a stop comes after the yes, before the change is made: the window cannot be taken back any more, and the yes is not acted on (c-adv 214847 F2)', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      // The window has answered and is closed; the service has not gone on yet.
+      let present = false;
+      queueMicrotask(() => {
+        present = w.store.get(id) !== null;
+        w.service.stopped();
+      });
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(present).toBe(true);
       expect(w.store.get(id)).not.toBeNull();
     });
 
@@ -1252,6 +2170,25 @@ describe('changes that cannot be taken back', () => {
       w.windows.press(0, true);
       await expect(asked).resolves.toEqual({ ok: true });
       expect(w.store.list()).toHaveLength(0);
+    });
+
+    it('names the records that could not be read, which go too, and the copy that is kept of the file (c-cor 191447 F1)', async () => {
+      const first = world();
+      await first.keep(1);
+      const file = JSON.parse(first.files.text('workflows.json') ?? '') as { records: unknown[] };
+      const w = world();
+      w.files.seed(
+        'workflows.json',
+        JSON.stringify({ ...file, records: [...file.records, { id: 'nope' }] }),
+      );
+
+      const asked = w.service.clear(seen(w), 'settings');
+      await flush();
+      expect(w.windows.opened[0]?.page.detail.replace(/\n/g, ' ')).toContain(
+        '1 record that could not be read: it goes too, and a copy of the file',
+      );
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
     });
 
     it('deletes nothing on Cancel', async () => {
@@ -1536,6 +2473,19 @@ describe('changes that cannot be taken back', () => {
       expect(w.confirmer.busy).toBe(false);
     });
 
+    it('asks for a history that holds only records that could not be read, and names them, for they are in the file too (c-wire 073434 F2)', async () => {
+      const w = world();
+      w.history.dropped = 2;
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      expect(w.windows.opened[0]?.page.detail.replace(/\n/g, ' ')).toContain(
+        '2 records that could not be read, which go too',
+      );
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.history.clears).toBe(1);
+    });
+
     it('says one run in the singular', async () => {
       const w = world();
       w.history.runs = [runOf(1)];
@@ -1606,9 +2556,8 @@ describe('changes that cannot be taken back', () => {
       },
     );
 
-    it('has nothing to delete, and asks nothing, when no run is kept, even when records were left out', async () => {
+    it('has nothing to delete, and asks nothing, when no run is kept and no record was left out', async () => {
       const w = world();
-      w.history.dropped = 2;
       await expect(w.service.clearHistory(stamp(w), 'settings')).resolves.toEqual({
         ok: false,
         reason: 'not-needed',
@@ -1857,5 +2806,215 @@ describe('changes that cannot be taken back', () => {
       expect(loggedText(w.logger)).toContain('could not be made');
       expect(loggedText(w.logger)).not.toContain('Priya');
     });
+  });
+});
+
+describe('the voice command of a workflow (LE-06)', () => {
+  const PHRASE = 'begin the morning routine';
+
+  const phraseOf = (w: ReturnType<typeof world>, id: string): string | undefined =>
+    w.service.view().workflows.find((one) => one.id === id)?.phrase;
+
+  it('is kept for a workflow that is there, shown in its row, and taken away when asked', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const changes = w.changed.mock.calls.length;
+
+    await expect(w.service.setPhrase(id, `  ${PHRASE}  `)).resolves.toEqual({ ok: true });
+    expect(phraseOf(w, id)).toBe(PHRASE);
+    expect(w.changed.mock.calls.length).toBe(changes + 1);
+
+    await expect(w.service.setPhrase(id, null)).resolves.toEqual({ ok: true });
+    expect(phraseOf(w, id)).toBeUndefined();
+    expect(w.phrases.file.phrases).toEqual({});
+  });
+
+  it.each([
+    ['standup', 'short'],
+    [`a ${'b'.repeat(90)}`, 'long'],
+    ['open notepad', 'reserved'],
+    ['Open Notepad!', 'reserved'],
+  ] as const)('is not given when %j is %s', async (phrase, reason) => {
+    const w = world();
+    const id = await w.keep(1);
+
+    await expect(w.service.setPhrase(id, phrase)).resolves.toEqual({ ok: false, reason });
+    expect(phraseOf(w, id)).toBeUndefined();
+  });
+
+  it('is not given to two workflows, however it is written, and may be written again for its own', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setPhrase(first, PHRASE);
+
+    await expect(w.service.setPhrase(second, 'Begin the morning routine.')).resolves.toEqual({
+      ok: false,
+      reason: 'taken',
+    });
+    await expect(w.service.setPhrase(first, 'Begin the morning routine.')).resolves.toEqual({
+      ok: true,
+    });
+    expect(phraseOf(w, second)).toBeUndefined();
+  });
+
+  it('is not given in a private session, nor to a workflow that is not there, and a file that cannot be written is told', async () => {
+    const w = world();
+    const id = await w.keep(1);
+
+    w.mode.isPrivate = true;
+    await expect(w.service.setPhrase(id, PHRASE)).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    w.mode.isPrivate = false;
+    await expect(w.service.setPhrase('wf-999999', PHRASE)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    w.phrases.locked = true;
+    await expect(w.service.setPhrase(id, PHRASE)).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(w.phrases.file.phrases).toEqual({});
+  });
+
+  it('does not say that a phrase was taken away while its file cannot be read, for it is still there', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+    w.phrases.locked = true;
+    await expect(w.service.setPhrase(id, null)).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
+  });
+
+  it('says that a phrase is not on the disk yet when its write did not go, and drops the phrases of workflows that are gone at the next write', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setPhrase(first, PHRASE);
+    await w.store.delete(first);
+
+    w.phrases.unsaved = true;
+    await expect(w.service.setPhrase(second, 'begin the evening routine')).resolves.toEqual({
+      ok: false,
+      reason: 'unsaved',
+    });
+    expect(Object.keys(w.phrases.file.phrases)).toEqual([second]);
+  });
+
+  it('opens the window of the workflow over the bar when it is said, and runs it on a yes', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    expect(w.service.askByPhrase('Hey Beekeeper, begin the morning routine.')).toEqual({
+      name: workflowOf(1).name,
+      refusal: null,
+    });
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.owner).toBe('assistant');
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+
+    w.windows.press(0, true);
+    await flush();
+    expect(w.manager.startWorkflow).toHaveBeenCalledTimes(1);
+    expect(w.notice).not.toHaveBeenCalled();
+  });
+
+  it('runs nothing on a Cancel, and says nothing of it: the user knows', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    w.service.askByPhrase(PHRASE);
+    await flush();
+    w.windows.press(0, false);
+    await flush();
+
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.notice).not.toHaveBeenCalled();
+  });
+
+  it('tells a refusal that comes after its window was open, for a reason that the user did not choose', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    w.service.askByPhrase(PHRASE);
+    await flush();
+    await w.store.delete(id);
+    w.windows.press(0, true);
+    await flush();
+
+    expect(w.manager.startWorkflow).not.toHaveBeenCalled();
+    expect(w.notice).toHaveBeenCalledWith('changed');
+  });
+
+  it('says why it cannot be asked for now, with no window: a private session, a task under way, values that must be given', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    w.mode.isPrivate = true;
+    expect(w.service.askByPhrase(PHRASE)?.refusal).toBe('private');
+    w.mode.isPrivate = false;
+    w.running.view = taskView('task-9');
+    expect(w.service.askByPhrase(PHRASE)?.refusal).toBe('busy');
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('is no phrase while workflows are off, nor once its workflow is gone, nor for other words', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+
+    expect(w.service.askByPhrase('begin the evening routine')).toBeNull();
+    w.mode.enabled = false;
+    expect(w.service.askByPhrase(PHRASE)).toBeNull();
+    w.mode.enabled = true;
+    await w.store.delete(id);
+    expect(w.service.askByPhrase(PHRASE)).toBeNull();
+    expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('is taken away with its workflow when that is deleted, and with all of them when they are', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setPhrase(first, PHRASE);
+    await w.service.setPhrase(second, 'begin the evening routine');
+
+    const one = w.service.delete(first, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(one).resolves.toEqual({ ok: true });
+    expect(Object.keys(w.phrases.file.phrases)).toEqual([second]);
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(1, true);
+    await expect(all).resolves.toEqual({ ok: true });
+    expect(w.phrases.file.phrases).toEqual({});
+  });
+
+  it('still deletes the workflow when the file of the phrases cannot be written: what is left of it matches nothing', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+    w.phrases.locked = true;
+
+    const deleted = w.service.delete(id, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(deleted).resolves.toEqual({ ok: true });
+    expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
+    expect(w.service.askByPhrase(PHRASE)).toBeNull();
+    expect(loggedText(w.logger)).toContain('could not be taken away');
   });
 });

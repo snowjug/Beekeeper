@@ -14,6 +14,7 @@ import { InlineNotice } from '../../ui/InlineNotice';
 
 /** What has to be done before a live conversation can start. */
 const NEEDS: Partial<Record<LiveUnavailable, string>> = {
+  'mic-off': 'The microphone is off in Settings > Guardian.',
   'no-service': 'Choose a service.',
   'no-model': 'Type the realtime model or deployment of the service.',
   'bad-address': 'The address of the service cannot be used: it must be https (Settings > AI).',
@@ -40,6 +41,7 @@ export function LiveGroup() {
     ai.localOnly,
     ai.monthlyLimitUsd,
     secrets,
+    voice.microphoneAllowed,
   ]);
   useEffect(() => {
     let current = true;

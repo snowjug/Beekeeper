@@ -146,7 +146,8 @@ const OWN_CONNECTION =
   'my|our|the|this|internet|wifi|wireless|network|ethernet|broadband|wired|lan|home|office|hotspot|no|lost|lose|losing|slow|bad|poor|unstable|flaky|spotty|unreliable|weak|terrible|awful|crappy|useless';
 /** A "connection" that is not this PC's internet connection: of something else by the word before it (a database, a Bluetooth device), or to something else (a meeting, a server). */
 const ELSEWHERE_CONNECTION = new RegExp(
-  `(?<!(?:^| )(?:${OWN_CONNECTION}) )(?<!^)\\bconnections?\\b|\\bconnections? (?:to|with|between) (?!(?:(?:my|the|our|this) )?(?:internet|web|wifi|wireless|network|router|modem)\\b)`,
+  // With the word of a connection before it ("the network connection to the server"), or it would still be read as one of this PC (c-sec 055526 F1).
+  `(?<!(?:^| )(?:${OWN_CONNECTION}) )(?<!^)\\bconnections?\\b|(?:\\b(?:network|wifi|wireless|ethernet|broadband) )?\\bconnections? (?:to|with|between) (?!(?:(?:my|the|our|this) )?(?:internet|web|wifi|wireless|network|router|modem)\\b)`,
   'g',
 );
 /** What is asked of the connection outright: to check it, to fix it, whether it works, whether the PC is on it. */
@@ -279,11 +280,13 @@ export function wantsDoctor(text: string): boolean {
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
   return (
     troubleOf(spoken) ||
-    networkTroubleOf(flat) ||
+    // As the tools are found for a task (c-adv 062706 F4): a phone in one clause does not take back the PC's trouble in another.
+    connectionTroubleIn(text) ||
     eventsTroubleOf(flat) ||
     startupTroubleOf(flat) ||
     servicesTroubleOf(flat) ||
     crashTroubleOf(flat) ||
+    backgroundAskOf(flat) ||
     reportAskOf(flat)
   );
 }
@@ -324,6 +327,11 @@ export function wantsNetwork(text: string): boolean {
   const spoken = words(text);
   if (spoken.length === 0 || spoken.length > MAX_WORDS_ABOUT_THE_CONNECTION) return false;
   if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
+  return connectionTroubleIn(text);
+}
+
+/** A trouble of the connection in the words as a whole or in one of their clauses. */
+function connectionTroubleIn(text: string): boolean {
   return [text, ...text.split(CLAUSE_ENDS)].some((part) => networkTroubleOf(words(part).join(' ')));
 }
 
@@ -420,6 +428,10 @@ const PROGRAM_SUBJECTS =
 /** How a program is said to crash or to freeze. */
 const CRASHING =
   "(?:crash(?:es|ed|ing)?|freez(?:es|ing)|froze|frozen|(?:stops?|stopped|not|isn't) responding|hangs|hanging|hung|(?:keeps?|kept) closing|clos(?:es|ing) (?:by itself|on its own|suddenly|randomly|unexpectedly))";
+/** What only a program does, for one that is named by no word of the list. */
+const HARD_CRASH = '(?:crash(?:es|ing)?|freez(?:es|ing)|(?:stops?|stopping|not) responding)';
+/** One word that may be a program's name: not the machine, a part of it, another device, or a thing that is no program. */
+const ANY_PROGRAM = `(?!(?:${MACHINES}|windows|system|screen|monitor|mouse|keyboard|display|audio|sound|camera|webcam|microphone|phone|iphone|android|tablet|ipad|tv|television|printer|car|bus|train|plane|bike|motorcycle|truck|drone|boat|ship|market|economy|server|website|site|page|internet|wifi|network|router|modem|connection|it|this|that|he|she|they|you|we|everything|something|anything|friend|brother|sister|dad|mom|mum|guest|roommate|flatmate|cousin|kid|kids|baby|dog|cat|weather|lake|river|ground|water)\\b)[a-z][a-z0-9]{2,30}(?: exe)?`;
 const CRASH_ASKS: readonly RegExp[] = [
   // "chrome keeps crashing", "my games are freezing", "word is not responding".
   new RegExp(
@@ -428,6 +440,11 @@ const CRASH_ASKS: readonly RegExp[] = [
   // "why does chrome keep closing", "why is my browser freezing".
   new RegExp(
     `\\bwhy (?:does|do|is|are|did|has|have) (?:(?:my|the|this) )?(?:${PROGRAM_SUBJECTS}) (?:keep )?(?:${CRASHING}|closing)\\b`,
+  ),
+  // A program that is named by no word of the list ("notepad keeps crashing", "why does rundll32 keep freezing"): only what a program does, and only with "keeps" or "why".
+  new RegExp(`^(?:(?:my|the|this) )?${ANY_PROGRAM} (?:keeps?|kept) (?:on )?${HARD_CRASH}\\b`),
+  new RegExp(
+    `\\bwhy (?:does|do|did|has|is) (?:(?:my|the|this) )?${ANY_PROGRAM} (?:keep|keeps|always|constantly) (?:on )?${HARD_CRASH}\\b`,
   ),
   // "which programs crashed", "what apps keep crashing".
   new RegExp(
@@ -448,6 +465,27 @@ export function wantsCrashes(text: string): boolean {
 function crashTroubleOf(flat: string): boolean {
   if (ANOTHER_DEVICE.test(flat)) return false;
   return CRASH_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/** A request about what runs in the background (DO-07): which programs run without a window, or whether something odd is running. */
+const BACKGROUND_ASKS: readonly RegExp[] = [
+  // "what is running in the background", "which programs are running in the background", "what's going on in the background".
+  /\b(?:what(?:'s| is| are)?|which|show me|list|any) (?:(?:programs?|apps?|applications?|processes|tasks|things?|stuff|else) )?(?:(?:is|are) )?(?:running|going on) in the background\b/,
+  /\b(?:show|list|check|what are) (?:me )?(?:(?:my|the|all) )?background (?:processes|programs|apps|tasks)\b/,
+  /\bbackground (?:processes|programs|apps|tasks) (?:are )?(?:using|slowing|eating|taking)\b/,
+  // "is something odd running", "is anything suspicious running on my pc".
+  /\b(?:something|anything) (?:odd|weird|strange|suspicious|unusual|fishy|dodgy) (?:is )?running\b/,
+  /\bis (?:there )?(?:something|anything) (?:running|going on) (?:in the background|on (?:my|this) (?:pc|computer|laptop))\b/,
+];
+
+export function wantsBackground(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && backgroundAskOf(asked.flat);
+}
+
+function backgroundAskOf(flat: string): boolean {
+  if (ANOTHER_DEVICE.test(flat)) return false;
+  return BACKGROUND_ASKS.some((pattern) => pattern.test(flat));
 }
 
 /** A request to save what the doctor found (DO-15): "save a diagnostic report", "write a report of what you found". */
@@ -512,6 +550,8 @@ const ARITHMETIC =
 const SIGNED_SUM = /(?:0x[0-9a-f]+|\b\d+)\s*[+*\u00d7]\s*(?:0x[0-9a-f]+|\d+)\b/i;
 /** The name of an error, as it is pasted: the words in it ("virus" in ERROR_VIRUS_INFECTED) say nothing of what is asked about. */
 const ERROR_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
+/** A name with ERROR_ or STATUS_ in front is a name however it is typed, as the table finds it: other words joined by "_" are read as one only in capitals. */
+const PREFIXED_ERROR_NAME = /\b(?:error|status)(?:_[a-z0-9]+)+\b/gi;
 /** A word that says that the number is an error. */
 const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|blue screen)\b/;
 
@@ -521,7 +561,7 @@ const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|
  * conversion is not, and neither is a code on another device.
  */
 export function wantsErrorExplained(text: string): boolean {
-  const asked = askedOf(text.replace(ERROR_NAME, 'error'));
+  const asked = askedOf(text.replace(ERROR_NAME, 'error').replace(PREFIXED_ERROR_NAME, 'error'));
   if (asked === null) return false;
   const { flat } = asked;
   if (ARITHMETIC.test(flat) || SIGNED_SUM.test(text) || ANOTHER_DEVICE.test(flat)) return false;

@@ -4062,6 +4062,108 @@ describe('the voice system: talking over an answer', () => {
     expect(bed.signals).toHaveLength(2);
   });
 
+  // GU-01: Settings > Guardian > Microphone.
+  it('lets go of the microphone that listens over an answer when the microphone is switched off, and the answer goes on', async () => {
+    const bed = await talk();
+    const mic = await listeningOver(bed);
+    hoisted.playerStop.mockClear();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.ttsEnabled = true;
+        view.voice.bargeIn = true;
+        view.voice.microphoneAllowed = false;
+      }),
+    );
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+  });
+
+  it('gives up the request that is being heard when the microphone is switched off', async () => {
+    const bed = await talk();
+    bed.system.toggleListening();
+    await settle();
+    const mic = bed.open(0);
+    await settle();
+    expect(ui().listening).toBe(true);
+
+    store().setSettings(settingsWith((view) => (view.voice.microphoneAllowed = false)));
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+  });
+
+  const OFF = 'The microphone is off in Settings > Guardian.';
+  const microphoneOff = settingsWith((view) => {
+    view.voice.ttsEngine = 'natural';
+    view.voice.ttsEnabled = true;
+    view.voice.bargeIn = true;
+    view.voice.microphoneAllowed = false;
+  });
+
+  it('goes on with the answer when the microphone is switched off while the one that listens over it is still opening', async () => {
+    const bed = await talk();
+    await answered(bed);
+    hoisted.playerStop.mockClear();
+
+    store().setSettings(microphoneOff);
+    await settle();
+
+    expect(bed.signals[1]?.aborted).toBe(true);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+    expect(ui().speaking).toBe(true);
+    expect(store().conversation).toBe(true);
+  });
+
+  it.each<[string, (bed: Talk) => unknown]>([
+    ['the microphone button', (bed) => bed.system.toggleListening()],
+    ['the conversation button', (bed) => bed.system.toggleConversation()],
+    ['the push to talk', (bed) => bed.hooks.startListening('ptt')],
+  ])('says that the microphone is off, and begins nothing, at %s', async (_name, press) => {
+    const bed = await talk({ settings: microphoneOff });
+    void press(bed);
+    await settle();
+
+    expect(store().notice?.text).toBe(OFF);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+    expect(bed.fake.inputsOf('voice:micActive')).toEqual([]);
+  });
+
+  it('goes on with what it is saying when a start is refused', async () => {
+    const bed = await talk({ settings: microphoneOff });
+    bed.hooks.speak('It is ten.');
+    await settle();
+    hoisted.playerStop.mockClear();
+
+    bed.system.toggleListening();
+    await settle();
+
+    expect(store().notice?.text).toBe(OFF);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+    expect(ui().speaking).toBe(true);
+  });
+
+  it('asks for no microphone for the follow-up of a conversation whose microphone was switched off meanwhile', async () => {
+    const bed = await talk();
+    const mic = await listeningOver(bed);
+    store().setSettings(microphoneOff);
+    await settle();
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+
+    bed.playing.resolve();
+    await settle();
+
+    expect(hoisted.openMic).toHaveBeenCalledTimes(2);
+    expect(store().notice?.text).toBe(OFF);
+    expect(ui()).toMatchObject({ listening: false, speaking: false });
+    expect(store().conversation).toBe(false);
+  });
+
   it('is stopped with the conversation: the microphone is let go of, the answer is cut and the indicator goes out', async () => {
     const bed = await talk();
     const mic = await listeningOver(bed);
@@ -5628,6 +5730,60 @@ describe('the voice system: the answer to the question of a task', () => {
       expect(bed.submit).not.toHaveBeenCalled();
     });
 
+    it('does not send the words or give them to the question when the user asked to answer it again meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      await answerByVoice(bed);
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    it('does not send the words or give them to the question when the voice was disposed of meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      bed.system.dispose();
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    // c-adv 171335 F3: the question can close while the words are asked about, with no stop and no newer capture.
+    it.each([
+      [
+        'was answered by typing, or the task ended',
+        () => store().upsertTask({ ...QUESTION, question: undefined, questionId: undefined }),
+      ],
+      [
+        'was cleared from the bar',
+        () => {
+          store().setVisible(true);
+          store().clearCards();
+        },
+      ],
+    ])(
+      'does not send the words or give them to a question that %s meanwhile, and the loop is over',
+      async (_how, close) => {
+        const { bed, finish } = await classifying();
+        close();
+        await finish();
+        expect(bed.answer).not.toHaveBeenCalled();
+        expect(bed.submit).not.toHaveBeenCalled();
+        expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+        // The loop is free: it says what it is asked to say.
+        bed.hooks.speak('Done.');
+        await settle();
+        expect(bed.synth.speak).toHaveBeenCalled();
+      },
+    );
+
+    it('still sends them, or gives them to the question, when the bar was clicked away meanwhile and let its cards go', async () => {
+      const { bed, finish } = await classifying();
+      bed.hooks.clickAway();
+      // What the controller does once a bar that was clicked away is hidden.
+      store().reset();
+      await finish();
+      expect(bed.answer.mock.calls.length + bed.submit.mock.calls.length).toBe(1);
+    });
+
     it('still sends them, or gives them to the question, when nothing came between', async () => {
       const { bed, finish } = await classifying();
       await finish();
@@ -5901,7 +6057,8 @@ describe('the voice system: the answer to the question of a task', () => {
   });
 });
 
-describe('the voice system: every walk through it', () => {
+describe('the voice system: every walk through it', { timeout: 120_000 }, () => {
+  // 200 walks of 40 steps: a few seconds here, and past the runner's 20 seconds on a slow Windows machine that runs the whole suite.
   propertyAsync(
     'never has two microphones open, shows the indicator only while one is open, sends each request once, sends none that a stop took back, and gives the words of a capture that was for a question to that question and to nothing else',
     async (random) => {
@@ -6116,6 +6273,23 @@ describe('the voice system and a live conversation', () => {
     await settle();
     expect(hoisted.openMic).toHaveBeenCalledOnce();
     expect(store().live).toBeNull();
+  });
+
+  it('asks nothing of the live service at the speaker button while the microphone is off', async () => {
+    const fake = fakeLive();
+    const bed = await boot({
+      settings: settingsWith((view) => {
+        view.voice.liveConversation = true;
+        view.voice.microphoneAllowed = false;
+      }),
+      live: fake.make,
+    });
+    bed.system.toggleConversation();
+    await settle();
+
+    expect(fake.starts).toEqual([]);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().notice?.text).toBe('The microphone is off in Settings > Guardian.');
   });
 
   type Talking = Awaited<ReturnType<typeof talking>>;

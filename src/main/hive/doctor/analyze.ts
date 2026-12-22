@@ -63,7 +63,7 @@ const processes = (count: number): string =>
   `${count.toString()} ${count === 1 ? 'process' : 'processes'}`;
 
 /** Records a program, under an id that is its own. */
-function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): string {
+export function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): string {
   const memory = finite(use.workingSetBytes)
     ? formatBytes(use.workingSetBytes)
     : 'memory not known';
@@ -301,7 +301,7 @@ function recordTopPrograms(input: AnalysisInput, at: number): void {
 }
 
 /** A drive's room, as one finding: the drive is low when it has little left and little left of what it holds. */
-function diskSeverity(freeBytes: number, totalBytes: number): Severity | null {
+export function diskSeverity(freeBytes: number, totalBytes: number): Severity | null {
   const limits = THRESHOLDS.disk;
   const freePercent = (freeBytes / totalBytes) * 100;
   if (

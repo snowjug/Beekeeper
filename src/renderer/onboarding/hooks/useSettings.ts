@@ -36,6 +36,8 @@ const SAVE_ERROR = 'Couldn’t save that setting. Please try again.';
 
 export interface SettingsController {
   voice: VoicePrefs;
+  /** Whether Beekeeper may open the microphone (Settings > Guardian): the page only reads it. */
+  microphoneAllowed: boolean;
   /**
    * The phrase that wakes Beekeeper, as the settings keep it (empty is the built-in one). The page only shows it: it is not
    * among the preferences that it changes, and the window may not change it.
@@ -119,6 +121,7 @@ export function useSettings(bridge: OnboardingBridge): SettingsController {
 
   return {
     voice,
+    microphoneAllowed: settings?.voice.microphoneAllowed ?? true,
     wakePhrase: settings?.voice.wakePhrase ?? '',
     hotkeys,
     error,

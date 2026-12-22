@@ -116,6 +116,9 @@ const DOWNLOAD_FAILED =
 /** What the bar says when the state of the voice model cannot be read, which a start needs to choose what hears the user. */
 const STATUS_FAILED = 'Voice recognition did not answer just now. Try again, or type your request.';
 
+/** What the bar says to a start of listening while the microphone is switched off (GU-01). */
+const MICROPHONE_OFF = 'The microphone is off in Settings > Guardian.';
+
 /**
  * What a stop that was said to the question of a task is sent as: the request itself, and not the words that were said. Other parts of the
  * assistant take some of the same words ("forget that" is a request of the memory when a list was shown), and the stop of the user is not
@@ -143,6 +146,17 @@ function questionOpen(cards: readonly Card[], question: Question): boolean {
       card.task.id === question.taskId &&
       card.task.question !== undefined &&
       card.task.questionId === question.questionId,
+  );
+}
+
+/**
+ * Whether a question that words were heard for has closed since: the card of its task no longer shows it, or a bar that is shown holds no card of the task. A bar that was put away has let its cards go, which closes
+ * nothing (a click away does not take back what was said).
+ */
+function questionClosed(cards: readonly Card[], shown: boolean, question: Question): boolean {
+  return (
+    !questionOpen(cards, question) &&
+    (shown || cards.some((card) => card.kind === 'task' && card.task.id === question.taskId))
   );
 }
 
@@ -403,6 +417,13 @@ export function createVoiceSystem({
     azureSpeaker.cancel();
     naturalSpeaker.cancel();
     ending?.end();
+  };
+
+  /** Whether the user switched the microphone off (GU-01): when they did, the bar says so, and nothing is to be begun. */
+  const saidMicrophoneOff = (): boolean => {
+    if (store.getState().settings?.voice.microphoneAllowed !== false) return false;
+    store.getState().setNotice({ text: MICROPHONE_OFF, tone: 'warning' });
+    return true;
   };
 
   const setNoticeForMicError = (error: MicError): void => {
@@ -690,6 +711,13 @@ export function createVoiceSystem({
     // A stop, or a capture of its own, that came while the words were being classified withdrew them: what was said to a capture that is over is no one's, and is neither sent nor given to the question (an old
     // answer would advance a task, and an old stop would cancel newer work).
     if (loop.epoch !== epoch) return;
+    // So did the question if it closed meanwhile, which `offCards` does not see: the route was let go of when the words were handed here.
+    const { cards, visible } = store.getState();
+    if (questionClosed(cards, visible, to)) {
+      quiet();
+      dispatch({ type: 'answered', epoch, spoken: false, now: Date.now() });
+      return;
+    }
     if (stop === false) await reply(epoch, text, to);
     else await send(epoch, stop === true ? STOP_REQUEST : text);
   };
@@ -946,6 +974,11 @@ export function createVoiceSystem({
    */
   const begin = async (epoch: number, source: AssistantShowEvent['source']): Promise<void> => {
     cancelSpeech();
+    // A follow-up of a conversation whose microphone was switched off since (the permission would refuse it, and say less).
+    if (saidMicrophoneOff()) {
+      dispatch({ type: 'micFailed', epoch });
+      return;
+    }
     store.getState().setNotice(null);
     const chosen = await chooseEngine(epoch);
     if (chosen === null) return;
@@ -1207,7 +1240,12 @@ export function createVoiceSystem({
    */
   const bargeWanted = (): boolean => {
     const voice = store.getState().settings?.voice;
-    return listening !== undefined && voice?.bargeIn === true && bargeInAvailable(voice);
+    return (
+      listening !== undefined &&
+      voice?.microphoneAllowed === true &&
+      voice.bargeIn === true &&
+      bargeInAvailable(voice)
+    );
   };
 
   // Turned off, or the voice changed to one that cannot be listened over, while the microphone listens over an answer: nothing
@@ -1230,6 +1268,15 @@ export function createVoiceSystem({
     ) {
       dispatch({ type: 'stop' });
     }
+    // The microphone was switched off (Settings > Guardian): a capture of what the user says, being opened or heard, is given up, as in any stop. What listens over an
+    // answer is let go of below (`bargeWanted`), and the answer goes on. A start while it is off is refused before it begins (`saidMicrophoneOff`).
+    if (
+      state.settings?.voice.microphoneAllowed === false &&
+      loop.turn !== 'speaking' &&
+      (loop.capture === 'opening' || loop.capture === 'listening')
+    ) {
+      dispatch({ type: 'stop' });
+    }
     if (state.settings?.voice === before.settings?.voice || loop.barge === 'off') return;
     if (!bargeWanted()) dispatch({ type: 'monitorLost', epoch: loop.epoch });
   });
@@ -1242,6 +1289,8 @@ export function createVoiceSystem({
   ): Promise<void> => {
     // A live conversation has the microphone: a start that comes late (a download that finished, an old button) opens none.
     if (liveActive()) return;
+    // Switched off in Settings > Guardian: said, and nothing is begun (what is being said goes on).
+    if (saidMicrophoneOff()) return;
     startedBy = source;
     starting = Promise.resolve();
     const before = loop.epoch;
@@ -1427,6 +1476,7 @@ export function createVoiceSystem({
 
   /** The speaker button: a live conversation when that is switched on, else (or instead of one that cannot start) turn by turn. */
   const startConversation = async (): Promise<void> => {
+    if (saidMicrophoneOff()) return;
     const voice = store.getState().settings?.voice;
     // While a question of Guardian is open, the ordinary way says to look at the screen.
     if (

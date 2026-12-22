@@ -506,6 +506,12 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
           Using your screen. Press Esc twice to stop it.
         </p>
       ) : null}
+      {finished && task.lookedAtScreen === true ? (
+        <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-fg-muted">
+          <Icon name="screenshot" size={14} />
+          This task looked at your screen.
+        </p>
+      ) : null}
       {task.question === undefined || task.questionId === undefined ? null : (
         // A new question is a new form: what was typed for the one before is not its answer.
         <Question

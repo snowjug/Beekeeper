@@ -82,7 +82,9 @@ describe('Voice section: microphone test', () => {
     });
 
     await user.click(screen.getByRole('button', { name: 'Test microphone' }));
-    expect(mic.openMic).toHaveBeenCalledWith('usb9');
+    expect(mic.openMic).toHaveBeenCalledWith('usb9', {
+      signal: expect.any(AbortSignal) as AbortSignal,
+    });
     expect(await screen.findByRole('button', { name: 'Stop test' })).toBeInTheDocument();
     expect(screen.getByRole('img', { name: 'Microphone level' })).toBeInTheDocument();
     await waitFor(() => expect(session.readLevel).toHaveBeenCalled());
@@ -117,6 +119,28 @@ describe('Voice section: microphone test', () => {
     fireEvent(window, new Event('pagehide'));
     expect(stop).toHaveBeenCalledTimes(1);
     expect(await screen.findByRole('button', { name: 'Test microphone' })).toBeInTheDocument();
+    h.stop();
+  });
+
+  // GU-01: the switch of Settings > Guardian.
+  it('lets go of the microphone and offers no test once the microphone is switched off', async () => {
+    const user = userEvent.setup();
+    const { session, stop } = fakeMicSession();
+    mic.openMic.mockResolvedValue(session);
+    const { h } = await mount();
+
+    await user.click(screen.getByRole('button', { name: 'Test microphone' }));
+    await screen.findByRole('button', { name: 'Stop test' });
+    act(() =>
+      h.emit(
+        'settings:changed',
+        makeView((view) => (view.voice.microphoneAllowed = false)),
+      ),
+    );
+
+    await waitFor(() => expect(stop).toHaveBeenCalledTimes(1));
+    expect(screen.getByRole('button', { name: 'Test microphone' })).toBeDisabled();
+    expect(screen.getByText(/The microphone is off in Settings > Guardian/)).toBeInTheDocument();
     h.stop();
   });
 

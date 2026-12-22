@@ -54,8 +54,9 @@ const INCOMPLETE_STOP_TOAST_MS = 10_000;
 
 export function GuardianSection() {
   const controller = useController();
-  const { guardian } = useView();
+  const { guardian, voice } = useView();
   const setGuardian = useSetter('guardian');
+  const setVoice = useSetter('voice');
   const hasAllowRule = guardian.appRules.some((rule) => rule.access === 'allow');
 
   const stopNow = async (): Promise<void> => {
@@ -131,6 +132,15 @@ export function GuardianSection() {
         />
       </SettingsGroup>
 
+      <SettingsGroup title="Microphone">
+        <ToggleRow
+          label="Allow the microphone"
+          description="The wake word, push to talk, dictation and the microphone tests use it. Off, Beekeeper does not open the microphone at all and lets go of what it has open. Reading answers aloud still works."
+          checked={voice.microphoneAllowed}
+          onChange={(on) => setVoice('microphoneAllowed', on)}
+        />
+      </SettingsGroup>
+
       <SettingsGroup
         title="What agents may look at"
         footer="“Ask for each task” asks once at the start of a task and remembers the answer for that task only."
@@ -161,7 +171,7 @@ export function GuardianSection() {
       <SettingsGroup title="Pictures you take">
         <ToggleRow
           label="Black out sensitive programs"
-          description="Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. What another window covers is not in the picture. If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it."
+          description="Screenshots, Capture Studio and Circle to Search paint over the windows of the programs that are never touched: password managers and terminals, and those that your rules below say never. Such a window is blacked out whole, also where another window lies over it (that one may be see-through). If Windows cannot say which windows are open, no picture is taken. Tasks never see these windows, with this switch or without it."
           checked={guardian.coverInCaptures}
           onChange={(on) => setGuardian('coverInCaptures', on)}
         />

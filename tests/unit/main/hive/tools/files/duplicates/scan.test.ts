@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { FileKindName } from '@shared/hive/tools/fileKinds';
+import { leftAlone } from '@main/hive/tools/files/duplicates/present';
 import { scanForCopies, type ScanEnv } from '@main/hive/tools/files/duplicates/scan';
 import { DAY, DOWNLOADS, KB, NOW, OWN_DATA } from '../../support/changesHarness';
 import { FakeOps } from '../../support/fakeOps';
@@ -109,9 +110,117 @@ describe('the files that a search for copies looks at', () => {
     expect(found.left).toEqual({ program: 7 });
   });
 
+  it('leave a program that needs no library, but not installers or the folders that sorting makes', async () => {
+    const found = await scan(
+      disk(
+        'PortableApp\\App.exe',
+        'PortableApp\\config.ini',
+        'PortableApp\\copy of config.ini',
+        'Setups\\a.exe',
+        'Setups\\a (1).exe',
+        'Installers\\b.exe',
+        'Installers\\readme.txt',
+        'Installers\\2026-11\\c.exe',
+        'Downloads by month\\2026-10\\d.exe',
+        'Downloads by month\\2026-10\\d.pdf',
+      ),
+    );
+    expect(found.names).toEqual([
+      'Installers\\b.exe',
+      'Installers\\readme.txt',
+      'Setups\\a (1).exe',
+      'Setups\\a.exe',
+      'Downloads by month\\2026-10\\d.exe',
+      'Downloads by month\\2026-10\\d.pdf',
+      'Installers\\2026-11\\c.exe',
+    ]);
+    expect(found.left).toEqual({ program: 1 });
+  });
+
+  it('never list a folder that is only in the cloud', async () => {
+    const ops = disk('a.pdf', 'Cloud\\b.pdf');
+    ops.cloudFolders.add(ops.key(`${DOWNLOADS}\\Cloud`));
+    const listed: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'names') listed.push(path);
+    };
+    const found = await scan(ops);
+    expect(found).toMatchObject({ names: ['a.pdf'], left: { placeholder: 1 } });
+    expect(listed).toEqual([DOWNLOADS]);
+  });
+
+  it('list the folder that was asked for though it is marked hidden, and still leave what is hidden in it', async () => {
+    const ops = disk('a.pdf', 'Sub\\b.pdf', 'Secret\\s.pdf');
+    ops.hiddenFolders.add(ops.key(DOWNLOADS));
+    ops.hiddenFolders.add(ops.key(`${DOWNLOADS}\\Secret`));
+    ops.file(`${DOWNLOADS}\\c.pdf`, KB, OLD, { hidden: true });
+    expect(await scan(ops)).toMatchObject({ names: ['a.pdf', 'Sub\\b.pdf'], left: { hidden: 2 } });
+  });
+
+  it('look again right before a folder is listed whether it is only in the cloud or hidden since it was found', async () => {
+    const changed = async (flag: 'cloudFolders' | 'hiddenFolders') => {
+      const ops = disk('Sub\\a.pdf', 'z.pdf');
+      const listed: string[] = [];
+      ops.onCall = (call, path) => {
+        if (call === 'names') listed.push(path);
+        // Changed after it was found, while it waits to be looked through.
+        if (call === 'facts' && path === `${DOWNLOADS}\\z.pdf`) {
+          ops[flag].add(ops.key(`${DOWNLOADS}\\Sub`));
+        }
+      };
+      const found = await scan(ops);
+      expect(listed).toEqual([DOWNLOADS]);
+      return found;
+    };
+    expect(await changed('cloudFolders')).toMatchObject({
+      names: ['z.pdf'],
+      left: { placeholder: 1 },
+    });
+    expect(await changed('hiddenFolders')).toMatchObject({
+      names: ['z.pdf'],
+      left: { hidden: 1 },
+    });
+    // The folder that was asked for is not fetched either.
+    const ops = disk('a.pdf');
+    ops.cloudFolders.add(ops.key(DOWNLOADS));
+    const listed: string[] = [];
+    ops.onCall = (call, path) => {
+      if (call === 'names') listed.push(path);
+    };
+    expect(await scan(ops)).toMatchObject({ names: [], left: { placeholder: 1 } });
+    expect(listed).toEqual([]);
+  });
+
+  it('take a library or a project file in a folder that sorting makes for a download, and a repository for a project still', async () => {
+    const found = await scan(
+      disk(
+        '2026-11\\helper.dll',
+        '2026-11\\package.json',
+        '2026-11\\a.pdf',
+        'Installers\\vcruntime.dll',
+        'Installers\\setup.exe',
+        '2026-10\\.git\\config',
+        '2026-10\\b.pdf',
+      ),
+    );
+    expect(found.names).toEqual([
+      '2026-11\\a.pdf',
+      '2026-11\\helper.dll',
+      '2026-11\\package.json',
+      'Installers\\setup.exe',
+      'Installers\\vcruntime.dll',
+    ]);
+    expect(found.left).toEqual({ program: 1 });
+  });
+
   it('are of the kinds that were asked for, when some were', async () => {
     const found = await scan(disk('a.jpg', 'b.pdf', 'c.png', 'd'), {}, ['image']);
     expect(found.names).toEqual(['a.jpg', 'c.png']);
+  });
+
+  it('do not call a folder that was not opened a file', () => {
+    expect(leftAlone({ placeholder: 1 })).toBe('1 file or folder that is not on this PC');
+    expect(leftAlone({ placeholder: 3 })).toBe('3 files or folders that are not on this PC');
   });
 
   it('leave a protected folder', async () => {
@@ -169,6 +278,24 @@ describe('the files that a search for copies looks at', () => {
     const during = await scan(relinked('Sub\\a.pdf'));
     expect(during).toMatchObject({ complete: false, left: { link: 1 } });
     expect(calls).not.toContain('facts Sub\\b.pdf');
+  });
+
+  it('list no queued folder that turned out to be a link right before it is listed', async () => {
+    const ops = new Relinked();
+    ops.file(`${DOWNLOADS}\\Sub\\a.pdf`, KB, OLD);
+    const sub = `${DOWNLOADS}\\Sub`;
+    const listed: string[] = [];
+    let resolved = false;
+    ops.onCall = (call, path) => {
+      // The link is put there after the folder was checked: at the look that comes right before it would be listed.
+      if (path === sub && call === 'realpath') resolved = true;
+      else if (path === sub && call === 'facts' && resolved) {
+        ops.junction(sub, `${OWN_DATA}\\Sub`);
+      }
+      if (call === 'names') listed.push(path);
+    };
+    expect(await scan(ops)).toMatchObject({ names: [], complete: false, left: { link: 1 } });
+    expect(listed).toEqual([DOWNLOADS]);
   });
 
   it('stop at the end of the time in the middle of a folder', async () => {

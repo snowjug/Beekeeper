@@ -2,11 +2,15 @@
 import { z } from 'zod';
 import { TaskIdSchema } from '../../hive/task';
 import { WORKFLOW_LIMITS } from '../../hive/workflow';
-import type {
-  WorkflowChangeAnswer,
-  WorkflowRunAnswer,
-  WorkflowSaveTaskAnswer,
-  WorkflowsView,
+import {
+  DRAFT_MAX_CHARS,
+  type WorkflowChangeAnswer,
+  type WorkflowDraftAnswer,
+  type WorkflowPhraseAnswer,
+  type WorkflowRunAnswer,
+  type WorkflowSaveTaskAnswer,
+  type WorkflowUndoAnswer,
+  type WorkflowsView,
 } from '../../hive/workflowPage';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '../../hive/workflowTransfer';
 import { isWorkflowId } from '../../hive/workflowStore';
@@ -53,11 +57,26 @@ export const workflowsInvokeSchemas = {
     input: z.object({ taskId: TaskIdSchema }).strict(),
     output: out<WorkflowSaveTaskAnswer>(),
   },
+  'workflows:draft': {
+    input: z.object({ description: z.string().trim().min(1).max(DRAFT_MAX_CHARS) }).strict(),
+    output: out<WorkflowDraftAnswer>(),
+  },
   'workflows:export': {
     input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
     output: out<WorkflowExportAnswer>(),
   },
   'workflows:import': { input: z.void(), output: out<WorkflowImportAnswer>() },
+  'workflows:setPhrase': {
+    // What the service takes is shorter (`PHRASE_LIMITS`): a longer text is refused there, and the page is told that it is too long.
+    input: z
+      .object({ id: z.string().refine(isWorkflowId), phrase: z.string().max(200).nullable() })
+      .strict(),
+    output: out<WorkflowPhraseAnswer>(),
+  },
+  'workflows:undoRun': {
+    input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
+    output: out<WorkflowUndoAnswer>(),
+  },
   'workflows:delete': {
     input: z
       .object({

@@ -1,19 +1,20 @@
 import { isGuideOnly } from '@shared/guardian/policy';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
-import { useController, useSetter, useView } from '../context';
+import { useController, useSectionUpdater, useSetter, useView } from '../context';
 import { hasToolModel } from '../lib/agent';
 import { FeatureList, type FeatureItem } from '../ui/FeatureList';
 import { InlineNotice } from '../ui/InlineNotice';
 import { LinkButton } from '../ui/LinkButton';
 import { SectionPage } from '../ui/SectionPage';
 import { HealthGroup } from './doctor/HealthGroup';
+import { RememberedGroup } from './doctor/RememberedGroup';
 
 const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'cpu',
     title: 'What it reads',
-    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set) and, when you ask why it restarted or crashed, how many times each of a short list of known events was recorded in the System log of Windows in the last 7 days (a shutdown without warning, a blue screen and its stop code, errors of a drive, and so on) and, when you ask what starts with Windows or why it is slow to start, which programs start when you sign in (the name of each, the program that it starts and whether it is turned on) and, when you ask why Windows Update, the sound, a printer or Bluetooth does not work, or which services failed, whether each of a short list of about thirty services of Windows is running, how it is set to start and how many times in the last 7 days Windows recorded that it did not start or ended unexpectedly, and, when you ask why a program keeps crashing or freezing or which programs crashed, the name of each program that crashed or stopped responding in the last 7 days, how often and the code of each crash, from the Application log of Windows (the log of every program and account of this PC). It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type. Of the logs it reads only counts, times and, of a crash, the name of the program and the code, never the text of a record, of the startup entries never the command or the path, and of the services never what one runs, the account that it runs as or any service that is not on that list. When you paste or say an error code and ask what it means, it also says so in plain words from a table inside Beekeeper, and reads nothing of your PC for that.',
+    text: 'How busy the processor is, how much of the memory is in use, your drives, which programs use the most, how this PC is connected to the network (which adapters are up, what Windows says that the connection reaches, whether a proxy is set) and, when you ask why it restarted or crashed, how many times each of a short list of known events was recorded in the System log of Windows in the last 7 days (a shutdown without warning, a blue screen and its stop code, errors of a drive, and so on) and, when you ask what starts with Windows or why it is slow to start, which programs start when you sign in (the name of each, the program that it starts and whether it is turned on) and, when you ask why Windows Update, the sound, a printer or Bluetooth does not work, or which services failed, whether each of a short list of about thirty services of Windows is running, how it is set to start and how many times in the last 7 days Windows recorded that it did not start or ended unexpectedly, and, when you ask why a program keeps crashing or freezing or which programs crashed, the name of each program that crashed or stopped responding in the last 7 days, how often and the code of each crash, from the Application log of Windows (the log of every program and account of this PC), and, when you ask what runs in the background, which programs without a window use much, and whether one runs from a Temp folder or your Downloads folder and has a signature inside its file. It does not read your files, your screen, your browsing, the name of your network, your addresses or anything that you type (of a program without a window that runs from Temp or Downloads, it does look whether its file has a signature inside it). Of the logs it reads only counts, times and, of a crash, the name of the program and the code, never the text of a record, of the startup entries never the command or the path, and of the services never what one runs, the account that it runs as or any service that is not on that list. When you paste or say an error code and ask what it means, it also says so in plain words from a table inside Beekeeper, and reads nothing of your PC for that.',
   },
   {
     icon: 'shield',
@@ -47,6 +48,7 @@ export function DoctorSection() {
   const controller = useController();
   const { doctor, ai, guardian } = useView();
   const setDoctor = useSetter('doctor');
+  const updateDoctor = useSectionUpdater('doctor');
 
   return (
     <SectionPage section="doctor">
@@ -116,9 +118,27 @@ export function DoctorSection() {
             onChange={(on) => setDoctor('internetChecks', on)}
           />
         ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Remember what the doctor finds"
+            description="On this PC, sealed for your Windows account, Beekeeper notes which kinds of problem your checks found and on what day (never a figure), and, when closing a program was measured to help, that program’s name; it says when a problem comes back, and what helped before. What is said of it goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Nothing is noted or said in a private session."
+            checked={doctor.remember}
+            onChange={(on) => setDoctor('remember', on)}
+          />
+        ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Tell me when something needs attention"
+            description="While Beekeeper runs, it looks once a minute at how busy the processor is, how much memory is in use and how much room the drive of Windows has (no program and no file), and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day, and one of each kind a week. No model takes part and nothing is sent. Not in a private session, while what runs on this PC is set to Never, or while focus mode asks for quiet."
+            checked={doctor.monitor && doctor.notify}
+            onChange={(on) => updateDoctor({ monitor: on, notify: on })}
+          />
+        ) : null}
       </SettingsGroup>
 
       {doctor.enabled ? <HealthGroup /> : null}
+
+      <RememberedGroup on={doctor.enabled && doctor.remember} />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

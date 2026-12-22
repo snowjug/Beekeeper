@@ -26,6 +26,7 @@ import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
 import { registerFocusHandlers } from './focus/handlers';
+import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
@@ -130,6 +131,8 @@ interface Changes {
   service: FileChangesService;
   /** Finding and removing copies; absent where the PC gives no hashes and no Recycle Bin. */
   duplicates?: DuplicatesService;
+  /** A switch or a permission turned: what is under way and may not go on is ended. */
+  refresh(): void;
   endPrivateSession(): void;
   dispose(): void;
 }
@@ -200,6 +203,9 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     ...(copies === undefined
       ? {}
       : { duplicates: { ...copies, unavailable: holdCopies, folders } }),
+    refresh() {
+      copies?.recheck();
+    },
     endPrivateSession() {
       journal.endPrivateSession();
       plans.clear();
@@ -279,12 +285,31 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
 
   // The tools that change the files of the user: always made (the kits of the bees name them, and a test names every tool that there is), offered only when the engine is there and the switch is on.
   const changeTools = createFileChangeTools(changes?.service, () => deps.files.roots());
+  // The tools for windows, focus mode and workspaces, made and offered as those are.
+  const pcTools = createPcTools({
+    focusActive: () => focus?.status().active === true,
+    focusPrograms: () => {
+      const { tools } = deps.settings();
+      return tools.windows ? tools.focusApps : [];
+    },
+  });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, ToolsSwitch>([
     ...fileTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'files']),
     ...changeTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'fileChanges']),
+    ['focus_status', 'focus'],
+    ['focus_start', 'focus'],
+    ['list_workspaces', 'workspaces'],
+    ['arrange_windows', 'windows'],
   ]);
+  /** The service that the tools of a switch work through: a tool is offered only where there is one. */
+  const serviceOf: Partial<Record<ToolsSwitch, unknown>> = {
+    fileChanges: changes,
+    focus,
+    workspaces,
+    windows,
+  };
 
   return {
     services: {
@@ -298,12 +323,13 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     family: {
       id: 'tools',
-      tools: [...fileTools.tools, ...changeTools.tools],
-      modules: [...fileTools.modules, ...changeTools.modules],
+      tools: [...fileTools.tools, ...changeTools.tools, ...pcTools.tools],
+      modules: [...fileTools.modules, ...changeTools.modules, ...pcTools.modules],
       visible: (tool) => {
         const feature = switchOf.get(tool.name);
-        if (feature === 'fileChanges' && changes === undefined) return false;
-        return feature !== undefined && deps.settings().tools[feature];
+        if (feature === undefined) return false;
+        if (feature in serviceOf && serviceOf[feature] === undefined) return false;
+        return deps.settings().tools[feature];
       },
     },
     endPrivateSession() {
@@ -315,6 +341,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       windows?.noteForeground();
     },
     refresh() {
+      changes?.refresh();
       clipboard?.refresh();
       windows?.refresh();
       workspaces?.refresh();

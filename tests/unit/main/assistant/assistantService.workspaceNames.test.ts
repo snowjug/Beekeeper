@@ -15,11 +15,12 @@ function setup(names: readonly string[]) {
       items: [{ kind: 'app', app: 'notepad' }],
     }),
   );
+  const find = vi.fn((name: string) => kept.find((one) => one.name === name) ?? null);
   const workspaces = {
     unavailable: () => null,
     ready: () => true,
     list: () => kept,
-    find: (name: string) => kept.find((one) => one.name === name) ?? null,
+    find,
   } as unknown as Workspaces;
   const services = createFakeServices(allCommands, {
     tools: {
@@ -45,13 +46,14 @@ function setup(names: readonly string[]) {
     now: () => NOW,
     newId: () => `id-${(counter += 1)}`,
   });
-  return { service };
+  return { service, find };
 }
 
-const shown = async (names: readonly string[], words: string): Promise<string> => {
-  const { service } = setup(names);
+/** What the workspace command looked for, and the cards that came of it: the words of a request are in the cards of a web search too, so they alone tell nothing. */
+const asked = async (names: readonly string[], words: string) => {
+  const { service, find } = setup(names);
   const result = await service.submit(words, 'text');
-  return JSON.stringify(result.cards);
+  return { looked: find.mock.calls.map(([name]) => name), cards: JSON.stringify(result.cards) };
 };
 
 describe('a workspace with a name in Devanagari, through the application', () => {
@@ -61,14 +63,15 @@ describe('a workspace with a name in Devanagari, through the application', () =>
   ])(
     'is found by the words that start it, although the rewriting of Hindi would make %s into %s',
     async (name, rewritten) => {
-      const cards = await shown([name, rewritten], `what is in my ${name} workspace`);
-      expect(cards).toContain(name);
+      const { looked, cards } = await asked([name, rewritten], `what is in my ${name} workspace`);
+      expect(looked).toEqual([name]);
       expect(cards).not.toContain(`the ${rewritten} workspace`);
     },
   );
 
-  it('is left to the rewriting when the name is not in Devanagari: a Hindi request is still understood', async () => {
-    const cards = await shown(['writing'], 'writing workspace me kya hai');
-    expect(cards).toContain('writing');
+  it('is left to the rewriting when the name is not in Devanagari: a Hindi request still reaches the workspace (c-adv 080035 F7)', async () => {
+    const { looked, cards } = await asked(['writing'], 'मेरा writing workspace खोलो');
+    expect(looked).toEqual(['writing']);
+    expect(cards).not.toContain('"kind":"search"');
   });
 });

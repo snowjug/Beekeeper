@@ -5,6 +5,7 @@
  */
 import { win32 } from 'node:path';
 import type { Logger } from '@shared/logger';
+import type { HistoryStore } from '../hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '../hive/doctor/service';
 import { createDoctorTools } from '../hive/doctor/tools';
 import type { ToolFamily } from '../hive/tools/family';
@@ -44,6 +45,8 @@ export interface DoctorOptions {
   privateNow?: () => boolean;
   /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. */
   mayChange?: () => boolean;
+  /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. */
+  history?: HistoryStore;
   /** The runner of the helper scripts, when the caller has one that it wants to use. */
   runner?: PowerShellRunner;
 }
@@ -120,6 +123,7 @@ export function createDoctor(options: DoctorOptions): Doctor {
     later: options.later ?? runLater,
     newId: options.newId,
     logger: options.logger,
+    ...(options.history === undefined ? {} : { history: options.history }),
   });
   return {
     service,

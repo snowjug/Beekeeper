@@ -3,17 +3,14 @@
  * else (a device, a stream, a name that Explorer cannot show), is never made by the engine: it is checked here, for every name that it makes.
  */
 import { win32 } from 'node:path';
-import { nameProblem } from '@shared/hive/tools/fileNames';
+import { nameProblem, pathFits } from '@shared/hive/tools/fileNames';
 
-export { nameProblem, type NameProblem } from '@shared/hive/tools/fileNames';
-
-/** Windows refuses a path of 260 characters or more in many places; the engine stays one character under it, whatever the programs of the user do. */
-export const MAX_PATH_CHARS = 259;
-
-/** Whether a whole path is short enough to be used everywhere. */
-export function pathFits(path: string): boolean {
-  return path.length <= MAX_PATH_CHARS;
-}
+export {
+  MAX_PATH_CHARS,
+  nameProblem,
+  pathFits,
+  type NameProblem,
+} from '@shared/hive/tools/fileNames';
 
 /** The name without its extension, and the extension with its dot ('' for a name that has none: `.gitignore` is all name). */
 export function splitName(name: string): { stem: string; extension: string } {

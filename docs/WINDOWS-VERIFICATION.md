@@ -205,6 +205,8 @@ friend`, which makes it ask who), and hide the bar at once with `Ctrl+Shift+Spac
    stopped", or "Beekeeper couldn't finish the task") with the first words of the answer. Click it: the bar shows the
    finished task, and stays open when you click on another window. The bar did not steal the keyboard while you typed in
    another app.
+5. With workflows on, run a task that can be kept (its card has **Keep as a workflow**) with the bar open, let it end, hide the bar and turn **Keep tasks as workflows** off in Settings: no notification says that the
+   task ended (it was seen already).
 
 ### UX-07: Real-time execution timeline
 
@@ -984,12 +986,17 @@ numbers matter: write down what you hear, not only whether it passes. Do every s
     its end. Ask something else: that answer is not listened over either, and the conversation goes on and listens for the next
     request when the answer has been said.
 13. Say `no` or `stop` over an answer, short and loud, and stop talking at once (what you say is over before the answer is
-    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence. Write down
-    whether it was.
+    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence (not while
+    a sound of the page plays: step 15). Write down whether it was.
 14. Say a request of a few words (`what time is it`) over a loud answer, with the speakers, and look at the words that the bar
     shows for it: they are what you said, from the first word, and not words of the answer that came just before it (the
     recogniser is given up to 0.3 s of what the microphone heard before the voice was told, which is the echo of the answer). Write
     down every word of the answer that came in, and whether a headset changes it.
+15. Set a timer of ten seconds, then ask something with a long answer, so that the timer ends while the answer is spoken and listened
+    over: the chime does not cut the answer. While the chime plays and for a moment after (about three and a half seconds, then half a
+    second more while the detector warms up) nothing is listened for, so what you say over the answer then is not heard: that is
+    intended, and Esc and the button stop the answer at any time. After that, talking over the answer cuts it again. Write down how
+    long it was before your words were taken.
 
 ### LV-02: A live conversation (both ways at once)
 
@@ -1529,7 +1536,8 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 1. Turn on **Keep tasks as workflows, and run them**. Ask for a task that goes well and has two steps that a workflow can have (`open Notepad and set the volume to 30`). When it is done, its card has the button
    **Keep as a workflow**. (A task that began while the switch was off, one that failed and one that was stopped have no button.)
 2. Press it. A window of Windows opens over the bar, headed with a question mark and **Save this workflow?**, and it says what is kept, the name that it will have after `Name:` on a line that begins with `| `, and each
-   step after `Step 1 of 2:` on lines that begin with `| `. Nothing is cut and no line runs off the window. The button that is lit, that Enter presses, is **Cancel**.
+   step after `Step 1 of 2:` on lines that begin with `| `. A line that was too wide goes on with lines that begin with `|+`, which keep the blank that they were broken at. Nothing is cut and no line runs off the
+   window. The button that is lit, that Enter presses, is **Cancel**.
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
@@ -1538,12 +1546,13 @@ workflow, and was left out.`
 6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
    and nothing is kept.
 
-### LE-05: Run a workflow, and what a long one looks like
+### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
 2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then).
+   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+   the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.
 4. The size: ask for a task of about ten steps (open ten different apps, and add a note of about 900 characters) and keep it, then press Run. The window comes in pages (**Run this workflow? (page 1 of 2)** and so
@@ -1551,7 +1560,7 @@ workflow, and was left out.`
    visible, at 100%, 150% and 200% scaling of Windows and with the text of Windows at its largest. A page that is taller than the screen is a failure of this check: write down the scaling and how many lines were cut
    off (the pages are sixteen lines of at most 64 characters, which a window of Windows is expected to hold: if it does not, the limits are in `src/main/workflows/confirmation.ts`). Only the last page has
    **Run workflow**. A task that would take more than twelve pages is not kept, and the card says that it is too long to confirm.
-5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| `: it is never a line without them.
+5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| ` or `|+`: it is never a line without them.
 6. Begin a private session while the window is open (the lock button in the bar): the window closes and nothing runs. Press **Run** in a private session: the page says that a private session is on and shows no window.
 7. Turn on **Keep a history of the runs**, run a workflow and open `%APPDATA%\Beekeeper\workflows\workflow-history.json`: one run, with the id of the workflow, its digest, times, `"ending":"done"` and a step for each
    step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
@@ -1576,7 +1585,8 @@ workflow, and was left out.`
    **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Quit Beekeeper, hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell), start Beekeeper and open the page: it says
    that another program has the file open, lists nothing and has no **Repair…** and no **Start again…** (a file that was read once is not read again until Beekeeper starts, so the lock is only seen from a start). Let go
-   (`$h.Close()`) and open the page again: the list is there.
+   (`$h.Close()`) and open the page again: the list is there. Turn **Keep tasks as workflows** off with a workflow kept: the list stays, with **Delete**, **Delete all…** (and **Undo…** after a run) and without **Run**, **Export…** and
+   **Import a workflow…**; delete it: the page says that no workflow is kept.
 10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
     rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
@@ -1584,7 +1594,7 @@ workflow, and was left out.`
 
 Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and **Keep a history of the runs** both on, and two workflows kept (call them A, of three steps, and B).
 
-1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…**.
+1. Below the list is **History of the runs**. With no run kept it says `No run is kept yet`, and has no **Delete history…** (unless the file holds records that cannot be read: then it says how many, and **Delete history…** deletes them, naming them in its window).
 2. Run A (**Run: <name>** and then **Run workflow**), and then B. When they are over the history lists `B` and `A`, the newest first, each with `Done` and `3 of 3 steps done` (B has its own number of steps), how long it took
    (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
 3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
@@ -1630,6 +1640,75 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 8. Begin a private session: **Import** is off and **Export** is on, and the file is written. Press Export, and say `stop` while the save window is open (Windows keeps a window of this kind on the screen: write down whether it stays):
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
+
+### LE-13: A workflow with values
+
+A workflow gets its parameters from a file only: **Keep as a workflow** makes none. Save the example of [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md) (it opens Notepad, sets the volume to the value of a parameter and writes a note) as `start.workflow.json`.
+
+1. Press **Import a workflow…**, choose it, and press **Keep workflow** (the window shows the steps with the value of the parameter's default, 30): the row of **Start my day** has **Run…**.
+2. Press **Run…**: a field **Volume** opens with 30 in it. Type 55 and press **Run**: the window of Windows shows the step that sets the volume with 55. Press **Run workflow**: the volume of Windows is 55%.
+3. Press **Run…** again, type 101 and press **Run**: the page says that one of the values is not what the workflow asks for, and no window opens.
+4. In a copy of the file take the `"default"` out of the parameter and give the workflow another name, and import it: the window that keeps it says that a value which is asked for at a run is shown as a stand-in, and the row asks for it before it runs.
+5. None of this has been seen on Windows.
+
+### LE-15: Put back what the last run of a workflow changed
+
+Set-up: **Keep tasks as workflows, and run them** on, Guardian's read-only mode off (Settings > Guardian), the volume of Windows at 65%, and one workflow kept from a task that changes two things that can be put back
+(`set the volume to 20 and start a timer for 10 minutes`; call it A). The register that it asks is the one of GU-18, which is kept in memory only.
+
+1. Before A has been run since Beekeeper started, its row has **Run: <name>** and no **Undo…**. Run it (**Run: <name>**, then **Run workflow**, and the usual question for the volume): when it is over, its row says
+   `2 changes of its last run can be put back` and has **Undo: <name>** (it reads **Undo…**). The volume is 20% and the timer is counting (`list my timers`).
+2. Press **Undo…**. A window of Windows opens over the Settings window and blocks it, headed **Put back what this run changed?**, says `2 changes that the last run of this workflow made can be put back, the last one first.
+A change that was changed again since is left as it is.` and names the workflow after `Workflow:` on a line that begins with `| `. **Cancel** is the lit button; Enter, Esc and the close box each put nothing back, the page
+   says nothing, the focus is back on **Undo…**, the volume is still 20% and the timer goes on. While the window is open the row says that it is waiting for you in the window of Windows, and every control of the list
+   (**Run: <name>**, **Export: <name>**, **Delete: <name>** and **Import a workflow…**) is off.
+3. Press **Undo…** and then **Put back**: the page says `Put back 2 changes.` under A, the volume of Windows is 65% again (look at the flyout), the timer is gone (`list my timers`), the row has no **Undo…** any more and the
+   focus is on **Run: <name>**. In Settings > Guardian the audit log has a line `You asked to undo: ...` for each, with the actor `undo`, and none of them has a word of what the workflow was called.
+4. Run A again, then change the volume yourself to 50 and press **Undo…** and **Put back**: the page says `Put back 1 of 2 changes. 1 was left as it is (changed again since, too old, or not possible).`, the volume stays at 50
+   and the timer is gone. Run it once more and cancel the timer yourself (`cancel my timer`) before you press **Undo…**: the timer is left as it is, and the volume is put back.
+5. Run A (read-only mode off), then turn on **Read-only mode** (Settings > Guardian) and press **Undo…**: the window asks, and after **Put back** the page says
+   `Read-only mode is on (Settings > Guardian), so nothing was put back.` and nothing moved. Turn it off: the same button works. (A run in read-only mode changes nothing, so a run made then has no **Undo…**.)
+   Press **Undo…** while a run of A is still under way (a step that Guardian asks about holds it): the page says that Beekeeper is busy with a task or with a window, and no window opens; begin a task from the bar
+   while the window of **Undo…** is open and press **Put back**: the same words, and nothing was put back.
+6. Press **Undo…**, and while the window is open say `stop` (or press Esc in the bar): the window closes, nothing is put back, and the page says nothing. Again, and begin a private session (the lock in the bar): the
+   window closes, nothing is put back, the page says `What you were asked about is not what is there any more (the workflow was changed or deleted, or a private session or the switch came while the window was open), so
+nothing was put back.`, and **Undo…** is off while the private session lasts. With **Keep tasks as workflows, and run them** turned off the page still lists what was kept, with **Undo…** and **Delete** (and
+   without **Run** and **Export…**), and **Undo…** works as before.
+   Stop it while it is put back: make a workflow of several changes of the volume (`set the volume to 20, then 30, then 40, then 50`), run it, press **Undo…** and **Put back**, and say `stop`, or press Esc (in the bar, or
+   on the Settings page itself) or the **Stop** that the row has while it is put back, in the same moment. It is quick, so it may take a few tries, and what you write down is whether the stop ever came between two
+   changes: when it does, the page says `Put back 1 of 4 changes, and then it was stopped. 3 were left as they are.` (or `Nothing was put back: it was stopped first.`), and the volume is where the last change that was
+   put back left it, never further.
+7. Run A twice and press **Undo…**: it puts back what the second run changed, and the row has no **Undo…** afterwards (the first run is not asked about). Delete A, keep it again and look at the row: no **Undo…**, since
+   that is another workflow.
+8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
+9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
+
+### LE-05: A workflow from words
+
+Set-up: **Keep tasks as workflows, and run them** on, and a model that can call tools set up in Settings > AI.
+
+1. On the Workflows page write `open Notepad, then set the volume to 20` in **A new workflow from your words** and press **Draft it…**: the page says that the model is asked, and after it a window of Windows
+   asks **Save this drafted workflow?**, with what you wrote, the two steps and **Cancel** lit. Press **Save workflow**: the workflow is in the list, and nothing was opened or changed.
+2. Write `make the sound a bit louder`: the value that you did not give is listed as chosen by the model.
+3. Write something that no tool does, such as `send an email to Ann`: nothing is kept and the page says why (check what your model does).
+4. Press **Draft it…** and then **Stop** (or Esc) at once: `Stopped: nothing was kept.`, and no window opens.
+5. Start a private session: **Draft it…** is off.
+6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
+7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-06: A voice command for a workflow
+
+Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad (call it A), and another kept from a task that changes the volume (call it B).
+
+1. On the row of A press **Add a voice command…**, type `begin the morning routine` and press Enter: the row says `Say “begin the morning routine” to ask for it.` and the focus is back on the button. Say
+   **Hey Beekeeper, begin the morning routine** (or type it in the bar): the window of the steps of A opens over the bar, with **Cancel** lit, and the bar says `Asked in a window to run “…”`. Press **Run workflow**:
+   the task runs. Say it again and press Esc: nothing runs, and nothing more is said of it.
+2. The words as they are heard: say it with a pause in the middle, and with `please`: it is the same phrase. Say `begin the evening routine`: it is no phrase, and the request goes on as any other does.
+3. Refusals on the row: `standup` (one word), `open notepad` and `stop` (Beekeeper reads them as its own), and the phrase of A typed on B each say why, and nothing is saved.
+4. Start a private session and say the phrase: the bar says that no workflow is run in a private session, no window opens, and **Change…** on the row is off. Turn **Keep tasks as workflows** off and say the phrase:
+   it is no phrase, and goes on as any other request.
+5. Delete A: its phrase is gone with it (look at `%APPDATA%\Beekeeper\workflow-phrases.json`), and saying it does nothing more than any other request does.
+6. What the speech recognizer makes of the phrase is for Windows to show: check that it is heard as it was typed, in the voice and language that you use. None of this has been seen on Windows.
 
 ## The Hive: specialized agents
 
@@ -1744,7 +1823,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 6. Press **Clear the record** (and **Yes, clear it**): the table and the list are gone, the tasks that ended under **Right now** are gone too (a task that still runs stays), and "Nothing recorded yet" is
    back. Run a task, then press **Clear history** in Settings > Privacy: the text of the row says that it deletes the saved conversations "and how 1 task went", and after it the table of the Hive is empty
    and so are the tasks that ended under **Right now**. Switch **Save conversation history** off, run a task and let it end: nothing is recorded, but **Clear the record** here and **Clear history** in
-   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed both are off.
+   Settings > Privacy are both on, the row of Privacy says "and 1 ended task that Settings > Hive lists", and pressing either empties the list under **Right now**; with nothing recorded and nothing listed,
+   **Clear the record** is off and **Clear history** stays on (a clear also takes away a copy of the file that an earlier one had to leave).
 7. Start a private session (the lock button of the bar, or Settings > Guardian > **Private session**) and run a task with the Hive page open: a notice says that a private session is on and nothing is
    kept, and the task is shown as "A private task" with how it stands, with no request, no bees and no steps. When the session ends, the task is not in the table and not under **Right now**. Then start a
    task that hands parts to bees, switch the private session on while it runs, and let it hand over another part: the page shows it as "A private task" from then on, and it is not kept when it ends.
@@ -1816,6 +1896,8 @@ the task appears. With the doctor off it is answered in words, as before.
 
 ### DO-06: Identify resource-intensive applications
 
+`npm run verify:windows` runs a copy of a runtime under a name of its own that holds 1 GB and checks that the reading names it, with what it holds and that it has no window.
+
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
 1. Ask `my computer feels slow, why?`. A task starts (its card appears in the bar), and Guardian asks "Let Beekeeper look at the programs, startup items, services, network and error log of this PC
@@ -1833,7 +1915,18 @@ Set-up: open a browser with many tabs, or any program that holds a few gigabytes
    Explorer), the answer says that it is a program that it leaves alone, and offers nothing to close for it.
 6. Switch off Settings > Doctor > **Let tasks check this PC** and ask again: the planner has no tool for it and answers in words. Switch it on again.
 
+### DO-07: Identify problematic background processes
+
+`npm run verify:windows` runs a copy of a system program without a window from the Temp folder and checks that the check names it, says that it has no signature inside and writes no path.
+
+1. Ask `what is running in the background`. Guardian asks as for the other looks; the answer is headed "Background check" and lists the programs without a window that use the most memory, as Task Manager's Details tab
+   shows them (no window: they have no entry on the Processes tab under "Apps").
+2. Put a signed installer in your Downloads folder, run it and leave its window minimized: it is not listed (it has a window). A program that runs from Downloads with no window (a portable tool in the tray) is listed,
+   with "it has a signature inside" when it is signed. Nothing is ended, and no path is shown anywhere.
+
 ### DO-12: Recommend evidence-based solutions
+
+`npm run verify:windows` checks a PC check of the real PC: every finding stands on records that are in it. The words are checked by a person (or with a model).
 
 1. Ask `my computer feels slow, why? Tell me which figures you based that on` (the figures are asked for in the request itself: a question after the answer starts another task, which reads the
    PC again and does not remember what the first one read). The answer names the figures that were read (the memory in use, the biggest program), and they are what Task Manager's
@@ -1871,6 +1964,8 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
    done in part" and is not tried again (if you were slower than the helper, the program is closed and the step says "done"). Switch the mode off.
 
 ### DO-14: Verify whether a fix worked
+
+`npm run verify:windows` ends a program of its own that holds 1 GB with the fix helper (DO-13), measures again from the real counters and checks that the judgement is "improved".
 
 1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
    few seconds after, within a few points. The answer of the task says the same and no more.
@@ -2003,10 +2098,11 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 8. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: no provider is left unread, every group is of a pair of the table, and what it prints holds no path, no message and no
    name. The small helpers (the level, the stop code at the very beginning of a value, the lines for one provider, the one query and its "no events found" that is no failure) are asked the same cases under
    5.1 as under PowerShell 7.
-9. **Programs that crashed or froze (the Application log).** Make a program crash a few times (a test program that divides by zero, or `rundll32.exe` given a DLL that fails; Event Viewer > Windows Logs >
-   Application then shows **Application Error**, id 1000) and hang once (Application Hang, id 1002). Ask `why does <that program> keep crashing`: the answer is headed "Crash check", names the program without
-   ".exe", with the number of crashes and days and, when Windows gave a code such as `c0000005`, the code and what it means. Compare the number with Event Viewer. **Which value of the record holds the name and
-   the code is from public descriptions and is to be confirmed here**: the first value of both records is the file name, the seventh value of 1000 the code.
+9. **Programs that crashed or froze (the Application log).** First switch Settings > Doctor back on and set **What runs on this PC** back to Ask (step 7 changed both). Make a program crash a few times (a test program
+   that divides by zero, or `rundll32.exe` given a DLL that fails; Event Viewer > Windows Logs > Application then shows **Application Error**, id 1000) and hang once (Application Hang, id 1002). Ask
+   `which programs crashed`, and `why does <that program> keep crashing` (`why does rundll32 keep crashing`): the answer is headed "Crash check", names the program without ".exe", with the number of crashes and days and, when
+   Windows gave a code such as `c0000005`, the code and what it means. Compare the number with Event Viewer. **Which value of the record holds the name and the code is from public descriptions and is to be confirmed
+   here**: the first value of both records is the file name, the seventh value of 1000 the code.
 10. Ask `which programs crashed` on a PC where nothing did: "no program that keeps crashing or freezing", and it says that it read only what Windows recorded. Set **What runs on this PC** to **Never**: "Not allowed".
 11. `npm run verify:windows` runs `doctor-crashes.ps1` under Windows PowerShell 5.1: both queries are answered (or one gap is said), and what it prints holds no path and no text of a record.
 
@@ -2182,9 +2278,11 @@ after.txt`): no service differs because of the check. With Process Monitor (filt
 
 ### DO-10: Explain system errors in simple language
 
+`npm run verify:windows` checks that every system error number that the table explains is one that Windows itself knows.
+
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The step reads nothing of the PC and sends nothing: it looks a code up in a table that is
 built into Beekeeper (about a hundred and forty codes: system errors, statuses of the kernel, errors of Windows Update and of the servicing that installs updates, the stop codes of blue screens, and the events of
-the System log that the doctor counts), so there is no helper to run and nothing of it in `npm run verify:windows`. A request is one for the doctor when it asks what a code means and holds a code
+the System log that the doctor counts), so there is no helper to run. A request is one for the doctor when it asks what a code means and holds a code
 (`what does error 0x80070005 mean`, `windows update failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`); a sum (`what is 0x10 plus 0x20`) is not one. **The words of the table are taken from the public lists
 of Microsoft and from what is known of the codes, not from a Windows: this section is where they are held to one.**
 
@@ -2236,7 +2334,9 @@ the same request found: ask for the checks and the report in one request. **Whic
 6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
 7. Settings > Guardian > Audit log: "Save a diagnostic report", and nothing of what the file holds. Settings > Doctor off: the planner has no tool to save one.
 
-### UX-14 and DO-01: The health view on the Doctor page
+### UX-14: The health view on the Doctor page (with DO-01)
+
+`npm run verify:windows` reads the figures of the view from the real PC (processors, memory, the drive of Windows, time since the start) with the reader that the page uses.
 
 Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
 
@@ -2248,7 +2348,48 @@ Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no
 4. Settings > Guardian > What runs on this PC: **Never**. The view says that nothing is read and a result shown before is gone. Set it back to Ask: the figures return.
 5. Turn the doctor off: the Health now group is gone.
 
+### DO-16: What the doctor remembers
+
+Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
+programs to use most of the memory.
+
+1. Ask `my pc is slow, check it`. When the task has ended, Settings > Doctor > **What the doctor remembers** lists the kind of problem with "Found on 1 day". The folder `%APPDATA%\Beekeeper\doctor-history` holds a
+   `memory.bin` and a `memory.key`, and neither can be read as text (no program names, no words of the findings).
+2. Ask again the next day (or set the clock forward a day on a test PC): the answer says "An earlier check on another day of the last month found this too", and **Check now** on the page says it as well.
+3. Turn on a private session, ask again: nothing is said of earlier days, the page says that nothing is shown, and after the session the count has not moved.
+4. Press **Forget**, then **Yes, forget it**: "Nothing yet". Ask again: nothing is said of earlier days.
+5. Turn the switch off: the list stays until forgotten, nothing new is noted and nothing is said.
+6. **What helped (ME-06).** With the switch on, fill the memory with one program that you may close (a browser with many tabs), ask `my pc is slow, check it and fix it`, and say yes to closing it. When it says that the
+   memory in use came down and the task has ended, the page lists "What helped: memory almost full" with the program's name. Open the program again with as many tabs and ask `my pc is slow` (the next day): the answer
+   says "Before, it got better after <program> was closed (yesterday)". A fix that changed nothing, or one in a private session, is not listed.
+
+### DO-17: Notices when something needs attention
+
+Set-up: Settings > Doctor on and **Tell me when something needs attention** on; Windows notifications on for Beekeeper. A test drive that Windows is not on will not do: fill the system drive of a test PC until under
+5 % and 10 GB are free (or under 2 GB), or start enough programs that the memory in use stays at 93 % or more in Task Manager.
+
+1. Keep the level for five minutes. One silent notice appears ("The drive of Windows is almost full", "Your PC’s memory is almost full" or "The processor has been very busy for a few minutes"), with no program
+   name or figure; a click opens the bar. No other notice of this kind of thing appears for the rest of the day, and none of the same kind for a week, restarts of Beekeeper included.
+2. Lock the PC (Win+L) with the level still there: nothing appears on the lock screen. Put it to sleep and wake it: no notice for three minutes after the wake.
+3. A private session (Settings > Guardian), "What runs on this PC" set to Never, or a focus session (TO-16): no notice while it lasts. Turn each off: the notice comes within a few minutes.
+4. Open `%APPDATA%\Beekeeper\doctor-notices`: a `memory.bin` and a `memory.key`, neither readable as text. Turn the switch off: nothing is looked at again (Process Monitor shows no new process for it either way,
+   the figures come from Beekeeper itself), and after turning it on again a notice may come at once after the three looks, as the times were forgotten.
+
 ## HiveGuardian
+
+### GU-01: Explicit microphone and screen capture permissions
+
+1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
+   within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
+2. With it off: press the assistant hotkey and hold to talk (push to talk), press the dictation hotkey in Notepad, say the wake phrase, and press **Test microphone** (the button is greyed). Nothing listens;
+   the assistant says that microphone access is turned off and names Settings > Guardian, and the dictation pill says "The microphone is off in Settings > Guardian".
+3. Switch it on again and repeat: everything listens as before, and the audit log says "microphone allowed".
+4. Start dictating, and while the pill listens switch the permission off (the Settings window beside Notepad): the pill goes away, the indicator goes out. Do the same while the pill says it is
+   transcribing (a long sentence on a slow PC): nothing is typed. Do the same with **Interrupt by
+   talking** on while an answer is read aloud: the bar closes, the indicator goes out.
+5. Run **Test microphone** (Settings > Voice), then switch the permission off in Settings > Guardian: the Settings window closes and opens again on the Guardian page (it had been given the microphone), and the
+   assistant bar, when you used voice in it, is made again (the next hotkey shows it at once, without the earlier conversation). With a live conversation on (Settings > Voice > Live conversation), switching it
+   off ends the conversation, and Windows shows no app using the microphone.
 
 ### GU-02: Visible microphone and screen activity indicators
 
@@ -2264,6 +2405,8 @@ This covers what a task that works the screen shows. Same set-up as DR-02.
 4. Press Esc twice while the line is showing: the task stops and the line goes away.
 5. Start the task again. From its first look, the tray icon carries a small red dot (on a light and on a dark taskbar, at 100% and 150% display scaling), its hover text ends with "using your screen", and
    right-clicking it has **Stop the task that is using your screen** at the top: choose it and the task stops, the dot goes and the item is gone. The dot also stays while the icon animates for the microphone.
+6. Ask `look at my screen and tell me what is open`. When the task has answered, its card says "This task looked at your screen." under the answer, and a task that did not look (`what time is it`) says
+   nothing of the kind.
 
 ### GU-04: Emergency stop independent of AI reasoning
 
@@ -2463,10 +2606,10 @@ you take yourself.
    program.
 8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
    manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
-   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
-   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
-   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
-   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
+   is not. Move Notepad over half of the password manager, or over all of it: the whole of the password manager's place is black, what Notepad shows of it too (a window above may be see-through). Capture with
+   the Capture Studio hotkey and with Circle to Search: the same. Set a rule "never" for `beekeeper.exe` and take a screenshot with Settings open: it is black too. On a display at 150 % scaling the black area
+   lines up with the window (note any pixels of the window that show at its edges or corners), and on a second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the
+   screen is.
 
 ### GU-07: Password and sensitive information protection
 
@@ -2790,8 +2933,8 @@ file that is only in the cloud (OneDrive: right-click > **Free up space**). Noth
     then the step runs and the task has a plan; **no file has moved yet** (look at Downloads in File Explorer). Then a question: "Move N files into M folders of Downloads by kind of file" with the folders and the number of files in each, two names of the biggest ones where there is room, and what is left where it is; the
     file names in it are whole, the question ends with `"undo the sorting" puts them back`, nothing in it is cut with "…", and a name with a character that cannot be seen shows its code. Say no: nothing moves, and the task says so. Ask again and say yes: the files are in the folders that the question named, the card says how many, and `undo the sorting` puts them back. The log
     (Settings > Guardian > Audit log) has "Plan the sorting of a folder" and "Sort files into folders", and no file name. Turn **Read-only mode** on before the question: the step is refused ("Read-only mode is on") and nothing moves. A task cannot use the plan of another task, nor the same plan twice. Then turn a private session on, start the same task, and end the session while the question is open: a yes moves nothing (the plan was of the session) and `file-changes.json` has nothing of it.
-16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (the same counts as the preview of
-    that way). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
+16. A suggestion: with the switch on, say `how should I organize my downloads`. A card says "Suggested for Downloads: sort …" with the reason in numbers ("The N files are of K kinds …"), what is left where it is and "Nothing was changed.", and under it a line for each way of sorting with the folders and their counts (of every file that a sorting
+    would look at: the preview of that way has the same counts unless there are more than the 500 files that one sorting moves, or one of the folders cannot be used, for example because a file has its name, whose files the preview leaves). Press **Sort by month**: the preview of sorting by month appears, as if you had typed `organize my downloads by month`, and nothing has moved. `suggest a way to sort my pictures` answers for Pictures; `how should I organize my files` asks which folder, and its buttons ask the same about that folder. Turn **Read-only mode** on: the suggestion still comes (looking changes nothing), and its buttons are refused.
 
 ### TO-07: Bulk file renaming
 
@@ -2815,7 +2958,7 @@ own, and that was not run on Windows either.
    `rename the jpg files in downloads to "Trip" and number them from 1 with 3 digits` gives `Trip 001.jpg`, `Trip 002.jpg` and `Trip 003.jpg` for `IMG_1.jpg`, `IMG_2.jpg` and `IMG_10.jpg`, in the order that a person puts the names (`IMG_2.jpg` before `IMG_10.jpg`), and none for `new.jpg`, which changed a moment ago; `number them oldest first` numbers by date of change, and `number them` alone adds a number after
    the name that the file has. Undo each of them before the next.
 6. The words that go into a name are used as typed: `rename my files in downloads: add " - Zürich" at the end` makes `Holiday Notes - Zürich.TXT`, with the capital, the accent and the spaces as typed and `.TXT` still last, and `add "2026 " at the start` keeps its space (`2026 Holiday Notes.TXT`). Double quotes of both kinds work (straight and curly).
-   Single quotes do not: `replace 'IMG' with 'Trip'` answers that it did not understand the steps, and nothing is changed. Text in another script is used as typed as well: `rename my files in downloads: add "दिन" at the end` shows `Holiday Notes दिन.TXT` in the preview and makes that name (the bar rewrites Hindi so that it understands it, and it leaves what is in quotes as it is).
+   Single quotes do not: `replace 'IMG' with 'Trip'` answers that it did not understand the steps, and nothing is changed. Text in another script is used as typed as well: `rename my files in downloads: add " दिन" at the end` shows `Holiday Notes दिन.TXT` in the preview and makes that name (the bar rewrites Hindi so that it understands it, and it leaves what is in quotes as it is).
    A name and a numbering are one step, where they stand, and the steps after it come after it: `rename my files in downloads to "Trip" and number them then lowercase` makes `trip 1.jpg` from `IMG_1.jpg`, and `rename my files in downloads to "Trip", then lowercase, then number them` is not taken (it does not say which comes first).
 7. A name that is taken, and what is never renamed: put `Trip_2.jpg` in Downloads, and type `rename the photos in my downloads folder: replace "IMG" with "Trip"`: the card says "1 file whose new name is taken" for `IMG_2.jpg`, and after the button it is where it was; `Trip_2.jpg` is the file that it was. `rename my files in downloads: replace " draft" with ""` leaves `report draft.pdf`
    ("whose new name is taken": `report.pdf` is `Report.PDF` to Windows, whatever its letters). `rename my files in downloads: add ".exe" at the end` makes `Report.exe.PDF`, `report draft.exe.pdf` and so on, and leaves `notes` ("1 file whose extension would change": a file that has no ending is not given one). `rename my files in downloads: replace "Report" with "con"` leaves `Report.PDF`
@@ -2837,14 +2980,15 @@ own, and that was not run on Windows either.
 Set-up: **Find duplicate files** switched on in Settings > Tools. In Downloads, all of them last changed more than a minute ago: a file `report.pdf`, copied in File Explorer twice beside itself (Windows names the copies `report - Copy.pdf` and `report - Copy (2).pdf`); a folder `Trip` with a photo `photo.jpg`, and a
 copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written, and `npm run verify:windows` does not check this row.
 
-1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", that 2 files would free some space, that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
+1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", how much the 2 files take in all (nothing says that any space was freed), that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
 2. Say it again and press **Move to Recycle Bin**. The card says "Moved 2 files to the Recycle Bin". Open the Recycle Bin: both copies are there, and **Restore** puts them back into Downloads. `report.pdf` is where it was. Settings > Guardian > Audit log has "Recycling up to 2 files in Downloads" and "Recycled 2 files in Downloads", and no file name.
 3. Say `undo` right after it: the card says that the copies are in the Recycle Bin, and nothing is changed (an earlier sorting is not put back). Say `undo the sorting`: that still puts the last sorting back.
 4. Type `remove all duplicate files in downloads`: now the photo at the top is listed too, and the one in `Trip` stays. Type `find duplicate photos in downloads, keep the newest` and `find duplicates in documents`.
 5. A change after the preview: ask again, then open `report - Copy.pdf` in an editor and save it with one other letter, and press the button: the card says that 1 file was left since it or the file that stays changed. Ask again, delete the kept `report.pdf` in File Explorer before pressing: the copies stay.
 6. **The Recycle Bin must be the only way out.** In the properties of the Recycle Bin choose "Don't move files to the Recycle Bin. Remove files immediately when deleted" for the drive, ask and press the button: the card says that Windows could not put the files in the Recycle Bin, and **every file is still in Downloads** (a file that is gone for good is the most serious finding there is: write it down and switch the feature off). Set the Recycle Bin back. Do the same with a file that is larger than the most that the Recycle Bin of the drive holds (set a small size for this).
-7. OneDrive: in a folder of your user that OneDrive keeps, set a duplicate to "Free up space" (a cloud icon), and ask: it is not listed and keeps its cloud icon (it was not downloaded). When there are copies to remove, the card warns that removing them removes them on your other devices.
+7. OneDrive: in a folder of your user that OneDrive keeps, set a duplicate to "Free up space" (a cloud icon), and ask: it is not listed and keeps its cloud icon (it was not downloaded). When there are copies to remove, the card warns that removing them removes them on your other devices. Then set a whole subfolder that holds two copies to "Free up space" and ask: it is not opened (it stays cloud-only), and the card counts it as not on this PC. Check too that subfolders whose files are on this PC are still looked through: if the card says they are not on this PC, write it down.
 8. Off means off: switch **Find duplicate files** off and ask: "Finding duplicate files is off". Turn Guardian's permission to use files off: "Using your files is off". Read-only mode (GU-10): the search is made and shows the copies, and asks nothing. Turn read-only mode on after the question was asked and press the button: nothing is removed. In a private session (GU-14) the audit log has no words for it. Ask for copies in a folder on a USB stick (point your Downloads there): it says that it is not on a fixed drive.
+9. A hidden folder is left, except the one that you ask for: make a folder `Secret` in Downloads with two identical files, mark it hidden (`attrib +h Secret`) and ask: its files are not listed, and the card counts a hidden thing. Then mark Downloads itself hidden (`attrib +h` on the folder), ask again, and remove the mark afterwards: the search looks in Downloads (you named it) and still leaves `Secret`.
 
 ### TO-09: Download folder organization
 
@@ -2856,8 +3000,8 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
    Add `Slides` with the kinds `pptx, key` and no words: "2. Slides" with ".pptx and .key files". Press the arrow of rule 2 (**Move the rule for Slides up**): the two swap, and the arrow of the first rule is grey. Press it again on the other
    one to put them back in order, and remove a rule with its bin button and add it again. Quit Beekeeper from the tray icon and start it again: the rules are as they were (they are in `settings.json` in the folder of Beekeeper's data).
 2. What a rule refuses, each with a red line under the fields that says why, and nothing saved (look at `settings.json` after each, or at the list): an empty folder; `Work\Invoices`, `Tax:2026` and `All*` ("A folder name cannot have any of these"); `Tax.` ("cannot end with a dot or a space");
-   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); a name of 61 characters; kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
-   the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most".
+   `.hidden` ("cannot start with a dot"); `con` and `NUL` ("Windows keeps that name for itself"); kinds `p df!` (the line names “df!”); eleven kinds; six words; a word of 41 characters; neither kinds nor words ("Say which files");
+   the same rule again, whatever its letters or the order of its words ("That rule is there already"). Add rules up to twenty: the twenty-first says "You can have 20 rules at most". The folder field takes 60 characters and no more: a longer name that is pasted into it is cut at 60 (one written by hand into the file is step 8).
 3. With the two rules of step 1 in place, say `organize my downloads`. The first card says "Sort Downloads by your rules, then by kind of file"; the second lists **Invoices** · 2 files · new folder (`Invoice March.pdf`, `amazon RECEIPT.pdf`), **Slides** · 2 files (`deck.pptx`, `talk.KEY`), **Documents** · 1 file (`holiday.pdf`),
    **Images** · 1 file and **Other** · 1 file; the third asks "Move 7 files into 5 folders in Downloads?". Press **Move the files**: the files are where the card said, `talk.KEY` kept its capitals, and Downloads has no other new folder. Say `undo the sorting`, press **Put them back**: every file is where it was
    and the five folders are gone. `organize my downloads by my rules`, `sort my downloads with my rules` and `sort my downloads using my rules` give the same first card.
@@ -2868,7 +3012,7 @@ also checked by `npm run verify:windows`, in a folder of its own, and that was n
 6. A folder that is there in other letters: make `invoices` (lower case) in Downloads with a file `old.pdf` in it, keep the rule `Invoices`, and sort: the second card says that `Invoices` is not a new folder, `Invoice March.pdf` is in the folder that was there (File Explorer shows one folder, with its own letters), and `old.pdf` is
    where it was. Put the files back: the folder stays, with `old.pdf`. A rule whose folder is `Downloads` itself puts its files in `Downloads (sorted)`. A rule whose folder is a junction to somewhere else, or a file with that name, leaves its files where they are ("1 file whose folder is taken by something else") and puts nothing through the junction.
 7. The footer under the rules says what they do; with **Organize files and folders** off, it adds that they are used when that is on. Switch it off and say `organize my downloads`: the bar says that organizing files is off and where to turn it on; the rules are still in the list.
-8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
+8. A `settings.json` that was written by hand: quit Beekeeper, put into the `tools` section a rule with the folder `a/b` (or a folder name of 61 characters, a rule with no kinds and no words, or twenty-one rules), and start it: Settings > Tools has its defaults again (every switch off, no rules) and the other sections (theme, Guardian) are as they were. Write down whether
    anything was said about it, and put the file right again.
 9. The history and the audit log: `organize my downloads` is in History with the first line of its answer ("Sort Downloads by your rules, then by kind of file") and no file name or folder of a rule; the audit entries are the ones of TO-06 (no file name, no name of a rule's folder).
 
@@ -3068,6 +3212,35 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
+start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+20. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+    `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
+    they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
+    on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
+
+### UX-10: The dashboard
+
+Set-up: the packaged app on a Windows 11 PC, with two monitors if you have them. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is what is on the screen and how Windows puts a window into full screen.
+
+1. Say `open my dashboard`, or `डैशबोर्ड खोलो`: Settings opens on **Dashboard** in full screen, on the monitor where the pointer is, and the card in the bar says that it is opening your dashboard. No program called "dashboard" or Discord is opened.
+2. Full screen. The taskbar is covered. Press **Exit full screen** at the top: the window is as it was, with its caption buttons. Press **Full screen**, then **Esc**: it leaves. Press **F11** twice: it enters and leaves, and the button at the top says which it is each time.
+3. The cards. With the PC doctor on (Settings > Doctor), **PC health** shows the processor, the memory and the system drive and changes as you use the PC; with it off, the card says that it is off. With the memory on, **Memory** says how many things are remembered and shows none of them. Each card's button (**Open Hive**, **Open Memory** and so on) opens its page, and the focus is on that page's tab (Tab and Shift+Tab from there).
+4. Esc elsewhere. In full screen, open Settings > Workflows, run a workflow that changes something, press **Undo…** on it, confirm in the window of Windows and press Esc while it puts back: the put-back stops and the window stays in full screen.
+5. Narrator reads each card's title and each button's name; the window is usable at 200% text size in full screen and in a normal window.
+
+### UX-15: How a task went, in the History
+
+Set-up: the packaged app on a Windows 11 PC, **Save conversation history** on (Settings > Privacy), the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools. Nothing of this was run on Windows when it was
+written. There is nothing for `npm run verify:windows` to check: it is what is on the screen and one field of `history.json`.
+
+1. Ask a request of several steps, for example `first tell me the time, then set the volume to 30`, and let it finish. Open the History of the bar: the row of the request says "Task done in 2 steps" (or the number of steps that the task
+   card showed), not "Started a task". Search `done`: the row is found and the word is marked.
+2. Ask another request of several steps and press **Cancel** on the task card while it works: the row says "Task stopped" with the steps that it took. A task that fails says "Task failed".
+3. With tasks and other requests in the list, choose the **Tasks** filter: only the requests that started a task are shown. Choose **All** again.
+4. Open `%APPDATA%\Beekeeper\history.json`: the row of the task has `"task": {"state": "done", "steps": 2}` and no word of the answer or of the steps.
+5. Start a task, and while it works turn **Save conversation history** off and on again: when it ends, the row says "Started a task" and no more. The same with a private session started and ended while it works.
+6. Start a task and quit Beekeeper from the tray while it works: after the start, the row says "Task stopped".
 
 ### UX-17: Accent color
 

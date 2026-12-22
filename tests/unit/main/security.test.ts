@@ -80,13 +80,26 @@ describe('isTrustedUrl', () => {
 describe('installSecurity', () => {
   let request: PermissionRequest;
   let check: PermissionCheck;
+  let microphone = true;
+  let records = true;
+  const granted = vi.fn((_contentsId: number) => undefined);
 
   function install(dev = false): void {
     electron.state.request = undefined;
     electron.state.check = undefined;
     electron.state.headers = undefined;
     electron.state.created = undefined;
-    installSecurity({ dev, devOrigin: dev ? DEV_ORIGIN : null, logger });
+    microphone = true;
+    records = true;
+    granted.mockClear();
+    installSecurity({
+      dev,
+      devOrigin: dev ? DEV_ORIGIN : null,
+      logger,
+      microphoneAllowed: () => microphone,
+      mayRecord: () => records,
+      microphoneGranted: granted,
+    });
     request = electron.state.request as PermissionRequest;
     check = electron.state.check as PermissionCheck;
   }
@@ -94,7 +107,7 @@ describe('installSecurity', () => {
   function ask(permission: string, url: string, mediaTypes?: string[]): boolean {
     let answer: boolean | undefined;
     request(
-      null,
+      { id: 7 },
       permission,
       (allowed) => {
         answer = allowed;
@@ -132,6 +145,39 @@ describe('installSecurity', () => {
     expect(check(null, 'media', 'beekeeper://app/')).toBe(true);
     expect(check(null, 'media', 'https://example.com')).toBe(false);
     expect(check(null, 'geolocation', 'beekeeper://app')).toBe(false);
+  });
+
+  // GU-01: the switch is asked at every request, so that it holds from the moment it is turned.
+  it('denies the microphone while the user has switched it off, and allows it again when it is on', () => {
+    const page = 'beekeeper://app/assistant/index.html';
+    microphone = false;
+    expect(ask('media', page, ['audio'])).toBe(false);
+    expect(check(null, 'media', 'beekeeper://app')).toBe(false);
+    expect(ask('clipboard-sanitized-write', page)).toBe(true);
+    microphone = true;
+    expect(ask('media', page, ['audio'])).toBe(true);
+    expect(check(null, 'media', 'beekeeper://app')).toBe(true);
+  });
+
+  // c-cor 103108 F1: only a page of a window that records is given it.
+  it('gives no microphone to a page that does not record', () => {
+    records = false;
+    expect(ask('media', 'beekeeper://app/assistant/index.html', ['audio'])).toBe(false);
+    expect(granted).not.toHaveBeenCalled();
+  });
+
+  // GU-01: whoever is given the microphone is remembered, so that it can be taken back.
+  it('tells of the page that is given the microphone, and of none that is refused', () => {
+    const page = 'beekeeper://app/assistant/index.html';
+    expect(ask('media', page, ['video'])).toBe(false);
+    expect(ask('media', 'https://example.com/', ['audio'])).toBe(false);
+    microphone = false;
+    expect(ask('media', page, ['audio'])).toBe(false);
+    expect(ask('clipboard-sanitized-write', page)).toBe(true);
+    expect(granted).not.toHaveBeenCalled();
+    microphone = true;
+    expect(ask('media', page, ['audio'])).toBe(true);
+    expect(granted.mock.calls).toEqual([[7]]);
   });
 
   it('does not touch response headers outside development', () => {

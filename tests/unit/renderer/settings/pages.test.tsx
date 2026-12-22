@@ -102,7 +102,6 @@ describe('Privacy section', () => {
     expect(
       await screen.findByText('Deletes 0 saved conversations from this PC.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
     h.stop();
   });
 
@@ -143,7 +142,6 @@ describe('Privacy section', () => {
       expect(
         await screen.findByText('Deletes 0 saved conversations from this PC.'),
       ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
       h.stop();
     });
 
@@ -163,7 +161,7 @@ describe('Privacy section', () => {
       h.stop();
     });
 
-    it('can clear when no record was made but tasks that ended are still listed (the history is off): the words and the button say so, and it clears them', async () => {
+    it('can clear when no record was made but tasks that ended are still listed (the history is off): the words say so, and it clears them', async () => {
       const user = userEvent.setup();
       const { h } = await mount(<PrivacySection />, {
         handlers: {
@@ -186,7 +184,6 @@ describe('Privacy section', () => {
       expect(
         await screen.findByText('Deletes 0 saved conversations from this PC.'),
       ).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
       h.stop();
     });
 
@@ -217,16 +214,15 @@ describe('Privacy section', () => {
         'hive:kept': kept(0, 0),
       };
 
-      it('turns the button on and says why when a task ends, with the history off, and off again when the Hive says that there is none', async () => {
+      it('says why when a task ends, with the history off, and no longer when the Hive says that there is none', async () => {
         const { h } = await mount(<PrivacySection />, { handlers: nothing });
         expect(
           await screen.findByText('Deletes 0 saved conversations from this PC.'),
         ).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
 
         act(() => h.emit('hive:activityChanged', told(1, [task('task-1', 'running')])));
         // A task that runs is not held: it is not cleared.
-        expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+        expect(screen.getByText('Deletes 0 saved conversations from this PC.')).toBeInTheDocument();
 
         act(() => h.emit('hive:activityChanged', told(2, [task('task-1')])));
         expect(
@@ -234,13 +230,11 @@ describe('Privacy section', () => {
             'Deletes 0 saved conversations from this PC, and 1 ended task that Settings > Hive lists.',
           ),
         ).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
 
         act(() => h.emit('hive:activityChanged', told(3, [])));
         expect(
           await screen.findByText('Deletes 0 saved conversations from this PC.'),
         ).toBeInTheDocument();
-        expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
         h.stop();
       });
 
@@ -343,6 +337,37 @@ describe('Privacy section', () => {
     await user.click(screen.getByRole('button', { name: 'Clear notes' }));
     await user.click(screen.getByRole('button', { name: 'Yes, clear them' }));
     await waitFor(() => expect(toastTitles()).toEqual(['Cleared 2 notes']));
+    h.stop();
+  });
+
+  // c-wire F3: a clear that left a copy of the file behind says "clear again", and the page, opened again, counts nothing.
+  it('keeps "Clear history" on when nothing is listed, so that a copy of the file that was left behind can be cleared away', async () => {
+    const user = userEvent.setup();
+    let copyIsHeld = true;
+    const { h } = await mount(<PrivacySection />, {
+      handlers: {
+        'assistant:history': () => ({ entries: [], total: 0 }),
+        'assistant:clearHistory': () => {
+          if (copyIsHeld) throw new Error('A copy of them is still on your disk.');
+          return 0;
+        },
+      },
+    });
+    await screen.findByText('Deletes 0 saved conversations from this PC.');
+    const press = async (): Promise<void> => {
+      await user.click(screen.getByRole('button', { name: 'Clear history' }));
+      await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+    };
+
+    expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+    await press();
+    await waitFor(() => expect(toastTitles()).toEqual(['Could not finish clearing the history']));
+
+    copyIsHeld = false;
+    await press();
+
+    await waitFor(() => expect(toastTitles()).toContain('Cleared 0 items'));
+    expect(h.inputsOf('assistant:clearHistory')).toHaveLength(2);
     h.stop();
   });
 

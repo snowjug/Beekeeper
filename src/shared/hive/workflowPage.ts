@@ -10,10 +10,65 @@ import type { Param } from './workflow';
 import type { HistoryState, RunEnding } from './workflowHistory';
 import type { WorkflowStoreView, WorkflowSummary } from './workflowStore';
 
-/** A workflow as the page lists it: its summary and what each parameter asks for (the page builds the inputs of a run from them). */
+/** A workflow as the page lists it: its summary and what each parameter asks for (the page builds the inputs of a run from them), and how many changes of its last run in this session can be put back. */
 export interface WorkflowItem extends WorkflowSummary {
   readonly params: readonly Param[];
+  /** How many changes that the last run of this workflow made in this session can still be put back (0: it was not run, it changed nothing that can be put back, or all of it was put back or forgotten). */
+  readonly undoable: number;
+  /** The phrase that the user gave the workflow (a custom voice command), as they wrote it, when it has one. */
+  readonly phrase?: string;
 }
+
+/**
+ * Why a phrase was not given to a workflow: a private session is on (`private`), there is no such workflow (`missing`), it is one word or none (`short`) or too long (`long`), Beekeeper reads the words as something of
+ * its own (`reserved`), another workflow has them (`taken`), it is in use but could not be written to the disk yet (`unsaved`), or the file of the phrases cannot be written (`unavailable`).
+ */
+export const WORKFLOW_PHRASE_REFUSALS = [
+  'private',
+  'missing',
+  'short',
+  'long',
+  'reserved',
+  'taken',
+  'unsaved',
+  'unavailable',
+] as const;
+export type WorkflowPhraseRefusal = (typeof WORKFLOW_PHRASE_REFUSALS)[number];
+
+export type WorkflowPhraseAnswer =
+  { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowPhraseRefusal };
+
+/** The most characters of what the user writes to have a workflow drafted from it (LE-05). */
+export const DRAFT_MAX_CHARS = 500;
+
+/**
+ * Why no workflow was kept from what the user wrote (LE-05): the answers of the keeping of a task that fit it, and `no-model` (no model that can call tools is ready), `model` (the model could not be asked or
+ * did not answer: `message` says why, in words that hold no key), `stopped` (a stop ended the request) and `nothing` (the model called no tool that a workflow can hold).
+ */
+export const WORKFLOW_DRAFT_REFUSALS = [
+  'off',
+  'private',
+  'busy',
+  'no-model',
+  'model',
+  'stopped',
+  'nothing',
+  'not-runnable',
+  'too-long',
+  'declined',
+  'changed',
+  'full',
+  'needs-repair',
+  'unreadable',
+  'failed',
+  'unknown',
+  'unavailable',
+] as const;
+export type WorkflowDraftRefusal = (typeof WORKFLOW_DRAFT_REFUSALS)[number];
+
+export type WorkflowDraftAnswer =
+  | { readonly ok: true; readonly id: string; readonly kept: 'saved' | 'unchanged' }
+  | { readonly ok: false; readonly reason: WorkflowDraftRefusal; readonly message?: string };
 
 /** How many runs of the history the page is told of: the newest ones (the history keeps 200, and `HistoryPage.total` says how many). */
 export const HISTORY_PAGE_RUNS = 50;
@@ -74,6 +129,8 @@ export interface WorkflowsView extends Omit<WorkflowStoreView, 'workflows'> {
   readonly history: HistoryPage;
   /** A native window of the workflows is open now: a second one is not shown until it is closed. */
   readonly confirming: boolean;
+  /** A model is being asked for a workflow from what the user wrote (LE-05): a second request is not made until it has answered. */
+  readonly drafting: boolean;
 }
 
 /**
@@ -152,3 +209,31 @@ export type WorkflowChangeRefusal = (typeof WORKFLOW_CHANGE_REFUSALS)[number];
 
 export type WorkflowChangeAnswer =
   { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowChangeRefusal };
+
+/**
+ * Why what the last run of a workflow changed was not put back: a private session is on (`private`), a window of the workflows is open or a task is under way (`busy`), the workflow is not there or has not been run in this
+ * session (`missing`), nothing of its last run can be put back (`not-needed`: it changed nothing that can be, all of it was put back, or the changes are too old or were forgotten), the user did not confirm
+ * it (`declined`: a stop gives this too), what was confirmed is not what is there any more (`changed`: the workflow was changed or deleted, or a private session or the switch came while the window was open), Guardian is in read-only mode and changes
+ * nothing (`read-only`), and anything that failed in another way (`unavailable`).
+ */
+export const WORKFLOW_UNDO_REFUSALS = [
+  'private',
+  'busy',
+  'missing',
+  'not-needed',
+  'declined',
+  'changed',
+  'read-only',
+  'unavailable',
+] as const;
+export type WorkflowUndoRefusal = (typeof WORKFLOW_UNDO_REFUSALS)[number];
+
+/** What putting back the changes of the last run of a workflow came to: how many were put back, and how many were left as they are (changed again since, too old, or not possible, or, when `stopped`, because it was stopped). */
+export type WorkflowUndoAnswer =
+  | {
+      readonly ok: true;
+      readonly undone: number;
+      readonly left: number;
+      readonly stopped?: true;
+    }
+  | { readonly ok: false; readonly reason: WorkflowUndoRefusal };

@@ -42,7 +42,11 @@ function setup(options: Options = {}) {
   let foreground: WindowRef | null =
     options.foreground === undefined ? NOTEPAD : options.foreground;
   let elevated = false;
-  const settings = applySettingsPatch(DEFAULT_SETTINGS, options.patch ?? {});
+  let settings = applySettingsPatch(DEFAULT_SETTINGS, options.patch ?? {});
+  /** The microphone switched off in Settings > Guardian, as the settings then say it. */
+  const switchMicrophoneOff = (): void => {
+    settings = applySettingsPatch(settings, { voice: { microphoneAllowed: false } });
+  };
 
   const order: string[] = [];
   const statuses: DictationStatus[] = [];
@@ -132,6 +136,7 @@ function setup(options: Options = {}) {
   return {
     controller,
     settings,
+    switchMicrophoneOff,
     order,
     statuses,
     starts,
@@ -255,6 +260,51 @@ describe('starting', () => {
     await vi.advanceTimersByTimeAsync(2600);
     expect(harness.hide).toHaveBeenCalledTimes(1);
     expect(harness.controller.phase).toBe('idle');
+  });
+
+  // GU-01
+  it('says so on the pill when the microphone is switched off in Guardian, and does not open it', async () => {
+    const harness = setup({ patch: { voice: { microphoneAllowed: false } } });
+    harness.controller.toggle('hotkey');
+    await settle();
+
+    expect(harness.statuses).toEqual([
+      { phase: 'error', message: 'The microphone is off in Settings > Guardian' },
+    ]);
+    expect(harness.start).not.toHaveBeenCalled();
+    expect(harness.setMicActive).not.toHaveBeenCalled();
+    expect(harness.controller.active).toBe(false);
+  });
+
+  // c-cor 103108 F2: what was recorded was still typed after the switch was off.
+  it('gives up a dictation when the microphone is switched off, also one that was being transcribed: nothing is typed', async () => {
+    const listening = setup();
+    await startListening(listening);
+    listening.controller.cancel('mic-off');
+    expect(listening.stop).toHaveBeenCalledWith(false);
+    expect(listening.setMicActive).toHaveBeenLastCalledWith(false);
+    expect(listening.phases()).toEqual(['cancelled']);
+
+    // Told by the cancel, or only by the settings when the transcription comes back.
+    for (const off of ['cancel', 'settings'] as const) {
+      const recorded = setup();
+      await startListening(recorded);
+      let finish: (value: TranscribeResult) => void = () => undefined;
+      recorded.transcribe.mockReturnValue(
+        new Promise<TranscribeResult>((resolve) => {
+          finish = resolve;
+        }),
+      );
+      const submitted = recorded.controller.submit(speech());
+      await settle();
+      recorded.switchMicrophoneOff();
+      if (off === 'cancel') recorded.controller.cancel('mic-off');
+      finish(heard('hello'));
+      await vi.advanceTimersByTimeAsync(0);
+      expect(await submitted, off).toEqual({ ok: false, message: 'Cancelled.' });
+      expect(recorded.typeText, off).not.toHaveBeenCalled();
+      expect(recorded.phases(), off).toContain('cancelled');
+    }
   });
 
   it('still starts when the Win32 helpers are missing (the text will go to the clipboard)', async () => {

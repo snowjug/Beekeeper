@@ -1,10 +1,11 @@
 /**
  * The project folder of the Developer Bee (AG-07) on the real file system of Windows, which the unit tests can only make a fake say: a junction and a symbolic link are links and are not followed, a
- * hidden file is out of sight, a file with two names is seen as such, a file is told from another by its volume and index, and what is read is read through what was opened. Every check works in a
- * folder of its own in the temporary folder of the PC, which it removes. A file that is only in the cloud cannot be made by a program, so it is a manual check. Switched on by `npm run verify:windows`.
+ * hidden file is out of sight, a file with two names is seen as such, a file is told from another by its index, and what is read is read through what was opened. Every check works in a
+ * folder of its own in the profile of the user, which it removes. A file that is only in the cloud cannot be made by a program, so it is a manual check. Switched on by `npm run verify:windows`.
  */
 import { execFileSync } from 'node:child_process';
 import {
+  existsSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -13,7 +14,7 @@ import {
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
-import { tmpdir } from 'node:os';
+import { homedir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { createNodeProjectDisk } from '@main/hive/developer/disk';
@@ -31,7 +32,7 @@ describe.skipIf(!enabled)(
     const reader = createProjectReader({
       disk,
       drives: createLazyDrivePort(),
-      // The temporary folder is under the profile's AppData, which the app keeps agents out of: it is not what is checked here.
+      // The places that the app keeps agents out of are not what is checked here.
       protectedRoots: () => [],
       profile: () => undefined,
     });
@@ -40,8 +41,11 @@ describe.skipIf(!enabled)(
     let outside = '';
 
     beforeAll(() => {
-      // The long form of the temporary folder: a short name (`RUNNER~1`) is not taken for a project folder.
-      const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'beekeeper-verify-project-')));
+      // In the profile, as a project is: the temporary folder is in AppData, which Windows hides, so a project in it is refused. The long form, as a short name (`RUNNER~1`) is not taken for a
+      // project folder.
+      const scratch = realpathSync.native(
+        mkdtempSync(join(homedir(), 'beekeeper-verify-project-')),
+      );
       root = join(scratch, 'shop');
       outside = join(scratch, 'outside');
       mkdirSync(join(root, 'src'), { recursive: true });
@@ -98,6 +102,48 @@ describe.skipIf(!enabled)(
         reason: 'link',
       });
       expect(await reader.check(root, signal)).toEqual({ ok: true });
+    });
+
+    it('[AG-07] refuses a folder that is in a folder that Windows hides', async () => {
+      const kept = join(root, '..', 'kept');
+      mkdirSync(join(kept, 'app'), { recursive: true });
+      execFileSync('attrib', ['+h', kept]);
+      expect(await reader.check(join(kept, 'app'), signal)).toEqual({
+        ok: false,
+        reason: 'hidden',
+      });
+    });
+
+    // c-cor 063801 F1: a substituted drive is no link to lstat or readlink; only resolving the path (the native call) shows that it stands for another folder.
+    it('[AG-07] refuses a folder on a substituted drive', async () => {
+      const letter = [...'PQRSTUVWXY'].find((at) => !existsSync(`${at}:\\`));
+      expect(letter).toBeDefined();
+      const drive = `${letter}:`;
+      execFileSync('subst', [drive, join(root, '..')]);
+      try {
+        expect(await reader.check(`${drive}\\shop`, signal)).toEqual({
+          ok: false,
+          reason: 'link',
+        });
+      } finally {
+        execFileSync('subst', [drive, '/d']);
+      }
+    });
+
+    it('[AG-07] reads where a junction leads without opening it, and keeps agents out of where a protected junction leads', async () => {
+      const keys = join(root, '..', 'keys');
+      symlinkSync(join(root, 'src'), keys, 'junction');
+
+      expect((await disk.linkTarget(keys))?.toLowerCase()).toContain('\\shop\\src');
+      expect(await disk.linkTarget(join(root, 'src', 'price.ts'))).toBeNull();
+      expect(await disk.linkTarget(join(root, 'nothing'))).toBeUndefined();
+      const kept = createProjectReader({
+        disk,
+        drives: createLazyDrivePort(),
+        protectedRoots: () => [keys],
+        profile: () => undefined,
+      });
+      expect(await kept.check(root, signal)).toEqual({ ok: false, reason: 'protected' });
     });
 
     manualCheck('[AG-07] a file that is only in the cloud is not fetched by a search', {

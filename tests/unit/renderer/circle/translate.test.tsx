@@ -141,7 +141,9 @@ afterEach(() => {
 
 beforeAll(() => {
   // jsdom has no pointer capture.
-  HTMLElement.prototype.setPointerCapture ??= () => undefined;
+  if (!('setPointerCapture' in HTMLElement.prototype)) {
+    Object.assign(HTMLElement.prototype, { setPointerCapture: () => undefined });
+  }
 });
 
 describe('translating in place', () => {

@@ -68,7 +68,7 @@ describe('app.ts and the end of the session', () => {
     expect(atQuit).toHaveLength(1);
   });
 
-  it('writes each of the seven stores out in that one function and nowhere else', () => {
+  it('writes each of the eight stores out in that one function and nowhere else', () => {
     /** The name of the variable whose value the node is part of, as `const flushStores = () => ...` has it. */
     const declaredIn = (node: ts.Node): string | null => {
       for (let up: ts.Node | undefined = node.parent; up !== undefined; up = up.parent) {
@@ -84,6 +84,7 @@ describe('app.ts and the end of the session', () => {
       'timersStore',
       'usageStore',
       'usageLeftover',
+      'phrasesStore',
       'workspacesFile',
     ]) {
       const calls = callsOf(`${store}.flushSync`);

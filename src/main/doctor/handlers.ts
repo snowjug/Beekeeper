@@ -3,10 +3,17 @@
  * Guardian is set to Never for what runs on this PC. With Ask, the user opening the page and clicking is the yes: no task and no model takes part, and nothing is offered or changed.
  */
 import { describeGap, headlineOf } from '@shared/hive/doctor/describe';
-import type { HealthCheck, HealthRefusal, LiveHealth } from '@shared/hive/doctor/health';
+import type {
+  DoctorMemoryView,
+  HealthCheck,
+  HealthRefusal,
+  LiveHealth,
+} from '@shared/hive/doctor/health';
+import { helpedFixes, remembered, type DoctorHistory } from '@shared/hive/doctor/history';
 import type { Logger } from '@shared/logger';
 import { failureForLog } from '@shared/failure';
 import type { DiagnoseResult } from '../hive/doctor/service';
+import type { SealedStore } from '../hive/extras/sealed/store';
 import type { IpcRouter } from '../ipc/router';
 
 export interface DoctorHandlerDeps {
@@ -16,6 +23,9 @@ export interface DoctorHandlerDeps {
   allowed: () => boolean;
   sample: () => Promise<LiveHealth>;
   look: (signal: AbortSignal) => Promise<DiagnoseResult>;
+  /** What the doctor remembers (DO-16); without it there is nothing to show or forget. */
+  history?: Pick<SealedStore<DoctorHistory>, 'view' | 'forgetAll' | 'startFresh'>;
+  now?: () => number;
   logger: Logger;
 }
 
@@ -60,6 +70,34 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): void {
       checking = false;
     }
   });
+
+  router.handle('doctor:memory', () => memoryView(deps.history, (deps.now ?? Date.now)()));
+
+  router.handle('doctor:forgetMemory', async () => {
+    const history = deps.history;
+    if (history === undefined) return { ok: true };
+    // A file that cannot be opened is put aside, as the memory's is; anything else is emptied.
+    const { state } = history.view();
+    const done =
+      state === 'locked' || state === 'damaged' ? history.startFresh() : history.forgetAll();
+    return { ok: (await done).ok };
+  });
+}
+
+function memoryView(history: DoctorHandlerDeps['history'], now: number): DoctorMemoryView {
+  const nothing = { problems: [], helped: [] };
+  if (history === undefined) return { state: 'off', ...nothing };
+  const view = history.view();
+  if (view.private) return { state: 'private', ...nothing };
+  if (view.state !== 'ready' && view.state !== 'absent') {
+    return { state: 'unreadable', ...nothing };
+  }
+  // What is kept is shown while the switch is off too, so that it can be forgotten.
+  return {
+    state: view.enabled ? 'ready' : 'off',
+    problems: remembered(view.value, now),
+    helped: helpedFixes(view.value, now),
+  };
 }
 
 type Found = Extract<DiagnoseResult, { ok: true }>['diagnosis'];

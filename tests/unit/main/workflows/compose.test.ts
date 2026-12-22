@@ -1,6 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
+import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, workflowFileText } from '@shared/hive/workflow';
 import type { WorkflowsView } from '@shared/hive/workflowPage';
+import { isWorkflowTool } from '@shared/hive/workflowReview';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import type { WorkflowStartResult } from '@main/hive/queen/manager';
 import type { ApprovedRun } from '@main/hive/workflows/approvals';
@@ -10,7 +12,16 @@ import { createWorkflows } from '@main/workflows/compose';
 import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
 import { historyText, inputOf } from './historySupport';
-import { FakeWorkflowFiles, flush, NOW, sha256, workflowOf } from './support';
+import {
+  fakeModel,
+  fakePhrases,
+  FakeWorkflowFiles,
+  flush,
+  gate,
+  NOW,
+  sha256,
+  workflowOf,
+} from './support';
 
 // Phase 6, P6-F: the workflows as the application puts them together, over the real store, history, approvals, window and service, with fakes only where Windows begins.
 
@@ -67,7 +78,14 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   const views: WorkflowsView[] = [];
   const windows = fakeWindows();
   const transfers = fakeTransfer();
+  const registered: {
+    entries: RollbackView[];
+    asked: string[];
+    signals: Array<AbortSignal | undefined>;
+  } = { entries: [], asked: [], signals: [] };
   const told = { throws: false };
+  const phrases = fakePhrases();
+  const model = fakeModel();
   let ids = 0;
   let tokens = 0;
   const workflows = createWorkflows({
@@ -75,12 +93,28 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     enabled: () => mode.enabled,
     history: () => mode.history,
     isPrivate: () => mode.isPrivate,
+    phrases: phrases.document,
+    reads: (words) => words.toLowerCase() === 'open notepad',
+    model: model.port,
+    notice: () => undefined,
     changed: (view) => {
       views.push(view);
       if (told.throws) throw new Error('the page is gone');
     },
     confirm: windows.port,
     transfer: transfers.ports,
+    undo: () => ({
+      list: () => registered.entries,
+      undoTask: (taskId, options) => {
+        registered.asked.push(taskId);
+        registered.signals.push(options?.signal);
+        const done = registered.entries.filter((one) => one.taskId === taskId);
+        registered.entries = registered.entries.filter((one) => one.taskId !== taskId);
+        return Promise.resolve(
+          done.map((entry): UndoResult => ({ ok: true, entry, said: 'Put back.' })),
+        );
+      },
+    }),
     newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
     newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
     now: () => NOW,
@@ -126,6 +160,8 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     handlers,
     call,
     started,
+    registered,
+    model,
   };
 }
 
@@ -170,7 +206,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the eleven of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the fourteen of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -179,13 +215,16 @@ describe('the stages', () => {
       'workflows:clear',
       'workflows:clearHistory',
       'workflows:delete',
+      'workflows:draft',
       'workflows:export',
       'workflows:import',
       'workflows:repair',
       'workflows:run',
       'workflows:saveTask',
+      'workflows:setPhrase',
       'workflows:startFresh',
       'workflows:startFreshHistory',
+      'workflows:undoRun',
       'workflows:view',
     ]);
   });
@@ -393,6 +432,106 @@ describe('the transfer to and from files, over the real store and window', () =>
   });
 });
 
+describe('putting back what a run changed, over the real service and window', () => {
+  it('counts the changes of the last run that the register holds, puts them back on the yes of the user through the channel, and tells the page when the register changes', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+
+    const change = (id: string): RollbackView => ({
+      id,
+      kind: 'volume',
+      label: 'Volume',
+      taskId: 'task-1',
+      at: NOW,
+      expiresAt: NOW + 3_600_000,
+      state: 'ready',
+    });
+    expect((w.call('workflows:view') as WorkflowsView).workflows[0]?.undoable).toBe(0);
+    w.registered.entries = [change('a'), change('b')];
+    const told = w.views.length;
+    w.workflows.undoChanged();
+    expect(w.views.length).toBe(told + 1);
+    expect(w.views.at(-1)?.workflows[0]?.undoable).toBe(2);
+
+    const undone = w.call('workflows:undoRun', { id: saved.id }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened).toHaveLength(2);
+    expect(w.windows.opened[1]?.page).toMatchObject({ message: 'Put back what this run changed?' });
+    expect(w.windows.opened[1]?.page.detail).toContain('2 changes');
+    expect(w.registered.asked).toEqual([]);
+    w.windows.press(1, true);
+    await expect(undone).resolves.toEqual({ ok: true, undone: 2, left: 0 });
+    expect(w.registered.asked).toEqual(['task-1']);
+    expect(w.registered.signals).toHaveLength(1);
+    expect(w.registered.signals[0]).toBeInstanceOf(AbortSignal);
+    expect((w.call('workflows:view') as WorkflowsView).workflows[0]?.undoable).toBe(0);
+  });
+
+  it('is told to the page by `undoChanged` before the Queen is made as well, with nothing to tell', () => {
+    const w = make();
+    expect(() => w.workflows.undoChanged()).not.toThrow();
+    expect(w.views).toEqual([]);
+  });
+
+  it('give a workflow a voice command, and open its window when it is said, over the assistant; nothing is a phrase before the Queen is made', async () => {
+    const w = make();
+    expect(w.workflows.askByPhrase('begin the morning routine')).toBeNull();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    await expect(
+      w.call('workflows:setPhrase', { id: saved.id, phrase: 'open notepad' }),
+    ).resolves.toEqual({ ok: false, reason: 'reserved' });
+    await expect(
+      w.call('workflows:setPhrase', { id: saved.id, phrase: 'begin the morning routine' }),
+    ).resolves.toEqual({ ok: true });
+    expect((w.call('workflows:view') as WorkflowsView).workflows[0]?.phrase).toBe(
+      'begin the morning routine',
+    );
+    expect(w.views.at(-1)?.workflows[0]?.phrase).toBe('begin the morning routine');
+
+    expect(w.workflows.askByPhrase('Begin the morning routine.')).toEqual({
+      name: 'Workflow 1',
+      refusal: null,
+    });
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open app-1');
+    w.windows.press(0, true);
+    await flush();
+    expect(w.started).toHaveLength(1);
+  });
+
+  it('tells the page, when a run has begun, how many changes of it can be put back, though the register held them before the page was told of the run', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    w.registered.entries = [
+      {
+        id: 'a',
+        kind: 'volume',
+        label: 'Volume',
+        taskId: 'task-1',
+        at: NOW,
+        expiresAt: NOW + 3_600_000,
+        state: 'ready',
+      },
+    ];
+    const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
+    await flush();
+    w.windows.press(0, true);
+    await expect(run).resolves.toEqual({ ok: true, taskId: 'task-1' });
+    expect(w.views.at(-1)?.workflows[0]?.undoable).toBe(1);
+  });
+});
+
 describe('what the page is told', () => {
   it('is the view, when a workflow is kept, when a window opens and when it is closed, and not before', async () => {
     const w = make();
@@ -507,17 +646,17 @@ describe('the mode', () => {
   // c-sec 142849 F1 [P1]: the assistant gives "forget that" to the memory unless something is under way that the stop would end; the window of a workflow is such a thing, and it said nothing.
   it('says that a window is open from the moment it is shown until it is answered', async () => {
     const w = make();
-    expect(w.workflows.confirming()).toBe(false);
+    expect(w.workflows.stoppable()).toBe(false);
     attached(w);
     const saved = await w.workflows.store.save(workflowOf(1));
     if (saved.outcome !== 'saved') throw new Error('not saved');
-    expect(w.workflows.confirming()).toBe(false);
+    expect(w.workflows.stoppable()).toBe(false);
     const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
     await flush();
-    expect(w.workflows.confirming()).toBe(true);
+    expect(w.workflows.stoppable()).toBe(true);
     w.windows.press(0, false);
     await run;
-    expect(w.workflows.confirming()).toBe(false);
+    expect(w.workflows.stoppable()).toBe(false);
   });
 
   it('says that no window is open once a stop has closed it', async () => {
@@ -527,9 +666,42 @@ describe('the mode', () => {
     if (saved.outcome !== 'saved') throw new Error('not saved');
     const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
     await flush();
-    expect(w.workflows.confirming()).toBe(true);
+    expect(w.workflows.stoppable()).toBe(true);
     w.workflows.stopped();
-    expect(w.workflows.confirming()).toBe(false);
+    expect(w.workflows.stoppable()).toBe(false);
     await run;
+  });
+
+  it('says that a draft under way is something that a stop would end, and a stop ends it', async () => {
+    const w = make();
+    attached(w);
+    w.model.wait = gate().promise;
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.stoppable()).toBe(true);
+    expect(w.views.at(-1)?.drafting).toBe(true);
+    expect(w.workflows.stopped()).toBe(1);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(w.workflows.stoppable()).toBe(false);
+    expect(w.windows.opened).toHaveLength(0);
+  });
+});
+
+describe('drafting a workflow from words (LE-05)', () => {
+  it('offers a model the tools that a workflow may hold and no other, and keeps what it calls on the yes of the user in the window', async () => {
+    const w = make();
+    attached(w);
+    w.model.calls = [{ name: 'open_app', args: { name: 'notepad' } }];
+    const answer = w.call('workflows:draft', { description: 'open notepad' }) as Promise<unknown>;
+    await flush();
+    const names = w.model.requests[0]?.request.tools?.map((tool) => tool.name) ?? [];
+    expect(names).toContain('open_app');
+    expect(names.filter((name) => !isWorkflowTool(name))).toEqual([]);
+    for (const left of ['set_alarm', 'set_reminder', 'get_time', 'calculate', 'convert_units']) {
+      expect(names).not.toContain(left);
+    }
+    w.windows.press(0, true);
+    await expect(answer).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(w.workflows.store.list()).toMatchObject([{ name: 'open notepad', source: 'drafted' }]);
   });
 });

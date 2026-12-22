@@ -76,12 +76,31 @@ describe('app.ts puts the workflows in', () => {
     expect(deps?.changed).toBe("(view) => windows.send('settings', 'workflows:changed', view)");
   });
 
+  it('hands them the register of what can be put back, asked for when it is used (it is made after them), and tells them, in the listener of that register, whenever it changes', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.undo).toBe('() => rollback');
+    expect(callsOf('workflows.undoChanged')).toEqual([[]]);
+    const told = everyNode(app).find(
+      (node): node is ts.CallExpression =>
+        ts.isCallExpression(node) && node.expression.getText(app) === 'workflows.undoChanged',
+    );
+    expect(told).toBeDefined();
+    expect(told !== undefined && within(told, 'rollback.onChange')).toBe(true);
+  });
+
   it('asks the user in a window of Windows over the window that asks, lets them name the files of an export and an import in windows of Windows over the settings, and makes ids and tokens that cannot be guessed', () => {
     const [deps] = givenTo('createWorkflows');
     expect(deps?.confirm).toBe('createElectronConfirm((owner) => windows.get(owner))');
     expect(deps?.transfer).toBe("createElectronTransferPorts(() => windows.get('settings'))");
     expect(deps?.newId).toBe('randomUUID');
     expect(deps?.newToken).toBe("() => randomBytes(32).toString('base64url')");
+  });
+
+  it('puts the bar in front, pinned and without listening, when a run has begun, so that its card and its Cancel are seen (c-win 170855 F1)', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.reveal?.replace(/\s+/g, ' ')).toBe(
+      "() => { if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' }); assistant.setPinned(true); }",
+    );
   });
 
   it('gives the Queen what she needs of them in the one call that makes her', () => {
@@ -133,5 +152,21 @@ describe('app.ts puts the workflows in', () => {
       id: 'STOP_OPERATIONS.workflows',
       cancel: '() => workflows.stopped()',
     });
+  });
+
+  it('gives them the file of the phrases in the folder of the user data, asks the assistant whether words are its own, and asks them, from the assistant, whether words are a phrase', () => {
+    const [deps] = givenTo('createWorkflows');
+    expect(deps?.phrases).toBe('phrasesStore');
+    expect(deps?.reads).toBe('(words) => assistantService.readsAsRequest(words)');
+    expect(givenTo('JsonStore').map((store) => store.filePath)).toContain(
+      "join(paths.userData, 'workflow-phrases.json')",
+    );
+    const [assistant] = givenTo('AssistantService');
+    expect(assistant?.workflowPhrase).toContain('workflows.askByPhrase(said)');
+    expect(assistant?.workflowPhrase).toContain('phraseResult(ask,');
+    // The bar stays up under the window that the phrase opens.
+    expect(assistant?.workflowPhrase).toContain(
+      'if (ask.refusal === null) assistant.setPinned(true);',
+    );
   });
 });
