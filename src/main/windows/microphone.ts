@@ -5,6 +5,7 @@
  * destroyed when they exist. The ones that do more (the bar, Settings, the welcome window) are destroyed when they were
  * given the microphone, and made again without it.
  */
+import type { ToastEvent } from '@shared/ipc/types';
 import type { WindowRole } from '@shared/windows';
 
 /** The windows whose pages record: the only ones that are given the microphone, and so the ones that a revocation looks at. */
@@ -36,10 +37,14 @@ export interface RevokeMicrophoneDeps {
   windows: {
     get(role: WindowRole): { webContents: { id: number } } | undefined;
     destroy(role: WindowRole): void;
+    send(role: 'settings', channel: 'toast:show', toast: ToastEvent): void;
   };
   grants: Pick<MicrophoneGrants, 'has'>;
   assistant: { hideImmediately(): boolean; preload(): void };
   openers: { openSettings(section: 'guardian'): void; openOnboarding(): void };
+  /** The settings that switched it off, written to the disk; `notSaved` is what Settings says when they could not be. */
+  settings: { flush(): Promise<boolean> };
+  notSaved: string;
 }
 
 export function revokeMicrophone({
@@ -47,6 +52,8 @@ export function revokeMicrophone({
   grants,
   assistant,
   openers,
+  settings,
+  notSaved,
 }: RevokeMicrophoneDeps): void {
   const given = (role: WindowRole): boolean => {
     const win = windows.get(role);
@@ -69,5 +76,16 @@ export function revokeMicrophone({
   // The bar is made again at once, hidden, so that the shortcut still shows it quickly.
   if (bar) assistant.preload();
   if (welcome) openers.openOnboarding();
-  if (settingsPage) openers.openSettings('guardian');
+  if (settingsPage) {
+    openers.openSettings('guardian');
+    // The page that asked is gone, and with it the answer that would say that the switch could not be saved (c-win 105537 F2): the one that was made again says it.
+    void settings.flush().then((saved) => {
+      if (saved) return;
+      windows.send('settings', 'toast:show', {
+        title: 'Could not save that setting',
+        message: notSaved,
+        tone: 'error',
+      });
+    });
+  }
 }
