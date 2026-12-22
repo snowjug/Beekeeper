@@ -869,6 +869,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A time of a workflow, or the hold of an emergency stop, that could not be saved is not called saved when it is asked for again.**
 - **The names and descriptions of workflows keep a readable width in a small window:** the buttons of a row go beneath them when the two do not fit side by side.
 - **An answer read aloud keeps the paragraph of a list item that follows a quoted or indented block of code in it.**
+- **An answer that is read aloud is no longer stopped by its own echo after the app was busy for a moment:** what the microphone hears is judged against what sounded when it was heard.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.
 - **A clear says when a copy of your notes or history that was left behind cannot be removed.** A copy that the end of Beekeeper could not put in place is taken away at the next start and after every save; until
