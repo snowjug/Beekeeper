@@ -3,7 +3,7 @@
  */
 import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import type { Card, ConversationTurn, TextCard } from '@shared/cards';
 import { DEFAULT_SETTINGS } from '@shared/settings';
@@ -119,8 +119,8 @@ function assistantOver(services: CommandServices): AssistantService {
   });
 }
 
-/** A rewrite by a model in the cloud that has been asked for and waits for the yes, with the confirmations wired to the assistant as `app.ts` wires them. */
-async function cloudAsked() {
+/** A rewrite by a model in the cloud, with the confirmations wired to the assistant as `app.ts` wires them: `ask` asks for it and gives the yes of its card. */
+function cloudAssistant() {
   const w = world({ local: false });
   let assistant: AssistantService | null = null;
   const confirmations = createConfirmationService({
@@ -133,9 +133,32 @@ async function cloudAsked() {
   const made = assistantOver({ ...w.services, confirm: confirmations });
   assistant = made;
   w.services.ui.getLastAnswerText.mockImplementation(() => made.getLastAnswerText());
-  const [card] = (await made.submit('proofread my clipboard', 'text')).cards;
-  if (card?.kind !== 'confirm') throw new Error('not asked');
-  return { w, assistant: made, yes: () => confirmations.confirm(card.confirmId) };
+  const ask = async () => {
+    const [card] = (await made.submit('proofread my clipboard', 'text')).cards;
+    if (card?.kind !== 'confirm') throw new Error('not asked');
+    return () => confirmations.confirm(card.confirmId);
+  };
+  return { w, assistant: made, ask };
+}
+
+/** A rewrite by a model in the cloud that has been asked for and waits for the yes. */
+async function cloudAsked() {
+  const { ask, ...made } = cloudAssistant();
+  return { ...made, yes: await ask() };
+}
+
+/** Makes "open notepad" a request that stays under way: its look for the app waits until it is let go. */
+function slowRequest(w: ReturnType<typeof world>) {
+  let release = (): void => undefined;
+  const entered = new Promise<void>((began) => {
+    vi.spyOn(w.services.system, 'findApps').mockImplementation(() => {
+      began();
+      return new Promise((found) => {
+        release = () => found([]);
+      });
+    });
+  });
+  return { entered, release: () => release() };
 }
 
 const textCard = (card: Card | undefined): TextCard => {
@@ -233,6 +256,29 @@ describe('"copy that" after a model in the cloud answered (c-wire 165355 F1)', (
     await yes();
     await assistant.submit('copy that', 'voice');
     expect(w.services.ui.copyToClipboard).toHaveBeenCalledWith('बैठक **शुक्रवार** को है।\nधन्यवाद');
+  });
+
+  it('takes no answer once another request has begun, also one that is not over yet (c-adv 184342 F2)', async () => {
+    const { w, assistant, yes } = await cloudAsked();
+    const slow = slowRequest(w);
+    const newer = assistant.submit('open notepad', 'text');
+    await slow.entered;
+    await yes();
+    slow.release();
+    await newer;
+    expect(assistant.getLastAnswerText()).toBeNull();
+  });
+
+  it('keeps to the newest request when an older one that it replaced returns after it (c-adv 184342 F2)', async () => {
+    const { w, assistant, ask } = cloudAssistant();
+    const slow = slowRequest(w);
+    const older = assistant.submit('open notepad', 'text');
+    await slow.entered;
+    const yes = await ask();
+    slow.release();
+    await older;
+    await yes();
+    expect(assistant.getLastAnswerText()).toContain('बैठक');
   });
 
   it('does not take an answer of a request after which another was said, or that was deleted or forgotten since', async () => {
