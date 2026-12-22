@@ -88,6 +88,12 @@ describe.each([
     4,
   ],
   [
+    'pasting into other apps',
+    'TO-18',
+    ['Paste into other apps', 'Paste', 'Remember what I copy'],
+    3,
+  ],
+  [
     'focus mode',
     'TO-16',
     [

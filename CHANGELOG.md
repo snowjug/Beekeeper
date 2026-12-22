@@ -48,6 +48,10 @@ All notable changes to Beekeeper are documented here. The format follows
   manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
   questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use
   it. Unit-tested against fakes; not yet seen on Windows.
+- **Pasting what you copied into another app (TO-18, off by default).** Settings > Tools, **Paste into other apps**: "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to
+  Chrome". The app is found by its program; you see which window gets what and how it begins, and Ctrl+V is pressed there only after your yes. Never into a terminal, a remote desktop, File Explorer, Start or a
+  password manager, and never into a program that runs as administrator. Your clipboard is not rewritten; an item of the history is left on it. Tasks cannot use it. Unit-tested against fakes; not yet seen on
+  Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for

@@ -35,6 +35,8 @@ export const ToolsSchema = z.object({
   clipboardKeepOnDisk: z.boolean().default(false),
   /** Rewrite, summarize and translate what is on the clipboard. */
   clipboardAi: z.boolean().default(false),
+  /** Paste what was copied into an app that the user names (TO-18), after a question each time. */
+  transfer: z.boolean().default(false),
   /** Arrange the windows on the screen. */
   windows: z.boolean().default(false),
   /**

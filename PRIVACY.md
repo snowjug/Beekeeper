@@ -296,6 +296,10 @@ clipboard item 2 into Hindi"): the one text is read then, given to one model tha
 model read what you ask about" on as well, "Keep questions on this PC" off, and after your yes to a question that shows how much and how it begins. What a password manager copied, what a program marked as not to be
 recorded and what looks like a password, a key or a card number is not read. The history of what you asked, when you keep it, holds your words and that it was done, never the text or the answer.
 
+Pasting what you copied into another app (Settings > Tools > Paste into other apps, off until you turn it on) works when you ask in the bar ("paste what I copied into Notepad"): you are shown the window and the
+beginning of the text and asked first, and Beekeeper presses Ctrl+V in that window. Nothing is kept by it, and nothing is sent to a model or anywhere else; the program that you paste into gets the text, as when you
+paste yourself. The log of Guardian says which program and how many characters, never the text.
+
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
 an hour: which windows, and where each stood before and after), and is gone when you switch it off, when a private session ends and when Beekeeper closes. It reads the names of the programs of your windows
