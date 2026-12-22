@@ -73,6 +73,9 @@ export function describeGuardianChange(
   if (previous.hideSecrets !== next.hideSecrets) {
     parts.push(`hide secrets ${next.hideSecrets ? 'on' : 'off'}`);
   }
+  if (previous.coverInCaptures !== next.coverInCaptures) {
+    parts.push(`black out sensitive programs ${next.coverInCaptures ? 'on' : 'off'}`);
+  }
   for (const [field, label] of ACCESS_FIELDS) {
     if (previous[field] !== next[field])
       parts.push(`${label} ${previous[field]} -> ${next[field]}`);

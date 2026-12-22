@@ -220,6 +220,17 @@ describe('auditing the Guardian settings', () => {
     ]);
   });
 
+  // GU-06: switching the black-out off loosens what a picture that the user takes may show.
+  it('puts the black-out of sensitive programs being switched on and off on record', () => {
+    const { change, records } = setup();
+    change(defaults, changed({ coverInCaptures: true }));
+    change(changed({ coverInCaptures: true }), defaults);
+    expect(records.map((record) => record.note)).toEqual([
+      'black out sensitive programs on',
+      'black out sensitive programs off',
+    ]);
+  });
+
   it('puts a change on record, with who made it', () => {
     const { change, records } = setup();
     change(defaults, changed({ readOnly: true, autonomy: 'suggest' }));
