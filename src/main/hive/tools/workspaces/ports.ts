@@ -8,7 +8,8 @@ import type { BeforeHandoff } from '../../../commands/types';
 
 /**
  * An app that is installed, as a workspace looks at it: what the PC's `findApps` tells (the shape that `system/types` gives it; a program of the hive does not import the adapters, so it is said again here, and
- * the services of a command that hand in the real ones must fit it: a change of that shape is told by the compiler). `program` is the program that a shortcut starts, in lower case without ".exe", when it is known.
+ * the services of a command that hand in the real ones must fit it: a change of that shape is told by the compiler). `program` is the program that a shortcut starts or that a built-in app shows its windows as, in lower
+ * case without ".exe", when it is known.
  */
 export interface InstalledAppRef {
   name: string;

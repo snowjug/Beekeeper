@@ -45,8 +45,9 @@ export interface InstalledApp {
   /**
    * For a shortcut: the program that it starts, as the rules for apps name programs (no folder, no ".exe", lower case),
    * told from where it leads and not from what it is called. Null when that is not known (the shortcut cannot be read, or
-   * it leads to a folder or a document); absent where shortcuts are not looked into, and for the other kinds, whose
-   * program the name tells.
+   * it leads to a folder or a document); absent where shortcuts are not looked into. For a built-in app: the program whose
+   * windows it shows, as its entry of the catalog says it (absent where another program draws them, a console). Absent for
+   * a packaged app, whose program is not read.
    */
   program?: string | null;
   /**

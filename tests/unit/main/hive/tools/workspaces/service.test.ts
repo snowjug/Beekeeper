@@ -1,6 +1,8 @@
 import { describe, expect, it } from 'vitest';
 import { snapRect } from '@shared/hive/tools/windows/layout';
 import type { WorkspaceItem } from '@shared/hive/tools/workspaces/model';
+import { builtinApps } from '@main/system/builtinApps';
+import type { InstalledApp } from '@main/system/types';
 import { FULL, listed } from '../windows/support';
 import { found, idOf, shortcut, workspace, workspacesWorld } from './support';
 
@@ -748,6 +750,97 @@ describe('the windows of a workspace', () => {
       slots: [{ app: 'Microsoft Word', slot: 'left', result: 'placed' }],
     });
     expect(world.windows?.placer.placed.map((move) => move.id)).toEqual(['2']);
+  });
+
+  it('are found by the program that a built-in app shows its windows as, which its entry of the catalog says: "File Explorer" is "explorer", the Calculator is "calculatorapp"', async () => {
+    const entry = (name: string): InstalledApp => {
+      const app = builtinApps().find((one) => one.name === name);
+      if (app === undefined) throw new Error(`There is no built-in app called ${name}.`);
+      return app;
+    };
+    const tools = workspace(
+      'Tools',
+      [
+        { kind: 'app', app: 'File Explorer', slot: 'left' },
+        { kind: 'app', app: 'Task Manager', slot: 'right' },
+        { kind: 'app', app: 'Calculator', slot: 'top' },
+      ],
+      1,
+    );
+    const world = workspacesWorld({
+      workspaces: [tools],
+      windows: [
+        listed(
+          '1',
+          'explorer.exe',
+          { x: 100, y: 100, width: 800, height: 600 },
+          { title: 'Downloads' },
+        ),
+        listed('2', 'taskmgr.exe', { x: 200, y: 200, width: 700, height: 500 }),
+        listed('3', 'calculatorapp.exe', { x: 300, y: 300, width: 400, height: 500 }),
+      ],
+    });
+    for (const name of ['File Explorer', 'Task Manager', 'Calculator']) {
+      world.open.apps.set(name.toLowerCase(), [found(entry(name), 1)]);
+    }
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      slots: [
+        { app: 'File Explorer', slot: 'left', result: 'placed' },
+        { app: 'Task Manager', slot: 'right', result: 'placed' },
+        { app: 'Calculator', slot: 'top', result: 'placed' },
+      ],
+    });
+    expect(world.arranged.map((request) => request.subject)).toEqual([
+      { kind: 'apps', names: ['explorer'], byProgram: true },
+      { kind: 'apps', names: ['taskmgr'], byProgram: true },
+      { kind: 'apps', names: ['calculatorapp'], byProgram: true },
+    ]);
+    expect(world.windows?.placer.placed.map((move) => move.id)).toEqual(['1', '2', '3']);
+  });
+
+  it('are found by the name that the workspace holds when the app tells no program: a packaged app of the Store, a shortcut that leads to no program that can be told', async () => {
+    const reading = workspace(
+      'Reading',
+      [
+        { kind: 'app', app: 'microsoft.photos', slot: 'left' },
+        { kind: 'app', app: 'viewer.exe', slot: 'right' },
+        { kind: 'app', app: 'odd', slot: 'top' },
+      ],
+      1,
+    );
+    const world = workspacesWorld({
+      workspaces: [reading],
+      windows: [
+        listed('1', 'microsoft.photos.exe'),
+        listed('2', 'viewer.exe'),
+        listed('3', 'odd.exe'),
+      ],
+    });
+    world.open.apps.set('microsoft.photos', [
+      found(
+        {
+          name: 'Photos',
+          key: 'photos',
+          kind: 'uwp',
+          target: 'Microsoft.Windows.Photos_8wekyb3d8bbwe!App',
+        },
+        1,
+      ),
+    ]);
+    world.open.apps.set('viewer', [found(shortcut('Viewer', null), 1)]);
+    world.open.apps.set('odd', [found(shortcut('Odd', ''), 1)]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      slots: [{ result: 'placed' }, { result: 'placed' }, { result: 'placed' }],
+    });
+    expect(world.arranged.map((request) => request.subject)).toEqual([
+      { kind: 'apps', names: ['microsoft.photos'], byProgram: true },
+      { kind: 'apps', names: ['viewer'], byProgram: true },
+      { kind: 'apps', names: ['odd'], byProgram: true },
+    ]);
   });
 
   it('says that arranging windows was turned off while the windows were waited for, and not that the workspace was stopped', async () => {

@@ -1,6 +1,8 @@
 import { StoreLockedError } from '@shared/storeLocked';
+import type { ArrangeRequest } from '@shared/hive/tools/windows/types';
 import type { Workspace, WorkspaceItem, WorkspacesFile } from '@shared/hive/tools/workspaces/model';
 import type { BeforeHandoff } from '@main/commands/types';
+import type { WindowArranger } from '@main/hive/tools/windows/service';
 import type { FileOpened, OpenPorts, WorkspaceStorePort } from '@main/hive/tools/workspaces/ports';
 import {
   createWorkspaces,
@@ -134,6 +136,8 @@ export interface WorkspacesWorld {
   onSleep: { run: ((count: number) => void) | null };
   /** Whether a private session is on, as the service is told. */
   privateSession: { on: boolean };
+  /** What the workspaces asked the arranging of windows to do, in order: the programs that they gave it to find the windows by. */
+  arranged: ArrangeRequest[];
   signal: AbortSignal;
 }
 
@@ -154,10 +158,22 @@ export function workspacesWorld(
   const sleeps: number[] = [];
   const onSleep: WorkspacesWorld['onSleep'] = { run: null };
   const privateSession = { on: false };
+  const arranged: ArrangeRequest[] = [];
+  // The real arranger, which a test can look over the shoulder of: it is asked as it is, and what it is asked is kept.
+  const watched: WindowArranger | undefined =
+    windows === undefined
+      ? undefined
+      : {
+          ...windows.arranger,
+          arrange: (request, signal, arrangeOptions) => {
+            arranged.push(request);
+            return windows.arranger.arrange(request, signal, arrangeOptions);
+          },
+        };
   let serial = 100;
   const service = createWorkspaces({
     store,
-    ...(windows === undefined ? {} : { windows: windows.arranger }),
+    ...(watched === undefined ? {} : { windows: watched }),
     policy: () => policy,
     isPrivate: () => privateSession.on,
     newId: () => idOf((serial += 1)),
@@ -176,6 +192,7 @@ export function workspacesWorld(
     sleeps,
     onSleep,
     privateSession,
+    arranged,
     signal: new AbortController().signal,
   };
 }

@@ -522,13 +522,15 @@ describe('the program that a shortcut leads to', () => {
     expect(spawnDetached).toHaveBeenCalledTimes(1);
   });
 
-  it('is not looked for when shortcuts cannot be read, and not for an app that is not a shortcut', async () => {
+  it('is not looked for when shortcuts cannot be read, and not for an app that is not a shortcut: a built-in app says its own', async () => {
     const read = vi.fn(reader);
     const without = setup({ files: [NEUTRAL] });
     expect((await without.api.findApps('neutral tools'))[0]?.app.program).toBeUndefined();
     const { api } = setup({ readShortcut: read });
-    expect((await api.findApps('notepad'))[0]?.app).toMatchObject({ kind: 'builtin' });
-    expect((await api.findApps('notepad'))[0]?.app.program).toBeUndefined();
+    expect((await api.findApps('notepad'))[0]?.app).toMatchObject({
+      kind: 'builtin',
+      program: 'notepad',
+    });
     expect(read).not.toHaveBeenCalled();
   });
 
