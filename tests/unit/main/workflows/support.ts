@@ -131,6 +131,8 @@ export class FakeWorkflowFiles implements WorkflowFiles {
   readFails: unknown = null;
   staleError: unknown = null;
   moveAsideError: unknown = null;
+  /** Runs once, right before a file is moved aside and after it was looked at: a file that someone else puts in its place at that moment. */
+  beforeMove: (() => void) | null = null;
   /** What every copy that is asked fails with, when it is not null: no copy is kept then. */
   copyAsideError: unknown = null;
   /** A copy that is asked waits for this to be settled before it is made. */
@@ -185,12 +187,21 @@ export class FakeWorkflowFiles implements WorkflowFiles {
     }
   }
 
-  moveAside(name: WorkflowFileName): void {
+  moveAside(name: WorkflowFileName, isThis?: (bytes: Uint8Array) => boolean): void {
     this.log.push(`moveAside ${name}`);
     if (this.moveAsideError !== null) raise(this.moveAsideError);
     const bytes = this.stored.get(name);
     if (bytes === undefined) return;
-    this.aside.push({ name, bytes });
+    const run = this.beforeMove;
+    this.beforeMove = null;
+    run?.();
+    const moved = this.stored.get(name);
+    if (moved === undefined) return;
+    // As the disk adapter does: what is asked about is the file that is moved, and a no gives it its name back.
+    if (isThis?.(new Uint8Array(moved)) === false) {
+      throw new WorkflowWriteError('refused', `${name} is not the file that was to be put aside`);
+    }
+    this.aside.push({ name, bytes: moved });
     this.stored.delete(name);
   }
 

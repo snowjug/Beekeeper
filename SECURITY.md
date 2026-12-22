@@ -233,7 +233,8 @@ architecture is built around "renderers cannot do anything the main process has 
   main process from what the store holds now (the name of the workflow on a line of data, the number of workflows or of records), nothing is asked for a list that is not the one that the page saw or
   when there is nothing to do, and the store makes the change only if that revision is still its own when its turn comes, so that a list that changed while the window was open is not changed (the
   answer is `changed`). A repair, and a delete of all of a file that has records that could not be read, keep a copy of the file as it is first (`<name>.<time>-<n>.bak`, never over another), a damaged
-  file is put aside (`.old`) and never deleted, and a delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
+  file is put aside (`.old`) and never deleted: it is moved in one step under a name that no file has, and nothing is removed by the name that it had, so that a file that came in its place meanwhile is not lost (it keeps its
+  place, or is given it back, or stays under the `.old` name when a third file has taken it). A delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
   well, for what the user kept is theirs to delete, and never in a private session. Every step passes the same gate as any task's step, under the
   ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,

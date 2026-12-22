@@ -1499,10 +1499,11 @@ workflow, and was left out.`
    Press **Repair…**: the window is headed **Repair the list of workflows?** and **Cancel** is lit. Press **Repair**: the notice goes, `workflows.json` holds the real record only, and a copy of the file as it was, named
    `workflows.json.<time>-<n>.bak`, is in the folder.
 8. Start again: quit Beekeeper, replace `workflows.json` with the text `not json`, and start it. The page says that the file is not what Beekeeper expects, with **Start again…**. Press it: the window is headed
-   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is never deleted).
+   **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell) and open the page: it says that another program has the
    file open, lists nothing and has no **Repair…** and no **Start again…**. Let go (`$h.Close()`) and open the page again: the list is there.
-10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
+    rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
 ## The Hive: specialized agents
 
@@ -3045,7 +3046,9 @@ You need the cloud model of AI-01 step 7 (any OpenAI-compatible key) next to "Qu
 8. A file that another program holds is not a file that holds nothing. Write `5` as the limit, quit Beekeeper and, in a PowerShell window that you leave open, hold the count:
    `$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\usage.json", 'Open', 'Read', 'None')`. Start Beekeeper and ask the cloud model a question: the card reads "What was spent this month cannot be
    read right now (its file is in use by another program), so no model in the cloud is used until it can be. A model on this PC still works.", a model on this PC answers, and nothing was sent to the
-   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. Do the same with `settings.json` (with **Save conversation history** on and
+   cloud. In PowerShell run `$h.Close()` and ask again: the cloud model answers, and **Refresh** shows the count of before. To see that what is spent while the file is held is not forgotten, clear the limit, quit Beekeeper,
+   hold the count again, start Beekeeper, ask the cloud model one question (it answers, as no limit is set) and quit Beekeeper from the tray while the file is still held: `%APPDATA%\Beekeeper\usage.unsaved.json`
+   is there, with the month, the model and one request (numbers only). Run `$h.Close()` and start Beekeeper: **Refresh** shows that request in the count, and `usage.unsaved.json` holds no count any more. Do the same with `settings.json` (with **Save conversation history** on and
    **Keep questions on this PC** off, if you have set them so): Beekeeper starts with Read-only mode on, no history saved and the questions on this PC; a change in Settings says that the file is in use and that nothing was saved; after `$h.Close()` your own
    settings are back within a moment. Write down how long the lock lasted and whether the Settings window showed them again without being opened anew. In the menu of the tray, with `settings.json` held, untick
    **Start with Windows**: the box goes back to ticked, and `%APPDATA%\Beekeeper\logs\main.log` says "The setting could not be saved". With `notes.json` held, say `take a note buy milk`: the card says

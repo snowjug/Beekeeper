@@ -554,6 +554,24 @@ describe('WorkflowFile: starting fresh', () => {
     expect(files.text()).toBe('another file');
   });
 
+  // c-adv 214847 F1 [P0]: a look at the file is not the last word, for a file can come in the place of the one that was seen right after it was looked at.
+  it('asks about the file that is moved, and not only about the one that was looked at: a file that comes in the place of the damaged one in between is refused, and is left where it is', () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.beforeMove = () => files.seed('workflows.json', fileOf([entry(1)]));
+    expect(raised(() => file.startFresh(fingerprint))).toMatchObject({ kind: 'refused' });
+    expect(files.log).toContain('moveAside workflows.json');
+    expect(files.aside).toEqual([]);
+    expect(files.text()).toBe(fileOf([entry(1)]));
+  });
+
+  it('does not make the file writable when that is the reason that it refuses: a write is still not put in place over the file that came', async () => {
+    const { files, file, fingerprint } = damagedFile();
+    files.beforeMove = () => files.seed('workflows.json', 'another file');
+    raised(() => file.startFresh(fingerprint));
+    expect(await rejection(file.commit([recordOf(1)]))).toMatchObject({ kind: 'io' });
+    expect(files.text()).toBe('another file');
+  });
+
   it('is no failure, and puts nothing aside, when the file is not there any more', () => {
     const { files, file, fingerprint } = damagedFile();
     files.stored.delete('workflows.json');

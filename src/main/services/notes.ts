@@ -94,6 +94,10 @@ export function createNotesService(options: NotesServiceOptions): NotesService {
       return { notes: shown.map((note) => ({ ...note })), total: matches.length };
     },
 
+    assertReadable() {
+      store.assertReadable();
+    },
+
     deleteLast() {
       // What stands for a file that cannot be read has no note: "none" is not known then, and it is not told.
       store.assertReadable();
