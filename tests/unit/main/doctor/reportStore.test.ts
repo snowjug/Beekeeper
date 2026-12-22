@@ -197,6 +197,35 @@ describe('the folder of the reports', () => {
     }
   });
 
+  // c-win 204845 F1: Electron asks Windows for Documents once; where it is now is asked at each check.
+  it('writes where Documents is now, as found at the last check, and asks nothing at the start', async () => {
+    const moved = await mkdtemp(join(tmpdir(), 'beekeeper-moved-'));
+    try {
+      let asked = 0;
+      let answer: string | null = moved;
+      const reports = createReportStore({
+        documents: () => documents,
+        current: () => {
+          asked += 1;
+          return Promise.resolve(answer);
+        },
+      });
+      expect(asked).toBe(0);
+      reports.look?.();
+      await new Promise(setImmediate);
+      expect(await reports.save('r.md', 'x', open())).toBe(
+        join(moved, 'Beekeeper', 'Reports', 'r.md'),
+      );
+      // A look that learns nothing keeps what was found.
+      answer = null;
+      reports.look?.();
+      await new Promise(setImmediate);
+      expect(reports.folder()).toBe(join(moved, 'Beekeeper', 'Reports'));
+    } finally {
+      await rm(moved, { recursive: true, force: true });
+    }
+  });
+
   it('knows a mapped network drive by its kind', async () => {
     const asked: string[] = [];
     const reports = createReportStore({

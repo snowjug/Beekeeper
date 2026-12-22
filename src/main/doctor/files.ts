@@ -18,6 +18,17 @@ export function createDoctorFiles(dir: string): MemoryFiles {
   };
 }
 
+/** Whether a file is there. Windows says EBUSY or EPERM of a file that is there and held: only a file that is not found is not there (c-win 175519 F3). */
+export function isThere(path: string, stat: (path: string) => unknown = statSync): boolean {
+  try {
+    stat(path);
+    return true;
+  } catch (error) {
+    const code = (error as NodeJS.ErrnoException).code;
+    return code !== 'ENOENT' && code !== 'ENOTDIR';
+  }
+}
+
 /** Says, across a restart too, that a folder was to be removed and may still be there: an empty file beside it. */
 export interface RemovalMarker {
   exists(): boolean;
@@ -43,16 +54,7 @@ export function createRemovalMarker(
     }
   };
   return {
-    // Windows says EBUSY or EPERM of a file that is there and held: only a file that is not found is not there (c-win 175519 F3).
-    exists: () => {
-      try {
-        stat(path);
-        return true;
-      } catch (error) {
-        const code = (error as NodeJS.ErrnoException).code;
-        return code !== 'ENOENT' && code !== 'ENOTDIR';
-      }
-    },
+    exists: () => isThere(path, stat),
     set: () => attempt(() => writeFileSync(path, '')),
     // Windows holds a new file for a moment while it is read by an antivirus: it is tried again a few times (which `rm` does only with `recursive`).
     clear: () =>

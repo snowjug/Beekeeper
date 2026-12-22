@@ -4,7 +4,7 @@
  * right before the file is made and once it is written (c-sec 075047 F1), since the folder is looked at first and a stop or read-only mode can come meanwhile.
  */
 import { lstat, mkdir, open, rm } from 'node:fs/promises';
-import { basename, join, win32 } from 'node:path';
+import { basename, dirname, join, win32 } from 'node:path';
 import { ReportStays, type ReportStore } from '../hive/doctor/ports';
 import type { DriveKind, DrivePort } from '../system/drives';
 
@@ -44,6 +44,11 @@ export const DISK_REPORT_FILES: ReportFiles = {
 export interface ReportStoreDeps {
   /** The folder of the user's documents, asked at every use. */
   documents: () => string;
+  /**
+   * The same folder as Windows has it now, or null when it cannot be told: Electron asks Windows once and keeps the answer while it runs, so a folder moved since (to OneDrive, to
+   * another drive) is learnt from here, at each check of the doctor. A report goes to the folder that the question about it named.
+   */
+  current?: () => Promise<string | null>;
   files?: ReportFiles;
   /** What kind of drive a root is, so that a mapped network drive is said to be one (c-win 085514 F2). */
   drives?: DrivePort;
@@ -55,13 +60,15 @@ const RETRY_DELAYS_MS = [20, 40, 80, 160, 320, 320] as const;
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 export function createReportStore(deps: ReportStoreDeps): ReportStore {
-  const folder = (): string => join(deps.documents(), 'Beekeeper', 'Reports');
+  // Where Documents is: as Windows said it at the last check, or else as Electron has it.
+  let moved: string | null = null;
+  const folder = (): string => join(moved ?? deps.documents(), 'Beekeeper', 'Reports');
   const files = deps.files ?? DISK_REPORT_FILES;
   const sleep =
     deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
-  // What kind of drive each root that Documents has been on is: looked at the start, at each check and at every question, since the question is asked at once.
+  // What kind of drive each root that Documents has been on is: looked at the start and at each check, since the question about a report is asked at once.
   const kinds = new Map<string, DriveKind>();
-  const look = (): void => {
+  const lookAtDrive = (): void => {
     try {
       const root = win32.parse(folder()).root;
       void deps.drives?.kindOf(root).then((kind) => kinds.set(root, kind));
@@ -69,7 +76,18 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
       // Windows cannot say where Documents is just now: nothing is learnt, and a check goes on.
     }
   };
-  look();
+  lookAtDrive();
+  // Numbered, so that a look that answers late does not put back a folder that a later one saw moved.
+  let looks = 0;
+  const look = (): void => {
+    lookAtDrive();
+    const asked = (looks += 1);
+    void deps.current?.().then((now) => {
+      if (now === null || asked !== looks) return;
+      moved = now;
+      lookAtDrive();
+    });
+  };
 
   /** Removes a file of the store, again while Windows holds it; a file that stays is told, never taken for one that is gone (c-sec 094625 F1, c-win 085514 F1). */
   async function remove(path: string): Promise<void> {
@@ -106,17 +124,14 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   return {
     folder,
     look,
-    remote: () => {
-      look();
-      return kinds.get(win32.parse(folder()).root) === 'remote';
-    },
+    remote: () => kinds.get(win32.parse(folder()).root) === 'remote',
     async save(name, text, guard) {
       const mayWrite = async (): Promise<boolean> =>
         !guard.signal.aborted && (await guard.mayWrite()) && !guard.signal.aborted;
       if (!(await mayWrite())) return null;
       const reports = folder();
       // Each folder is looked at before anything is made in it, so that nothing is made through a link (c-win 085514 F3).
-      for (const part of [join(deps.documents(), 'Beekeeper'), reports]) {
+      for (const part of [dirname(reports), reports]) {
         await files.mkdir(part);
         const found = await files.lstat(part);
         if (found.isSymbolicLink() || !found.isDirectory()) {
