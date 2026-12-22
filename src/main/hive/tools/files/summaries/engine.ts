@@ -7,6 +7,7 @@
  */
 import { win32 } from 'node:path';
 import type { ProviderInfo } from '@shared/ai/providers';
+import { singleLine } from '@shared/guardian/text';
 import { MAX_WORDS, type FileQuery } from '@shared/hive/tools/fileQuery';
 import type { ChatRequest, FinishReason } from '../../../../ai/chat';
 import { describeFailure } from '../../../../ai/errors';
@@ -277,8 +278,8 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       const most = model.local ? LOCAL_CHARS : CLOUD_CHARS;
       const wrapped = wrapUntrusted(extracted.text.slice(0, most + MASK_MARGIN), {
         source: 'file',
-        // A name can hold a number that is as private as the words in the file.
-        label: hideSensitive(name).text,
+        // A name can hold a number that is as private as the words in the file; what is not seen is taken out first, or a number would be put together again after the mask.
+        label: hideSensitive(singleLine(name, 255)).text,
         nonce: deps.nonce(),
         maxChars: most,
         hide: true,

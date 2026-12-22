@@ -28,7 +28,7 @@ const RESULTS: SearchResults = {
   notes: ['Budget review on **Friday**'],
   reminders: [],
   history: [],
-  apps: ['Calculator', 'Paint.NET'],
+  apps: ['Calculator', 'Paint.NET', 'Dashboard'],
   workspaces: ['writing'],
   clipboard: true,
   partial: false,
@@ -47,7 +47,10 @@ function world(chosen = true, results: SearchResults = RESULTS) {
       }
     : createUniversalSearch({
         settings: () => SettingsSchema.parse({}),
-        files: { search: () => Promise.reject(new Error('not used')) },
+        files: {
+          search: () => Promise.reject(new Error('not used')),
+          unavailable: () => null,
+        },
       });
   const services = createFakeServices(allCommands, {
     tools: {
@@ -90,11 +93,31 @@ describe('the words that search everything', () => {
     'search for budget',
     'find budget files',
     'search everything for cats on youtube',
-    'search everything for the deck and email it to sam',
     'find and replace everywhere',
     'what is everywhere',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
+  });
+
+  // c-sec 131529 F1: words that name this PC never go to the web, whatever else they hold.
+  it.each([
+    'search my pc for "online PRIVATE"',
+    'search everything for \u201conline banking\u201d',
+    'search my pc for cats on youtube',
+    'search everything for the deck and email it to sam',
+    'search all my stuff for taxes, then send it to sam',
+    'search this computer for the lease',
+  ])('keep "%s" on this PC', (text) => {
+    expect(idFor(text)).toBe('search-everything');
+  });
+
+  it('leave a request of several steps to a task, and take what is in quotes as the words looked for', () => {
+    expect(
+      matchOf(searchEverythingCommand, 'search everything for the deck and email it to sam'),
+    ).toEqual({ slots: { query: 'deck', rest: true }, score: 0.89 });
+    expect(matchOf(searchEverythingCommand, 'search my pc for "copy and paste"')?.slots).toEqual({
+      query: 'copy and paste',
+    });
   });
 });
 
@@ -109,7 +132,7 @@ describe('a search of everything from the bar', () => {
     const result = await run(w, 'search everything for budget');
     expect(w.asked).toEqual(['budget']);
     expect(result.cards[0]).toMatchObject({
-      title: '5 results for “budget”',
+      title: '6 results for “budget”',
       detail: 'Not searched: what you asked before (not chosen).',
       sensitive: true,
       summary: 'Searched your things',
@@ -119,7 +142,7 @@ describe('a search of everything from the bar', () => {
     expect(list.markdown).toContain('`budget [link](https:x).xlsx`');
     expect(list.markdown).toContain('`Budget review on **Friday**`');
     expect(list.markdown).toContain('press “Search clipboard history”');
-    // An app whose name would be read as a website gets no button.
+    // An app whose name would be read as a website, or as another command ("open dashboard" is Beekeeper's own), gets no button.
     expect(list.actions?.map((action) => action.label)).toEqual([
       'Open Calculator',
       'Start writing',

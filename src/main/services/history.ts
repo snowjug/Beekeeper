@@ -167,6 +167,10 @@ export class HistoryServiceImpl implements HistoryService {
     return shown.map(copyOf);
   }
 
+  assertReadable(): void {
+    this.store.assertReadable();
+  }
+
   clear(): number {
     // What stands for a file that cannot be read holds no entry: it is not "nothing to clear" (see `JsonStore.assertReadable`).
     this.store.assertReadable();

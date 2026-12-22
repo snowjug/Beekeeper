@@ -34,25 +34,32 @@ function world(switches: Partial<Settings['tools']> = {}) {
   const settings: Settings = SettingsSchema.parse({ tools: switches });
   const state = {
     locked: false,
+    historyLocked: false,
+    filesHeld: null as 'denied' | null,
+    searched: ['Documents'],
+    stalledFiles: false,
     clipboard: null as 'off' | 'private' | null,
     truncated: false,
     workspacesReady: true,
     slowApps: false,
+    findApps: null as (() => Promise<{ app: { name: string }; score: number }[]>) | null,
   };
   const queries: unknown[] = [];
   const deps: UniversalSearchDeps = {
     settings: () => settings,
     files: {
+      unavailable: () => state.filesHeld,
       search: (query) => {
         queries.push(query);
+        if (state.stalledFiles) return new Promise(() => undefined);
         return Promise.resolve({
           ok: true,
           value: {
             query,
             description: '',
-            found: [FILE],
+            found: state.searched.length === 0 ? [] : [FILE],
             truncated: state.truncated,
-            searched: [],
+            searched: state.searched,
             places: [],
           },
         });
@@ -95,6 +102,9 @@ function world(switches: Partial<Settings['tools']> = {}) {
       ],
     },
     history: {
+      assertReadable: () => {
+        if (state.historyLocked) throw new Error('locked');
+      },
       list: () => [
         asked('search-everything', 'search everything for budget'),
         asked('clipboard-history', 'search my clipboard history for budget'),
@@ -107,9 +117,11 @@ function world(switches: Partial<Settings['tools']> = {}) {
     },
     apps: {
       findApps: () =>
-        state.slowApps
-          ? new Promise(() => undefined)
-          : Promise.resolve([app('Budget Buddy', 0.9), app('Bud Light', 0.6)]),
+        state.findApps !== null
+          ? state.findApps()
+          : state.slowApps
+            ? new Promise(() => undefined)
+            : Promise.resolve([app('Budget Buddy', 0.9), app('Bud Light', 0.6)]),
     },
   };
   return { settings, state, queries, ports, search: createUniversalSearch(deps) };
@@ -168,6 +180,41 @@ describe('searching everything', () => {
     const w = world({ searchHistory: true });
     const found = await w.search.search('budget', w.ports, signal);
     expect(found.history).toEqual(['what is a budget', 'find budget files']);
+  });
+
+  it('waits no longer for a disk that does not answer, and says when it looked in no folder or could not read the history', async () => {
+    const stalled = world(EVERY);
+    stalled.state.stalledFiles = true;
+    stalled.state.historyLocked = true;
+    const found = await stalled.search.search('budget', stalled.ports, signal);
+    expect(found).toMatchObject({ files: [], notes: ['Budget review on Friday'], history: [] });
+    expect(found.skipped).toEqual([
+      { source: 'files', why: 'slow' },
+      { source: 'history', why: 'locked' },
+    ]);
+    const nowhere = world(EVERY);
+    nowhere.state.searched = [];
+    const none = await nowhere.search.search('budget', nowhere.ports, signal);
+    expect(none.skipped).toEqual([{ source: 'files', why: 'failed' }]);
+  });
+
+  it('shows nothing of a place that was taken back while something slow was looked at', async () => {
+    const w = world(EVERY);
+    let answer: (found: { app: { name: string }; score: number }[]) => void = () => undefined;
+    w.state.findApps = () => new Promise((resolve) => (answer = resolve));
+    const searching = w.search.search('budget', w.ports, signal);
+    await Promise.resolve();
+    w.state.filesHeld = 'denied';
+    w.settings.tools.searchNotes = false;
+    answer([app('Budget Buddy', 0.9)]);
+    const found = await searching;
+    expect(found).toMatchObject({ files: [], notes: [], apps: ['Budget Buddy'] });
+    expect(found.skipped).toEqual([
+      { source: 'files', why: 'denied' },
+      { source: 'notes', why: 'off' },
+    ]);
+    // A request in the history that was about notes is not shown either.
+    expect(found.history).not.toContain('take a note budget review on friday');
   });
 
   it('says what it did not look at and why, never "nothing" for what it could not read', async () => {

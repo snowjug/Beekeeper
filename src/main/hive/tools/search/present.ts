@@ -99,9 +99,16 @@ export function resultCards(
   query: string,
   results: SearchResults,
   buttons: ResultButtons,
+  /** The request asked for more than a search, which was not done. */
+  unfinished = false,
 ): Card[] {
   const count = countOf(results);
-  const detail = notSearched(results);
+  const detail = [
+    ...(unfinished ? ['I only search: I did not do the rest of what you asked.'] : []),
+    notSearched(results),
+  ]
+    .filter((line) => line !== '')
+    .join(' ');
   const header: StatusCard = {
     ...statusCard(ctx, {
       tone: 'neutral',

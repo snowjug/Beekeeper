@@ -225,6 +225,8 @@ describe('what is given to which model', () => {
 
   it('gives a model no number of the name that the words would not give either, and says when slides were left out', async () => {
     const card = '4111111111111111';
+    // Characters that are not seen do not keep a number from the mask either.
+    const split = '41111111\u200b11111111';
     const slide = '<p:sld><a:p><a:r><a:t>x</a:t></a:r></a:p></p:sld>';
     const deck = zipOf(
       Array.from({ length: MAX_SLIDES + 1 }, (_, index) => ({
@@ -232,9 +234,9 @@ describe('what is given to which model', () => {
         content: slide,
       })),
     );
-    const w = world({ [`${DOWNLOADS}\\${card}.txt`]: 'Groceries.' });
+    const w = world({ [`${DOWNLOADS}\\${split}.txt`]: 'Groceries.' });
     w.disk.file(`${DOWNLOADS}\\deck.pptx`, deck);
-    await w.summaries.summarize(await prepared(w, `${DOWNLOADS}\\${card}.txt`), signal);
+    await w.summaries.summarize(await prepared(w, `${DOWNLOADS}\\${split}.txt`), signal);
     expect(JSON.stringify(w.sent)).not.toContain(card);
     expect(await prepared(w, `${DOWNLOADS}\\deck.pptx`)).toMatchObject({ cut: true });
   });
