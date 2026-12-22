@@ -101,6 +101,8 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
   Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
   says which step, as before. Unit-tested with fakes, never run on Windows: see LE-10 in `docs/WINDOWS-VERIFICATION.md`.
+- **A step that keeps not working is pointed out (LE-16).** With the history of the runs on, a step that did not work in two of the newest five runs of a workflow as it is now is named on its row and beside it in
+  **Edit steps…**, where you can change or remove it. Nothing changes a workflow by itself. Never run on Windows.
 
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
@@ -860,6 +862,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
 - **What a request cost while another program holds the usage file counts against your monthly limit at once, and is counted after a restart,** the request just made included. Before, a locked file could let a
   request's cost escape the limit.
+- **A stop during an export leaves your file as it was,** also while another program held it and Beekeeper waited to replace it.
+- **A step of a workflow is not tried a second time past the time of its task.**
+- **An emergency stop holds back the offers of workflows after a restart also when their file was held by another program** when you stopped.
+- **A change of the time zone moves the offers of workflows to the new local time,** without a restart.
 - **A clear says when a copy of your notes or history that was left behind cannot be removed.** A copy that the end of Beekeeper could not put in place is taken away at the next start and after every save; until
   it is, a clear fails and says why, and does not call the text gone.
 - **Two shortcuts that you swap both work.** Swapping two shortcuts in Settings left one of them unregistered until a restart, an unlock or a resume.
