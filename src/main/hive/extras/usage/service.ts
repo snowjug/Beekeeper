@@ -71,6 +71,7 @@ export class UsageCounters implements UsageService {
     ticket: number,
     app: { key: string; name: string; kind: string },
     chosenFrom?: string,
+    offered?: readonly string[],
   ): void {
     const now = this.deps.now?.() ?? Date.now();
     this.count(ticket, (file) => {
@@ -78,7 +79,9 @@ export class UsageCounters implements UsageService {
       const opened = withAppOpened(parts, app, now);
       if (opened === null) return null;
       parts = opened;
-      if (chosenFrom !== undefined) parts = withChoice(parts, chosenFrom, app, now) ?? parts;
+      if (chosenFrom !== undefined) {
+        parts = withChoice(parts, chosenFrom, app, now, offered) ?? parts;
+      }
       return parts;
     }).catch((error: unknown) => {
       this.deps.logger.warn('An app that was opened could not be counted', failureForLog(error));
@@ -128,11 +131,17 @@ export class UsageCounters implements UsageService {
     }
   }
 
-  preferred<T extends { app: CountedApp }>(query: string, choices: readonly T[]): T | null {
+  preferred<T extends { app: CountedApp }>(
+    query: string,
+    choices: readonly T[],
+    ticket?: number,
+  ): T | null {
     try {
       // The same: a private session is no session of what was learned.
       const mode = this.deps.store.mode();
       if (!mode.enabled || mode.private) return null;
+      // What was begun before a private session, a switch or a forget is not given what was kept after it.
+      if (ticket !== undefined && this.deps.store.epoch !== ticket) return null;
       const view = this.deps.store.view();
       if (view.state !== 'ready') return null;
       const kept = keptAppFor(view.value.prefs, query);

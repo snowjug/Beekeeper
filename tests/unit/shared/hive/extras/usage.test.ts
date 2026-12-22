@@ -357,6 +357,44 @@ describe('withChoice: an app that was chosen when Beekeeper asked which one was 
   });
 });
 
+describe('withChoice: the words are the words of an app that the question offered (c-cor 232417 F1)', () => {
+  const VS = { key: 'visual studio', kind: 'shortcut' };
+  const OFFERED = ['visual studio', 'visual studio code'];
+
+  it('keeps the pick whose name has not the words, when another app that was offered has them, so that the apps that were not picked do not win by being the only ones kept', () => {
+    // "code" are words of Visual Studio Code, the other app of the question: the user who said them chose Visual Studio.
+    expect(withChoice(noUsage(), 'code', VS, NOW)).toBeNull();
+    const kept = withChoice(noUsage(), 'code', VS, NOW, OFFERED);
+    expect(kept?.choices).toMatchObject([{ query: 'code', key: 'visual studio', count: 1 }]);
+    const again = withChoice(kept as UsageParts, 'code', VS, NOW + 1, OFFERED);
+    expect(again?.choices).toMatchObject([{ key: 'visual studio', count: 2 }]);
+  });
+
+  it.each([
+    ['words that no app of the question has', 'payroll'],
+    ['a word of an app and one that no app has', 'code payroll'],
+    ['the middle of a word of an app', 'tudio'],
+    ['an abbreviation of the name of an app', 'vs code'],
+  ])('does not keep %s, whatever was offered', (_why, said) => {
+    expect(withChoice(noUsage(), said, VS, NOW, OFFERED)).toBeNull();
+  });
+
+  it('keeps nothing of the apps that were offered, with no offer, as before', () => {
+    expect(withChoice(noUsage(), 'code', VS, NOW, [])).toBeNull();
+    expect(withChoice(noUsage(), 'visual', VS, NOW, [])?.choices).toHaveLength(1);
+  });
+
+  it('does not take an app that may not be kept, or a stamp that is no time, for the offer of one that may', () => {
+    expect(
+      withChoice(noUsage(), 'code', { key: 'x'.repeat(200), kind: 'shortcut' }, NOW, OFFERED),
+    ).toBeNull();
+    expect(
+      withChoice(noUsage(), 'code', { key: 'visual', kind: 'nothing' }, NOW, OFFERED),
+    ).toBeNull();
+    expect(withChoice(noUsage(), 'code', VS, Number.NaN, OFFERED)).toBeNull();
+  });
+});
+
 describe('withFolderUsed: a folder of the user\u2019s documents', () => {
   const ACME = { root: 'documents', parts: ['Clients', 'Acme'] };
 

@@ -92,15 +92,31 @@ describe('app.ts puts what Beekeeper learns and the pointing out in the bar in',
     expect(told[0]?.[0]).toContain('learned.modeChanged()');
   });
 
-  it('tells the pointing out of every turn of its switch, so that what was offered is not kept for one who turned it off and on again', () => {
+  it('tells the pointing out of every turn of learning and of its own switch, so that what was offered is not kept for one who turned either off and on again', () => {
     const told = everyNode(app).filter(
       (node): node is ts.IfStatement =>
         ts.isIfStatement(node) &&
         within(node, 'settings.onChange') &&
         node.thenStatement.getText(app).includes('learned.suggest.switched()'),
     );
+    // c-cor 002123 F1: a card that was drawn before learning was turned off is not the user's to answer: the pointing out needs it.
     expect(told.map((node) => node.expression.getText(app))).toEqual([
+      'next.memory.learn !== previous.memory.learn',
       'next.memory.suggestions !== previous.memory.suggestions',
     ]);
+  });
+
+  it('tells what is learned of the turn of learning, as well as the pointing out: a count that was begun before is not made after it', () => {
+    const [learn] = everyNode(app).filter(
+      (node): node is ts.IfStatement =>
+        ts.isIfStatement(node) &&
+        within(node, 'settings.onChange') &&
+        node.expression.getText(app) === 'next.memory.learn !== previous.memory.learn',
+    );
+    expect(learn).toBeDefined();
+    const calls = everyNode((learn as ts.IfStatement).thenStatement)
+      .filter(ts.isCallExpression)
+      .map((call) => call.expression.getText(app));
+    expect(calls.sort()).toEqual(['learned.modeChanged', 'learned.suggest.switched']);
   });
 });

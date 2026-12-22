@@ -1136,8 +1136,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
-    if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
+    if (next.memory.learn !== previous.memory.learn) {
+      learned.modeChanged();
+      learned.suggest.switched();
+    }
     // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
     if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
       queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));

@@ -1244,7 +1244,7 @@ What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is o
 before the newest thing that it kept is folded into the totals of its month (kept for 24 months), and an app, a folder or a pick last used more than 90 days before it is forgotten. What you decided of the preferences is never
 aged. A list says, in fixed words with a date and a count, what each tidying did, and can be cleared. It is the newest thing kept that sets the age, not the clock of the PC. It uses no model, has a timer only while learning is on,
 does nothing in a private session, and never reads, changes or forgets what you asked Beekeeper to remember (memories that use nearly the same words are only pointed out under the list of memories). `npm run verify:windows` runs
-one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
+one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
 
 1. In Settings > Memory switch the memory and **Learn from how I use Beekeeper** on. Say `remember that I prefer dark mode` and `remember that I prefer dark mode always`. Under the list of memories **Memories with nearly the same words**
    shows both, the earlier first, with when each was kept, and says that Beekeeper never changes a memory. Forget one of them: the block goes. Nothing was changed or forgotten by itself.
@@ -1253,12 +1253,17 @@ one check that a document with an old task and an old app is tidied and read aga
    announced by your screen reader.
 3. Say `open notepad` and `open calc` (close them), then press **Tidy up now** again: nothing is old, so nothing is forgotten, and the list says nothing (a tidying that does nothing adds no line).
 4. Switch learning off, press **Show what was learned**: the block says "Learning is off, so nothing is tidied." and **Tidy up now** is off. Start a private session (Settings > Guardian): **Tidy up now** and **Clear this list** are off.
-5. Optional, on a PC or a profile whose learned data you do not mind losing, to see a real tidying: with learning on, switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and
-   look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
-   what Beekeeper counted** and **Forget how my tasks ended**: the lines about them go with them. (A thing that was used while the clock was ahead stays later than today until the date catches up: this is why the step is optional.)
-6. Press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, and "Last tidied" is still shown.
-7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
-8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
+   Then end the private session and switch **Learn from how I use Beekeeper** on again, so that the next steps work.
+5. Optional, on a PC or a profile whose learned data you do not mind losing, to get a list to look at (the list is empty until a tidying has done something, and **Clear this list** is not there while it is empty): with learning on,
+   switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was
+   counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Do not forget anything yet: the list is needed for the next step. (A thing that was used while the clock was ahead
+   stays later than today until the date catches up: this is why the step is optional.)
+6. Only after step 5 (without it there is no list and no button: skip this step): press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, "Last tidied" is still shown, and the keyboard
+   focus is still in **Tidying up**.
+7. Only after step 5: set the date back, switch the automatic time on, and press **Forget what Beekeeper counted** and **Forget how my tasks ended**. (Forgetting them takes the lines of the list that are about them with it: that is why the
+   list is cleared first, in step 6, and why a list that was not cleared is empty after this step.)
+8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
+9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
 
 ### ME-14: Personalized recommendations based on previous interactions
 
