@@ -128,6 +128,13 @@ test.describe('The Hive', () => {
       });
       await cells.getByRole('button', { name: /Scout Bee/ }).click();
       await expect(settings.getByRole('list', { name: 'Steps' })).toContainText(/time/i);
+      // The cells are reached by the keyboard too: Tab to the next one, Enter to choose it.
+      await settings.keyboard.press('Tab');
+      const cellOfWorker = cells.getByRole('button', { name: /Worker Bee/ });
+      await expect(cellOfWorker).toBeFocused();
+      await settings.keyboard.press('Enter');
+      await expect(cellOfWorker).toHaveAttribute('aria-pressed', 'true');
+      await expect(settings.getByRole('list', { name: 'Steps' })).toContainText(/note/i);
       await expect(settings.getByRole('rowheader', { name: 'Scout Bee' })).toBeVisible();
       await expect(settings.getByRole('list', { name: 'Recent tasks' })).toContainText('2 bees');
     } finally {
