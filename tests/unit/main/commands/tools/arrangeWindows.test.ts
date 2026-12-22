@@ -277,3 +277,148 @@ describe('arranging windows from the bar', () => {
     );
   });
 });
+
+describe('what is said, and whether the bar goes away by itself, when windows are arranged and put back', () => {
+  const REFUSED = 'Windows refused (a program that runs as administrator cannot be moved)';
+
+  it('says "Done." and closes the bar when a window moved', async () => {
+    const w = world();
+    const result = await w.say('snap this window left');
+    expect(result.speech).toBe('Done.');
+    expect(result.autoCloseMs).toBe(3000);
+    expect(result.failed).toBeUndefined();
+  });
+
+  it('says that it could not arrange the windows, with the reason, and keeps the bar up, when every window was refused', async () => {
+    const w = world();
+    w.placer.answers.set('1', { ok: false, reason: 'refused' });
+    const result = await w.say('snap this window left');
+    const card = status(result.cards[0]);
+    expect(card.title).toBe('I could not arrange the windows');
+    expect(result.speech).toBe(`I could not arrange the windows. chrome: ${REFUSED}.`);
+    expect(result.autoCloseMs).toBeUndefined();
+    expect(result.failed).toBe(true);
+  });
+
+  it.each([
+    ['gone', { ok: false, reason: 'gone' }, 'it was closed'],
+    ['failed', { ok: false, reason: 'failed' }, 'it could not be moved'],
+    [
+      'not where it was put',
+      {
+        ok: false,
+        reason: 'not-where-put',
+        standing: {
+          state: 'normal',
+          frame: { x: 10, y: 10, width: 500, height: 400 },
+          resizable: true,
+          recoverable: true,
+          token: 'x',
+        },
+      },
+      'it did not stay where it was put (it has a size of its own)',
+    ],
+  ] as const)(
+    'does not say "Done." either when every window is %s',
+    async (_what, answer, problem) => {
+      const w = world();
+      w.placer.answers.set('1', answer);
+      w.placer.answers.set('2', answer);
+      const result = await w.say('put chrome and notepad side by side');
+      expect(result.speech).toBe(
+        `I could not arrange the windows. chrome: ${problem}. notepad: ${problem}.`,
+      );
+      expect(result.autoCloseMs).toBeUndefined();
+      expect(result.failed).toBe(true);
+    },
+  );
+
+  it('says that programs that were named have no window, and keeps the bar up, when nothing else was done', async () => {
+    const w = world({ windows: [listed('1', 'chrome'), listed('2', 'notepad')] });
+    w.placer.answers.set('1', { ok: false, reason: 'refused' });
+    const result = await w.say('put chrome and excel side by side');
+    expect(result.speech).toBe(
+      `I could not arrange the windows. chrome: ${REFUSED}. no window of excel to arrange.`,
+    );
+    expect(result.autoCloseMs).toBeUndefined();
+  });
+
+  it('says "Done." and closes the bar when at least one window moved, though another was refused, and the card still says which', async () => {
+    const w = world();
+    w.placer.answers.set('2', { ok: false, reason: 'refused' });
+    const result = await w.say('put chrome and notepad side by side');
+    expect(status(result.cards[0]).detail).toBe(`notepad: ${REFUSED}.`);
+    expect(result.speech).toBe('Done.');
+    expect(result.autoCloseMs).toBe(3000);
+    expect(result.failed).toBeUndefined();
+  });
+
+  it('says that the windows are there already, and closes the bar, when they are where they were asked to be', async () => {
+    const w = world();
+    await w.say('snap this window left');
+    const result = await w.say('snap this window left');
+    expect(status(result.cards[0]).title).toBe('Already there');
+    expect(result.speech).toBe('Already there.');
+    expect(result.autoCloseMs).toBe(3000);
+    expect(result.failed).toBeUndefined();
+  });
+
+  it('keeps the bar up, and says what was not done, when a window is there already and another was refused', async () => {
+    const w = world();
+    w.placer.add('1', { x: 0, y: 0, width: 960, height: 1040 });
+    w.placer.answers.set('2', { ok: false, reason: 'refused' });
+    const result = await w.say('put chrome and notepad side by side');
+    expect(status(result.cards[0]).title).toBe('Already there');
+    expect(result.speech).toBe(`Already there. notepad: ${REFUSED}.`);
+    expect(result.autoCloseMs).toBeUndefined();
+    expect(result.failed).toBeUndefined();
+  });
+
+  it('says "Done." and closes the bar when the windows were put back', async () => {
+    const w = world();
+    await w.say('put chrome and notepad side by side');
+    const result = await w.say('put my windows back');
+    expect(status(result.cards[0]).title).toBe('Put notepad and chrome back');
+    expect(result.speech).toBe('Done.');
+    expect(result.autoCloseMs).toBe(3000);
+    expect(result.failed).toBeUndefined();
+  });
+
+  it('says that it could not put the windows back, with the reason, and keeps the bar up, when no window was restored', async () => {
+    const w = world();
+    await w.say('snap this window left');
+    const chrome = w.placer.standings.get('1');
+    if (chrome === undefined) throw new Error('chrome is not there');
+    w.placer.standings.set('1', { ...chrome, frame: { ...chrome.frame, y: chrome.frame.y + 90 } });
+    const result = await w.say('put my windows back');
+    expect(status(result.cards[0]).title).toBe('I could not put the windows back');
+    expect(result.speech).toBe(
+      'I could not put the windows back. chrome moved since, so I left it where it is.',
+    );
+    expect(result.autoCloseMs).toBeUndefined();
+    expect(result.failed).toBe(true);
+  });
+
+  it('says that it could not put the windows back when Windows would not, and keeps the bar up', async () => {
+    const w = world();
+    await w.say('snap this window left');
+    w.placer.restore = () => Promise.resolve({ ok: false, reason: 'failed' });
+    const result = await w.say('put my windows back');
+    expect(result.speech).toBe('I could not put the windows back. chrome could not be put back.');
+    expect(result.autoCloseMs).toBeUndefined();
+    expect(result.failed).toBe(true);
+  });
+
+  it('says "Done." and closes the bar when at least one window was put back, though another was moved since', async () => {
+    const w = world();
+    await w.say('put chrome and notepad side by side');
+    const chrome = w.placer.standings.get('1');
+    if (chrome === undefined) throw new Error('chrome is not there');
+    w.placer.standings.set('1', { ...chrome, frame: { ...chrome.frame, y: chrome.frame.y + 90 } });
+    const result = await w.say('put my windows back');
+    expect(status(result.cards[0]).detail).toBe('chrome moved since, so I left it where it is.');
+    expect(result.speech).toBe('Done.');
+    expect(result.autoCloseMs).toBe(3000);
+    expect(result.failed).toBeUndefined();
+  });
+});

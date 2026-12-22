@@ -180,10 +180,12 @@ const HALTED: Readonly<Record<ArrangeRefusal, string>> = {
   off: 'Arranging windows was turned off while this was done, so the windows that were not reached were left as they are',
 };
 
-export function arrangedCard(
-  ctx: RunContext,
-  outcome: Extract<ArrangeOutcome, { ok: true }>,
-): Card {
+/** What came of an arrangement, counted as the card counts it: the windows that moved, those that were where they were asked to be already, and what could not be done. */
+function accountOf(outcome: Extract<ArrangeOutcome, { ok: true }>): {
+  moved: number;
+  there: number;
+  problems: string[];
+} {
   const problems = outcome.windows
     .filter(
       (window) =>
@@ -196,20 +198,33 @@ export function arrangedCard(
   if (outcome.missing.length > 0) {
     problems.push(`no window of ${namesOf(outcome.missing)} to arrange`);
   }
-  const moved = outcome.windows.filter((window) => window.result === 'moved').length;
-  const there = outcome.windows.filter((window) => window.result === 'unchanged').length;
+  return {
+    moved: outcome.windows.filter((window) => window.result === 'moved').length,
+    there: outcome.windows.filter((window) => window.result === 'unchanged').length,
+    problems,
+  };
+}
+
+const ARRANGE_FAILED = 'I could not arrange the windows';
+const ALREADY_THERE = 'Already there';
+
+export function arrangedCard(
+  ctx: RunContext,
+  outcome: Extract<ArrangeOutcome, { ok: true }>,
+): Card {
+  const { moved, there, problems } = accountOf(outcome);
   if (moved === 0 && there === 0) {
     return statusCard(ctx, {
       tone: 'warning',
       icon: 'warning',
-      title: 'I could not arrange the windows',
+      title: ARRANGE_FAILED,
       detail: problems.join('. ') + '.',
     });
   }
   return statusCard(ctx, {
     tone: problems.length === 0 ? 'success' : 'warning',
     icon: problems.length === 0 ? 'check' : 'warning',
-    title: moved === 0 ? 'Already there' : doneWords(outcome),
+    title: moved === 0 ? ALREADY_THERE : doneWords(outcome),
     ...(problems.length === 0 && moved > 0
       ? {}
       : {
@@ -222,6 +237,29 @@ export function arrangedCard(
   });
 }
 
+/** What is read aloud when a request ended, and what that means for the bar. */
+export interface Told {
+  speech: string;
+  /** The bar may go away by itself: a window was moved (or put back), or the windows were where they were asked to be and there is nothing else to read. */
+  closes: boolean;
+  /** None of what was asked was done. */
+  failed: boolean;
+}
+
+/**
+ * What is read aloud when windows were arranged. "Done." only when a window moved: when every window was refused, could not be moved or was gone, the words are those of the card (that it could not arrange the
+ * windows, and why), and the bar stays up for them to be read. Windows that were where they were asked to be already are told so.
+ */
+export function arrangedTold(outcome: Extract<ArrangeOutcome, { ok: true }>): Told {
+  const { moved, there, problems } = accountOf(outcome);
+  if (moved > 0) return { speech: 'Done.', closes: true, failed: false };
+  if (there > 0 && problems.length === 0) {
+    return { speech: `${ALREADY_THERE}.`, closes: true, failed: false };
+  }
+  const title = there > 0 ? ALREADY_THERE : ARRANGE_FAILED;
+  return { speech: `${title}. ${problems.join('. ')}.`, closes: false, failed: there === 0 };
+}
+
 const UNDO_PROBLEMS: Readonly<Record<Exclude<UndoResult, 'restored'>, string>> = {
   'moved-since': 'moved since, so I left it where it is',
   gone: 'was closed',
@@ -229,7 +267,11 @@ const UNDO_PROBLEMS: Readonly<Record<Exclude<UndoResult, 'restored'>, string>> =
   stopped: 'was not reached before the stop',
 };
 
-export function undoneCard(ctx: RunContext, outcome: Extract<UndoOutcome, { ok: true }>): Card {
+/** What came of putting windows back, counted as the card counts it: the windows that were put back, and what could not be done. */
+function undoAccountOf(outcome: Extract<UndoOutcome, { ok: true }>): {
+  restored: { app: string; result: UndoResult }[];
+  problems: string[];
+} {
   const restored = outcome.windows.filter((window) => window.result === 'restored');
   const problems = outcome.windows
     .filter(
@@ -239,11 +281,18 @@ export function undoneCard(ctx: RunContext, outcome: Extract<UndoOutcome, { ok: 
     )
     .map((window) => `${window.app} ${UNDO_PROBLEMS[window.result as keyof typeof UNDO_PROBLEMS]}`);
   if (outcome.halted !== undefined) problems.unshift(HALTED[outcome.halted]);
+  return { restored, problems };
+}
+
+const UNDO_FAILED = 'I could not put the windows back';
+
+export function undoneCard(ctx: RunContext, outcome: Extract<UndoOutcome, { ok: true }>): Card {
+  const { restored, problems } = undoAccountOf(outcome);
   if (restored.length === 0) {
     return statusCard(ctx, {
       tone: 'warning',
       icon: 'warning',
-      title: 'I could not put the windows back',
+      title: UNDO_FAILED,
       detail: problems.join('. ') + '.',
     });
   }
@@ -253,6 +302,13 @@ export function undoneCard(ctx: RunContext, outcome: Extract<UndoOutcome, { ok: 
     title: `Put ${namesOf(restored.map((window) => window.app))} back`,
     ...(problems.length === 0 ? {} : { detail: problems.join('. ') + '.' }),
   });
+}
+
+/** What is read aloud when windows were put back: "Done." only when a window was, and otherwise the words of the card (that it could not, and why) with the bar left up. */
+export function undoneTold(outcome: Extract<UndoOutcome, { ok: true }>): Told {
+  const { restored, problems } = undoAccountOf(outcome);
+  if (restored.length > 0) return { speech: 'Done.', closes: true, failed: false };
+  return { speech: `${UNDO_FAILED}. ${problems.join('. ')}.`, closes: false, failed: true };
 }
 
 export function nothingToUndoCard(ctx: RunContext): Card {
