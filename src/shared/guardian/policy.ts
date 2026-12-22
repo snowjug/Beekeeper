@@ -195,9 +195,24 @@ export function matchAppAccess(
 }
 
 /**
+ * The rules with every program that a rule's name stands for named too: a rule for "Google Chrome" holds for the window of "chrome". Only the rules that make things stricter are added to: an
+ * "allow" is not widened to programs that the user did not name.
+ */
+export function withProgramsNamed(
+  rules: readonly AppRule[],
+  programsOf: (app: string) => readonly string[],
+): AppRule[] {
+  return rules.flatMap((rule) =>
+    rule.access === 'allow'
+      ? [rule]
+      : [rule, ...programsOf(rule.app).map((app) => ({ ...rule, app }))],
+  );
+}
+
+/**
  * Whether a window is one an agent may not touch, and so may not look at either: a program on the built-in list
  * (whatever the rules say), or one that the user's rules say never. Guardian refuses a step in such a window as
- * "app-blocked" by the same test.
+ * "app-blocked" by the same test. `programsOf` gives the programs that a rule's name stands for.
  */
 export function isOffLimits(
   settings: Pick<GuardianSettings, 'appRules'>,
@@ -207,11 +222,11 @@ export function isOffLimits(
     titleCut?: boolean | undefined;
     also?: readonly string[] | undefined;
   },
+  programsOf?: (app: string) => readonly string[],
 ): boolean {
-  return (
-    isBuiltinBlockedApp(window.app, window.also) ||
-    matchAppAccess(settings.appRules, window) === 'never'
-  );
+  const rules =
+    programsOf === undefined ? settings.appRules : withProgramsNamed(settings.appRules, programsOf);
+  return isBuiltinBlockedApp(window.app, window.also) || matchAppAccess(rules, window) === 'never';
 }
 
 /** The most programs that one step is asked about at once: more than that is refused and never cut short. */

@@ -42,6 +42,9 @@ export interface RevokeMicrophoneDeps {
   grants: Pick<MicrophoneGrants, 'has'>;
   assistant: { hideImmediately(): boolean; preload(): void };
   openers: { openSettings(section: 'guardian'): void; openOnboarding(): void };
+  /** What shows that something listens: a page that is destroyed cannot turn it off. */
+  glow: { hideImmediately(): boolean };
+  tray: { setMicActive(active: boolean): void };
   /** The settings that switched it off, written to the disk; `notSaved` is what Settings says when they could not be. */
   settings: { flush(): Promise<boolean> };
   notSaved: string;
@@ -52,6 +55,8 @@ export function revokeMicrophone({
   grants,
   assistant,
   openers,
+  glow,
+  tray,
   settings,
   notSaved,
 }: RevokeMicrophoneDeps): void {
@@ -72,6 +77,8 @@ export function revokeMicrophone({
   }
   if (settingsPage) windows.destroy('settings');
   if (welcome) windows.destroy('onboarding');
+  glow.hideImmediately();
+  tray.setMicActive(false);
 
   // The bar is made again at once, hidden, so that the shortcut still shows it quickly.
   if (bar) assistant.preload();

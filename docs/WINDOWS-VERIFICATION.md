@@ -634,6 +634,11 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 ### VI-01: Translate a selection in place
 
+`npm run test:e2e` runs the flow of steps 1, 2 and 5 in the app with a model server of the test on this PC
+(`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
+original** and **Results** work, Esc closes, and a card number on the screen is never sent. What is left for a person is a
+real model, the scaling and the second monitor of step 1, and Narrator.
+
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
@@ -999,6 +1004,11 @@ Settings > Voice > **Live conversation** is off by default. It needs a cloud ser
 protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the models of Settings > AI with its key) or a local
 server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
 of this has met a real service or a real room.
+
+`npm run test:e2e` talks, in the app, with a realtime server of the test on this PC and Chromium's fake microphone
+(`tests/e2e/live.spec.ts`): the session asks for no tools, the microphone reaches the server, the words of its answer are
+shown, and both the button and the bar going away end the conversation. Sound, a real service and a room are the steps
+below.
 
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
    shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
@@ -1385,6 +1395,10 @@ word that you type (in the request or the first line of its answer, in any case)
 were made that way, when more than one way was used; a conversation is what it was whatever is shown, and its line says "2 of 4 requests" when some are hidden. The status line, which a screen reader reads, says how many
 requests and conversations are shown.
 
+`npm run test:e2e` runs, in the app over a `history.json` of the test (`tests/e2e/history.spec.ts`), the search and the
+**Voice** filter of steps 1 and 2, and the delete of a conversation of ME-03 step 2 (**Keep** has the focus, and the file
+no longer holds the words). The keyboard over the rows and Narrator stay manual.
+
 1. In the History of the bar, press Tab to the search box (**Search history**) and type `note`: the requests that have `note` in them (also `Notepad`, in any case) are listed with those letters marked, and the status line
    under the filter says how many requests there are. Type `zzz`: "Nothing matches your search." and "No requests."
 2. Clear the box and press **Voice**: only what was said is listed; a conversation that holds other requests says how many of its requests are shown ("2 of 4 requests"), and deleting it asks about all of them and says how
@@ -1527,17 +1541,17 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
-5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then read what is on my screen`: a step that works the screen is not one): the window says that `1 step of the task cannot be in a
+5. Ask for a task that has a step that a workflow cannot have (`open Notepad and then list my notes`: listing the notes is not one of the tools of a workflow): the window says that `1 step of the task cannot be in a
 workflow, and was left out.`
-6. Turn the switch off while the window is open (from the Settings window, which the window of Windows blocks: use `stop` by voice, or the tray, instead, and write down which of them closes it): the window closes by itself
-   and nothing is kept.
+6. Leave the Settings window open on Workflows and press **Keep as a workflow** on the card of a task that is not kept yet: the window of Windows belongs to the bar, so Settings can still be used. Turn **Keep tasks as workflows, and run them** off there:
+   the window closes by itself and nothing is kept. Turn it on again, open the window once more and say `stop`: it closes and nothing is kept.
 
 ### LE-03: Running a workflow, and what a long one looks like
 
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
-2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. With Guardian at **Ask for risky steps** (Settings > Guardian) no further question is
+   asked for the volume, which is a low risk; set **Ask every time** and run it again: Guardian asks before each step that changes something, with its usual question. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
    the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.

@@ -1,5 +1,5 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, type MutableRefObject } from 'react';
+import { useEffect, useRef, type MutableRefObject } from 'react';
 import { parseAccelerator, releasesAccelerator } from '@shared/hotkeys';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
@@ -55,8 +55,16 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
   const notice = useAssistantStore((state) => state.notice);
   const pending = useAssistantStore((state) => state.pending);
   const live = useAssistantStore((state) => state.live);
+  const noticeBox = useRef<HTMLDivElement>(null);
 
   usePushToTalk(onToggleListening);
+
+  // A notice is under the cards: what a press of the microphone says may be below what the bar shows, so it is brought into view. (jsdom has no `scrollIntoView`.)
+  useEffect(() => {
+    const box = noticeBox.current;
+    if (notice === null || box === null || typeof box.scrollIntoView !== 'function') return;
+    box.scrollIntoView({ block: 'nearest' });
+  }, [notice]);
 
   // Esc is the stop, whichever view is open (History has its Back button): it ends what runs for the user, speech and
   // listening too, and closes the bar. A first press that only left History would leave a task running.
@@ -120,6 +128,7 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
                   </AnimatePresence>
                   {notice ? (
                     <div
+                      ref={noticeBox}
                       role="status"
                       className="flex items-center gap-3 rounded-control bg-accent/12 px-3.5 py-2.5 text-[14px]"
                     >
