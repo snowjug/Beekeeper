@@ -65,6 +65,10 @@ const PROJECT_MARKS: ReadonlySet<string> = new Set([
   'makefile',
 ]);
 const PROGRAM_FILES = /\.(?:dll|sln|csproj|vbproj|vcxproj|psd1|psm1)$/;
+const EXECUTABLE = /\.exe$/;
+const INSTALLER = /\.(?:exe|msi|msix|appx)$/;
+/** The folders that sorting makes, which hold what was downloaded, installers among it, and are no program's: "Installers" and a month. */
+const SORTED_INTO = /^(?:installers|\d{4}-\d{2})$/i;
 /** Folders that are left for their name: what programs and games keep, and what PowerShell loads. */
 const USED_IN_PLACE: ReadonlySet<string> = new Set([
   'node_modules',
@@ -93,9 +97,19 @@ const LEFT: Partial<Record<SkipReason, LeftAlone>> = {
 
 const byName = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 
-/** The names in lower case of a folder that is a program or a project, by what is in it. */
-const usedInPlace = (names: ReadonlySet<string>): boolean =>
-  [...names].some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name));
+/**
+ * Whether a folder is a program's or a project's, by the names in it (in lower case): it has a mark of a project, a library or a project file, or a program (`.exe`) next to other things,
+ * which a program that needs no library has too. A folder that sorting makes, and one of installers only, is neither.
+ */
+const usedInPlace = (names: ReadonlySet<string>, folder: string): boolean => {
+  const list = [...names];
+  if (list.some((name) => PROJECT_MARKS.has(name) || PROGRAM_FILES.test(name))) return true;
+  return (
+    !SORTED_INTO.test(folder) &&
+    list.some((name) => EXECUTABLE.test(name)) &&
+    list.some((name) => !INSTALLER.test(name))
+  );
+};
 
 /** Whether a folder holds the pictures and scripts of a web page that was saved next to it ("page_files" by "page.htm"). */
 function savedPage(name: string, siblings: ReadonlySet<string>): boolean {
@@ -130,6 +144,8 @@ export async function scanForCopies(
     depth: number,
   ): Promise<LeftAlone | null> => {
     if (facts.hidden || name.startsWith('.')) return 'hidden';
+    // A folder that is only in the cloud: listing it fetches it.
+    if (facts.placeholder) return 'placeholder';
     if (nameProblem(name) !== null || !pathFits(path)) return 'name';
     if (USED_IN_PLACE.has(name.toLowerCase()) || savedPage(name, siblings)) return 'program';
     if (depth >= maxDepth) return 'deep';
@@ -172,7 +188,7 @@ export async function scanForCopies(
     }
     const siblings = new Set(names.map((name) => name.toLowerCase()));
     // The folder of the user's own choosing is looked at whatever is in it.
-    if (depth > 0 && usedInPlace(siblings)) {
+    if (depth > 0 && usedInPlace(siblings, win32.basename(path))) {
       count('program');
       continue;
     }
