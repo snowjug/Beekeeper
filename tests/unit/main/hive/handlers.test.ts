@@ -53,19 +53,20 @@ function setup() {
   const answer = vi.fn((_taskId: string, _questionId: number, _text: string | null) => true);
   const list = vi.fn((): TaskView[] => [VIEW]);
   const kept = vi.fn(() => 4);
+  const held = vi.fn(() => 2);
   const snapshot = vi.fn((): ActivitySnapshot => SNAPSHOT);
   const clear = vi.fn((): ActivitySnapshot => ({ ...SNAPSHOT, revision: 8 }));
   registerHiveHandlers({
     router: router as never,
     manager: { control, amend, answer, list },
-    monitor: { snapshot, clear, kept },
+    monitor: { snapshot, clear, kept, held },
   });
   const call = (channel: string, input?: unknown): unknown => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input, { role: 'assistant', sender: { id: 1 } });
   };
-  return { handlers, control, amend, answer, list, snapshot, clear, kept, call };
+  return { handlers, control, amend, answer, list, snapshot, clear, kept, held, call };
 }
 
 describe('the IPC of the Queen', () => {
@@ -184,10 +185,11 @@ describe('the IPC of the Queen', () => {
     expect(snapshot).toHaveBeenCalledTimes(1);
   });
 
-  it('says how many records are kept, and no more than that: the Privacy page asks it and is not sent the tasks', () => {
-    const { call, snapshot, kept } = setup();
-    expect(call('hive:kept')).toEqual({ kept: 4 });
+  it('says how many records are kept and how many tasks that ended are held, and no more than those two numbers: the Privacy page asks it and is not sent the tasks', () => {
+    const { call, snapshot, kept, held } = setup();
+    expect(call('hive:kept')).toEqual({ kept: 4, held: 2 });
     expect(kept).toHaveBeenCalledTimes(1);
+    expect(held).toHaveBeenCalledTimes(1);
     expect(snapshot).not.toHaveBeenCalled();
   });
 

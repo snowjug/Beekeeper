@@ -787,6 +787,30 @@ describe('how the tasks of this session went', () => {
     expect(screen.getByRole('button', { name: 'Clear the record' })).toBeDisabled();
     h.stop();
   });
+
+  it('has nothing to clear when only the task that runs is listed and nothing is kept: a task that runs is not forgotten by a clear', async () => {
+    const h = await open(snap({ tasks: [live('task-1')] }));
+    await screen.findByText('Nothing recorded yet');
+    expect(screen.getByRole('button', { name: 'Clear the record' })).toBeDisabled();
+    h.stop();
+  });
+
+  it('can forget the tasks that ended when no record was made of them (the history is off): the button is not disabled for that, and the clear is asked', async () => {
+    const user = userEvent.setup();
+    const ended = live('task-z', { state: 'succeeded', endedAt: 1_100_000 });
+    const h = await open(snap({ tasks: [ended], recording: false, kept: 0 }), {
+      'hive:clearActivity': () => snap(),
+    });
+    await screen.findByText('Nothing recorded yet');
+    const button = screen.getByRole('button', { name: 'Clear the record' });
+    expect(button).toBeEnabled();
+
+    await user.click(button);
+    await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+
+    await waitFor(() => expect(h.inputsOf('hive:clearActivity')).toHaveLength(1));
+    h.stop();
+  });
 });
 
 describe('what a change of the task does to the page', () => {

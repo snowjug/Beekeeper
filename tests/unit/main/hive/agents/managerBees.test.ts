@@ -260,6 +260,31 @@ describe('what the manager hands to the runtime of the bees', () => {
   });
 });
 
+// AG-15: a page that is told when the history is given the end of a task must see the task among those that ended: it is listed before the history is told, so that it does not leave the page for a moment.
+describe('the task that ended, as it is listed when the history is given its end', () => {
+  it('is already listed as ended, so that a snapshot that the history makes at that moment has it', async () => {
+    const holder: { tasks?: TaskManager } = {};
+    let listed: string[] | undefined;
+    const { tasks } = manager(
+      () => () => Promise.resolve(answer('Ok.')),
+      { now: 1_000_000 },
+      {
+        activity: {
+          recording: () => () => {
+            listed = (holder.tasks?.overview() ?? []).map((one) => one.view.state);
+          },
+        },
+      },
+    );
+    holder.tasks = tasks;
+
+    tasks.start('Plan my morning');
+    await tasks.idle();
+
+    expect(listed).toEqual(['succeeded']);
+  });
+});
+
 // AG-15: a task that began in public and was made private by Guardian when a part of it was handed to a bee during a private session (the tree of the request keeps it) is private for everything that
 // looks at tasks: the monitor of the Hive, what is kept of the tasks that ended, the history and the listeners.
 describe('a task that Guardian made private when a part was handed to a bee', () => {
