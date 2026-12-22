@@ -3,10 +3,11 @@
  * a link (a junction, which could lead anywhere); and nothing stays of a report that could not be written whole, or that was no longer to be written: the one who asked is asked again
  * right before the file is made and once it is written (c-sec 075047 F1), since the folder is looked at first and a stop or read-only mode can come meanwhile.
  */
-import { lstat, mkdir, open, rm } from 'node:fs/promises';
-import { basename, join, win32 } from 'node:path';
+import { lstat, mkdir, open, readlink, rm } from 'node:fs/promises';
+import { basename, dirname, join, win32 } from 'node:path';
 import { ReportStays, type ReportStore } from '../hive/doctor/ports';
-import type { DriveKind, DrivePort } from '../system/drives';
+import { leadsAway } from '../hive/files/disk';
+import type { DrivePort } from '../system/drives';
 
 /** How many reports of one name may be there: more is a mistake of something else. */
 const MAX_SAME_NAME = 20;
@@ -44,9 +45,16 @@ export const DISK_REPORT_FILES: ReportFiles = {
 export interface ReportStoreDeps {
   /** The folder of the user's documents, asked at every use. */
   documents: () => string;
+  /**
+   * The same folder as Windows has it now, or null when it cannot be told: Electron asks Windows once and keeps the answer while it runs, so a folder moved since (to OneDrive, to
+   * another drive) is learnt from here, at each check of the doctor. A report goes to the folder that the question about it named.
+   */
+  current?: (signal?: AbortSignal) => Promise<string | null>;
   files?: ReportFiles;
   /** What kind of drive a root is, so that a mapped network drive is said to be one (c-win 085514 F2). */
   drives?: DrivePort;
+  /** Where a link leads, to see whether Documents is reached through one that goes to a share. */
+  readLink?: (path: string) => Promise<unknown>;
   sleep?: (milliseconds: number) => Promise<void>;
 }
 
@@ -55,21 +63,55 @@ const RETRY_DELAYS_MS = [20, 40, 80, 160, 320, 320] as const;
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 export function createReportStore(deps: ReportStoreDeps): ReportStore {
-  const folder = (): string => join(deps.documents(), 'Beekeeper', 'Reports');
+  // Where Documents is: as Windows said it at the last check, or else as Electron has it.
+  let moved: string | null = null;
+  const folder = (): string => join(moved ?? deps.documents(), 'Beekeeper', 'Reports');
   const files = deps.files ?? DISK_REPORT_FILES;
   const sleep =
     deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
-  // What kind of drive each root that Documents has been on is: looked at the start, at each check and at every question, since the question is asked at once.
-  const kinds = new Map<string, DriveKind>();
-  const look = (): void => {
+  // Whether each folder that reports have had is on a network drive, or is reached by a link that leads to one (or to somewhere that cannot be told): looked at the start and
+  // at each check, since the question about a report is asked at once. 'unknown' when Windows cannot say what drive it is on. Never rejects: what Windows cannot say now is
+  // left as it was known.
+  const network = new Map<string, boolean | 'unknown'>();
+  // Those that a link leads into OneDrive, which the path itself does not show (c-sec 224812 F1).
+  const synced = new Set<string>();
+  const learnDrive = async (documents?: string): Promise<void> => {
+    const { drives } = deps;
+    if (drives === undefined) return;
     try {
-      const root = win32.parse(folder()).root;
-      void deps.drives?.kindOf(root).then((kind) => kinds.set(root, kind));
+      const reports = join(documents ?? moved ?? deps.documents(), 'Beekeeper', 'Reports');
+      const kind = await drives.kindOf(win32.parse(reports).root);
+      let oneDrive = false;
+      const follow = async (path: string): Promise<unknown> => {
+        const target = await (deps.readLink ?? readlink)(path);
+        oneDrive ||= typeof target === 'string' && /onedrive/i.test(target);
+        return target;
+      };
+      // Links are followed only from a disk of this PC, and only by what is read of each: nothing on a share is asked (the security review of the phase gate).
+      network.set(
+        reports,
+        kind === 'local'
+          ? await leadsAway(reports, follow, drives)
+          : kind === 'remote'
+            ? true
+            : 'unknown',
+      );
+      if (oneDrive) synced.add(reports);
+      else synced.delete(reports);
     } catch {
-      // Windows cannot say where Documents is just now: nothing is learnt, and a check goes on.
+      // Windows cannot say where Documents is, or what its drive is: nothing is learnt, and a check goes on.
     }
   };
-  look();
+  void learnDrive();
+  // Numbered, so that a look that answers late does not put back a folder that a later one saw moved.
+  let looks = 0;
+  const look = async (signal?: AbortSignal): Promise<void> => {
+    const number = (looks += 1);
+    const now = deps.current === undefined ? null : await deps.current(signal).catch(() => null);
+    // The drive of a folder that moved is known before the folder is taken, so that no question names a folder whose drive is not known.
+    await learnDrive(now ?? undefined);
+    if (now !== null && number === looks) moved = now;
+  };
 
   /** Removes a file of the store, again while Windows holds it; a file that stays is told, never taken for one that is gone (c-sec 094625 F1, c-win 085514 F1). */
   async function remove(path: string): Promise<void> {
@@ -106,17 +148,15 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   return {
     folder,
     look,
-    remote: () => {
-      look();
-      return kinds.get(win32.parse(folder()).root) === 'remote';
-    },
-    async save(name, text, guard) {
+    remote: () => network.get(folder()) ?? false,
+    synced: () => synced.has(folder()),
+    async save(name, text, guard, planned) {
       const mayWrite = async (): Promise<boolean> =>
         !guard.signal.aborted && (await guard.mayWrite()) && !guard.signal.aborted;
       if (!(await mayWrite())) return null;
-      const reports = folder();
+      const reports = planned ?? folder();
       // Each folder is looked at before anything is made in it, so that nothing is made through a link (c-win 085514 F3).
-      for (const part of [join(deps.documents(), 'Beekeeper'), reports]) {
+      for (const part of [dirname(reports), reports]) {
         await files.mkdir(part);
         const found = await files.lstat(part);
         if (found.isSymbolicLink() || !found.isDirectory()) {

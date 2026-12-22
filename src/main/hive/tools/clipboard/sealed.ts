@@ -147,6 +147,11 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
     return removed;
   }
 
+  /** What an earlier run left is removed as the files are first read, with a list or without one: a copy that will not go is known before anything is written. */
+  async function removeWhatAnEarlierRunLeft(): Promise<void> {
+    if (asked === 0) await removeLeftovers();
+  }
+
   /** Runs one thing at a time, in the order in which the calls were made. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
     const turn = queue.then(work);
@@ -197,6 +202,8 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
       leftBehind = true;
       return found;
     }
+    // A copy that a key of before sealed may still be there: it goes before a new one is made, or it is said to be there.
+    await removeLeftovers();
     const key = Buffer.from(deps.random(KEY_BYTES));
     let sealed: string;
     try {
@@ -225,9 +232,9 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
       if (leftBehind) await removeLeftovers();
     } catch (error) {
       failed = true;
-      // The file that was being made may still be there.
-      leftBehind = true;
       logger.warn('The clipboard history could not be written', failureForLog(error));
+      // The file that was being made may still be there: it is tried again now, and the page says so when it stays.
+      await removeLeftovers();
     }
   }
 
@@ -236,13 +243,15 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
       return inTurn(async (): Promise<StorageLoad> => {
         try {
           const bin = await deps.files.read('clipboard.bin');
-          if (bin === null) return { state: 'absent' };
+          if (bin === null) {
+            await removeWhatAnEarlierRunLeft();
+            return { state: 'absent' };
+          }
           const key = known ?? (await readKey());
           if (key === null) return { state: 'damaged' };
           if (key === 'unusable')
             return canSeal() ? { state: 'damaged' } : { state: 'unavailable' };
-          // What an earlier run left is removed as its key is first taken up: a copy that will not go is known before anything is written.
-          if (known === null && asked === 0) await removeLeftovers();
+          await removeWhatAnEarlierRunLeft();
           known = key;
           const opened = openItems(bin, key);
           return opened.ok ? { state: 'ready', items: opened.items } : { state: 'damaged' };

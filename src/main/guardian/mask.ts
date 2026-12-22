@@ -88,27 +88,69 @@ function rewrite(
 const MAX_KEY_CHARS = 8_000;
 
 const KEY_BEGINS = /-----BEGIN [A-Z0-9 ]{0,30}PRIVATE KEY(?: BLOCK)?-----/g;
-const KEY_BODY = /^[A-Za-z0-9+/=\s]*/;
+/** The lines such as "Proc-Type: 4,ENCRYPTED" that may stand before the body, and the body. */
+const KEY_HEADERS = /(?:\s*[A-Za-z][A-Za-z0-9-]*:[^\n]*)*/y;
+const KEY_BODY = /[A-Za-z0-9+/=\s]*/y;
 
-/** The private keys of a text: from the first line to its own last line (`END` of the same kind), or, where that is missing, to the end of what reads as its body. */
+/** Where the body of a private key that begins at `from` ends, however long it is: the last character of it that is not a blank. */
+function bodyEnd(text: string, from: number): number {
+  KEY_HEADERS.lastIndex = from;
+  KEY_BODY.lastIndex = from + (KEY_HEADERS.exec(text)?.[0].length ?? 0);
+  KEY_BODY.exec(text);
+  let end = KEY_BODY.lastIndex;
+  while (end > from && /\s/.test(text[end - 1] ?? '')) end -= 1;
+  return end;
+}
+
+/**
+ * The private keys of a text: from the first line to its own last line (`END` of the same kind), or, where that is missing, to the end of what reads as its body. A key that is longer than what is
+ * looked at for its last line is taken as far as its body goes, with its last line where that follows.
+ */
 function hidePrivateKeys(text: string, hide: Hide): string {
   let out = '';
   let kept = 0;
   for (const begin of text.matchAll(KEY_BEGINS)) {
     if (begin.index < kept) continue;
     const from = begin.index + begin[0].length;
-    const limit = Math.min(text.length, from + MAX_KEY_CHARS);
     const footer = begin[0].replace('BEGIN', 'END');
     const last = text.indexOf(footer, from);
-    const stop =
-      last !== -1 && last < limit
-        ? last + footer.length
-        : from + (KEY_BODY.exec(text.slice(from, limit))?.[0].trimEnd().length ?? 0);
+    let stop: number;
+    if (last !== -1 && last < from + MAX_KEY_CHARS) {
+      stop = last + footer.length;
+    } else {
+      const body = bodyEnd(text, from);
+      const after = body + (/^\s*/.exec(text.slice(body, body + 100))?.[0].length ?? 0);
+      stop = text.startsWith(footer, after) ? after + footer.length : body;
+    }
     out += `${text.slice(kept, begin.index)}${hide('key')}`;
     if (hide.keepLines) out += text.slice(begin.index, stop).replace(/[^\n]/g, '');
     kept = stop;
   }
   return kept === 0 ? text : `${out}${text.slice(kept)}`;
+}
+
+const KEY_END = /-----END [A-Z0-9 ]{0,30}PRIVATE KEY(?: BLOCK)?-----/;
+/** A line of the body of a key, or an empty one, once it is trimmed. */
+const BODY_LINE = /^[A-Za-z0-9+/=]*$/;
+
+/** The end of a private key whose first line is not there (the output of a command was cut before it): the lines before it that read as its body go with it. */
+function hideKeyTails(text: string, hide: Hide): string {
+  if (!KEY_END.test(text)) return text;
+  const lines = text.split('\n');
+  // What stands before an end that was dealt with is not walked over again.
+  let floor = 0;
+  for (let at = 0; at < lines.length; at += 1) {
+    const line = lines[at] ?? '';
+    const end = KEY_END.exec(line);
+    if (end === null || !BODY_LINE.test(line.slice(0, end.index).trim())) continue;
+    let first = at;
+    while (first > floor && BODY_LINE.test((lines[first - 1] ?? '').trim())) first -= 1;
+    lines.fill('', first, at + 1);
+    lines[first] = hide('key');
+    lines[at] = `${lines[at] ?? ''}${line.slice(end.index + end[0].length)}`;
+    floor = at + 1;
+  }
+  return lines.join('\n');
 }
 
 /** Keys that have a shape of their own. */
@@ -435,6 +477,7 @@ function hideAccounts(text: string, hide: Hide): string {
 
 const PASSES: ReadonlyArray<Pass> = [
   hidePrivateKeys,
+  hideKeyTails,
   (text, hide) =>
     KNOWN_KEYS.reduce((now, pattern) => now.replace(pattern, () => hide('key')), text),
   hideAuthorization,
@@ -481,6 +524,61 @@ export function hideSensitive(text: string, options: { keepLines?: boolean } = {
 export function hideJoined(text: string): string {
   const joined = hideSensitive(stripHidden(text).replace(/\s+/g, ' '));
   return joined.count === 0 ? text : joined.text;
+}
+
+/** The most lines with words that a value is looked for over, as a card number whose groups each stand on a line of their own. */
+const MOST_LINES = 8;
+
+/**
+ * The lines of each value that runs over lines: of every run of lines that reads differently joined than cut in two after its first line and before its last, all of them, and each line that
+ * reads differently once its wide blanks are one. A value on one line reads the same either way. A blank line is no part of a value and not one of the lines that it is looked for over: a run is
+ * of lines with words, and takes the blank ones between them with it.
+ */
+export function linesOfSplitValues(lines: readonly string[]): Set<number> {
+  const seen = new Map<string, string>();
+  // Blanks at the ends of a line are no part of a value either: a run is joined with each stretch of them as one blank.
+  const joined = (parts: readonly string[]): string => parts.join(' ').replace(/\s+/g, ' ').trim();
+  const hidden = (run: readonly string[]): string => {
+    const text = joined(run);
+    let told = seen.get(text);
+    if (told === undefined) {
+      told = hideSensitive(text).text;
+      seen.set(text, told);
+    }
+    return told;
+  };
+  const worded = lines.flatMap((line, at) => (line.trim() === '' ? [] : [at]));
+  const found = new Set<number>();
+  for (let first = 0; first < worded.length; first += 1) {
+    const start = worded[first] ?? 0;
+    const line = lines.slice(start, start + 1);
+    if (hidden(line) !== joined([hideSensitive(line.join('')).text])) found.add(start);
+    for (let end = first + 2; end <= Math.min(worded.length, first + MOST_LINES); end += 1) {
+      const run = worded.slice(first, end).map((at) => lines[at] ?? '');
+      const whole = hidden(run);
+      if (
+        whole !== joined([hidden(run.slice(0, 1)), hidden(run.slice(1))]) &&
+        whole !== joined([hidden(run.slice(0, -1)), hidden(run.slice(-1))])
+      ) {
+        for (let at = start; at <= (worded[end - 1] ?? start); at += 1) found.add(at);
+      }
+    }
+  }
+  return found;
+}
+
+/**
+ * The lines of a text from `from` on with what is hidden from tasks hidden, as many lines as before. A value that begins before them (a private key) is looked for in all of the text, and one that
+ * runs over lines in those lines and the ones before them as they were written: each of its lines is hidden whole.
+ */
+export function hideLines(lines: readonly string[], from = 0): string[] {
+  let start = from;
+  for (let words = 0; start > 0 && words < MOST_LINES; start -= 1) {
+    if ((lines[start - 1] ?? '').trim() !== '') words += 1;
+  }
+  const over = linesOfSplitValues(lines.slice(start));
+  const whole = hideSensitive(lines.join('\n'), { keepLines: true }).text.split('\n').slice(from);
+  return whole.map((line, at) => (over.has(from - start + at) ? '[hidden]' : line));
 }
 
 /** What was hidden, for the audit log: how many of what, and nothing of the values. */

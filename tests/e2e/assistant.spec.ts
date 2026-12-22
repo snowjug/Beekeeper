@@ -1,4 +1,4 @@
-import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
@@ -6,6 +6,20 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildBoxApps } from '../windows/tools2/boxApp';
 import { expect, launchApp, openAssistant, test } from './fixtures';
+
+/** How the window of a box app stands, as the app last wrote it down. */
+function standing(file: string) {
+  const [state = '', left, top, width, height] = existsSync(`${file}.window`)
+    ? readFileSync(`${file}.window`, 'utf8').split(' ')
+    : [];
+  return {
+    state,
+    left: Number(left),
+    top: Number(top),
+    width: Number(width),
+    height: Number(height),
+  };
+}
 
 test.describe('assistant bar', () => {
   test('opens, answers "what time is it" and "calculate 15% of 2400"', async ({ launched }) => {
@@ -134,11 +148,19 @@ test.describe('assistant bar', () => {
       const question = page.locator('[data-card-kind="confirm"]');
       await expect(question).toContainText('Paste into bkverifyto?');
       await question.getByRole('button', { name: 'Paste' }).click();
-      const refused = page.getByText('I could not bring bkverifyto to the front');
-      await expect(page.getByText('Sent to bkverifyto').or(refused)).toBeVisible();
+      // The card, not the line that is read aloud, which says the same words.
+      const card = page.locator('[data-card-kind="status"]');
+      const refused = card.getByText('I could not bring bkverifyto to the front', { exact: true });
+      await expect(card.getByText('Sent to bkverifyto', { exact: true }).or(refused)).toBeVisible();
       // Windows may not let the bar bring a window forward when a test, not a person, pressed the button.
       test.skip(await refused.isVisible(), 'Windows did not bring the window forward.');
-      await expect.poll(() => (existsSync(pasted) ? readFileSync(pasted, 'utf8') : '')).toBe(words);
+      // What did not arrive is told with what the window noted, so that a failure says why.
+      await expect
+        .poll(() => {
+          const got = existsSync(pasted) ? readFileSync(pasted, 'utf8') : '';
+          return got === words ? got : `${JSON.stringify(got)}\n${apps.said(pasted)}`;
+        })
+        .toBe(words);
     } finally {
       await launched.close();
       await apps.dispose();
@@ -155,18 +177,7 @@ test.describe('assistant bar', () => {
     const launched = await launchApp({
       settings: { tools: { windows: true, focus: true, focusApps: ['bkverifyfrom'] } },
     });
-    const where = (file = box) => {
-      const [state = '', left, top, width, height] = existsSync(`${file}.window`)
-        ? readFileSync(`${file}.window`, 'utf8').split(' ')
-        : [];
-      return {
-        state,
-        left: Number(left),
-        top: Number(top),
-        width: Number(width),
-        height: Number(height),
-      };
-    };
+    const where = (file = box) => standing(file);
     const ask = async (text: string) => {
       const page = await openAssistant(launched.app);
       const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
@@ -208,7 +219,9 @@ test.describe('assistant bar', () => {
       await ask('start focus mode');
       await expect.poll(() => where().state).toBe('Minimized');
       const page = await ask('end focus');
-      await expect(page.getByText('Focus ended')).toBeVisible();
+      await expect(
+        page.locator('[data-card-kind="status"]').getByText(/^Focus ended/),
+      ).toBeVisible();
       // Beekeeper does not bring windows back: it stays where focus put it, and a window of the program that opens now is left alone.
       expect(where().state).toBe('Minimized');
       apps.start('bkverifyfrom', 'beekeeper e2e second window', 'paste', second);
@@ -219,6 +232,95 @@ test.describe('assistant bar', () => {
     } finally {
       await launched.close();
       await apps.dispose();
+    }
+  });
+
+  // Wiring on Windows: a workspace opens a program by its shortcut in the Start menu and puts its window in its place, and saving names a window as the Start menu does.
+  test('[TO-11] starts a workspace from the Start menu, puts its window in its place, and saves it by that name', async () => {
+    test.skip(
+      process.platform !== 'win32',
+      'The program that the workspace opens is compiled by Windows.',
+    );
+    const apps = buildBoxApps(['bkverifyws']);
+    const box = apps.file('workspace.txt');
+    writeFileSync(box, '', 'utf8');
+    // A Start menu of our own, so that the real one is not touched: the app reads the one of the user from %APPDATA%.
+    const appData = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-appdata-'));
+    const programs = join(appData, 'Microsoft', 'Windows', 'Start Menu', 'Programs');
+    mkdirSync(programs, { recursive: true });
+    const link = join(programs, 'Beekeeper Verify.lnk');
+    apps.shortcut(link, 'bkverifyws', 'beekeeper e2e workspace', 'paste', box);
+    const userData = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-'));
+    writeFileSync(
+      join(userData, 'settings.json'),
+      JSON.stringify({
+        onboarding: { completed: true },
+        voice: { ttsEnabled: false, earcons: false },
+        tools: { workspaces: true, windows: true },
+      }),
+    );
+    writeFileSync(
+      join(userData, 'workspaces.json'),
+      JSON.stringify({
+        version: 1,
+        workspaces: [
+          {
+            id: '5a1e7a3c-2f4b-4c1d-8e9a-6b7c8d9e0f1a',
+            name: 'verify',
+            items: [{ kind: 'app', app: 'Beekeeper Verify', slot: 'left' }],
+          },
+        ],
+      }),
+    );
+    const launched = await launchApp({ userData, env: { APPDATA: appData } });
+    const ask = async (text: string) => {
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill(text);
+      await input.press('Enter');
+      return page;
+    };
+    try {
+      const page = await ask('start my verify workspace');
+      const question = page.locator('[data-card-kind="confirm"]');
+      await expect(question).toContainText('Start the verify workspace?');
+      await question.getByRole('button', { name: 'Start it' }).click();
+      const card = page.locator('[data-card-kind="status"]');
+      await expect(card.getByText('Opened the verify workspace', { exact: true })).toBeVisible({
+        timeout: 30_000,
+      });
+      await expect.poll(() => existsSync(`${box}.shown`), { timeout: 30_000 }).toBe(true);
+      const at = standing(box);
+      const area = await launched.app.evaluate(
+        ({ screen }, point) => screen.getDisplayNearestPoint(point).workArea,
+        { x: Math.round(at.left + at.width / 2), y: Math.round(at.top + at.height / 2) },
+      );
+      await expect
+        .poll(() => {
+          const { left, width } = standing(box);
+          return Math.abs(left - area.x) <= 16 && Math.abs(width - area.width / 2) <= 24;
+        })
+        .toBe(true);
+      // Back to where it opened, with the width that the box app gives its window.
+      await ask('put my windows back');
+      await expect
+        .poll(() => {
+          const { state, width } = standing(box);
+          return state === 'Normal' && Math.abs(width - 480) <= 2;
+        })
+        .toBe(true);
+      const saved = await ask('save my windows as captured');
+      await expect(
+        saved
+          .locator('[data-card-kind="status"]')
+          .filter({ hasText: 'Saved the captured workspace' }),
+      ).toContainText('Beekeeper Verify');
+    } finally {
+      await launched.close();
+      apps.stopOpened(box);
+      await apps.dispose();
+      rmSync(appData, { recursive: true, force: true });
+      rmSync(userData, { recursive: true, force: true });
     }
   });
 

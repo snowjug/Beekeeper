@@ -14,6 +14,7 @@ import {
 } from '@main/hive/extras/context/compose';
 import { contextCodec } from '@main/hive/extras/context/codec';
 import { restoredFrom, type OwedMark } from '@main/hive/extras/context/keeper';
+import { MemoryWriteError } from '@main/memory/ports';
 import type { SecretCipher } from '@main/services/secureKeys';
 import { createFakeLogger } from '../../../commands/helpers';
 import { FakeFiles } from '../support/fakes';
@@ -491,6 +492,105 @@ describe('the kept conversation', () => {
     expect(w.mark.read()).toBeNull();
     expect(w.files.stored.size).toBe(0);
   });
+
+  /** Marks that are read in order, of which the last `stuck` cannot be taken away: the `others` before them fill what a document names. */
+  function fullOfMarks(stuck: number, others = 16) {
+    const tokens = new Set<string>();
+    const held = Array.from({ length: stuck }, (_, at) => `ffff-${String(at).padStart(2, '0')}`);
+    const mark: OwedMark = {
+      set: (token) => tokens.add(token),
+      clear: () => {
+        for (const token of tokens) if (!held.includes(token)) tokens.delete(token);
+        if (tokens.size > 0) throw new Error('EBUSY');
+      },
+      read: () => (tokens.size === 0 ? null : [...tokens].sort()),
+    };
+    for (const token of held) mark.set(token);
+    for (let at = 0; at < others; at += 1) mark.set(`0000-${String(at).padStart(2, '0')}`);
+    return mark;
+  }
+
+  it.each([
+    ['one mark is held', 1, false],
+    ['more marks are held than a document names', 17, true],
+  ])(
+    'names the marks that stay after a write, also when those before them filled the document: %s (c-adv 205228 F2)',
+    async (_what, stuck, unkept) => {
+      const mark = fullOfMarks(stuck);
+      const w = setup(new FakeFiles(), mark);
+      w.state.turns = [turn('b')];
+      await w.keeper.sync();
+      expect(await w.keeper.unkept()).toBe(unkept);
+      const back = await restart(w.files, [row('b'), row('a')], NOW + MINUTE, mark);
+      expect(back.map((one) => one.historyId)).toEqual(unkept ? [] : ['b']);
+    },
+  );
+
+  it.each([
+    ['could not be made', { fail: new Error('EBUSY') }, []],
+    [
+      'may or may not have been made',
+      { replaceThenFail: new MemoryWriteError('unknown-outcome', 'the flush failed') },
+      ['b'],
+    ],
+  ])(
+    'keeps what it wrote when the write that names the mark that stayed %s (c-win 223349 F1)',
+    async (_how, second, back) => {
+      const mark = fullOfMarks(1);
+      const w = setup(new FakeFiles(), mark);
+      w.state.turns = [turn('b')];
+      w.files.plan('memory.bin', 'ok', second);
+      await w.keeper.sync();
+      expect(w.state.removed).toBe(0);
+      expect(w.files.stored.has('memory.bin')).toBe(true);
+      expect(await w.keeper.unkept()).toBe(true);
+      const restored = await restart(w.files, [row('b'), row('a')], NOW + MINUTE, mark);
+      expect(restored.map((one) => one.historyId)).toEqual(back);
+    },
+  );
+
+  it('erases what it wrote when a private session begins while a mark that stayed is being named', async () => {
+    const mark = fullOfMarks(1);
+    const w = setup(new FakeFiles(), mark);
+    w.state.turns = [turn('b')];
+    let release = (): void => undefined;
+    w.files.plan('memory.bin', 'ok', { wait: new Promise<void>((done) => (release = done)) });
+    void w.keeper.sync();
+    await vi.waitFor(() => expect(w.files.active).toBe(1));
+    w.state.isPrivate = true;
+    release();
+    expect(await w.keeper.unkept()).toBe(false);
+    expect(w.files.stored.size).toBe(0);
+  });
+
+  it.each([
+    ['right after it was written', 0, 0],
+    ['while the mark that stayed is being named', 16, 1],
+  ])(
+    'keeps the marks named in what it wrote when the folder of the marks cannot be listed %s (c-win 223349 F2)',
+    async (_when, others, listed) => {
+      const stuck = fullOfMarks(1, others);
+      // After the marks were cleared the folder is listed `listed` times, and then another program holds it.
+      let listings: number | null = null;
+      const mark: OwedMark = {
+        ...stuck,
+        clear: () => {
+          listings = 0;
+          stuck.clear();
+        },
+        read: () => {
+          if (listings === null) return stuck.read();
+          listings += 1;
+          return listings > listed ? [''] : stuck.read();
+        },
+      };
+      const w = setup(new FakeFiles(), mark);
+      w.state.turns = [turn('b')];
+      await w.keeper.sync();
+      const restored = await restart(w.files, [row('b')], NOW + MINUTE, stuck);
+      expect(restored.map((one) => one.historyId)).toEqual(['b']);
+    },
+  );
 
   it('erases what it should even when the mark of the erase cannot be written', async () => {
     const mark = fakeMark();

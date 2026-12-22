@@ -42,6 +42,7 @@ import {
   parsePrograms,
   parseServices,
   parseStartup,
+  parseDocuments,
   parseStartupOff,
 } from '@main/doctor/replies';
 import { parseScriptReply } from '@main/system/powershell';
@@ -64,6 +65,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-startup-off.ps1',
   'doctor-background.ps1',
   'doctor-activity.ps1',
+  'doctor-documents.ps1',
 ];
 
 describe('the scripts of the doctor, as text', () => {
@@ -100,6 +102,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-startup-off.ps1',
       'doctor-background.ps1',
       'doctor-activity.ps1',
+      'doctor-documents.ps1',
     ]) {
       const code = readFileSync(join(SCRIPTS, file), 'utf8');
       expect(code, file).not.toMatch(/\$_\.Exception\.Message|\$_\.ToString\(\)|\$Error\[/);
@@ -601,6 +604,12 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
     }
   }, 120_000);
 
+  it('doctor-documents.ps1 says where the Documents folder of the user is', () => {
+    const ran = pwsh(['-File', join(SCRIPTS, 'doctor-documents.ps1')]);
+    const path = parseDocuments(parseScriptReply('doctor-documents', ran.stdout));
+    expect(path).toContain(home);
+  });
+
   describe('the helpers that they share', () => {
     let out: Record<string, unknown> = {};
 
@@ -1066,8 +1075,9 @@ function Get-Rows {
       const one = data.processes.find((row) => row['pid'] === first);
       // Half of one processor, shared by what the PC has.
       expect(one).toMatchObject({ name: 'sleep', ws: 200 * 1024 ** 2 });
-      // The moment that it began is the one that another run says, to within the millisecond that it is rounded to.
-      expect(Math.abs((one?.['start'] as number) - start(first))).toBeLessThanOrEqual(1);
+      // The moment that it began is the one that another run says. Windows gives the kernel's own time; the Linux that this test runs on derives it from a boot time that each
+      // process estimates anew, so two runs can be a few milliseconds apart.
+      expect(Math.abs((one?.['start'] as number) - start(first))).toBeLessThanOrEqual(10);
       expect(Math.abs((one?.['cpu'] as number) - 50 / data.cores)).toBeLessThanOrEqual(0.0051);
       expect([true, false, null]).toContain(one?.['window']);
       // A process whose memory could not be read is null and not a zero.

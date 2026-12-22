@@ -40,7 +40,7 @@ function world(
 ) {
   const state = { enabled: true, allowed: true };
   const handlers = new Map<string, () => unknown>();
-  registerDoctorHandlers({
+  const page = registerDoctorHandlers({
     ...extra,
     router: {
       handle: (channel, handler) => {
@@ -60,7 +60,7 @@ function world(
     logger: createFakeLogger(),
   });
   const ask = (channel: string): Promise<unknown> => Promise.resolve(handlers.get(channel)?.());
-  return { state, ask };
+  return { state, ask, page };
 }
 
 describe('the health view of Settings > Doctor', () => {
@@ -110,6 +110,70 @@ describe('the health view of Settings > Doctor', () => {
     finish(FOUND);
     await expect(first).resolves.toEqual({ ok: false, reason: 'not-allowed' });
   });
+
+  // c-cor 215416 F1, c-adv 221155 F2: a check goes on when its page is left or its window is closed, so a page that asks later is given what it found.
+  it('gives what a check under way finds to a page that asks meanwhile, and nothing when none runs', async () => {
+    let finish: (value: DiagnoseResult) => void = () => undefined;
+    const { ask } = world(
+      () =>
+        new Promise<DiagnoseResult>((resolve) => {
+          finish = resolve;
+        }),
+    );
+    await expect(ask('doctor:checkUnderWay')).resolves.toBe(false);
+    await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
+    const first = ask('doctor:check');
+    await expect(ask('doctor:checkUnderWay')).resolves.toBe(true);
+    const later = ask('doctor:pendingCheck');
+    finish(FOUND);
+    await expect(later).resolves.toEqual(await first);
+    await expect(later).resolves.toMatchObject({ ok: true });
+    await expect(ask('doctor:checkUnderWay')).resolves.toBe(false);
+  });
+
+  // c-cor 225536 F1: the last check is kept for half an hour, for a page that is opened again after it ended, and let go with what it may hold.
+  it('gives the last check to a page that asks after it ended, for half an hour and until it is let go', async () => {
+    let now = 1_700_000_000_000;
+    const { ask, page } = world(undefined, { now: () => now });
+    const result = await ask('doctor:check');
+    now += 30 * 60_000 - 1;
+    await expect(ask('doctor:pendingCheck')).resolves.toEqual(result);
+    now += 1;
+    await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
+    await ask('doctor:check');
+    page.letGo();
+    await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
+  });
+
+  // c-cor 192159 F1: what was found with something that was deleted or hidden while the check ran is told to no one who asks later.
+  it.each<[string, (w: ReturnType<typeof world>) => unknown]>([
+    ['what it may hold is let go', (w) => w.page.letGo()],
+    ['the memory is forgotten', (w) => w.ask('doctor:forgetMemory')],
+    ['Never is set', (w) => (w.state.allowed = false)],
+  ])(
+    'gives a page that asks later nothing of a check when %s while it runs',
+    async (_, happens) => {
+      let finish: (value: DiagnoseResult) => void = () => undefined;
+      const history = {
+        view: () => ({ state: 'absent' as const, enabled: true, private: false, problem: null }),
+        edit: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
+        forgetAll: () => Promise.resolve({ ok: true as const, result: undefined }),
+        startFresh: () => Promise.resolve({ ok: true as const, result: undefined }),
+      };
+      const w = world(
+        () =>
+          new Promise<DiagnoseResult>((resolve) => {
+            finish = resolve;
+          }),
+        { history: history as never },
+      );
+      void w.ask('doctor:check');
+      const later = w.ask('doctor:pendingCheck');
+      await happens(w);
+      finish(FOUND);
+      await expect(later).resolves.toBeNull();
+    },
+  );
 
   it('shows what is remembered, forgets all of it, and sets a file that cannot be opened aside', async () => {
     const calls: string[] = [];

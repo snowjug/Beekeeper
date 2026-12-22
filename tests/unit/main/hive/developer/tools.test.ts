@@ -778,6 +778,101 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(asked).toEqual([false]);
   });
 
+  // c-adv 205104 F2: the command can change files for as long as it runs, so read-only mode ends it.
+  it('is ended when read-only mode is switched on while it runs', async () => {
+    const signals: AbortSignal[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        signals.push(request.signal);
+        return new Promise<RunResult>((resolve) => {
+          request.signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped' }));
+        });
+      },
+    };
+    const w = world({ testCommand: 'npm test', runner });
+    const running = runTests(w);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+    expect(signals[0]?.aborted).toBe(false);
+
+    w.state.guardian = GuardianSchema.parse({ readOnly: true });
+    const outcome = await running;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(outcome.observation).toContain('Read-only mode was switched on while the test command');
+  });
+
+  // c-adv 205104 F3, c-sec 213428 F2: also where its groups are padded, spaced wide or have blank lines between them.
+  it.each([
+    '4111\n1111\n1111\n1111',
+    '4111\n 1111\n 1111\n 1111',
+    '4111 \n1111 \n1111 \n1111 ',
+    '4111\n\n1111\n\n1111\n\n1111',
+    '4111\n\n\n\n1111\n\n\n\n1111\n\n\n\n1111',
+    'total 4111  1111  1111  1111',
+  ])('hides a card number that the command wrote as %j, while hiding is on', async (card) => {
+    const output = `before\n${card}\nafter`;
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('4111');
+    expect(outcome.observation).not.toContain('1111');
+    expect(outcome.observation).toContain('before');
+    expect(outcome.observation).toContain('after');
+  });
+
+  // c-wire 222109 F1, c-sec 223730 F1: a key that begins before the end that is shown, short lines or long, with its first line cut off too.
+  it.each([
+    ['of short lines', 'Abcd', true],
+    ['of long lines', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(2), true],
+    ['whose first line was cut off', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(2), false],
+  ])(
+    'hides a private key %s before the end of the output that is shown',
+    async (_what, line, begins) => {
+      const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
+      const key = [
+        ...(begins ? [header('BEGIN')] : []),
+        ...Array<string>(510).fill(line),
+        header('END'),
+      ];
+      const w = testing(
+        { guardian: { hideSecrets: true } },
+        { ok: true, code: 0, output: [...key, 'done'].join('\n'), cut: false, timedOut: false },
+      );
+      const outcome = await runTests(w);
+      expect(outcome.observation).not.toContain(line.slice(0, 4));
+      expect(outcome.observation).toContain('done');
+    },
+  );
+
+  // c-adv 224609 F2: the lines before those that are shown are looked at with them, blank lines not counted.
+  it('hides the last part of a card number whose first parts stand before the end that is shown', async () => {
+    // The last three groups, "1111 1111 1111", are no number of another kind (an ID number does not begin with 1).
+    const card = ['4111', '1111', '1111', '1111'].join('\n\n\n');
+    const output = `${card}\n${Array<string>(497).fill('line').join('\n')}`;
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('1111');
+    expect(outcome.observation).toContain('line');
+  });
+
+  // c-cor 224207 F1: the whole output masked first hid a part of a card number that stood over lines, and its first digits were shown.
+  it('hides each part of a card number over lines that one line of looks like another number', async () => {
+    const output = 'before\n4242\n4242 4242 4242\nafter';
+    const w = testing(
+      { guardian: { hideSecrets: true } },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
+    );
+    const outcome = await runTests(w);
+    expect(outcome.observation).not.toContain('4242');
+    expect(outcome.observation).toContain('before');
+    expect(outcome.observation).toContain('after');
+  });
+
   it('lists the files that the task changed, which the command may run', async () => {
     const w = testing({ editable: true });
     await w.run(w.call('project_create', { path: 'src\\util.test.ts', content: 'x' }), w.task);

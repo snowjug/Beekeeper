@@ -1185,7 +1185,7 @@ export function bootstrap(mainDir: string): AppContext {
     if (on) doctor.service.privateBegan();
   });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
-  registerDoctorHandlers({
+  const doctorPage = registerDoctorHandlers({
     router,
     enabled: () => settings.get().doctor.enabled,
     allowed: () => settings.get().guardian.diagnosticsAccess !== 'deny',
@@ -1194,6 +1194,10 @@ export function bootstrap(mainDir: string): AppContext {
     history: doctorHistory,
     trends: doctorTrends,
     logger,
+  });
+  // What a check of the Doctor page finds after a private session began is shown to no page that asks later.
+  privateSession.onChange((on) => {
+    if (on) doctorPage.letGo();
   });
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
   // times of the notices are kept, sealed. Nothing is looked at in a private session, while Guardian says Never for what runs on this PC, or while the session is locked.
@@ -1747,6 +1751,10 @@ export function bootstrap(mainDir: string): AppContext {
       learned.modeChanged();
       learned.suggest.switched();
     }
+    // A question whether words about the user's files may be a task was asked under the AI settings of then (which model plans, whether tasks are on): a yes after a change of them starts none.
+    if (JSON.stringify(next.ai) !== JSON.stringify(previous.ai)) {
+      assistantService.withdrawTaskOffers();
+    }
     // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
     if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
       queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
@@ -1822,6 +1830,7 @@ export function bootstrap(mainDir: string): AppContext {
       next.guardian.diagnosticsAccess === 'deny'
     ) {
       doctor.service.revoke();
+      doctorPage.letGo();
     }
     // The notices or the history of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
     const trendsWere = doctorSwitches(previous.doctor).history;
@@ -1829,6 +1838,14 @@ export function bootstrap(mainDir: string): AppContext {
     // Turned off, the history is removed; turned on, it begins with nothing.
     if (trendsWere !== trendsAre) void doctorTrends.forget();
     else if (previous.doctor.historyDays !== next.doctor.historyDays) void doctorTrends.expire();
+    // A switch that deletes turned: what a check of the Doctor page holds of it is shown to no page that asks later (c-cor 192159 F1).
+    if (
+      previous.doctor.enabled !== next.doctor.enabled ||
+      previous.doctor.remember !== next.doctor.remember ||
+      trendsWere !== trendsAre
+    ) {
+      doctorPage.letGo();
+    }
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
       trendsWere !== trendsAre ||

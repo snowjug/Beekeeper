@@ -1837,6 +1837,10 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
 
+`tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, that two parts that only look
+things up run at the same time, that the Memory Bee is given what was asked to be remembered, that a bee is refused a tool that is not of its job, and that after **Cancel** nothing more is asked of any model. The
+steps below are the rest.
+
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
 (`remember that I like tea for breakfast`). Guardian on its default level "Ask every time". Ask the requests as they are written: the words "first ..., then ..." make a request of
 several steps that no command knows, which is the Queen's (a short one that a command knows is run by that command, and never reaches a bee; see the note in GU-18).
@@ -1908,6 +1912,8 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 
 ### AG-08: The Guardian Bee gives each step a second look
 
+`tests/e2e/bees.spec.ts` checks in the built app that a step which a scripted Guardian Bee says no to is neither asked about nor done. The steps below are the rest.
+
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Choose **Guardian Bee** > "Steps that change something that matters".
 Guardian on its default level "Ask every time". A quick model must be switched on (a small model on this PC is enough).
 
@@ -1927,6 +1933,9 @@ Guardian on its default level "Ask every time". A quick model must be switched o
    of its model. Choose "Off" and repeat step 1: no moment is added, and nothing is asked of any model but the planner.
 
 ### AG-15, AG-16, UX-11: Settings > Hive shows what the bees are doing, and how the tasks of this session went
+
+`tests/e2e/bees.spec.ts` checks in the built app that the page shows the bees of a task, a chosen bee's steps, a row for each in **How tasks went** and the task under **Recent tasks**. The steps below are
+the rest.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. Settings > Privacy > **Save conversation history** on (it is by default).
 Open Settings > Hive (between Workflows and Privacy) and keep it open beside the assistant bar.
@@ -1960,6 +1969,9 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
    conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
 ### AG-14: Bees of your own
+
+`tests/e2e/bees.spec.ts` checks in the built app that a bee of your own, written into the settings file, is asked for, does its part with its own tools and is asked about as every step is. The steps below
+(the form and its limits) are the rest.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. The card **Your own bees** is under that card. Keep Settings > Hive open in a second
 window for step 7.
@@ -2013,7 +2025,8 @@ checks on the real file system that a junction, a hidden file and a file with tw
    `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
    `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
    Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
-   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system.
+   Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system, and `tests/e2e/bees.spec.ts`
+   runs a test command once in the built app, the window answered by the test.
 
 ### AG-04: The Vision Bee looks at the screen
 
@@ -2028,6 +2041,8 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 4. With **Let tasks use the screen** off, or with only a model that cannot be shown pictures, ask again: no Vision Bee is handed the part.
 
 ### AG-17: Plug-ins of agent tools
+
+`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
 request on the internet are what only a person sees.
@@ -2487,17 +2502,18 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction. The rest needs the app:
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The end-to-end test `tests/e2e/doctor.spec.ts` asks a model of its own for a check and a report, allows both, and reads the report in your Documents folder (then removes it). The rest needs the app:
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself (no helper script), from what the checks of
-the same request found: ask for the checks and the report in one request. **Which folder Windows gives as Documents has not been tried on Windows.**
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself, from what the checks of
+the same request found: ask for the checks and the report in one request. With each check a helper script asks Windows where Documents is, so that a folder moved while Beekeeper runs is followed. **This has not been tried with a moved folder on Windows.**
 
 1. Ask `my pc is slow, check it and save a diagnostic report`. Guardian asks to look at the PC, then "Save a diagnostic report in your Documents folder" with the name `Documents\Beekeeper\Reports\Beekeeper report
 <date> <time>.md` and no path of your account. Allow: the answer says where it was saved. Open it in Notepad: a heading, when it was made, that it is a record and no proof, the check with its findings and its Evidence
    (the words of the answer, no ids such as `f1`). Say in the same way `save a diagnostic report` alone: write down whether the model checks first or says that nothing was checked.
 2. In one request: ask to check, accept the close of a program that it offers, and ask for a report. The report ends with "Fixes that were carried out", with what was closed and whether it was seen to help.
 3. Refuse the question: no file. Turn on **Read-only mode** (or "Suggest only"): refused, no file. In a private session: refused ("In a private session nothing is saved, so no report was written."), no file.
-4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, the question says that.
+4. **Your Documents folder.** When OneDrive backs up Documents, the question says that the report goes to OneDrive too, and it does. When Documents is on a network share, or a symbolic link leads it to one (`mklink /D`), the question says that.
+   While Beekeeper runs, move Documents (its **Properties > Location** in File Explorer, or turn OneDrive's backup of it on), then ask to check and save a report: it is saved in the folder that Documents is now.
 5. **A junction.** Delete `Documents\Beekeeper\Reports` and make a junction there (`mklink /J "%USERPROFILE%\Documents\Beekeeper\Reports" C:\Temp\elsewhere`): the report is refused and nothing is written to the other folder.
    Remove the junction after (`rmdir`, which removes the junction and not what it points at).
 6. Ask twice within one second (or make a file of the same name first): the second file ends in ` (2).md` and the first is unchanged.
@@ -2559,6 +2575,8 @@ Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 ## HiveGuardian
 
 ### GU-01: Explicit microphone and screen capture permissions
+
+`tests/e2e/bees.spec.ts` checks in the built app that a page is refused the microphone once the switch is off. The steps below are the rest.
 
 1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
    within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
@@ -3056,6 +3074,8 @@ video of more than 100 MB in Downloads. Nothing of this was run on Windows when 
 
 ### TO-06: Intelligent file organization
 
+`tests/e2e/fileChanges.spec.ts` sorts a folder of its own (given to the app as Downloads) in the built app, undoes the sorting, renames its files and puts the names back. By hand:
+
 Set-up: **Organize files and folders** switched on in Settings > Tools (it is a switch of its own: **Look for files and folders** does not turn it on). In Downloads, all of them last
 changed more than a minute ago: `Report 2026.pdf`, `photo café.JPG`, `budget.xlsx`, `talk.pptx`, `song.mp3`, `clip.mp4`, `setup.exe`, `old.zip`, `notes` (no extension), `movie.mp4.crdownload`, a
 file `hidden.txt` whose **Hidden** box is ticked (Properties in File Explorer), a folder `Old stuff` with a file in it, a junction to it (in `cmd`, `mklink /J "%USERPROFILE%\Downloads\old junction" "%USERPROFILE%\Downloads\Old stuff"`),
@@ -3162,7 +3182,7 @@ own, and that was not run on Windows either.
 ### TO-08: Duplicate file detection
 
 Set-up: **Find duplicate files** switched on in Settings > Tools. In Downloads, all of them last changed more than a minute ago: a file `report.pdf`, copied in File Explorer twice beside itself (Windows names the copies `report - Copy.pdf` and `report - Copy (2).pdf`); a folder `Trip` with a photo `photo.jpg`, and a
-copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written; `npm run verify:windows` searches a real folder as the app does and hands the copies to a stand-in bin, so what the Recycle Bin of Windows does is checked here.
+copy of that photo at the top of Downloads; a folder `app` holding a file `package.json` and two identical files; and a shortcut. Nothing of this was run on Windows when it was written; `npm run verify:windows` searches a real folder as the app does and hands the copies to a stand-in bin, so what the Recycle Bin of Windows does is checked here. `tests/e2e/fileChanges.spec.ts` moves one copy to the real Recycle Bin in the built app (not the restore from it).
 
 1. Type `find duplicate files in downloads`. A card says "2 copies in Downloads", how much the 2 files take in all (nothing says that any space was freed), that 1 file which is the same as another is in another folder and stays, and that the folder of a program was left alone. The list says "Keep `report.pdf` · remove `report - Copy.pdf`, `report - Copy (2).pdf`". A question asks "Move 2 copies in Downloads to the Recycle Bin?". Look in Downloads: nothing has moved. Close the question and look again.
 2. Say it again and press **Move to Recycle Bin**. The card says "Moved 2 files to the Recycle Bin". Open the Recycle Bin: both copies are there, and **Restore** puts them back into Downloads. `report.pdf` is where it was. Settings > Guardian > Audit log has "Recycling up to 2 files in Downloads" and "Recycled 2 files in Downloads", and no file name.
@@ -3224,6 +3244,7 @@ Set-up: in Settings > Tools > **Search everything** every place switched on, **L
 2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
 3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
 4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
+5. With **Tasks with several steps** on: `look through my documents for the budget and send it to sam`. A card asks "Start a task about your own files?" with your words and says they go to the model that plans tasks; the audit log shows no task before the press. **Cancel**: nothing happens. Say it again and press **Start the task**: the card becomes the task. `look through my documents for the budget` alone says "That asks about your own PC" and asks nothing.
 
 ### TO-01: Command palette
 

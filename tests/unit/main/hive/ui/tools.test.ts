@@ -28,6 +28,7 @@ import {
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
+import { hideJoined } from '@main/guardian/mask';
 import { EmergencyStop } from '@main/guardian/stop';
 import { DesktopError, type DesktopPort, type ObserveOptions } from '@main/hive/drive/ports';
 import { createDriveTools } from '@main/hive/drive/tools';
@@ -1000,6 +1001,47 @@ describe('reading the window in front', () => {
       expect(outcome.observation).toContain('as often as it may');
       expect(reader.calls).toHaveLength(MAX_READS);
     });
+  });
+
+  // c-adv 205104 F1: hiding a value in a long title shortened it, and the rules no longer took it as cut.
+  it('holds the rules to a long title as cut, though hiding in it would make what is told short', async () => {
+    const title = `password: ${'x'.repeat(MAX_UI_TITLE_CHARS)}PRIVATE-NOTE`;
+    const notes = win('notepad', 'Notes', SCREEN_BOUNDS, { id: '197432' });
+    const helper = vi.fn((_args: unknown, _signal: AbortSignal) =>
+      Promise.resolve({
+        window: {
+          handle: notes.id,
+          pid: notes.pid,
+          title,
+          titleEnd: title,
+          app: notes.app,
+          ...notes.bounds,
+        },
+        controls: [],
+        texts: [{ control: 'Order note', text: 'private appointment at 2pm', ...notes.bounds }],
+        truncated: false,
+        failed: false,
+        textCut: false,
+        unreadable: false,
+      }),
+    );
+    const rules = GuardianSchema.parse({
+      appRules: [{ app: 'notepad', title: 'PRIVATE-NOTE', access: 'never' }],
+    });
+    const made = await started({
+      windows: new FakeWindows([notes]),
+      realReader: createWindowReader({ run: helper, logger: createFakeLogger(), hide: hideJoined }),
+      mayLookAt: (window) =>
+        !isOffLimits(rules, {
+          app: window.app ?? undefined,
+          title: window.title,
+          titleCut: window.titleCut,
+        }),
+    });
+    const outcome = await made.run(made.task, 'read_window', { text: true });
+    expect(helper).toHaveBeenCalled();
+    expect(outcome.status).not.toBe('done');
+    expect(outcome.observation).not.toContain('private appointment');
   });
 });
 
