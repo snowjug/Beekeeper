@@ -204,15 +204,20 @@ describe('the tools that sort and rename files', () => {
       kind: 'file.move',
       audit: 'Sort files into folders',
       target: { path: SAMPLE_PLAN.root },
+      detailIsWhole: true,
     });
     expect(sorting?.summary).toBe(
       `Move ${String(SAMPLE_PLAN.moves.length)} files into ${String(SAMPLE_PLAN.folders.length)} folders of Downloads ${SAMPLE_PLAN.strategy}`,
     );
-    expect(sorting?.detail).toContain('Saying "undo the sorting" afterwards puts them back.');
+    expect(sorting?.detail).toContain('"undo the sorting" puts them back.');
     const renaming = gateOf(plan('apply_file_plan', { planId: 'plan-2' }));
-    expect(renaming).toMatchObject({ kind: 'file.move', audit: 'Rename files in a folder' });
+    expect(renaming).toMatchObject({
+      kind: 'file.move',
+      audit: 'Rename files in a folder',
+      detailIsWhole: true,
+    });
     expect(renaming?.summary).toBe('Rename 3 files in Downloads: replace "IMG" with "Holiday"');
-    expect(renaming?.detail).toContain('IMG_1.jpg -> Holiday_1.jpg');
+    expect(renaming?.detail).toContain('"IMG_1.jpg" -> "Holiday_1.jpg"');
   });
 
   it('refuse to do a plan that is not there: one that another task made, one that was used, one that never was', () => {
@@ -576,14 +581,10 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
       'Move 3 files into 2 folders of Downloads by kind of file',
     );
     expect(moveQuestion?.prompt.detail).toContain(
-      'Images: 2 files (a new folder), for example IMG_1.jpg, photo.png',
+      'Images (new folder): 2 files ("IMG_1.jpg", "photo.png")',
     );
-    expect(moveQuestion?.prompt.detail).toContain(
-      'Documents: 1 file (a new folder), for example report.pdf',
-    );
-    expect(moveQuestion?.prompt.detail).toContain(
-      'Saying "undo the sorting" afterwards puts them back.',
-    );
+    expect(moveQuestion?.prompt.detail).toContain('Documents (new folder): 1 file ("report.pdf")');
+    expect(moveQuestion?.prompt.detail).toContain('"undo the sorting" puts them back.');
     // The files are where the plan said, and the task says that it worked.
     expect(built.ops.has(`${DOWNLOADS}\\Documents\\report.pdf`)).toBe(true);
     expect(built.ops.has(`${DOWNLOADS}\\Images\\photo.png`)).toBe(true);
@@ -643,6 +644,33 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
     expect(built.ops.has(`${DOWNLOADS}\\Holiday_1.jpg`)).toBe(true);
     expect(built.ops.has(`${DOWNLOADS}\\IMG_1.jpg`)).toBe(false);
     expect(built.hive.services.changes?.lastChange()).toMatchObject({ kind: 'rename', files: 1 });
+  });
+
+  it('refuses a renaming whose steps cannot be shown whole, however the real change is padded, and asks nothing about it', async () => {
+    const pad = { op: 'replace', find: 'q'.repeat(60), with: 'z'.repeat(60) };
+    const steps = [
+      { op: 'case', to: 'lower' },
+      pad,
+      pad,
+      pad,
+      { op: 'replace', find: 'img', with: 'discard' },
+      pad,
+      pad,
+      pad,
+    ];
+    const built = queenWith({ fileChanges: true }, [
+      [call('plan_rename_files', { folder: 'downloads', selection: EVERY_FILE, steps }, 'a'), done],
+      [call('apply_file_plan', { planId: 'p1' }, 'b'), done],
+      [text('I could not.'), done],
+    ]);
+    built.queen.port.start('tidy the names');
+    await built.queen.manager.idle();
+    expect(JSON.stringify(built.requests[1]?.messages)).toContain('too long to ask about');
+    expect(JSON.stringify(built.requests[2]?.messages)).toContain('shows every step of a renaming');
+    expect(
+      built.approvals.asked.filter((asked) => asked.prompt.title.startsWith('Rename')),
+    ).toEqual([]);
+    expect(built.ops.log).toEqual([]);
   });
 
   it('does a plan once: the second call for the same plan is found to be no plan', async () => {
