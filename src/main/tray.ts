@@ -31,6 +31,8 @@ export interface TrayActions {
   endFocus?(): void;
   /** Stops the task that works the screen (GU-02): the menu has the item while one does, and only where there is a way to stop it. */
   stopScreen?(): void;
+  /** Ends the watching of a recording (LE-02): the menu has the item while one is on. */
+  stopRecording?(): void;
   quit(): void;
 }
 
@@ -77,6 +79,7 @@ export class TrayController {
   private tray: Tray | null = null;
   private state: TrayState = 'idle';
   private screen = false;
+  private recording = false;
   private theme: 'light' | 'dark' = 'dark';
   private frame = 0;
   private timer: NodeJS.Timeout | null = null;
@@ -103,6 +106,13 @@ export class TrayController {
   setScreenInUse(inUse: boolean): void {
     if (inUse === this.screen) return;
     this.screen = inUse;
+    this.refresh();
+  }
+
+  /** A recording is watching what the user does, or no longer is (LE-02): the icon carries the dot, and the hover text and the menu say so. */
+  setRecording(recording: boolean): void {
+    if (recording === this.recording) return;
+    this.recording = recording;
     this.refresh();
   }
 
@@ -146,7 +156,8 @@ export class TrayController {
     const until = this.focusUntil();
     const focus = until === null ? '' : ` - focus ${until}`;
     const screen = this.screen ? ' - using your screen' : '';
-    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${screen}${focus}`;
+    const recording = this.recording ? ' - recording what you do' : '';
+    const text = `Beekeeper ${this.deps.version} (${this.deps.assistantHotkey()})${suffix}${screen}${recording}${focus}`;
     // The longest phrase beside a long hotkey does not fit: it is cut here, with a sign that it was, and not by Windows without one.
     return text.length <= TOOLTIP_MAX ? text : `${text.slice(0, TOOLTIP_MAX - 1)}\u2026`;
   }
@@ -181,7 +192,7 @@ export class TrayController {
     const name = this.state === 'listening' ? `listening-${this.frame}` : this.state;
     const file = join(this.deps.assetsDir, 'tray', `tray-${name}-${this.theme}.ico`);
     const plain = this.load(file);
-    return this.screen ? this.marked(file, plain) : plain;
+    return this.screen || this.recording ? this.marked(file, plain) : plain;
   }
 
   private load(file: string): NativeImage {
@@ -232,8 +243,16 @@ export class TrayController {
             { type: 'separator' },
           ]
         : [];
+    const recording: MenuItemConstructorOptions[] =
+      this.recording && actions.stopRecording !== undefined
+        ? [
+            { label: 'Stop recording what you do', click: () => actions.stopRecording?.() },
+            { type: 'separator' },
+          ]
+        : [];
     return Menu.buildFromTemplate([
       ...screen,
+      ...recording,
       { label: 'Open Beekeeper', click: () => actions.toggleAssistant() },
       { label: 'Circle to Search', click: () => actions.openCircle() },
       { label: 'Capture screen', click: () => actions.captureScreen() },

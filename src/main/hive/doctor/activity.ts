@@ -61,16 +61,26 @@ export function activityRules(reading: ActivityReading | null, book: EvidenceBoo
         }),
       ),
     ];
-    const first = gpu.programs[0]?.name;
-    const by = first === undefined ? '' : `, mostly by ${first}`;
+    // "Mostly" only for the program with the most, and only when that is at least half of what the processor did (c-cor 141559 F1, c-adv 144934 F4).
+    const top = [...gpu.programs].sort((a, b) => b.percent - a.percent)[0];
+    const mostly = top !== undefined && top.percent * 2 >= gpu.percent;
+    const by =
+      top === undefined
+        ? ''
+        : mostly
+          ? `, mostly by ${top.name}`
+          : `, including ${top.name} at ${formatPercent(top.percent)}`;
+    const next = mostly
+      ? 'that program is the one to look at'
+      : 'Task Manager > Processes shows what uses it';
     outputs.push({
       finding: {
         id: 'gpu-busy',
         rule: 'gpu-busy',
         severity: 'info',
         title: 'The graphics processor was very busy',
-        summary: `The graphics processor was ${formatPercent(gpu.percent)} busy in the ${over} that was measured${by}. That is normal while a game, a video or a 3D program runs; if nothing of the kind is running, that program is the one to look at.`,
-        spoken: `The graphics processor was very busy just now${by}.`,
+        summary: `The graphics processor was ${formatPercent(gpu.percent)} busy in the ${over} that was measured${by}. That is normal while a game, a video or a 3D program runs; if nothing of the kind is running, ${next}.`,
+        spoken: `The graphics processor was very busy just now${mostly ? by : ''}.`,
         evidence,
       },
       drafts: [],

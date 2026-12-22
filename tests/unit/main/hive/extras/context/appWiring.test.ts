@@ -66,6 +66,10 @@ describe('app.ts puts the kept conversation in', () => {
     );
   });
 
+  it('answers Settings > Privacy whether it could not be kept', () => {
+    expect(argumentsOf('registerContextHandlers')).toEqual([['router', 'conversationKeeper']]);
+  });
+
   it('tries a failed erase again, and holds the quit for it while it writes', () => {
     const [[hold] = []] = argumentsOf('holdQuit');
     expect(hold).toContain('conversationKeeper,');

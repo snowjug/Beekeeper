@@ -15,6 +15,7 @@ import {
   PROJECT_EDIT_TOOL_NAMES,
   PROJECT_TOOL_NAMES,
 } from '@main/hive/developer/tools';
+import { writeConfirmation } from '@main/workflows/confirmation';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
 import { createFakeLogger, createFakeServices, NOW } from '../../commands/helpers';
 import { FakeApprovals } from '../../guardian/fakeApprovals';
@@ -77,6 +78,7 @@ function world(
     hide: () => state.guardian.hideSecrets,
     permitted: () => state.guardian.fileAccess !== 'deny',
     editable: () => state.editable,
+    readOnly: () => state.guardian.readOnly,
   });
   const toolbox = new Toolbox(family.tools, { visible: family.visible });
   let counter = 0;
@@ -557,6 +559,80 @@ describe('changing the files of the project', () => {
 
     expect(outcome.observation).toContain(describeRefusal('changed'));
     expect(w.disk.text(HELLO)).toBe(`${before}// saved\n`);
+  });
+
+  // c-win 155019 F3, c-sec 162204 F2, c-adv 163027 F2: what was switched off while the files were read did not stop the write.
+  it.each<[string, (w: ReturnType<typeof world>) => unknown]>([
+    [
+      'read-only mode comes on',
+      (w) => (w.state.guardian = GuardianSchema.parse({ readOnly: true })),
+    ],
+    [
+      'looking at files is switched off',
+      (w) => (w.state.guardian = GuardianSchema.parse({ fileAccess: 'deny' })),
+    ],
+    ['changes are switched off', (w) => (w.state.editable = false)],
+    ['the project is switched off', (w) => (w.state.enabled = false)],
+    ['another folder is chosen', (w) => (w.state.folder = 'C:\\other')],
+  ])(
+    'writes nothing when %s while the file is read, or as the change is put in place',
+    async (_what, revoke) => {
+      for (const at of ['read', 'replace'] as const) {
+        const w = world({ editable: true });
+        w.disk.before = (op, path) => {
+          if (op === at && path === HELLO) {
+            w.disk.before = () => undefined;
+            revoke(w);
+          }
+        };
+
+        const outcome = await w.run(w.call('project_edit', change), w.task);
+
+        expect(outcome.status, at).not.toBe('done');
+        expect(w.disk.text(HELLO), at).toBe(before);
+        if (at === 'read') {
+          expect(w.disk.calls.filter((call) => /^(?:create|write|replace) /.test(call))).toEqual(
+            [],
+          );
+        }
+      }
+    },
+  );
+
+  it('says that read-only mode is on when it came on while the file is read', async () => {
+    const w = world({ editable: true });
+    w.disk.before = (op, path) => {
+      if (op === 'read' && path === HELLO) {
+        w.state.guardian = GuardianSchema.parse({ readOnly: true });
+      }
+    };
+
+    const outcome = await w.run(w.call('project_edit', change), w.task);
+
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toContain('Read-only mode is on');
+    expect(w.disk.text(HELLO)).toBe(before);
+  });
+
+  // c-sec 162204 F4: the name was in a title that is cut, and its runs of blanks were made one.
+  it('shows the whole path of the file in the window of the question, however long and with its blanks', async () => {
+    const disk = project();
+    const deep = `${'a'.repeat(100)}\\build  now.ps1`;
+    disk.file(`${ROOT}\\${deep}`, 'one\n');
+    const w = world({ disk, editable: true, autoAnswer: 'declined' });
+
+    await w.run(w.call('project_edit', { path: deep, old: 'one', new: 'two' }), w.task);
+
+    const prompt = w.approvals.asked.at(-1)?.prompt;
+    const pages = writeConfirmation(
+      prompt?.title ?? '',
+      prompt?.detail ?? '',
+      prompt?.preview ?? [],
+      'Allow',
+      prompt?.file,
+    );
+    const shown = pages.ok ? pages.pages.map((page) => page.detail).join('\n') : '';
+    expect(shown.replace(/\n\|\+/g, '')).toContain(`${ROOT}\\${'a'.repeat(100)}\\build··now.ps1`);
   });
 
   it('says in the question when the file can run as a program', async () => {

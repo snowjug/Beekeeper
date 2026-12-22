@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { Schedule } from '@shared/hive/workflowSchedule';
+import type { Trigger } from '@shared/hive/workflowTrigger';
 import type { Notice } from '@main/notifier';
 import { OFFER_CLICK_MS, WorkflowOffers } from '@main/workflows/offers';
 import { createFakeLogger } from '../commands/helpers';
@@ -197,5 +198,67 @@ describe('a due time of a workflow', () => {
     expect(w.notices).toHaveLength(1);
     w.offers.dispose();
     expect(w.timers.size).toBe(0);
+  });
+});
+
+describe('a trigger of a workflow that happened (LE-08)', () => {
+  const DOWNLOADS: Trigger = { kind: 'folder', folder: 'C:\\Users\\me\\Downloads' };
+  const WORD: Trigger = { kind: 'program', program: 'winword.exe' };
+  const triggered = (over: Parameters<typeof world>[0] = {}) => {
+    const w = world(over);
+    w.offers.setTriggers([['wf-000001', DOWNLOADS]]);
+    return w;
+  };
+
+  it('is a notice that says what it is offered at, of what the user chose, and only the click on it opens the window of its steps', () => {
+    const w = triggered();
+    w.offers.happened('wf-000001');
+    expect(w.notices).toMatchObject([
+      {
+        title: 'A workflow is due',
+        body: '“Morning” is offered when a new file is in “Downloads”. Click to see its steps and run it.',
+        kind: 'own',
+      },
+    ]);
+    expect(w.opened).toEqual([]);
+    w.notices[0]?.onClick?.();
+    expect(w.opened).toEqual(['wf-000001']);
+
+    w.offers.setTriggers([['wf-000001', WORD]]);
+    w.offers.happened('wf-000001');
+    expect(w.notices.at(-1)?.body).toContain('when winword.exe opens a window');
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['the offers or the workflows are off', (w) => void (w.mode.enabled = false)],
+    ['a private session is on', (w) => void (w.mode.isPrivate = true)],
+    ['an emergency stop holds the offers', (w) => w.offers.stopped('takeover')],
+    ['the workflow may not be offered', (w) => void (w.mode.name = null)],
+    ['its trigger was taken away', (w) => w.offers.setTriggers([])],
+  ])('brings no notice when %s', (_what, change) => {
+    const w = triggered();
+    change(w);
+    w.offers.happened('wf-000001');
+    expect(w.notices).toEqual([]);
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>) => void, boolean]>([
+    ['its trigger was changed', (w) => w.offers.setTriggers([['wf-000001', WORD]]), false],
+    ['its trigger was taken away', (w) => w.offers.setTriggers([]), false],
+    [
+      'its trigger was saved as it was',
+      (w) => w.offers.setTriggers([['wf-000001', DOWNLOADS]]),
+      true,
+    ],
+    ['the user pressed stop', (w) => w.offers.stopped('ui'), false],
+    ['an hour and more went by', (w) => void (w.clock.now += OFFER_CLICK_MS + 1), false],
+    ['the offers were switched off', (w) => void (w.mode.enabled = false), false],
+  ])('when %s, a click on the notice opens the window: %s', (_what, change, opens) => {
+    const w = triggered();
+    w.offers.happened('wf-000001');
+    change(w);
+    w.notices[0]?.onClick?.();
+    expect(w.opened).toEqual(opens ? ['wf-000001'] : []);
+    if (!opens) expect(w.notices.at(-1)).toMatchObject({ title: 'That offer has passed' });
   });
 });

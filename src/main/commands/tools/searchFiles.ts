@@ -20,7 +20,8 @@ export interface Listed {
 
 /** The verbs that the web search does not take on its own, and those that it does: the second kind needs more than a kind of file in what follows. */
 const PLAIN_VERB = /^(?:find|locate|look\s+for|where\s+(?:is|are)|where['\u2019]?s)\s+(.+)$/;
-const SHARED_VERB = /^(?:search(?:\s+for)?|show(?:\s+me)?|list|get\s+me|pull\s+up)\s+(.+)$/;
+const SHARED_VERB =
+  /^(?:search(?:\s+for)?|look\s?up|show(?:\s+me)?|list|get\s+me|pull\s+up)\s+(.+)$/;
 
 /** What says that a request is about the files of this PC whatever the verb is: a place that is one of the folders, "my" with a kind of file or with files, a typed extension. */
 const PLACE_SIGNALS: readonly RegExp[] = [

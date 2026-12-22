@@ -948,6 +948,8 @@ describe('a step that needs the human', () => {
       await task.authorize(write(preview));
 
       expect(approvals.asked[0]?.prompt.preview).toEqual(preview);
+      // The window of the question shows the whole path of the file, apart from the title that is cut.
+      expect(approvals.asked[0]?.prompt.file).toBe('C:\\code\\shop\\price.ts');
     });
 
     it.each([

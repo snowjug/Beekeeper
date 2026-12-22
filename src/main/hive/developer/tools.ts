@@ -28,6 +28,7 @@ import { hiddenModule } from '../tools/hidden';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import type {
   ChangeResult,
+  LastLook,
   ListResult,
   ProjectReader,
   ProjectReason,
@@ -74,6 +75,8 @@ export interface DeveloperToolsDeps {
   permitted: () => boolean;
   /** The switch that lets tasks change files of the folder. */
   editable: () => boolean;
+  /** Read-only mode of Guardian, asked again at the moment that a change is put in place. */
+  readOnly: () => boolean;
 }
 
 /** Why something was not read, in words of ours: nothing of what was found is in them. */
@@ -126,6 +129,8 @@ export function describeRefusal(reason: ProjectReason): string {
       return 'That file is not UTF-8 text, so it is not changed.';
     case 'unwritable':
       return 'That could not be written: it may be read-only, or in use.';
+    case 'not-allowed':
+      return 'Changing the project was not allowed any more when it came to it (a switch, the folder or read-only mode), so nothing was changed.';
   }
 }
 
@@ -431,7 +436,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
   async function changeStep(
     ctx: RunContext,
     root: string,
-    work: () => Promise<ChangeResult>,
+    work: (look: LastLook) => Promise<ChangeResult>,
     done: (path: string) => string,
   ): Promise<CommandResult> {
     const refused = (message: string): CommandResult => ({
@@ -439,7 +444,10 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       failed: true,
     });
     if (!still(root) || !deps.editable()) return refused(CHANGE_OFF_MESSAGE);
-    const result = await work();
+    const result = await work({
+      ...(ctx.beforeHandoff === undefined ? {} : { lastWord: ctx.beforeHandoff }),
+      allowed: () => still(root) && deps.editable() && !deps.readOnly(),
+    });
     if (!result.ok) return refused(describeRefusal(result.reason));
     return {
       cards: [textOf(ctx, done(result.path))],
@@ -484,7 +492,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       return changeStep(
         ctx,
         root,
-        () => deps.reader.edit(root, at, removed, added, ctx.signal),
+        (look) => deps.reader.edit(root, at, removed, added, ctx.signal, look),
         (path) => `Changed ${path}: ${removed.length} line(s) out, ${added.length} in.`,
       );
     }),
@@ -493,7 +501,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       return changeStep(
         ctx,
         root,
-        () => deps.reader.create(root, at, lines, ctx.signal),
+        (look) => deps.reader.create(root, at, lines, ctx.signal, look),
         (path) => `Created ${path} with ${lines.length} line(s).`,
       );
     }),

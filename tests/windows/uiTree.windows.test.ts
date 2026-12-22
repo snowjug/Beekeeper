@@ -4,7 +4,7 @@
  * must tell is checked, and what it must never tell is checked strictly. Switched on by `npm run verify:windows`.
  */
 import { spawnSync } from 'node:child_process';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it } from 'vitest';
@@ -23,15 +23,23 @@ import { FIXTURE, startThrowawayWindow, type ThrowawayWindow } from './support/t
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
 
 describe.skipIf(!enabled)('the providers of the classic controls of Windows', () => {
-  // The statements of `ui-tree.ps1` by themselves, so that the run says what Windows answers when they cannot be done: the script reads on without them.
+  // The statements of `ui-tree.ps1` by themselves, with its own C#, so that the run says what Windows answers when they cannot be done: the script reads on without them.
+  const script = readFileSync(
+    join(process.cwd(), 'resources', 'scripts', 'ui-tree.ps1'),
+    'utf8',
+  ).replace(/\r\n/g, '\n');
+  const source = /\$proxySource = @'\n([\s\S]*?)\n'@\n/.exec(script)?.[1] ?? '';
   const registration = [
     "$ErrorActionPreference = 'Stop'",
     'try {',
     '  Add-Type -AssemblyName UIAutomationClient',
     '  Add-Type -AssemblyName UIAutomationTypes',
     '  Add-Type -AssemblyName UIAutomationClientsideProviders',
-    '  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)',
-    "  'registered'",
+    "  $source = @'",
+    source,
+    "'@",
+    '  Add-Type -TypeDefinition $source -ReferencedAssemblies @([System.Windows.Automation.AutomationElement].Assembly.Location, [System.Windows.Automation.ControlType].Assembly.Location, [UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.Location)',
+    '  [Beekeeper.UiProxies]::Register()',
     '} catch {',
     '  $_.Exception.ToString()',
     '}',

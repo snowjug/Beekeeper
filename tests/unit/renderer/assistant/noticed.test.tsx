@@ -259,8 +259,39 @@ describe('the card in the bar that points out that something was noticed about a
   );
 
   it.each(['learn', 'suggestions'] as const)(
-    'does not draw the card when "%s" is switched off while the main process keeps that it was drawn, also when it is on again by then (c-adv 123038 F3, c-cor 111938 F2)',
+    'takes the card away when "%s" is switched off and on again before the screen is drawn (c-adv 152855 F2, c-ui 152948 F1)',
     async (name) => {
+      const on = { ...VIEW, memory: { ...VIEW.memory, learn: true, suggestions: true } };
+      const { fake, off } = await openBar({
+        'settings:get': () => on,
+        'suggestions:next': () => OFFER,
+      });
+      await card();
+
+      // Both reach the bar before React draws again: the switch is seen to be on, before and after.
+      act(() => {
+        fake.emit('settings:changed', { ...on, memory: { ...on.memory, [name]: false } });
+        fake.emit('settings:changed', on);
+      });
+
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+      expect(screen.getByRole('button', { name: CHIP })).toBeInTheDocument();
+      expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+      off();
+    },
+  );
+
+  it.each(
+    (['learn', 'suggestions'] as const).flatMap(
+      (name) =>
+        [
+          [name, 'drawn between them'],
+          [name, 'before the screen is drawn again'],
+        ] as const,
+    ),
+  )(
+    'does not draw the card when "%s" is switched off and on again, %s, while the main process keeps that it was drawn (c-adv 123038 F3, c-cor 111938 F2, c-adv 152855 F2)',
+    async (name, when) => {
       const on = { ...VIEW, memory: { ...VIEW.memory, learn: true, suggestions: true } };
       let release: () => void = () => undefined;
       const kept = new Promise<void>((resolve) => {
@@ -276,12 +307,18 @@ describe('the card in the bar that points out that something was noticed about a
       });
       await waitFor(() => expect(fake.inputsOf('suggestions:shown')).toHaveLength(1));
 
-      act(() => {
+      const switchOff = () =>
         fake.emit('settings:changed', { ...on, memory: { ...on.memory, [name]: false } });
-      });
-      act(() => {
-        fake.emit('settings:changed', on);
-      });
+      const switchOn = () => fake.emit('settings:changed', on);
+      if (when === 'drawn between them') {
+        act(switchOff);
+        act(switchOn);
+      } else {
+        act(() => {
+          switchOff();
+          switchOn();
+        });
+      }
       await act(async () => {
         release();
         await new Promise((resolve) => setTimeout(resolve, 0));

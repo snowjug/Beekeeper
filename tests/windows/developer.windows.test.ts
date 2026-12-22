@@ -9,6 +9,7 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   realpathSync,
   rmSync,
@@ -22,6 +23,7 @@ import { createNodeProjectDisk } from '@main/hive/developer/disk';
 import { createProjectReader } from '@main/hive/developer/project';
 import { createLazyDrivePort } from '@main/system/drives';
 import { createLazyFileFlagsPort } from '@main/system/fileFlags';
+import { createLazyPlaceFile } from '@main/system/placeFile';
 import { manualCheck } from './support/manual';
 
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
@@ -29,7 +31,7 @@ const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_V
 describe.skipIf(!enabled)(
   'the project folder of agents, on the real file system of Windows',
   () => {
-    const disk = createNodeProjectDisk(createLazyFileFlagsPort());
+    const disk = createNodeProjectDisk(createLazyFileFlagsPort(), undefined, createLazyPlaceFile());
     const reader = createProjectReader({
       disk,
       drives: createLazyDrivePort(),
@@ -38,6 +40,7 @@ describe.skipIf(!enabled)(
       profile: () => undefined,
     });
     const signal = new AbortController().signal;
+    const ALLOWED = { allowed: () => true };
     let root = '';
     let outside = '';
 
@@ -119,22 +122,36 @@ describe.skipIf(!enabled)(
     it('[AG-07] changes whole lines of a file with its line breaks kept, and makes a new file, but writes over none', async () => {
       writeFileSync(join(root, 'src', 'win.txt'), 'one\r\ntwo\r\nthree\r\n');
 
-      expect(await reader.edit(root, ['src', 'win.txt'], ['two'], ['2', '2b'], signal)).toEqual({
-        ok: true,
-        path: 'src\\win.txt',
-      });
+      expect(
+        await reader.edit(root, ['src', 'win.txt'], ['two'], ['2', '2b'], signal, ALLOWED),
+      ).toEqual({ ok: true, path: 'src\\win.txt' });
       expect(readFileSync(join(root, 'src', 'win.txt'), 'utf8')).toBe(
         'one\r\n2\r\n2b\r\nthree\r\n',
       );
-      expect(await reader.create(root, ['src', 'new.txt'], ['made'], signal)).toEqual({
+      expect(await reader.create(root, ['src', 'new.txt'], ['made'], signal, ALLOWED)).toEqual({
         ok: true,
         path: 'src\\new.txt',
       });
       expect(readFileSync(join(root, 'src', 'new.txt'), 'utf8')).toBe('made\n');
-      expect(await reader.create(root, ['src', 'new.txt'], ['again'], signal)).toEqual({
+      expect(await reader.create(root, ['src', 'new.txt'], ['again'], signal, ALLOWED)).toEqual({
         ok: false,
         reason: 'exists',
       });
+      expect(readFileSync(join(root, 'src', 'new.txt'), 'utf8')).toBe('made\n');
+    });
+
+    it('[AG-07] keeps the other streams of a file that it changes, such as the mark of the web, and leaves nothing beside it', async () => {
+      const file = join(root, 'src', 'marked.txt');
+      writeFileSync(file, 'old\n');
+      writeFileSync(`${file}:Zone.Identifier`, '[ZoneTransfer]\r\nZoneId=3\r\n');
+
+      expect(
+        await reader.edit(root, ['src', 'marked.txt'], ['old'], ['new'], signal, ALLOWED),
+      ).toEqual({ ok: true, path: 'src\\marked.txt' });
+
+      expect(readFileSync(file, 'utf8')).toBe('new\n');
+      expect(readFileSync(`${file}:Zone.Identifier`, 'utf8')).toContain('ZoneId=3');
+      expect(readdirSync(join(root, 'src')).filter((name) => name.startsWith('.bk-'))).toEqual([]);
     });
 
     it('[AG-07] writes nothing to a file that is read-only, has two names, or is reached through a junction', async () => {
@@ -142,19 +159,17 @@ describe.skipIf(!enabled)(
       writeFileSync(locked, 'keep\n');
       execFileSync('attrib', ['+r', locked]);
       try {
-        expect(await reader.edit(root, ['src', 'locked.txt'], ['keep'], ['gone'], signal)).toEqual({
-          ok: false,
-          reason: 'unwritable',
-        });
+        expect(
+          await reader.edit(root, ['src', 'locked.txt'], ['keep'], ['gone'], signal, ALLOWED),
+        ).toEqual({ ok: false, reason: 'unwritable' });
         expect(readFileSync(locked, 'utf8')).toBe('keep\n');
       } finally {
         execFileSync('attrib', ['-r', locked]);
       }
-      expect(await reader.edit(root, ['twin.txt'], ['not of the project'], ['x'], signal)).toEqual({
-        ok: false,
-        reason: 'hard-link',
-      });
-      expect(await reader.create(root, ['linked', 'x.txt'], ['x'], signal)).toEqual({
+      expect(
+        await reader.edit(root, ['twin.txt'], ['not of the project'], ['x'], signal, ALLOWED),
+      ).toEqual({ ok: false, reason: 'hard-link' });
+      expect(await reader.create(root, ['linked', 'x.txt'], ['x'], signal, ALLOWED)).toEqual({
         ok: false,
         reason: 'link',
       });

@@ -178,6 +178,8 @@ export interface HiveTools {
   barHidden(): void;
   /** A stop: what the palette is opening is not opened. Returns how many there were. */
   stopPalette(): number;
+  /** Whether the palette is opening a file, so that a stop has something of it to end. */
+  paletteOpening(): boolean;
   /** The channels of the settings window that belong to these tools (the clipboard history's status and "Clear now"). */
   handle(router: Pick<IpcRouter, 'handle'>): void;
   /** The program ends: what runs by itself stops. */
@@ -469,6 +471,9 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     stopPalette() {
       return palette?.end() ?? 0;
+    },
+    paletteOpening() {
+      return palette?.opening() ?? false;
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });

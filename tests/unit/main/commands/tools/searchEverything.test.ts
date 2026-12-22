@@ -104,6 +104,9 @@ describe('the words that search everything', () => {
     'search google for the lease on my pc',
     'open youtube.com on my computer',
     'search for wallpapers for my desktop',
+    'where can i find drivers on my computer',
+    'tell me how to search my pc',
+    'what is the best way to search for files on my computer',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
   });
@@ -149,8 +152,14 @@ describe('the words that search everything', () => {
     'search everything for payroll and look it up on youtube',
     'search everything for the lease to read it online',
     'then search everything for payroll',
+    'maybe search my pc for payroll',
+    'i was hoping you could quickly find the lease on my computer',
   ])('keep "%s" on this PC', (text) => {
     expect(idFor(text)).toBe('search-everything');
+  });
+
+  it('look up words in a folder of the user with the file search', () => {
+    expect(idFor('look up payroll in my documents')).toBe('search-files');
   });
 
   it.each([
