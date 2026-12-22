@@ -5,7 +5,8 @@ import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
 import { pluralize } from '@renderer/settings/lib/format';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
-import { PrefsList, rowOfRequest, type PreferInput } from './PrefsList';
+import { neighborsOf, PrefsList, rowOfRequest, type PreferInput } from './PrefsList';
+import { around } from './places';
 import { TidyUp, type Said } from './TidyUp';
 import { useLearnedView } from './useLearnedView';
 import { useNow } from './useNow';
@@ -78,14 +79,17 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     setSaid((before) => ({ n: (before?.n ?? 0) + 1, text, tone, at }));
   };
 
-  // What a request came to is shown by asking again; once it is shown, the focus goes back to where the user acted (the line that they acted on, or the heading of its list when that line is
-  // gone), and never to the heading of the whole section, which scrolls the page away from what they did.
+  // What a request came to is shown by asking again; once it is shown, the focus goes back to where the user acted (the line that they acted on, or a line next to it, or the heading of its list when no line is left),
+  // and never to the heading of the whole section, which scrolls the page away from what they did. The focus is put without scrolling, and the place is then brought into view only if it is not: a line that moved in the
+  // list (it was kept, and is among the decided now) may be far from where the user was.
   useEffect(() => {
     if (restore === null) return;
+    const places = Array.from(root.current?.querySelectorAll<HTMLElement>('[data-focus-id]') ?? []);
     for (const id of restore.ids) {
-      const there = root.current?.querySelector<HTMLElement>(`[data-focus-id="${id}"]`);
-      if (there) {
+      const there = places.find((place) => place.dataset['focusId'] === id);
+      if (there !== undefined) {
         there.focus({ preventScroll: true });
+        there.scrollIntoView?.({ block: 'nearest' });
         break;
       }
     }
@@ -126,6 +130,15 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       list: 'usage',
       row: item.part === 'app' ? 'apps' : 'folders',
     };
+    // The place that the focus goes to when the line is gone: the line after it in the list, or the one before it when it was the last, and the heading only when no line is left.
+    const next = around(
+      item.part === 'app'
+        ? (view?.usage.apps ?? []).map((one) => `usage:apps:${appIdOf(one)}`)
+        : (view?.usage.folders ?? []).map((one) => `usage:folders:${folderIdOf(one)}`),
+      item.part === 'app'
+        ? `usage:apps:${appIdOf(item)}`
+        : `usage:folders:${folderIdOf({ root: item.root, parts: item.parts })}`,
+    );
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:forgetItem', item);
@@ -141,13 +154,16 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
     } finally {
       setBusy(false);
-      settle([`usage:${here.row}`]);
+      settle([...next, `usage:${here.row}`]);
     }
   };
 
   const prefer = async (request: PreferInput, before: PrefView['state']): Promise<void> => {
     const row = rowOfRequest(request);
     const here: Place = { list: 'prefs', row };
+    // Where the focus goes when the line that was acted on is gone (it was forgotten, or it was a suggestion of a browser that was remembered): a line that was next to it. A browser that is said no to
+    // is a line of "no" after, which the focus finds before it looks for a neighbour.
+    const next = neighborsOf(view?.prefs ?? [], row);
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:prefer', request);
@@ -163,7 +179,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
     } finally {
       setBusy(false);
-      settle([`pref:${row}`, 'prefs']);
+      settle([`pref:${row}`, ...next.map((id) => `pref:${id}`), 'prefs']);
     }
   };
 
@@ -421,7 +437,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
               </h3>
               <SaidUnder said={said?.at?.list === 'suggestions' ? said : null} />
               <p className="mb-2 text-[13px] leading-5 text-fg">
-                {suggestionsInWords(memory.suggestions, view.suggestions, now)}
+                {suggestionsInWords(memory.suggestions, view.suggestions, now, memory.learn)}
               </p>
               <Button
                 size="sm"
@@ -567,6 +583,8 @@ function UsageLists({
               {shownApps.map((app) => (
                 <li
                   key={appIdOf(app)}
+                  data-focus-id={`usage:apps:${appIdOf(app)}`}
+                  tabIndex={-1}
                   className="flex items-start gap-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
                 >
                   <span className="min-w-0 flex-1">
@@ -624,6 +642,8 @@ function UsageLists({
               {shownFolders.map((folder) => (
                 <li
                   key={folderIdOf(folder)}
+                  data-focus-id={`usage:folders:${folderIdOf(folder)}`}
+                  tabIndex={-1}
                   className="flex items-start gap-3 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
                 >
                   <span className="min-w-0 flex-1">

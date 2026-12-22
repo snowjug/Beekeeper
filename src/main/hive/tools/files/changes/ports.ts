@@ -4,8 +4,12 @@
  */
 import type { FileFacts } from './types';
 
-/** What a move came to: it was made; something is at the new place; nothing is at the old one; a program has the file; the last word said no and nothing was done; or it could not be made, for any other reason. */
-export type MoveResult = 'moved' | 'exists' | 'missing' | 'busy' | 'held' | 'failed';
+/**
+ * What a move came to: it was made; something is at the new place; nothing is at the old one; a program has the file; the last word said no and nothing was done; it could not be made, for any
+ * other reason; or `stranded`, which is that a file that is only given the letters of another case was taken to the name that it waits under (`waitingPathOf`) and could be put neither at the
+ * new letters nor back, so that it is in its folder under that name and at neither of its own.
+ */
+export type MoveResult = 'moved' | 'exists' | 'missing' | 'busy' | 'held' | 'failed' | 'stranded';
 
 export interface FileOpsPort {
   /** What the disk says of the path itself, or null when nothing is there. Never throws. */

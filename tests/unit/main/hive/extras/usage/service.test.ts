@@ -444,6 +444,44 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     expect(counters.preferred('code', offered)).toBeNull();
     expect(logger.warn).toHaveBeenCalledTimes(1);
   });
+
+  it('gives the choice while the ticket of the request is good, and none after a private session that began and ended, a switch that was turned, or a forget since it was taken (c-adv 230132 F2)', async () => {
+    const { counters, store, mode } = setup();
+    await kept(store, [on()]);
+    const ticket = counters.begin();
+    expect(counters.preferred('code', offered, ticket)).toBe(offered[2]);
+    // No ticket asks nothing of the epoch.
+    expect(counters.preferred('code', offered)).toBe(offered[2]);
+
+    // A private session that began and ended: nothing in the mode shows it any more, and whoever changes the mode says so.
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    expect(counters.preferred('code', offered, ticket)).toBeNull();
+    // A request that begins after it is given the choice.
+    const later = counters.begin();
+    expect(counters.preferred('code', offered, later)).toBe(offered[2]);
+
+    // The switch of learning turned off and on again.
+    mode.enabled = false;
+    store.modeChanged();
+    mode.enabled = true;
+    store.modeChanged();
+    expect(counters.preferred('code', offered, later)).toBeNull();
+
+    // A forget that is asked for.
+    const third = counters.begin();
+    expect(counters.preferred('code', offered, third)).toBe(offered[2]);
+    void store.forgetSome((file) => ({ kind: 'same', result: file }));
+    expect(counters.preferred('code', offered, third)).toBeNull();
+  });
+
+  it('gives none for the ticket of a request that was never admitted (a private task is no use of what was learned)', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    expect(counters.preferred('code', offered, -1)).toBeNull();
+  });
 });
 
 describe('UsageCounters: nothing is read while learning is off', () => {

@@ -118,20 +118,25 @@ export function timelineOf<T extends Timed>(
   return [...days.values()];
 }
 
-/** The words of a search as the history looks for them: lower case, apart by any blank, and no more than are marked. */
+/** A letter in lower case, with the two small sigmas of Greek read as one letter (a capital sigma is `ς` at the end of a word when a whole text is made lower case and `σ` when it is made so by itself, so that a search for either finds the other and the capital). */
+const foldLetter = (letter: string): string => letter.toLowerCase().replace('\u03c2', '\u03c3');
+
+/** A text as a search reads it, letter by letter: where a letter is in the text is then where it is in what is read (`markWords` says where the words are in the text that was written). */
+const fold = (text: string): string => Array.from(text, foldLetter).join('');
+
+/** The words of a search as the history looks for them: in lower case, apart by any blank. Every one of them is looked for (`hasWords`); only the first `TIMELINE.words` are marked (`markWords`). */
 export function searchWords(query: string): string[] {
   return query
-    .toLowerCase()
     .split(/\s+/)
     .filter((word) => word !== '')
-    .slice(0, TIMELINE.words);
+    .map(fold);
 }
 
 /** Whether every word is somewhere in the texts, as the history looks for the words of a search: in any case, as the letters that they are. No words are in every text. */
 export function hasWords(words: readonly string[], ...texts: readonly string[]): boolean {
   if (words.length === 0) return true;
-  const haystack = texts.join('\n').toLowerCase();
-  return words.every((word) => haystack.includes(word.toLowerCase()));
+  const haystack = fold(texts.join('\n'));
+  return words.every((word) => haystack.includes(fold(word)));
 }
 
 export interface MarkedPart {
@@ -142,7 +147,7 @@ export interface MarkedPart {
 /**
  * The text in pieces, the ones that some word is in marked. A word is read as the letters that it is (it is looked for with `indexOf`, and never made a pattern), in any case, and a piece is a
  * piece of the text as it was written: the page shows it as text. Places that overlap or touch are one piece. Where a letter in lower case is longer than the capital that it was made from
- * (an `İ` is two) the piece is the whole letter.
+ * (an `İ` is two) the piece is the whole letter. Only the first `TIMELINE.words` words are marked: the others are looked for by `hasWords` and not shown.
  */
 export function markWords(text: string, words: readonly string[]): MarkedPart[] {
   // The text in lower case, and for each of its units where it began and ended in the text that was written.
@@ -151,7 +156,7 @@ export function markWords(text: string, words: readonly string[]): MarkedPart[] 
   const ends: number[] = [];
   let at = 0;
   for (const letter of text) {
-    const lower = letter.toLowerCase();
+    const lower = foldLetter(letter);
     for (let unit = 0; unit < lower.length; unit += 1) {
       begins.push(at);
       ends.push(at + letter.length);
@@ -160,8 +165,8 @@ export function markWords(text: string, words: readonly string[]): MarkedPart[] 
     at += letter.length;
   }
   const places: Array<[number, number]> = [];
-  for (const word of words) {
-    const needle = word.toLowerCase();
+  for (const word of words.slice(0, TIMELINE.words)) {
+    const needle = fold(word);
     if (needle === '') continue;
     for (let from = folded.indexOf(needle); from !== -1; from = folded.indexOf(needle, from + 1)) {
       const first = begins[from];

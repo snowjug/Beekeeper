@@ -61,41 +61,95 @@ interface Options {
   saved?: boolean;
   deleteFails?: string;
   clearFails?: string;
+  /** The failure comes AFTER the requests were taken out (a copy of the file that could not be taken away): they are gone, and the words say so. */
+  failsAfter?: boolean;
   /** The history cannot be asked again after the page was opened. */
   historyGoesAway?: boolean;
+  /** The next ask of the list after the page was opened is answered when this is released, with the list as it was when it was asked. */
+  slowNextLoad?: Promise<void>;
+  /** The first delete is made when it is asked, and said to be made when this is released (the file is being written). */
+  slowDelete?: Promise<void>;
+  /** What the bar asks for when it is shown (the tasks that are on) is answered when this is released. */
+  slowTasks?: Promise<void>;
+  /** The clear takes the requests out when it is asked (and then fails, when `clearFails` and `failsAfter` say so), and is answered when this is released. */
+  slowClear?: Promise<void>;
 }
+
+/** What `start` of the controller gave back: the listeners of the page are let go after a test. */
+const ending: Array<() => void> = [];
+
+afterEach(() => {
+  for (const off of ending.splice(0)) off();
+});
 
 /** The panel over a controller whose main process keeps the list as the history does, and takes requests out of it as it is asked to. */
 async function open(options: Options = {}) {
   let entries = [...(options.list ?? LIST)];
   let asked = 0;
+  let slow = options.slowNextLoad;
+  let slowDelete = options.slowDelete;
   const fake = createBridge(
     baseHandlers({
       'assistant:history': () => {
         if (options.historyGoesAway === true && asked > 0) throw new Error('gone');
         asked += 1;
+        const was = { entries: [...entries], total: entries.length };
+        if (asked > 1 && slow !== undefined) {
+          const waiting = slow;
+          slow = undefined;
+          return waiting.then(() => was);
+        }
         return { entries, total: entries.length };
       },
       'assistant:deleteHistory': (input) => {
-        if (options.deleteFails !== undefined) throw new Error(options.deleteFails);
+        if (options.deleteFails !== undefined && options.failsAfter !== true) {
+          throw new Error(options.deleteFails);
+        }
         const { ids } = input as { ids: string[] };
         const before = entries.length;
         entries = entries.filter((one) => !ids.includes(one.id));
-        return { removed: before - entries.length, saved: options.saved ?? true };
+        if (options.deleteFails !== undefined) throw new Error(options.deleteFails);
+        const done = { removed: before - entries.length, saved: options.saved ?? true };
+        if (slowDelete !== undefined) {
+          const waiting = slowDelete;
+          slowDelete = undefined;
+          return waiting.then(() => done);
+        }
+        return done;
       },
+      'assistant:hidden': () => undefined,
+      'hive:tasks': () => (options.slowTasks === undefined ? [] : options.slowTasks.then(() => [])),
       'assistant:clearHistory': () => {
-        if (options.clearFails !== undefined) throw new Error(options.clearFails);
+        if (options.clearFails !== undefined && options.failsAfter !== true) {
+          throw new Error(options.clearFails);
+        }
         const count = entries.length;
         entries = [];
+        if (options.slowClear !== undefined) {
+          return options.slowClear.then(() => {
+            if (options.clearFails !== undefined) throw new Error(options.clearFails);
+            return count;
+          });
+        }
+        if (options.clearFails !== undefined) throw new Error(options.clearFails);
         return count;
       },
     }),
   );
   const controller = new AssistantController(fake.bridge, voice());
+  ending.push(await controller.start());
   await controller.openHistory();
   /** A request is made while the page is open: the history holds it, and the page does not know of it until it asks again. */
   const add = (entry: HistoryEntry): void => {
     entries = [entry, ...entries];
+  };
+  /** The requests are cleared by another window (Settings): the history holds nothing, and the bar is told, or not, by the test. */
+  const clearBehind = (): void => {
+    entries = [];
+  };
+  /** Requests are deleted by another window: the history does not hold them, and the bar is told, or not, by the test. */
+  const removeBehind = (...ids: string[]): void => {
+    entries = entries.filter((one) => !ids.includes(one.id));
   };
   render(
     <MotionConfig reducedMotion="always">
@@ -104,7 +158,7 @@ async function open(options: Options = {}) {
       </ControllerContext.Provider>
     </MotionConfig>,
   );
-  return { fake, controller, add, user: userEvent.setup() };
+  return { fake, controller, add, clearBehind, removeBehind, user: userEvent.setup() };
 }
 
 const requestList = () => screen.getByRole('group', { name: 'Saved requests' });
@@ -192,6 +246,15 @@ describe('the days and the conversations', () => {
     const { fake, user } = await open();
     await user.type(screen.getByRole('textbox', { name: 'Search history' }), 'note');
     expect(fake.inputsOf('assistant:history')).toEqual([{ limit: 200 }]);
+  });
+
+  it('takes no more than 200 letters in the search box: what is pasted is not looked for letter by letter in every request', async () => {
+    const { user } = await open();
+    const field = screen.getByRole('textbox', { name: 'Search history' });
+    expect(field).toHaveAttribute('maxlength', '200');
+    await user.click(field);
+    await user.paste('a'.repeat(300));
+    expect((field as HTMLInputElement).value).toHaveLength(200);
   });
 });
 
@@ -436,7 +499,7 @@ describe('deleting one request', () => {
     await user.click(screen.getByRole('button', { name: 'Delete "weather in Paris"' }));
     await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
     expect(useToastStore.getState().toasts[0]).toMatchObject({
-      title: 'Could not delete',
+      title: 'Could not finish deleting',
       tone: 'warning',
       message: expect.stringContaining('nothing was deleted') as string,
     });
@@ -445,6 +508,23 @@ describe('deleting one request', () => {
     expect(fake.inputsOf('assistant:history')).toHaveLength(2);
     // The list is not what is at hand now: the button that was pressed is still there.
     expect(requestList()).not.toHaveFocus();
+  });
+
+  it('puts the focus on the list when the delete says that a copy of the file is left, since the requests are gone and the button that was pressed with them', async () => {
+    const { user } = await open({
+      deleteFails:
+        'The requests that you deleted are gone, but a copy of them that Beekeeper made when it last closed is still on your disk: history.json.exit.tmp is in use by another program.',
+      failsAfter: true,
+    });
+    await user.click(screen.getByRole('button', { name: 'Delete "weather in Paris"' }));
+    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      title: 'Could not finish deleting',
+      message: expect.stringContaining('are gone') as string,
+    });
+    expect(screen.queryByText('weather in Paris')).toBeNull();
+    expect(shownIds()).toEqual(['e', 'd', 'c', 'b']);
+    expect(requestList()).toHaveFocus();
   });
 });
 
@@ -473,6 +553,106 @@ describe('deleting a conversation', () => {
     expect(
       within(day('Today')).getByRole('button', { name: 'Delete these 3 requests' }),
     ).toBeInTheDocument();
+  });
+
+  it('puts the focus on the list when a request of a conversation whose question is open is deleted with its own button: the question closes, and the focus is not sent back to the button of the conversation, that is there still', async () => {
+    const { user } = await open({
+      list: [
+        row('z', when(22, 9, 40), 'open calculator'),
+        row('y', when(22, 9, 30), 'what time is it'),
+        row('x', when(22, 9, 20), 'open notepad'),
+      ],
+    });
+    await user.click(
+      within(day('Today')).getByRole('button', { name: /^Delete these 3 requests/ }),
+    );
+    expect(within(day('Today')).getByRole('button', { name: 'Keep' })).toHaveFocus();
+
+    await user.click(screen.getByRole('button', { name: 'Delete "what time is it"' }));
+
+    await waitFor(() => expect(shownIds()).toEqual(['z', 'x']));
+    expect(within(day('Today')).queryByRole('button', { name: 'Keep' })).toBeNull();
+    expect(
+      within(day('Today')).getByRole('button', { name: 'Delete these 2 requests' }),
+    ).toBeInTheDocument();
+    expect(requestList()).toHaveFocus();
+  });
+
+  it('does not take an earlier answer into a later close: the question that was answered with Keep, opened again, and closed by the delete of one of its requests leaves the focus on the list', async () => {
+    const { user } = await open({
+      list: [
+        row('z', when(22, 9, 40), 'open calculator'),
+        row('y', when(22, 9, 30), 'what time is it'),
+        row('x', when(22, 9, 20), 'open notepad'),
+      ],
+    });
+    await user.click(
+      within(day('Today')).getByRole('button', { name: /^Delete these 3 requests/ }),
+    );
+    await user.click(within(day('Today')).getByRole('button', { name: 'Keep' }));
+    expect(
+      within(day('Today')).getByRole('button', { name: /^Delete these 3 requests/ }),
+    ).toHaveFocus();
+    await user.click(
+      within(day('Today')).getByRole('button', { name: /^Delete these 3 requests/ }),
+    );
+
+    await user.click(screen.getByRole('button', { name: 'Delete "what time is it"' }));
+
+    await waitFor(() => expect(shownIds()).toEqual(['z', 'x']));
+    expect(requestList()).toHaveFocus();
+  });
+
+  it('keeps the focus on the question that was opened last when another was open: the question of an older conversation, then of a newer one (c-cor 013234 F3)', async () => {
+    const { user } = await open({ list: BUSY });
+    await user.click(
+      within(day('Yesterday')).getByRole('button', { name: 'Delete these 2 requests' }),
+    );
+    expect(within(day('Yesterday')).getByRole('button', { name: 'Keep' })).toHaveFocus();
+
+    await user.click(within(day('Today')).getByRole('button', { name: 'Delete these 3 requests' }));
+
+    expect(within(day('Today')).getByRole('button', { name: 'Keep' })).toHaveFocus();
+    expect(
+      within(day('Yesterday')).getByRole('button', { name: 'Delete these 2 requests' }),
+    ).not.toHaveFocus();
+  });
+
+  it('does not bring back a question for a conversation that a search hid, and does not take the focus from the search box when the conversation comes back', async () => {
+    const { user } = await open({ list: BUSY });
+    await user.click(within(day('Today')).getByRole('button', { name: 'Delete these 3 requests' }));
+    expect(
+      within(day('Today')).getByText('Delete the 3 requests of this conversation?'),
+    ).toBeInTheDocument();
+    const field = screen.getByRole('textbox', { name: 'Search history' });
+    await user.click(field);
+    await user.type(field, 'timer');
+    expect(screen.queryByRole('region', { name: 'Today' })).toBeNull();
+
+    await user.clear(field);
+
+    expect(day('Today')).toBeInTheDocument();
+    expect(within(day('Today')).queryByText(/^Delete the 3 requests/)).toBeNull();
+    expect(
+      within(day('Today')).getByRole('button', { name: 'Delete these 3 requests' }),
+    ).toBeInTheDocument();
+    expect(field).toHaveFocus();
+  });
+
+  it('names the question for a screen reader: its buttons are in a group that has the question for a name, so that it is read when the focus is put on Keep', async () => {
+    const { user } = await open();
+    await user.click(
+      within(day('Today')).getByRole('button', { name: /^Delete these 3 requests/ }),
+    );
+    const question = screen.getByRole('group', {
+      name: 'Delete the 3 requests of this conversation?',
+    });
+    expect(
+      within(question)
+        .getAllByRole('button')
+        .map((one) => one.textContent),
+    ).toEqual(['Delete', 'Keep']);
+    expect(within(question).getByRole('button', { name: 'Keep' })).toHaveFocus();
   });
 
   it('asks first, about all of its requests, and Keep leaves it as it was and the focus on the button that was pressed', async () => {
@@ -585,11 +765,431 @@ describe('Clear', () => {
 
     await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
     expect(useToastStore.getState().toasts[0]).toMatchObject({
-      title: 'Could not clear the history',
+      title: 'Could not finish clearing',
       tone: 'warning',
       message: 'nothing was deleted',
     });
     expect(screen.getByText('open notepad')).toBeInTheDocument();
+  });
+
+  it('draws the list as the history holds it when the clear says that a copy of the file is left: the requests are gone, and the page does not list them', async () => {
+    const { user } = await open({
+      clearFails:
+        'Your saved conversations were cleared, but a copy of them is still on your disk.',
+      failsAfter: true,
+    });
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+
+    await waitFor(() => expect(useToastStore.getState().toasts).toHaveLength(1));
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      title: 'Could not finish clearing',
+      message: expect.stringContaining('were cleared') as string,
+    });
+    await waitFor(() => expect(shownIds()).toEqual([]));
+    expect(
+      screen.getByText('Nothing here yet. Your requests will show up here.'),
+    ).toBeInTheDocument();
+  });
+
+  it('says Cleared, and not what a delete before it said, with nothing left', async () => {
+    const { user } = await open();
+    await user.click(screen.getByRole('button', { name: 'Delete "weather in Paris"' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Deleted 1 request.'));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(status()).toHaveTextContent('Cleared. No requests.'));
+    expect(status().textContent).not.toMatch(/Deleted/);
+  });
+});
+
+describe('what the page holds of the requests', () => {
+  it('lets go of them when the page is closed, and when the bar is shown again, so that the words of requests that were cleared or deleted elsewhere are not kept in the page', async () => {
+    const { controller } = await open();
+    expect(useAssistantStore.getState().history).toHaveLength(5);
+
+    controller.closeHistory();
+    expect(useAssistantStore.getState().history).toEqual([]);
+
+    await controller.openHistory();
+    expect(useAssistantStore.getState().history).toHaveLength(5);
+    act(() => useAssistantStore.getState().reset());
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('asks again when it is told that the saved requests changed (they were cleared in Settings while the bar was open on its History): the requests that were cleared, and their buttons, are gone from the page', async () => {
+    const { fake, clearBehind } = await open();
+    expect(shownIds()).toHaveLength(5);
+    expect(screen.getAllByRole('button', { name: /^Run "/ })).toHaveLength(5);
+
+    clearBehind();
+    fake.emit('assistant:historyChanged', null);
+
+    await waitFor(() => expect(shownIds()).toEqual([]));
+    expect(screen.queryAllByRole('button', { name: /^Run "/ })).toHaveLength(0);
+    expect(
+      screen.getByText('Nothing here yet. Your requests will show up here.'),
+    ).toBeInTheDocument();
+  });
+
+  it('does not draw a list that was asked for before the requests changed: the answer that comes late is of what was', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller, clearBehind } = await open({ slowNextLoad });
+    // The page asks for the list (the next ask is the slow one) ...
+    const loading = controller.loadHistory();
+    // ... the requests are cleared elsewhere, and the bar is told, and asks again (the answer is quick) ...
+    clearBehind();
+    fake.emit('assistant:historyChanged', null);
+    await waitFor(() => expect(shownIds()).toEqual([]));
+    // ... and then the slow answer comes, of the list as it was when it was asked for.
+    release();
+    await loading;
+    expect(shownIds()).toEqual([]);
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('opens on the list that the history holds when the requests change while the page is being opened: the list that was on its way is dropped, and asked for again, and the page is not empty for it', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller, removeBehind } = await open({ slowNextLoad });
+    controller.closeHistory();
+    // The page is opened (the next ask is the slow one) ...
+    const opening = controller.openHistory();
+    // ... a request is deleted in another window, and the bar is told ...
+    removeBehind('a');
+    fake.emit('assistant:historyChanged', null);
+    // ... and then the slow answer comes, of the list as it was when it was asked for.
+    release();
+    await opening;
+
+    expect(useAssistantStore.getState().view).toBe('history');
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c', 'b']);
+  });
+
+  it('does not draw a list that was asked for before the bar was hidden: it comes when nobody looks, and the bar holds none of its words', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowNextLoad });
+    const loading = controller.loadHistory();
+    act(() => useAssistantStore.getState().setVisible(false));
+    await controller.acknowledgeHidden();
+    expect(useAssistantStore.getState().history).toEqual([]);
+
+    release();
+    await loading;
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('does not draw a list that was asked for before the bar was shown again: it is of the showing before', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowNextLoad });
+    const loading = controller.loadHistory();
+    fake.emit('assistant:show', { listen: false, source: 'hotkey' });
+
+    release();
+    await loading;
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('does not draw an older list when a newer one was drawn: the list that was asked for first and comes last is of what was', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller, removeBehind } = await open({ slowNextLoad });
+    const first = controller.loadHistory();
+    removeBehind('a');
+    await controller.loadHistory();
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c', 'b']);
+
+    release();
+    await first;
+
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c', 'b']);
+  });
+
+  it('does not draw a list that was asked for before a delete when it comes after the list that the delete asked for', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowNextLoad });
+    const first = controller.loadHistory();
+    expect(await controller.deleteHistory(['a'])).toBe(true);
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c', 'b']);
+
+    release();
+    await first;
+
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c', 'b']);
+  });
+
+  it('tells what a delete did even when the list that it asked for comes after a newer one, and draws the newer one: the words are of the delete, and the list is of what the history holds now', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller, removeBehind } = await open({ slowNextLoad });
+    // The delete asks for the list again (the slow ask) ...
+    const deleting = controller.deleteHistory(['a']);
+    await waitFor(() => expect(fake.inputsOf('assistant:history')).toHaveLength(2));
+    // ... another request is deleted elsewhere meanwhile, the bar is told, and the page asks again (the quick ask) ...
+    removeBehind('b');
+    fake.emit('assistant:historyChanged', null);
+    await waitFor(() =>
+      expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c']),
+    );
+    // ... and the slow list, of what the history held after the first delete, comes last.
+    release();
+    expect(await deleting).toBe(true);
+
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c']);
+    expect(useAssistantStore.getState().historySaid).toMatch(/^Deleted 1 request/);
+  });
+
+  it('does not draw a list that was asked for before the page was closed: the bar holds none of its words', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowNextLoad });
+    const loading = controller.loadHistory();
+    controller.closeHistory();
+
+    release();
+    await loading;
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('does not draw a list that was on its way when the requests changed while the page was not open', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowNextLoad });
+    controller.closeHistory();
+    const loading = controller.loadHistory();
+    fake.emit('assistant:historyChanged', null);
+
+    release();
+    await loading;
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('does not draw anything for a delete that is told after the page was closed: the requests that it took out are not asked for again for a page that nobody looks at', async () => {
+    let release: () => void = () => undefined;
+    const slowDelete = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowDelete });
+    const deleting = controller.deleteHistory(['a']);
+    controller.closeHistory();
+
+    release();
+    expect(await deleting).toBe(true);
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+    expect(fake.inputsOf('assistant:history')).toHaveLength(1);
+  });
+
+  it('does not tell the words of a delete over the words of a clear that was made after the delete was asked: the clear is the last that was told', async () => {
+    let release: () => void = () => undefined;
+    const slowDelete = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowDelete });
+    const deleting = controller.deleteHistory(['a']);
+    await controller.clearHistory();
+    expect(useAssistantStore.getState().historySaid).toBe('Cleared.');
+
+    release();
+    await deleting;
+
+    expect(useAssistantStore.getState().historySaid).toBe('Cleared.');
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('tells what a delete came to when the user typed in the search box since it was asked: a delete that is not in the file yet must be told', async () => {
+    let release: () => void = () => undefined;
+    const slowDelete = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowDelete, saved: false });
+    const deleting = controller.deleteHistory(['a']);
+    controller.setHistoryQuery('note');
+
+    release();
+    await deleting;
+
+    expect(useAssistantStore.getState().historySaid).toMatch(/has not been updated yet/);
+    expect(useAssistantStore.getState().history.map((one) => one.id)).toEqual(['e', 'd', 'c', 'b']);
+  });
+
+  it('does not open the page of a bar that was shown again while the list was on its way: what the new showing shows is not put on an empty page', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowNextLoad });
+    controller.closeHistory();
+    const opening = controller.openHistory();
+    fake.emit('assistant:show', { listen: false, source: 'hotkey' });
+
+    release();
+    await opening;
+
+    expect(useAssistantStore.getState().view).toBe('home');
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('does not open the page of a bar that was hidden while the list was on its way', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowNextLoad });
+    controller.closeHistory();
+    const opening = controller.openHistory();
+    act(() => useAssistantStore.getState().setVisible(false));
+    await controller.acknowledgeHidden();
+
+    release();
+    await opening;
+
+    expect(useAssistantStore.getState().view).toBe('home');
+  });
+
+  it('does not open the page of a bar that was closed while the list was on its way and the requests changed: it does not ask again for a page that nobody looks at', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowNextLoad });
+    controller.closeHistory();
+    const opening = controller.openHistory();
+    fake.emit('assistant:historyChanged', null);
+    controller.closeHistory();
+
+    release();
+    await opening;
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+    expect(useAssistantStore.getState().view).toBe('home');
+    // The page that was opened asked once (the slow ask) and was told of the change; nothing asked again for it after it was let go.
+    expect(fake.inputsOf('assistant:history')).toHaveLength(2);
+  });
+
+  it('tells nothing of a delete whose list was on its way when the page was closed: the words are not held for a page that is not there', async () => {
+    let release: () => void = () => undefined;
+    const slowNextLoad = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowNextLoad });
+    const deleting = controller.deleteHistory(['a']);
+    await waitFor(() => expect(fake.inputsOf('assistant:history')).toHaveLength(2));
+    controller.closeHistory();
+
+    release();
+    expect(await deleting).toBe(true);
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+    expect(useAssistantStore.getState().historySaid).toBeNull();
+  });
+
+  it('does not ask for the list again after a clear that failed when the page was closed while it was made: it may have been cleared all the same, and nobody looks', async () => {
+    let release: () => void = () => undefined;
+    const slowClear = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({
+      slowClear,
+      clearFails: 'a copy of the file is left',
+      failsAfter: true,
+    });
+    const clearing = controller.clearHistory();
+    controller.closeHistory();
+
+    release();
+    await clearing;
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+    expect(fake.inputsOf('assistant:history')).toHaveLength(1);
+  });
+
+  it('does not tell "Cleared." on a page that was closed while the clear was made', async () => {
+    let release: () => void = () => undefined;
+    const slowClear = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { controller } = await open({ slowClear });
+    const clearing = controller.clearHistory();
+    controller.closeHistory();
+
+    release();
+    await clearing;
+
+    expect(useAssistantStore.getState().historySaid).toBeNull();
+  });
+
+  it('does not open the History that an older showing was to open when a newer showing came while it waited for the tasks: the bar that is shown now is not put on that page', async () => {
+    let release: () => void = () => undefined;
+    const slowTasks = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, controller } = await open({ slowTasks });
+    controller.closeHistory();
+    fake.emit('assistant:show', { listen: false, source: 'hotkey', view: 'history' });
+    fake.emit('assistant:show', { listen: false, source: 'hotkey' });
+
+    release();
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 20));
+    });
+
+    expect(useAssistantStore.getState().view).toBe('home');
+    expect(useAssistantStore.getState().history).toEqual([]);
+  });
+
+  it('opens the History that a showing was asked to open', async () => {
+    const { fake } = await open();
+    act(() => useAssistantStore.getState().setView('home'));
+    fake.emit('assistant:show', { listen: false, source: 'hotkey', view: 'history' });
+
+    await waitFor(() => expect(useAssistantStore.getState().view).toBe('history'));
+    expect(useAssistantStore.getState().history).toHaveLength(5);
+  });
+
+  it('holds nothing of the requests when it is told that they changed while the page is not open', async () => {
+    const { fake, controller } = await open();
+    controller.closeHistory();
+    act(() => useAssistantStore.getState().setHistory([LIST[0] as HistoryEntry]));
+    expect(useAssistantStore.getState().history).toHaveLength(1);
+
+    fake.emit('assistant:historyChanged', null);
+
+    expect(useAssistantStore.getState().history).toEqual([]);
+    expect(fake.inputsOf('assistant:history')).toHaveLength(1);
+  });
+
+  it('lets go of the requests when it is told that they changed and the list cannot be asked for again: stale words are not kept for want of a fresh list', async () => {
+    const { fake } = await open({ historyGoesAway: true });
+    expect(shownIds()).toHaveLength(5);
+    fake.emit('assistant:historyChanged', null);
+    await waitFor(() => expect(shownIds()).toEqual([]));
   });
 });
 

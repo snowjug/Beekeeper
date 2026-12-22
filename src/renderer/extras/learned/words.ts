@@ -93,16 +93,20 @@ const NOTHING: Readonly<Record<Asked, { is: string; was: string }>> = {
   start: { is: 'nothing is started afresh', was: 'nothing was started afresh' },
 };
 
-/** What is said of the pointing out in the bar (ME-14): whether it is on, whether the user said that it is not to come again, and when it may come again if it waits. */
+/** What is said of the pointing out in the bar (ME-14): whether it is on, whether learning is on (it needs it), whether the user said that it is not to come again, and when it may come again if it waits. */
 export function suggestionsInWords(
   on: boolean,
   state: { kept: boolean; never: boolean; until: number | null },
   now: number,
+  learning: boolean,
 ): string {
   if (!on)
     return 'Suggestions in the bar are off. Turn them on above to let Beekeeper point things out.';
   if (state.never) {
     return 'You said Not again, so Beekeeper does not point things out in the bar any more. Press the button to let it again.';
+  }
+  if (!learning) {
+    return 'Beekeeper does not point things out in the bar while it does not learn from how you use it. Turn on “Learn from how I use Beekeeper” to let it.';
   }
   if (state.until !== null) {
     const days = Math.max(1, Math.ceil((state.until - now) / DAY));

@@ -46,7 +46,7 @@ import type {
   StartupOutcome,
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
-import { analyzeServices } from './services';
+import { analyzeServices, withCutLog } from './services';
 import { analyzeStartup } from './startup';
 
 export interface DoctorServiceDeps {
@@ -149,6 +149,11 @@ export interface DoctorService {
   disable(): void;
   /** A fix is under way. */
   busy(): boolean;
+  /**
+   * For what a check found, made when it has found it: what it gives says, when asked, whether that is to be forgotten now (half an hour after it was found, and when the doctor is switched
+   * off), so that whoever was told of it and still holds it, a task that goes on, does not give it to a model again.
+   */
+  readonly forgetting: () => () => boolean;
 }
 
 interface Activity {
@@ -435,8 +440,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       // A reading that could not be made is a gap, and never a quiet list of services.
       return {
         ok: true,
-        diagnosis: adviceDiagnosis(reading, (services, book) =>
-          analyzeServices({ services, topic, book }),
+        diagnosis: adviceDiagnosis(
+          reading.status === 'ok' ? { ...reading, data: withCutLog(reading.data) } : reading,
+          (services, book) => analyzeServices({ services, topic, book }),
         ),
       };
     } finally {
@@ -737,5 +743,10 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
         activity.controller.abort(new Error('The doctor was switched off.'));
     },
     busy: () => book.applying,
+    forgetting: () => {
+      const since = generation;
+      const until = deps.now() + THRESHOLDS.offerMs;
+      return () => !deps.enabled() || generation !== since || deps.now() >= until;
+    },
   };
 }

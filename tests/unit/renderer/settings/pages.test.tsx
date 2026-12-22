@@ -359,7 +359,7 @@ describe('Privacy section', () => {
     });
     await user.click(screen.getByRole('button', { name: 'Clear history' }));
     await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
-    await waitFor(() => expect(toastTitles()).toEqual(['Could not clear the history']));
+    await waitFor(() => expect(toastTitles()).toEqual(['Could not finish clearing the history']));
 
     await user.click(screen.getByRole('button', { name: 'Open logs folder' }));
     expect(h.inputsOf('privacy:openLogs')).toHaveLength(1);

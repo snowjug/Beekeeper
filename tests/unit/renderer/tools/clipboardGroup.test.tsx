@@ -274,6 +274,121 @@ describe('Settings > Tools > Clipboard history', () => {
     h.stop();
   });
 
+  it('says so when what it holds could not be asked, offers to ask again, and keeps Clear now to be pressed', async () => {
+    const user = userEvent.setup();
+    let answer: 'broken' | 'held' | 'ok' = 'broken';
+    let release: () => void = () => undefined;
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+      handlers: {
+        'clipboard:status': () => {
+          if (answer === 'broken') throw new Error('The history could not be reached.');
+          const status = { ...OFF, enabled: true, recording: true, count: 3 };
+          if (answer === 'ok') return status;
+          return new Promise<ClipboardStatus>((resolve) => (release = () => resolve(status)));
+        },
+      },
+    });
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      'Beekeeper could not ask about the clipboard history just now.',
+    );
+    expect(screen.queryByText('Looking at the history...')).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    // It failed again: the button is there to be pressed once more.
+    expect(await screen.findByRole('button', { name: 'Try again' })).toBeInTheDocument();
+    answer = 'held';
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(screen.getByRole('button', { name: 'Trying again...' })).toBeInTheDocument();
+    await act(async () => {
+      release();
+      await Promise.resolve();
+    });
+    expect(await screen.findByText('3 items kept in memory on this PC.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    // The button that was pressed is gone: the focus is on what it brought back.
+    expect(screen.getByRole('group', { name: 'What the history keeps' })).toHaveFocus();
+    h.stop();
+  });
+
+  it('can be cleared while what it holds cannot be asked, and asks again after it', async () => {
+    const user = userEvent.setup();
+    let broken = true;
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+      handlers: {
+        'clipboard:status': () => {
+          if (broken) throw new Error('The history could not be reached.');
+          return { ...OFF, enabled: true, recording: true };
+        },
+        'clipboard:clear': () => {
+          broken = false;
+          return { cleared: 2, diskCleared: true };
+        },
+      },
+    });
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Clear now' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
+    await waitFor(() => expect(toastTitles()).toEqual(['Cleared 2 items']));
+    expect(await screen.findByText(/Nothing is kept yet/)).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says that what it could not remove is still on the disk, although it cannot ask what it holds before or after', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+      handlers: {
+        'clipboard:status': () => {
+          throw new Error('The history could not be reached.');
+        },
+        'clipboard:clear': () => ({ cleared: 2, diskCleared: false }),
+      },
+    });
+    await screen.findByRole('alert');
+    await user.click(screen.getByRole('button', { name: 'Clear now' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
+    expect(await screen.findByText(/could not remove everything that it kept/)).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
+    h.stop();
+  });
+
+  it('keeps what it knows when a later ask fails, with no word of a failure', async () => {
+    const ticks: (() => void)[] = [];
+    const realSet = window.setInterval.bind(window);
+    vi.spyOn(window, 'setInterval').mockImplementation(((
+      handler: TimerHandler,
+      ms?: number,
+      ...args: unknown[]
+    ) => {
+      if (ms !== 5000) return realSet(handler, ms, ...args);
+      ticks.push(handler as () => void);
+      return 5000 + ticks.length;
+    }) as typeof window.setInterval);
+    let broken = false;
+    const { h } = await mount({
+      view: makeView((view) => (view.tools.clipboardHistory = true)),
+      handlers: {
+        'clipboard:status': () => {
+          if (broken) throw new Error('The history could not be reached.');
+          return { ...OFF, enabled: true, recording: true, count: 2 };
+        },
+      },
+    });
+    await screen.findByText('2 items kept in memory on this PC.');
+    broken = true;
+    await act(async () => {
+      ticks.at(-1)?.();
+      await Promise.resolve();
+    });
+    expect(h.inputsOf('clipboard:status')).toHaveLength(2);
+    expect(screen.getByText('2 items kept in memory on this PC.')).toBeInTheDocument();
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
+    h.stop();
+  });
+
   it('asks again now and then while it is on, so that what is copied meanwhile is counted, and stops when the page is left', async () => {
     const ticks: (() => void)[] = [];
     const cleared: unknown[] = [];

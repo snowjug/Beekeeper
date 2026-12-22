@@ -6,6 +6,7 @@
  * A model can ask; only this code can allow.
  */
 import { randomBytes } from 'node:crypto';
+import type { SensitiveSource } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import {
   riskRank,
@@ -69,6 +70,8 @@ export interface GateRequest {
   /** The highest risk that the step may be decided at (a step of a workflow): see `GateRequestSchema`. */
   ceiling?: Risk;
   target?: ActionTarget;
+  /** What the step is, for remembering a no, whatever its words say now: see `GateRequestSchema`. */
+  same?: string;
 }
 
 export interface ApprovalPrompt {
@@ -199,6 +202,11 @@ export interface GuardTask {
    */
   taint(note: string): void;
   /**
+   * The task read something private (see `CommandResult.sensitive`): the request remembers which (`TaskTree.readSources`), and every change asks from then on, as after a taint. The audit log
+   * is told once, in words of Beekeeper's own.
+   */
+  taintRead(source: SensitiveSource): void;
+  /**
    * The user said something to this task in a private session (a change of the request, an answer to a question): what
    * the task is about is left out of the audit log from now on, though the session ends before the task does.
    */
@@ -207,6 +215,12 @@ export interface GuardTask {
   /** Cancels this task only, as its own Cancel button does: nothing else that runs is touched. */
   cancel(source?: StopSource): void;
 }
+
+/** What the audit log is told when a task reads something private (see `CommandResult.sensitive`). */
+const READ_NOTES: Readonly<Record<SensitiveSource, string>> = {
+  'project-files':
+    'Files of the project folder were read: a step of this task that changes something or sends something out is asked about.',
+};
 
 const CAPABILITY_QUESTIONS: Readonly<Record<Capability, string>> = {
   screen: 'Let Beekeeper look at your screen for this task?',
@@ -284,10 +298,11 @@ function isVerdict(value: unknown): value is ReviewVerdict {
 }
 
 /**
- * What a step does, as one key: two steps that are the same to the user (the same kind, the same words, the same place) have the same key, whichever agent asks for them and
- * in whatever order the fields of their target were made. A no is remembered by it, for every agent of the request.
+ * What a step does, as one key: two steps that are the same to the user (the same kind, the same words, the same place; or the same kind and the key that the tool says is what
+ * the step is) have the same key, whichever agent asks for them and in whatever order the fields of their target were made. A no is remembered by it, for every agent of the request.
  */
 function effectOf(action: ActionRequest): string {
+  if (action.same !== undefined) return canonicalJson([action.kind, 'same', action.same]);
   return canonicalJson([action.kind, action.summary, action.detail ?? null, action.target ?? null]);
 }
 
@@ -505,6 +520,12 @@ class Task implements GuardTask {
     this.markTainted();
   }
 
+  taintRead(source: SensitiveSource): void {
+    if (this.tree.readSources.includes(source)) return;
+    this.tree.markRead(source);
+    this.taint(READ_NOTES[source]);
+  }
+
   /** The task is tainted, and so is the whole request: the flag is the tree's, and nothing that an agent hands on washes it off. */
   private markTainted(): void {
     this.isTainted = true;
@@ -618,9 +639,17 @@ class Task implements GuardTask {
       action.ceiling !== undefined &&
       riskRank(decided.risk) > riskRank(action.ceiling);
     const decision = overCeiling ? synthetic('above-the-ceiling', decided.risk) : decided;
-    return decision.verdict === 'ask' && this.tree.declinedByOther(effectOf(action), this.taskId)
+    return decision.verdict === 'ask' && this.saidNo(action)
       ? synthetic('already-declined', decision.risk)
       : decision;
+  }
+
+  /** Whether the user said no to this effect: to another task of the request, or, for a step that says what it is, to any task of it, this one included. */
+  private saidNo(action: ActionRequest): boolean {
+    const effect = effectOf(action);
+    return action.same === undefined
+      ? this.tree.declinedByOther(effect, this.taskId)
+      : this.tree.isDeclined(effect);
   }
 
   /**
@@ -820,7 +849,7 @@ class Task implements GuardTask {
         const refusal =
           current.verdict === 'deny'
             ? current
-            : this.tree.declinedByOther(effectOf(action), this.taskId)
+            : this.saidNo(action)
               ? synthetic('already-declined', current.risk)
               : null;
         if (refusal !== null) return this.refusedAndWritten(action, refusal);

@@ -1,0 +1,708 @@
+/**
+ * The reader of the one project folder that the user chose (AG-07): it lists, reads and searches it, and it changes nothing. Its job is to hold to what may be read, whatever a model asks and
+ * whatever the folder holds (a repository that was cloned can hold any name, any link and any text):
+ *  - the folder is on a drive of this PC, holds none of the places that Guardian keeps agents out of, is not the profile or above it, and is reached by no link;
+ *  - every name on the way is looked at without following it, and a link stops there; a file has one name, is in sight and is whole on this PC;
+ *  - a file is opened and then checked again (the same file, under a name that is still inside the folder), and read through what was opened;
+ *  - secrets (by name), what is installed or built and what a version control keeps are never listed, searched or read;
+ *  - the text is given with its passwords and keys hidden before it is cut into lines or searched, when the user asked for that;
+ *  - everything is bounded, and ends when the task is stopped.
+ */
+import { win32 } from 'node:path';
+import {
+  folderProblem,
+  isSafeName,
+  isSecretName,
+  isSkippedFolder,
+} from '@shared/hive/developer/paths';
+import type { DiskDrives } from '../files/disk';
+import type { Facts, ProjectDisk, ProjectFile } from './disk';
+
+export interface ProjectLimits {
+  /** The deepest that a list goes. */
+  depth: number;
+  /** The most entries that a list shows. */
+  entries: number;
+  /** The most names that are looked at by a list or a search. */
+  visited: number;
+  /** The most files that a search reads, and the most bytes. */
+  files: number;
+  bytes: number;
+  /** The largest file that is read. */
+  fileBytes: number;
+  /** The most lines, characters and characters of a line that a read gives. */
+  lines: number;
+  chars: number;
+  line: number;
+  /** The most matches of a search, and of one file. */
+  matches: number;
+  perFile: number;
+  /** The most time of each, in milliseconds. */
+  listMs: number;
+  readMs: number;
+  searchMs: number;
+}
+
+export const DEFAULT_PROJECT_LIMITS: ProjectLimits = {
+  depth: 4,
+  entries: 300,
+  visited: 5_000,
+  files: 1_500,
+  bytes: 4 * 1024 * 1024,
+  fileBytes: 512 * 1024,
+  lines: 400,
+  chars: 11_000,
+  line: 400,
+  matches: 40,
+  perFile: 5,
+  listMs: 5_000,
+  readMs: 5_000,
+  searchMs: 5_000,
+};
+
+export type ProjectReason =
+  | 'folder-name'
+  | 'not-local'
+  | 'protected'
+  | 'too-broad'
+  | 'link'
+  | 'missing'
+  | 'not-a-folder'
+  | 'not-a-file'
+  | 'secret'
+  | 'skipped'
+  | 'hidden'
+  | 'not-here'
+  | 'hard-link'
+  | 'too-large'
+  | 'binary'
+  | 'changed'
+  | 'unreadable'
+  | 'stopped'
+  | 'timeout';
+
+export type Refused = { ok: false; reason: ProjectReason };
+
+export interface ProjectEntry {
+  /** From the project folder, with `\`. */
+  path: string;
+  folder: boolean;
+  size: number;
+}
+
+export interface ProjectMatch {
+  path: string;
+  line: number;
+  text: string;
+}
+
+export type ListResult =
+  { ok: true; entries: ProjectEntry[]; left: number; more: boolean } | Refused;
+export type ReadResult =
+  { ok: true; path: string; from: number; lines: string[]; total: number; more: boolean } | Refused;
+export type SearchResult =
+  | {
+      ok: true;
+      matches: ProjectMatch[];
+      more: boolean;
+      /** How many files that might have had the words were not looked in: too large, in use or changed. */
+      unread: number;
+    }
+  | Refused;
+
+/** What is done to the text of a file before it is cut or searched (the passwords and keys in it are hidden); it keeps the line breaks. */
+export type Hide = (text: string) => string;
+
+export interface ProjectDeps {
+  disk: ProjectDisk;
+  drives: DiskDrives;
+  /** The places that Guardian keeps agents out of (`protectedPaths`). */
+  protectedRoots: () => readonly string[];
+  /** The profile folder of the user (`%USERPROFILE%`). */
+  profile: () => string | undefined;
+  /** The rules of the paths. Default: Windows. */
+  paths?: typeof win32;
+  /** Why the folder cannot be the project, by its name. Default: the rules of Windows (`folderProblem`). */
+  folderProblem?: (root: string) => string | null;
+  now?: () => number;
+  limits?: Partial<ProjectLimits>;
+}
+
+export interface ProjectReader {
+  /** Whether a folder may be the project: the look that every operation begins with, and nothing of what the folder holds. */
+  check(root: string, signal: AbortSignal): Promise<{ ok: true } | Refused>;
+  list(root: string, at: string[], depth: number, signal: AbortSignal): Promise<ListResult>;
+  read(
+    root: string,
+    at: string[],
+    from: number,
+    lines: number,
+    signal: AbortSignal,
+    hide: Hide,
+  ): Promise<ReadResult>;
+  search(
+    root: string,
+    at: string[],
+    words: string,
+    limit: number,
+    signal: AbortSignal,
+    hide: Hide,
+  ): Promise<SearchResult>;
+}
+
+class Refusal extends Error {
+  constructor(readonly reason: ProjectReason) {
+    super(reason);
+  }
+}
+
+const refuse = (reason: ProjectReason): never => {
+  throw new Refusal(reason);
+};
+
+/** The stop of the task and the time that is left, looked at between one thing and the next. */
+type Check = () => void;
+
+/** A folder that was found to be the project: as it was given, and where it really is. */
+interface Project {
+  root: string;
+  real: string;
+  facts: Facts;
+}
+
+const byName = (a: string, b: string): number => {
+  const [x, y] = [a.toLowerCase(), b.toLowerCase()];
+  return x < y ? -1 : x > y ? 1 : 0;
+};
+
+/** The text of a file: by the byte order mark that begins it, or as UTF-8; null for what is not text. */
+function decode(data: Uint8Array): string | null {
+  const bytes = Buffer.from(data.buffer, data.byteOffset, data.byteLength);
+  let text: string;
+  if (bytes[0] === 0xff && bytes[1] === 0xfe) {
+    text = new TextDecoder('utf-16le').decode(bytes);
+  } else if (bytes[0] === 0xfe && bytes[1] === 0xff) {
+    const even = Buffer.from(bytes.subarray(0, bytes.length - (bytes.length % 2)));
+    text = new TextDecoder('utf-16le').decode(even.swap16());
+  } else {
+    text = new TextDecoder('utf-8').decode(bytes);
+  }
+  if (text.includes('\u0000')) return null;
+  const start = text.slice(0, 8_000);
+  const broken = start.split('\ufffd').length - 1;
+  return broken * 100 > start.length ? null : text;
+}
+
+/** The lines of a text: the last line break ends the last line and begins none. */
+function linesOf(text: string): string[] {
+  const lines = text.split(/\r?\n/);
+  if (lines.length > 0 && lines[lines.length - 1] === '') lines.pop();
+  return lines;
+}
+
+/** A line that is cut to the most that is shown, without cutting a character of two units. */
+function cutLine(line: string, most: number): string {
+  if (line.length <= most) return line;
+  const end = /[\ud800-\udbff]/.test(line[most - 1] ?? '') ? most - 1 : most;
+  return `${line.slice(0, end)}\u2026`;
+}
+
+/** The part of a long line that holds what was found. */
+function around(line: string, at: number, most: number): string {
+  if (line.length <= most) return line;
+  const start = Math.max(0, Math.min(at - Math.floor(most / 3), line.length - most));
+  const part = line.slice(start, start + most);
+  return `${start > 0 ? '\u2026' : ''}${part}${start + most < line.length ? '\u2026' : ''}`;
+}
+
+export function createProjectReader(deps: ProjectDeps): ProjectReader {
+  const paths = deps.paths ?? win32;
+  const problem = deps.folderProblem ?? folderProblem;
+  const now = deps.now ?? Date.now;
+  const limits: ProjectLimits = { ...DEFAULT_PROJECT_LIMITS, ...deps.limits };
+  const disk = deps.disk;
+
+  const inside = (parent: string, child: string): boolean => {
+    const relative = paths.relative(parent, child);
+    return (
+      relative === '' ||
+      (relative !== '..' && !relative.startsWith(`..${paths.sep}`) && !paths.isAbsolute(relative))
+    );
+  };
+  const facts = async (path: string): Promise<Facts | null> => {
+    try {
+      return await disk.facts(path);
+    } catch {
+      return refuse('unreadable');
+    }
+  };
+
+  const touches = (places: readonly string[], folder: string): boolean =>
+    places.some((place) => inside(place, folder) || inside(folder, place));
+
+  /** Where the places that agents are kept out of really are: one that is a link leads to a place that is kept out too. A place that is not there has none. */
+  const reallyProtected = async (): Promise<string[]> => {
+    const found = await Promise.all(
+      deps.protectedRoots().map((place) => disk.realpath(place).catch(() => null)),
+    );
+    return found.filter((place): place is string => place !== null);
+  };
+
+  /**
+   * Why a folder may not be the project, by what is written of it: a drive that is not of this PC, a place that is protected or that holds one (so that no protected place is anywhere inside a
+   * project that is taken), the profile or above it.
+   */
+  const allowed = async (folder: string): Promise<void> => {
+    if ((await deps.drives.kindOf(paths.parse(folder).root)) !== 'local') refuse('not-local');
+    if (touches(deps.protectedRoots(), folder)) refuse('protected');
+    const profile = deps.profile();
+    if (profile !== undefined && profile !== '' && inside(folder, profile)) refuse('too-broad');
+  };
+
+  async function open(root: string, check: Check): Promise<Project> {
+    if (problem(root) !== null) refuse('folder-name');
+    await allowed(root);
+    // Every folder on the way is looked at without following it: a link is refused where it stands, and is never resolved.
+    const drive = paths.parse(root).root;
+    const names = root
+      .slice(drive.length)
+      .split(paths.sep)
+      .filter((name) => name !== '');
+    let at = drive;
+    let last: Facts | null = null;
+    for (const name of names) {
+      check();
+      at = paths.join(at, name);
+      last = await facts(at);
+      if (last === null) refuse('missing');
+      else if (last.kind === 'link') refuse('link');
+      else if (last.kind !== 'folder') refuse('not-a-folder');
+      else if (last.placeholder) refuse('not-here');
+    }
+    let real: string;
+    try {
+      real = await disk.realpath(root);
+    } catch {
+      return refuse('unreadable');
+    }
+    // It leads where it says, or not at all: a junction that was put on the way since it was looked at, or a drive that stands for another folder, would lead elsewhere.
+    if (real.toLowerCase() !== root.toLowerCase()) refuse('link');
+    if (touches(await reallyProtected(), root)) refuse('protected');
+    return { root, real, facts: last ?? refuse('not-a-folder') };
+  }
+
+  /** What is at the names below the project, each looked at without following it: what a link, a folder that is not read, or one that is kept out of sight stops. */
+  async function walk(
+    project: Project,
+    names: string[],
+    check: Check,
+  ): Promise<{ path: string; facts: Facts }> {
+    let path = project.root;
+    let found = project.facts;
+    for (const [index, name] of names.entries()) {
+      check();
+      path = paths.join(path, name);
+      const next = await facts(path);
+      if (next === null) return refuse('missing');
+      if (next.kind === 'link') return refuse('link');
+      if (next.kind === 'folder') {
+        if (isSkippedFolder(name)) refuse('skipped');
+        if (next.hidden) refuse('hidden');
+        if (next.placeholder) refuse('not-here');
+      } else if (index < names.length - 1) {
+        return refuse('not-a-folder');
+      }
+      found = next;
+    }
+    return { path, facts: found };
+  }
+
+  /** Why a file, as its facts say, is not read. */
+  const fileRefusal = (file: Facts): ProjectReason | null => {
+    if (file.kind !== 'file') return 'not-a-file';
+    if (file.id === '') return 'unreadable';
+    if (file.links !== 1) return 'hard-link';
+    if (file.hidden) return 'hidden';
+    if (file.placeholder) return 'not-here';
+    return file.size > limits.fileBytes ? 'too-large' : null;
+  };
+
+  /** Reads all of a file that was opened, no further than the bound. */
+  async function readAll(file: ProjectFile, check: Check): Promise<Uint8Array> {
+    const pieces: Uint8Array[] = [];
+    let total = 0;
+    for (;;) {
+      check();
+      const buffer = new Uint8Array(64 * 1024);
+      const count = await file.read(buffer, total);
+      if (count === 0) break;
+      total += count;
+      if (total > limits.fileBytes) refuse('too-large');
+      pieces.push(buffer.subarray(0, count));
+    }
+    return Buffer.concat(pieces);
+  }
+
+  /**
+   * The bytes of a file that was found at `names`: it is opened, and then what was opened is held against the file that was found and against where its name leads now (the same file, under a name that is
+   * still inside the folder, with no link on the way). A name that was changed to lead elsewhere in between is found by one of the two, and the bytes are read through what was opened, not by the name.
+   */
+  async function bytesOf(
+    project: Project,
+    names: string[],
+    found: { path: string; facts: Facts },
+    check: Check,
+  ): Promise<Uint8Array> {
+    // Every way to the bytes of a file comes through here: a file of secrets is not read, however it was asked for.
+    if (isSecretName(names[names.length - 1] ?? '')) refuse('secret');
+    const no = fileRefusal(found.facts);
+    if (no !== null) refuse(no);
+    let file: ProjectFile;
+    try {
+      file = await disk.open(found.path);
+    } catch {
+      return refuse('unreadable');
+    }
+    try {
+      const opened = await file.facts();
+      if (opened.kind !== 'file' || opened.id !== found.facts.id || opened.links !== 1) {
+        refuse('changed');
+      }
+      try {
+        await walk(project, names, check);
+        const real = await disk.realpath(found.path);
+        const there = await facts(real);
+        if (
+          !inside(project.real, real) ||
+          there === null ||
+          there.kind !== 'file' ||
+          there.id !== opened.id
+        ) {
+          refuse('changed');
+        }
+      } catch (error) {
+        if (
+          error instanceof Refusal &&
+          (error.reason === 'stopped' || error.reason === 'timeout')
+        ) {
+          throw error;
+        }
+        refuse('changed');
+      }
+      return await readAll(file, check);
+    } finally {
+      await file.close().catch(() => undefined);
+    }
+  }
+
+  /**
+   * The names in a folder, sorted, as many as may still be looked at, and whether there were more. The folder is checked again after they were read: one that was changed for a link while it
+   * was read is refused.
+   */
+  async function namesOf(
+    project: Project,
+    names: string[],
+    folder: { path: string; facts: Facts },
+    budget: { visited: number },
+    check: Check,
+  ): Promise<{ names: string[]; more: boolean }> {
+    const found: string[] = [];
+    let more = false;
+    try {
+      for await (const name of disk.entries(folder.path)) {
+        check();
+        if (budget.visited >= limits.visited) {
+          more = true;
+          break;
+        }
+        budget.visited += 1;
+        found.push(name);
+      }
+    } catch (error) {
+      if (error instanceof Refusal) throw error;
+      refuse('unreadable');
+    }
+    try {
+      const after =
+        names.length === 0 ? await facts(folder.path) : (await walk(project, names, check)).facts;
+      if (after === null || after.kind !== 'folder' || after.id !== folder.facts.id)
+        refuse('changed');
+    } catch (error) {
+      if (error instanceof Refusal && (error.reason === 'stopped' || error.reason === 'timeout')) {
+        throw error;
+      }
+      refuse('changed');
+    }
+    return { names: found.sort(byName), more };
+  }
+
+  /** The things in a folder that may be read: what may not is counted and not entered. */
+  async function childrenOf(
+    project: Project,
+    names: string[],
+    folder: { path: string; facts: Facts },
+    budget: { visited: number; left: number },
+    check: Check,
+  ): Promise<{ folders: Array<[string, Facts]>; files: Array<[string, Facts]>; more: boolean }> {
+    const listed = await namesOf(project, names, folder, budget, check);
+    const folders: Array<[string, Facts]> = [];
+    const files: Array<[string, Facts]> = [];
+    for (const name of listed.names) {
+      check();
+      const path = paths.join(folder.path, name);
+      let child: Facts | null = null;
+      if (isSafeName(name)) {
+        try {
+          child = await disk.facts(path);
+          if (child === null) continue;
+        } catch {
+          child = null;
+        }
+      }
+      if (child === null || child.hidden || child.placeholder) budget.left += 1;
+      else if (child.kind === 'folder' && !isSkippedFolder(name)) folders.push([name, child]);
+      else if (child.kind === 'file' && child.links === 1 && !isSecretName(name)) {
+        files.push([name, child]);
+      } else budget.left += 1;
+    }
+    return { folders, files, more: listed.more };
+  }
+
+  /**
+   * Runs one operation: its time, its stop, and a refusal for what it may not do. The disk is not waited for past the time or a stop (a drive that does not answer): what is under way ends at its
+   * next look, and closes what it opened.
+   */
+  async function run<T>(
+    ms: number,
+    signal: AbortSignal,
+    work: (check: Check) => Promise<T>,
+  ): Promise<T | Refused> {
+    const deadline = now() + ms;
+    const check: Check = () => {
+      if (signal.aborted) refuse('stopped');
+      if (now() > deadline) refuse('timeout');
+    };
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    let abandon: () => void = () => undefined;
+    try {
+      check();
+      const given = new Promise<never>((_resolve, reject) => {
+        timer = setTimeout(() => reject(new Refusal('timeout')), ms);
+        abandon = () => reject(new Refusal('stopped'));
+        signal.addEventListener('abort', abandon, { once: true });
+      });
+      const result = await Promise.race([work(check), given]);
+      // What came after a stop is not given.
+      check();
+      return result;
+    } catch (error) {
+      if (signal.aborted) return { ok: false, reason: 'stopped' };
+      if (error instanceof Refusal) return { ok: false, reason: error.reason };
+      return { ok: false, reason: 'unreadable' };
+    } finally {
+      clearTimeout(timer);
+      signal.removeEventListener('abort', abandon);
+    }
+  }
+
+  const relative = (names: string[]): string => names.join('\\');
+
+  return {
+    check: (root, signal) =>
+      run(limits.listMs, signal, async (stop): Promise<{ ok: true }> => {
+        await open(root, stop);
+        return { ok: true };
+      }),
+
+    list: (root, at, depth, signal) =>
+      run(limits.listMs, signal, async (check): Promise<ListResult> => {
+        const project = await open(root, check);
+        const start =
+          at.length === 0
+            ? { path: project.root, facts: project.facts }
+            : await walk(project, at, check);
+        if (start.facts.kind !== 'folder') refuse('not-a-folder');
+        const entries: ProjectEntry[] = [];
+        const budget = { visited: 0, left: 0 };
+        let more = false;
+        let shownChars = 0;
+        // Whether another entry can be shown: there are not too many, and the model can be told of it (a path, with its size or a `\`).
+        const room = (path: string): boolean => {
+          shownChars += path.length + 12;
+          if (entries.length < limits.entries && shownChars <= limits.chars) return true;
+          more = true;
+          return false;
+        };
+        const add = async (
+          names: string[],
+          folder: { path: string; facts: Facts },
+          level: number,
+        ): Promise<void> => {
+          const children = await childrenOf(project, names, folder, budget, check);
+          more ||= children.more;
+          for (const [name, facts_] of children.folders) {
+            const inner = [...names, name];
+            if (!room(relative(inner))) return;
+            entries.push({ path: relative(inner), folder: true, size: 0 });
+            if (level < Math.min(depth, limits.depth)) {
+              await add(inner, { path: paths.join(folder.path, name), facts: facts_ }, level + 1);
+            }
+          }
+          for (const [name, file] of children.files) {
+            const path = relative([...names, name]);
+            if (!room(path)) return;
+            entries.push({ path, folder: false, size: file.size });
+          }
+        };
+        await add(at, start, 1);
+        return { ok: true, entries, left: budget.left, more };
+      }),
+
+    read: (root, at, from, lines, signal, hide) =>
+      run(limits.readMs, signal, async (check): Promise<ReadResult> => {
+        const name = at[at.length - 1];
+        if (name === undefined) return refuse('not-a-file');
+        if (isSecretName(name)) refuse('secret');
+        const project = await open(root, check);
+        const found = await walk(project, at, check);
+        const text = decode(await bytesOf(project, at, found, check));
+        if (text === null) return refuse('binary');
+        const all = linesOf(hide(text));
+        const first = Math.max(1, from);
+        const wanted = Math.min(limits.lines, Math.max(0, lines));
+        const shown: string[] = [];
+        let size = 0;
+        for (const line of all.slice(first - 1, first - 1 + wanted)) {
+          const cut = cutLine(line, limits.line);
+          // As much as the model can be shown: each line is told as "number| text".
+          const told = String(first + shown.length).length + 2 + cut.length + 1;
+          if (shown.length > 0 && size + told > limits.chars) break;
+          size += told;
+          shown.push(cut);
+        }
+        return {
+          ok: true,
+          path: relative(at),
+          from: first,
+          lines: shown,
+          total: all.length,
+          more: first - 1 + shown.length < all.length,
+        };
+      }),
+
+    search: (root, at, words, limit, signal, hide) =>
+      run(limits.searchMs, signal, async (check): Promise<SearchResult> => {
+        const project = await open(root, check);
+        const start =
+          at.length === 0
+            ? { path: project.root, facts: project.facts }
+            : await walk(project, at, check);
+        const most = Math.min(limit, limits.matches);
+        const needle = words.toLowerCase();
+        const matches: ProjectMatch[] = [];
+        const budget = { visited: 0, left: 0, files: 0, bytes: 0 };
+        let more = false;
+        let full = false;
+        let shownChars = 0;
+        let unread = 0;
+
+        // `aimed` is the one file that the search is aimed at: why it is not looked in is what the search says.
+        const look = async (
+          names: string[],
+          path: string,
+          file: Facts,
+          aimed = false,
+        ): Promise<void> => {
+          if (file.size > limits.fileBytes) {
+            unread += 1;
+            return;
+          }
+          if (budget.files >= limits.files || budget.bytes + file.size > limits.bytes) {
+            full = true;
+            more = true;
+            return;
+          }
+          budget.files += 1;
+          budget.bytes += file.size;
+          let text: string | null;
+          try {
+            text = decode(await bytesOf(project, names, { path, facts: file }, check));
+          } catch (error) {
+            if (
+              aimed ||
+              (error instanceof Refusal &&
+                (error.reason === 'stopped' || error.reason === 'timeout'))
+            ) {
+              throw error;
+            }
+            unread += 1;
+            return;
+          }
+          if (text === null) {
+            if (aimed) refuse('binary');
+            return;
+          }
+          let here = 0;
+          for (const [index, line] of linesOf(hide(text)).entries()) {
+            const where = line.toLowerCase().indexOf(needle);
+            if (where < 0) continue;
+            if (matches.length >= most) {
+              full = true;
+              more = true;
+              return;
+            }
+            if (here >= limits.perFile) {
+              more = true;
+              return;
+            }
+            here += 1;
+            const found = around(line, where, limits.line);
+            // As much as the model can be shown: each match is told as "path:line: text".
+            shownChars += relative(names).length + String(index + 1).length + found.length + 4;
+            if (shownChars > limits.chars) {
+              full = true;
+              more = true;
+              return;
+            }
+            matches.push({ path: relative(names), line: index + 1, text: found });
+          }
+        };
+
+        const visit = async (
+          names: string[],
+          folder: { path: string; facts: Facts },
+          level: number,
+        ): Promise<void> => {
+          const children = await childrenOf(project, names, folder, budget, check);
+          more ||= children.more;
+          for (const [name, facts_] of children.folders) {
+            if (full) return;
+            if (level >= 32) {
+              more = true;
+              continue;
+            }
+            await visit(
+              [...names, name],
+              { path: paths.join(folder.path, name), facts: facts_ },
+              level + 1,
+            );
+          }
+          for (const [name, file] of children.files) {
+            if (full) return;
+            check();
+            await look([...names, name], paths.join(folder.path, name), file);
+          }
+        };
+
+        if (start.facts.kind === 'folder') await visit(at, start, 1);
+        else {
+          // A search that is aimed at one file says why that file is not read, as a read of it would.
+          if (isSecretName(at[at.length - 1] ?? '')) refuse('secret');
+          const no = fileRefusal(start.facts);
+          if (no !== null) refuse(no);
+          await look(at, start.path, start.facts, true);
+        }
+        return { ok: true, matches, more, unread };
+      }),
+  };
+}

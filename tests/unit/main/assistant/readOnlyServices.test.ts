@@ -107,6 +107,7 @@ describe('what the services saw of read-only mode while a command ran', () => {
   it('saw nothing when the command only looked, whatever the mode was', async () => {
     const { watch } = watched(true);
     await watch.services.system.findApps('notepad');
+    await watch.services.system.findAppsByProgram('notepad');
     expect(watch.refused()).toBe(false);
     expect(watch.changed()).toBe(false);
   });
@@ -266,6 +267,51 @@ describe('the last look that starting a program and closing windows are given, s
     expect(looks).toHaveLength(1);
     expect(watch.changed()).toBe(true);
     expect(watch.refused()).toBe(false);
+  });
+
+  it('asks the look that the caller gave to a start after the look of the mode, and a no of it starts nothing and is thrown as it is, which is no refusal of the mode', async () => {
+    const state = { readOnly: false };
+    const started = vi.fn();
+    const said = new Error('It is not kept any more.');
+    const callers = vi.fn((_changedAlready: boolean): void => {
+      throw said;
+    });
+    const { watch } = watching(state, {
+      launch: (lastLook) => {
+        // As a program that was ended already asks, so that the argument is seen to be handed on as it is.
+        lastLook?.(true);
+        started();
+        return Promise.resolve();
+      },
+    });
+    await expect(watch.services.system.launchApp(notepad, undefined, callers)).rejects.toBe(said);
+    expect(callers).toHaveBeenCalledTimes(1);
+    expect(callers).toHaveBeenCalledWith(true);
+    expect(started).not.toHaveBeenCalled();
+    expect(watch.refused()).toBe(false);
+
+    // A look that says yes lets the program be started, and is asked once for each start.
+    callers.mockImplementation(() => undefined);
+    await watch.services.system.launchApp(notepad, undefined, callers);
+    expect(callers).toHaveBeenCalledTimes(2);
+    expect(started).toHaveBeenCalledTimes(1);
+  });
+
+  it('does not ask the look of the caller when the mode says no first: a start that the mode refused is told as that refusal', async () => {
+    const state = { readOnly: false };
+    const callers = vi.fn();
+    const { watch } = watching(state, {
+      launch: async (lastLook) => {
+        await Promise.resolve();
+        state.readOnly = true;
+        lastLook?.(false);
+      },
+    });
+    await expect(
+      watch.services.system.launchApp(notepad, undefined, callers),
+    ).rejects.toBeInstanceOf(ReadOnlyError);
+    expect(callers).not.toHaveBeenCalled();
+    expect(watch.refused()).toBe(true);
   });
 
   it('says no to a start that the mode came on for while the apps were looked for, which is told as a refusal that started nothing', async () => {

@@ -19,7 +19,7 @@ import type { FileChangesService } from '../../hive/tools/services';
 
 const VERB = String.raw`(?:please\s+)?(?:organi[sz]e|sort(?:\s+out)?|tidy(?:\s+up)?|clean\s+up|clear\s+up|arrange)`;
 /** The folders of the user that the words stand for, and what they are called on this PC. */
-const FOLDER_WORDS: Readonly<Record<string, string>> = {
+export const FOLDER_WORDS: Readonly<Record<string, string>> = {
   downloads: 'downloads',
   download: 'downloads',
   documents: 'documents',
@@ -28,7 +28,7 @@ const FOLDER_WORDS: Readonly<Record<string, string>> = {
   photos: 'pictures',
   desktop: 'desktop',
 };
-const FOLDER = String.raw`(downloads?|documents|docs|pictures|photos|desktop)`;
+export const FOLDER = String.raw`(downloads?|documents|docs|pictures|photos|desktop)`;
 
 const NAMED = new RegExp(
   String.raw`^${VERB}\s+(?:my\s+|the\s+)?${FOLDER}(?:\s+folder)?(?:\s+(?:by|according\s+to|with|using)\s+(.+))?$`,
@@ -126,19 +126,24 @@ export const organizeFilesCommand = defineCommand<OrganizeSlots>({
   },
 });
 
-/** The folders that can be sorted, each as a button that says the words for it. */
-function whichFolderCard(ctx: RunContext, changes: FileChangesService) {
+/** The card that asks which folder, with a button for each: `ask` is what the button says for a folder. */
+export function whichFolderCard(
+  ctx: RunContext,
+  changes: FileChangesService,
+  title = 'Which folder should I sort?',
+  ask: (name: string) => string = (name) => `organize my ${name}`,
+) {
   return {
     ...statusCard(ctx, {
       tone: 'neutral',
       icon: 'app',
-      title: 'Which folder should I sort?',
+      title,
       detail: `I can sort ${changes.folders().join(', ')}.`,
     }),
     actions: changes.folders().map((name) => ({
       type: 'command' as const,
       label: name,
-      text: `organize my ${name.toLowerCase()}`,
+      text: ask(name.toLowerCase()),
     })),
   };
 }

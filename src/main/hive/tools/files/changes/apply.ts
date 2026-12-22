@@ -3,6 +3,7 @@
  * leave a record of what they did that is written even when they are stopped.
  */
 import { win32 } from 'node:path';
+import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import {
   checkRoot,
   folderStaysInside,
@@ -27,6 +28,32 @@ async function spelledAs(ops: FileOpsPort, path: string): Promise<string | null>
   return names?.find((name) => name.toLowerCase() === wanted) ?? null;
 }
 
+/**
+ * A file that was given the letters of another case by way of the name that it waits under (`waitingPathOf`), and was left there (the PC failed between the two calls, or the way back was
+ * refused), put back under the name that it had: only the very file (by its identity), only to a place that is free, and only in a folder that `folderStays` says is still the one that was
+ * changed (not moved, not a link, not protected), asked right before the call as before every move. `back` when it was; `absent` when no such file waits (nothing is left to put back); `stuck`
+ * when it waits there and cannot be moved now (its old place is taken, or the move was refused); `later` when what waits there cannot be read now, or its folder is not as it was; `held` when
+ * the last word said no.
+ */
+async function backFromWaiting(
+  ops: FileOpsPort,
+  move: RecordedMove,
+  folderStays: () => Promise<boolean>,
+  proceed?: () => boolean,
+): Promise<'back' | 'absent' | 'stuck' | 'later' | 'held'> {
+  const waiting = waitingPathOf(move.from);
+  const found = await ops.facts(waiting);
+  if (isUnknown(found)) return 'later';
+  if (found === null || found.kind !== 'file' || found.id !== move.was.id) {
+    // A folder that is not as it was says nothing of the file: it must not be taken for one that no longer waits.
+    return (await folderStays()) ? 'absent' : 'later';
+  }
+  if (!(await placeIsFree(ops, waiting, move.from, move.was.id))) return 'stuck';
+  if (!(await folderStays())) return 'later';
+  const result = await ops.move(waiting, move.from, proceed);
+  return result === 'moved' ? 'back' : result === 'held' ? 'held' : 'stuck';
+}
+
 export interface ApplyEnv {
   ops: FileOpsPort;
   journal: UndoJournal;
@@ -45,6 +72,11 @@ export interface Applied {
   moved: number;
   skipped: number;
   failed: number;
+  /**
+   * How many of the files counted in `failed` are left under the name that they wait under (`waitingPathOf`), because giving them the letters of another case could be neither made nor taken
+   * back: they are in their folder under a name of the wait, and the undo puts them back. Not there when there is none.
+   */
+  stranded?: number;
   stoppedBy: 'stop' | 'hold' | null;
   /** The folders that files were put in. */
   folders: string[];
@@ -96,6 +128,8 @@ export async function applyPlan(
   let failed = 0;
   let stoppedBy: Applied['stoppedBy'] = null;
   const filled = new Set<string>();
+  /** The moves whose file is left under the name that it waits under: neither at its old name nor at its new one. */
+  const stranded = new Set<RecordedMove>();
   try {
     // The folders: each is made if it is not there, and is looked at as it is, so that a folder that turned out to be a link takes none of the files. None is made in a place that Guardian protects.
     const refused = new Set<string>();
@@ -172,6 +206,12 @@ export async function applyPlan(
         move.state = 'moved';
         moved += 1;
         filled.add(folder);
+      } else if (result === 'stranded') {
+        // The file waits under its name of the wait, at neither of its own. The move stays one that may have been made (the record is read so, and the undo looks for the file where it waits), and
+        // it is told of: it is not one that failed for a reason that leaves the file where it was. A stop or a hold that came meanwhile is told of as well, whether or not another file follows.
+        stranded.add(move);
+        failed += 1;
+        if (!proceed()) stoppedBy = interruption();
       } else if (result === 'failed' || result === 'busy') {
         move.state = 'failed';
         failed += 1;
@@ -184,9 +224,22 @@ export async function applyPlan(
         await journal.save(batch);
       }
     }
+    // A file that was left under its name of the wait gets one more try to be put back, now that the others are done and whatever held it may have let go (the way back is never held back by
+    // the last word: a file is not left under a name that is not its own). What cannot be put back is left in the record as it is. Only a rename can strand a file, so it is in the sorted folder.
+    const rootStays = async (): Promise<boolean> =>
+      (await checkRoot(ops, env.places, plan.root, rootReal)).ok;
+    for (const move of stranded) {
+      const back = await backFromWaiting(ops, move, rootStays);
+      if (back === 'back' || back === 'absent') {
+        stranded.delete(move);
+        move.state = 'failed';
+      }
+    }
     // What was not tried, because a stop or a reason to hold came, is as it was, and the record says so: a move that is only `planned` is one that may have been made, and the undo and the
-    // question that asks about it count it as one.
-    for (const move of batch.moves) if (move.state === 'planned') move.state = 'skipped';
+    // question that asks about it count it as one. The files that wait under a name of the wait are the moves that may have been made, and stay so.
+    for (const move of batch.moves) {
+      if (move.state === 'planned' && !stranded.has(move)) move.state = 'skipped';
+    }
   } finally {
     // Whatever ended the loop, the record says what was done, even when a disk that throws ends the tidying up. A folder that this change made and that nothing was put in is taken away again,
     // unless a stop or a reason to hold has come (the move loop's, even when the reason has gone since): nothing on the disk is changed after that, and the record still names the folder, so that
@@ -218,6 +271,7 @@ export async function applyPlan(
     moved,
     skipped: plan.moves.length - moved - failed,
     failed,
+    ...(stranded.size > 0 ? { stranded: stranded.size } : {}),
     stoppedBy,
     folders: plan.folders
       .filter((folder) => filled.has(folder.name.toLowerCase()))
@@ -230,6 +284,8 @@ export interface Undone {
   restored: number;
   /** Files that were not put back: they are gone, they changed since they were moved, or something is at their old place. */
   left: number;
+  /** How many of those counted in `left` wait under the name that they wait under (`waitingPathOf`), for the next undo to put back. Not there when there is none. */
+  stranded?: number;
   stoppedBy: 'stop' | 'hold' | null;
 }
 
@@ -252,6 +308,7 @@ export async function undoBatch(
   const interruption = (): 'stop' | 'hold' => (signal.aborted ? 'stop' : 'hold');
   let restored = 0;
   let left = 0;
+  let stranded = 0;
   let stoppedBy: Undone['stoppedBy'] = null;
   const stays = (folder: string): Promise<boolean> =>
     folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
@@ -306,10 +363,48 @@ export async function undoBatch(
           continue;
         }
         const home = await atHome(move);
-        if (home === 'yes') done();
-        // A folder that is not as it was is one that nothing is looked for in; it is for the user to see to.
-        else if (home === 'unknown' || !inPlace) left += 1;
-        else letGo();
+        if (home === 'yes') {
+          // A file that was only given the letters of another case is found under both of its names, so that finding it says nothing of how it is spelled: a file that is still spelled as it
+          // was left, and that was changed since, is one that stays where it is, as any file that was changed since does. The folder says how the name is spelled; a folder that cannot be
+          // listed says nothing, and the next undo looks again.
+          if (onlyCase(move.from, move.to)) {
+            const spelled = await spelledAs(ops, move.from);
+            if (spelled === null) {
+              left += 1;
+              continue;
+            }
+            if (spelled !== win32.basename(move.from)) {
+              letGo();
+              continue;
+            }
+          }
+          done();
+        } else if (home === 'unknown' || !inPlace) {
+          // A folder that is not as it was is one that nothing is looked for in; it is for the user to see to.
+          left += 1;
+        } else if (onlyCase(move.from, move.to)) {
+          // At neither of its names: a rename of the letters that was cut off, or whose way back was refused, leaves the file under the name that it waits under.
+          const waiting = await backFromWaiting(
+            ops,
+            move,
+            async () => (await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok,
+            proceed,
+          );
+          if (waiting === 'back') {
+            restored += 1;
+            done();
+          } else if (waiting === 'held') {
+            stoppedBy = interruption();
+            break;
+          } else if (waiting === 'absent') {
+            letGo();
+          } else {
+            left += 1;
+            if (waiting === 'stuck') stranded += 1;
+          }
+        } else {
+          letGo();
+        }
         continue;
       }
       // A file that was only given its letters in another case is found under both of its names, so finding it cannot say whether it was renamed or is as it was, nor whether it was
@@ -340,6 +435,8 @@ export async function undoBatch(
         restored += 1;
       } else {
         left += 1;
+        // The way back of a rename of the letters can leave the file under its name of the wait, where the next undo finds it.
+        if (result === 'stranded') stranded += 1;
       }
     }
     // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
@@ -357,5 +454,5 @@ export async function undoBatch(
     batch.state = open ? 'partly-undone' : 'undone';
     await env.journal.save(batch);
   }
-  return { restored, left, stoppedBy };
+  return { restored, left, ...(stranded > 0 ? { stranded } : {}), stoppedBy };
 }

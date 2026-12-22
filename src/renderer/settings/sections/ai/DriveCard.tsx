@@ -84,6 +84,30 @@ export function DriveCard() {
           </>
         }
       />
+      <ToggleRow
+        label="Tell tasks which program you were in"
+        description="When you open the bar, Beekeeper notes which program you were in. If you then ask for a task, the model that plans it is told the program’s name, from a list of common programs such as “Notepad”: never a window’s title or anything in it. It goes to the same models as the task."
+        checked={ai.agentActiveContext}
+        onChange={(on) => setAi('agentActiveContext', on)}
+        below={
+          ai.agentActiveContext ? (
+            <>
+              {ai.agentEnabled && ai.driveEnabled ? null : (
+                <InlineNotice tone="warning">
+                  Turn on “Plan tasks” and “Let tasks use the screen”: until both are on, no program
+                  is told.
+                </InlineNotice>
+              )}
+              {ai.driveEnabled && guardian.screenAccess !== 'allow' ? (
+                <InlineNotice tone="warning">
+                  No program is told while Guardian’s “Your screen” is not set to Always. Change it
+                  under Guardian.
+                </InlineNotice>
+              ) : null}
+            </>
+          ) : null
+        }
+      />
       {supported ? (
         <DownloadRow
           title="Screen engine"

@@ -1,4 +1,4 @@
-import { app, clipboard, nativeTheme, shell } from 'electron';
+import { app, clipboard, shell } from 'electron';
 import type { HistoryEntry } from '@shared/cards';
 import { failureFromWindow } from '@shared/failure';
 import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
@@ -17,12 +17,16 @@ import type { IpcRouter } from './router';
 const MIC_PRIVACY_URI = 'ms-settings:privacy-microphone';
 
 /** Said to the page when a setting that restricts could not be written to the disk. Nothing of the setting or of the disk is in it. */
-const NOT_SAVED =
+export const NOT_SAVED =
   'Beekeeper could not save that setting to your disk. It is changed for now, and it may go back when Beekeeper is started again. Try again in a moment.';
 
 /** Said to the page when what it asked to clear is in a file that another program has open, which cannot be read: nothing of it was deleted. Nothing of the file is in it. */
 const NOT_CLEARED =
   'Beekeeper could not clear that: the file that holds it is in use by another program, so nothing was deleted. Try again in a moment.';
+
+/** Said to the page when the history was cleared but the file on this PC does not hold that yet (a write that failed is tried again by Beekeeper): what was cleared may come back if Beekeeper closes now. */
+const CLEARED_NOT_SAVED =
+  'Your history was cleared, but the file on this PC has not been updated yet, so what was cleared may come back if Beekeeper closes now. Beekeeper tries again by itself; press Clear again to check.';
 
 /**
  * Makes a clear that was refused because the file that holds what is to be cleared cannot be read (a program has it open) an error that says that nothing was deleted: the page shows the
@@ -55,8 +59,9 @@ function forgettingToo<T>(forget: () => void, take: () => T): T {
 
 /**
  * Whether a change is of what restricts what Beekeeper may keep or do: the memory, the workflows, the doctor (it records and watches the PC), the everyday tools (the clipboard history keeps what the
- * user copies), Guardian, the privacy settings, "keep questions on this PC" and the bees that the user made (one that is turned off, or has tools taken away, must not come back with them). A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a
- * history or a watch of the PC that comes back on.
+ * user copies), Guardian, the privacy settings, "keep questions on this PC", the bees that the user made (one that is turned off, or has tools taken away, must not come back with them), the reading of
+ * pages and of the project folder. A change of these that does not reach the disk is a protection that comes back off, or a memory, a workflow, a history, a watch of the PC or a reading that comes
+ * back on.
  */
 function restricts(patch: SettingsPatch): boolean {
   return (
@@ -67,7 +72,10 @@ function restricts(patch: SettingsPatch): boolean {
     patch.guardian !== undefined ||
     patch.privacy !== undefined ||
     patch.ai?.localOnly !== undefined ||
-    patch.ai?.customBees !== undefined
+    patch.ai?.customBees !== undefined ||
+    patch.ai?.agentReadPages !== undefined ||
+    patch.ai?.agentDeveloper !== undefined ||
+    patch.ai?.developerFolder !== undefined
   );
 }
 
@@ -85,21 +93,27 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
 
   // ---- app ----------------------------------------------------------------------------------
   // The router leaves out of this what the window may not be told: userDataPath is for the settings window alone.
-  router.handle('app:info', (_input, { role }) => ({
-    name: 'Beekeeper',
-    version: app.getVersion(),
-    platform: process.platform,
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
-    isPackaged: ctx.packaged,
-    isDev: ctx.dev,
-    portable: ctx.portable,
-    material: ctx.windows.materialFor(role),
-    theme: nativeTheme.shouldUseDarkColors ? ('dark' as const) : ('light' as const),
-    role,
-    osBuild: ctx.windows.osBuild,
-    userDataPath: ctx.paths.userData,
-  }));
+  router.handle('app:info', (_input, { role }) => {
+    // How the interface looks is asked of one place, so that what this window is told is what the events after it follow (`Appearance`).
+    const look = ctx.appearance.current();
+    return {
+      name: 'Beekeeper',
+      version: app.getVersion(),
+      platform: process.platform,
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      isPackaged: ctx.packaged,
+      isDev: ctx.dev,
+      portable: ctx.portable,
+      material: ctx.windows.materialFor(role),
+      theme: look.theme,
+      accent: look.accent,
+      appearanceSeq: look.seq,
+      role,
+      osBuild: ctx.windows.osBuild,
+      userDataPath: ctx.paths.userData,
+    };
+  });
 
   // A window tells the log what kind of failure it had (`failureForLog`) or a text of its own code, and never a stack (it begins with
   // the message of the error, which can hold a name, a word or a path): the schema has no place for one, so one that is sent is dropped.
@@ -226,25 +240,36 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
   // How the tasks went (numbers, no words) is history as well, and goes with it: after the history, which is the one that can be refused, so that a clear that says that nothing was deleted deleted none of it.
   // When the rows were taken out and a copy that the end of the program left could not be (`ExitCopyLeftError`), the history is cleared as far as the user can tell, and so are the tasks: they are forgotten and the error is told.
-  router.handle('assistant:clearHistory', () =>
-    forgettingToo(
-      () => ctx.assistantService.forgetConversation(),
+  // The bar is told that the saved requests changed (it may be open, pinned, on its History, while the clear is made in Settings), and the clear is told as made only when the file holds it.
+  const requestsChanged = (): void =>
+    ctx.windows.send('assistant', 'assistant:historyChanged', null);
+  router.handle('assistant:clearHistory', async () => {
+    const cleared = forgettingToo(
+      () => {
+        ctx.assistantService.forgetConversation();
+        requestsChanged();
+      },
       () =>
         clearing(() => {
-          let cleared: number;
+          let count: number;
           try {
-            cleared = ctx.history.clear();
+            count = ctx.history.clear();
           } catch (error) {
             if (error instanceof ExitCopyLeftError) ctx.hiveActivity.clear();
             throw error;
           }
-          return cleared + ctx.hiveActivity.clear();
+          return count + ctx.hiveActivity.clear();
         }),
-    ),
-  );
+    );
+    if (!(await ctx.history.flush())) throw new Error(CLEARED_NOT_SAVED);
+    return cleared;
+  });
   router.handle('assistant:deleteHistory', async ({ ids }) => {
     const removed = forgettingToo(
-      () => ctx.assistantService.forgetHistory(ids),
+      () => {
+        ctx.assistantService.forgetHistory(ids);
+        requestsChanged();
+      },
       () => clearing(() => ctx.history.remove(ids)),
     );
     // It is said to be deleted when the file says so: a write that failed is tried again by the store, and the page does not claim a deletion until then.

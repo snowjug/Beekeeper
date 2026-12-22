@@ -117,6 +117,7 @@ function world(
     suggestions: {
       enabled: () => bars.switchOn,
       readOnly: () => bars.readOnly,
+      isPrivate: () => mode.isPrivate,
       busy: () => built.queen.port.active(),
       openSettings: () => bars.opened.push('memory'),
       newId: () => `offer-${(offers += 1)}`,

@@ -8,16 +8,28 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
+  may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
+  for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
+  read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and nothing that was found is handed to a bee that goes on the internet. Editing files,
+  Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
+  had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
+  the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
+  rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
   be deleted, and the page says "Deleted" only when the file holds it. Deleting or clearing also makes Beekeeper forget those requests in the last five exchanges that it keeps in memory (what a model is given as the earlier
-  requests, and what "copy that" copies), and a request that began before a clear is not saved after it. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
+  requests, and what "copy that" copies, also when the answer is still being written), and a request that began before a clear, or while the history was switched off, is not saved after it. A clear is told as made only when the
+  file holds it, and a History that is open in the bar is emptied at once when the history is cleared in Settings. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
   (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15).
 - **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
-  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. What is kept (the times that it was shown, a
+  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. A card that is showing when a private session
+  begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
+  since the card may come back. What is kept (the times that it was shown, a
   count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
   that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
@@ -26,12 +38,15 @@ All notable changes to Beekeeper are documented here. The format follows
   the key sealed by Windows) in `%APPDATA%\Beekeeper\learned`, 300 at most, kept in no private session (nor for a task that one overlapped), sent nowhere, given to no model,
   and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router, never run on Windows.
 - **Beekeeper counts the apps and the folders that you use (ME-05, with the same switch).** With "Learn from how I use Beekeeper" on, it counts the apps that you ask the bar to open, the words that you said
-  when it asked which one you meant with the app that you pressed (only words that begin a word of the app's name), and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
+  when it asked which one you meant with the app that you pressed (only words that begin a word of the name of the app that you pressed, or of another app that the question offered), and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
   never a path). The next time it asks which app you meant, the app that you open most is first; nothing else is chosen or opened for you, and a task of the Queen neither counts an app nor gets its choices in another
   order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Unit-tested, never run on Windows.
 - **Beekeeper tells you what it noticed, and uses it when you say so (ME-07, with the same switch).** Settings > Memory lists, with the evidence, an app that you picked at least three times, and in at least four of every five of
   the times that it asked which one you meant for the same words, and the browser that you open most when none is remembered. Nothing is used until you press **Use it**: then Beekeeper opens that app without asking when you
-  say those words (the card says why, and your history list does not; a task of the Queen is never given it), and you can change it, stop it or forget it. **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
+  say those words (the card says why, and your history list does not; a task of the Queen is never given it), and you can change it, stop it or forget it. What you kept is looked at again as the last thing before the app
+  is started, so that a preference that you forget, say no to or switch off, or a private session that begins, while Windows looks at the app, makes Beekeeper ask which one you meant instead of starting it. A decision that
+  you make while a private session is on is refused when it is made, and one that you made just before a private session that began and ended while it waited is not kept (the page says that something changed).
+  **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
   never run on Windows.
 - **Beekeeper points out memories that use nearly the same words (ME-13).** Under the list in Settings > Memory, two memories that use the same words, or three of every four of all their words, are listed side by
   side with when each was kept, and the page says that they may say the same thing twice or the opposite of one another. Nothing is merged, edited or forgotten by Beekeeper: you forget the one that you do not need. It is made
@@ -321,16 +336,20 @@ All notable changes to Beekeeper are documented here. The format follows
   if it is still the file that was looked at; none is replaced, copied or deleted (a name that is taken gets "(2)"); what Windows keeps out of sight, a file that is only in the
   cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than one name stay where they are. The result card has **Undo** ("undo that",
   "put my files back"): every file that is still where the sorting put it goes back, and the folders that it made are removed when they are empty. What is about to be done is written
-  to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 sorts for 30 days; in memory only in a private session) before the first file is
+  to the audit log and to a record on disk (`file-changes.json`: paths, sizes and dates; the last 20 changes that have something to put back and 20 more that have nothing left, for 30 days; in memory only in a private session) before the first file is
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
-  Settings > Guardian > Changes you can undo. Not built: suggesting a way to sort from what is in the folder, the tools of the Queen for it, watching a folder.
+  Settings > Guardian > Changes you can undo. Not built: watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
   `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+- **Beekeeper suggests how to sort a folder.** "How should I organize my downloads?" (or "suggest a way to sort my pictures") looks once at the files that a sorting would move and says which way it suggests and why:
+  your rules when they place some of the files, months when most files are of one kind, both kinds and months when there are many files of several kinds over many months, kinds otherwise, and nothing when every way
+  would put all of them into one folder. The card lists what each way would make, and a button for each asks for that sorting with the same preview and the same yes as any other. The rules are code, no model is used
+  and nothing leaves the PC; nothing is changed by asking, so read-only mode lets it through. Built and tested with a simulated disk, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
   or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
   kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
   name that Windows would refuse), a rule that says nothing of the files is refused, and "undo" puts the files back like any other sorting. The rules are in `settings.json` on this PC. Not built: sorting a file as it arrives,
-  rules by size or date, rules for other folders, a tool of the Queen for them. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
+  rules by size or date, rules for other folders. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rename many files at once after a preview, and put the old names back (Settings > Tools > Organize files and folders).** Say or type "rename the photos in my pictures folder: replace "IMG" with "Holiday"", "rename my
   files in downloads to lowercase", "rename my pdfs in documents by adding "2026-" at the start" or "add "2026-" to the start of the names of my files in documents". The steps are a closed set: replace
   a text, take a text out, put a text at the start or at the end (before the extension), number the files (from a number you choose, with the digits you choose, by name or by date, with a name or without), small, capital
@@ -339,8 +358,17 @@ All notable changes to Beekeeper are documented here. The format follows
   and a name is not taken from a file that is renamed too), and what Windows keeps out of sight, a file that is only in the cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than
   one name stay as they are. "Undo the renaming" (or a bare "undo" right after one) gives every file that is still named as it was left its old name; words about a sorting do not put back a renaming, nor the other way round. What is
   about to be done is written to the audit log (numbers and the name of the folder, never a file name) and to the record of the undo before the first file is renamed. A request that begins with "rename", is about many files and is not
-  understood says what was not, and is not given to the assistant. Not built: a tool of the Queen for it, renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk, never run on
+  understood says what was not, and is not given to the assistant. Not built: renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk, never run on
   Windows (a rename that only changes the case of the letters is believed to work and is checked by hand): see TO-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **A task can sort and rename files too, but only after you say yes (the same switch: Settings > Tools > Organize files and folders).** The Queen has three tools for it. `plan_organize_files` and `plan_rename_files`
+  look at the files that lie directly in Documents, Desktop, Downloads or Pictures (Guardian's permission to read files, asked as for any look) and make a plan: they change nothing, and give the task a plan number, how many
+  files would go where, a few of the names and what would be left; sorting can also go by the rules for Downloads. `apply_file_plan` does a plan that the same task made, once and within ten minutes, after Guardian has
+  asked you: the question is written from the plan that was kept (the folders and how many files go into each, or the first old and new names), never from what the model said, and the audit log gets fixed words and
+  no file name. They are the same engine as the bar's sorting and renaming, so everything that holds there holds here: nothing is replaced, copied or deleted, a file that changed since the look stays where it is, the
+  record of the undo is written first ("undo the sorting" or "undo the renaming" puts the files back), and the emergency stop, read-only mode and the switch are asked again before each file. Only the Queen has
+  them, no other bee, and a task cannot do the plan of another task. Making a plan tells the model that plans the task the names of the folders and the first names of the files, before you are asked, so with a model in the
+  cloud those names leave the PC. Not built: a task that suggests a way to sort. Built and tested with the real Queen, Guardian and engine over a simulated disk, never run on Windows:
+  see TO-06 and TO-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
@@ -376,8 +404,12 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   slow (the router, the lookup, the page), each with its evidence (`net.router`, `net.lookup`, `net.fetch`) and what to try. A router that answers no ping but carries the traffic is
   told as that, and is no finding. Microsoft sees this PC's internet address and the time, as it does for Windows itself; no cookie, no sign-in, nothing of yours is sent, no other
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
-  one that is under way), and the check of the network never makes them. See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
+  one that is under way), and the check of the network never makes them. It is there only for a request about the connection (what you say to the request, or a saved workflow that you run): no other
+  request can ask the internet, whatever was allowed before (review c-sec 170311 F1). See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **A task that goes on does not give the model again what the PC doctor has forgotten (review c-sec 211358 F1).** The doctor forgets what it found after half an hour, and when it is switched off, but a task that
+  waited for you (or was paused) still held the answers of its checks in the conversation that it sends to the model. Now, before every request, what is over is taken out of that conversation, with what the
+  model said or asked after it, and the report of a bee that was made from it is treated the same way (and is not handed to another bee after). What you said, and how each step ended, stay.
 - **The check of the system log keeps what it read when its time runs out or a query fails (DO-05, review c-cor F1).** A drive that had a bad block was told as nothing when a later id of the same provider could not
   be asked in time, because the whole provider was thrown away. Now what was read of the ids that were reached is told, the provider is named as one that was not read in full (with the word for why: it took too
   long, or Windows did not allow it), and what was counted is told as "at least"; a query that fails costs only its own id.
@@ -510,7 +542,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   your yes each item is opened one after the other, and a program that is not installed, that two apps come to equally, a file that may not be opened (the files tool is off, or the file is outside your folders or is
   a program) or an address that is not https is said by name and nothing is opened in its place. Nothing is ever closed. Windows are given their places when they come (every half second, ten seconds in all), found by
   the program that was started and never by a word in a title, and all of them are put back by one "put my windows back". "List my workspaces", "what's in my writing workspace" and "delete the writing workspace"
-  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. What you said yes to is what is started: a workspace that was changed since,
+  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. A workspace is started by its name, so a new name has to be one that can be said
+  (letters, numbers, spaces and a few marks); a change that is not yet in the file (a disk that cannot be written) is said to be only in memory, with "Try again" in Settings. What you said yes to is what is started: a workspace that was changed since,
   or a switch that went off and on, opens nothing. It has its own switch (turning on arranging windows does not turn it on); read-only mode refuses starting and making one (not deleting, not the list), and turning the
   switch off or read-only mode on while it runs ends it at once, with the items that were not reached said so. A private session keeps no record of the programs that are open: making a workspace is refused there.
   Words that are about an app and not about a workspace ("open citrix workspace") still open the app, as they did before there were workspaces: they go to a workspace only when one is called so, and a start that
@@ -534,6 +567,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
   the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
   see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
+- **Accent color (Settings > General > Appearance).** Choose one of eight colors (Honey, the brand's, is the default, and nothing changes until you choose another) or type your own as `#rrggbb`: the buttons,
+  switches, highlights and the ring of the focus of every window follow at once, the pinned screenshots among them. Each color is made lighter in the dark theme and darker in the light one only as far as is needed
+  for text and controls to stay readable (checked against WCAG contrast), and warnings, refusals and errors keep their own colors, so that "careful" looks the same under any accent. Pinned screenshots now also
+  follow a change of the theme, which they did not. Built and tested with simulated windows, never run on Windows: see UX-17 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -679,6 +716,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
+  is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
+  PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not
+  read it gives it a new number; and what the doctor found, once forgotten, is not sent to the next AI provider of a fallback or carried on in the note that hands a part to a bee.
 - **A file that another program holds does not make a delete or a cancel say that there is nothing.** "Clear all my notes", "delete my last note" and "cancel my alarm" (timer, reminder) took the empty list that stands for a file that cannot be read for the truth: they answered
   that there was nothing to delete or to cancel while everything was on the disk, and the alarms that you had asked to cancel rang after the program let go. They now say that the file is in use and that nothing was deleted or cancelled (and how many were, when the file was
   taken in the middle of several).
@@ -765,12 +806,23 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   could not be listed for a renaming that only changed letters) was taken for a file that is not there, and its move was let go of for good; it stays for the next undo. A move that was written down and may have been made,
   whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
   real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
-  that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own: no such tool is made yet, and they say so.
+  that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own, when none was made yet; they name the three tools that a task has for it now.
+- **The question of a task about sorting or renaming shows all of it.** Guardian's question holds 600 characters and cuts the middle of what is longer, and the task's question was written for 1,900: a renaming
+  padded with steps that change nothing could hide the one that does. The steps of a renaming are all in the question or there is no question and nothing is done, the examples and folders are only as many as fit,
+  and names and words are written so that they cannot add to the question.
+- **A file that waits under its temporary name is taken back only through the folder that was changed.** The recovery of a case-only rename that was cut off moved the file without looking at the folder again, so a
+  folder that had been moved into a protected place, with a link put where it was, had the file renamed there. It is looked at as before every move; when it is not as it was, the file stays where it waits and the move
+  stays in the record for another undo.
+- **A private task's work on files is never written to disk.** A task that began in a private session stays private when the session ends, but its tools asked only whether a private session was on now: a plan and
+  a sorting made after the end were written to `file-changes.json`. The tools are told that the task is private now, the engine keeps what such a task changes in memory only, and once no private session is on it may not
+  look at or change anything for it.
 - **A rename that only changes the case of the letters has a way to Windows that does not depend on one answer.** The call that moves files without replacing any (no flag) was the only call, and a review said that
   Windows answers it for a name in other letters (`Photo.PNG` to `photo.png`) as a name that is taken (or, on a path in its long form, with no access), which would have left the headline example "rename my files to
-  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-` and eight hex
-  digits) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made. It was not seen on Windows: the check is in
-  `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
+  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-`, eight hex
+  digits made from where the file is, and its ending) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made
+  (tried again after a moment when a program has it). When it cannot be put back either, the card says where it is, and "undo" puts it back, as it does after the PC lost power between the two calls. The undo of such a
+  rename no longer takes a file that was changed since for one that is back under its old name, and a try that renamed nothing no longer pushes the oldest change out of the twenty that the record keeps. None of this was
+  seen on Windows: the check is in `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
 - **Review fixes: a No turns Automatic thinking to the careful models, what a private session left to undo stays forgotten when another one begins, a call that a model names `check` is counted, and no bee begins
   after the time of the task is spent.** On **Automatic** (Settings > AI > Tasks with several steps > Thinking) a step that you said No to made the rest of the task careful only when the model asked for exactly that again,
   though the settings text said it did at once: it does at once now. A step that began in a private session and was answered in the next one (you were asked in the first, and the session ended and another began
@@ -780,8 +832,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 - **The Undo button of a sorting or a renaming goes to that undo, text in quotes keeps its letters through the Hindi rewriting, and a name with a numbering keeps the steps in order.** The button said a bare "undo", which
   goes to whatever was done last (a window arranged since, for one) and to nothing after another question; it says "undo the sorting" or "undo the renaming". A request such as `rename my files in downloads: add
-"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request that has a text in quotes is read as it was said
-  first. "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
+"दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request for a renaming that has a text in quotes is read as it
+  was said (any other request is read as the pipeline rewrites it, so that a quoted label does not keep a Hindi time from being read). "to "Trip" and number them then lowercase" was read as lowercase first and the numbering after it (`Trip 1.jpg`): the name and the numbering are one step where they stand, steps apart from each other are
   not taken, and a "then" or an "and" after a comma is read as the one that it is.
 - **Undoing a sorting or a renaming is for the change that moved something, is kept 30 days, and can be finished.** A change whose every file the disk refused no longer stands in front of the one
   before it (the undo asked about 0 files, and the earlier sorting could not be reached). A record older than 30 days is no longer offered for undo, and is deleted when Beekeeper starts and every six hours

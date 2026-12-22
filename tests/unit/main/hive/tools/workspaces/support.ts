@@ -1,6 +1,8 @@
 import { StoreLockedError } from '@shared/storeLocked';
+import type { ArrangeRequest } from '@shared/hive/tools/windows/types';
 import type { Workspace, WorkspaceItem, WorkspacesFile } from '@shared/hive/tools/workspaces/model';
 import type { BeforeHandoff } from '@main/commands/types';
+import type { WindowArranger } from '@main/hive/tools/windows/service';
 import type { FileOpened, OpenPorts, WorkspaceStorePort } from '@main/hive/tools/workspaces/ports';
 import {
   createWorkspaces,
@@ -67,7 +69,10 @@ export const found = (app: InstalledApp, score = 0.95): AppMatch => ({ app, scor
 export class FakeOpen implements OpenPorts {
   /** What a name comes to, by the name in lower case. */
   readonly apps = new Map<string, AppMatch[]>();
+  /** The apps that start a program, by the program in lower case. */
+  readonly programs = new Map<string, AppMatch[]>();
   readonly queries: string[] = [];
+  readonly programQueries: string[] = [];
   readonly launched: string[] = [];
   readonly files: string[] = [];
   readonly urls: string[] = [];
@@ -87,6 +92,20 @@ export class FakeOpen implements OpenPorts {
     this.queries.push(query);
     if (this.findGate !== null) await this.findGate;
     return this.apps.get(query.toLowerCase()) ?? [];
+  }
+
+  async findAppsByProgram(program: string): Promise<readonly AppMatch[]> {
+    this.programQueries.push(program);
+    if (this.findGate !== null) await this.findGate;
+    return this.programs.get(program.toLowerCase()) ?? [];
+  }
+
+  /** An app of the Start menu that is installed: it comes to its name, and to the program that its shortcut leads to. */
+  install(name: string, program: string, score = 0.95): InstalledApp {
+    const app = shortcut(name, program);
+    this.apps.set(app.key, [found(app, score)]);
+    this.programs.set(program, [...(this.programs.get(program) ?? []), found(app, score)]);
+    return app;
   }
 
   launchApp(app: InstalledApp, signal: AbortSignal, lastLook: LastLook): Promise<void> {
@@ -134,6 +153,8 @@ export interface WorkspacesWorld {
   onSleep: { run: ((count: number) => void) | null };
   /** Whether a private session is on, as the service is told. */
   privateSession: { on: boolean };
+  /** What the workspaces asked the arranging of windows to do, in order: the programs that they gave it to find the windows by. */
+  arranged: ArrangeRequest[];
   signal: AbortSignal;
 }
 
@@ -154,10 +175,22 @@ export function workspacesWorld(
   const sleeps: number[] = [];
   const onSleep: WorkspacesWorld['onSleep'] = { run: null };
   const privateSession = { on: false };
+  const arranged: ArrangeRequest[] = [];
+  // The real arranger, which a test can look over the shoulder of: it is asked as it is, and what it is asked is kept.
+  const watched: WindowArranger | undefined =
+    windows === undefined
+      ? undefined
+      : {
+          ...windows.arranger,
+          arrange: (request, signal, arrangeOptions) => {
+            arranged.push(request);
+            return windows.arranger.arrange(request, signal, arrangeOptions);
+          },
+        };
   let serial = 100;
   const service = createWorkspaces({
     store,
-    ...(windows === undefined ? {} : { windows: windows.arranger }),
+    ...(watched === undefined ? {} : { windows: watched }),
     policy: () => policy,
     isPrivate: () => privateSession.on,
     newId: () => idOf((serial += 1)),
@@ -176,6 +209,7 @@ export function workspacesWorld(
     sleeps,
     onSleep,
     privateSession,
+    arranged,
     signal: new AbortController().signal,
   };
 }

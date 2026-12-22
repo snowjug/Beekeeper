@@ -36,6 +36,8 @@ export function watchForOrders(task: GuardTask, onOrders: () => void): GuardTask
       task.taint(note);
       onOrders();
     },
+    // What was read is private and is not orders: the card says which it was, from the request's own record of it.
+    taintRead: (source) => task.taintRead(source),
     keepPrivate: () => task.keepPrivate(),
     end: (outcome) => task.end(outcome),
     cancel: (source) => task.cancel(source),

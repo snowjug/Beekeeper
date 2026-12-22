@@ -25,7 +25,7 @@ const INPUT_CLASS =
 /** What focus does of the windows, in a sentence for the line that says that focus is on. */
 const KEEPING_WORDS: Readonly<Record<FocusKeeping, string>> = {
   none: '',
-  keeping: 'The programs below are kept minimized.',
+  keeping: 'The programs that were in the list when this focus began are kept minimized.',
   'windows-off': 'Arranging windows is off, so no program is kept minimized.',
   unavailable: 'No program is kept minimized: arranging windows is not there.',
   'cannot-look':
@@ -77,7 +77,7 @@ function FocusIsOn({
   onEnded: (view: FocusView) => void;
 }) {
   const controller = useController();
-  const now = useNow(MINUTE, view?.active === true);
+  const now = useNow(MINUTE, view?.active === true, view?.active === true ? view.endsAt : 0);
   if (view === null || !view.active) return null;
   const until = new Date(view.endsAt).toLocaleTimeString([], {
     hour: 'numeric',
@@ -147,14 +147,19 @@ function AddProgram({ apps, onAdd }: { apps: readonly string[]; onAdd: (name: st
 
   const add = (event: FormEvent): void => {
     event.preventDefault();
-    const checked = problemWith(typed, apps);
+    if (keep(typed)) setTyped('');
+  };
+
+  /** Adds a program to the list, or says why it cannot be: typed and picked names are held to the same rules. */
+  const keep = (name: string): boolean => {
+    const checked = problemWith(name, apps);
     if ('problem' in checked) {
       setProblem(checked.problem);
-      return;
+      return false;
     }
     setProblem(null);
     onAdd(checked.name);
-    setTyped('');
+    return true;
   };
 
   const look = async (): Promise<void> => {
@@ -212,11 +217,10 @@ function AddProgram({ apps, onAdd }: { apps: readonly string[]; onAdd: (name: st
                   size="sm"
                   variant="secondary"
                   icon="plus"
+                  wrap
+                  className="max-w-full"
                   aria-label={`Add ${name}`}
-                  onClick={() => {
-                    setProblem(null);
-                    onAdd(name);
-                  }}
+                  onClick={() => keep(name)}
                 >
                   {name}
                 </Button>

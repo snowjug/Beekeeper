@@ -118,6 +118,37 @@ describe('Settings > Memory: the suggestions in the bar (ME-14)', () => {
     h.stop();
   });
 
+  it.each([
+    ['it was never shown', { kept: false, never: false, until: null }],
+    ['it waits', { kept: true, never: false, until: Date.now() + 3 * DAY }],
+  ] as const)(
+    'does not say that the bar will point things out while learning is off, when %s: it will not until learning is on (c-cor 002123 F2)',
+    async (_why, state) => {
+      const user = userEvent.setup();
+      const h = await mount(holding(state), { learning: false });
+      await user.click(await screen.findByRole('button', { name: 'Show what was learned' }));
+      const shown = await area();
+      expect(
+        within(shown).getByText(/does not point things out in the bar while it does not learn/),
+      ).toBeInTheDocument();
+      expect(within(shown).queryByText(/now and then, at most once a day/)).not.toBeInTheDocument();
+      expect(within(shown).queryByText(/may point something out again/)).not.toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  it('says what the user decided, whether or not learning is on: Not again is Not again', async () => {
+    const user = userEvent.setup();
+    const h = await mount(holding({ kept: true, never: true, until: null }), { learning: false });
+    await user.click(await screen.findByRole('button', { name: 'Show what was learned' }));
+    expect(
+      await within(await area()).findByText(
+        /You said Not again, so Beekeeper does not point things out in the bar any more/,
+      ),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
   it('is off when nothing is kept: there is nothing to show again', async () => {
     const h = await mount(holding({ kept: false, never: false, until: null }));
     expect(

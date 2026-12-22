@@ -10,12 +10,13 @@ import type { Card } from '../cards';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
+import { developerInvokeSchemas } from './areas/developer.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
 import { focusEventSchemas, focusInvokeSchemas } from './areas/focus.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
-import { historyInvokeSchemas } from './areas/history.contract';
+import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
@@ -27,6 +28,7 @@ import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel 
 import type {
   AiTestResult,
   AppInfo,
+  Appearance,
   AssistantShowEvent,
   CardUpdateEvent,
   CircleSession,
@@ -121,6 +123,7 @@ export const invokeSchemas = {
   ...clipboardInvokeSchemas,
   ...workspacesInvokeSchemas,
   ...focusInvokeSchemas,
+  ...developerInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -290,9 +293,10 @@ export const eventSchemas = {
   ...driveEventSchemas,
   ...memoryEventSchemas,
   ...learnedEventSchemas,
+  ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,
-  'theme:changed': out<{ theme: 'light' | 'dark' }>(),
+  'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),
   'assistant:show': out<AssistantShowEvent>(),

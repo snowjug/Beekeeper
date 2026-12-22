@@ -10,12 +10,14 @@
  * - **The memories that were given are known.** The first block of the memories that any model of the request was given is kept, so that every later request of every
  *   model of the tree says that what it holds was made from it (`ChatRequest.memoryDerived`) and the chat runner keeps it from the providers that may not have it.
  * - **A no is a no for the others.** What the user declined is not asked again of another agent of the request, which would only pester them, until the user says something new
- *   or says yes to it. The agent that was told no asks again if it likes, as a task always did.
+ *   or says yes to it. The agent that was told no asks again if it likes, as a task always did, unless the step says what it is (`same`): then no task asks it again.
  * - **One question at a time.** Two agents never put a question to the user together: each waits for its turn, in the order in which they came, and gives it up when
  *   it is stopped.
  *
  * It holds no text of the user and no word of a model but the block of the memories (which the chat runner already holds), and it lives as long as the request.
  */
+
+import type { SensitiveSource } from '@shared/cards';
 
 /** How many declined effects one request remembers: more than any task asks, and a bound all the same. */
 const MAX_DECLINED = 200;
@@ -91,12 +93,33 @@ export class TaskTree {
   private private_ = false;
   private memory: string | null = null;
   private exposed = false;
+  private readonly sources: SensitiveSource[] = [];
   /** The effects that the user said no to, and the task that was told no. */
   private readonly declined = new Map<string, string>();
   private readonly turns = new Turns();
+  private readonly words: string[] = [];
+  private replay = false;
 
   /** The id of the task that the request began with. */
   constructor(readonly rootId: string) {}
+
+  /** What the user said to the request: the request first, then what they changed or answered while it ran. Never a note that a model wrote. */
+  get said(): readonly string[] {
+    return this.words;
+  }
+
+  hear(text: string): void {
+    this.words.push(text);
+  }
+
+  /** The request runs a workflow that the user approved as a whole: it has no words of theirs to hold a tool to. */
+  markReplay(): void {
+    this.replay = true;
+  }
+
+  get isReplay(): boolean {
+    return this.replay;
+  }
 
   /** Something that was read, or given, makes every change of the request ask. It stays so. */
   get tainted(): boolean {
@@ -138,6 +161,15 @@ export class TaskTree {
     this.exposed = true;
   }
 
+  /** What private things the request has read (the files of a project folder), each once: what it does next is asked about, and the card says why. It stays so. */
+  get readSources(): readonly SensitiveSource[] {
+    return this.sources;
+  }
+
+  markRead(source: SensitiveSource): void {
+    if (!this.sources.includes(source)) this.sources.push(source);
+  }
+
   /** The user said no to this effect, to this task: no other task of the request asks for it again until `forgetDeclines`, or until the user says yes to it. */
   decline(effect: string, taskId: string): void {
     if (this.declined.size < MAX_DECLINED || this.declined.has(effect)) {
@@ -149,6 +181,11 @@ export class TaskTree {
   declinedByOther(effect: string, taskId: string): boolean {
     const by = this.declined.get(effect);
     return by !== undefined && by !== taskId;
+  }
+
+  /** Whether the user said no to this effect, to any task of the request. */
+  isDeclined(effect: string): boolean {
+    return this.declined.has(effect);
   }
 
   /** The user said yes to this effect: what was declined before is not held against any task. */

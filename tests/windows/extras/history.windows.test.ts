@@ -80,9 +80,10 @@ describe.skipIf(!enabled)('the saved requests, on the real file system of Window
         'Narrator says "Deleted 3 requests." with how many are left, and the focus is on the list of requests. Open `%APPDATA%\\Beekeeper\\history.json` in Notepad: the words of the three requests are not in it.',
         'Ask `repeat that` or `copy that` right after deleting the last request that you asked, and ask a follow-up that needs the earlier one (`and in Paris?` after a weather request).',
         'Press **Clear**, then **Clear** again to confirm: Narrator says that the history was cleared, and `history.json` holds an empty list.',
+        'Ask two things, pin the bar (the pin button) on its History, open Settings > Privacy and press **Clear history**: look at the bar.',
       ],
       expected:
-        'The three close requests are one conversation and the later one is not; the question about the conversation names 3 requests; after the delete the file does not hold the words of the three requests, there is no `history.json.tmp` or `history.json.exit.tmp` beside it, and Beekeeper no longer knows what was said in them (the follow-up is not understood from them and "copy that" has nothing to copy). A delete that Windows cannot make because another program has the file open says that nothing was deleted, and a request that you made before pressing **Clear** and that was still being answered is not in the history afterwards.',
+        'The three close requests are one conversation and the later one is not; the question about the conversation names 3 requests; after the delete the file does not hold the words of the three requests, there is no `history.json.tmp` or `history.json.exit.tmp` beside it, and Beekeeper no longer knows what was said in them (the follow-up is not understood from them and "copy that" has nothing to copy). A delete that Windows cannot make because another program has the file open says that nothing was deleted, and a request that you made before pressing **Clear** and that was still being answered is not in the history afterwards. A History that is open in the bar is empty at once when Settings clears the history.',
     },
   );
 

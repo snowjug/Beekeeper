@@ -18,6 +18,8 @@ export interface SuggestDeps {
   enabled: () => boolean;
   /** Read-only mode of Guardian is on: nothing is offered. */
   readOnly: () => boolean;
+  /** A private session is on: nothing is offered, and a card that was drawn before it began is not answered. */
+  isPrivate: () => boolean;
   /** A task of the Queen runs or waits for the user. */
   busy: () => boolean;
   /** Opens Settings > Memory. */
@@ -38,6 +40,8 @@ const NOT_WANTED: LearnedResult = { ok: false, reason: 'off' };
 
 export class SuggestService {
   private held: Held | null = null;
+  /** Goes up each time that the switch of the user is turned: an answer that waits for the disk is kept only if it has not moved, whatever the switch says when the disk is ready (off and on again is not the same user choice). */
+  private turned = 0;
 
   constructor(private readonly deps: SuggestDeps) {}
 
@@ -63,14 +67,15 @@ export class SuggestService {
     return { id: offer.id, kind: 'preferences' };
   }
 
-  /** The switch of the user was turned on or off: what was offered is not what they turned on, and nothing that waits for the disk is kept for it. */
+  /** The switch of the user was turned on or off, or a private session began or ended: what was offered is not what the user turned on or saw, and nothing that waits for the disk is kept for it. */
   switched(): void {
     this.held = null;
+    this.turned += 1;
   }
 
-  /** Whether the user still wants it: the switch is on and Guardian is not in read-only mode. What was offered before it stopped being so is not kept. */
+  /** Whether the user still wants it: the switch is on, Guardian is not in read-only mode and no private session is on. What was offered before it stopped being so is not kept. */
   private wanted(): boolean {
-    return this.deps.enabled() && !this.deps.readOnly();
+    return this.deps.enabled() && !this.deps.readOnly() && !this.deps.isPrivate();
   }
 
   /** The bar drew the card of this offer: the time is kept (once, whatever the number of times that it is said). An offer that cannot be kept is let go, and the bar draws nothing. */
@@ -104,6 +109,11 @@ export class SuggestService {
     // The user turned it off since the card was drawn: the card is not theirs any more, and nothing is done for it.
     if (!this.wanted()) return NOT_WANTED;
     if (answer === 'accept') this.deps.openSettings();
-    return this.deps.learned.recordAnswer(answer, held.ticket, () => this.wanted());
+    const turned = this.turned;
+    return this.deps.learned.recordAnswer(
+      answer,
+      held.ticket,
+      () => this.turned === turned && this.wanted(),
+    );
   }
 }

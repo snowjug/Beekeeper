@@ -33,6 +33,7 @@ function setup(start: LearnedFile | 'unreadable' = noticed()) {
     learned,
     enabled: () => world.switchOn,
     readOnly: () => world.readOnly,
+    isPrivate: () => mode.isPrivate,
     busy: () => world.busy,
     openSettings: () => {
       world.opened += 1;
@@ -222,14 +223,17 @@ describe('SuggestService.shown: the bar drew the card', () => {
     });
   });
 
-  it.each(['learning was turned off', 'a private session began'] as const)(
-    'is refused as stale when %s after the offer, and keeps nothing',
-    async (when) => {
+  it.each([
+    ['learning was turned off', 'stale'],
+    ['a private session began', 'off'],
+  ] as const)(
+    'is refused when %s after the offer (%s), and keeps nothing',
+    async (when, reason) => {
       const world = await setup();
       const offer = world.service.next();
       if (when === 'learning was turned off') world.mode.enabled = false;
       else world.mode.isPrivate = true;
-      expect(await world.service.shown(offer?.id ?? '')).toEqual({ ok: false, reason: 'stale' });
+      expect(await world.service.shown(offer?.id ?? '')).toEqual({ ok: false, reason });
       world.mode.enabled = true;
       world.mode.isPrivate = false;
       expect(kept(world.store).shown).toEqual([]);
@@ -358,12 +362,89 @@ describe('SuggestService: the switch of the user, which voids what was offered (
     expect(kept(store).never).toBe(false);
   });
 
+  it('keeps nothing of an answer when the switch is turned off and on again while it is being kept: the user who turned it on again did not say Not again to this card (c-adv 005826 F2)', async () => {
+    const { service, store, world, files } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    const keptBefore = replaced(files);
+    const hold = gate();
+    files.plan('memory.bin', { wait: hold.promise });
+    const answering = service.answer(offer?.id ?? '', 'never');
+    await flush();
+    expect(files.active).toBe(1);
+    world.switchOn = false;
+    service.switched();
+    world.switchOn = true;
+    service.switched();
+    hold.open();
+    expect(await answering).toEqual({ ok: false, reason: 'stale' });
+    expect(kept(store).never).toBe(false);
+    expect(replaced(files)).toBe(keptBefore);
+  });
+
+  it('keeps an answer that waited for the disk when the switch did not change meanwhile, though other things were asked of the service', async () => {
+    const { service, store, files } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    const hold = gate();
+    files.plan('memory.bin', { wait: hold.promise });
+    const answering = service.answer(offer?.id ?? '', 'never');
+    await flush();
+    // Asking for the next offer, or saying again that a card was drawn, does not void what waits.
+    service.next();
+    await service.shown('nobody');
+    hold.open();
+    expect(await answering).toEqual({ ok: true });
+    expect(kept(store).never).toBe(true);
+  });
+
   it('is told Guardian read-only mode as it is told the switch: nothing is kept after it began', async () => {
     const { service, store, world } = await setup();
     const offer = service.next();
     world.readOnly = true;
     expect(await service.shown(offer?.id ?? '')).toEqual({ ok: false, reason: 'off' });
     expect(kept(store).shown).toEqual([]);
+  });
+
+  it('is told a private session as it is told the switch: a card that was drawn is not answered, opens nothing and keeps nothing once the session began (c-sec 010246 F2)', async () => {
+    const { service, store, world, mode } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    mode.isPrivate = true;
+    expect(await service.answer(offer?.id ?? '', 'accept')).toEqual({ ok: false, reason: 'off' });
+    expect(world.opened).toBe(0);
+    expect(kept(store)).toMatchObject({ nots: 0, quietUntil: null, never: false });
+  });
+
+  it('lets the offer go when a private session begins or ends (`switched`), so that it is not asked again by a card that was drawn before', async () => {
+    const { service, world, mode } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    mode.isPrivate = true;
+    service.switched();
+    mode.isPrivate = false;
+    expect(await service.answer(offer?.id ?? '', 'accept')).toEqual({
+      ok: false,
+      reason: 'not-found',
+    });
+    expect(world.opened).toBe(0);
+  });
+
+  it('keeps nothing of an answer that waits for the disk when a private session begins and ends meanwhile', async () => {
+    const { service, store, files, mode } = await setup();
+    const offer = service.next();
+    await service.shown(offer?.id ?? '');
+    const hold = gate();
+    files.plan('memory.bin', { wait: hold.promise });
+    const answering = service.answer(offer?.id ?? '', 'never');
+    await flush();
+    mode.isPrivate = true;
+    service.switched();
+    mode.isPrivate = false;
+    service.switched();
+    hold.open();
+    expect(await answering).toEqual({ ok: false, reason: 'stale' });
+    expect(kept(store).never).toBe(false);
   });
 });
 
@@ -457,12 +538,12 @@ describe('SuggestService.answer: what the three buttons do', () => {
     expect(kept(later.store)).toEqual(noSuggestions());
   });
 
-  it('is refused as stale when a private session began, or learning was turned off, after the offer, and keeps nothing', async () => {
+  it('is refused as stale when learning was turned off, and as not wanted when a private session began, after the offer, and keeps nothing', async () => {
     const privateOne = await shownOffer();
     privateOne.mode.isPrivate = true;
     expect(await privateOne.service.answer(privateOne.id, 'never')).toEqual({
       ok: false,
-      reason: 'stale',
+      reason: 'off',
     });
     privateOne.mode.isPrivate = false;
     expect(kept(privateOne.store).never).toBe(false);

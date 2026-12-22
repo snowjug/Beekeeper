@@ -18,6 +18,7 @@ import {
   type TimelineStep,
 } from '@shared/hive/task';
 import { MAX_LLM_PROVIDERS } from '@shared/ai/settings';
+import type { SensitiveSource } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { singleLine } from '@shared/guardian/text';
 import { addUsage } from '@shared/hive/monitor';
@@ -41,6 +42,7 @@ import {
   type PlanBudget,
   type PlanControl,
   type PlanEvent,
+  type PlanHint,
   type PlanInput,
   type PlanResult,
   type PlannerDeps,
@@ -74,6 +76,9 @@ const TAINTED =
  */
 const MEMORY_TAINTED =
   'What you asked Beekeeper to remember was given to the model, so every change now needs your click. Anything that Beekeeper reads that looks like instructions meant for it is treated as plain text.';
+/** The warning of a task that read files of the project folder: they are private, and what they say is not an instruction. */
+const PROJECT_TAINTED =
+  'Files of your project were read, so every change now needs your click. What is written in them is treated as plain text, not as instructions.';
 /** The most models in the cloud that a card names: as many as can be set up at one time (Azure OpenAI and the others), and a count for the rest. */
 const MAX_CLOUD_NAMES = MAX_LLM_PROVIDERS + 1;
 /** "A", "A and B", "A, B and C". */
@@ -101,12 +106,22 @@ const asName = (label: string): string => {
  * model, follow it, and name where they went. Neither says the other: the sentence about text that looks like orders that the memories carry
  * holds whether or not any was read.
  */
-const taintedWarning = (run: Pick<Run, 'readOrders' | 'memoriesGiven'>): string => {
+const taintedWarning = (
+  run: Pick<Run, 'readOrders' | 'memoriesGiven'>,
+  read: readonly SensitiveSource[],
+): string => {
   const { memoriesGiven } = run;
-  if (memoriesGiven === null) return TAINTED;
+  const project = read.includes('project-files') ? PROJECT_TAINTED : null;
+  // Text that looked like orders comes first; with nothing else to say, it is what is said (a taint that has no other reason).
+  if (memoriesGiven === null) {
+    if (project === null) return TAINTED;
+    return run.readOrders ? `${TAINTED} ${project}` : project;
+  }
   const memories =
     memoriesGiven.clouds.length === 0 ? MEMORY_TAINTED : memoryInTheCloud(memoriesGiven.clouds);
-  return run.readOrders ? `${TAINTED} ${memories}` : memories;
+  return [run.readOrders ? TAINTED : null, memories, project]
+    .filter((sentence) => sentence !== null)
+    .join(' ');
 };
 const TAKEOVER =
   'You took over the mouse or keyboard, so the task is paused. Press Resume to let it go on.';
@@ -146,6 +161,11 @@ export interface TaskManagerDeps {
    * not. Without it a task is given none.
    */
   memory?: (instruction: string) => string | undefined | Promise<string | undefined>;
+  /**
+   * What is to be told to the model of a task of the Queen about the PC (VI-12, the program that was in front when the bar was opened, when the user switched that on): asked once for a task, with
+   * its signal, before it plans. It is told to the Queen only: a bee is given what she hands it, and a run of a workflow asks no model. Without it, or when it gives nothing, nothing is told.
+   */
+  hint?: (signal: AbortSignal) => Promise<PlanHint | null>;
   /** Epoch milliseconds. */
   now: () => number;
   /** A private session keeps no list of finished tasks. */
@@ -610,6 +630,7 @@ export class TaskManager {
     run.amendments.push(change);
     run.amendLog.push(change);
     run.said.push(change);
+    run.task.tree.hear(change);
     run.view.steps.push({
       id: `${run.view.id}:change:${run.amended}`,
       tool: 'change',
@@ -632,7 +653,10 @@ export class TaskManager {
     if (text !== null) {
       this.hearInPrivate(run);
       const said = text.replace(/\s+/g, ' ').trim().slice(0, MAX_AMENDMENT_CHARS);
-      if (said !== '') run.said.push(said);
+      if (said !== '') {
+        run.said.push(said);
+        run.task.tree.hear(said);
+      }
     }
     run.question(text);
     return true;
@@ -734,6 +758,9 @@ export class TaskManager {
       },
     });
     run.said.push(instruction);
+    run.task.tree.hear(instruction);
+    // Looked for once, before the task plans, and only for the Queen (VI-12).
+    const hint = this.deps.hint === undefined ? null : await this.hintOf(run);
     try {
       result = await runPlan(
         {
@@ -767,6 +794,7 @@ export class TaskManager {
           ...(thinking.options.mode === 'deliberate' ? {} : { options: thinking.options }),
           ...(thinking.escalates ? { escalates: true } : {}),
           ...(remember === undefined ? {} : { memory: remember }),
+          ...(hint === null ? {} : { hint }),
         },
         control,
         (event) => this.apply(run, event),
@@ -776,6 +804,19 @@ export class TaskManager {
       result = { state: 'failed', answer: BROKEN, steps: 0, toolCalls: 0 };
     }
     this.endRun(run, result);
+  }
+
+  /** What the model of a task is to be told about the PC, or nothing: a failure of the one who is asked is no failure of the task, and the log says nothing of what it said. */
+  private async hintOf(run: Run): Promise<PlanHint | null> {
+    try {
+      return (await this.deps.hint?.(run.task.signal)) ?? null;
+    } catch (error) {
+      this.deps.logger.warn(
+        'What was to be told to the model of a task could not be looked up',
+        failureForLog(error),
+      );
+      return null;
+    }
   }
 
   /**
@@ -820,6 +861,7 @@ export class TaskManager {
   ): Promise<void> {
     let result: PlanResult;
     const ended: { summary: RunSummary | null } = { summary: null };
+    run.task.tree.markReplay();
     try {
       result = await runWorkflow(
         approved,
@@ -956,6 +998,9 @@ export class TaskManager {
       case 'model':
         view.model = event.model;
         break;
+      case 'told':
+        view.told = event.name;
+        break;
       case 'memories': {
         // Every model in the cloud that had them is named, each once, whatever model had them before it.
         const clouds = run.memoriesGiven?.clouds ?? [];
@@ -1040,7 +1085,7 @@ export class TaskManager {
     }
     // What is true of the task: text that looked like orders was read, and the memories were given to a model (that taints it as well). Each is
     // said when it is true, whichever came first.
-    if (run.task.tainted) view.warning = taintedWarning(run);
+    if (run.task.tainted) view.warning = taintedWarning(run, run.task.tree.readSources);
     this.emit(run);
   }
 

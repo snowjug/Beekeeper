@@ -1,0 +1,112 @@
+/**
+ * The project folder of the Developer Bee (AG-07) on the real file system of Windows, which the unit tests can only make a fake say: a junction and a symbolic link are links and are not followed, a
+ * hidden file is out of sight, a file with two names is seen as such, a file is told from another by its volume and index, and what is read is read through what was opened. Every check works in a
+ * folder of its own in the temporary folder of the PC, which it removes. A file that is only in the cloud cannot be made by a program, so it is a manual check. Switched on by `npm run verify:windows`.
+ */
+import { execFileSync } from 'node:child_process';
+import {
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  realpathSync,
+  rmSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterAll, beforeAll, describe, expect, it } from 'vitest';
+import { createNodeProjectDisk } from '@main/hive/developer/disk';
+import { createProjectReader } from '@main/hive/developer/project';
+import { createLazyDrivePort } from '@main/system/drives';
+import { createLazyFileFlagsPort } from '@main/system/fileFlags';
+import { manualCheck } from './support/manual';
+
+const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
+
+describe.skipIf(!enabled)(
+  'the project folder of agents, on the real file system of Windows',
+  () => {
+    const disk = createNodeProjectDisk(createLazyFileFlagsPort());
+    const reader = createProjectReader({
+      disk,
+      drives: createLazyDrivePort(),
+      // The temporary folder is under the profile's AppData, which the app keeps agents out of: it is not what is checked here.
+      protectedRoots: () => [],
+      profile: () => undefined,
+    });
+    const signal = new AbortController().signal;
+    let root = '';
+    let outside = '';
+
+    beforeAll(() => {
+      // The long form of the temporary folder: a short name (`RUNNER~1`) is not taken for a project folder.
+      const scratch = realpathSync.native(mkdtempSync(join(tmpdir(), 'beekeeper-verify-project-')));
+      root = join(scratch, 'shop');
+      outside = join(scratch, 'outside');
+      mkdirSync(join(root, 'src'), { recursive: true });
+      mkdirSync(outside);
+      writeFileSync(join(root, 'src', 'price.ts'), 'export const price = 1;\n');
+      writeFileSync(join(outside, 'secret.txt'), 'not of the project\n');
+      writeFileSync(join(root, 'hidden.txt'), 'out of sight\n');
+      execFileSync('attrib', ['+h', join(root, 'hidden.txt')]);
+      linkSync(join(outside, 'secret.txt'), join(root, 'twin.txt'));
+      symlinkSync(outside, join(root, 'linked'), 'junction');
+    });
+
+    afterAll(() => {
+      if (root !== '') rmSync(join(root, '..'), { recursive: true, force: true });
+    });
+
+    it('[AG-07] lists what may be read, and leaves out a junction, a hidden file and a file with two names', async () => {
+      const result = await reader.list(root, [], 3, signal);
+
+      expect(result).toMatchObject({ ok: true, left: 3 });
+      expect(result.ok && result.entries.map((entry) => entry.path)).toEqual([
+        'src',
+        'src\\price.ts',
+      ]);
+    });
+
+    it('[AG-07] reads a file of the folder, and refuses what is reached through a junction, is hidden or has two names', async () => {
+      const read = (at: string[]) => reader.read(root, at, 1, 400, signal, (text) => text);
+
+      expect(await read(['src', 'price.ts'])).toMatchObject({
+        ok: true,
+        lines: ['export const price = 1;'],
+      });
+      expect(await read(['linked', 'secret.txt'])).toEqual({ ok: false, reason: 'link' });
+      expect(await read(['hidden.txt'])).toEqual({ ok: false, reason: 'hidden' });
+      expect(await read(['twin.txt'])).toEqual({ ok: false, reason: 'hard-link' });
+    });
+
+    it('[AG-07] tells a junction from a folder, and a file from another, by what Windows says of them', async () => {
+      const junction = await disk.facts(join(root, 'linked'));
+      const file = await disk.facts(join(root, 'src', 'price.ts'));
+      const other = await disk.facts(join(outside, 'secret.txt'));
+
+      expect(junction?.kind).toBe('link');
+      expect(file).toMatchObject({ kind: 'file', links: 1, hidden: false, placeholder: false });
+      expect(file?.id).not.toBe('');
+      expect(other?.links).toBe(2);
+      expect(other?.id).not.toBe(file?.id);
+    });
+
+    it('[AG-07] refuses a folder that is reached through a junction', async () => {
+      expect(await reader.check(join(root, 'linked'), signal)).toEqual({
+        ok: false,
+        reason: 'link',
+      });
+      expect(await reader.check(root, signal)).toEqual({ ok: true });
+    });
+
+    manualCheck('[AG-07] a file that is only in the cloud is not fetched by a search', {
+      steps: [
+        'In a project folder that OneDrive keeps (Settings > AI > Let tasks read a project folder), right-click a text file and choose "Free up space", so that it has the cloud icon.',
+        'Ask: "search my project for" followed by a word of that file.',
+      ],
+      expected:
+        'The file is not listed or found, it keeps the cloud icon, and OneDrive downloads nothing.',
+    });
+  },
+);

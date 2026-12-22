@@ -18,6 +18,8 @@ export interface ToolContext {
   now: Date;
   /** The task the call belongs to, for the tools that must remember something from one call to the next. */
   taskId?: string;
+  /** Whether the task is private, asked when it matters and not only when the call is planned: it began in a private session, or was told something in one, and stays so when the session ends. */
+  isPrivate?: () => boolean;
 }
 
 /** What a step that was done leaves for the register of what can be undone: one kind of it, and the data that the kind takes to put the thing back. */
@@ -90,8 +92,16 @@ export type ToolPlan =
        * before the question is put, and the question says that the step can be undone only when that was read.
        */
       undo?: ToolUndo;
+      /**
+       * For a step whose answer is forgotten after a while: called when the step is done, and what it gives says, before every request to a model, whether what the step told one is to be
+       * forgotten now (the planner then takes it out of the conversation, see `Forget`).
+       */
+      forgetting?: () => Forget;
     }
   | { ok: false; message: string };
+
+/** Whether what was told to a model is to be forgotten now: asked again before every request, and once it says so it goes on saying so. */
+export type Forget = () => boolean;
 
 export interface HiveTool<A = unknown> {
   /** What the model calls: lower-case letters, digits and "_", at most 40 characters. */

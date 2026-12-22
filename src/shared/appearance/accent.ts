@@ -173,6 +173,8 @@ export interface AccentTokens {
   accentContrast: string;
   /** The ring of the focus (`--bk-focus`). */
   focus: string;
+  /** The knob of a switch that is on, on the fill (`--bk-accent-knob`). */
+  knob: string;
 }
 
 /** The custom properties of the tokens that the accent sets, by the part of the accent that each is. */
@@ -181,7 +183,11 @@ export const ACCENT_PROPERTIES: Readonly<Record<keyof AccentTokens, string>> = {
   accentText: '--bk-accent-text',
   accentContrast: '--bk-accent-contrast',
   focus: '--bk-focus',
+  knob: '--bk-accent-knob',
 };
+
+/** The least contrast of the white knob of a switch with the fill of a switch that is on: what white has on the honey of the brand, which is the least that a switch has had. */
+export const KNOB_CONTRAST = 1.75;
 
 const STEP = 0.0025;
 
@@ -205,9 +211,9 @@ export function inkOn(fill: string): string {
 }
 
 /**
- * The four colours that an accent gives the interface in a theme, the base colour made lighter in the dark theme and darker in the light one, and only as far as each use needs: the fill holds 3:1 with the
+ * The colours that an accent gives the interface in a theme, the base colour made lighter in the dark theme and darker in the light one, and only as far as each use needs: the fill holds 3:1 with the
  * surface (it shows a state that no word says) and 5:1 with the text on it; the colour of text and icons holds 4.5:1 on the surface, on the hardest background that it is drawn on and on the strongest tint of
- * the fill; the ring of the focus is that colour. A base that holds is not moved. `base` is a colour as it is kept (`normalizeHex`).
+ * the fill; the ring of the focus is that colour; the knob of a switch is white, or dark where white would not show on the fill. A base that holds is not moved. `base` is a colour as it is kept (`normalizeHex`).
  */
 export function deriveAccent(base: string, theme: Theme): AccentTokens {
   const surface = SURFACES[theme];
@@ -229,7 +235,8 @@ export function deriveAccent(base: string, theme: Theme): AccentTokens {
   const accentText = walk(base, direction, (text) =>
     [hardest, tinted].every((behind) => contrastRatio(text, behind) >= TEXT_CONTRAST),
   );
-  return { accent, accentText, accentContrast: inkOn(accent), focus: accentText };
+  const knob = contrastRatio('#ffffff', accent) >= KNOB_CONTRAST ? '#ffffff' : ACCENT_INK;
+  return { accent, accentText, accentContrast: inkOn(accent), focus: accentText, knob };
 }
 
 /**

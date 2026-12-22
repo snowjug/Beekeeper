@@ -190,11 +190,9 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
     const tidying = await region();
     expect(within(tidying).getByText(/Once a day, while learning is on/)).toBeInTheDocument();
     expect(
-      within(tidying).getByText(/more than 30 days before your latest one/),
+      within(tidying).getByText(/more than 30 days before the newest thing that it kept/),
     ).toBeInTheDocument();
-    expect(
-      within(tidying).getByText(/more than 90 days before the latest thing that it counted/),
-    ).toBeInTheDocument();
+    expect(within(tidying).getByText(/more than 90 days before it\./)).toBeInTheDocument();
     expect(
       within(tidying).getByText(/never changes a memory that you asked it to keep/),
     ).toBeInTheDocument();
@@ -252,10 +250,10 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       const tidying = await region();
       await user.click(within(tidying).getByRole('button', { name: TIDY_BUTTON }));
       expect(within(tidying).getByText(/This cannot be undone\./)).toBeInTheDocument();
-      // The question says the rule that is made, which is relative to the latest thing that was counted and not to the clock (c-cor F4).
+      // The question says the rule that is made, which is relative to the newest thing that was kept (a task, an app, a folder or a pick) and not to the clock (c-cor F4, c-docs 001230 F1).
       expect(
         within(tidying).getByText(
-          'Tidy up now? Tasks that ended more than 30 days before your latest one are folded into totals, and apps, folders and picks that you used more than 90 days before the latest thing that Beekeeper counted are forgotten. This cannot be undone.',
+          'Tidy up now? Tasks that ended more than 30 days before the newest thing that Beekeeper kept (a task, an app, a folder or a pick) are folded into totals, and apps, folders and picks that you used more than 90 days before it are forgotten. This cannot be undone.',
         ),
       ).toBeInTheDocument();
       expect(held.main.tidied).toBe(0);
@@ -388,6 +386,49 @@ describe('Settings > Memory: Tidying up (ME-13)', () => {
       expect(await within(tidying).findByRole('status')).toHaveTextContent('Cleared the list.');
       await within(tidying).findByText('Nothing has been tidied yet.');
       expect(within(tidying).queryByRole('button', { name: 'Clear this list' })).toBeNull();
+    });
+
+    it('keeps the keyboard in Tidying up when the list is cleared: the button that was pressed goes with the list, and the focus is on the words that say that it was cleared (c-ui 235558 F3)', async () => {
+      const user = userEvent.setup();
+      const held = holding({ log: [line('folded', 3)] });
+      await mount({ handlers: held.handlers });
+      const tidying = await region();
+      within(tidying).getByRole('button', { name: 'Clear this list' }).focus();
+      await user.keyboard('{Enter}');
+      // The question holds the focus on its safe answer first: the keyboard goes on to "Clear" and confirms.
+      const confirm = within(tidying).getByRole('button', { name: 'Clear' });
+      confirm.focus();
+      await user.keyboard('{Enter}');
+      await waitFor(() => expect(held.main.forgot).toEqual([{ what: 'log', confirm: true }]));
+
+      const status = await within(tidying).findByRole('status');
+      await waitFor(() => expect(status).toHaveTextContent('Cleared the list.'));
+      await waitFor(() => expect(status).toHaveFocus());
+      expect(tidying.contains(document.activeElement)).toBe(true);
+    });
+
+    it('does not move the focus to the status when the list could not be cleared: the button is there still', async () => {
+      const user = userEvent.setup();
+      const held = holding({ log: [line('folded', 3)] });
+      held.handlers['learned:forget'] = () => {
+        throw new Error('The file is in use');
+      };
+      await mount({ handlers: held.handlers });
+      const tidying = await region();
+      // The focus is never put on the status, not even for a moment: the button that was pressed is there still, and the words are read out as they come (a live region).
+      const focused = vi.fn();
+      within(tidying).getByRole('status').addEventListener('focus', focused);
+      await user.click(within(tidying).getByRole('button', { name: 'Clear this list' }));
+      await user.click(within(tidying).getByRole('button', { name: 'Clear' }));
+      // The words of what went wrong are in the status. The page is let settle first (what moves the focus is a tick behind the words).
+      await waitFor(() => expect(within(tidying).getByRole('status')).toHaveTextContent(/\S/));
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 30));
+      });
+      expect(within(tidying).getByRole('status')).not.toHaveTextContent('Cleared the list.');
+      expect(focused).not.toHaveBeenCalled();
+      expect(within(tidying).getByRole('status')).not.toHaveFocus();
+      expect(within(tidying).getByRole('button', { name: 'Clear this list' })).toBeInTheDocument();
     });
   });
 
