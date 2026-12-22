@@ -41,6 +41,7 @@ export function TriggerEditor({
   const first = useRef<HTMLSelectElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const saved = item.trigger?.program;
 
   useEffect(() => {
     if (editing) first.current?.focus();
@@ -63,13 +64,14 @@ export function TriggerEditor({
     let wanted = true;
     void onPrograms().then((names) => {
       if (!wanted) return;
-      setPrograms(names);
-      setProgram(names[0] ?? '');
+      // The saved program stays to be chosen while it has no window, and is the one chosen: saving unchanged keeps it.
+      setPrograms(saved === undefined || names.includes(saved) ? names : [saved, ...names]);
+      setProgram(saved ?? names[0] ?? '');
     });
     return () => {
       wanted = false;
     };
-  }, [editing, kind, onPrograms]);
+  }, [editing, kind, onPrograms, saved]);
 
   const close = (): void => {
     setEditing(false);

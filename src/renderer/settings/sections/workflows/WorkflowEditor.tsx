@@ -406,6 +406,18 @@ function StepField({ id, field, step, value, disabled, onChange }: StepFieldProp
             </option>
           ))}
         </select>
+      ) : field.type === 'text' && field.multiline === true ? (
+        <textarea
+          id={id}
+          aria-label={named}
+          dir="auto"
+          rows={3}
+          value={String(value)}
+          disabled={disabled}
+          maxLength={WORKFLOW_LIMITS.textChars}
+          onChange={(event) => onChange(event.target.value)}
+          className="min-w-0 flex-1 resize-y rounded-control border border-line bg-surface-solid px-2 py-1 text-[13px] text-fg disabled:opacity-50"
+        />
       ) : (
         <input
           id={id}

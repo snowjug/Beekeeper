@@ -2044,6 +2044,26 @@ describe('recording what the user does (LE-01, LE-02)', () => {
     expect(w.recorder.current).toBeNull();
   });
 
+  it.each([
+    ['a stop', (w: ReturnType<typeof world>) => void w.service.stopped()],
+    ['Settings closed', (w: ReturnType<typeof world>) => w.service.settingsGone()],
+  ])(
+    'opens no window about a recording when %s comes while its last looks are made (c-cor 175930 F2)',
+    async (_what, come) => {
+      const w = world();
+      w.recorder.recorded = CALLS;
+      await w.recorder.begin();
+      let looked: () => void = () => undefined;
+      w.recorder.wait = new Promise<void>((resolve) => (looked = resolve));
+      const answer = w.service.reviewRecording();
+      come(w);
+      looked();
+      await expect(answer).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.recorder.current).toMatchObject({ state: 'ended' });
+    },
+  );
+
   it('throws the recording away when workflows are switched off or a private session begins', async () => {
     const w = world();
     await w.recorder.begin();
@@ -2367,7 +2387,7 @@ describe('drafting a workflow from words (LE-05)', () => {
     w.model.deaf = true;
     const answer = w.service.draft(SAID);
     await flush();
-    w.service.abandonDraft();
+    w.service.settingsGone();
     expect(w.model.requests[0]?.signal.aborted).toBe(true);
     held.open();
     await flush();
@@ -3594,6 +3614,22 @@ describe('the voice command of a workflow (LE-06)', () => {
     expect(loggedText(w.logger)).toContain('could not be taken away');
   });
 
+  it.each(['locked', 'unsaved'] as const)(
+    'still deletes the workflow when the file of the triggers is %s, and says that what it was offered at is left (c-cor 175930 F7)',
+    async (how) => {
+      const w = world();
+      const id = await w.keep(1);
+      await w.service.setTrigger(id, { kind: 'program', program: 'winword.exe' });
+      w.triggers[how] = true;
+
+      const deleted = w.service.delete(id, w.service.view().revision, 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(deleted).resolves.toEqual({ ok: false, reason: 'trigger-kept' });
+      expect(w.store.get(id)).toBeNull();
+    },
+  );
+
   it('says that phrases are left when all workflows are deleted and the phrases do not reach the disk', async () => {
     const w = world();
     const id = await w.keep(1);
@@ -3736,6 +3772,7 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     expect(w.service.view().workflows[0]?.trigger).toEqual({
       kind: 'program',
       words: 'when winword.exe opens a window',
+      program: 'winword.exe',
     });
     expect(w.triggers.file.triggers).toEqual({ [id]: PROGRAM });
     expect(w.armTriggers).toHaveBeenCalledTimes(1);
@@ -3784,6 +3821,34 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     w.folder.next = FOLDER;
     await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({ ok: true });
   });
+
+  it.each([
+    ['a stop', (w: ReturnType<typeof world>) => void w.service.stopped()],
+    ['Settings closed', (w: ReturnType<typeof world>) => w.service.settingsGone()],
+    [
+      'a private session, though it has ended again,',
+      (w: ReturnType<typeof world>) => {
+        w.mode.isPrivate = true;
+        w.service.modeChanged();
+        w.mode.isPrivate = false;
+      },
+    ],
+  ])(
+    'keeps no trigger when %s comes while its folder is chosen, and no other window opens beside it (c-cor 175930 F3)',
+    async (_what, come) => {
+      const w = world();
+      const id = await w.keep(1);
+      let choose: (folder: string | null) => void = () => undefined;
+      w.folder.wait = new Promise((resolve) => (choose = resolve));
+      const answer = w.service.chooseTriggerFolder(id);
+      await flush();
+      expect(w.confirmer.busy).toBe(true);
+      come(w);
+      choose(FOLDER);
+      await expect(answer).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.triggers.file.triggers).toEqual({});
+    },
+  );
 
   it.each([
     ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],

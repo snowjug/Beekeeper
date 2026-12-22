@@ -871,6 +871,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **An answer read aloud keeps the paragraph of a list item that follows a quoted or indented block of code in it.**
 - **Green status lines of the light theme are darker, so that their small text can be read.**
 - **A `subst` drive letter that stands for a network share is treated as one,** so that nothing on the server is looked at or contacted through it.
+- **A recording of the volume changed while muted stays muted when it is replayed.**
+- **A stop, or closing Settings, also ends the saving of a recording and the choice of a folder to watch:** no window opens and nothing is kept after it.
+- **Editing a note of a workflow keeps its line breaks,** and Esc stops the saving of any edit.
+- **A workflow with long letters is not handed to Beekeeper cut short.**
+- **Triggers of workflows are written when Beekeeper or Windows ends;** a deletion that could not take a trigger off the disk says so, and it is taken off later.
+- **A watched folder that was unavailable is watched again by itself,** changing a program trigger keeps its program, and no longer offers the workflow for a window that was already open.
 - **An answer that is read aloud is no longer stopped by its own echo after the app was busy for a moment:** what the microphone hears is judged against what sounded when it was heard.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.

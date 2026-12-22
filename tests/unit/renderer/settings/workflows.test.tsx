@@ -2850,6 +2850,28 @@ describe('Workflows page: editing a workflow (LE-11)', () => {
     h.stop();
   });
 
+  it('keeps the line breaks of a text of a few lines when it is changed (c-cor 175930 F4)', async () => {
+    const note = editable({
+      steps: [
+        {
+          words: 'Save a note',
+          fields: [{ key: 'text', type: 'text', value: 'water\nfeed the cat', multiline: true }],
+          asks: [],
+        },
+      ],
+    });
+    const { user, h } = await open(reading({ ok: true, workflow: note }));
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    const text = screen.getByRole('textbox', { name: 'Text of step 1' });
+    expect(text).toHaveValue('water\nfeed the cat');
+    await user.type(text, ' twice');
+    await user.click(saveButton());
+    expect(h.inputsOf('workflows:edit')).toMatchObject([
+      { steps: [{ from: 0, values: { text: 'water\nfeed the cat twice' } }] },
+    ]);
+    h.stop();
+  });
+
   it('asks to keep the steps in their new order, without the removed one, with the values that were changed and the words for new ones', async () => {
     const { user, h } = await open(reading());
     await waitFor(() => expect(nameField()).toHaveFocus());
@@ -2946,6 +2968,30 @@ describe('Workflows page: editing a workflow (LE-11)', () => {
     expect(await screen.findByText(EDITABLE_WORDS.missing)).toBeVisible();
     await user.click(screen.getByRole('button', { name: 'Close' }));
     expect(screen.queryByText(EDITABLE_WORDS.missing)).toBeNull();
+    h.stop();
+  });
+
+  it('takes Esc for a stop while an edit of values alone is written, too (c-cor 175930 F8)', async () => {
+    const written = gate();
+    const { user, h } = await open({
+      ...reading(),
+      'workflows:edit': (async () => {
+        await written.promise;
+        return { ok: false, reason: 'declined' };
+      }) as never,
+      'guardian:stop': () => ({ cancelled: 1, incomplete: false, durationMs: 1 }),
+    });
+    await waitFor(() => expect(nameField()).toHaveFocus());
+    await user.type(nameField(), ' again');
+    await user.click(saveButton());
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
+    await act(async () => {
+      written.open();
+      await written.promise;
+    });
+    await user.keyboard('{Escape}');
+    expect(h.inputsOf('guardian:stop')).toHaveLength(1);
     h.stop();
   });
 
@@ -3122,6 +3168,26 @@ describe('Workflows page: what a workflow is offered at besides a time (LE-08)',
     await user.click(screen.getByRole('button', { name: 'Remove' }));
     expect(h.inputsOf('workflows:setTrigger').at(-1)).toEqual({ id: 'wf-000001', program: null });
     expect(await screen.findByText('The trigger was taken away.')).toBeVisible();
+    h.stop();
+  });
+
+  it('shows the saved program when its trigger is changed, also while it has no window, and saves it unchanged (c-cor 175930 F10)', async () => {
+    const user = userEvent.setup();
+    const saved = {
+      kind: 'program' as const,
+      words: 'when zed.exe opens a window',
+      program: 'zed.exe',
+    };
+    const h = await mount({
+      main: one({ trigger: saved }),
+      handlers: answering(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    const programs = await screen.findByRole('combobox', { name: 'Program for Workflow 1' });
+    await waitFor(() => expect(programs).toHaveValue('zed.exe'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(h.inputsOf('workflows:setTrigger')).toEqual([{ id: 'wf-000001', program: 'zed.exe' }]);
     h.stop();
   });
 

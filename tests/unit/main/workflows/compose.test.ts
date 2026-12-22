@@ -450,6 +450,28 @@ describe('the transfer to and from files, over the real store and window', () =>
     await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
   });
 
+  it('takes away the trigger of a workflow that is not there any more, at the start and once a held file of the triggers can be read (c-cor 175930 F7)', async () => {
+    const left = { kind: 'folder', folder: 'C:\\Users\\me\\Old' } as const;
+    const w = make();
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const kept = { kind: 'program', program: 'winword.exe' } as const;
+    w.triggers.file = { version: 1, triggers: { [saved.id]: kept, 'wf-000099': left } };
+    attached(w);
+    await flush();
+    expect(w.triggers.file.triggers).toEqual({ [saved.id]: kept });
+
+    const later = make();
+    later.triggers.locked = true;
+    later.triggers.file = { version: 1, triggers: { 'wf-000099': left } };
+    attached(later);
+    expect(later.triggers.file.triggers).toEqual({ 'wf-000099': left });
+    later.triggers.locked = false;
+    later.clock.timers.shift()?.run();
+    await flush();
+    expect(later.triggers.file.triggers).toEqual({});
+  });
+
   it('takes away the phrase of a workflow that is not there any more, at the start and once a held file of the phrases can be read (c-cor, c-win 095501 F2)', async () => {
     const w = make();
     const saved = await w.workflows.store.save(workflowOf(1));

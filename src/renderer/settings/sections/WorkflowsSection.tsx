@@ -463,8 +463,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
-      // A model that is asked for new steps is stopped with Esc.
-      const release = edit.add === undefined ? undefined : controller.stopWithEscape();
+      // Esc stops it: a model that is asked for new steps, and the writing of the change, which can wait for a program that holds the file.
+      const release = controller.stopWithEscape();
       setAdding(edit.add !== undefined);
       try {
         const answer = await controller.bridge.invoke('workflows:edit', edit);
@@ -487,7 +487,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         setSaid({ key: item.id, text: EDIT_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
         return { ok: false, reason: 'unavailable' };
       } finally {
-        release?.();
+        release();
         setAdding(false);
         setBusy(false);
       }
@@ -549,7 +549,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           if (words !== null) setSaid({ key, text: words, tone: 'warning' });
           if (answer.reason === 'changed' || answer.reason === 'unknown') await refresh();
           // It was deleted all the same: the list is another.
-          if (answer.reason === 'phrase-kept') await refresh();
+          if (answer.reason === 'phrase-kept' || answer.reason === 'trigger-kept') await refresh();
         }
       } catch (error) {
         controller.report(`workflows:${what}`, error);

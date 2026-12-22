@@ -356,6 +356,8 @@ export function changeRefusalWords(
       return `Something went wrong, so ${notDone}.`;
     case 'phrase-kept':
       return `${change === 'clear' ? 'The workflows were deleted' : 'The workflow was deleted'}, but the file of the voice commands cannot be written right now, so a voice command may still be on this PC. Beekeeper takes it away once the file can be written, at the latest when it next starts.`;
+    case 'trigger-kept':
+      return `${change === 'clear' ? 'The workflows were deleted' : 'The workflow was deleted'}, but the file of the triggers cannot be written right now, so what a workflow was offered at (a folder, say) may still be on this PC. Beekeeper takes it away once the file can be written, at the latest when it next starts.`;
   }
 }
 

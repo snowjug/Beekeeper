@@ -21,8 +21,12 @@ export interface WorkflowItem extends WorkflowSummary {
   readonly phrase?: string;
   /** When it is offered (LE-07), as the page gives it and in words, when it has a time. */
   readonly schedule?: { readonly rule: ScheduleRule; readonly words: string };
-  /** What on the PC it is offered at (LE-08), in words, when it has a trigger. */
-  readonly trigger?: { readonly kind: 'folder' | 'program'; readonly words: string };
+  /** What on the PC it is offered at (LE-08), in words, when it has a trigger; for a program, the program, so that the form that changes it shows it. */
+  readonly trigger?: {
+    readonly kind: 'folder' | 'program';
+    readonly words: string;
+    readonly program?: string;
+  };
   /** A time or a trigger may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
   readonly schedulable: boolean;
   /** A step that did not work in two or more of its newest runs as it stands now (LE-16): its place from 1, in how many it did not, and how many were looked at. */
@@ -276,6 +280,7 @@ export const WORKFLOW_CHANGE_REFUSALS = [
   'unknown',
   'unavailable',
   'phrase-kept',
+  'trigger-kept',
 ] as const;
 export type WorkflowChangeRefusal = (typeof WORKFLOW_CHANGE_REFUSALS)[number];
 

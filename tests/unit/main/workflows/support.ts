@@ -304,6 +304,8 @@ export function fakeRecorder() {
     recorded: [] as readonly RecordedCall[],
     startable: true,
     starts: 0,
+    /** The last looks of an ending recording take this long. */
+    wait: null as Promise<void> | null,
   };
   const port = {
     view: () => held.current,
@@ -313,10 +315,12 @@ export function fakeRecorder() {
       held.current = { state: 'recording', since: NOW, apps: 0 };
       return Promise.resolve(true);
     },
-    finish: () => {
-      if (held.current === null) return Promise.resolve(null);
+    finish: async () => {
+      if (held.current === null) return null;
       held.current = { ...held.current, state: 'ended' };
-      return Promise.resolve({ since: held.current.since, calls: held.recorded });
+      const ended = { since: held.current.since, calls: held.recorded };
+      await held.wait;
+      return ended;
     },
     discard: () => {
       held.current = null;
