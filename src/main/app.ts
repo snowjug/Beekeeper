@@ -1426,6 +1426,8 @@ export function bootstrap(mainDir: string): AppContext {
         grants: microphoneGrants,
         assistant,
         openers,
+        glow: edgeGlow,
+        tray: trayState,
         settings,
         notSaved: NOT_SAVED,
       });

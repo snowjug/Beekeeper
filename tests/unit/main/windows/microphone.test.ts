@@ -157,6 +157,8 @@ function setup() {
   const ask = (role: WindowRole): boolean => askFrom(windowOf(role));
   const recording = () => electron.FakeWindow.all.filter((win) => win.given && !win.isDestroyed());
   const flush = vi.fn(() => Promise.resolve(true));
+  const glow = { hideImmediately: vi.fn(() => true) };
+  const tray = { setMicActive: vi.fn() };
   const switchOff = (): void => {
     allowed = false;
     revokeMicrophone({
@@ -164,11 +166,25 @@ function setup() {
       grants,
       assistant,
       openers,
+      glow,
+      tray,
       settings: { flush },
       notSaved: 'Not saved.',
     });
   };
-  return { windows, assistant, openers, windowOf, ask, askFrom, recording, switchOff, flush };
+  return {
+    windows,
+    assistant,
+    openers,
+    windowOf,
+    ask,
+    askFrom,
+    recording,
+    switchOff,
+    flush,
+    glow,
+    tray,
+  };
 }
 
 beforeEach(() => {
@@ -193,6 +209,9 @@ describe('the microphone switched off', () => {
 
     expect(w.recording()).toEqual([]);
     for (const win of before) expect(win.isDestroyed()).toBe(true);
+    // c-wire 104802 F1: the page that turned them on is gone, so the glow and the tray are turned off here.
+    expect(w.glow.hideImmediately).toHaveBeenCalled();
+    expect(w.tray.setMicActive).toHaveBeenCalledWith(false);
     expect(w.windows.get('worker')).toBeUndefined();
     expect(w.windows.get('dictation')).toBeUndefined();
     // The bar is made again, hidden; Settings on the page of the switch, shown; and the welcome window.
