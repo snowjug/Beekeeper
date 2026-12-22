@@ -264,7 +264,8 @@ Nothing that you copied is sent to a model or anywhere else.
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
 an hour: which windows, and where each stood before and after), and is gone when you switch it off, when a private session ends and when Beekeeper closes. It reads the names of the programs of your windows
-(and, to match a name that you said, their titles, which it never shows, keeps or logs) and never what is in them; nothing leaves this PC.
+(and, to match a name that you said, their titles, which it never shows, keeps or logs) and never what is in them; nothing leaves this PC. A window that it remembers (to put it back, or that focus keeps minimized) carries
+a small property that only tells it apart from a new window given the same number; it holds nothing of yours and is taken off when the window is forgotten.
 
 Workspaces (Settings > Tools > Workspaces, off until you turn on "Start workspaces") are a name for a few programs, files and web pages that are opened together when you ask in the bar and say yes. What is kept is in
 `workspaces.json` (see the table): the name of each program and the place of its window, the full path of each file and each web address as you wrote them (an address may carry a query or a code: do not keep one

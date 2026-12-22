@@ -2819,9 +2819,10 @@ below that need no person (they leave a line of the check on the clipboard).
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
-(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes five checks that need no person: that every function of Windows that the
+(better still one at another scaling than the first: 100% and 150%). Nothing of this was run on Windows when it was written. `npm run verify:windows` makes seven checks that need no person: that every function of Windows that the
 placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
-monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, and that one that was maximized and then minimized is put in a place;
+monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, that one that was maximized and then minimized is put in a place,
+that it carries a mark of Beekeeper's and is told by it, and that a quiet minimize leaves the window in front in front;
 and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
 
 1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
@@ -2845,7 +2846,7 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
    the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
    nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
-   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way. A maximized window that is on the second monitor already stays maximized when you say `to my second monitor`.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
 10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
@@ -2903,6 +2904,11 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 15. Found by the program. With Word installed (skip if it is not), put a Word window on the screen and save a workspace: the card names it "Word", as the Start menu does, not "winword"; close it and start the workspace: Word opens and its window takes its place. Do the same with a built-in app (Task Manager, File Explorer): it opens and is placed.
 16. Names that can be said. In Settings > Tools > Workspaces name a new workspace `Work (client A)`: it is refused next to the name, with the rule of which names are allowed, and nothing is kept. `Writing 2` is kept.
 17. A change that cannot be written. Tick **Read-only** in the Properties of `workspaces.json` (Windows does not let a file be replaced then), change a workspace and save it: Settings says that it is kept in memory only, with **Try again**; delete one: it says it was removed from the list but not from the disk. Untick Read-only and press **Try again**: the file holds both.
+18. A shell is the shell. Put a shortcut to a batch file into `%APPDATA%\Microsoft\Windows\Start Menu\Programs` (name it `deploy`), keep a workspace with the program `cmd` and start it: the Command Prompt opens, and the batch file does not run.
+19. A web app is not the browser. Install a site as an app (Edge: Apps > Install this site as an app), open the browser, `save my windows as web`: the workspace names the browser, not the web app, and starting it opens the browser.
+20. Consoles. Open Event Viewer, keep a workspace with Device Manager placed on the left and start it: Device Manager opens, the Event Viewer window does not move, and the card says that no window of Device Manager was seen.
+21. The page follows the bar. With Settings > Tools open, save and delete a workspace from the bar: the list follows at once, and a workspace that you are editing is left as you typed it. Press **Change** on the last of many workspaces: the editor comes into view with the cursor in the name.
+22. Replacing only what was asked about. Say `save my windows as writing`, and before pressing **Replace it** change that workspace in Settings; press it: nothing is replaced and the card says that it changed.
 
 ### TO-16: Focus mode
 
@@ -2916,7 +2922,7 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    arrive by themselves are held, that the Do Not Disturb of Windows is not switched on (Settings > System > Notifications), and that `notepad` is kept minimized; Notepad goes to the taskbar within two seconds. Open the
    bar: above its field a line says "Focus: 25 minutes left" and has a button **End focus**, and a screen reader does not read the minutes out as they go by.
 3. The tray and Settings. Right-click the icon of Beekeeper in the tray: the menu has a grey line "Focus until <the time>" and an item **End focus**, and the hover text ends with "focus until <the time>". Settings > Tools >
-   Focus says "Focus is on", until when and how long is left, and "The programs below are kept minimized".
+   Focus says "Focus is on", until when and how long is left, and "The programs that were in the list when this focus began are kept minimized".
 4. A window that you bring back. Bring Notepad back from the taskbar: it stays where it is for as long as the focus lasts (wait more than ten seconds). Open another Notepad window (File > New window): it is minimized within
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
@@ -2949,6 +2955,9 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     log hold no name from the list and no title of a window. Quit Beekeeper from the tray during a focus: Notepad stays minimized, and at the next start focus is not on.
 17. The picker. In Settings > Tools > Focus press **Choose from open programs**: the programs that have a window are listed by name (in lower case, without .exe, each once) with a button for each, and the one that you press is added.
     With **Arrange my windows** off it says to turn it on. Make the settings window as narrow as it goes: a program with a long name wraps inside its button and stays in the card.
+18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
+    that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
+    minimized again: a program of the Store may change its window when it is minimized).
 
 ### UX-17: Accent color
 
