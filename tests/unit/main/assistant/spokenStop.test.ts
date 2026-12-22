@@ -10,6 +10,7 @@ import {
 import { createUiBridge, type UiBridgeDeps } from '@main/assistant/uiBridge';
 import { SpeechActivity } from '@main/assistant/speechActivity';
 import type { AppContext } from '@main/context';
+import { RollbackRegistry } from '@main/guardian/rollback';
 import { EmergencyStop, StopError, type StopResult } from '@main/guardian/stop';
 import { STOP_OPERATIONS } from '@main/guardian/stopReport';
 import { focusStop } from '@main/hive/tools/focus/stop';
@@ -97,8 +98,50 @@ type RunHandler = (input: unknown, context: { role: string; sender: { id: number
  * The workflows as the application puts them together, over a window of Windows that stays open until it is closed: only a stop (or the end of the test) closes it, as it does the message box.
  * `open` asks for the run of a workflow that was kept, and says when its window is open; it returns the answer that the page will get, which comes when the window is closed.
  */
-function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () => string) {
+function workflowsWorld(
+  logger: ReturnType<typeof createFakeLogger>,
+  newId: () => string,
+  stop: EmergencyStop,
+) {
   const handlers = new Map<string, RunHandler>();
+  const pending: Array<(yes: boolean) => void> = [];
+  // The register of what a run changed (GU-18), the real one, with three changes of the volume by the task of the run; the first look before a change is put back waits for `release`.
+  let release: () => void = () => undefined;
+  const held = new Promise<void>((resolve) => {
+    release = resolve;
+  });
+  let looks = 0;
+  const done: number[] = [];
+  const register = new RollbackRegistry({
+    handlers: () => ({
+      volume: {
+        verify: async () => {
+          looks += 1;
+          if (looks === 1) await held;
+          return 'as-left';
+        },
+        undo: () => {
+          done.push(looks);
+          return Promise.resolve();
+        },
+      },
+    }),
+    audit: () => ({ append: () => undefined }),
+    readOnly: () => false,
+    protectedPaths: () => [],
+    isPrivate: () => false,
+    stop,
+    now: () => NOW.getTime(),
+    newId,
+    logger,
+  });
+  for (let n = 0; n < 3; n += 1) {
+    register.record({
+      kind: 'volume',
+      data: { before: { percent: 65, muted: false }, after: { percent: 40, muted: false } },
+      taskId: 'task-1',
+    });
+  }
   const workflows = createWorkflows({
     dir: 'not-used',
     enabled: () => true,
@@ -108,6 +151,7 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
     confirm: {
       ask: (_page, _owner, signal) =>
         new Promise<boolean>((resolve) => {
+          pending.push(resolve);
           signal.addEventListener('abort', () => resolve(false), { once: true });
         }),
     },
@@ -117,6 +161,10 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
       read: () => Promise.resolve({ ok: false, reason: 'unreadable' }),
       write: () => Promise.resolve(false),
     },
+    undo: () => ({
+      list: () => register.list(),
+      undoTask: (taskId, options) => register.undoTask(taskId, options),
+    }),
     newId,
     newToken: () => `token-${newId()}-${'x'.repeat(40)}`,
     now: () => NOW.getTime(),
@@ -126,7 +174,7 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
   });
   workflows.attach({
     manager: {
-      startWorkflow: vi.fn(),
+      startWorkflow: vi.fn(() => ({ ok: true, view: { id: 'task-1' } })),
       recordOf: vi.fn(() => null),
       cancelWorkflow: vi.fn(() => true),
       captureChanged: vi.fn(),
@@ -139,18 +187,32 @@ function workflowsWorld(logger: ReturnType<typeof createFakeLogger>, newId: () =
       handlers.set(channel, handler);
     },
   } as never);
-  const open = async (): Promise<{ answer: Promise<unknown> }> => {
+  const turn = (): Promise<void> => new Promise<void>((resolve) => setImmediate(resolve));
+  const call = (channel: string, input: unknown): Promise<unknown> => {
+    const handler = handlers.get(channel);
+    if (handler === undefined) throw new Error(`${channel} is not answered.`);
+    return Promise.resolve(handler(input, { role: 'settings', sender: { id: 1 } }));
+  };
+  const open = async (): Promise<{ answer: Promise<unknown>; id: string }> => {
     const saved = await workflows.store.save(workflowOf(1));
     if (saved.outcome !== 'saved') throw new Error('The workflow was not kept.');
-    const run = handlers.get('workflows:run');
-    if (run === undefined) throw new Error('The run is not answered.');
-    const answer = Promise.resolve(
-      run({ id: saved.id, values: {} }, { role: 'settings', sender: { id: 1 } }),
-    );
-    await new Promise<void>((resolve) => setImmediate(resolve));
+    const answer = call('workflows:run', { id: saved.id, values: {} });
+    await turn();
+    return { answer, id: saved.id };
+  };
+  /** A workflow is run, and what it changed is asked to be put back and said yes to: the first change is being put back. */
+  const undoing = async (): Promise<{ answer: Promise<unknown> }> => {
+    const run = await open();
+    pending.at(-1)?.(true);
+    await run.answer;
+    const answer = call('workflows:undoRun', { id: run.id });
+    await turn();
+    pending.at(-1)?.(true);
+    await turn();
+    if (looks !== 1) throw new Error('Nothing is being put back.');
     return { answer };
   };
-  return { workflows, open };
+  return { workflows, open, undoing, release: () => release(), done };
 }
 
 /**
@@ -226,13 +288,12 @@ function world(options: WorldOptions = {}) {
           clearTimer: () => undefined,
         })
       : null;
-  const workflows = options.workflows === true ? workflowsWorld(logger, newId) : null;
+  const workflows = options.workflows === true ? workflowsWorld(logger, newId, stop) : null;
   const stoppable =
     options.stoppable ??
     (confirmations === null && workflows === null
       ? undefined
-      : () =>
-          (confirmations?.activeCount() ?? 0) > 0 || workflows?.workflows.confirming() === true);
+      : () => (confirmations?.activeCount() ?? 0) > 0 || workflows?.workflows.stoppable() === true);
   const streamer: AnswerStreamer | null =
     options.streams === true
       ? {
@@ -693,7 +754,7 @@ describe('a stop that is also a request of the memory, while the window of a wor
     const w = world({ memory: true, workflows: true });
     await showMemories(w, ['my cat is Mo']);
     const run = await workflowsOf(w).open();
-    expect(workflowsOf(w).workflows.confirming()).toBe(true);
+    expect(workflowsOf(w).workflows.stoppable()).toBe(true);
     return { w, run };
   };
 
@@ -707,8 +768,28 @@ describe('a stop that is also a request of the memory, while the window of a wor
       expect(result).toMatchObject({ cards: [], closeNow: true });
       expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
       expect(w.stopped[0]?.cancelled).toEqual({ workflows: 1, memory: 0 });
-      expect(workflowsOf(w).workflows.confirming()).toBe(false);
+      expect(workflowsOf(w).workflows.stoppable()).toBe(false);
       await expect(run.answer).resolves.toMatchObject({ ok: false });
+      expect(kept(w)).toEqual(['my cat is Mo']);
+    },
+  );
+
+  // c-cor 063119 F1, c-sec 063747 F1 [P0]: once the window of Undo had been answered, what a run changed was being put back and "forget that" forgot the memory that was shown, while the putting back went on.
+  it.each(['forget that', 'please forget that'])(
+    'ends the putting back of what a run changed for %j, which the stop does: nothing more is put back, and the memory that was shown is still kept',
+    async (words) => {
+      const w = world({ memory: true, workflows: true });
+      await showMemories(w, ['my cat is Mo']);
+      const undo = await workflowsOf(w).undoing();
+
+      const result = await w.service.submit(words, 'voice');
+
+      expect(result).toMatchObject({ cards: [], closeNow: true });
+      expect(w.stopped.map((one) => one.source)).toEqual(['voice']);
+      workflowsOf(w).release();
+      await expect(undo.answer).resolves.toEqual({ ok: true, undone: 0, left: 3, stopped: true });
+      expect(workflowsOf(w).done).toEqual([]);
+      expect(workflowsOf(w).workflows.stoppable()).toBe(false);
       expect(kept(w)).toEqual(['my cat is Mo']);
     },
   );
@@ -732,7 +813,7 @@ describe('a stop that is also a request of the memory, while the window of a wor
 
     expect(result.closeNow).toBeUndefined();
     expect(w.stopped).toEqual([]);
-    expect(workflowsOf(w).workflows.confirming()).toBe(true);
+    expect(workflowsOf(w).workflows.stoppable()).toBe(true);
     workflowsOf(w).workflows.stopped();
     await run.answer;
   });

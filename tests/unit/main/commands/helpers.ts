@@ -202,6 +202,7 @@ export function createFakeServices(
     },
     history: {
       add: vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry })),
+      noteTask: vi.fn(() => true),
       list: vi.fn(() => []),
       clear: vi.fn(() => 0),
     },

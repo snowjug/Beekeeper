@@ -54,6 +54,16 @@ describe('microphone screen', () => {
     expect(screen.getByText('I can hear you')).toBeInTheDocument();
   }, 15_000);
 
+  // GU-01
+  it('releases the microphone when it is switched off in Settings while the test runs', async () => {
+    const { user, mic, fake } = await openMicScreen();
+    await user.click(button('Allow & test microphone'));
+    await screen.findByText('Say something…');
+    act(() => fake.emit('settings:changed', settingsView({ voice: { microphoneAllowed: false } })));
+    await waitFor(() => expect(mic.stop).toHaveBeenCalledTimes(1));
+    expect(screen.queryByText('Microphone on')).toBeNull();
+  });
+
   it('uses the saved microphone from the settings', async () => {
     const fake = createFakeBridge();
     fake.handle('settings:get', () => settingsView({ voice: { micDeviceId: 'usb-mic-42' } }));

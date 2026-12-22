@@ -33,6 +33,9 @@ import { AiService } from './ai/aiService';
 import { AzureOpenAiClient } from './ai/azureOpenAi';
 import { createChatRunner } from './ai/chatRunner';
 import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
+import { registerLiveHandlers } from './ai/realtime/handlers';
+import { createLiveService, liveConsentMoved } from './ai/realtime/live';
+import { connectRealtimeSocket } from './ai/realtime/socket';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
 import { wireAppearance } from './appearance';
@@ -114,6 +117,9 @@ import { createNodeProjectDisk } from './hive/developer/disk';
 import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
+import { createPluginFiles } from './hive/plugins/files';
+import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
+import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { NOT_SAVED, registerCoreHandlers } from './ipc/handlers';
@@ -291,7 +297,12 @@ export function bootstrap(mainDir: string): AppContext {
     captures,
     logger,
   });
-  installSecurity({ dev, devOrigin, logger });
+  installSecurity({
+    dev,
+    devOrigin,
+    logger,
+    microphoneAllowed: () => settings.get().voice.microphoneAllowed,
+  });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
   // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
   const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
@@ -509,6 +520,13 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
+    // The register of what can be put back is made further down, after the Queen that the workflows wait for: it is asked for when it is used.
+    undo: () => rollback,
+    // A run is asked for on the page of the settings, and its card, with Pause and Cancel, is in the bar: the bar is put in front as it is for a question of Guardian, and it does not listen.
+    reveal: () => {
+      if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+      assistant.setPinned(true);
+    },
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
@@ -633,9 +651,15 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
+    // Guardian) are what a stop ends: "forget that" is their stop too.
+    stoppable: () =>
+      confirmations.activeCount() > 0 ||
+      workflows.stoppable() ||
+      rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
+    // The bar may show the history (pinned, say) when a task that a request started is over: it is told to read it again.
+    historyChanged: () => windows.send('assistant', 'assistant:historyChanged', null),
     isPrivate: () => privateSession.isOn(),
     memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
@@ -866,6 +890,40 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });
+  // A live conversation (LV-02): the microphone streams to the service that the user chose. Its session is held here, and all that ends it is here: the bar going, the screen
+  // locked, sleep, the emergency stop, a private session starting or ending, a lost window and a change of the settings that no longer allows it.
+  let screenLocked = false;
+  const live = createLiveService({
+    settings: () => settings.get(),
+    keys,
+    env: azureEnv,
+    connect: connectRealtimeSocket,
+    clock: {
+      now: () => performance.now(),
+      setTimeout: (callback, ms) => setTimeout(callback, ms),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    },
+    logger,
+    send: (event) => windows.send('assistant', 'live:event', event),
+    present: () => assistant.isVisible() && !screenLocked,
+  });
+  registerLiveHandlers(router, live);
+  assistant.onVisibility((visible) => {
+    if (!visible) live.end('hidden');
+  });
+  windows.onGone((role) => {
+    if (role === 'assistant') live.end('hidden');
+  });
+  stop.register({ id: STOP_OPERATIONS.live, cancel: () => (live.end('switched-off') ? 1 : 0) });
+  privateSession.onChange(() => live.end('switched-off'));
+  powerMonitor.on('lock-screen', () => {
+    screenLocked = true;
+    live.end('hidden');
+  });
+  powerMonitor.on('unlock-screen', () => {
+    screenLocked = false;
+  });
+  powerMonitor.on('suspend', () => live.end('hidden'));
   // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
   // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
   // Read-only mode is asked at every call that an undo makes (and before it begins), so a mode that comes on while the volume is being put back ends it there.
@@ -881,7 +939,11 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
     logger,
   });
-  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  rollback.onChange((list) => {
+    windows.send('settings', 'guardian:rollbacksChanged', list);
+    // How many changes of the last run of a workflow can be put back is on the page of the workflows.
+    workflows.undoChanged();
+  });
   privateSession.onChange((on) => {
     if (!on) rollback.forgetPrivate();
   });
@@ -935,6 +997,32 @@ export function bootstrap(mainDir: string): AppContext {
   const pageReader = createWebTools({
     fetcher: createPageFetcher(),
     enabled: () => settings.get().ai.agentReadPages,
+    hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+  });
+  // The plug-ins (AG-17): manifests in the plugins folder of Beekeeper's data, used as far as the user approved them, and only while Settings > AI has them on. What was approved is a file of its own,
+  // which only the main process writes. No code of a plug-in runs: the program asks the site itself, with the same checks as for a page that is read.
+  const pluginPins = new JsonStore<PinsFile>({
+    filePath: join(paths.userData, 'plugin-pins.json'),
+    defaults: emptyPins,
+    parse: parsePinsFile,
+    logger,
+  });
+  const pluginStore = createPluginStore({
+    files: createPluginFiles(join(paths.userData, 'plugins')),
+    pins: pluginPins,
+    logger,
+  });
+  const lookForPlugins = (): void => {
+    if (!settings.get().ai.agentPlugins) return;
+    pluginStore.scan().catch((error: unknown) => {
+      logger.warn('The plug-ins could not be read', failureForLog(error));
+    });
+  };
+  lookForPlugins();
+  const pluginTools = createPluginTools({
+    store: pluginStore,
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentPlugins,
     hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
@@ -1162,7 +1250,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family, pageReader, projectFiles],
+    families: [hiveTools.family, doctor.family, pageReader, projectFiles, pluginTools],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -1233,6 +1321,8 @@ export function bootstrap(mainDir: string): AppContext {
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
   });
+  // How a task that a saved request started went is written beside that request in the history (UX-15).
+  queen.manager.onChange(assistantService.followTask);
   memory.handle(router);
   learned.handle(router);
   workflows.handle(router);
@@ -1285,8 +1375,19 @@ export function bootstrap(mainDir: string): AppContext {
   };
   settings.onChange((next, previous) => {
     if (next.general.theme !== previous.general.theme) nativeTheme.themeSource = next.general.theme;
+    // The sound of a live conversation would go somewhere else: its switch is turned off, to be turned on where the new place is shown (after the others were told
+    // of this change), and one that is on ends when the settings no longer allow it.
+    if (liveConsentMoved(next, previous, azureEnv)) {
+      queueMicrotask(() => settings.update({ voice: { liveConversation: false } }));
+    }
+    live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    // The microphone was switched off (GU-01): what holds it open lets go of it. (The wake word is looked at with every change of the voice settings, below.)
+    if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
+      features?.dictation.cancel('mic-off');
+      windows.send('assistant', 'assistant:stopListening', { submit: false });
+    }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
@@ -1326,6 +1427,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // Plug-ins were switched on (their folder is read) or off (what is under way stops).
+    if (next.ai.agentPlugins !== previous.ai.agentPlugins) {
+      if (next.ai.agentPlugins) lookForPlugins();
+      else pluginStore.stopAll();
+    }
     // "Remember what the doctor finds" turned, or the doctor did: told to the store, so that what was begun before is not written after.
     if (
       previous.doctor.enabled !== next.doctor.enabled ||
@@ -1333,11 +1439,13 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       doctorHistory.modeChanged();
     }
-    // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
-    // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
+    // A switch of the everyday tools turned, or read-only mode or the permission to use files did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, a
+    // search for copies that may not go on stops reading, and the windows that are being arranged or put back are ended (the service looks at the switch and at the mode again at every window,
+    // and this is what tells it at once).
     if (
       JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
-      next.guardian.readOnly !== previous.guardian.readOnly
+      next.guardian.readOnly !== previous.guardian.readOnly ||
+      next.guardian.fileAccess !== previous.guardian.fileAccess
     ) {
       hiveTools.refresh();
     }
@@ -1428,6 +1536,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageStore.flushSync();
     usageLeftover.flushSync();
     workspacesFile.flushSync();
+    pluginPins.flushSync();
   };
   flushWhenTheSessionEnds({
     windows: () => BrowserWindow.getAllWindows(),

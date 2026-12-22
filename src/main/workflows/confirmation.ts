@@ -24,6 +24,8 @@ export const CONFIRMATION_LIMITS = {
 
 /** The mark that every line of data begins with. */
 export const DATA_MARKER = '| ';
+/** The mark of a line of data that goes on with the line above, which was too wide for one line: what comes after the mark is what comes next in the text, a blank included. */
+export const CONTINUED_MARKER = '|+';
 
 /** One window: its bold line, its body, and the button that goes on (in the last one it is the button that does the thing). */
 export interface ConfirmPage {
@@ -74,39 +76,75 @@ function wrap(text: string, width: number): string[] {
 const said = (text: string): string[] => wrap(text, CONFIRMATION_LIMITS.columns);
 
 /**
- * A datum as lines: nothing that is not seen, no tab, one line for each break that the writer made, none wider than a line of data holds, each of them marked. What a reader sees by its effect stays (the joiners of
- * an emoji of several, of Persian, Arabic and the scripts of India, and the selectors of a picture): it is the text that the gate lets through and the step keeps, and taking it out would show a text that the step is
- * not given (c-sec 192847 F1). The gate's own rule says which characters are not seen (`asAsked`).
+ * A line of data in lines of at most `width` characters with nothing left out, so that two texts are never the same lines: it is broken before the last run of blanks that begins within the width, which
+ * then begins the next line, and else where it must be.
+ */
+function wrapWhole(text: string, width: number): string[] {
+  const characters = Array.from(text);
+  const lines: string[] = [];
+  let start = 0;
+  while (characters.length - start > width) {
+    let cut = start + width;
+    for (let at = cut; at > start; at -= 1) {
+      if (characters[at] === ' ' && characters[at - 1] !== ' ') {
+        cut = at;
+        break;
+      }
+    }
+    lines.push(characters.slice(start, cut).join(''));
+    start = cut;
+  }
+  lines.push(characters.slice(start).join(''));
+  return lines;
+}
+
+/**
+ * A datum as lines: nothing that is not seen, no tab, one line for each break that the writer made (and more, marked as going on, for one that is too wide), none wider than a line of data holds, each of
+ * them marked. What a reader sees by its effect stays (the joiners of an emoji of several, of Persian, Arabic and the scripts of India, and the selectors of a picture): it is the text that the gate lets
+ * through and the step keeps, and taking it out would show a text that the step is not given (c-sec 192847 F1). The gate's own rule says which characters are not seen (`asAsked`).
  */
 function dataLines(value: string): string[] {
   const width = CONFIRMATION_LIMITS.columns - DATA_MARKER.length;
   return asAsked(value)
     .replace(/\t/g, ' ')
     .split(LINE_BREAKS)
-    .flatMap((written) => wrap(written.trim(), width))
-    .map((line) => `${DATA_MARKER}${line}`.trimEnd());
+    .flatMap((written) =>
+      wrapWhole(written.trim(), width).map((line, index) =>
+        `${index === 0 ? DATA_MARKER : CONTINUED_MARKER}${line}`.trimEnd(),
+      ),
+    );
 }
 
 /** Said before a text that is written out, after the lines that show it. */
 const WRITTEN_OUT = 'The same text, with its tabs and blanks written out:';
 
+/** A run of blanks as long as this can be more than one line holds, and a line of blanks alone looks like nothing: it is written out as escapes. */
+const LONG_BLANKS = 20;
+
 /**
- * Whether lines show a text as another than it is: a tab is shown as a blank, and the blanks at the ends of a line are not seen, so that "name<tab>value" and "name value", or "note" and "  note", are one page and
- * two notes (c-cor 201401 F3). A text that lines show as it is needs nothing more.
+ * Whether lines show a text as another than it is: a tab is shown as a blank, the blanks at the ends of a line are not seen, and a long run of blanks can fill a line with nothing to see, so that
+ * "name<tab>value" and "name value", or "note" and "  note", are one page and two notes (c-cor 201401 F3). A text that lines show as it is needs nothing more.
  */
 function shownAsAnother(text: string): boolean {
-  return text.includes('\t') || text.split(LINE_BREAKS).some((line) => line !== line.trim());
+  return (
+    text.includes('\t') ||
+    text.includes(' '.repeat(LONG_BLANKS)) ||
+    text.split(LINE_BREAKS).some((line) => line !== line.trim())
+  );
 }
 
 /**
- * A datum as lines, and, when lines would show it as another text, the same text written out after them: between quotes, with its tabs and its line breaks as escapes, so that the blanks at its ends can be seen
- * and two texts that differ only in what a line loses are two pages. What is written out is the text as it is shown (without what is not seen).
+ * A datum as lines, and, when lines would show it as another text, the same text written out after them: between quotes, with its tabs, its line breaks and its long runs of blanks as escapes, so that the
+ * blanks at its ends can be seen and two texts that differ only in what a line loses are two pages. What is written out is the text as it is shown (without what is not seen).
  */
 function datumLines(value: string): string[] {
   const seen = asAsked(value);
   const lines = dataLines(seen);
   if (!shownAsAnother(seen)) return lines;
-  return [...lines, ...said(WRITTEN_OUT), ...dataLines(JSON.stringify(seen))];
+  const escaped = JSON.stringify(seen).replace(new RegExp(` {${LONG_BLANKS},}`, 'g'), (run) =>
+    '\\u0020'.repeat(run.length),
+  );
+  return [...lines, ...said(WRITTEN_OUT), ...dataLines(escaped)];
 }
 
 /** Where the values that are to be checked came from: what Beekeeper read while it did a task, or the file that a workflow was brought in from (nobody vouches for what a file says of itself). */
@@ -283,11 +321,12 @@ export function importConfirmation(review: WorkflowReview, standIns = false): Co
 /** What is asked before a change that cannot be taken back. */
 export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }
-  | { readonly kind: 'clear'; readonly count: number }
+  | { readonly kind: 'clear'; readonly count: number; readonly dropped: number }
   | { readonly kind: 'repair'; readonly dropped: number }
   | { readonly kind: 'startFresh' }
-  | { readonly kind: 'clearHistory'; readonly count: number }
-  | { readonly kind: 'startFreshHistory' };
+  | { readonly kind: 'clearHistory'; readonly count: number; readonly dropped: number }
+  | { readonly kind: 'startFreshHistory' }
+  | { readonly kind: 'undoRun'; readonly name: string; readonly count: number };
 
 /** Fixed words, and the name of one workflow as data. */
 export function destructiveConfirmation(change: DestructiveChange): ConfirmPage {
@@ -307,9 +346,17 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
     case 'clear':
       return {
         message: 'Delete all your workflows?',
-        detail: said(
-          `${plural(change.count, 'workflow', 'workflows')} will be deleted from this PC, and this cannot be undone.`,
-        ).join('\n'),
+        detail: [
+          ...said(
+            `${plural(change.count, 'workflow', 'workflows')} will be deleted from this PC, and this cannot be undone.`,
+          ),
+          // What could not be read goes with them, and the user is told of it and of the copy that is kept, as for a repair.
+          ...(change.dropped === 0
+            ? []
+            : said(
+                `The file also holds ${plural(change.dropped, 'record', 'records')} that could not be read: ${change.dropped === 1 ? 'it goes' : 'they go'} too, and a copy of the file as it is now is kept next to it.`,
+              )),
+        ].join('\n'),
         ok: 'Delete all',
       };
     case 'repair':
@@ -331,9 +378,17 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
     case 'clearHistory':
       return {
         message: 'Delete the history of the runs?',
-        detail: said(
-          `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
-        ).join('\n'),
+        detail: [
+          ...said(
+            `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
+          ),
+          // What could not be read goes with them, and no copy of it is kept.
+          ...(change.dropped === 0
+            ? []
+            : said(
+                `The file also holds ${plural(change.dropped, 'record', 'records')} that could not be read, which ${change.dropped === 1 ? 'goes' : 'go'} too.`,
+              )),
+        ].join('\n'),
         ok: 'Delete history',
       };
     case 'startFreshHistory':
@@ -343,6 +398,18 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
           'The file of the history cannot be read. It is put aside, never deleted, and the history begins empty. Your workflows are not touched.',
         ).join('\n'),
         ok: 'Start again',
+      };
+    case 'undoRun':
+      return {
+        message: 'Put back what this run changed?',
+        detail: [
+          ...said(
+            `${plural(change.count, 'change', 'changes')} that the last run of this workflow made can be put back, the last one first. A change that was changed again since is left as it is.`,
+          ),
+          'Workflow:',
+          ...dataLines(change.name),
+        ].join('\n'),
+        ok: 'Put back',
       };
   }
 }

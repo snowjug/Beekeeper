@@ -384,8 +384,9 @@ describe('a look-up that sends words to a service on the internet', () => {
 
 // AG-03: the address of a page that a model chose is a way to hand something out (it may carry words in its path and its query), so a step that reads a page asks at every
 // level, with the whole address in the question; it is dropped where nothing may change or be sent, and once the memories were given to a model of the request.
-describe('reading a web page', () => {
-  const READ = { kind: 'net.fetch' } as const;
+// AG-17: a call of a plug-in carries what a model wrote to a site, as the address of a page does, and is held to the same rules.
+describe.each(['net.fetch', 'plugin.call'] as const)('reading a web page (%s)', (kind) => {
+  const READ = { kind };
 
   it.each([
     ['suggest', 'deny', 'suggest-only'],

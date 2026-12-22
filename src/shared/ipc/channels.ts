@@ -14,6 +14,7 @@ import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
 import { HIVE_EVENTS, HIVE_INVOKE, HIVE_PICTURE_EVENTS } from './areas/hive.channels';
 import { HISTORY_EVENTS, HISTORY_INVOKE } from './areas/history.channels';
 import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
+import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
 import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
@@ -57,6 +58,7 @@ export const INVOKE_CHANNELS = {
   ...FOCUS_INVOKE,
   ...DOCTOR_INVOKE,
   ...DEVELOPER_INVOKE,
+  ...LIVE_INVOKE,
 
   // app
   'app:info': ALL,
@@ -151,6 +153,7 @@ export const EVENT_CHANNELS = {
   ...WORKFLOWS_EVENTS,
   ...FOCUS_EVENTS,
   ...WORKSPACES_EVENTS,
+  ...LIVE_EVENTS,
 
   'theme:changed': ALL,
   'settings:changed': SETTINGS_READERS,

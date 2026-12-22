@@ -14,6 +14,7 @@ import {
   raise,
   raised,
   rejection,
+  sha256,
   utf8,
   type Json,
 } from './support';
@@ -27,6 +28,7 @@ function setup() {
   const pauses: number[] = [];
   const file = new HistoryFile({
     files,
+    sha256,
     pause: (ms) => {
       pauses.push(ms);
     },
@@ -37,6 +39,12 @@ function setup() {
 function ready(load: HistoryLoad): Extract<HistoryLoad, { state: 'ready' }> {
   if (load.state !== 'ready') throw new Error(`It is not ready: ${JSON.stringify(load)}`);
   return load;
+}
+
+/** The fingerprint of the damaged file that a load found. */
+function fingerprintIn(load: HistoryLoad): string {
+  if (load.state !== 'damaged') throw new Error(`It is not damaged: ${JSON.stringify(load)}`);
+  return load.fingerprint;
 }
 
 const idsOf = (load: HistoryLoad): string[] => ready(load).runs.map((one) => one.id);
@@ -265,7 +273,7 @@ describe('HistoryFile: a file that is damaged', () => {
   it.each(damaged)('is damaged when it is %s, and says why', (_what, content, reason) => {
     const { files, file } = setup();
     files.seed(NAME, content);
-    expect(file.load()).toEqual({ state: 'damaged', reason });
+    expect(file.load()).toMatchObject({ state: 'damaged', reason });
   });
 
   it('is kept as it is: a read puts nothing aside, writes nothing and deletes nothing', () => {
@@ -296,7 +304,7 @@ describe('HistoryFile: a file that is damaged', () => {
     it('is damaged when it is a byte more, though it is JSON, and it is not read', () => {
       const { files, file } = setup();
       files.seed(NAME, padded(2 * MEBIBYTE + 1));
-      expect(file.load()).toEqual({ state: 'damaged', reason: 'size' });
+      expect(file.load()).toMatchObject({ state: 'damaged', reason: 'size' });
     });
   });
 });
@@ -310,19 +318,29 @@ describe('HistoryFile: starting fresh', () => {
     const { files, file } = setup();
     files.seed(NAME, 'not json');
     files.seed('workflows.json', 'the workflows');
-    expect(file.load().state).toBe('damaged');
-    file.startFresh();
+    file.startFresh(fingerprintIn(file.load()));
     expect(files.aside.map((one) => one.name)).toEqual([NAME]);
     expect(asString(files.aside[0]?.bytes)).toBe('not json');
     expect(files.text('workflows.json')).toBe('the workflows');
     expect(file.load()).toEqual({ state: 'absent' });
   });
 
+  it('refuses a file that is not the damaged one that was seen, and leaves it under its name', () => {
+    const { files, file } = setup();
+    files.seed(NAME, 'not json');
+    const seen = fingerprintIn(file.load());
+    files.seed(NAME, 'another damaged file');
+    expect(raised(() => file.startFresh(seen))).toMatchObject({ kind: 'refused' });
+    expect(files.aside).toEqual([]);
+    expect(files.text(NAME)).toBe('another damaged file');
+  });
+
   it('says that it could not, with a failure of its own and no path, when the file cannot be put aside', () => {
     const { files, file } = setup();
     files.seed(NAME, 'not json');
+    const seen = fingerprintIn(file.load());
     files.moveAsideError = errno('EBUSY');
-    const error = raised(() => file.startFresh());
+    const error = raised(() => file.startFresh(seen));
     expect(error).toBeInstanceOf(WorkflowWriteError);
     expect(error).toMatchObject({ kind: 'io' });
     expect((error as Error).message).toContain(NAME);
@@ -333,8 +351,7 @@ describe('HistoryFile: starting fresh', () => {
   it('lets the next write go through, as the file that was damaged is gone', async () => {
     const { files, file } = setup();
     files.seed(NAME, 'not json');
-    expect(file.load().state).toBe('damaged');
-    file.startFresh();
+    file.startFresh(fingerprintIn(file.load()));
     await file.commit([runOf(1)]);
     expect(files.text(NAME)).toBe(historyFileText([runOf(1)]));
     expect(idsOf(file.load())).toEqual([runIdOf(1)]);
@@ -414,6 +431,7 @@ describe('HistoryFile: a file that cannot be read now', () => {
     files.readFails = errno('EBUSY');
     const noWaiting = new HistoryFile({
       files,
+      sha256,
       pause: () => raise(new Error('cannot wait')),
     });
     expect(noWaiting.load()).toEqual({ state: 'unavailable' });
@@ -471,7 +489,7 @@ describe('HistoryFile: writing the file', () => {
     const { files, file } = setup();
     const runs = [runOf(3), runOf(2), runOf(1)];
     await file.commit(runs);
-    const again = new HistoryFile({ files, pause: () => undefined });
+    const again = new HistoryFile({ files, sha256, pause: () => undefined });
     expect(again.load()).toEqual({ state: 'ready', runs, dropped: 0 });
   });
 
@@ -500,7 +518,7 @@ describe('HistoryFile: writing the file', () => {
       }),
     );
     await file.commit(runs);
-    const again = new HistoryFile({ files, pause: () => undefined });
+    const again = new HistoryFile({ files, sha256, pause: () => undefined });
     expect(again.load()).toEqual({ state: 'ready', runs, dropped: 0 });
   });
 
@@ -903,7 +921,7 @@ describe('HistoryFile: properties', () => {
         } catch (error) {
           if (error instanceof WorkflowWriteError && error.kind === 'unknown-outcome') kept = next;
         }
-        const again = new HistoryFile({ files, pause: () => undefined });
+        const again = new HistoryFile({ files, sha256, pause: () => undefined });
         expect(heldBy(again.load()), `after step ${step}`).toEqual(kept);
         expect(heldBy(file.load())).toEqual(kept);
       }

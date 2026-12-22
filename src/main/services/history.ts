@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import type { HistoryEntry } from '@shared/cards';
+import type { HistoryEntry, HistoryTask } from '@shared/cards';
 import type { Logger } from '@shared/logger';
 import { StoreLockedError } from '@shared/storeLocked';
 import type { HistoryService } from '../commands/types';
@@ -21,6 +21,25 @@ export function emptyHistoryFile(): HistoryFile {
 }
 
 const SOURCES: ReadonlySet<unknown> = new Set(['text', 'voice', 'circle']);
+const TASK_ENDS: ReadonlySet<unknown> = new Set(['done', 'failed', 'stopped']);
+const MAX_TASK_STEPS = 1000;
+
+/** The note of a task in a file that was read. A task that was still running when the file was written did not get to its end: it counts as stopped. */
+function toTask(value: unknown): HistoryTask | undefined {
+  if (typeof value !== 'object' || value === null) return undefined;
+  const { state, steps } = value as Record<string, unknown>;
+  if (state !== 'running' && !TASK_ENDS.has(state)) return undefined;
+  if (typeof steps !== 'number' || !Number.isInteger(steps) || steps < 0) return undefined;
+  return {
+    state: state === 'running' ? 'stopped' : (state as HistoryTask['state']),
+    steps: Math.min(steps, MAX_TASK_STEPS),
+  };
+}
+
+/** A row that whoever is given it can change without changing what is kept. */
+function copyOf(entry: HistoryEntry): HistoryEntry {
+  return entry.task === undefined ? { ...entry } : { ...entry, task: { ...entry.task } };
+}
 
 function toEntry(value: unknown): HistoryEntry | null {
   if (typeof value !== 'object' || value === null) return null;
@@ -37,6 +56,7 @@ function toEntry(value: unknown): HistoryEntry | null {
   ) {
     return null;
   }
+  const task = toTask(item.task);
   return {
     id: item.id,
     at: item.at,
@@ -44,6 +64,7 @@ function toEntry(value: unknown): HistoryEntry | null {
     source: item.source as HistoryEntry['source'],
     commandId: item.commandId,
     summary: item.summary.slice(0, MAX_SUMMARY_LENGTH),
+    ...(task === undefined ? {} : { task }),
   };
 }
 
@@ -97,6 +118,7 @@ export class HistoryServiceImpl implements HistoryService {
       source: entry.source,
       commandId: entry.commandId,
       summary: entry.summary.trim().slice(0, MAX_SUMMARY_LENGTH),
+      ...(entry.task === undefined ? {} : { task: { ...entry.task } }),
     };
     try {
       this.store.update((file) => ({
@@ -107,7 +129,31 @@ export class HistoryServiceImpl implements HistoryService {
       // A history that cannot be kept now (its file is in use) is dropped: it is no reason for the request that it is of to fail.
       if (!(error instanceof StoreLockedError)) throw error;
     }
-    return { ...created };
+    return copyOf(created);
+  }
+
+  /**
+   * Writes how the task that a request started went beside that request, or takes away what was written of it (`null`). Says whether it was written: not when the request is not there any more (it was
+   * deleted or cleared) or its file cannot be written now.
+   */
+  noteTask(id: string, task: HistoryTask | null): boolean {
+    if (!this.store.get().entries.some((entry) => entry.id === id)) return false;
+    try {
+      this.store.update((file) => ({
+        ...file,
+        entries: file.entries.map((entry) => {
+          if (entry.id !== id) return entry;
+          const changed = { ...entry };
+          delete changed.task;
+          if (task !== null) changed.task = { ...task };
+          return changed;
+        }),
+      }));
+    } catch (error) {
+      if (!(error instanceof StoreLockedError)) throw error;
+      return false;
+    }
+    return true;
   }
 
   /** Newest first. Every word of `query` must appear in the text or the summary. */
@@ -118,7 +164,7 @@ export class HistoryServiceImpl implements HistoryService {
       return words.every((word) => haystack.includes(word));
     });
     const shown = limit === undefined ? matches : matches.slice(0, Math.max(0, limit));
-    return shown.map((entry) => ({ ...entry }));
+    return shown.map(copyOf);
   }
 
   clear(): number {

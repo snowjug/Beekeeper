@@ -322,6 +322,48 @@ describe('the search', () => {
   });
 });
 
+describe('the requests that started a task (UX-15)', () => {
+  const task = (
+    entry: HistoryEntry,
+    state: NonNullable<HistoryEntry['task']>['state'],
+    steps: number,
+  ): HistoryEntry => ({ ...entry, task: { state, steps } });
+  const TASKS: HistoryEntry[] = [
+    task(row('t3', when(22, 9, 40), 'sort out my desk', 'text', 'Started a task'), 'done', 3),
+    task(row('t2', when(22, 9, 20), 'tidy my downloads', 'text', 'Started a task'), 'failed', 1),
+    row('t1', when(22, 9, 0), 'what time is it', 'text', 'It is 9:00'),
+  ];
+
+  it('say how their task went in place of the answer, and are found by those words', async () => {
+    const { user } = await open({ list: TASKS });
+    expect(shownIds()).toEqual(['t3', 't2', 't1']);
+    expect(screen.getByText('Task done in 3 steps')).toBeInTheDocument();
+    expect(screen.getByText('Task failed after 1 step')).toBeInTheDocument();
+    expect(screen.queryByText('Started a task')).toBeNull();
+
+    await user.type(screen.getByRole('textbox', { name: 'Search history' }), 'failed');
+    expect(shownIds()).toEqual(['t2']);
+  });
+
+  it('can be shown on their own, when there are others besides', async () => {
+    const { user } = await open({ list: TASKS });
+    const filter = screen.getByRole('group', { name: 'Show' });
+    expect(
+      within(filter)
+        .getAllByRole('button')
+        .map((one) => one.textContent),
+    ).toEqual(['All', 'Tasks']);
+    await user.click(within(filter).getByRole('button', { name: 'Tasks' }));
+    expect(shownIds()).toEqual(['t3', 't2']);
+    expect(within(day('Today')).getByText('2 of 3 requests')).toBeInTheDocument();
+  });
+
+  it('are offered on their own only when there are others besides', async () => {
+    await open({ list: TASKS.slice(0, 2) });
+    expect(screen.queryByRole('group', { name: 'Show' })).toBeNull();
+  });
+});
+
 describe('the filter by how a request was said', () => {
   it('shows only the requests that were said so, and the status and the headers say so', async () => {
     const { user } = await open();
@@ -790,6 +832,32 @@ describe('Clear', () => {
     expect(
       screen.getByText('Nothing here yet. Your requests will show up here.'),
     ).toBeInTheDocument();
+  });
+
+  // c-wire F3: the words of a copy that is left say "clear again", and by then nothing is listed.
+  it('keeps Clear on when nothing is listed, so that a clear that left a copy of the file behind can be made again', async () => {
+    const options: Options = {
+      clearFails:
+        'Your saved conversations were cleared, but a copy of them is still on your disk.',
+      failsAfter: true,
+    };
+    const { fake, user } = await open(options);
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await waitFor(() => expect(shownIds()).toEqual([]));
+    expect(screen.getByRole('button', { name: 'Clear' })).toBeEnabled();
+
+    // The other program lets go of the copy.
+    delete options.clearFails;
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+    await user.click(screen.getByRole('button', { name: 'Clear' }));
+
+    await waitFor(() => expect(fake.inputsOf('assistant:clearHistory')).toHaveLength(2));
+    await waitFor(() =>
+      expect(useToastStore.getState().toasts.map((toast) => toast.title)).toContain(
+        'History cleared',
+      ),
+    );
   });
 
   it('says Cleared, and not what a delete before it said, with nothing left', async () => {

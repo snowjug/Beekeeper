@@ -9,6 +9,7 @@ import type { ConfirmCard } from '@shared/cards';
 import type { TaskView } from '@shared/hive/task';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { AssistantController, type VoiceReply } from '@renderer/assistant/controller';
+import type { LiveLoop, LiveLoopHandlers, LiveStartOutcome } from '@renderer/assistant/live/loop';
 import { useAssistantStore, type AssistantSettings } from '@renderer/assistant/store';
 import type { AzureSpeakOptions } from '@renderer/assistant/voice/azure';
 import {
@@ -239,6 +240,8 @@ interface BootOptions {
   handlers?: Record<string, Handler>;
   /** What listens over the answer that is said; none: nothing does. */
   barge?: BargeSupport;
+  /** A live conversation that the page can hold; none: it cannot. */
+  live?: (handlers: LiveLoopHandlers) => LiveLoop;
 }
 
 /** The voice system on a fake bridge, a fake microphone that opens when the test says so, and frames that run when it says so. */
@@ -280,6 +283,7 @@ async function boot(options: BootOptions = {}) {
     submit,
     answer,
     ...(options.barge === undefined ? {} : { barge: options.barge }),
+    ...(options.live === undefined ? {} : { live: options.live }),
   });
   systems.push(system);
   await settle();
@@ -4058,6 +4062,41 @@ describe('the voice system: talking over an answer', () => {
     expect(bed.signals).toHaveLength(2);
   });
 
+  // GU-01: Settings > Guardian > Microphone.
+  it('lets go of the microphone that listens over an answer when the microphone is switched off, and the answer goes on', async () => {
+    const bed = await talk();
+    const mic = await listeningOver(bed);
+    hoisted.playerStop.mockClear();
+
+    store().setSettings(
+      settingsWith((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.ttsEnabled = true;
+        view.voice.bargeIn = true;
+        view.voice.microphoneAllowed = false;
+      }),
+    );
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(hoisted.playerStop).not.toHaveBeenCalled();
+  });
+
+  it('gives up the request that is being heard when the microphone is switched off', async () => {
+    const bed = await talk();
+    bed.system.toggleListening();
+    await settle();
+    const mic = bed.open(0);
+    await settle();
+    expect(ui().listening).toBe(true);
+
+    store().setSettings(settingsWith((view) => (view.voice.microphoneAllowed = false)));
+    await settle();
+
+    expect(mic.stop).toHaveBeenCalledTimes(1);
+    expect(ui().listening).toBe(false);
+  });
+
   it('is stopped with the conversation: the microphone is let go of, the answer is cut and the indicator goes out', async () => {
     const bed = await talk();
     const mic = await listeningOver(bed);
@@ -5624,6 +5663,60 @@ describe('the voice system: the answer to the question of a task', () => {
       expect(bed.submit).not.toHaveBeenCalled();
     });
 
+    it('does not send the words or give them to the question when the user asked to answer it again meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      await answerByVoice(bed);
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    it('does not send the words or give them to the question when the voice was disposed of meanwhile', async () => {
+      const { bed, finish } = await classifying();
+      bed.system.dispose();
+      await finish();
+      expect(bed.answer).not.toHaveBeenCalled();
+      expect(bed.submit).not.toHaveBeenCalled();
+    });
+
+    // c-adv 171335 F3: the question can close while the words are asked about, with no stop and no newer capture.
+    it.each([
+      [
+        'was answered by typing, or the task ended',
+        () => store().upsertTask({ ...QUESTION, question: undefined, questionId: undefined }),
+      ],
+      [
+        'was cleared from the bar',
+        () => {
+          store().setVisible(true);
+          store().clearCards();
+        },
+      ],
+    ])(
+      'does not send the words or give them to a question that %s meanwhile, and the loop is over',
+      async (_how, close) => {
+        const { bed, finish } = await classifying();
+        close();
+        await finish();
+        expect(bed.answer).not.toHaveBeenCalled();
+        expect(bed.submit).not.toHaveBeenCalled();
+        expect(ui()).toMatchObject({ listening: false, orb: 'idle' });
+        // The loop is free: it says what it is asked to say.
+        bed.hooks.speak('Done.');
+        await settle();
+        expect(bed.synth.speak).toHaveBeenCalled();
+      },
+    );
+
+    it('still sends them, or gives them to the question, when the bar was clicked away meanwhile and let its cards go', async () => {
+      const { bed, finish } = await classifying();
+      bed.hooks.clickAway();
+      // What the controller does once a bar that was clicked away is hidden.
+      store().reset();
+      await finish();
+      expect(bed.answer.mock.calls.length + bed.submit.mock.calls.length).toBe(1);
+    });
+
     it('still sends them, or gives them to the question, when nothing came between', async () => {
       const { bed, finish } = await classifying();
       await finish();
@@ -6022,4 +6115,224 @@ describe('the voice system: every walk through it', () => {
     },
     { runs: 40 },
   );
+});
+
+/** A live conversation as the voice system sees one: it is started and stopped, and the test says what each start comes to. */
+function fakeLive(...outcomes: LiveStartOutcome[]) {
+  let active = false;
+  let handlers: LiveLoopHandlers | null = null;
+  const starts: string[] = [];
+  const stop = vi.fn();
+  const make = (given: LiveLoopHandlers): LiveLoop => {
+    handlers = given;
+    return {
+      active: () => active,
+      start: (deviceId) => {
+        const outcome = outcomes[starts.length] ?? outcomes.at(-1) ?? { ok: true };
+        starts.push(deviceId);
+        active = true;
+        given.onState('connecting', null);
+        if (outcome.ok) {
+          given.onState('on', 'api.example.com');
+        } else {
+          active = false;
+          given.onState('off', null);
+        }
+        return Promise.resolve(outcome);
+      },
+      stop: () => {
+        if (!active) return;
+        active = false;
+        stop();
+        given.onState('off', null);
+      },
+      dispose: () => {
+        // As the real loop: what is on is stopped, and told off.
+        if (!active) return;
+        active = false;
+        given.onState('off', null);
+      },
+    };
+  };
+  return {
+    make,
+    starts,
+    stop,
+    end: (reason: 'idle' | 'error', kind: 'auth' | null = null) => {
+      active = false;
+      handlers?.onState('off', null);
+      handlers?.onEnded(reason, kind);
+    },
+    speaking: (on: boolean) => handlers?.onSpeaking(on),
+    words: (text: string) => handlers?.onWords(text),
+  };
+}
+
+const LIVE_ON = settingsWith((view) => {
+  view.voice.liveConversation = true;
+});
+
+describe('the voice system and a live conversation', () => {
+  async function talking(options: BootOptions & { outcomes?: LiveStartOutcome[] } = {}) {
+    const fake = fakeLive(...(options.outcomes ?? []));
+    const bed = await boot({ settings: LIVE_ON, ...options, live: fake.make });
+    bed.system.toggleConversation();
+    await settle();
+    return { ...bed, live: fake };
+  }
+
+  it('is what the speaker button begins and ends when it is on, and the glow shows the open microphone', async () => {
+    const bed = await talking();
+    expect(bed.live.starts).toEqual(['default']);
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(store().live).toEqual({ state: 'on', host: 'api.example.com', words: '' });
+    expect(ui()).toMatchObject({ listening: false, orb: 'listening' });
+    bed.live.speaking(true);
+    expect(ui().orb).toBe('speaking');
+    bed.live.words('Hi.');
+    expect(store().live?.words).toBe('Hi.');
+
+    bed.system.toggleConversation();
+    await settle();
+    expect(bed.live.stop).toHaveBeenCalledOnce();
+    expect(store().live).toBeNull();
+    expect(bed.fake.inputsOf('glow:set')).toEqual([{ active: true }, { active: false }]);
+  });
+
+  it('is left to the ordinary conversation while it is off', async () => {
+    const bed = await boot({ live: fakeLive().make });
+    bed.system.toggleConversation();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledOnce();
+    expect(store().live).toBeNull();
+  });
+
+  type Talking = Awaited<ReturnType<typeof talking>>;
+  it.each([
+    ['a stop', (bed: Talking) => bed.hooks.stopListening(false)],
+    ['a click away', (bed: Talking) => bed.hooks.clickAway()],
+    ['the microphone button', (bed: Talking) => bed.system.toggleListening()],
+    ['the hotkey', (bed: Talking) => void bed.hooks.startListening('hotkey')],
+    [
+      'a question of Guardian',
+      () =>
+        store().addCards([
+          {
+            kind: 'confirm',
+            id: 'card-9',
+            createdAt: 1,
+            confirmId: 'confirm-9',
+            action: 'agent-action',
+            title: 'Click "Send"',
+            confirmLabel: 'Allow',
+            danger: true,
+          },
+        ]),
+    ],
+  ])('ends with %s', async (_name, act) => {
+    const bed = await talking();
+    act(bed);
+    expect(bed.live.stop).toHaveBeenCalledOnce();
+    expect(store().live).toBeNull();
+  });
+
+  it('goes on through the hotkey let go and the wake word, and nothing is said over it', async () => {
+    const bed = await talking();
+    bed.hooks.stopListening(true);
+    await bed.hooks.startListening('wake');
+    bed.hooks.speak('It is ten.');
+    await settle();
+    expect(bed.live.stop).not.toHaveBeenCalled();
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    expect(bed.fake.inputsOf('speech:synthesize')).toEqual([]);
+    expect(bed.synth.speak).not.toHaveBeenCalled();
+    expect(store().speaking).toBe(false);
+  });
+
+  it('says why one that cannot start did not, and talks turn by turn instead', async () => {
+    await talking({ outcomes: [{ ok: false, reason: 'limit', kind: null }] });
+    expect(store().notice?.text).toBe(
+      'Live conversation cannot be counted against your monthly limit, so it stays off. Talking turn by turn instead.',
+    );
+    expect(hoisted.openMic).toHaveBeenCalledOnce();
+  });
+
+  it('offers to talk turn by turn when the service fails, and opens no microphone by itself', async () => {
+    const bed = await talking({ outcomes: [{ ok: false, reason: 'failed', kind: 'auth' }] });
+    expect(store().notice).toMatchObject({
+      text: 'The live service refused the key or the model.',
+      actionLabel: 'Talk turn by turn',
+    });
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+    store().notice?.onAction?.();
+    await settle();
+    expect(hoisted.openMic).toHaveBeenCalledOnce();
+    expect(store().notice).toBeNull();
+    expect(bed.live.starts).toHaveLength(1);
+  });
+
+  it('does nothing more when a stop came while it was starting', async () => {
+    await talking({ outcomes: [{ ok: false, reason: 'stopped', kind: null }] });
+    expect(store().notice).toBeNull();
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('opens no second microphone from a button that an earlier failure left, which it takes away', async () => {
+    const bed = await talking({
+      outcomes: [{ ok: false, reason: 'failed', kind: 'network' }, { ok: true }],
+    });
+    const turnByTurn = store().notice?.onAction;
+    bed.system.toggleConversation();
+    await settle();
+    expect(store().live?.state).toBe('on');
+    expect(store().notice).toBeNull();
+    turnByTurn?.();
+    await settle();
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('does not begin while a question of Guardian is open', async () => {
+    const bed = await boot({ settings: LIVE_ON, live: fakeLive().make });
+    store().addCards([
+      {
+        kind: 'confirm',
+        id: 'card-9',
+        createdAt: 1,
+        confirmId: 'confirm-9',
+        action: 'agent-action',
+        title: 'Click "Send"',
+        confirmLabel: 'Allow',
+        danger: true,
+      },
+    ]);
+    bed.system.toggleConversation();
+    await settle();
+    expect(store().live).toBeNull();
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('leaves the microphone shut when a download that was waited for ends after a live conversation', async () => {
+    const bed = await boot({ packs: [], settings: LIVE_ON, live: fakeLive().make });
+    await bed.hooks.startListening('hotkey');
+    store().notice?.onAction?.();
+    await settle();
+    bed.system.toggleConversation();
+    await settle();
+    bed.system.toggleConversation();
+    expect(store().live).toBeNull();
+    bed.fake.emit('speech:state', speechState(['whisper-small']));
+    await settle();
+    expect(hoisted.openMic).not.toHaveBeenCalled();
+  });
+
+  it('tells why it ended by itself', async () => {
+    const bed = await talking();
+    bed.live.end('idle');
+    expect(store().notice?.text).toBe('The live conversation ended after a minute of silence.');
+    bed.live.end('error', 'auth');
+    expect(store().notice).toMatchObject({
+      tone: 'error',
+      text: 'The live service refused the key or the model.',
+    });
+  });
 });

@@ -11,6 +11,7 @@ export const STOP_OPERATIONS = {
   workflows: 'workflows',
   doctor: 'doctor',
   focus: 'focus',
+  live: 'live',
 } as const;
 
 /** Things that were actually cancelled (a confirmation, an answer, a task), not merely asked to stop. */
