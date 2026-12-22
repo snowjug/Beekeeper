@@ -178,6 +178,8 @@ export const clipboardWritingCommand = defineCommand<Slots>({
     }
     const { task, source } = slots;
     const ready = await writing.prepare(task, source);
+    // A question that is asked after a stop is never shown, and keeps the words until it expires.
+    if (ctx.signal.aborted) return { cards: [] };
     if (!ready.ok) return { cards: [writingRefusalCard(ctx, ready)], failed: true };
     const { prepared } = ready;
     const words = writingWords(task);

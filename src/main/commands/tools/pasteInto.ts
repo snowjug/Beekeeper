@@ -93,6 +93,8 @@ export const pasteIntoCommand = defineCommand<Slots>({
       return { cards: [transferRefusalCard(ctx, { ok: false, reason: 'off' })], failed: true };
     }
     const ready = await transfer.prepare(slots.app, slots.source, ctx.signal);
+    // A question that is asked after a stop is never shown, and keeps the words until it expires.
+    if (ctx.signal.aborted) return { cards: [] };
     if (!ready.ok) return { cards: [transferRefusalCard(ctx, ready)], failed: true };
     const { prepared } = ready;
 
