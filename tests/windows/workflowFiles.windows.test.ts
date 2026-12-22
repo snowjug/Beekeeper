@@ -1,11 +1,14 @@
 /**
- * The files of the workflows (`createDiskWorkflowFiles`) on the real file system of Windows, for what the unit tests can only make a
- * fake say: that a damaged file is put aside by being moved over a name that was taken first (a rename over an empty file that the
- * call made), that a file that is not the one that was meant is given back by a hard link, which writes over nothing, and what Windows
- * does when another program has the file open while it is put aside (the call is refused, and the file is as it was). Every check
- * works in a folder of its own in the temporary folder of the PC, which it removes. Switched on by `npm run verify:windows`.
+ * The files of the workflows (`createDiskWorkflowFiles`, and the file that an export writes) on the real file system of Windows, for
+ * what the unit tests can only make a fake say: that a damaged file is put aside by being moved over a name that was taken first (a
+ * rename over an empty file that the call made), that a file that is not the one that was meant is given back by a hard link, which
+ * writes over nothing, what Windows does when another program has the file open while it is put aside (the call is refused, and the
+ * file is as it was), and that an export replaces a read-only file, waits for a program that holds the file for a moment, and writes a
+ * name of the longest length. Every check works in a folder of its own in the temporary folder of the PC, which it removes. Switched on
+ * by `npm run verify:windows`.
  */
 import {
+  chmodSync,
   linkSync,
   mkdirSync,
   mkdtempSync,
@@ -16,13 +19,19 @@ import {
 } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createDiskWorkflowFiles } from '@main/workflows/diskFiles';
+import { createNodeTransferFs } from '@main/workflows/electronFiles';
 import { holdFile, type FileHolder } from './support/fileHolder';
+
+// The windows of the export are not opened here, and the package of Electron is not asked for a binary.
+vi.mock('electron', () => ({ dialog: {} }));
 
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
 
 const HOLD_MS = 1_500;
+/** Shorter than the waits of the tries of a move (they come to 1.26 s), so that the move succeeds once the file is let go. */
+const SHORT_HOLD_MS = 500;
 const ASIDE = /^workflows\.json\..+\.old$/;
 
 const encoded = (text: string): Uint8Array => new TextEncoder().encode(text);
@@ -62,6 +71,39 @@ describe.skipIf(!enabled)('the files of the workflows, on the real file system o
     for (const root of roots.splice(0)) {
       rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
     }
+  });
+
+  /** A file of the given name in a folder of its own, as one that the user agrees to replace with an export. */
+  function exportOver(name: string): { dir: string; path: string } {
+    const dir = folder();
+    mkdirSync(dir, { recursive: true });
+    const path = join(dir, name);
+    writeFileSync(path, 'the file that was there');
+    return { dir, path };
+  }
+
+  it('[LE-12] writes an export over a file that has the read-only attribute, since the save window has asked before, and leaves nothing else beside it', async () => {
+    const { dir, path } = exportOver('start.workflow.json');
+    chmodSync(path, 0o444);
+    await createNodeTransferFs().write(path, 'the export');
+    expect(readFileSync(path, 'utf8')).toBe('the export');
+    expect(readdirSync(dir)).toEqual(['start.workflow.json']);
+  });
+
+  it('[LE-12] writes an export under a name of the longest length that a file may have, and leaves nothing else beside it', async () => {
+    const name = `${'a'.repeat(250)}.json`;
+    const { dir, path } = exportOver(name);
+    await createNodeTransferFs().write(path, 'the export');
+    expect(readFileSync(path, 'utf8')).toBe('the export');
+    expect(readdirSync(dir)).toEqual([name]);
+  });
+
+  it('[LE-12] writes an export over a file that another program holds for a moment, once it is let go', async () => {
+    const { dir, path } = exportOver('held.workflow.json');
+    holders.push(await holdFile(path, SHORT_HOLD_MS));
+    await createNodeTransferFs().write(path, 'the export');
+    expect(readFileSync(path, 'utf8')).toBe('the export');
+    expect(readdirSync(dir)).toEqual(['held.workflow.json']);
   });
 
   it('[UX-13] puts a file aside by moving it over a name that it took first: the bytes are the same, no other file is left, and the next write makes the file again', async () => {

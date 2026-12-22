@@ -59,12 +59,13 @@ type Written = 'written' | 'private' | 'failed' | 'unknown';
 
 /**
  * What a change reads at the moment that it is asked, and is looked at again when its turn comes and right before the file is put in place: how many clears had been asked (a clear that comes after it
- * keeps it from being made; null for a clear, which counts what was asked before it and not itself), and how many changes of the mode had been seen. A change that finds either other than it read is
- * not made.
+ * keeps it from being made; null for a clear, which counts what was asked before it and not itself), how many changes of the mode had been seen, and how many stops there had been. A change that finds
+ * any other than it read is not made.
  */
 interface Ticket {
   clears: number | null;
   mode: number;
+  halts: number;
 }
 
 /**
@@ -110,6 +111,8 @@ export class WorkflowStore {
   private cleared = 0;
   /** How many changes of the mode (the switch, a private session) were told of or seen: a change that was asked under another count is not made. */
   private modeEpoch = 0;
+  /** How many stops there were: a change that was asked before one, and has not been made, is not made. */
+  private halts = 0;
   /** The ids that a workflow has had in this run and no longer has: none of them is given again. */
   private readonly used = new Set<string>();
   private seen: { enabled: boolean; isPrivate: boolean } | null = null;
@@ -290,6 +293,13 @@ export class WorkflowStore {
   }
 
   /**
+   * A stop (Esc, "stop"): what was asked before it and is not made yet is not made, a change that waits for a file that another program has open among them.
+   */
+  stopped(): void {
+    this.halts += 1;
+  }
+
+  /**
    * The switch or the private session changed, which whoever changes it says. The mode is looked at only when the list is used, and a change that is undone before it is looked at
    * again (a private session that began and ended, the switch turned off and on) leaves it as it was seen: what was begun before it is stale all the same, and so is a change that was asked before it
    * and has not been made. Every change that is told of counts once.
@@ -396,19 +406,21 @@ export class WorkflowStore {
    */
   private asking(counts = true): Ticket {
     this.noteMode();
-    return { clears: counts ? this.cleared : null, mode: this.modeEpoch };
+    return { clears: counts ? this.cleared : null, mode: this.modeEpoch, halts: this.halts };
   }
 
-  /** Whether what was asked is not to be made any more: a clear was asked after it, or the mode changed after it was asked. */
+  /** Whether what was asked is not to be made any more: a clear was asked after it, the mode changed after it was asked, or a stop came after it. */
   private stale(ticket: Ticket): boolean {
     return (
-      this.modeEpoch !== ticket.mode || (ticket.clears !== null && this.cleared !== ticket.clears)
+      this.modeEpoch !== ticket.mode ||
+      this.halts !== ticket.halts ||
+      (ticket.clears !== null && this.cleared !== ticket.clears)
     );
   }
 
   /**
    * Puts the list in place of the file, and says what that came to. The file is asked right before it is put in place (`mayReplace`), for a write that waits behind another, or for a program that has
-   * the old file open, can take more than a second: nothing is put in place when the change is stale (a clear was asked after it, or the mode changed after it was asked, which a private session that
+   * the old file open, can take more than a second: nothing is put in place when the change is stale (a clear or a stop came after it was asked, or the mode changed, which a private session that
    * began, and one that began and ended, is). The mode is looked at for that, so that a change of it that no one told of is seen too. What the file then holds is what is kept, and nothing that
    * was left out of it.
    */

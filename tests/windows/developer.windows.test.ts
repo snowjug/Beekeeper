@@ -9,6 +9,7 @@ import {
   linkSync,
   mkdirSync,
   mkdtempSync,
+  readFileSync,
   realpathSync,
   rmSync,
   symlinkSync,
@@ -113,6 +114,52 @@ describe.skipIf(!enabled)(
         ok: false,
         reason: 'hidden',
       });
+    });
+
+    it('[AG-07] changes whole lines of a file with its line breaks kept, and makes a new file, but writes over none', async () => {
+      writeFileSync(join(root, 'src', 'win.txt'), 'one\r\ntwo\r\nthree\r\n');
+
+      expect(await reader.edit(root, ['src', 'win.txt'], ['two'], ['2', '2b'], signal)).toEqual({
+        ok: true,
+        path: 'src\\win.txt',
+      });
+      expect(readFileSync(join(root, 'src', 'win.txt'), 'utf8')).toBe(
+        'one\r\n2\r\n2b\r\nthree\r\n',
+      );
+      expect(await reader.create(root, ['src', 'new.txt'], ['made'], signal)).toEqual({
+        ok: true,
+        path: 'src\\new.txt',
+      });
+      expect(readFileSync(join(root, 'src', 'new.txt'), 'utf8')).toBe('made\n');
+      expect(await reader.create(root, ['src', 'new.txt'], ['again'], signal)).toEqual({
+        ok: false,
+        reason: 'exists',
+      });
+    });
+
+    it('[AG-07] writes nothing to a file that is read-only, has two names, or is reached through a junction', async () => {
+      const locked = join(root, 'src', 'locked.txt');
+      writeFileSync(locked, 'keep\n');
+      execFileSync('attrib', ['+r', locked]);
+      try {
+        expect(await reader.edit(root, ['src', 'locked.txt'], ['keep'], ['gone'], signal)).toEqual({
+          ok: false,
+          reason: 'unwritable',
+        });
+        expect(readFileSync(locked, 'utf8')).toBe('keep\n');
+      } finally {
+        execFileSync('attrib', ['-r', locked]);
+      }
+      expect(await reader.edit(root, ['twin.txt'], ['not of the project'], ['x'], signal)).toEqual({
+        ok: false,
+        reason: 'hard-link',
+      });
+      expect(await reader.create(root, ['linked', 'x.txt'], ['x'], signal)).toEqual({
+        ok: false,
+        reason: 'link',
+      });
+      expect(readFileSync(join(outside, 'other.txt'), 'utf8')).toBe('not of the project\n');
+      expect(existsSync(join(outside, 'x.txt'))).toBe(false);
     });
 
     // c-cor 063801 F1: a substituted drive is no link to lstat or readlink; only resolving the path (the native call) shows that it stands for another folder.

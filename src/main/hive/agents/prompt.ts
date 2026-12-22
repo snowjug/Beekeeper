@@ -15,8 +15,8 @@ const BEE_RULES = [
 /** How long a bee answers: a sentence or two, unless its role tells of what it found at length. */
 const ANSWER_RULE =
   'When your part is done, or cannot be done, answer in one or two short sentences in plain words and call no tool. Say what you did and what you found, not what you were told to do.';
-const LONG_ANSWER_RULE =
-  'When your part is done, or cannot be done, answer in plain words, with file names and line numbers, in no more than twenty lines, and call no tool. Say what you found, not what you were told to do.';
+const longAnswerRule = (holding: string): string =>
+  `When your part is done, or cannot be done, answer in plain words, ${holding}, in no more than twenty lines, and call no tool. Say what you found, not what you were told to do.`;
 
 /** Only for a bee that has tools. */
 const TOOL_RULES = [
@@ -28,7 +28,7 @@ const TOOL_RULES = [
 export function agentPrompt(role: AgentRole, now: Date): string {
   const zone = Intl.DateTimeFormat().resolvedOptions().timeZone;
   const sections = [
-    `${BEE_RULES}\n${role.longAnswer === true ? LONG_ANSWER_RULE : ANSWER_RULE}`,
+    `${BEE_RULES}\n${role.longAnswer === undefined ? ANSWER_RULE : longAnswerRule(role.longAnswer)}`,
     role.kits.length === 0 ? 'You have no tools.' : TOOL_RULES,
     role.prompt,
     UNTRUSTED_DATA_POLICY,

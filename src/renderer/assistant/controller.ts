@@ -21,11 +21,17 @@ import { SUGGESTION_WORDS } from '@shared/hive/extras/suggestWords';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
 import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
+import type {
+  PaletteItem,
+  PaletteOpenResult,
+  PaletteSettingsPage,
+} from '@shared/hive/tools/palette';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { friendlyError } from '@renderer/settings/lib/errors';
 import { CLEARED_WORDS, deletedWords } from './history/words';
+import { PaletteDriver } from './palette/driver';
 import { describeCard, useAssistantStore, type HistoryFilter } from './store';
 
 /** The history keeps this many requests, and the page asks for all of them. */
@@ -80,6 +86,15 @@ export interface VoiceReply {
 }
 
 const NO_REPLY: VoiceReply = { speech: null };
+
+/** What the bar says when a file that the palette listed was not opened. */
+const NOT_OPENED: Readonly<Record<Extract<PaletteOpenResult, { ok: false }>['why'], string>> = {
+  off: 'Looking for files is off. Turn it on in Settings > Tools.',
+  denied: 'Settings > Guardian does not let Beekeeper use your files.',
+  'read-only': 'Read-only mode is on, so nothing was opened.',
+  gone: 'That list is out of date. Type the name again.',
+  failed: 'It could not be opened.',
+};
 
 /** The answer of a model that is still being made, in the cards of an answer to a request. */
 function streamingAnswer(cards: readonly Card[]): AnswerCard | null {
@@ -205,6 +220,9 @@ export class AssistantController {
   /** The answers that the user stopped with the button of their card: what was made stays on the bar, and none of it is said. */
   private readonly stoppedAnswers = new Set<string>();
   private voice: VoiceHooks;
+  private readonly palette: PaletteDriver;
+  /** The example that a row of the palette put in the field, and whether it was said that it runs as written. */
+  private example: { text: string; told: boolean } | null = null;
 
   constructor(
     private readonly bridge: Bridge<'assistant'>,
@@ -212,6 +230,7 @@ export class AssistantController {
     private readonly store = useAssistantStore,
   ) {
     this.voice = voice;
+    this.palette = new PaletteDriver(bridge, store);
   }
 
   /** Subscribes to main-process events and loads initial data. Returns the cleanup function. */
@@ -297,6 +316,7 @@ export class AssistantController {
       offSpeaking();
       this.clearAutoClose();
       this.releaseWaiters();
+      this.palette.clear();
     };
   }
 
@@ -343,6 +363,7 @@ export class AssistantController {
     this.hiddenAt = Date.now();
     this.clearAutoClose();
     this.releaseWaiters();
+    this.palette.clear();
     // What listens is let go of in any case. A stop ends what is under way as well; a click away does not take back the answer to a
     // request by voice that was sent already.
     if (reason === 'blur') this.voice.clickAway();
@@ -357,6 +378,7 @@ export class AssistantController {
     this.stopEpoch += 1;
     this.clearAutoClose();
     this.releaseWaiters();
+    this.palette.clear();
     // Main is asked first. Ending the speech here tells main that the bar stopped speaking, and the stop that Esc asks
     // for has to find the bar speaking to count it; the messages arrive in the order that they were sent.
     const closing = this.bridge.invoke('assistant:close', { reason });
@@ -377,6 +399,8 @@ export class AssistantController {
   private resetStore(): void {
     this.historyAsks += 1;
     this.historyLetGo += 1;
+    this.palette.clear();
+    this.example = null;
     this.store.getState().reset();
   }
 
@@ -384,6 +408,61 @@ export class AssistantController {
 
   async submitInput(): Promise<void> {
     await this.submit(this.store.getState().input, 'text');
+  }
+
+  // ---- the palette (TO-01) ------------------------------------------------------------------
+
+  /** The person typed into the field, which has its new words already. */
+  typed(text: string): void {
+    this.example = null;
+    this.palette.typed(text);
+  }
+
+  /** Up or Down in the field while the list is shown; false when the key is the field's own (to bring back an earlier request). */
+  movePick(by: 1 | -1): boolean {
+    return this.palette.move(by);
+  }
+
+  /** Enter in the field: runs the row that the keys picked, or sends what is in the field. */
+  async enter(repeated: boolean): Promise<void> {
+    const state = this.store.getState();
+    // A key that is held down must not run one row, or an example, after another.
+    if (repeated && state.settings?.tools.palette === true) return;
+    const row = this.palette.picked();
+    if (row !== null) return this.runRow(row);
+    if (this.example !== null && !this.example.told && state.input === this.example.text) {
+      this.example.told = true;
+      state.setNotice({
+        text: 'That is the example as it is written. Change it, or press Enter again to run it.',
+        tone: 'info',
+      });
+      return;
+    }
+    await this.submitInput();
+  }
+
+  /** Runs a row of the palette (Enter on the picked one, or a click). */
+  async runRow(item: PaletteItem): Promise<void> {
+    this.palette.clear();
+    this.recallOffset = -1;
+    this.example = null;
+    const state = this.store.getState();
+    if (item.kind === 'command') {
+      // The example is for the person to finish: it holds names that are only examples.
+      state.setInput(item.example);
+      this.example = { text: item.example, told: false };
+      return;
+    }
+    state.setInput('');
+    if (item.kind === 'settings') this.openSettings(item.page);
+    else if (item.kind === 'file') await this.openFound(item.ref);
+    else await this.submit(item.text, 'chip');
+  }
+
+  private async openFound(ref: string): Promise<void> {
+    const result = await this.bridge.invoke('palette:open', { ref }).catch(() => null);
+    if (result?.ok === true) return;
+    this.store.getState().setNotice({ text: NOT_OPENED[result?.why ?? 'failed'], tone: 'warning' });
   }
 
   /**
@@ -410,6 +489,8 @@ export class AssistantController {
     this.recallOffset = -1;
     const state = this.store.getState();
     state.setInput('');
+    this.palette.clear();
+    this.example = null;
     state.setNotice(null);
     state.setPending(true);
     state.setOrb('thinking');
@@ -795,9 +876,7 @@ export class AssistantController {
     await this.setPinned(!this.store.getState().pinned);
   }
 
-  openSettings(
-    section?: 'general' | 'voice' | 'hotkeys' | 'circle' | 'ai' | 'privacy' | 'updates' | 'about',
-  ): void {
+  openSettings(section?: PaletteSettingsPage): void {
     void this.bridge.invoke('window:openSettings', section ? { section } : {});
   }
 
@@ -973,6 +1052,8 @@ export class AssistantController {
 
   /** Up-arrow recall of earlier inputs (Down walks back to the draft). */
   async recallPrevious(): Promise<void> {
+    this.palette.clear();
+    this.example = null;
     const state = this.store.getState();
     if (this.recallOffset === -1) this.recallDraft = state.input;
     const text = await this.bridge.invoke('assistant:recall', { offset: this.recallOffset + 1 });
@@ -983,6 +1064,8 @@ export class AssistantController {
 
   async recallNext(): Promise<void> {
     if (this.recallOffset < 0) return;
+    this.palette.clear();
+    this.example = null;
     this.recallOffset -= 1;
     if (this.recallOffset < 0) {
       this.store.getState().setInput(this.recallDraft);

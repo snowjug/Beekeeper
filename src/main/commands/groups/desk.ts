@@ -3,6 +3,7 @@ import { arrangeWindowsCommand } from '../tools/arrangeWindows';
 import { clipboardHistoryCommand } from '../tools/clipboardHistory';
 import { clipboardWritingCommand } from '../tools/clipboardWriting';
 import { focusCommand } from '../tools/focus';
+import { pasteIntoCommand } from '../tools/pasteInto';
 import { routinesCommand } from '../tools/routines';
 import { workspaceCommand } from '../tools/workspace';
 
@@ -10,6 +11,7 @@ import { workspaceCommand } from '../tools/workspace';
 export const deskCommands: readonly AnyCommandModule[] = [
   clipboardHistoryCommand,
   clipboardWritingCommand,
+  pasteIntoCommand,
   arrangeWindowsCommand,
   workspaceCommand,
   focusCommand,

@@ -31,7 +31,7 @@ export function ProjectFolderRows() {
     <>
       <ToggleRow
         label="Let tasks read a project folder"
-        description="A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). Nothing in the folder is changed or run. Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click."
+        description={`A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). ${ai.agentDeveloperEdits ? 'Nothing in the folder is run, and a file is changed only after you confirmed it.' : 'Nothing in the folder is changed or run.'} Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click.`}
         checked={ai.agentDeveloper}
         onChange={(on) => setAi('agentDeveloper', on)}
         below={
@@ -71,6 +71,14 @@ export function ProjectFolderRows() {
             )}
           </div>
         </SettingRow>
+      ) : null}
+      {ai.agentDeveloper && folder !== '' ? (
+        <ToggleRow
+          label="Let tasks change files of that folder"
+          description="A task may replace whole lines of a file of the folder, or make a new one, after you confirmed it in a window of Windows that shows every line that is taken out or put in. Files whose names say that they hold passwords or keys, links and version-control folders are never written, and nothing is run. The Queen makes the change; the Developer Bee only says what it would be."
+          checked={ai.agentDeveloperEdits}
+          onChange={(on) => setAi('agentDeveloperEdits', on)}
+        />
       ) : null}
     </>
   );

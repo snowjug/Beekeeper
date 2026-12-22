@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react';
 import { Button } from '@renderer/components/Button';
 import { TRANSLATE_CODES, TRANSLATE_LANGUAGES, type TranslateCode } from '@shared/circle/translate';
 import { useController } from '../context';
@@ -72,20 +73,33 @@ export function TranslatePanel() {
 function Translated() {
   const controller = useController();
   const translate = useCircleStore((state) => state.translate);
+  const focusAsked = useCircleStore((state) => state.focusResults);
+  const setFocusResults = useCircleStore((state) => state.setFocusResults);
+  const heading = useRef<HTMLHeadingElement>(null);
+  // The translation bar that asked for these results is gone: the keyboard goes to what it asked for.
+  useEffect(() => {
+    if (!focusAsked) return;
+    heading.current?.focus();
+    setFocusResults(false);
+  }, [focusAsked, setFocusResults]);
   if (translate.status !== 'done') return null;
+  const crowded = translate.drawn?.crowded ?? 0;
   const notes = [
     translate.notice,
     translate.cut ? 'Some of it may be missing: the model ran out of room.' : undefined,
     translate.held > 0
       ? `${translate.held} piece${translate.held === 1 ? '' : 's'} that looked like a password, key or card number ${translate.held === 1 ? 'was' : 'were'} not sent.`
       : undefined,
+    crowded > 0
+      ? `${crowded} piece${crowded === 1 ? '' : 's'} did not fit over the screen, so ${crowded === 1 ? 'it is' : 'they are'} only listed here.`
+      : undefined,
   ].filter((note) => note !== undefined);
   return (
     <div className="mt-2">
-      <p className="mb-1 text-[13px] font-semibold">
+      <h3 ref={heading} tabIndex={-1} className="mb-1 text-[13px] font-semibold">
         AI translation into {TRANSLATE_LANGUAGES[translate.language].name}{' '}
         <span className="font-normal text-fg-muted">{translatorWords(translate.translator)}</span>
-      </p>
+      </h3>
       <ul
         data-selectable="true"
         data-testid="circle-translated-text"

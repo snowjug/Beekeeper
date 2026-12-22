@@ -95,8 +95,13 @@ function fakeHistory(mode: { enabled: boolean; isPrivate: boolean }) {
     clearsTo: 'cleared' as ClearHistoryOutcome['outcome'],
     freshensTo: 'started' as StartFreshOutcome['outcome'],
     breaks: null as Error | null,
+    /** How many stops the history was told of. */
+    stops: 0,
   };
   const port = {
+    stopped: (): void => {
+      held.stops += 1;
+    },
     view: (): HistoryView => ({
       state: held.state,
       enabled: held.enabled,
@@ -201,6 +206,7 @@ function world(
     clear: (revision: number) => realStore.clear(revision),
     repair: (revision: number) => realStore.repair(revision),
     startFresh: (revision: number) => realStore.startFresh(revision),
+    stopped: () => realStore.stopped(),
     modeChanged,
   };
   let tokens = 0;
@@ -1612,6 +1618,21 @@ describe('keeping a task as a workflow', () => {
     await save;
   });
 
+  it('keeps nothing when a stop comes while it waits for the file, and says that the user declined (c-sec 075450 F1)', async () => {
+    const w = world();
+    w.records.set('task-9', taskRecord());
+    const save = w.service.saveTask('task-9');
+    await flush();
+    const held = gate();
+    w.files.plan('workflows.json', { wait: held.promise });
+    w.windows.press(0, true);
+    await flush();
+    w.service.stopped();
+    held.open();
+    await expect(save).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.store.list()).toHaveLength(0);
+  });
+
   it('keeps nothing when the window answers busy', async () => {
     const w = world();
     w.records.set('task-9', taskRecord());
@@ -1847,6 +1868,38 @@ describe('drafting a workflow from words (LE-05)', () => {
     expect(w.service.stopped()).toBe(0);
   });
 
+  it('is dropped when the page that asked for it is gone, and what a model that goes on in spite of it answers is not shown (c-win 120811 F1)', async () => {
+    const w = drafting();
+    const held = gate();
+    w.model.wait = held.promise;
+    w.model.deaf = true;
+    const answer = w.service.draft(SAID);
+    await flush();
+    w.service.abandonDraft();
+    expect(w.model.requests[0]?.signal.aborted).toBe(true);
+    held.open();
+    await flush();
+    expect(w.windows.opened).toHaveLength(0);
+    await expect(answer).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.store.list()).toHaveLength(0);
+    expect(w.service.isDrafting()).toBe(false);
+  });
+
+  it('opens no window for a draft that a stop ended once the model had answered (c-adv 122650 F1)', async () => {
+    const w = drafting();
+    let stopped = false;
+    // The page is told that the model is not asked any more, and a stop comes then, before the window is opened.
+    w.changed.mockImplementation(() => {
+      if (stopped || w.service.isDrafting() || w.model.requests.length === 0) return;
+      stopped = true;
+      w.service.stopped();
+    });
+    await expect(w.service.draft(SAID)).resolves.toEqual({ ok: false, reason: 'stopped' });
+    expect(stopped).toBe(true);
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.store.list()).toHaveLength(0);
+  });
+
   it('is ended when the switch or a private session changes', async () => {
     const w = drafting();
     w.model.wait = gate().promise;
@@ -2008,6 +2061,22 @@ describe('changes that cannot be taken back', () => {
       await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
       expect(present).toBe(true);
       expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('deletes nothing when a stop comes while the change waits for the file, and says that the user declined (c-sec 075450 F1)', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      const asked = w.service.delete(id, seen(w), 'settings');
+      await flush();
+      const held = gate();
+      w.files.plan('workflows.json', { wait: held.promise });
+      w.windows.press(0, true);
+      await flush();
+      w.service.stopped();
+      held.open();
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.store.get(id)).not.toBeNull();
+      expect(w.history.stops).toBe(1);
     });
 
     it('does not ask, and deletes nothing, for a list that is not the one that the page saw', async () => {
@@ -3017,7 +3086,7 @@ describe('the voice command of a workflow (LE-06)', () => {
     expect(w.phrases.file.phrases).toEqual({});
   });
 
-  it('still deletes the workflow when the file of the phrases cannot be written: what is left of it matches nothing', async () => {
+  it('still deletes the workflow when the file of the phrases cannot be written, and says that the phrase is left: it matches nothing (c-win 095501 F2)', async () => {
     const w = world();
     const id = await w.keep(1);
     await w.service.setPhrase(id, PHRASE);
@@ -3026,10 +3095,24 @@ describe('the voice command of a workflow (LE-06)', () => {
     const deleted = w.service.delete(id, w.service.view().revision, 'settings');
     await flush();
     w.windows.press(0, true);
-    await expect(deleted).resolves.toEqual({ ok: true });
+    await expect(deleted).resolves.toEqual({ ok: false, reason: 'phrase-kept' });
+    expect(w.store.get(id)).toBeNull();
     expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
     expect(w.service.askByPhrase(PHRASE)).toBeNull();
     expect(loggedText(w.logger)).toContain('could not be taken away');
+  });
+
+  it('says that phrases are left when all workflows are deleted and the phrases do not reach the disk', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    await w.service.setPhrase(id, PHRASE);
+    w.phrases.unsaved = true;
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(all).resolves.toEqual({ ok: false, reason: 'phrase-kept' });
+    expect(w.store.list()).toHaveLength(0);
   });
 });
 

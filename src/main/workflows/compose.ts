@@ -11,6 +11,7 @@
  */
 import { createHash } from 'node:crypto';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
+import { failureForLog } from '@shared/failure';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
 import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
 import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
@@ -30,7 +31,7 @@ import {
   type SetTimer,
 } from '../services/timers';
 import type { ConfirmPage } from './confirmation';
-import { Confirmer, type Confirmed, type ConfirmPort } from './confirmer';
+import { Confirmer, type Confirmed, type ConfirmOwner, type ConfirmPort } from './confirmer';
 import { createDiskWorkflowFiles, pauseSync } from './diskFiles';
 import type { DraftModel } from './draft';
 import { WorkflowFile } from './file';
@@ -125,12 +126,19 @@ export interface Workflows {
   offersChanged: () => void;
   /** The PC woke: the times are worked out again, for the timer of a PC that slept runs late. */
   woke: () => void;
+  /** The page of the settings is gone (closed, or its process died): a draft that it asked for is dropped. */
+  settingsGone: () => void;
   /** The end of the program: no more offers are made, and the file of the times is not looked at again. */
   dispose: () => void;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
   stoppable: () => boolean;
-  /** The one native window of the app, over Settings, for what else is confirmed there (a plug-in, AG-17): a stop, a private session or the switch of the workflows closes it, and its answer is then a no. */
-  confirmInSettings: (pages: readonly ConfirmPage[]) => Promise<Confirmed>;
+  /**
+   * The one native window of the app, for what else is confirmed in it (a plug-in, AG-17; lines that a task would write, AG-07): a stop, a private session or the switch of the workflows closes it,
+   * and its answer is then a no.
+   */
+  confirm: (pages: readonly ConfirmPage[], owner: ConfirmOwner) => Promise<Confirmed>;
+  /** Closes the window that is open, whose answer is then a no. */
+  abortConfirm: () => void;
   /** What was said or typed is the phrase of a workflow (LE-06): its window is opened, and what that came to is told. Null when the words are no phrase, and until `attach`. */
   askByPhrase: (said: string) => WorkflowAsk | null;
 }
@@ -206,6 +214,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         now: () => new Date(deps.now()),
       });
       const schedules = new WorkflowSchedules(deps.schedules);
+      const phrases = new WorkflowPhrases(deps.phrases);
       const clock = deps.clock ?? PC_CLOCK;
       offers = new WorkflowOffers({
         now: deps.now,
@@ -254,7 +263,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         reveal: deps.reveal,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
-        phrases: new WorkflowPhrases(deps.phrases),
+        phrases,
         schedules,
         offers,
         reads: deps.reads,
@@ -262,6 +271,23 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         logger: deps.logger,
       });
       offers.set(schedules.all());
+      // The voice command of a workflow that is not there any more (a deletion could not take it off the disk) is taken away once both files can be read: at the start, and when that of the phrases can be.
+      const prune = (): void => {
+        if (deps.isPrivate() || !phrases.any()) return;
+        const { state, dropped, workflows } = store.view();
+        if (state !== 'ready' || dropped > 0) return;
+        const kept = new Set(workflows.map((one) => one.id));
+        phrases
+          .prune((id) => kept.has(id))
+          .catch((error: unknown) => {
+            deps.logger.warn(
+              'The voice commands of deleted workflows could not be taken away',
+              failureForLog(error),
+            );
+          });
+      };
+      deps.phrases.onRecovered?.(prune);
+      prune();
       // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times are armed then.
       deps.schedules.onRecovered?.(() => {
         offers?.set(schedules.all());
@@ -308,19 +334,24 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       publish();
     },
     woke: () => offers?.rearm(),
+    settingsGone: () => service?.abandonDraft(),
     dispose: () => {
       looks?.cancel();
       offers?.dispose();
     },
     stopped: (source, context) => {
       if (source !== undefined) offers?.stopped(source, context);
+      transfer?.stopped();
       const closed = service?.stopped() ?? 0;
       if (source === 'takeover') publish();
       return closed;
     },
     stoppable: () =>
       confirmer.busy || (service?.puttingBack() ?? false) || (service?.isDrafting() ?? false),
-    confirmInSettings: (pages) => confirmer.ask(pages, 'settings'),
+    confirm: (pages, owner) => confirmer.ask(pages, owner),
+    abortConfirm: () => {
+      confirmer.abort();
+    },
     askByPhrase: (said) => service?.askByPhrase(said) ?? null,
   };
 }

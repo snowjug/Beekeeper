@@ -913,3 +913,86 @@ describe('what is found in the folder', () => {
     });
   });
 });
+
+describe('what is changed in the folder', () => {
+  const OTHER = 'C:\\Users\\Ana\\other';
+  const create = (disk: FakeDisk, path: string[]) =>
+    reader(disk).create(ROOT, path, ['made'], signal);
+
+  it('is no file under a name that holds secrets, however it is asked for', async () => {
+    const disk = project();
+    expect(await create(disk, ['.env'])).toEqual({ ok: false, reason: 'secret' });
+    expect(disk.calls.filter((call) => call.startsWith('create '))).toEqual([]);
+  });
+
+  it('writes nothing outside when the file is swapped for a link between the look at it and its opening', async () => {
+    const disk = project();
+    disk.file(`${OTHER}\\main.ts`, 'hello();\n');
+    const path = `${ROOT}\\src\\main.ts`;
+    disk.before = (op, at) => {
+      if (op === 'open' && at === path) {
+        disk.before = () => undefined;
+        disk.remove(path);
+        disk.link(path, `${OTHER}\\main.ts`);
+      }
+    };
+
+    const result = await reader(disk).edit(
+      ROOT,
+      ['src', 'main.ts'],
+      ['hello();'],
+      ['bye();'],
+      signal,
+    );
+
+    expect(result).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.text(`${OTHER}\\main.ts`)).toBe('hello();\n');
+  });
+
+  it('is not made where the way to it leads away as it is made and back after, and another file of the name stays', async () => {
+    const disk = project();
+    disk.mkdir(OTHER);
+    const path = `${ROOT}\\src\\new.ts`;
+    let away = false;
+    disk.before = (op, at) => {
+      if (op === 'create' && at === path) {
+        away = true;
+        disk.remove(`${ROOT}\\src`);
+        disk.link(`${ROOT}\\src`, OTHER);
+      } else if (away && op === 'facts') {
+        disk.before = () => undefined;
+        disk.remove(`${ROOT}\\src`);
+        disk.file(path, 'theirs');
+      }
+    };
+
+    expect(await create(disk, ['src', 'new.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.text(path)).toBe('theirs');
+    expect(disk.text(`${OTHER}\\new.ts`)).toBe('');
+  });
+
+  it('takes away a file that was made through a link that came in its way', async () => {
+    const disk = project();
+    disk.mkdir(OTHER);
+    disk.before = (op) => {
+      if (op === 'create') {
+        disk.before = () => undefined;
+        disk.remove(`${ROOT}\\src`);
+        disk.link(`${ROOT}\\src`, OTHER);
+      }
+    };
+
+    expect(await create(disk, ['src', 'new.ts'])).toEqual({ ok: false, reason: 'link' });
+    await expect(disk.facts(`${OTHER}\\new.ts`)).resolves.toBeNull();
+  });
+
+  it('takes away a file that it could not write', async () => {
+    const disk = project();
+    disk.before = (op) => {
+      if (op === 'write') throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+    };
+
+    expect(await create(disk, ['new.ts'])).toEqual({ ok: false, reason: 'unwritable' });
+    await expect(disk.facts(`${ROOT}\\new.ts`)).resolves.toBeNull();
+  });
+});

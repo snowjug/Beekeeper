@@ -71,6 +71,7 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   'clipboard-history': 'Clearing the clipboard history',
   workspace: 'Using the workspace',
   'workspace-delete': 'Deleting the workspace',
+  'content-transfer': 'Pasting',
   'agent-action': 'Running the step',
 };
 
@@ -86,6 +87,7 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   'clipboard-history': 'clear the clipboard history',
   workspace: 'use the workspace',
   'workspace-delete': 'delete the workspace',
+  'content-transfer': 'paste it',
   'agent-action': 'do that step',
 };
 
@@ -161,7 +163,6 @@ export class ConfirmationServiceImpl implements ConfirmationService {
       danger: request.danger,
     };
     if (request.detail !== undefined) card.detail = request.detail;
-    if (request.preview !== undefined) card.preview = request.preview;
     const countdownMs = this.countdownMs(request);
     if (countdownMs > 0) card.countdownSeconds = countdownMs / 1000;
     return card;

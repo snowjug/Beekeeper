@@ -25,7 +25,7 @@ describe('app.ts', () => {
 
   it('gives Settings the plug-ins of that folder, with the one native window of the app and the pins written before the page is told', () => {
     expect(app).toContain(
-      'registerPluginHandlers({ router, store: pluginStore, folder: pluginsFolder, enabled: () => settings.get().ai.agentPlugins, confirm: workflows.confirmInSettings, saved: () => pluginPins.flush(),',
+      "registerPluginHandlers({ router, store: pluginStore, folder: pluginsFolder, enabled: () => settings.get().ai.agentPlugins, confirm: (pages) => workflows.confirm(pages, 'settings'), saved: () => pluginPins.flush(),",
     );
   });
 

@@ -11,6 +11,13 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each action item, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
   `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, never run on Windows.
+- **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
+  each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
+- **A Vision Bee that looks at your screen (AG-04).** With **Let bees help** and **Let tasks use the screen** on, and a model that can be shown pictures, the Queen can hand it a question such as
+  `what does this dialog say`: it asks for the screen, reads a window or looks at it, and says what it shows. It cannot click or type. Unit-tested with fakes, never run on Windows.
+- **Keep the last conversation after a restart (LV-14, off by default).** Settings > Privacy: after a restart, your last few requests of the past 30 minutes are given to your AI model again with your next question
+  or task (also a cloud one, as before the restart), and the weather follow-up ("and tomorrow?") and "undo" of a sorting or renaming work again. Kept sealed, without the words (they are read from the History), and
+  erased by a private session, a clear and the switch. Never run on Windows.
 - **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
   each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
@@ -38,6 +45,9 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
+  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
+  an end-to-end test; never run on Windows.
 - **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
   reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
   copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
@@ -51,6 +61,10 @@ All notable changes to Beekeeper are documented here. The format follows
   manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
   questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use
   it. Unit-tested against fakes; not yet seen on Windows.
+- **Pasting what you copied into another app (TO-18, off by default).** Settings > Tools, **Paste into other apps**: "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to
+  Chrome". The app is found by its program; you see which window gets what and how it begins, and Ctrl+V is pressed there only after your yes. Never into a terminal, a remote desktop, File Explorer, Start or a
+  password manager, and never into a program that runs as administrator. Your clipboard is not rewritten; an item of the history is left on it. Tasks cannot use it. Unit-tested against fakes; not yet seen on
+  Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -74,6 +88,9 @@ All notable changes to Beekeeper are documented here. The format follows
   due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
+  Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
+  says which step, as before. Unit-tested with fakes, never run on Windows: see LE-10 in `docs/WINDOWS-VERIFICATION.md`.
 
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
@@ -741,7 +758,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows can be taken out to a file and brought in from one (Settings > Workflows: Export… and Import a workflow…).** **Export…** writes a workflow as a
   text file (JSON, with its version and a hash of what it holds) to the place that you choose in the save window of Windows, which asks before it replaces a
-  file (the text goes to a file of its own beside it and is put in place by a rename, so that a write that fails leaves the file that was there as it was); the
+  file (the text goes to a file of its own in the same folder, is flushed and then put in place over the old one by the move of Windows that is on the disk when it returns, so that a write that fails leaves the file that was there as it was); the
   page is told only whether it was written, never where. It works in a private session as well, and writes only what you name. **Import a workflow…** reads the
   file that you choose in the open window of Windows (at most 256 KB), and keeps it only after a window of Windows has shown you every step and every text and
   number that a step is given, marked as coming from the file and not from your words (a value that the file leaves to be asked for when the workflow runs is
@@ -825,6 +842,17 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
   a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper registers them now where Windows can, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
   real Windows.
+- **A stop after a yes is obeyed while the change waits.** A workflow that you agreed to delete, keep, import or export, and then stopped (Esc or **Stop**), is left alone when it was still waiting, for a file that
+  another program holds or for its turn. A transfer no longer goes on after a stop.
+- **Deleting a workflow says when its voice command could not be taken off the disk,** and takes it away once it can, at the latest when Beekeeper next starts; **Remove** no longer says a voice command is gone while
+  a copy of it is on the disk.
+- **Esc on the Settings window stops what is put back or drafted after you move to another page,** and a stop from there that could not end everything says so. The draft field keeps what you typed while a draft
+  was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
+- **What a request cost while another program holds the usage file is counted after a restart,** the request just made included.
+- **An exported workflow file is on the disk before Beekeeper says it was written,** replaces a read-only file that you agreed to replace, and can have a long name.
+- **A spoken Stop still reaches its task when the question closes while the words are checked.**
+- **Closing Settings while a workflow is drafted drops the draft:** no question about it appears afterwards with no window behind it.
+- **A draft holds only tools that were offered to the model,** says how many of its calls were left out, those past the hundred included, and a stop is obeyed up to the moment that the window opens.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

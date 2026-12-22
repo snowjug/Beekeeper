@@ -214,7 +214,8 @@ export type WorkflowSaveTaskAnswer =
  * private session is on (`private`), a window of the workflows is open (`busy`), there is no such workflow (`missing`), there is nothing to do (`not-needed`: nothing to delete, no record that could not
  * be read, a file that is not damaged), the user did not confirm it (`declined`), what was confirmed is not what is there any more (`changed`: the list is another, or a stop, a private session or the
  * switch came while the window was open), and what the store says of a change that it did not make: `needs-repair` (records of the file could not be read, and a delete would lose them), `unreadable`,
- * `failed`, and `unknown` (the write failed after the file was put in place: it is not known what it holds). Anything that failed in another way is `unavailable`.
+ * `failed`, and `unknown` (the write failed after the file was put in place: it is not known what it holds). Anything that failed in another way is `unavailable`. `phrase-kept`: the workflow, or all of them,
+ * was deleted, but a voice command of it could not be taken off the disk yet.
  */
 export const WORKFLOW_CHANGE_REFUSALS = [
   'private',
@@ -228,6 +229,7 @@ export const WORKFLOW_CHANGE_REFUSALS = [
   'failed',
   'unknown',
   'unavailable',
+  'phrase-kept',
 ] as const;
 export type WorkflowChangeRefusal = (typeof WORKFLOW_CHANGE_REFUSALS)[number];
 

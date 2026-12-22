@@ -5,7 +5,7 @@ import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
 import { pluralize } from '@renderer/settings/lib/format';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
-import { neighborsOf, PrefsList, rowOfRequest, type PreferInput } from './PrefsList';
+import { KEPT_IN_VIEW, neighborsOf, PrefsList, rowOfRequest, type PreferInput } from './PrefsList';
 import { around } from './places';
 import { TidyUp, type ClearSaid, type Said } from './TidyUp';
 import { useLearnedView } from './useLearnedView';
@@ -521,13 +521,11 @@ function PickedFor({ picks }: { picks: readonly Choice[] }) {
   );
 }
 
-/** What was done with a counter, under the heading of its list, where the focus is put. */
+/** What was done with a counter, under the heading of its list, kept in view while the list is (see `KEPT_IN_VIEW`). */
 function SaidUnder({ said }: { said: { text: string; tone: 'success' | 'warning' } | null }) {
   if (said === null) return null;
   return (
-    <p
-      className={`mb-1 text-[13px] leading-5 ${said.tone === 'warning' ? 'text-danger' : 'text-success'}`}
-    >
+    <p className={`${KEPT_IN_VIEW} ${said.tone === 'warning' ? 'text-danger' : 'text-success'}`}>
       {said.text}
     </p>
   );

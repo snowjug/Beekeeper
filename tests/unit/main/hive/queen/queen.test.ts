@@ -420,6 +420,8 @@ describe('the Queen and the screen', () => {
       available?: boolean | ((runOptions?: RunOptions) => boolean);
       /** What paints over a picture, when the user hides passwords and card numbers from tasks. */
       cover?: NonNullable<QueenDeps['drive']>['cover'];
+      /** The AI settings, as `setup` takes them (the bees among them). */
+      ai?: Partial<Settings['ai']>;
     } = {},
   ) {
     const acts: DesktopAction[] = [];
@@ -480,6 +482,7 @@ describe('the Queen and the screen', () => {
       ...(options.turns === undefined ? {} : { turns: options.turns }),
       ...(options.guardian === undefined ? {} : { guardian: options.guardian }),
       ...(options.available === undefined ? {} : { available: options.available }),
+      ...(options.ai === undefined ? {} : { ai: options.ai }),
       drive: {
         desktop,
         windows: options.windows ?? windowsOf(() => latest),
@@ -2319,6 +2322,150 @@ describe('the Queen and the screen', () => {
       expect(steps.find((step) => step.tool === 'wait for change')?.detail).toContain(
         'Nothing changed',
       );
+    });
+  });
+
+  describe('the Vision Bee', () => {
+    const TEAM = { ai: { agentTeamEnabled: true } };
+    const ASKED = 'what does this dialog say';
+    /** The Queen hands the part to the Vision Bee, which asks for the screen, looks and says what it saw. */
+    const hands = (said: string): readonly (readonly RunEvent[])[] => [
+      [call('delegate', { bee: 'vision', note: 'Say what the dialog says.' }, 'd'), done],
+      [call('use_screen', WHY, 'bu'), done],
+      [call('look_at_screen', {}, 'bl'), done],
+      [text(said), done],
+    ];
+    const shownToModel = (request: ChatRequest | undefined): boolean =>
+      JSON.stringify(request?.messages ?? []).includes('"data":"one"');
+
+    it('looks at the screen for her and says what it saw, with tools to see and none to act', async () => {
+      const { queen, requests, approvals } = withScreen({
+        ...TEAM,
+        turns: [...hands('It asks whether to save.'), [text('It asks whether to save.'), done]],
+      });
+      queen.port.start(ASKED);
+      await queen.manager.idle();
+
+      const view = queen.manager.list()[0];
+      expect(view?.state).toBe('succeeded');
+      expect(view?.steps.map((step) => [step.agent ?? 'queen', step.tool, step.state])).toEqual([
+        ['queen', 'delegate', 'done'],
+        ['vision-1', 'use screen', 'done'],
+        ['vision-1', 'look at screen', 'done'],
+      ]);
+      expect(approvals.asked.map((asked) => asked.prompt.title)).toEqual([
+        'Vision Bee: Let Beekeeper look at your screen for this task?',
+      ]);
+      expect(names(requests[1])).toEqual(['use_screen']);
+      expect(names(requests[2])).toEqual(['look_at_screen']);
+      expect(JSON.stringify(requests[2]?.messages)).toContain(
+        'You can now use look_at_screen. Begin',
+      );
+      expect(shownToModel(requests[3])).toBe(true);
+      // The picture stays with the bee: the Queen is given its words.
+      expect(shownToModel(requests[4])).toBe(false);
+    });
+
+    it('makes her look again before she acts, since the engine places a click on the last picture it took', async () => {
+      const click = { x: 0.2, y: 0.1, what: 'the Save button' };
+      const { queen, requests, acts } = withScreen({
+        ...TEAM,
+        turns: [
+          [call('use_screen', WHY, 'u'), done],
+          [call('look_at_screen', {}, 'a'), done],
+          ...hands('It asks whether to save.'),
+          [call('click', click, 'c1'), done],
+          [call('look_at_screen', {}, 'a2'), done],
+          [call('click', click, 'c2'), done],
+          [text('I clicked Save.'), done],
+          [text('CHECKED: saved.'), done],
+        ],
+      });
+      queen.port.start(REQUEST);
+      await queen.manager.idle();
+
+      expect(queen.manager.list()[0]?.state).toBe('succeeded');
+      expect(acts).toHaveLength(1);
+      expect(JSON.stringify(requests[7]?.messages)).toContain('A bee looked at the screen');
+    });
+
+    it('is held with the Queen when the user takes over while it looks, and its picture goes to no model', async () => {
+      let release: () => void = () => undefined;
+      const hold: { gate: Promise<void> | null } = {
+        gate: new Promise<void>((resolve) => {
+          release = resolve;
+        }),
+      };
+      const engine = { state: 'running' as EngineState | null };
+      const { queen, requests, observed, resumed } = withScreen({
+        ...TEAM,
+        peek: () => engine.state,
+        pollMs: 5,
+        observeHold: hold,
+        onResume: () => {
+          engine.state = 'ready';
+        },
+        turns: [...hands('You took over, so I could not look.'), [text('Not done.'), done]],
+      });
+      queen.port.start(ASKED);
+      await vi.waitFor(() => expect(observed).toHaveLength(1));
+      engine.state = 'paused';
+      await vi.waitFor(() => expect(queen.manager.current()?.state).toBe('paused'));
+      hold.gate = null;
+      release();
+      await vi.waitFor(() =>
+        expect(queen.manager.current()?.steps.at(-1)).toMatchObject({ state: 'failed' }),
+      );
+      await new Promise((resolve) => setTimeout(resolve, 40));
+      expect(requests).toHaveLength(3);
+      expect(queen.manager.current()?.state).toBe('paused');
+
+      expect(queen.manager.control(queen.manager.current()?.id ?? '', 'resume')).toBe(true);
+      await queen.manager.idle();
+      expect(resumed()).toBe(1);
+      expect(queen.manager.list()[0]?.answer).toBe('Not done.');
+      expect(requests.some((request) => shownToModel(request))).toBe(false);
+    });
+
+    it('tells the planner to hand the reading of the screen to it, while it can be had (c-wire 151620 F2)', async () => {
+      const { queen, requests } = withScreen({ ...TEAM, turns: [[text('Done.'), done]] });
+      queen.port.start(ASKED);
+      await queen.manager.idle();
+      expect(JSON.stringify(requests[0]?.messages[0])).toContain('hand that to the Vision Bee');
+    });
+
+    it('hands the Vision Bee no part while no model can be shown a picture', async () => {
+      const noPictures = (asked?: RunOptions): boolean => !asked?.needs?.includes('vision');
+      const { queen, requests, observed } = withScreen({
+        ...TEAM,
+        available: noPictures,
+        turns: [
+          [call('delegate', { bee: 'vision', note: 'Say what the dialog says.' }, 'd'), done],
+          [text('I cannot see it.'), done],
+        ],
+      });
+      queen.port.start(ASKED);
+      await queen.manager.idle();
+      expect(queen.manager.list()[0]?.agents ?? []).toEqual([]);
+      expect(requests).toHaveLength(2);
+      expect(observed).toEqual([]);
+    });
+
+    it('is not told of while the screen is off, or while no model can be shown a picture', async () => {
+      const noPictures = (asked?: RunOptions): boolean => !asked?.needs?.includes('vision');
+      for (const off of [{ enabled: () => false }, { available: noPictures }]) {
+        const { queen, requests } = withScreen({
+          ...TEAM,
+          ...off,
+          turns: [[text('I cannot see it.'), done]],
+        });
+        queen.port.start(ASKED);
+        await queen.manager.idle();
+        // Neither what the model is told nor the list of bees that it may ask for names it.
+        expect(JSON.stringify(requests[0])).not.toMatch(
+          /Vision Bee|Looks at the screen and says|"vision"/,
+        );
+      }
     });
   });
 

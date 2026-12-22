@@ -8,23 +8,45 @@
 import { win32 } from 'node:path';
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
+import {
+  CREATE_LIMITS,
+  EDIT_LIMITS,
+  canRunAsProgram,
+  linesProblem,
+  previewOf,
+  textLines,
+} from '@shared/hive/developer/edit';
 import { parseRelative } from '@shared/hive/developer/paths';
 import { singleLine, stripHidden } from '@shared/guardian/text';
 import { sizeText } from '@shared/hive/tools/fileQuery';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
-import { hideSensitive } from '../../guardian/mask';
+import { hasHiddenLabel, hideSensitive } from '../../guardian/mask';
+import { previewWidth, WRITE_PREVIEW_LINES } from '../../workflows/confirmation';
 import type { ToolFamily } from '../tools/family';
 import { hiddenModule } from '../tools/hidden';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
-import type { ListResult, ProjectReader, ProjectReason, ReadResult, SearchResult } from './project';
+import type {
+  ChangeResult,
+  ListResult,
+  ProjectReader,
+  ProjectReason,
+  ReadResult,
+  SearchResult,
+} from './project';
 
 export const PROJECT_TOOL_NAMES = ['project_list', 'project_read', 'project_search'] as const;
+/** The tools that change a file of the project (AG-07b): the Queen's alone, and only while the user lets tasks change the folder. */
+export const PROJECT_EDIT_TOOL_NAMES = ['project_edit', 'project_create'] as const;
 
 export const NOT_ON_MESSAGE =
   'Reading a project folder is switched off. The user can switch it on and choose the folder in Settings > AI.';
+export const NOT_EDITABLE_MESSAGE =
+  'Changing files of the project is switched off. The user can switch it on in Settings > AI.';
 const CHANGED_MESSAGE =
   'The project folder was switched off or changed, or looking at files was switched off, while this step was waiting, so nothing was read.';
+const CHANGE_OFF_MESSAGE =
+  'The project folder, or changing files of it, was switched off or changed while this step was waiting, so nothing was changed.';
 
 /** What the model is shown of a list, a file or a search: the reader keeps its answer within this (see `ProjectLimits.chars`). */
 const OBSERVATION_CHARS = 12_000;
@@ -50,6 +72,8 @@ export interface DeveloperToolsDeps {
   hide: () => boolean;
   /** Whether Guardian still lets files be looked at, asked again before what a step read is given: the question of the step was answered before the read began. */
   permitted: () => boolean;
+  /** The switch that lets tasks change files of the folder. */
+  editable: () => boolean;
 }
 
 /** Why something was not read, in words of ours: nothing of what was found is in them. */
@@ -92,6 +116,16 @@ export function describeRefusal(reason: ProjectReason): string {
       return 'The task was stopped.';
     case 'timeout':
       return 'It took too long, so it was given up. Ask for a smaller part of the project.';
+    case 'no-such-lines':
+      return 'Those lines are not in the file as they are: read it again, and give whole lines exactly as they are written.';
+    case 'many-places':
+      return 'Those lines are in the file in more than one place: give more of the lines around them.';
+    case 'exists':
+      return 'There is a file of that name already: change it with project_edit.';
+    case 'not-utf8':
+      return 'That file is not UTF-8 text, so it is not changed.';
+    case 'unwritable':
+      return 'That could not be written: it may be read-only, or in use.';
   }
 }
 
@@ -110,11 +144,34 @@ const readArgs = z
 const searchArgs = z
   .object({ text: z.string().min(2).max(120), path: relative.optional() })
   .strict();
+const editArgs = z
+  .object({ path: relative.min(1), old: z.string().min(1).max(4_000), new: z.string().max(4_000) })
+  .strict();
+const createArgs = z.object({ path: relative.min(1), content: z.string().max(8_000) }).strict();
 
 const At = z.object({ root: z.string().min(1), at: z.array(z.string()) });
 const ListSlots = At.extend({ depth: z.number().int() }).strict();
 const ReadSlots = At.extend({ from: z.number().int(), lines: z.number().int() }).strict();
 const SearchSlots = At.extend({ words: z.string() }).strict();
+const EditSlots = At.extend({ removed: z.array(z.string()), added: z.array(z.string()) }).strict();
+const CreateSlots = At.extend({ lines: z.array(z.string()) }).strict();
+
+/** Why what a task wants written cannot be, in words for the model, or null: too long to show whole, a character that is not seen, or a label that stands for a hidden value. */
+function writeProblem(
+  removed: readonly string[],
+  added: readonly string[],
+  limits: { lines: number; chars: number },
+): string | null {
+  const problem = linesProblem(removed, limits) ?? linesProblem(added, limits);
+  if (problem !== null) return problem;
+  if (added.some(hasHiddenLabel)) {
+    return 'The new lines hold a label that stands for a hidden value, which would be written in its place: leave those lines as they are.';
+  }
+  if (previewWidth(previewOf(removed, added)) > WRITE_PREVIEW_LINES) {
+    return 'That is more than the question can show whole: make the change in smaller steps.';
+  }
+  return null;
+}
 
 function textOf(ctx: RunContext, markdown: string): TextCard {
   return { kind: 'text', id: ctx.newId(), createdAt: ctx.now.getTime(), markdown };
@@ -260,6 +317,91 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
   });
 
   /**
+   * The plan of a change of a file: the question shows every line that would be written, the file is named whole in it, and it says when the file is one that can run as a program. The lines
+   * are the model's; what they replace is checked in the file when the step is done.
+   */
+  const changeOf = (
+    path: string,
+    step: {
+      command: string;
+      verb: 'Change' | 'Create';
+      removed: readonly string[];
+      added: readonly string[];
+      limits: { lines: number; chars: number };
+      slots: (root: string, at: string[]) => object;
+    },
+  ): ToolPlan => {
+    const root = deps.folder();
+    if (!on()) return { ok: false, message: NOT_ON_MESSAGE };
+    if (!deps.editable()) return { ok: false, message: NOT_EDITABLE_MESSAGE };
+    const parsed = parseRelative(path);
+    if (!parsed.ok) return { ok: false, message: parsed.message };
+    if (parsed.segments.length === 0) return { ok: false, message: describeRefusal('not-a-file') };
+    const problem = writeProblem(step.removed, step.added, step.limits);
+    if (problem !== null) return { ok: false, message: problem };
+    const project = nameOfProject(root);
+    const where = parsed.segments.join('\\');
+    const preview = previewOf(step.removed, step.added);
+    return {
+      ok: true,
+      command: step.command,
+      slots: step.slots(root, parsed.segments),
+      gate: {
+        kind: 'file.write',
+        summary: singleLine(`${step.verb} a file of your project ${project}: ${where}`, 200),
+        detail: canRunAsProgram(where)
+          ? 'This file can run as a program when the project is built or opened.'
+          : `In ${project}: ${where}`,
+        ...(preview.length === 0 ? {} : { preview }),
+        audit: `${step.verb} a file of the project`,
+        target: { path: win32.join(root, ...parsed.segments) },
+      },
+      observationChars: OBSERVATION_CHARS,
+    };
+  };
+
+  const edit = defineTool({
+    name: 'project_edit',
+    description:
+      'Change one text file of the project folder: replace the lines of "old", which must be whole lines of the file exactly as they are written (without the numbers) and be in it once, by the lines of "new" ("" takes them out). The user is shown every line and asked each time. At most 40 lines at a time.',
+    args: editArgs,
+    plan: ({ path, old, new: next }) => {
+      const removed = textLines(old);
+      const added = textLines(next);
+      if (removed.join('\n') === added.join('\n')) {
+        return { ok: false, message: 'Nothing would change: the new lines are the old ones.' };
+      }
+      return changeOf(path, {
+        command: 'developer-edit',
+        verb: 'Change',
+        removed,
+        added,
+        limits: EDIT_LIMITS,
+        slots: (root, at) => ({ root, at, removed, added }),
+      });
+    },
+  });
+
+  const create = defineTool({
+    name: 'project_create',
+    description:
+      'Make a new text file in a folder of the project folder that exists; a file that is there is never written over. The user is shown every line and asked. At most 80 lines.',
+    args: createArgs,
+    plan: ({ path, content }) => {
+      const lines = textLines(content);
+      if (lines.length === 0) return { ok: false, message: 'Give the lines of the new file.' };
+      return changeOf(path, {
+        command: 'developer-create',
+        verb: 'Create',
+        removed: [],
+        added: lines,
+        limits: CREATE_LIMITS,
+        slots: (root, at) => ({ root, at, lines }),
+      });
+    },
+  });
+
+  /**
    * One step of the reader: held to the folder that was chosen when it was planned, before the disk is looked at and before what was read is given; what it read is private, and the request is asked
    * about from then on.
    */
@@ -282,6 +424,27 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       cards: [textOf(ctx, render(result as Extract<R, { ok: true }>))],
       sensitive: 'project-files',
       stepNote: note,
+    };
+  }
+
+  /** One change of a file: done only while the folder, the switches and the permission are still as they were when it was asked about. What was written is told as it was done. */
+  async function changeStep(
+    ctx: RunContext,
+    root: string,
+    work: () => Promise<ChangeResult>,
+    done: (path: string) => string,
+  ): Promise<CommandResult> {
+    const refused = (message: string): CommandResult => ({
+      cards: [statusCard(ctx, { tone: 'warning', icon: 'warning', title: message })],
+      failed: true,
+    });
+    if (!still(root) || !deps.editable()) return refused(CHANGE_OFF_MESSAGE);
+    const result = await work();
+    if (!result.ok) return refused(describeRefusal(result.reason));
+    return {
+      cards: [textOf(ctx, done(result.path))],
+      sensitive: 'project-files',
+      stepNote: result.path,
     };
   }
 
@@ -316,13 +479,33 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
         at.join('\\') || nameOfProject(root),
       );
     }),
+    hiddenModule('developer-edit', 753, 'Change a file of the project', (slots, ctx) => {
+      const { root, at, removed, added } = EditSlots.parse(slots);
+      return changeStep(
+        ctx,
+        root,
+        () => deps.reader.edit(root, at, removed, added, ctx.signal),
+        (path) => `Changed ${path}: ${removed.length} line(s) out, ${added.length} in.`,
+      );
+    }),
+    hiddenModule('developer-create', 754, 'Create a file of the project', (slots, ctx) => {
+      const { root, at, lines } = CreateSlots.parse(slots);
+      return changeStep(
+        ctx,
+        root,
+        () => deps.reader.create(root, at, lines, ctx.signal),
+        (path) => `Created ${path} with ${lines.length} line(s).`,
+      );
+    }),
   ];
+
+  const changing = new Set<string>(PROJECT_EDIT_TOOL_NAMES);
 
   return {
     id: 'developer',
-    tools: [list, read, search] as HiveTool[],
+    tools: [list, read, search, edit, create] as HiveTool[],
     modules,
-    visible: on,
+    visible: (tool) => on() && (!changing.has(tool.name) || deps.editable()),
     takes: (text) => on() && ABOUT_THE_PROJECT.test(text),
     claims: (text, commandId) =>
       on() && commandId === 'search-files' && SEARCHES_THE_PROJECT.test(text),
