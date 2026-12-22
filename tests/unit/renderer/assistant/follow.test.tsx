@@ -402,4 +402,23 @@ describe('the bar that follows its newest card keeps the control that has the fo
     expect(new Set(tops())).toEqual(new Set([500 - PADDING]));
     off();
   });
+
+  // c-ui 110010 F1: a notice is under the cards: what a press of the microphone said was below the fold of a long answer.
+  it('brings a notice into view, which is under the cards', async () => {
+    const seen = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      configurable: true,
+      writable: true,
+      value: seen,
+    });
+    const off = await openBar(12);
+    act(() => store().setNotice({ text: 'The microphone is off.', tone: 'warning' }));
+
+    expect(seen).toHaveBeenLastCalledWith({ block: 'nearest' });
+    expect((seen.mock.contexts.at(-1) as HTMLElement).textContent).toContain(
+      'The microphone is off.',
+    );
+    off();
+    Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+  });
 });

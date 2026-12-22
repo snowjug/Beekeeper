@@ -394,11 +394,15 @@ export function bootstrap(mainDir: string): AppContext {
         enabled: () => settings.get().guardian.coverInCaptures,
         windows: (signal) => captureWindows.visible(signal),
         excluded: (window) =>
-          isOffLimits(settings.get().guardian, {
-            app: window.app ?? undefined,
-            title: window.title,
-            titleCut: window.titleCut,
-          }),
+          isOffLimits(
+            settings.get().guardian,
+            {
+              app: window.app ?? undefined,
+              title: window.title,
+              titleCut: window.titleCut,
+            },
+            programsOf,
+          ),
       },
       () => screen.dipToScreenRect(null, display.bounds),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
@@ -1358,11 +1362,15 @@ export function bootstrap(mainDir: string): AppContext {
     screenAlways: () => settings.get().guardian.screenAccess === 'allow',
     isPrivate: () => privateSession.isOn(),
     mayLookAt: (window) =>
-      !isOffLimits(settings.get().guardian, {
-        app: window.app ?? undefined,
-        title: window.title,
-        titleCut: window.titleCut,
-      }),
+      !isOffLimits(
+        settings.get().guardian,
+        {
+          app: window.app ?? undefined,
+          title: window.title,
+          titleCut: window.titleCut,
+        },
+        programsOf,
+      ),
     programName,
     probe: queenWindows,
     now: () => Date.now(),
@@ -1381,6 +1389,7 @@ export function bootstrap(mainDir: string): AppContext {
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
+    programsOf,
     rollback,
     drive: {
       desktop: screenEngine,
@@ -1519,6 +1528,8 @@ export function bootstrap(mainDir: string): AppContext {
         grants: microphoneGrants,
         assistant,
         openers,
+        glow: edgeGlow,
+        tray: trayState,
         settings,
         notSaved: NOT_SAVED,
       });
