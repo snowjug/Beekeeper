@@ -144,6 +144,40 @@ describe('a due time of a workflow', () => {
     expect(w.notices).toEqual([]);
   });
 
+  it('keeps the hold once the file of the times that a stop found locked is read again (c-win 153329 F2, c-sec 142652 F1)', async () => {
+    const holds = holdsFake();
+    const write = holds.hold;
+    let locked = true;
+    holds.hold = (next) => (locked ? Promise.reject(new Error('locked')) : write(next));
+    const w = world({ holds });
+    w.offers.set([]);
+    w.offers.stopped('takeover');
+    await Promise.resolve();
+    expect(holds.value).toBe(false);
+    locked = false;
+    // The file is read again: its times are handed in.
+    w.offers.set([EIGHT]);
+    expect(holds.value).toBe(true);
+    expect(w.offers.paused()).toBe(true);
+  });
+
+  it('writes that the hold is let go, once the locked file is read again, when the offers were turned on meanwhile', async () => {
+    const holds = holdsFake(true);
+    const write = holds.hold;
+    let locked = true;
+    holds.hold = (next) => (locked ? Promise.reject(new Error('locked')) : write(next));
+    // A file that cannot be read holds nothing that is known.
+    holds.held = () => !locked && holds.value;
+    const w = world({ holds });
+    w.offers.set([]);
+    w.offers.resume();
+    await Promise.resolve();
+    locked = false;
+    w.offers.set([EIGHT]);
+    expect(holds.value).toBe(false);
+    expect(w.offers.paused()).toBe(false);
+  });
+
   it('is held back though the hold cannot be kept, which is logged', async () => {
     const holds = { ...holdsFake(), hold: () => Promise.reject(new Error('locked')) };
     const w = world({ holds });

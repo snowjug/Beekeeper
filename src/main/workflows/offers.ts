@@ -73,6 +73,8 @@ export class WorkflowOffers {
   private triggers: ReadonlyMap<string, { text: string; words: string }> = new Map();
   /** The stops of the user's: a notice that was shown before the latest one has passed. They are counted, so that a clock that is put back makes no difference. */
   private stops = 0;
+  /** A hold, or a letting go, that the file of the times would not take yet (a program has it open): it is kept when the file is read again and its times are handed in. */
+  private unkept: boolean | null = null;
 
   constructor(private readonly deps: OffersDeps) {
     this.scheduler = new WorkflowScheduler({
@@ -92,6 +94,7 @@ export class WorkflowOffers {
   /** The times as they are now, held back when an emergency stop is kept. */
   set(schedules: readonly Schedule[]): void {
     this.times = new Map(schedules.map((one) => [one.workflowId, JSON.stringify(one)]));
+    if (this.unkept !== null) this.keep(this.unkept);
     if (this.deps.holds.held()) this.scheduler.pause();
     this.scheduler.set(schedules);
   }
@@ -157,9 +160,15 @@ export class WorkflowOffers {
   }
 
   private keep(held: boolean): void {
-    this.deps.holds.hold(held).catch((error: unknown) => {
-      this.deps.logger.warn('The hold of the offers could not be kept', failureForLog(error));
-    });
+    this.unkept = held;
+    this.deps.holds.hold(held).then(
+      () => {
+        if (this.unkept === held) this.unkept = null;
+      },
+      (error: unknown) => {
+        this.deps.logger.warn('The hold of the offers could not be kept', failureForLog(error));
+      },
+    );
   }
 
   private offer(due: ScheduleDue): void {
