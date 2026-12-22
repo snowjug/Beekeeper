@@ -26,15 +26,18 @@ const NODE_FS: TriggerFs = {
 
 /**
  * The names of the files of a folder, its folders left out. Node calls every reparse point of Windows a link, a file of OneDrive that is not downloaded among them: each is asked about without following
- * it, so that such a file counts and a real link, which may lead to a share, does not.
+ * it, so that such a file counts and a real link, which may lead to a share, does not. One that cannot be asked about now counts as there, or it would be a new file when it can be again.
  */
 async function filesOf(fs: TriggerFs, folder: string): Promise<readonly string[]> {
   const names = await Promise.all(
     (await fs.readdir(folder)).map(async (entry) => {
       if (entry.isFile()) return entry.name;
       if (!entry.isSymbolicLink()) return null;
-      const info = await fs.lstat(join(folder, entry.name)).catch(() => null);
-      return info?.isFile() === true ? entry.name : null;
+      try {
+        return (await fs.lstat(join(folder, entry.name))).isFile() ? entry.name : null;
+      } catch (error) {
+        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : entry.name;
+      }
     }),
   );
   return names.filter((name): name is string => name !== null);
