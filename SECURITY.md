@@ -1227,7 +1227,8 @@ architecture is built around "renderers cannot do anything the main process has 
   Guardian protects (looked at by its name and by where it really is, so that a link cannot give it a second name) and never a drive that is not of this PC. Only the files that are
   directly in the folder (what is in a folder was put there on purpose); never a link, a file that Windows keeps out of sight (the hidden or system attribute, a dot or `~$` at the
   start), a file that is only in the cloud (reading it would download it), one with more than one name, one that is still being downloaded or changed in the last minute, or one
-  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing; a folder that is not
+  whose name Windows would refuse. A folder that files go to is looked at as it is, before it is made and again before each file goes into it (a link, or a file of that name, takes nothing, and neither does a folder that is
+  hidden or only in the cloud; a folder that is not
   where it should be at the moment of the move is left alone, and so is one that is in a place that Guardian protects, in which no folder is made either), and its name is a kind of file (from a table), a month (from a date), or the name of one of the rules that you wrote yourself (Settings > Tools > Rules for Downloads): one name,
   checked when it is typed, when it is stored and again when the path is made (no separator, no `..`, no drive, no name of a device, no dot at the start, nothing that Windows would refuse), and never a word of a model or the name of a file. **Nothing is replaced, copied
   or deleted**: a file is moved with Windows' `MoveFileExW` with no flag (Node's `rename` replaces, and is not used), a name that is taken gets " (2)", and a move that would have to

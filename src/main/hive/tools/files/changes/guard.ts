@@ -100,6 +100,25 @@ export function fileFolderStays(
 export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';
 
 /**
+ * Whether a folder that files are sorted into, or one above it in the sorted folder, is hidden or only in the cloud (one that cannot be told of is taken so): a file that went into it would be
+ * lost to sight, and listing it would fetch it. A folder that is not there yet is neither.
+ */
+export async function hiddenOrInCloud(
+  ops: FileOpsPort,
+  root: string,
+  folder: string,
+): Promise<boolean> {
+  let path = root;
+  for (const part of win32.relative(root, folder).split('\\')) {
+    path = win32.join(path, part);
+    const found = await ops.facts(path);
+    if (found === null) return false;
+    if (found.hidden || found.placeholder) return true;
+  }
+  return false;
+}
+
+/**
  * Whether a folder of the folder that is changed is still a plain folder of it: each folder from the root inwards to it is a folder and no link (a junction put in the place of a folder
  * that files were sorted into would lead the engine to another place, one that Guardian protects included), and where it really is lies inside where the root really is, deeper than
  * the root itself, and not in a place that Guardian protects. `root` and `folder` are as the record has them, `rootReal` is where the root really is.

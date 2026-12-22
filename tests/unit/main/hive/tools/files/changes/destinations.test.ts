@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { leftWords } from '@main/hive/tools/files/changes/present';
 import {
   changesWorld,
   DAY,
@@ -110,6 +111,44 @@ describe('where the files of a sorting may go: the folders that are in the sorte
     const result = await world.changes.apply(plan.id, 'user', world.signal);
     expect(result).toMatchObject({ ok: true, moved: 0, skipped: 1 });
     expect(ops.pathOf(id)).toBe(source);
+  });
+});
+
+describe('a folder that files would be lost to sight in: hidden, or only in the cloud', () => {
+  it('takes no file, is not listed, and is said to be why', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\photo.png`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\song.mp3`, KB, NOW - DAY);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    world.ops.folder(`${DOWNLOADS}\\Images`);
+    world.ops.hiddenFolders.add(world.ops.key(`${DOWNLOADS}\\Documents`));
+    world.ops.cloudFolders.add(world.ops.key(`${DOWNLOADS}\\Images`));
+    const listed: string[] = [];
+    world.ops.onCall = (call, path) => {
+      if (call === 'names') listed.push(path);
+    };
+    const plan = await planFor(world);
+    expect(plan.moves.map((move) => move.to)).toEqual([`${DOWNLOADS}\\Audio\\song.mp3`]);
+    expect(plan.skippedCount).toEqual({ folder: 2, 'hidden-place': 2 });
+    expect(leftWords(plan.skippedCount)).toBe(
+      '2 folders, 2 files whose folders are hidden or only in the cloud',
+    );
+    expect(listed).toEqual([DOWNLOADS]);
+  });
+
+  it('takes no file when it was hidden after the plan was made', async () => {
+    const world = changesWorld();
+    const id = world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
+    world.ops.folder(`${DOWNLOADS}\\Documents`);
+    const plan = await planFor(world);
+    expect(plan.moves).toHaveLength(1);
+    world.ops.hiddenFolders.add(world.ops.key(`${DOWNLOADS}\\Documents`));
+    expect(await world.changes.apply(plan.id, 'user', world.signal)).toMatchObject({
+      moved: 0,
+      skipped: 1,
+    });
+    expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\report.pdf`);
   });
 });
 

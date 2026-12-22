@@ -138,6 +138,10 @@ const SKIP_WORDS: Readonly<Record<SkipReason, readonly [string, string]>> = {
     'file whose folder is taken by something else',
     'files whose folder is taken by something else',
   ],
+  'hidden-place': [
+    'file whose folder is hidden or only in the cloud',
+    'files whose folders are hidden or only in the cloud',
+  ],
   unreadable: ['thing that could not be read', 'things that could not be read'],
   unchanged: ['file that the steps leave as it is', 'files that the steps leave as they are'],
   taken: ['file whose new name is taken', 'files whose new names are taken'],
