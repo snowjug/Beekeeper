@@ -90,6 +90,7 @@ export class TaskTree {
   private tainted_ = false;
   private private_ = false;
   private memory: string | null = null;
+  private exposed = false;
   /** The effects that the user said no to, and the task that was told no. */
   private readonly declined = new Map<string, string>();
   private readonly turns = new Turns();
@@ -122,6 +123,19 @@ export class TaskTree {
 
   giveMemory(block: string): void {
     this.memory ??= block;
+  }
+
+  /**
+   * Whether any model of the request was given the memories, from the moment that one was: a model that failed after it and one whose answer another replaced were given them all the same, and so is
+   * one that is still being answered while another model of the request asks for a step. A step that sends words to the internet is refused for the whole request then. It stays so.
+   * (`memoryBlock` is another thing: what the conversation was made from, which is a block only once a turn that was given it was taken as an answer.)
+   */
+  get memoryGiven(): boolean {
+    return this.exposed || this.memory !== null;
+  }
+
+  markMemoryGiven(): void {
+    this.exposed = true;
   }
 
   /** The user said no to this effect, to this task: no other task of the request asks for it again until `forgetDeclines`, or until the user says yes to it. */

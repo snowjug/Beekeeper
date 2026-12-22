@@ -60,6 +60,7 @@ import { registerGuardianHandlers } from './guardian/handlers';
 import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
 import { createConfirmationApprovals } from './guardian/approvals';
 import { Guardian } from './guardian/gate';
+import { hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
@@ -410,7 +411,7 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     changed: () => windows.send('settings', 'learned:changed', null),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
-    toolNames: () => queen?.toolbox.names() ?? [],
+    toolNames: () => queen?.toolbox.registered() ?? [],
     // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
     browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
     // The pointing out in the bar that something was noticed about how apps are opened (ME-14): its own switch, off until the user turns it on; never in read-only mode nor while a task runs; and
@@ -839,6 +840,7 @@ export function bootstrap(mainDir: string): AppContext {
   const pageReader = createWebTools({
     fetcher: createPageFetcher(),
     enabled: () => settings.get().ai.agentReadPages,
+    hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.

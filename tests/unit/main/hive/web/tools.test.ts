@@ -5,6 +5,7 @@ import { SettingsSchema } from '@shared/settings';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
 import { Guardian } from '@main/guardian/gate';
+import { hideSensitive } from '@main/guardian/mask';
 import { EmergencyStop } from '@main/guardian/stop';
 import { createToolRunner } from '@main/hive/tools/executor';
 import { Toolbox } from '@main/hive/tools/toolbox';
@@ -69,7 +70,12 @@ function world(
       return Promise.resolve(options.answer?.(url) ?? page('<p>Hello</p>'));
     },
   };
-  const family = createWebTools({ fetcher, enabled: () => state.enabled });
+  const family = createWebTools({
+    fetcher,
+    enabled: () => state.enabled,
+    // As app.ts gives it: the switch of Guardian, as it is when the page is read.
+    hide: (text) => (state.guardian.hideSecrets ? hideSensitive(text).text : text),
+  });
   const toolbox = new Toolbox(family.tools, { visible: family.visible });
   let counter = 0;
   const run = createToolRunner({
@@ -226,6 +232,18 @@ describe('fetch_page', () => {
   it('reads nothing once the memories were given to a model of the request, and says why, without asking', async () => {
     const w = world();
     w.task.tree.giveMemory('1. my reimbursement account is a secret');
+    const outcome = await w.run(w.call(URL_OK), w.task);
+    expect(outcome.status).toBe('denied');
+    expect(outcome.observation).toMatch(/remember/);
+    expect(w.fetched).toEqual([]);
+    expect(w.approvals.asked).toHaveLength(0);
+  });
+
+  // c-wire F1: a model that was given the memories and failed, and a model that is still being answered, were given them all the same: no page is read for the request, though no conversation was made from them.
+  it('reads nothing once a model of the request was given the memories, though the turn that it was given them in was never taken as an answer', async () => {
+    const w = world();
+    w.task.tree.markMemoryGiven();
+    expect(w.task.tree.memoryBlock).toBeNull();
     const outcome = await w.run(w.call(URL_OK), w.task);
     expect(outcome.status).toBe('denied');
     expect(outcome.observation).toMatch(/remember/);
@@ -400,6 +418,51 @@ describe('what a family of tools has to be', () => {
       expect(outcome.observation).toContain('[card number hidden]');
     },
   );
+
+  // c-wire F2: the title of a page and the words of a picture are cut to 200 characters before the executor hides what it hides, so a card number that stood across that cut was left as a piece that
+  // no longer looks like one. They are hidden whole, and cut after.
+  it.each([
+    [
+      'a title',
+      (filler: string) => `<title>${filler} 4111 1111 1111 1111 and more</title><p>words</p>`,
+      /\nPage: x{100}/,
+    ],
+    [
+      'the words of a picture',
+      (filler: string) => `<p>words <img alt="${filler} 4111 1111 1111 1111 and more"> end</p>`,
+      /\[image: /,
+    ],
+  ])(
+    'hides a card number that stands across the bound of %s, whole, and not a piece of it',
+    async (_what, make, shown) => {
+      for (const length of [150, 170, 182, 185, 190, 199]) {
+        const w = world({
+          guardian: { hideSecrets: true },
+          answer: () => page(make('x'.repeat(length))),
+        });
+
+        const outcome = await w.run(w.call(URL_OK), w.task);
+
+        expect(outcome.status, String(length)).toBe('done');
+        expect(outcome.observation, String(length)).toMatch(shown);
+        // Not the number, and not a piece of it: the label stands for it, and where the cut falls in the label there is no digit to be seen.
+        expect(outcome.observation.replaceAll(NONCE, ''), String(length)).not.toMatch(/\d{2}/);
+        // The label is there when the cut leaves room for it: it is 19 characters, after the 1 that separates it.
+        if (length + 1 + 19 <= 200) {
+          expect(outcome.observation, String(length)).toContain('[card number hidden]');
+        }
+      }
+    },
+  );
+
+  it('leaves a title and the words of a picture as they are, cut at 200 characters, while the switch is off', async () => {
+    const title = `${'x'.repeat(182)} 4111 1111 1111 1111 and more`;
+    const w = world({ answer: () => page(`<title>${title}</title><p>words</p>`) });
+
+    const outcome = await w.run(w.call(URL_OK), w.task);
+
+    expect(outcome.observation).toContain(`${'x'.repeat(182)} 4111 1111 1111 11 (example.com)`);
+  });
 
   it('hides a card number that stands across the bound of what the model is shown: the executor hides what it hides and cuts after, and says that it cut', async () => {
     // The header of the page is 19 characters, so the number stands from 8 992 to 9 011, across the 9 000 that the executor lets through.
