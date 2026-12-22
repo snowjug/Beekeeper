@@ -3,6 +3,7 @@
  * PC), and that what was allowed once is not told after the user took it back.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { GuardianSchema, isOffLimits } from '@shared/guardian/policy';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import {
   ACTIVE_CONTEXT,
@@ -172,18 +173,40 @@ describe('noting the program in front when the bar is shown', () => {
     }
   });
 
-  it('keeps the program that was noted when the bar is shown while a window of Beekeeper has the keys, and lets it go when Windows does not say which window has them', async () => {
+  it('notes nothing while a window of Beekeeper has the keys as the bar is shown (the user was in Beekeeper, not in the program from before), and lets the note go when Windows does not say which window has them', async () => {
     const { deps, state } = world();
     const context = createActiveContext(deps);
     context.note();
     state.front = bar;
     state.now += 5_000;
     context.note();
-    expect((await context.acquire(signal))?.name).toBe('Notepad');
+    expect(await context.acquire(signal)).toBeNull();
 
+    state.front = notepad;
+    context.note();
+    expect((await context.acquire(signal))?.name).toBe('Notepad');
     state.front = null;
     context.note();
     expect(await context.acquire(signal)).toBeNull();
+  });
+
+  it('does not note a window of Beekeeper’s own, whatever program it is of: the windows are not even looked at for it', async () => {
+    const { deps, state, calls } = world();
+    state.front = { ...notepad, own: true };
+    const context = createActiveContext(deps);
+    context.note();
+    expect(await context.acquire(signal)).toBeNull();
+    expect(calls).not.toContain('visible');
+  });
+
+  it('notes nothing of a window that the rules never let be looked at, as they are when the bar is shown, and not only when the task begins', async () => {
+    const { deps, state, calls } = world();
+    state.allowed = () => false;
+    const context = createActiveContext(deps);
+    context.note();
+    state.allowed = () => true;
+    expect(await context.acquire(signal)).toBeNull();
+    expect(calls).not.toContain('visible');
   });
 
   it('is the program of the last time that the bar was shown, and not of an earlier one', async () => {
@@ -367,4 +390,41 @@ describe('noting the program in front when the bar is shown', () => {
     plain.note();
     expect(await plain.acquire(signal)).toBeNull();
   });
+
+  it('names File Explorer only for a window that shows a folder: the desktop and the taskbars run in the same program, and are no program that the user opened (c-win 025413 F1)', async () => {
+    const shell = { ...notepad, id: '40', pid: 400, app: 'explorer.exe', title: '' };
+    const folder: ProbedWindow = { ...shell, id: '41', title: 'Downloads', folder: true };
+    for (const [front, told] of [
+      [folder, 'File Explorer'],
+      [shell, null],
+    ] as const) {
+      const { deps, state } = world();
+      state.front = front;
+      state.listed = [bar, front];
+      const context = createActiveContext(deps);
+      context.note();
+      expect((await context.acquire(signal))?.name ?? null).toBe(told);
+    }
+  });
+
+  it.each(['conhost.exe', 'cmd.exe', 'powershell.exe', 'pwsh.exe', 'windowsterminal.exe'])(
+    'never names a console or a shell (%s): it is held to the rule that Guardian holds the screen to, which never looks at them (c-win 025413 F2)',
+    async (app) => {
+      const rules = GuardianSchema.parse({});
+      const console: ProbedWindow = { ...notepad, id: '50', pid: 500, app, title: 'Command' };
+      const { deps, state } = world();
+      deps.mayLookAt = (window) =>
+        !isOffLimits(rules, { app: window.app ?? undefined, title: window.title });
+      state.front = console;
+      state.listed = [bar, console];
+      const context = createActiveContext(deps);
+      context.note();
+      expect(await context.acquire(signal)).toBeNull();
+      // The same rule lets a program through that it does not list.
+      state.front = notepad;
+      state.listed = [bar, notepad];
+      context.note();
+      expect((await context.acquire(signal))?.name).toBe('Notepad');
+    },
+  );
 });

@@ -8,6 +8,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
+  had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
+  the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
+  rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can

@@ -41,6 +41,8 @@ interface FakeWindow {
   unmeasurable?: boolean;
   /** The window of the store that is inside this frame. */
   core?: number;
+  /** The class of the window (`GetClassNameW`); none when the test does not say. */
+  className?: string;
 }
 
 interface FakeScreen {
@@ -79,6 +81,8 @@ function fake(screen: FakeScreen) {
   const opens = new Map<number, number>();
   const asked: bigint[] = [];
   const focused: number[] = [];
+  /** The windows whose class was asked for. */
+  const classAsked: number[] = [];
   /** What a handle is of: the process that the question that opened it found, which a number that is given to another does not change. */
   const processAt = (handle: number): { image: string | undefined; began: number | undefined } => {
     const turn = Math.floor((handle - 9000) / HANDLE_TURN);
@@ -149,6 +153,12 @@ function fake(screen: FakeScreen) {
       return window?.exStyle ?? (window?.clickThrough === true ? 0x80020 : 0x80);
     },
     findWindowExW: (parent) => byHandle(parent)?.core ?? 0,
+    getClassNameW: (handle, name, max) => {
+      classAsked.push(handle);
+      // As Windows copies the name of a class: at most max - 1 characters, and the number copied is what comes back.
+      const className = byHandle(handle)?.className ?? '';
+      return name.write(className.slice(0, Math.max(0, max - 1)), 0, 'utf16le') / 2;
+    },
     dwmGetWindowAttribute: (handle, attribute, value) => {
       const window = byHandle(handle);
       if (attribute === 14) {
@@ -193,7 +203,7 @@ function fake(screen: FakeScreen) {
       return 1;
     },
   };
-  return { win32, closed, opened, times, asked, focused };
+  return { win32, closed, opened, times, asked, focused, classAsked };
 }
 
 function probeOf(screen: FakeScreen, ownImages: readonly (string | null)[] = [SELF_IMAGE]) {
@@ -857,6 +867,52 @@ describe('the window in front, read at once', () => {
   });
 });
 
+describe('a window of File Explorer that shows a folder (c-win 025413 F1)', () => {
+  // As Windows reports it, with its capitals.
+  const EXPLORER = 'C:\\Windows\\Explorer.EXE';
+  const shell = (className: string, handle = 40): FakeWindow => ({
+    handle,
+    pid: 400,
+    title: '',
+    className,
+  });
+  const images = { 400: EXPLORER, 100: NOTEPAD_IMAGE };
+
+  it.each(['CabinetWClass', 'ExploreWClass'])(
+    'is told as one by its class (%s), for the window in front and in the list alike',
+    async (className) => {
+      const { probe } = probeOf({ stack: [shell(className)], images, front: 40 });
+      expect(probe.foregroundNow?.()).toMatchObject({ app: 'explorer.exe', folder: true });
+      expect((await probe.visible(signal))?.[0]).toMatchObject({ folder: true });
+    },
+  );
+
+  it.each([
+    ['the desktop', 'Progman'],
+    ['the desktop behind the icons', 'WorkerW'],
+    ['the taskbar', 'Shell_TrayWnd'],
+    ['the taskbar of another screen', 'Shell_SecondaryTrayWnd'],
+    ['the box of Run', '#32770'],
+    ['a class that only begins like a folder’s', 'CabinetWClassX'],
+    ['no class that Windows will say', ''],
+  ])('is no folder window for %s', (_what, className) => {
+    const { probe } = probeOf({ stack: [shell(className)], images, front: 40 });
+    const front = probe.foregroundNow?.();
+    expect(front?.app).toBe('explorer.exe');
+    expect(front !== null && front !== undefined && 'folder' in front).toBe(false);
+  });
+
+  it('asks for the class of the windows of File Explorer only, and never calls another program’s window a folder', () => {
+    const { probe, classAsked } = probeOf({
+      stack: [{ ...NOTEPAD, className: 'CabinetWClass' }],
+      images,
+      front: 10,
+    });
+    expect(probe.foregroundNow?.()).not.toHaveProperty('folder');
+    expect(classAsked).toEqual([]);
+  });
+});
+
 describe('the probe of this PC', () => {
   it('tells nothing off Windows, and loads nothing', async () => {
     const load = vi.fn();
@@ -1011,6 +1067,7 @@ describe('the probe of this PC', () => {
         'CloseHandle',
         'DwmGetWindowAttribute',
         'FindWindowExW',
+        'GetClassNameW',
         'GetAncestor',
         'GetForegroundWindow',
         'GetProcessTimes',
@@ -1028,7 +1085,7 @@ describe('the probe of this PC', () => {
         'WindowFromPhysicalPoint',
       ].sort(),
     );
-    expect(Object.keys(bound)).toHaveLength(18);
+    expect(Object.keys(bound)).toHaveLength(19);
   });
 
   it('asks Windows when a process began through the four times of a process, of which the first is the one that it reads, as the native call is declared', () => {

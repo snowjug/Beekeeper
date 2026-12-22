@@ -836,9 +836,22 @@ The page of steps 7 and 13 (save it as `check.html`; every name is as the browse
 
 #### VI-12: Automatically understand the active application's context
 
-This is a request and not something that happens by itself: ask `which buttons are in this window` in four programs you
-use (a text editor, a mail program, a browser, a file manager) and write down for each what was understood of it (the
+This has two parts. First, a request: ask `which buttons are in this window` in four programs you use (a text editor, a mail program, a browser, a file manager) and write down for each what was understood of it (the
 title, the program, the controls, the words in view) and what was missed.
+
+Second, the name of the program that is told by itself (off by default). Set up: **Plan tasks** and **Let tasks use the screen** on with the engine downloaded, Guardian's **Your screen** on **Always**, **Tell tasks which
+program you were in** on (Settings > AI > Using the screen) and a model that can call tools.
+
+1. Quit Beekeeper and start it again: the first time that the bar is shown after a start, nothing is noted (that loads the library that reads windows). Show the bar and close it once. Then click into Notepad with some text, open the bar and ask
+   `check which program I was just in and say it in one word, without looking at the screen`. The task answers "Notepad" and its card says "Told the model which program was in front: Notepad." Ask the same in Edge, in Word
+   and in the Calculator: each is named as Beekeeper calls it.
+2. Click into a folder window of File Explorer, open the bar and ask: "File Explorer". Then click the empty desktop, open the bar and ask, and then the same after a click on the taskbar: the card says nothing of a program,
+   and the answer does not claim one. (A window of the Control Panel is a window of File Explorer to Windows and is told as it.)
+3. In a Command Prompt, in Windows Terminal, in a password manager, in a program that Beekeeper has no name for and in a window that a rule of yours in Guardian says never: the card says nothing. The same when
+   Beekeeper's own Settings have the keys as the bar is opened, also just after Notepad.
+4. Pin the Calculator on top ("Always on top") and click into Notepad, then open the bar and ask: "Notepad", the one that had the keys, not the pinned one.
+5. Open the bar over Notepad and ask only after more than two minutes: nothing is told. With the switch off, with **Your screen** on "Ask for each task" or "Never", and in a private session: nothing is told either.
+6. The manual check that `npm run verify:windows` prints under "Manual checks" for VI-12: do it as its text says.
 
 #### VI-13: Provide interactive, step-by-step visual guidance
 

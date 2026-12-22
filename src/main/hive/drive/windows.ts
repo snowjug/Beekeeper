@@ -37,6 +37,11 @@ export interface ProbedWindow {
    * recently that one was in front. Absent for a window that is not.
    */
   topmost?: boolean;
+  /**
+   * A window of File Explorer that shows a folder. The process of File Explorer (`explorer.exe`) runs the desktop and the taskbars of Windows as well, which show no folder and are no program that
+   * the user opened. Absent for every other window.
+   */
+  folder?: boolean;
 }
 
 export interface WindowProbe {
