@@ -211,6 +211,8 @@ describe('what is kept from the model', () => {
     ['read in pieces with the hyphen on its own', 'a-b', ['a', '-', 'b', 'Help'], [0, 2]],
     ['read with a dash for its hyphen', 'a-b', ['Say a–b', 'Save'], [0]],
     ['read with a dash for its hyphen at a line end', 'a-b', ['a—', 'Help', 'b'], [0, 2]],
+    ['read with hyphens around its first part', 'a-b', ['See -a-', 'b', 'Open'], [0, 1]],
+    ['and not beside a dash of another line', 'a-b', ['Home - Page', 'a', 'b'], []],
     ['and not two words that nothing shows to be broken', 'a-b', ['a', 'Help', 'b'], []],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
   ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {

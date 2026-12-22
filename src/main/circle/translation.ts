@@ -90,6 +90,8 @@ const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
 /** The blank before a hyphen that stands apart, as the OCR reads "a - b". */
 const SPACED_HYPHEN = /\s+(?=\p{Pd})/gu;
+/** A piece that is only a hyphen. */
+const LONE_HYPHEN = /^\s*\p{Pd}+\s*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
 const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
 
@@ -144,15 +146,24 @@ interface Word {
   parts: string[];
 }
 
+const shortWords = (pieces: readonly string[]): Word[] =>
+  pieces.flatMap((piece, index) =>
+    wordsOf(piece).map((word) => ({
+      index,
+      broken: BROKEN_VALUE.test(word),
+      continues: CONTINUES_VALUE.test(word),
+      parts: unbroken(word).split(BETWEEN),
+    })),
+  );
+
 /**
  * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
  * a word, or as the two parts that a line broke it in, in whatever order. A hyphen shows the break: one that ends the
- * first part, begins the rest, or stands on its own.
+ * first part or begins the rest, or one that was read `apart`, as a piece of its own.
  */
-function piecesWithShort(words: readonly Word[], value: string): number[] {
+function piecesWithShort(words: readonly Word[], value: string, apart: boolean): number[] {
   const holding = (part: string) => words.filter((word) => word.parts.includes(part));
   const found = holding(value);
-  const apart = words.some((word) => word.broken && word.continues && word.parts.join('') === '');
   for (let at = 1; at < value.length; at += 1) {
     const starts = holding(value.slice(0, at));
     const ends = holding(value.slice(at));
@@ -214,16 +225,13 @@ export function sensitivePieces(
     if (wordsOf(text).some(isHidden) || joined[index]!.some((word) => holding.has(word)))
       found.add(index);
   });
-  const words = pieces.flatMap((piece, index) =>
-    wordsOf(piece.replace(SPACED_HYPHEN, '')).map((word) => ({
-      index,
-      broken: BROKEN_VALUE.test(word),
-      continues: CONTINUES_VALUE.test(word),
-      parts: unbroken(word).split(BETWEEN),
-    })),
-  );
-  for (const value of short) {
-    for (const index of piecesWithShort(words, value)) found.add(index);
+  const apart = pieces.some((piece) => LONE_HYPHEN.test(piece));
+  // The words as they are, and with a hyphen that stands apart joined to the word before it: each on its own.
+  for (const read of [pieces, pieces.map((piece) => piece.replace(SPACED_HYPHEN, ''))]) {
+    const words = shortWords(read);
+    for (const value of short) {
+      for (const index of piecesWithShort(words, value, apart)) found.add(index);
+    }
   }
   return found;
 }
