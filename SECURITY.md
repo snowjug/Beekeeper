@@ -214,9 +214,10 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. Before each erase a file of its own beside the folder (`context.erase`) is given a new random token, which every document written after it carries. While that mark is there and the
-  document does not carry its token (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the mark cannot
-  be read. A mark that could not be taken away after the erase does not hold back a later document, which carries its token.
+  newest turn that may not be kept. Before each erase a new empty file is made beside the folder (`context.erase.<random>`), and every document written after names the marks that are there. While a mark that the
+  document does not name is there (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the folder cannot
+  be listed or a mark names nothing. A mark that could not be taken away after the erase does not hold back a later document, which names it, and a program that holds an older mark does not stop a new one being made.
+  (Best effort only when no new mark can be made and both ways of erasing fail.)
   At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)

@@ -1194,8 +1194,8 @@ follow-ups of the other steps need the real service and folders. `npm run verify
 8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
    `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
    conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
-9. With the switch on, ask something, then keep the erase mark from being removed (in PowerShell:
-   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context.erase", 'OpenOrCreate', 'Read', 'ReadWrite')`), start a private session and end it, ask `weather in Paris`, quit from the tray, start again and ask
+9. With the switch on, ask something, then hold a mark so that it cannot be removed (in PowerShell:
+   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context.erase.test", 'OpenOrCreate', 'Read', 'ReadWrite')`), start a private session and end it, ask `weather in Paris`, quit from the tray, start again and ask
    `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
 
 ## HiveMemory
