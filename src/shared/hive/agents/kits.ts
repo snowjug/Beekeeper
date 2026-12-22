@@ -210,6 +210,9 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'arrange_windows',
   // The plug-ins that the user approved (AG-17) ask sites for answers: no bee has them.
   'use_plugin',
+  // Changing a file of the project folder (AG-07b) is the Queen's: the Developer Bee reads it and says what to change.
+  'project_edit',
+  'project_create',
 ];
 
 /**

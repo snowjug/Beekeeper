@@ -795,7 +795,7 @@ architecture is built around "renderers cannot do anything the main process has 
   from the step that it looks at. A picture that you circle and ask about goes as you chose it, and a switch that is turned on while a task runs covers what comes after, not what the task has seen. It finds only what has a shape that it knows, and OCR can miss or misread a word, so
   it is a help and not a promise: a password that has no name beside it is not found.
 - **A task can read the files of one project folder, which may be hostile (AG-07).** With **Let tasks read a project folder** on (Settings > AI, off until you switch it on) and a folder chosen, the tools `project_list`,
-  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed or run. A project that was cloned or downloaded can
+  `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is run, and nothing is changed unless the second switch below is on. A project that was cloned or downloaded can
   hold any name, any link and any text, so both are held to rules. The folder is named by the folder window of the main process, never by a page (a page can only take it away): a folder of this PC (not a share, not a
   drive that is not known to be local), never a drive, the profile or a folder above it, one that holds, is or lies in a place that agents are kept out of (`protectedPaths`), or one in a folder of keys or of a version control, and
   reached through no link and leading where it says (a junction put on the way after it was looked at, and a drive that stands for another folder, are refused; a protected place that is itself a link is also held to
@@ -809,8 +809,13 @@ architecture is built around "renderers cannot do anything the main process has 
   data:** it is given to the model in a block of a file, scanned for orders like all that is read, and the request is tainted from the first read (`project-files`), so that every step that changes something asks, a look-up
   on the internet asks and says that it sends what it looks up, and what the Developer Bee found is not handed, by name, to a bee that goes on the internet (the planner's own note for a bee is not checked
   for where its words came from). The audit log says "Read a file of the project", never its name or
-  what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
+  what was searched for. **Changing files is a second switch** (**Let tasks change files of that folder**, off): the Queen may then replace whole lines of a file, or make a new one (`project_edit`,
+  `project_create`; the Developer Bee only says what to change). Each change is a `file.write` step, refused in read-only and suggest-only mode, asked in the one native window of the app with every line that is
+  taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. It is written only to what a read would give,
+  through the handle that was checked, only when those lines are there exactly once and the file did not change meanwhile; a new file is made only where nothing is. The question says when the file can run as
+  a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
+  A change is written over the file in place, so a failure in the middle of a write can leave it part old and part new.
 - **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
   approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
   instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
@@ -1463,7 +1468,7 @@ architecture is built around "renderers cannot do anything the main process has 
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,
   `CanIncludeInClipboardHistory`, `CanUploadToCloudClipboard`, which password managers set; they count by being there, whatever they hold) wins before anything else; an owner of the copy, or a program
   in front, that Windows will not name means a copy of unknown origin and is not kept; a copy of Beekeeper's own process is not kept; a program of Guardian's never-touch list (password managers, the
-  shells, the registry editor, Task Manager) and a program that your rules for apps say **never** or **ask** about (by name, and by a word of its caption, which is the owner's own only when the owner
+  shells, the registry editor, Task Manager) and a program that your rules for apps say **never** or **ask** about (by name, also as Windows shows it: "Google Chrome" is chrome.exe, and by a word of its caption, which is the owner's own only when the owner
   is the window in front) is not kept. Then the text: not text (a picture, files), blank, longer than 20,000 characters, anything that `looksSecret` knows (tokens, keys, `password=`) and a number of a
   payment card (13 to 19 digits that pass the card check, written solid or in groups apart by blanks of any kind (a space, a tab, a line break, a non-breaking space) or by a dash of any kind) are not kept. The questions to Windows are the number that counts the changes of the clipboard, its owner and whether a
   format is there: none opens the clipboard, so a program that has it open is not disturbed. What is on the clipboard when the history is switched on, or when a private session ends, is never recorded
@@ -1501,6 +1506,17 @@ architecture is built around "renderers cannot do anything the main process has 
   shown as plain text (nothing in it can be clicked), says when it holds a web or email address that your text did not, and reaches the clipboard only by Copy or "copy that"; a cut answer cannot be copied,
   and the history of the bar keeps only that it was done. **What it does not cover:** a model may write what the copied text tells it to, so read an answer before you use it; a secret without a known shape
   is sent like any text; and a copy that a dictation paste restored is one of Beekeeper's own, so the mark of a password manager on the copy before it is gone. Not yet seen on Windows.
+- **Everyday tools (HiveTools): pasting what was copied into another app (TO-18).** It is off until you turn it on (Settings > Tools > Paste into other apps). It is a command of the bar only, for no model or task,
+  and the words have to name the clipboard or an item of the history's list, and an app. The app is found by the name of its program (or a known name of it, "word" for winword.exe), never by the title of a window,
+  and the frontmost of its windows is taken; a minimized or missing one is said so. Nothing is pasted into a terminal (by its program or by its window class, whatever runs in it), a remote desktop or a virtual
+  machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or a program that
+  runs as administrator (Windows would drop the keys); an editor with a terminal inside takes one line at most. Guardian's rules for apps, read-only mode and its sign-in and payment warnings are asked as for a
+  step of a task (`pasteRules`), but not the clipboard permission of the tasks: you asked for this one. The copy is read through the same gate as rewriting it (TO-05). **Nothing happens before the yes** to a
+  card that shows the window, how much and how it begins; at the yes the window (its process, program and title), the rules, the switch, read-only mode and the copy (the clipboard's change number, or the item)
+  are looked at again, and the keys are sent only while that window is in front and the clipboard holds what was shown. Your clipboard is not written again (Ctrl+V pastes what is there); an item of the history is
+  put on the clipboard and left there. The audit log gets the program and the number of characters before anything is done (nothing is pasted when it cannot be written), never the text. **What it does not cover:**
+  Beekeeper cannot see where the cursor is, so a paste can go to a browser's address bar (its suggestions get the text) or a chat box, and it cannot tell that a paste landed ("I pressed Ctrl+V"). Not yet seen on
+  Windows.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
   (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows
   (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, only while the switch is on, and kept in memory for ten minutes; a window that cannot be told,

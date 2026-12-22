@@ -42,6 +42,7 @@ describe('the switches of the everyday tools', () => {
         'searchReminders',
         'searchWorkspaces',
         'summaries',
+        'transfer',
         'windows',
         'workspaces',
       ].sort(),

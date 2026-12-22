@@ -9,7 +9,6 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import { TRANSLATE_LANGUAGES } from '@shared/circle/translate';
 import {
   addsAddress,
-  checkCopySource,
   checkCopyText,
   type SourceRefusal,
   type TextRefusal,
@@ -19,6 +18,7 @@ import {
 import type { ChatMessage, ChatRequest, FinishReason } from '../../../ai/chat';
 import { describeFailure } from '../../../ai/errors';
 import { CLOUD_CHARS, LOCAL_CHARS, type SummaryModels } from '../files/summaries/engine';
+import { readCurrentCopy } from './currentCopy';
 import type { ClipboardHistory } from './history';
 import type { ClipboardProbe, ClipboardText } from './ports';
 
@@ -173,23 +173,8 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
 
   /** The text of the copy that is on the clipboard now. */
   async function current(): Promise<{ text: string } | Refused> {
-    await deps.probe.ready?.();
-    const sequence = deps.probe.sequence();
-    if (sequence === null) return refused('unreadable');
-    const why = checkCopySource({
-      owner: deps.probe.owner(),
-      excluded: deps.probe.excluded(),
-      selfPid: deps.selfPid,
-    });
-    if (why !== null) return refused(why);
-    let text: string;
-    try {
-      text = await deps.text.read();
-    } catch {
-      return refused('read-failed');
-    }
-    // The owner, the formats and the text are of one copy only when the number did not change while they were read.
-    return deps.probe.sequence() === sequence ? { text } : refused('changed');
+    const copy = await readCurrentCopy(deps);
+    return copy.ok ? { text: copy.text } : refused(copy.reason);
   }
 
   function item(number: number): { text: string } | Refused {

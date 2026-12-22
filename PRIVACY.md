@@ -304,6 +304,10 @@ clipboard item 2 into Hindi"): the one text is read then, given to one model tha
 model read what you ask about" on as well, "Keep questions on this PC" off, and after your yes to a question that shows how much and how it begins. What a password manager copied, what a program marked as not to be
 recorded and what looks like a password, a key or a card number is not read. The history of what you asked, when you keep it, holds your words and that it was done, never the text or the answer.
 
+Pasting what you copied into another app (Settings > Tools > Paste into other apps, off until you turn it on) works when you ask in the bar ("paste what I copied into Notepad"): you are shown the window and the
+beginning of the text and asked first, and Beekeeper presses Ctrl+V in that window. Nothing is kept by it, and nothing is sent to a model or anywhere else; the program that you paste into gets the text, as when you
+paste yourself. The log of Guardian says which program and how many characters, never the text.
+
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
 an hour: which windows, and where each stood before and after), and is gone when you switch it off, when a private session ends and when Beekeeper closes. It reads the names of the programs of your windows
@@ -471,7 +475,7 @@ task) like the words that you can see. A computer that reaches the internet thro
 With **Let tasks read a project folder** on (Settings > AI > Tasks with several steps; off until you switch it on, and with nothing to read until you choose the folder), a task may list, read and search the
 files of that one folder: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each
 task). The folder is chosen with the folder window of Windows, and must be on a drive of this PC: never a whole drive, your profile folder or a place that Beekeeper keeps agents out of. Nothing in it is
-changed or run. Files whose names say that they hold passwords or keys (`.env`, private keys, credential files and the like), folders of installed or built files and of version control, links, files that
+run, and a file is changed only with **Let tasks change files of that folder** on as well (off), each change confirmed in a window of Windows that shows every line. Files whose names say that they hold passwords or keys (`.env`, private keys, credential files and the like), folders of installed or built files and of version control, links, files that
 Windows hides or keeps only in the cloud, files over 512 KB and files that are not text are not read. What is read (the names, and the lines that the task asked for, at most about 11,000 characters for
 each step) goes to the language models that plan the task, their fallbacks too: with a model in the cloud this leaves this PC, and "Keep questions on this PC" keeps it here. With **Hide passwords and card
 numbers from tasks** on, those that have a shape Beekeeper knows are replaced by a label in what is read. Nothing of the files is kept on the disk; the audit log says that a file of the project was read

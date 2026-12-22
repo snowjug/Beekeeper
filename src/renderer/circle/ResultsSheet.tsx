@@ -304,10 +304,14 @@ export function AiAnswer({ ai }: { ai: AiState }) {
   );
 }
 
-function announcement(status: string, text: string, translation: TranslateState['status']): string {
+function announcement(status: string, text: string, translate: TranslateState): string {
   // Said here, outside the results, because they are put away as soon as a translation is shown.
-  if (translation === 'working') return 'Translating';
-  if (translation === 'done') return 'Translated. The translation is drawn over the screen.';
+  if (translate.status === 'working') return 'Translating';
+  if (translate.status === 'done') {
+    return translate.drawn?.boxes.length === 0
+      ? 'Translated. The translation is in the results.'
+      : 'Translated. The translation is drawn over the screen.';
+  }
   if (status === 'loading') return 'Reading the text in your selection';
   if (status === 'done')
     return text === '' ? 'No text found' : `Found ${text.length} characters of text`;
@@ -322,7 +326,7 @@ export function ResultsSheet() {
   const selection = useCircleStore((state) => state.selection);
   const ocr = useCircleStore((state) => state.ocr);
   const aiAvailable = useCircleStore((state) => state.session?.aiAvailable ?? false);
-  const translation = useCircleStore((state) => state.translate.status);
+  const translation = useCircleStore((state) => state.translate);
 
   return (
     <>

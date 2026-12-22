@@ -286,6 +286,56 @@ describe('Let tasks read a project folder', () => {
     expect(button('Remove folder')).toBeInTheDocument();
     h.stop();
   });
+
+  const edits = (): HTMLElement | null =>
+    within(card()).queryByRole('switch', { name: 'Let tasks change files of that folder' });
+
+  it('offers changes only with reading on and a folder chosen', async () => {
+    const noFolder = await mount(
+      withAi({ llmProviders: [OLLAMA], agentEnabled: true, agentDeveloper: true }),
+    );
+    expect(edits()).toBeNull();
+    noFolder.h.stop();
+    noFolder.unmount();
+
+    const notReading = await mount(
+      withAi({
+        llmProviders: [OLLAMA],
+        agentEnabled: true,
+        developerFolder: 'C:\\Users\\Ana\\code\\shop',
+      }),
+    );
+    expect(edits()).toBeNull();
+    notReading.h.stop();
+  });
+
+  it('keeps changes off, saves that switch alone, and says that each change is confirmed first', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount(
+      withAi({
+        llmProviders: [OLLAMA],
+        agentEnabled: true,
+        agentDeveloper: true,
+        developerFolder: 'C:\\Users\\Ana\\code\\shop',
+      }),
+    );
+    const change = edits() as HTMLElement;
+
+    expect(change).not.toBeChecked();
+    expect(within(card()).getByText(/confirmed it in a window of Windows/)).toBeInTheDocument();
+    expect(within(card()).getByText(/Nothing in the folder is changed or run/)).toBeInTheDocument();
+    await user.click(change);
+
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentDeveloperEdits: true } }]),
+    );
+    expect(change).toBeChecked();
+    expect(
+      within(card()).getByText(/a file is changed only after you confirmed it\./),
+    ).toBeInTheDocument();
+    expect(within(card()).queryByText(/Nothing in the folder is changed or run/)).toBeNull();
+    h.stop();
+  });
 });
 
 describe('The Guardian Bee', () => {

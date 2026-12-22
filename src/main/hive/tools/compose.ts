@@ -4,7 +4,7 @@
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
 import { win32 } from 'node:path';
-import { isOffLimits, type AppRule } from '@shared/guardian/policy';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
@@ -27,6 +27,7 @@ import { registerPaletteHandlers } from './palette/handlers';
 import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
+import { createClipboardTransfer, type TransferDeps } from './clipboard/transfer';
 import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
@@ -82,6 +83,8 @@ export interface HiveToolsDeps {
   palette?: PalettePorts;
   /** What rewriting and translating what was copied needs (TO-05) besides the clipboard's own ports: the models and the audit log. Without it the command says that it is off. */
   writing?: Pick<WritingDeps, 'models' | 'audit'>;
+  /** What pasting what was copied into another app needs (TO-18) besides the clipboard's own ports: the windows, the keys, Guardian's rules and the audit log. Without it the command says that it is off. */
+  transfer?: Pick<TransferDeps, 'windows' | 'pasteKeys' | 'programsOfName' | 'mayPaste' | 'audit'>;
 }
 
 /** Whether a model in the cloud may be given the words of the user's documents or clipboard: the switch of Settings > Tools, and not "Keep questions on this PC". */
@@ -133,18 +136,6 @@ const realSchedule = (run: () => void, ms: number): (() => void) => {
   const timer = setTimeout(run, ms);
   return () => clearTimeout(timer);
 };
-
-/** The rules for apps, each "Never touch" one also by the programs that its name stands for: a rule may call an app as Windows shows it ("Google Chrome"), and a window is told by its file ("chrome"). */
-function rulesByProgram(
-  rules: readonly AppRule[],
-  programsOf: (app: string) => readonly string[],
-): AppRule[] {
-  return rules.flatMap((rule) =>
-    rule.access === 'never'
-      ? [rule, ...programsOf(rule.app).map((app) => ({ ...rule, app }))]
-      : [rule],
-  );
-}
 
 /** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
 export interface WorkspacesDeps {
@@ -307,6 +298,18 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
           readOnly: () => deps.settings().guardian.readOnly,
           isPrivate: deps.clipboard.isPrivate,
         });
+  const transfer =
+    deps.transfer === undefined || deps.clipboard === undefined
+      ? undefined
+      : createClipboardTransfer({
+          ...deps.transfer,
+          probe: deps.clipboard.probe,
+          text: deps.clipboard.text,
+          selfPid: deps.clipboard.selfPid,
+          ...(clipboard === undefined ? {} : { history: clipboard }),
+          enabled: () => deps.settings().tools.transfer,
+          isPrivate: deps.clipboard.isPrivate,
+        });
   const windows =
     deps.windows === undefined
       ? undefined
@@ -373,15 +376,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     // Guardian's rules for apps as they stand at the window that a task is about to change (they may have changed since the question was asked).
     mayTouch: ({ app, title, titleCut }) =>
-      !isOffLimits(
-        {
-          appRules: rulesByProgram(
-            deps.settings().guardian.appRules,
-            deps.windows?.programsOf ?? (() => []),
-          ),
-        },
-        { app, title, titleCut },
-      ),
+      !isOffLimits(deps.settings().guardian, { app, title, titleCut }, deps.windows?.programsOf),
   });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
@@ -425,6 +420,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(writing === undefined ? {} : { writing }),
+      ...(transfer === undefined ? {} : { transfer }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
       ...(focus === undefined ? {} : { focus }),
@@ -444,6 +440,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       changes?.endPrivateSession();
       summaries?.endPrivateSession();
       writing?.endPrivateSession();
+      transfer?.endPrivateSession();
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
       palette?.end();
