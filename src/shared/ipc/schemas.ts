@@ -32,7 +32,7 @@ import { paletteEventSchemas, paletteInvokeSchemas } from './areas/palette.contr
 import { pluginsInvokeSchemas } from './areas/plugins.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
-import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
+import { suggestionsEventSchemas, suggestionsInvokeSchemas } from './areas/suggestions.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
 import { workspacesEventSchemas, workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
@@ -331,6 +331,7 @@ export const eventSchemas = {
   ...driveEventSchemas,
   ...memoryEventSchemas,
   ...learnedEventSchemas,
+  ...suggestionsEventSchemas,
   ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,

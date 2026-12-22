@@ -67,7 +67,7 @@ export class SuggestService {
     return { id: offer.id, kind: 'preferences' };
   }
 
-  /** The switch of the user was turned on or off, or a private session began or ended: what was offered is not what the user turned on or saw, and nothing that waits for the disk is kept for it. */
+  /** The switch of the user was turned on or off, read-only mode began, or a private session began or ended: what was offered is not what the user turned on or saw, and nothing that waits for the disk is kept for it. */
   switched(): void {
     this.held = null;
     this.turned += 1;

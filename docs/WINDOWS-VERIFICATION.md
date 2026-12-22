@@ -1398,7 +1398,8 @@ and read again after the program is made again, on the real file system of Windo
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
 7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
-   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day.
+   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day. With a card showing on a
+   pinned bar, switch Settings > Guardian > **Read-only mode** on: the card goes at once.
 8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
 ### ME-03: Remember previous conversations
