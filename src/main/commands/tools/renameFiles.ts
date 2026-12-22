@@ -45,6 +45,7 @@ export const renameFilesCommand = defineCommand<RenameWords>({
   group: 'productivity',
   title: 'Rename files in a folder',
   icon: 'app',
+  readsQuotedText: true,
   examples: [
     'Rename the photos in my pictures folder: replace "IMG" with "Holiday"',
     'Rename my files in downloads to lowercase',

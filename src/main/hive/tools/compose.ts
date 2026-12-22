@@ -13,6 +13,7 @@ import { createFileChanges, type AuditNote, type HoldReason } from './files/chan
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
 import type { FileOpsPort } from './files/changes/ports';
 import { createPlanStore } from './files/changes/store';
+import { createFileChangeTools } from './files/changeTools';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import type { ToolFamily } from './family';
@@ -237,10 +238,14 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
           ...(deps.focus.logger === undefined ? {} : { logger: deps.focus.logger }),
         });
 
+  // The tools that change the files of the user: always made (the kits of the bees name them, and a test names every tool that there is), offered only when the engine is there and the switch is on.
+  const changeTools = createFileChangeTools(changes?.service, () => deps.files.roots());
+
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
-  const switchOf = new Map<string, ToolsSwitch>(
-    fileTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'files']),
-  );
+  const switchOf = new Map<string, ToolsSwitch>([
+    ...fileTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'files']),
+    ...changeTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'fileChanges']),
+  ]);
 
   return {
     services: {
@@ -253,10 +258,11 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     family: {
       id: 'tools',
-      tools: [...fileTools.tools],
-      modules: [...fileTools.modules],
+      tools: [...fileTools.tools, ...changeTools.tools],
+      modules: [...fileTools.modules, ...changeTools.modules],
       visible: (tool) => {
         const feature = switchOf.get(tool.name);
+        if (feature === 'fileChanges' && changes === undefined) return false;
         return feature !== undefined && deps.settings().tools[feature];
       },
     },

@@ -8,7 +8,7 @@ import { describe, expect, it } from 'vitest';
 import { toolDefinition } from '@main/hive/tools/types';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import { call, done, text } from '../tools/support/queenHarness';
-import { machine, setup, START, GIB, type Setup } from './support';
+import { gap, machine, setup, START, GIB, type Setup } from './support';
 import { ALLOW_LOOK, queenFor, run, steps, toldAfter, toolNames } from './queenSupport';
 import type { CloseOutcome } from '@main/hive/doctor/ports';
 import { runContext } from '../../commands/helpers';
@@ -230,6 +230,47 @@ describe('what a model may not do', () => {
     ).toHaveLength(1);
     expect(s.world.closes).toEqual([]);
     expect(steps(built)[1]).toMatchObject({ state: 'declined' });
+  });
+
+  // c-adv 021735 F2: a check that could not read the programs took the offers back, and what was measured next had other numbers: the question is the same question all the same.
+  it('is not asked again, under a new id and with other numbers, after a check that could not read the programs', async () => {
+    const s = setup();
+    let reads = 0;
+    s.world.onRead = (part) => {
+      if (part !== 'programs') return;
+      reads += 1;
+      if (reads === 2) s.world.override = { programs: gap('programs', 'timeout') };
+      else {
+        s.world.override = {};
+        if (reads === 3) {
+          const [chrome, ...rest] = s.world.world.programs;
+          if (chrome !== undefined) {
+            s.world.world.programs = [
+              { ...chrome, workingSetBytes: chrome.workingSetBytes + GIB / 2 },
+              ...rest,
+            ];
+          }
+        }
+      }
+    };
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('check_pc', {}, 'c'), done],
+      [call('check_pc', {}, 'd'), done],
+      [call('apply_fix', { fix: 'f2' }, 'e'), done],
+      [text('I left it as it is.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title === 'Close chrome' ? 'declined' : 'approved');
+    await run(built);
+    expect(toldAfter(built, 4)).toContain('- f2: Close chrome.');
+    expect(toldAfter(built, 5)).toContain('You already said no to this step for this request');
+    expect(
+      built.approvals.asked.filter((asked) => asked.prompt.title === 'Close chrome'),
+    ).toHaveLength(1);
+    expect(s.world.closes).toEqual([]);
   });
 
   it('does not look at the PC when the user does not allow it, and nothing is read', async () => {

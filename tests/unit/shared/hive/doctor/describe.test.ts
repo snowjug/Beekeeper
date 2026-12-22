@@ -341,7 +341,7 @@ describe('the words of a check of the network', () => {
 
   it('says what a check of the network did not look at: the internet itself, and how to have it looked at', () => {
     expect(describeNotTested(true)).toBe(
-      'Not tested by this check: the internet itself. The tool test_internet tests it.',
+      'Not tested by this check: the internet itself. The tool test_internet tests it, when what the user says is about the connection.',
     );
     expect(describeNotTested(false)).toMatch(
       /^Not tested: the internet itself\. The internet checks are switched off; the user can switch them on in Settings > Doctor/,

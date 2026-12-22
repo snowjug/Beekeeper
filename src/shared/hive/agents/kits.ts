@@ -187,6 +187,10 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'check_startup',
   'check_services',
   'explain_error',
+  // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
+  'plan_organize_files',
+  'plan_rename_files',
+  'apply_file_plan',
 ];
 
 /**

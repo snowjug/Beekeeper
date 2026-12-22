@@ -500,7 +500,7 @@ describe('useAppearance', () => {
     const info = deferred<typeof APP_INFO>();
     fake.handle('app:info', () => info.promise);
     const { result } = renderHook(() => useAppearance(fake.bridge));
-    act(() => fake.emit('theme:changed', { theme: 'light' }));
+    act(() => fake.emit('theme:changed', { theme: 'light', accent: '#ffb300', seq: 2 }));
     info.resolve({ ...APP_INFO, theme: 'dark', material: 'none' });
     await flush();
     expect(result.current).toEqual({ theme: 'light', material: 'none' });

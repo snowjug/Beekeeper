@@ -26,7 +26,7 @@ export interface StudioControllerDeps {
   platform: Pick<
     StudioPlatform,
     | 'cursorDisplay'
-    | 'isDark'
+    | 'appearance'
     | 'onDisplayChange'
     | 'writeClipboardImage'
     | 'revealInFolder'
@@ -368,6 +368,7 @@ export class StudioController implements SessionAccess {
     record: SessionRecord,
     settings: StudioSettings = this.deps.settings(),
   ): StudioSession {
+    const look = this.deps.platform.appearance();
     return {
       id: record.id,
       imageUrl: `${APP_ORIGIN}/capture/${record.id}.png`,
@@ -381,7 +382,9 @@ export class StudioController implements SessionAccess {
       aiAvailable: settings.aiAvailable,
       glowFrame: settings.capture.glowFrame,
       dismissAfterSeconds: settings.capture.dismissAfterSeconds,
-      theme: this.deps.platform.isDark() ? 'dark' : 'light',
+      theme: look.theme,
+      accent: look.accent,
+      appearanceSeq: look.seq,
     };
   }
 

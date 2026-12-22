@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
 import {
   WORKFLOW_CHANGE_REFUSALS,
+  type HistoryPage,
   type WorkflowChangeAnswer,
   type WorkflowItem,
   type WorkflowRunAnswer,
@@ -54,6 +55,20 @@ function workflow(n: number, over: Partial<WorkflowItem> = {}): WorkflowItem {
   };
 }
 
+/** The history as the page is told of it: off, with no run, unless the test says otherwise. */
+function historyOf(over: Partial<HistoryPage> = {}): HistoryPage {
+  return {
+    state: 'ready',
+    enabled: false,
+    dropped: 0,
+    total: 0,
+    runs: [],
+    trouble: [],
+    stamp: 'ready|0|0|',
+    ...over,
+  };
+}
+
 function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
   return {
     state: 'ready',
@@ -62,6 +77,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     dropped: 0,
     revision: 1,
     workflows: [],
+    history: historyOf(),
     confirming: false,
     ...over,
   };

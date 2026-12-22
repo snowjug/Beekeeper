@@ -24,7 +24,12 @@ import {
   describeRefusal,
 } from '@shared/hive/doctor/describe';
 import { FIX_KINDS, FIX_SPECS, guardedProgram } from '@shared/hive/doctor/fixes';
-import { asksWhatUses, wantsDoctor, wantsErrorExplained } from '@shared/hive/doctor/intent';
+import {
+  asksWhatUses,
+  wantsDoctor,
+  wantsErrorExplained,
+  wantsNetwork,
+} from '@shared/hive/doctor/intent';
 import { explainError } from '@shared/hive/doctor/errors';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
@@ -33,7 +38,7 @@ import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
 import { defineTool, type HiveTool } from '../tools/types';
-import { taskScope } from './proposals';
+import { effectKey, taskScope } from './proposals';
 import type { DoctorService } from './service';
 
 export const CHECK_TOOL = 'check_pc';
@@ -113,6 +118,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-check',
+        forgetting: service.forgetting,
         slots: { scope: taskScope(ctx.taskId) },
         gate: {
           kind: 'system.inspect',
@@ -137,6 +143,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-network',
+        forgetting: service.forgetting,
         slots: {},
         gate: { kind: 'system.inspect', summary: "Check this PC's network connection" },
         observationChars: 3000,
@@ -146,7 +153,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   const testInternet = defineTool({
     name: INTERNET_TOOL,
-    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on.`,
+    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on, and only for a request about the connection.`,
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {
@@ -157,6 +164,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-internet',
+        forgetting: service.forgetting,
         slots: {},
         // What it tells includes what the check of the network tells (the adapters, what Windows says of the connection, the proxy), so it is a look at this PC for Guardian, held to the
         // same permission (c-adv F1): "Never" refuses it and "Ask" asks, once for the task. Nothing of the task goes to the internet (the words that it asks are fixed and are said in the
@@ -185,6 +193,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-events',
+        forgetting: service.forgetting,
         slots: {},
         gate: { kind: 'system.inspect', summary: 'Check the system log of this PC' },
         observationChars: 3500,
@@ -205,6 +214,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-startup',
+        forgetting: service.forgetting,
         slots: { scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
         // The findings and the evidence, and up to eight fixes with what each will do: more than the usual short stretch, and all of it (a test holds the longest answer to this), so that what
@@ -227,6 +237,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-services',
+        forgetting: service.forgetting,
         slots: { topic: topic ?? 'all' },
         gate: { kind: 'system.inspect', summary: 'Check the services of Windows on this PC' },
         // The findings and the states of the services that were asked about, and what was not read at the end (a test holds the longest answer to this).
@@ -278,6 +289,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-apply',
+        forgetting: service.forgetting,
         slots: { scope, id: proposal.id, kind: proposal.kind, name: proposal.target.name },
         // The question is made of the offer, and what the audit log says is fixed: no word of a model is in either.
         gate: {
@@ -287,6 +299,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
           detail: proposal.preview.join(' '),
           // The program as the rules for apps name it: a rule of the user for it ("never touch it") holds for the change of its startup entry as for closing it.
           target: { programs: [guardedProgram(proposal.target)] },
+          // A check that could not read for once gives the same fix a new id: a no to it holds all the same, until the user says something new.
+          same: effectKey(proposal),
         },
       };
     },
@@ -446,8 +460,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     claims: (text, commandId) => enabled() && commandId === 'system-info' && asksWhatUses(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
-      // The tool that asks the internet is there only while the user has the internet checks on: a switch in Settings takes effect on the very next look-up.
-      if (tool.name === INTERNET_TOOL) return internetOn();
+      // The tool that asks the internet is there only while the user has the internet checks on (a switch in Settings takes effect on the very next look-up), and only for a request that is
+      // about the connection: the user was told that it runs when they say that the internet does not work. A workflow that they approved as a whole may run it too.
+      if (tool.name === INTERNET_TOOL) {
+        return internetOn() && (scope.replay === true || (scope.said ?? []).some(wantsNetwork));
+      }
       if (tool.name !== APPLY_TOOL) return true;
       // The way to take a fix up is shown once a check has offered one, and not before: an id is no one's to guess.
       return scope.taskId !== undefined && service.offered(taskScope(scope.taskId)).length > 0;

@@ -215,6 +215,8 @@ describe('events and idle', () => {
       maxSeconds: 60,
       earcons: true,
       theme: 'dark' as const,
+      accent: '#ffb300',
+      appearanceSeq: 1,
       hotkey: 'Alt+Shift+D',
     };
     pill.start(start);

@@ -135,6 +135,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     attach: (queen) => {
       service = new WorkflowService({
         store,
+        history,
         approvals,
         manager: queen.manager,
         describe: toolboxDescriber({

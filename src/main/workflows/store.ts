@@ -255,7 +255,9 @@ export class WorkflowStore {
           return { outcome: 'changed' };
         }
         this.changes += 1;
-        this.hold({ state: 'absent' });
+        // What has the name of the file now is looked at, and not taken for nothing: a file can have come in the place of the damaged one right after that was moved, and a list that did not
+        // hold it would be written over it at the next change.
+        this.hold(this.deps.file.load());
         this.notice();
         return { outcome: 'started' };
       },

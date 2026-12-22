@@ -12,6 +12,8 @@ const START: DictationStart = {
   maxSeconds: 60,
   earcons: false,
   theme: 'light',
+  accent: '#ffb300',
+  appearanceSeq: 1,
   hotkey: 'Alt+Shift+D',
 };
 
@@ -429,7 +431,7 @@ describe('what the main process reports', () => {
 
   it('follows the theme of the system', () => {
     const harness = setup();
-    harness.fake.emit('theme:changed', { theme: 'light' });
+    harness.fake.emit('theme:changed', { theme: 'light', accent: '#ffb300', seq: 2 });
     expect(document.documentElement.dataset['theme']).toBe('light');
   });
 });

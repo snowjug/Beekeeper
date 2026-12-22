@@ -27,6 +27,7 @@ import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel 
 import type {
   AiTestResult,
   AppInfo,
+  Appearance,
   AssistantShowEvent,
   CardUpdateEvent,
   CircleSession,
@@ -293,7 +294,7 @@ export const eventSchemas = {
   ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,
-  'theme:changed': out<{ theme: 'light' | 'dark' }>(),
+  'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),
   'assistant:show': out<AssistantShowEvent>(),

@@ -1,4 +1,4 @@
-import { app, clipboard, nativeTheme, shell } from 'electron';
+import { app, clipboard, shell } from 'electron';
 import type { HistoryEntry } from '@shared/cards';
 import { failureFromWindow } from '@shared/failure';
 import type { ConfirmResult, VoiceModelState } from '@shared/ipc/types';
@@ -89,21 +89,27 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
 
   // ---- app ----------------------------------------------------------------------------------
   // The router leaves out of this what the window may not be told: userDataPath is for the settings window alone.
-  router.handle('app:info', (_input, { role }) => ({
-    name: 'Beekeeper',
-    version: app.getVersion(),
-    platform: process.platform,
-    electron: process.versions.electron,
-    chrome: process.versions.chrome,
-    isPackaged: ctx.packaged,
-    isDev: ctx.dev,
-    portable: ctx.portable,
-    material: ctx.windows.materialFor(role),
-    theme: nativeTheme.shouldUseDarkColors ? ('dark' as const) : ('light' as const),
-    role,
-    osBuild: ctx.windows.osBuild,
-    userDataPath: ctx.paths.userData,
-  }));
+  router.handle('app:info', (_input, { role }) => {
+    // How the interface looks is asked of one place, so that what this window is told is what the events after it follow (`Appearance`).
+    const look = ctx.appearance.current();
+    return {
+      name: 'Beekeeper',
+      version: app.getVersion(),
+      platform: process.platform,
+      electron: process.versions.electron,
+      chrome: process.versions.chrome,
+      isPackaged: ctx.packaged,
+      isDev: ctx.dev,
+      portable: ctx.portable,
+      material: ctx.windows.materialFor(role),
+      theme: look.theme,
+      accent: look.accent,
+      appearanceSeq: look.seq,
+      role,
+      osBuild: ctx.windows.osBuild,
+      userDataPath: ctx.paths.userData,
+    };
+  });
 
   // A window tells the log what kind of failure it had (`failureForLog`) or a text of its own code, and never a stack (it begins with
   // the message of the error, which can hold a name, a word or a path): the schema has no place for one, so one that is sent is dropped.

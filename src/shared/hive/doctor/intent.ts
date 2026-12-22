@@ -106,6 +106,10 @@ const ASKS: readonly RegExp[] = [
 
 /** The most words that a request may have to be taken for a complaint: a long text that has "slow" in it is most likely about something else. */
 const MAX_WORDS = 24;
+/** The most words of a request that may still be about the connection (see `wantsNetwork`): a long complaint is a request, and a page that was pasted is not. */
+const MAX_WORDS_ABOUT_THE_CONNECTION = 120;
+/** Where one thing that is said ends and the next begins. */
+const CLAUSE_ENDS = /[.!?;,\n]+|\b(?:although|and|because|but|though|whereas)\b/i;
 /** How far after the machine its trouble may be said ("my computer has become really slow"), and how far before ("my really slow computer"). */
 const MAX_WORDS_AFTER = 8;
 const MAX_WORDS_BEFORE = 2;
@@ -299,6 +303,20 @@ function eventsTroubleOf(flat: string): boolean {
   if (MACHINE_STOPS.some((pattern) => pattern.test(flat))) return true;
   if (MEDIA.test(flat)) return false;
   return EVENT_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/**
+ * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for. A
+ * request that is longer than the router takes may still say so (it is asked only of the words of a task that is under way): as a whole or in one of its clauses, so that what is said of a
+ * phone in one does not take back what is said of this PC in another.
+ */
+export function wantsNetwork(text: string): boolean {
+  const asked = askedOf(text);
+  if (asked !== null) return networkTroubleOf(asked.flat);
+  const spoken = words(text);
+  if (spoken.length === 0 || spoken.length > MAX_WORDS_ABOUT_THE_CONNECTION) return false;
+  if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
+  return [text, ...text.split(CLAUSE_ENDS)].some((part) => networkTroubleOf(words(part).join(' ')));
 }
 
 /**

@@ -560,6 +560,23 @@ describe('hideSensitive: the credential of a header of authorization in JSON', (
 });
 
 describe('hideSensitive: what it counts and says', () => {
+  it('keeps the lines of a private key when it is asked to, so that what follows stays on its own line, and hides as much', () => {
+    const key = [
+      begin('RSA PRIVATE KEY'),
+      'QUJD'.repeat(16),
+      'QUJD'.repeat(16),
+      end('RSA PRIVATE KEY'),
+    ];
+    for (const ending of ['\n', '\r\n']) {
+      const text = ['before', ...key, 'after'].join(ending);
+      const kept = hideSensitive(text, { keepLines: true });
+      expect(kept.text.split('\n').length, ending).toBe(text.split('\n').length);
+      expect(kept.text.split(/\r?\n/)).toEqual(['before', '[key hidden]', '', '', '', 'after']);
+      expect(kept.hidden).toEqual({ key: 1 });
+      // Without the option the key is one label, as it has been.
+      expect(hideSensitive(text).text).toBe(`before${ending}[key hidden]${ending}after`);
+    }
+  });
   it('counts each kind, and says what was hidden without saying what it was', () => {
     const hidden = hideSensitive(
       'card 4111 1111 1111 1111, other 5555 5555 5555 4444, password: hunter2, ssn 123-45-6789',

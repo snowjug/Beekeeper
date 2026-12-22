@@ -123,7 +123,7 @@ function setup(options: Options = {}) {
     setWakePaused,
     setMicActive,
     hotkey: () => (options.hotkey === undefined ? 'Alt+Shift+D' : options.hotkey),
-    theme: () => 'dark',
+    appearance: () => ({ theme: 'dark', accent: '#2ea96b', seq: 7 }),
     clipboard: { writeText },
     now: () => clock.now,
     ...(options.timings ? { timings: options.timings } : {}),
@@ -202,6 +202,8 @@ describe('starting', () => {
         maxSeconds: 60,
         earcons: false,
         theme: 'dark',
+        accent: '#2ea96b',
+        appearanceSeq: 7,
         hotkey: 'Alt+Shift+D',
       },
     ]);

@@ -616,6 +616,7 @@ export class TaskManager {
     run.amendments.push(change);
     run.amendLog.push(change);
     run.said.push(change);
+    run.task.tree.hear(change);
     run.view.steps.push({
       id: `${run.view.id}:change:${run.amended}`,
       tool: 'change',
@@ -638,7 +639,10 @@ export class TaskManager {
     if (text !== null) {
       this.hearInPrivate(run);
       const said = text.replace(/\s+/g, ' ').trim().slice(0, MAX_AMENDMENT_CHARS);
-      if (said !== '') run.said.push(said);
+      if (said !== '') {
+        run.said.push(said);
+        run.task.tree.hear(said);
+      }
     }
     run.question(text);
     return true;
@@ -740,6 +744,7 @@ export class TaskManager {
       },
     });
     run.said.push(instruction);
+    run.task.tree.hear(instruction);
     // Looked for once, before the task plans, and only for the Queen (VI-12).
     const hint = this.deps.hint === undefined ? null : await this.hintOf(run);
     try {
@@ -842,6 +847,7 @@ export class TaskManager {
   ): Promise<void> {
     let result: PlanResult;
     const ended: { summary: RunSummary | null } = { summary: null };
+    run.task.tree.markReplay();
     try {
       result = await runWorkflow(
         approved,

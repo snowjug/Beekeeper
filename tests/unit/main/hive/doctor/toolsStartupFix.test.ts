@@ -313,6 +313,70 @@ describe('what a model may not do with the offers of the startup check', () => {
     ).toHaveLength(1);
     expect(s.world.startups).toEqual([]);
   });
+  // c-adv 021735 F2: a check that could not read the list in between took the offers back, and the same entry had a new id at the next one: the user was asked again.
+  it('is not asked again about the entry that the user said no to after a check that could not read the list', async () => {
+    const s = withEntries(setup());
+    let reads = 0;
+    const data = s.world.override.startup;
+    s.world.onRead = (part) => {
+      if (part !== 'startup') return;
+      reads += 1;
+      s.world.override = {
+        startup: reads === 2 ? { status: 'gap', gap: { part: 'startup', code: 'timeout' } } : data,
+      };
+    };
+    const built = queenFor(s, [
+      [call('check_startup', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('check_startup', {}, 'c'), done],
+      [call('check_startup', {}, 'd'), done],
+      [call('apply_fix', { fix: 'f3' }, 'e'), done],
+      [text('I left it as it is.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) =>
+      asked.answer(asked.prompt.title === TURN_OFF_SPOTIFY ? 'declined' : 'approved');
+    await run(built, 'my pc takes forever to boot');
+    expect(toldAfter(built, 3)).toContain('Could not read');
+    expect(toldAfter(built, 4)).toContain(`- f3: ${TURN_OFF_SPOTIFY}.`);
+    expect(toldAfter(built, 5)).toContain('You already said no to this step for this request');
+    expect(
+      built.approvals.asked.filter((asked) => asked.prompt.title === TURN_OFF_SPOTIFY),
+    ).toHaveLength(1);
+    expect(s.world.startups).toEqual([]);
+  });
+
+  it('is asked again about the entry that the user said no to when they say something new about it', async () => {
+    const s = withEntries(setup());
+    const built = queenFor(s, [
+      [call('check_startup', {}, 'a'), done],
+      [call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [call('check_startup', {}, 'c'), done],
+      [call('apply_fix', { fix: 'f1' }, 'd'), done],
+      [text('Done.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    let asks = 0;
+    built.approvals.onAsk = (asked) => {
+      if (asked.prompt.title !== TURN_OFF_SPOTIFY) {
+        asked.answer('approved');
+        return;
+      }
+      asks += 1;
+      if (asks === 1) {
+        built.queen.manager.amend(
+          built.queen.manager.list()[0]?.id ?? '',
+          'actually, turn Spotify off after all',
+        );
+        asked.answer('declined');
+        return;
+      }
+      asked.answer('approved');
+    };
+    await run(built, 'my pc takes forever to boot');
+    expect(asks).toBe(2);
+    expect(s.world.startups).toHaveLength(1);
+  });
 });
 
 describe('what the model is told when the entry could not be turned off, or was not as it was looked at', () => {

@@ -18,6 +18,10 @@ export const WORKFLOWS_INVOKE = {
   'workflows:repair': ['settings'],
   /** Puts a damaged file aside (it is never deleted) and begins the list again, when the user confirms it in a native window. Only the settings window. */
   'workflows:startFresh': ['settings'],
+  /** Deletes the history of the runs, as the page saw it (its stamp), when the user confirms it in a native window. The workflows are not touched. Only the settings window. */
+  'workflows:clearHistory': ['settings'],
+  /** Puts the file of the history aside (it is never deleted) and begins the history again, when it is damaged and the user confirms it in a native window. Only the settings window. */
+  'workflows:startFreshHistory': ['settings'],
 } as const satisfies Record<string, Roles>;
 
 export const WORKFLOWS_EVENTS = {

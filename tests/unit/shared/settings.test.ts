@@ -419,6 +419,8 @@ describe('the accent colour (UX-17)', () => {
       { accentCustom: '12ab34' },
       { accentCustom: '#12ab34;' },
       { accentCustom: '#12ab3' },
+      { accentCustom: ' #12ab34' },
+      { accentCustom: 'x#12ab34' },
     ]) {
       expect(SettingsPatchSchema.safeParse({ general: patch }).success, JSON.stringify(patch)).toBe(
         false,

@@ -9,6 +9,7 @@
  *
  * `unknown` is a fix that was cut off, or whose end could not be read: it may be done in part, and it is never tried again by itself.
  */
+import { createHash } from 'node:crypto';
 import type { ProposalDraft, ProposalStatus, ProposalView } from '@shared/hive/doctor/fixes';
 import { rootTaskId } from '../../guardian/tree';
 
@@ -122,6 +123,11 @@ function effectOf(offer: Pick<ProposalDraft, 'kind' | 'target'>): string {
     target.fingerprint,
     target.prior,
   ].join('|');
+}
+
+/** `effectOf` as a key of a fixed size that says nothing of what it is about: what a "no" to a fix is remembered by. */
+export function effectKey(offer: Pick<ProposalDraft, 'kind' | 'target'>): string {
+  return createHash('sha256').update(effectOf(offer)).digest('hex');
 }
 
 export class ProposalBook {
