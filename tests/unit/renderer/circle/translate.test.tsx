@@ -674,6 +674,9 @@ describe('the drawn translations', () => {
     expect(bar).toHaveTextContent('2 pieces only in Results');
     expect(drawnBoxes()).toHaveLength(23);
     for (const box of drawnBoxes()) expect(box.y + box.height).toBeLessThanOrEqual(696);
+    // The results that the bar points to count them as well.
+    fireEvent.click(within(bar).getByRole('button', { name: 'Results' }));
+    expect(screen.getByText(/^2 pieces did not fit over the screen/)).toBeInTheDocument();
   });
 
   it('are not drawn over text that is not translated', async () => {

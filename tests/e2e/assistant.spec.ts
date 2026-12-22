@@ -145,6 +145,60 @@ test.describe('assistant bar', () => {
     }
   });
 
+  test('[TO-10] [TO-16] puts the window of a named program on the left half and back, and keeps it away while focus is on', async () => {
+    test.skip(process.platform !== 'win32', 'The program that is arranged is compiled by Windows.');
+    const apps = buildBoxApps(['bkverifyfrom']);
+    const box = apps.file('window.txt');
+    writeFileSync(box, '', 'utf8');
+    const launched = await launchApp({
+      settings: { tools: { windows: true, focus: true, focusApps: ['bkverifyfrom'] } },
+    });
+    const where = () => {
+      const [state = '', left, , width] = existsSync(`${box}.window`)
+        ? readFileSync(`${box}.window`, 'utf8').split(' ')
+        : [];
+      return { state, left: Number(left), width: Number(width) };
+    };
+    const ask = async (text: string) => {
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill(text);
+      await input.press('Enter');
+    };
+    try {
+      apps.start('bkverifyfrom', 'beekeeper e2e window', 'paste', box);
+      await expect.poll(() => existsSync(`${box}.shown`), { timeout: 30_000 }).toBe(true);
+      const before = where();
+      const area = await launched.app.evaluate(({ screen }) => screen.getPrimaryDisplay().workArea);
+      await ask('snap bkverifyfrom to the left');
+      // The frame that is seen lands on the half: around it a window of Windows has a border that is not seen.
+      await expect
+        .poll(() => {
+          const { left, width } = where();
+          return Math.abs(left - area.x) <= 16 && Math.abs(width - area.width / 2) <= 24;
+        })
+        .toBe(true);
+      await ask('put my windows back');
+      await expect
+        .poll(() => {
+          const { state, left, width } = where();
+          return (
+            state === 'Normal' &&
+            Math.abs(left - before.left) <= 2 &&
+            Math.abs(width - before.width) <= 2
+          );
+        })
+        .toBe(true);
+      await ask('start focus mode');
+      await expect.poll(() => where().state).toBe('Minimized');
+      await ask('end focus');
+      await expect.poll(() => where().state).toBe('Normal');
+    } finally {
+      await launched.close();
+      await apps.dispose();
+    }
+  });
+
   test('[UX-15] the History says how the task of a saved request went, and can show the tasks alone', async () => {
     const userData = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-'));
     writeFileSync(
