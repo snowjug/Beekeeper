@@ -2145,18 +2145,19 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 
 ### DO-08: Startup application analysis
 
-Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **five places** and nothing else: the Run keys of the registry (your
-account, all accounts, and all accounts for 32-bit programs) and the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
-(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). Reading changes nothing, and a Startup folder is listed only when it is a plain folder on the drive of Windows (step 20); the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **six places** and nothing else: the Run keys of the registry (your
+account, all accounts, and all accounts for 32-bit programs), the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
+(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`), and the startup switches of the apps from the Microsoft Store
+(`HKCU\Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData\<package>\<task>`, value `State`). Reading changes nothing, and a Startup folder is listed only when it is a plain folder on the drive of Windows (step 20); the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
 a task: "What programs start with Windows", "what are my startup programs", "my PC takes forever to boot"; "start Notepad", "start my pc" and "photoshop takes forever to start" are not requests of the doctor.
-**Which first byte of an approval means what, and which entries Task Manager lists besides these five places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
-the reading of the approvals is held to a real Windows.**
+**Which first byte of an approval means what, which `State` of an app means what, and which entries Task Manager lists besides these places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
+the reading is held to a real Windows.**
 
 1. Open Task Manager > **Startup apps** and write down every entry with its **Status** and **Startup type** (Registry, Startup folder, or neither). Ask `what programs start with windows`. Guardian asks the usual
    question for looking at the PC: press **Allow**. The step "Check what starts with Windows on this PC" ends, and the answer is headed "Startup check". "What starts with Windows now" lists the **Enabled** entries
-   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
+   whose startup type is Registry or Startup folder (by the file name of their program, or by their name when the program cannot be told) and the apps from the Microsoft Store (by their name), and not the **Disabled** ones; "Programs that start with Windows" counts all of them
    ("N entries: X on, Y off"). Write down every difference: an entry that Task Manager lists as Enabled and the check calls "not known" is an approval whose first byte the table does not know (write down the
-   bytes from `regedit`), and an entry of another kind (a Store app, a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
+   bytes from `regedit`), an app that Task Manager lists and the check does not is one whose switch Windows has not noted, and an entry of another kind (a scheduled task) is not in the check, which says so ("Not read by this check: scheduled tasks and services ...").
 2. In Task Manager right-click an entry that comes from the registry > **Disable**, ask again: it is in the count as "off" and not in the list. Enable it again and ask: on. In `regedit`
    (`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`) the value of that entry begins with **03** when it is disabled and **02** when it is enabled. Do the same in Settings > Apps > Startup
    (it may write **06** and **07**: write down what it writes) and compare.
@@ -2171,12 +2172,12 @@ the reading of the approvals is held to a real Windows.**
    argument or the command: compare one entry that has a long command in `regedit` with what the answer says of it. Remove what you added.
 6. Many programs: on a test PC add twelve values to the Run key (`BkTest1` to `BkTest12`, each `/d "C:\Windows\notepad.exe"`) and ask: a note "Many programs start with Windows" with "12 programs start when you sign
    in"; at twenty it is a warning. Remove them (`reg delete ... /v BkTest1 /f`, and so on).
-7. A standard account (not an administrator) gets the same answer, with all five places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
+7. A standard account (not an administrator) gets the same answer, with all six places read and no "Could not read" line (the machine keys of the Run keys can be read by anyone; if one cannot, say which, and it is
    told as "the programs that start with Windows (Windows did not allow it)" and never as empty).
 8. Settings > Guardian > Audit log (Refresh): the entry reads "Check what starts with Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
-9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all five places are read (none unread, none cut), the reply holds the fields of an entry and no more, and a program is a file name and
-   never a path. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
+9. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: all six places are read (none unread, none cut), the reply holds the fields of an entry and no more, a program is a file name and
+   never a path, and a package made for the test with a startup task that is on is listed as on. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
 11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and,

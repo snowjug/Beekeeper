@@ -341,6 +341,12 @@ describe('the scripts of the doctor, as text', () => {
         Special: 'CommonStartup',
         Approved: `${APPROVED}StartupFolder`,
       },
+      {
+        Id: 'packaged',
+        Kind: 'packaged',
+        Hive: 'CurrentUser',
+        Path: 'Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData',
+      },
     ]);
     expect(rows.map((row) => row['Id'])).toEqual([...STARTUP_SOURCES]);
   });
@@ -2469,6 +2475,44 @@ function Read-StartupApprovals { param($Source) return @{} }`);
         status: 'ok',
         data: {
           items: [{ source: 'folder-common', name: 'Spotify.lnk', program: null, state: 'on' }],
+        },
+      });
+    }, 120_000);
+
+    it('lists an app from the Microsoft Store once, on when any of its startup tasks is on, by a name that a person knows, and says when Windows would not open one', () => {
+      const copy = withRows(`${ENTRIES}
+function Open-StartupKey { param($Hive, $Path) return $null }
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+function Get-PackagedTaskStates {
+  param([string]$Hive, [string]$Path)
+  if ($Hive -ne 'CurrentUser' -or $Path -notlike '*\\AppModel\\SystemAppData') { throw 'an unexpected key' }
+  $script:PackagedRefused = $true
+  return , @(
+    [pscustomobject]@{ Family = 'SpotifyAB.SpotifyMusic_zpdnekdrzrea0'; State = 2 },
+    [pscustomobject]@{ Family = 'Contoso.Tool_1'; State = 1 },
+    [pscustomobject]@{ Family = 'Contoso.Tool_1'; State = 4 },
+    [pscustomobject]@{ Family = 'Contoso.Off_1'; State = 0 },
+    [pscustomobject]@{ Family = 'Contoso.Odd_1'; State = 7 }
+  )
+}`);
+      const reading = readingOf(startupRun(copy));
+      expect(reading).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [
+            { source: 'packaged', name: 'Off', program: null, state: 'off', identity: null },
+            { source: 'packaged', name: 'Tool', program: null, state: 'on', identity: null },
+            {
+              source: 'packaged',
+              name: 'Spotify',
+              program: 'spotify',
+              state: 'on',
+              identity: null,
+            },
+          ],
+          cut: ['packaged'],
+          unread: [],
+          gaps: [{ part: 'startup', code: 'partial' }],
         },
       });
     }, 120_000);

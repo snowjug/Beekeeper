@@ -675,10 +675,11 @@ function Read-WatchedEvents {
 
 # ---- What starts with Windows (doctor-startup) ------------------------------------------------------------------------------------------------------------------------------
 # The places that Windows starts programs from when the user signs in, which Task Manager (Startup apps) and Settings (Apps > Startup) show and switch: the Run keys of the registry (of the
-# account, of all accounts, and of all accounts for 32-bit programs) and the two Startup folders (of the account and of all accounts). Each has its own key of approvals
-# (Explorer\StartupApproved\...) where Windows keeps whether the entry is on or off. Nothing else is read: not the scheduled tasks, not the services, not the apps of the Microsoft Store, not
-# the entries that a policy sets, not RunOnce, and not another user's. What is printed of an entry is its name (when that is short), the program that its command starts (the file name, never
-# a path, an argument or the command), and whether it is on: what a command says is data that someone else wrote and may hold a path, a user name or a secret.
+# account, of all accounts, and of all accounts for 32-bit programs), the two Startup folders (of the account and of all accounts), and the startup switches of the apps from the Microsoft
+# Store (`packaged`: a key for each startup task of a package, with its state). Each Run key and folder has its own key of approvals (Explorer\StartupApproved\...) where Windows keeps whether
+# the entry is on or off. Nothing else is read: not the scheduled tasks, not the services, not the entries that a policy sets, not RunOnce, and not another user's. What is printed of an entry
+# is its name (when that is short), the program that its command starts (the file name, never a path, an argument or the command), and whether it is on: what a command says is data that
+# someone else wrote and may hold a path, a user name or a secret.
 #
 # The table is held to the closed list of the doctor (STARTUP_SOURCES in src/shared/hive/doctor/readings.ts) by a test. `Hive` and `Path` are Windows' own: nothing that is given to a
 # script ever names a key or a folder (a script of this kind is told which source by the table's `Id` and no more).
@@ -688,7 +689,8 @@ $script:StartupSources = @(
   @{ Id = 'run-machine'; Kind = 'run'; Hive = 'LocalMachine'; Path = 'Software\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run' },
   @{ Id = 'run-machine32'; Kind = 'run'; Hive = 'LocalMachine'; Path = 'Software\WOW6432Node\Microsoft\Windows\CurrentVersion\Run'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run32' },
   @{ Id = 'folder-user'; Kind = 'folder'; Hive = 'CurrentUser'; Special = 'Startup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
-  @{ Id = 'folder-common'; Kind = 'folder'; Hive = 'LocalMachine'; Special = 'CommonStartup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' }
+  @{ Id = 'folder-common'; Kind = 'folder'; Hive = 'LocalMachine'; Special = 'CommonStartup'; Approved = 'Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\StartupFolder' },
+  @{ Id = 'packaged'; Kind = 'packaged'; Hive = 'CurrentUser'; Path = 'Software\Classes\Local Settings\Software\Microsoft\Windows\CurrentVersion\AppModel\SystemAppData' }
 )
 
 # The longest command that is looked at, and the longest name that is told: a longer one is no entry that anyone made by hand, and it is read as one that cannot be told.
@@ -849,12 +851,64 @@ function Get-StartupFolderFiles {
   return , $names
 }
 
+# The startup switches of the apps from the Microsoft Store: under the key of each package, a key for each of its startup tasks with its `State` (2 and 4 on; 0, 1 and 3 off). A package or a
+# task that Windows will not open is left out, and `$script:PackagedRefused` says so. The tests put their own states in its place.
+function Get-PackagedTaskStates {
+  param([string]$Hive, [string]$Path)
+  $script:PackagedRefused = $false
+  $states = [System.Collections.Generic.List[object]]::new()
+  $root = Open-StartupKey $Hive $Path
+  if ($null -eq $root) { return , $states }
+  try { $families = $root.GetSubKeyNames() } finally { $root.Dispose() }
+  foreach ($family in $families) {
+    try {
+      $key = Open-StartupKey $Hive "$Path\$family"
+      if ($null -eq $key) { continue }
+      try { $tasks = $key.GetSubKeyNames() } finally { $key.Dispose() }
+      foreach ($task in $tasks) {
+        $sub = Open-StartupKey $Hive "$Path\$family\$task"
+        if ($null -eq $sub) { continue }
+        try { $value = $sub.GetValue('State') } finally { $sub.Dispose() }
+        if ($value -is [int]) { $states.Add([pscustomobject]@{ Family = [string]$family; State = [int]$value }) }
+      }
+    } catch [System.Security.SecurityException], [System.UnauthorizedAccessException] {
+      $script:PackagedRefused = $true
+    }
+  }
+  return , $states
+}
+
+# The apps from the Microsoft Store that have a startup switch, one entry for each package, by the part of its family name before "_": on when any of its tasks is on. At most `$Max`,
+# the first of them in the order of their names.
+function Read-PackagedStartup {
+  param($Source, [int]$Max)
+  $on = @{}
+  foreach ($task in (Get-PackagedTaskStates ([string]$Source.Hive) ([string]$Source.Path))) {
+    if ($task.State -lt 0 -or $task.State -gt 4) { continue }
+    $name = ([string]$task.Family).Split([char]'_')[0]
+    if ($name.Length -eq 0) { continue }
+    $on[$name] = [bool]$on[$name] -or $task.State -eq 2 -or $task.State -eq 4
+  }
+  $names = [System.Collections.Generic.List[string]]::new()
+  foreach ($name in $on.Keys) { $names.Add([string]$name) }
+  $names.Sort([System.StringComparer]::OrdinalIgnoreCase)
+  $found = [System.Collections.Generic.List[object]]::new()
+  foreach ($name in $names) {
+    if ($found.Count -ge $Max) { break }
+    $state = 'off'
+    if ($on[$name]) { $state = 'on' }
+    $found.Add([pscustomobject]@{ Name = $name; Command = $null; State = $state })
+  }
+  return , $found
+}
+
 # What one source holds, as a list of @{ Name; Command }: for a Run key the name and the command of each value that is text (what Windows runs; a number or bytes it does not run), the
-# command not expanded; for a Startup folder the name of each file, with no command. At most `$Max` entries: the caller asks for one more than it tells, to know that there are more.
-# A key that is not there holds nothing, and one that Windows refuses is an exception. The list is returned as a list (never unrolled). The place that reads the registry and the folders:
-# the tests of this helper put their own entries in its place.
+# command not expanded; for a Startup folder the name of each file, with no command; for the apps from the Microsoft Store as Read-PackagedStartup says. At most `$Max` entries: the caller
+# asks for one more than it tells, to know that there are more. A key that is not there holds nothing, and one that Windows refuses is an exception. The list is returned as a list (never
+# unrolled). The place that reads the registry and the folders: the tests of this helper put their own entries in its place.
 function Read-StartupSource {
   param($Source, [int]$Max)
+  if ($Source.Kind -eq 'packaged') { return , (Read-PackagedStartup $Source $Max) }
   $found = [System.Collections.Generic.List[object]]::new()
   if ($Source.Kind -eq 'folder') {
     $files = Get-StartupFolderFiles (Get-StartupFolderPath ([string]$Source.Special)) $Max
