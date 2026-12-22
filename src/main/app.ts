@@ -1877,6 +1877,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageLeftover.flushSync();
     phrasesStore.flushSync();
     schedulesStore.flushSync();
+    triggersStore.flushSync();
     workspacesFile.flushSync();
     pluginPins.flushSync();
   };
