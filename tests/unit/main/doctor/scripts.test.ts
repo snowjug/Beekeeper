@@ -2565,6 +2565,31 @@ function Open-StartupKey {
       });
     }, 120_000);
 
+    // c-cor 181818 F3: a package whose tasks were not all read is not told as off.
+    it('does not tell an app as off when the cap came before all its startup tasks', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+$script:MaxPackagedKeys = 2
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.App_1') } elseif ($Path -like '*_1') { $names = @('Off', 'On') }
+  $key = [pscustomobject]@{ Names = $names; State = [int]($Path -like '*\\On') * 2 }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return $this.State }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      expect(readingOf(startupRun(copy))).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'App', state: 'unknown' }],
+          cut: ['packaged'],
+        },
+      });
+    }, 120_000);
+
     it('gives up on the sources that it has not come to when its time is spent, and says so once', () => {
       const text = readFileSync(join(SCRIPTS, 'doctor-startup.ps1'), 'utf8');
       expect(text).toMatch(/^\$BudgetMs = 10000\r?$/m);

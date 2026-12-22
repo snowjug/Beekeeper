@@ -90,7 +90,10 @@ export function createTrendStore(deps: TrendStoreDeps): TrendStore {
       isPrivate: deps.isPrivate,
       failed: () => deps.logger.warn('The history of this PC could not be written'),
     });
-  const remove = deps.remove ?? (() => rm(deps.dir, { recursive: true, force: true }));
+  // Windows holds a file for a moment after it is closed, or while an antivirus reads it: `rm` tries again only when it is told to (c-win 175519 F2).
+  const remove =
+    deps.remove ??
+    (() => rm(deps.dir, { recursive: true, force: true, maxRetries: 3, retryDelay: 100 }));
   const marker = deps.marker ?? createRemovalMarker(deps.dir, deps.logger);
   let store = make();
   // A removal that an earlier run could not finish holds this one back until it is done.

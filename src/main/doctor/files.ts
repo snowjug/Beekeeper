@@ -2,7 +2,7 @@
  * The files of a folder of the doctor: kept as the memory's are, except that what cannot be opened is removed and never put aside. A copy that is kept would outlive what is promised of these folders (a
  * history of the figures that is deleted when it is turned off, times of notices that are emptied, what the user forgets), and nothing of it could be read (c-docs 143413 F1).
  */
-import { existsSync, rmSync, writeFileSync } from 'node:fs';
+import { rmSync, statSync, writeFileSync } from 'node:fs';
 import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { createDiskMemoryFiles } from '../memory/diskFiles';
@@ -27,7 +27,11 @@ export interface RemovalMarker {
   clear(): boolean;
 }
 
-export function createRemovalMarker(dir: string, logger: Logger): RemovalMarker {
+export function createRemovalMarker(
+  dir: string,
+  logger: Logger,
+  stat: (path: string) => unknown = statSync,
+): RemovalMarker {
   const path = `${dir}.delete`;
   const attempt = (change: () => void): boolean => {
     try {
@@ -39,7 +43,16 @@ export function createRemovalMarker(dir: string, logger: Logger): RemovalMarker 
     }
   };
   return {
-    exists: () => existsSync(path),
+    // Windows says EBUSY or EPERM of a file that is there and held: only a file that is not found is not there (c-win 175519 F3).
+    exists: () => {
+      try {
+        stat(path);
+        return true;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code;
+        return code !== 'ENOENT' && code !== 'ENOTDIR';
+      }
+    },
     set: () => attempt(() => writeFileSync(path, '')),
     // Windows holds a new file for a moment while it is read by an antivirus: it is tried again a few times (which `rm` does only with `recursive`).
     clear: () =>

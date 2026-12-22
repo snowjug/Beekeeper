@@ -6,6 +6,7 @@ import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'n
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { createRemovalMarker } from '@main/doctor/files';
 import { createHistoryStore } from '@main/doctor/historyStore';
 import { createNoticeStore } from '@main/doctor/noticeStore';
 import { createTrendStore } from '@main/doctor/trendStore';
@@ -50,6 +51,20 @@ function damage(folder: string): void {
   bytes[bytes.length - 1] = (bytes.at(-1) ?? 0) ^ 0xff;
   writeFileSync(file, bytes);
 }
+
+// c-win 175519 F3: a mark that Windows holds is still there.
+describe('the mark of a removal', () => {
+  it.each([
+    ['EBUSY', 'there', true],
+    ['EPERM', 'there', true],
+    ['ENOENT', 'not there', false],
+  ])('takes a look that fails with %s as a mark that is %s', (code, _, there) => {
+    const marker = createRemovalMarker(join(parent, 'doctor-trends'), createFakeLogger(), () => {
+      throw Object.assign(new Error(code), { code });
+    });
+    expect(marker.exists()).toBe(there);
+  });
+});
 
 describe('a file of the doctor that cannot be opened', () => {
   it('of the history of the figures is removed as it begins again, and turning it off leaves nothing of it', async () => {
