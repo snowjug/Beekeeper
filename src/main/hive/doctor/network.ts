@@ -243,7 +243,10 @@ export function analyzeNetwork(input: NetworkInput): RuleOutput[] {
     });
   }
 
-  const localOnly = verdict === 'local' && (!known || assigned.length > 0) && !reached;
+  // `local` with no connection that is up (none is listed: the connection may be one that is not, a virtual switch; or every one is down) is an outage too. A connection that is up and has no
+  // address is `net-no-address`'s, and is not told twice.
+  const localOnly =
+    verdict === 'local' && (!known || up.length === 0 || assigned.length > 0) && !reached;
   const noWayOut =
     known &&
     assigned.length > 0 &&

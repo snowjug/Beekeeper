@@ -21,6 +21,9 @@ import type { FileSearchPort } from './ports';
 import type { FileChangesService, ToolsServices } from './services';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
+import { registerWorkspacesHandlers } from './workspaces/handlers';
+import type { WorkspaceStorePort } from './workspaces/ports';
+import { createWorkspaces } from './workspaces/service';
 
 /** What the engine that changes files needs from the PC: the disk, the places that are protected, where its record is kept, and whether a private session is on. */
 export interface ChangesDeps {
@@ -48,6 +51,16 @@ export interface HiveToolsDeps {
   clipboard?: ClipboardDeps;
   /** What arranging windows needs from the PC (TO-10). Without it no window is moved, and the commands that would say that arranging windows is off. */
   windows?: WindowsDeps;
+  /** What workspaces need from the PC (TO-11): where they are kept. Without it none is kept, and the commands that would say that workspaces are off. */
+  workspaces?: WorkspacesDeps;
+}
+
+/** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
+export interface WorkspacesDeps {
+  store: WorkspaceStorePort;
+  isPrivate: () => boolean;
+  newId: () => string;
+  logger?: Logger;
 }
 
 /** What arranging windows needs of the PC: the windows that can be seen, where they are put, the monitors, and Beekeeper's own process. */
@@ -159,6 +172,21 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
           now: deps.windows.now ?? Date.now,
           ...(deps.windows.logger === undefined ? {} : { logger: deps.windows.logger }),
         });
+  // Workspaces have their own switch. The windows that they give their places are those of the arranging of windows, which looks at its own switch.
+  const workspaces =
+    deps.workspaces === undefined
+      ? undefined
+      : createWorkspaces({
+          store: deps.workspaces.store,
+          ...(windows === undefined ? {} : { windows }),
+          policy: () => {
+            const settings = deps.settings();
+            return { enabled: settings.tools.workspaces, readOnly: settings.guardian.readOnly };
+          },
+          isPrivate: deps.workspaces.isPrivate,
+          newId: deps.workspaces.newId,
+          ...(deps.workspaces.logger === undefined ? {} : { logger: deps.workspaces.logger }),
+        });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, ToolsSwitch>(
@@ -171,6 +199,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
+      ...(workspaces === undefined ? {} : { workspaces }),
     },
     family: {
       id: 'tools',
@@ -184,6 +213,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     endPrivateSession() {
       changes?.endPrivateSession();
       windows?.endPrivateSession();
+      workspaces?.endPrivateSession();
     },
     noteForeground() {
       windows?.noteForeground();
@@ -191,9 +221,11 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     refresh() {
       clipboard?.refresh();
       windows?.refresh();
+      workspaces?.refresh();
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
+      if (workspaces !== undefined) registerWorkspacesHandlers({ router, workspaces });
     },
     dispose() {
       clipboard?.dispose();

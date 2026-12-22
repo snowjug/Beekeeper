@@ -5,42 +5,39 @@ import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
 import { pluralize } from '@renderer/settings/lib/format';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
-import { PrefsList, type PreferInput } from './PrefsList';
+import { PrefsList, rowOfRequest, type PreferInput } from './PrefsList';
+import { TidyUp, type Said } from './TidyUp';
 import { useLearnedView } from './useLearnedView';
+import { useNow } from './useNow';
 import type { LearnedView } from '@shared/hive/extras/learned';
+import type { PrefView } from '@shared/hive/extras/prefs';
 import {
-  forgetRefusal,
+  decidedInWords,
   kindsInWords,
   LEFTOVER,
+  monthInWords,
   pathInWords,
   PROBLEM_WORDS,
+  refusalInWords,
+  suggestionsInWords,
   RESULT_WORDS,
   tallyInWords,
+  tidyInWords,
   timesInWords,
   titleOfKind,
   totalsInWords,
 } from './words';
+import type { TidyAction } from '@shared/hive/extras/tidy';
 import type { AppUse, Choice, FolderUse } from '@shared/hive/extras/usage';
 import { appIdOf, folderIdOf, USAGE_LIMITS } from '@shared/hive/extras/usage';
 
-/** What is said when the user decided something of a preference. */
-const DECIDED: Readonly<Record<PreferInput['op'], string>> = {
-  use: 'Kept. Beekeeper opens that app without asking when you say those words.',
-  decline: 'Noted. It is not suggested again.',
-  forget: 'Forgotten.',
-  rememberBrowser: 'Remembered as your browser. It is in the list of memories above.',
-  declineBrowser: 'Noted. It is not suggested again.',
-};
+const ASK_FAILED = 'Beekeeper could not ask for that just now. Nothing was changed.';
 
-/** The time, brought up to date every minute so that "2 hours ago" does not stay what it was when the page opened. */
-function useNow(everyMs: number): number {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const timer = window.setInterval(() => setNow(Date.now()), everyMs);
-    return () => window.clearInterval(timer);
-  }, [everyMs]);
-  return now;
-}
+/** Where the words of a result are shown besides the status of the whole page: in the line of a preference that the user acted on (or under the heading of its list), or under the heading of a list of counters. */
+type Place =
+  | { list: 'prefs'; row: string }
+  | { list: 'usage'; row: 'apps' | 'folders' }
+  | { list: 'suggestions'; row: 'suggestions' };
 
 /**
  * A name that a program or a model may have written is shown as text of its own direction, and never read as anything but text. `exact` keeps the spaces of the name as they are (the name of a
@@ -61,9 +58,15 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
   const { view, privateSession, failed, refresh } = useLearnedView();
   const headingId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
-  const [said, setSaid] = useState<{ n: number; text: string; tone: 'success' | 'warning' } | null>(
-    null,
-  );
+  const [said, setSaid] = useState<{
+    n: number;
+    text: string;
+    tone: 'success' | 'warning';
+    at: Place | null;
+  } | null>(null);
+  const root = useRef<HTMLElement>(null);
+  /** Where the focus is to be put when the page shows what a request came to: the first of these that is there. */
+  const [restore, setRestore] = useState<{ n: number; ids: readonly string[] } | null>(null);
   const [busy, setBusy] = useState(false);
   const now = useNow(60_000);
 
@@ -71,20 +74,40 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     if (focusOnMount) heading.current?.focus();
   }, [focusOnMount]);
 
-  const tell = (text: string, tone: 'success' | 'warning'): void => {
-    setSaid((before) => ({ n: (before?.n ?? 0) + 1, text, tone }));
+  const tell = (text: string, tone: 'success' | 'warning', at: Place | null = null): void => {
+    setSaid((before) => ({ n: (before?.n ?? 0) + 1, text, tone, at }));
+  };
+
+  // What a request came to is shown by asking again; once it is shown, the focus goes back to where the user acted (the line that they acted on, or the heading of its list when that line is
+  // gone), and never to the heading of the whole section, which scrolls the page away from what they did.
+  useEffect(() => {
+    if (restore === null) return;
+    for (const id of restore.ids) {
+      const there = root.current?.querySelector<HTMLElement>(`[data-focus-id="${id}"]`);
+      if (there) {
+        there.focus({ preventScroll: true });
+        break;
+      }
+    }
+    setRestore(null);
+  }, [restore]);
+  /** Shows what a request came to, and then puts the focus on the first of these places that is there. */
+  const settle = (ids: readonly string[]): void => {
+    void refresh().then(() => setRestore((before) => ({ n: (before?.n ?? 0) + 1, ids })));
   };
 
   const forget = async (what: 'outcomes' | 'usage' | 'prefs'): Promise<void> => {
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:forget', { what, confirm: true });
+      const here: Place | null = what === 'prefs' ? { list: 'prefs', row: '' } : null;
       if (result.ok)
         tell(
           result.leftover === true ? LEFTOVER : 'Forgotten.',
           result.leftover === true ? 'warning' : 'success',
+          here,
         );
-      else tell(forgetRefusal(result.reason), 'warning');
+      else tell(refusalInWords(result.reason, 'forget'), 'warning', here);
     } catch (error) {
       controller.report('learned:forget', error);
       tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
@@ -99,6 +122,10 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
       | { part: 'app'; key: string; kind: AppUse['kind'] }
       | { part: 'folder'; root: FolderUse['root']; parts: string[] },
   ): Promise<void> => {
+    const here: Extract<Place, { list: 'usage' }> = {
+      list: 'usage',
+      row: item.part === 'app' ? 'apps' : 'folders',
+    };
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:forgetItem', item);
@@ -106,34 +133,101 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
         tell(
           result.leftover === true ? LEFTOVER : 'Forgotten.',
           result.leftover === true ? 'warning' : 'success',
+          here,
         );
-      else tell(forgetRefusal(result.reason), 'warning');
+      else tell(refusalInWords(result.reason, 'forget'), 'warning', here);
     } catch (error) {
       controller.report('learned:forgetItem', error);
-      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
     } finally {
       setBusy(false);
-      heading.current?.focus();
-      void refresh();
+      settle([`usage:${here.row}`]);
     }
   };
 
-  const prefer = async (request: PreferInput): Promise<void> => {
+  const prefer = async (request: PreferInput, before: PrefView['state']): Promise<void> => {
+    const row = rowOfRequest(request);
+    const here: Place = { list: 'prefs', row };
     setBusy(true);
     try {
       const result = await controller.bridge.invoke('learned:prefer', request);
       if (result.ok) {
         tell(
-          result.leftover === true ? LEFTOVER : DECIDED[request.op],
+          result.leftover === true ? LEFTOVER : decidedInWords(request.op, before),
           result.leftover === true ? 'warning' : 'success',
+          here,
         );
-      } else tell(forgetRefusal(result.reason), 'warning');
+      } else tell(refusalInWords(result.reason, 'keep'), 'warning', here);
     } catch (error) {
       controller.report('learned:prefer', error);
-      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
     } finally {
       setBusy(false);
-      heading.current?.focus();
+      settle([`pref:${row}`, 'prefs']);
+    }
+  };
+
+  /** The pointing out in the bar comes again as if it was never shown (ME-14): what is kept of when it came and what was said of it is forgotten; what was learned is not. */
+  const showAgain = async (): Promise<void> => {
+    const here: Place = { list: 'suggestions', row: 'suggestions' };
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:forget', {
+        what: 'suggestions',
+        confirm: true,
+      });
+      if (result.ok) {
+        tell(
+          result.leftover === true ? LEFTOVER : 'Suggestions can come again.',
+          result.leftover === true ? 'warning' : 'success',
+          here,
+        );
+      } else tell(refusalInWords(result.reason, 'forget'), 'warning', here);
+    } catch (error) {
+      controller.report('learned:forget', error);
+      tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning', here);
+    } finally {
+      setBusy(false);
+      settle(['suggestions']);
+    }
+  };
+
+  /** Tidies now, and says in words what came of it: for the block of the tidying, which tells it under its own button. */
+  const tidyNow = async (): Promise<Said> => {
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:tidy');
+      if (!result.ok) return { text: refusalInWords(result.reason, 'tidy'), tone: 'warning' };
+      const done = tidyInWords(result.did);
+      return result.leftover === true
+        ? { text: `${done} ${LEFTOVER}`, tone: 'warning' }
+        : { text: done, tone: 'success' };
+    } catch (error) {
+      controller.report('learned:tidy', error);
+      return { text: ASK_FAILED, tone: 'warning' };
+    } finally {
+      setBusy(false);
+      void refresh();
+    }
+  };
+
+  /** Forgets the log of the tidying, and says so: for the same block. */
+  const clearLog = async (): Promise<Said> => {
+    setBusy(true);
+    try {
+      const result = await controller.bridge.invoke('learned:forget', {
+        what: 'log',
+        confirm: true,
+      });
+      if (!result.ok) return { text: refusalInWords(result.reason, 'forget'), tone: 'warning' };
+      return result.leftover === true
+        ? { text: LEFTOVER, tone: 'warning' }
+        : { text: 'Cleared the list.', tone: 'success' };
+    } catch (error) {
+      controller.report('learned:forget', error);
+      return { text: ASK_FAILED, tone: 'warning' };
+    } finally {
+      setBusy(false);
       void refresh();
     }
   };
@@ -142,7 +236,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     try {
       const result = await controller.bridge.invoke('learned:startFresh', { confirm: true });
       if (result.ok) tell('Started fresh. The old file was put aside, not deleted.', 'success');
-      else tell(forgetRefusal(result.reason), 'warning');
+      else tell(refusalInWords(result.reason, 'start'), 'warning');
     } catch (error) {
       controller.report('learned:startFresh', error);
       tell('Beekeeper could not ask for that just now. Nothing was changed.', 'warning');
@@ -151,8 +245,12 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
     }
   };
 
+  /** Whether the log of the tidying holds a line of one of these actions: what is forgotten takes its lines with it, so a part with such lines left can still be forgotten. */
+  const logHolds = (actions: readonly TidyAction[]): boolean =>
+    view?.tidy.log.some((line) => actions.includes(line.action)) === true;
+
   return (
-    <section aria-labelledby={headingId} className="flex flex-col gap-3">
+    <section ref={root} aria-labelledby={headingId} className="flex flex-col gap-3">
       <h2
         id={headingId}
         ref={heading}
@@ -211,6 +309,11 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 {PROBLEM_WORDS[view.problem]}
               </InlineNotice>
             )}
+            {view.leftover ? (
+              <InlineNotice tone="warning" live>
+                {LEFTOVER}
+              </InlineNotice>
+            ) : null}
             {privateSession ? (
               <InlineNotice icon="lock">
                 A private session is on: nothing is learned and nothing can be forgotten until it
@@ -243,6 +346,7 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 ))}
               </ul>
             )}
+            <EarlierMonths months={view.outcomes.earlier} />
             {view.outcomes.recent.length === 0 ? null : (
               <div>
                 <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">The latest tasks</h3>
@@ -269,36 +373,116 @@ export function LearnedBody({ off, focusOnMount }: { off: boolean; focusOnMount:
                 icon="trash-can"
                 question="Forget how your tasks ended? This cannot be undone."
                 confirmLabel="Forget"
-                disabled={busy || privateSession || view.outcomes.total === 0}
+                disabled={
+                  busy ||
+                  privateSession ||
+                  (view.outcomes.total === 0 && !logHolds(['folded', 'expired-months']))
+                }
                 onConfirm={() => forget('outcomes')}
               />
             </div>
             <UsageLists
               view={view.usage}
               now={now}
+              nothingToForget={
+                view.usage.appTotal === 0 &&
+                view.usage.folderTotal === 0 &&
+                !logHolds(['expired-apps', 'expired-picks', 'expired-folders'])
+              }
               disabled={busy || privateSession}
               onForgetOne={(item) => void forgetOne(item)}
               onForgetAll={() => forget('usage')}
+              said={
+                said?.at?.list === 'usage'
+                  ? { row: said.at.row, text: said.text, tone: said.tone }
+                  : null
+              }
             />
             <PrefsList
               prefs={view.prefs}
               learning={!off}
               memoryOn={memory.enabled}
               disabled={busy || privateSession}
-              onPrefer={(request) => void prefer(request)}
+              onPrefer={(request, before) => void prefer(request, before)}
               onForgetAll={() => forget('prefs')}
+              said={
+                said?.at?.list === 'prefs'
+                  ? { row: said.at.row, text: said.text, tone: said.tone }
+                  : null
+              }
+            />
+            <section aria-label="Suggestions in the bar">
+              <h3
+                data-focus-id="suggestions"
+                tabIndex={-1}
+                className="mb-1 text-[12px] font-semibold text-fg-muted"
+              >
+                Suggestions in the bar
+              </h3>
+              <SaidUnder said={said?.at?.list === 'suggestions' ? said : null} />
+              <p className="mb-2 text-[13px] leading-5 text-fg">
+                {suggestionsInWords(memory.suggestions, view.suggestions, now)}
+              </p>
+              <Button
+                size="sm"
+                disabled={busy || privateSession || !view.suggestions.kept}
+                onClick={() => void showAgain()}
+              >
+                Show suggestions again
+              </Button>
+            </section>
+            <TidyUp
+              tidy={view.tidy}
+              now={now}
+              off={off}
+              disabled={busy || privateSession}
+              onTidy={tidyNow}
+              onClear={clearLog}
             />
           </>
         )}
         <p
           role="status"
+          aria-label="What was done"
           aria-live="polite"
-          className={said === null ? 'sr-only' : 'text-[13px] leading-5 text-fg'}
+          className={
+            said === null || said.at !== null ? 'sr-only' : 'text-[13px] leading-5 text-fg'
+          }
         >
           {said?.text ?? ''}
         </p>
       </div>
     </section>
+  );
+}
+
+/** How many months are shown at first: all of them when the user asks. */
+const MONTHS_SHOWN = 6;
+
+/** The tasks that were folded into totals (ME-13): one line for each month, the newest first, in words that Beekeeper makes. */
+function EarlierMonths({ months }: { months: LearnedView['outcomes']['earlier'] }) {
+  const [all, setAll] = useState(false);
+  if (months.length === 0) return null;
+  const shown = all ? months : months.slice(0, MONTHS_SHOWN);
+  return (
+    <div>
+      <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">Earlier months, as totals</h3>
+      <ul aria-label="Earlier months, as totals" className="flex flex-col gap-1.5">
+        {shown.map((one) => (
+          <li key={one.month} className="text-[13px] leading-5 text-fg">
+            {monthInWords(one.month)}: {pluralize(one.total, 'task')}:{' '}
+            {tallyInWords(one.succeeded, one.failed, one.cancelled)}.
+          </li>
+        ))}
+      </ul>
+      {months.length > MONTHS_SHOWN ? (
+        <div className="mt-1">
+          <Button size="sm" onClick={() => setAll(!all)}>
+            {all ? 'Show fewer months' : `Show all ${months.length} months`}
+          </Button>
+        </div>
+      ) : null}
+    </div>
   );
 }
 
@@ -318,9 +502,23 @@ function PickedFor({ picks }: { picks: readonly Choice[] }) {
   );
 }
 
+/** What was done with a counter, under the heading of its list, where the focus is put. */
+function SaidUnder({ said }: { said: { text: string; tone: 'success' | 'warning' } | null }) {
+  if (said === null) return null;
+  return (
+    <p
+      className={`mb-1 text-[13px] leading-5 ${said.tone === 'warning' ? 'text-danger' : 'text-success'}`}
+    >
+      {said.text}
+    </p>
+  );
+}
+
 interface UsageListsProps {
   view: LearnedView['usage'];
   now: number;
+  /** Nothing is counted, and no line of the log is left of what was: there is nothing to forget. */
+  nothingToForget: boolean;
   disabled: boolean;
   onForgetOne: (
     item:
@@ -328,11 +526,21 @@ interface UsageListsProps {
       | { part: 'folder'; root: FolderUse['root']; parts: string[] },
   ) => void;
   onForgetAll: () => Promise<void>;
+  /** What was done with a counter, said under the heading of its list, where the focus is put. */
+  said: { row: 'apps' | 'folders'; text: string; tone: 'success' | 'warning' } | null;
 }
 
 /** The apps that are opened and the folders that are used, as counters: the names are what a program or a folder chose, shown as text and never as anything else. */
-function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageListsProps) {
-  const { apps, choices, folders, appTotal, folderTotal } = view;
+function UsageLists({
+  view,
+  now,
+  nothingToForget,
+  disabled,
+  onForgetOne,
+  onForgetAll,
+  said,
+}: UsageListsProps) {
+  const { apps, choices, folders } = view;
   // A window shows the most used at first, and all that is counted when the user asks: every one of them can be forgotten.
   const [allApps, setAllApps] = useState(false);
   const [allFolders, setAllFolders] = useState(false);
@@ -341,7 +549,14 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
   return (
     <>
       <div>
-        <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">Apps that you open</h3>
+        <h3
+          data-focus-id="usage:apps"
+          tabIndex={-1}
+          className="mb-1 text-[12px] font-semibold text-fg-muted"
+        >
+          Apps that you open
+        </h3>
+        <SaidUnder said={said?.row === 'apps' ? said : null} />
         {apps.length === 0 ? (
           <p className="text-[13px] leading-5 text-fg-muted">
             No app has been counted yet. Apps that you ask Beekeeper to open are counted here.
@@ -390,9 +605,14 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
         )}
       </div>
       <div>
-        <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">
+        <h3
+          data-focus-id="usage:folders"
+          tabIndex={-1}
+          className="mb-1 text-[12px] font-semibold text-fg-muted"
+        >
           Folders that hold the files that you open
         </h3>
+        <SaidUnder said={said?.row === 'folders' ? said : null} />
         {folders.length === 0 ? (
           <p className="text-[13px] leading-5 text-fg-muted">
             No folder has been counted yet. Folders of your documents, desktop, downloads and
@@ -445,7 +665,7 @@ function UsageLists({ view, now, disabled, onForgetOne, onForgetAll }: UsageList
           icon="trash-can"
           question="Forget the counts of your apps and folders? This cannot be undone."
           confirmLabel="Forget"
-          disabled={disabled || (appTotal === 0 && folderTotal === 0)}
+          disabled={disabled || nothingToForget}
           onConfirm={onForgetAll}
         />
       </div>

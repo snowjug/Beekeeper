@@ -8,18 +8,33 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
+  when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
+  (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
+  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. What is kept (the times that it was shown, a
+  count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
+  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
   did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
   screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
   the key sealed by Windows) in `%APPDATA%\Beekeeper\learned`, 300 at most, kept in no private session (nor for a task that one overlapped), sent nowhere, given to no model,
   and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router, never run on Windows.
 - **Beekeeper counts the apps and the folders that you use (ME-05, with the same switch).** With "Learn from how I use Beekeeper" on, it counts the apps that you ask the bar to open, the words that you said
-  when it asked which one you meant with the app that you pressed, and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
+  when it asked which one you meant with the app that you pressed (only words that begin a word of the app's name), and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
   never a path). The next time it asks which app you meant, the app that you open most is first; nothing else is chosen or opened for you, and a task of the Queen neither counts an app nor gets its choices in another
   order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Unit-tested, never run on Windows.
 - **Beekeeper tells you what it noticed, and uses it when you say so (ME-07, with the same switch).** Settings > Memory lists, with the evidence, an app that you picked at least three times, and in at least four of every five of
   the times that it asked which one you meant for the same words, and the browser that you open most when none is remembered. Nothing is used until you press **Use it**: then Beekeeper opens that app without asking when you
-  say those words (the card says why; a task of the Queen is never given it), and you can change it, stop it or forget it. **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
+  say those words (the card says why, and your history list does not; a task of the Queen is never given it), and you can change it, stop it or forget it. **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
+  never run on Windows.
+- **Beekeeper points out memories that use nearly the same words (ME-13).** Under the list in Settings > Memory, two memories that use the same words, or three of every four of all their words, are listed side by
+  side with when each was kept, and the page says that they may say the same thing twice or the opposite of one another. Nothing is merged, edited or forgotten by Beekeeper: you forget the one that you do not need. It is made
+  by the Settings window from the list that it already shows, and nothing of it is kept or sent. Unit-tested, never run on Windows.
+- **What Beekeeper learned is tidied once a day, and the page says what was done (ME-13, with the same switch).** While "Learn from how I use Beekeeper" is on, once a day (and when you press **Tidy up now** under
+  **Tidying up** in Settings > Memory, which asks first), tasks that ended more than 30 days before the newest thing that Beekeeper kept are folded into the totals of their month (kept for 24 months), and apps, folders and
+  picks that were last used more than 90 days before it are forgotten; what you decided is never aged. A list says what each tidying did, in fixed words with a date and a count and no name, and can be cleared; forgetting a
+  part takes its lines with it. It is the newest thing kept that sets the age and not the clock of the PC, there is no timer while learning is off, nothing is tidied in a private session, no model is used, and no memory that
+  you asked Beekeeper to keep is read, changed or forgotten. The page is also told of a change without a view being made (it asks again), so that nothing of the memory is read for a page that did not ask. Unit-tested,
   never run on Windows.
 - **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
   pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
@@ -355,19 +370,26 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
   by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
   Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
-  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing. It is the same permission as the other looks at the PC ("What runs on this
+  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing (what the other providers of the same area counted is told as "at least", with the one
+  that was not read named). The log is asked once for each id of a closed list, so that a noisy id does not hide an older, rarer one of the same provider. It is the same permission as the other looks at the PC ("What runs on this
   PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
   provider writes which event is Windows' to say, and has not been checked on Windows.
-- **The PC doctor can tell what starts with Windows (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
+- **The PC doctor can tell what starts with Windows, and turn off a program that you do not need there (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
 with windows`, `what are my startup programs`), a sixth tool, `check_startup`, reads the five places that the Startup apps tab of Task Manager shows: the Run keys of the registry (your
   account, all accounts, and all accounts for 32-bit programs) and the two Startup folders. For each entry it reads its name, the program that it starts (a file name, and only when that is
   certain: never a path, an argument or the command) and whether Windows has it on or off (the approval that Task Manager keeps), and says what that comes to: a note when twelve or more
   programs start with Windows (a warning from twenty), and a note for one of a short list of programs that you open by hand (Spotify, Steam, Epic Games Launcher, Skype, Zoom, uTorrent,
   Telegram, Viber), with what turning it off costs and where the switch is (Task Manager, or Settings > Apps > Startup). A program that is not on that list is counted and never suggested,
   whatever its entry is called. It does not read scheduled tasks, services, Microsoft Store apps, policy entries or other accounts, and says so; a place that could not be read, or has more
-  entries than are read, is told as that and never as an empty list. It is the same permission as the other looks at the PC ("What runs on this PC"), **changes nothing** (turning an entry off
-  with Beekeeper comes later), sends nothing and is the Queen's alone. See DO-08 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows.
-  Which first byte of an approval means what has not been checked on Windows.
+  entries than are read, is told as that and never as an empty list. It is the same permission as the other looks at the PC ("What runs on this PC"), sends nothing and is the Queen's alone.
+  **For a program of that list that starts from the startup list of your own account, the check also offers to turn that entry off** (`apply_fix` takes it up by its id, like any fix of the
+  doctor). Guardian always asks first (it is a setting of Windows), and the question says what will happen. The change is the switch that Task Manager (Startup apps) and Settings > Apps >
+  Startup keep: nothing is deleted, the entry stays where it is, and turning it on there puts everything back (Beekeeper does not turn it back on by itself). The helper looks at the
+  entry again first and changes it only if it is still the one that was looked at (the same name, the same command and the same approval), and tells you when it is not; it never touches the
+  entries of all accounts or the Startup folders, which are listed and never changed. What you are told is what was read back (the entry reads as off), and that this does not close the
+  program if it is open now, that another entry or another way of starting may still start it, and that what it does to the next sign-in was not measured. See DO-08 in
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which first byte of an approval means what, and that Task Manager shows the entry as
+  disabled after the change, have not been checked on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -429,8 +451,22 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
   window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
   is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it, and read-only mode turned on (or the switch turned off) while windows are being moved or put back ends it at once:
-  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
+  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen. Built and tested with simulated windows and monitors; the
   calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
+- **Workspaces: a name for a few programs, files and pages that open together (Settings > Tools > Workspaces, off until you turn on "Start workspaces").** Say "save my windows as writing" to keep the programs that
+  are open (the name of each as the Start menu knows it, and the place of its window when it is on a half, a third, a quarter or the center of its monitor: never a title of a window, and a window that is minimized
+  or on another desktop is not kept), then "start my writing workspace": the bar lists what will open (a program by its name and place, a file by its full path, a page by its address with no query) and asks first; after
+  your yes each item is opened one after the other, and a program that is not installed, that two apps come to equally, a file that may not be opened (the files tool is off, or the file is outside your folders or is
+  a program) or an address that is not https is said by name and nothing is opened in its place. Nothing is ever closed. Windows are given their places when they come (every half second, ten seconds in all), found by
+  the program that was started and never by a word in a title, and all of them are put back by one "put my windows back". "List my workspaces", "what's in my writing workspace" and "delete the writing workspace"
+  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. What you said yes to is what is started: a workspace that was changed since,
+  or a switch that went off and on, opens nothing. It has its own switch (turning on arranging windows does not turn it on); read-only mode refuses starting and making one (not deleting, not the list), and turning the
+  switch off or read-only mode on while it runs ends it at once, with the items that were not reached said so. A private session keeps no record of the programs that are open: making a workspace is refused there.
+  Words that are about an app and not about a workspace ("open citrix workspace") still open the app, as they did before there were workspaces: they go to a workspace only when one is called so, and a start that
+  opened nothing says so first and what the workspaces have to say after it.
+  The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
+  Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
+  history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -545,6 +581,39 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
 
 ### Fixed
 
+- **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
+  on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
+  right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.
+- **What you do in the lists of Settings > Memory is not lost from sight, and the box of apps stays inside its card (ME-05, ME-07).** Every request ended by putting the focus on the heading of the whole section, which scrolled the
+  page to the top and left the result at the end of a long page, and a keyboard user lost their place. The focus goes back to the line that you acted on (or to the heading of its list when the line is gone), the page stays
+  where it is, and what was done is said in that line, or under that heading, as well as in the status of the page that a screen reader hears. The box that chooses an app no longer grows as wide as the widest name
+  (an app name may be 80 letters) and pushes out of the window at the smallest width. A refusal of a decision says "nothing was kept", not "nothing was forgotten" or "nothing was tidied".
+- **An app that you kept for some words is not opened when two programs are that app (ME-07).** Two shortcuts of one name were not told apart by what was kept, and the first of them was opened without asking; Beekeeper asks
+  which one, as it does without a kept app.
+- **An answer that names no app is not counted as the choice for the question before it (ME-05, ME-07).** "Open my clock" after a question that offered "the clock" and "a clock" opened one of them and counted it as what you
+  picked for the words of the question; three of those could have suggested an app for the wrong words. It is a request of its own now.
+- **A browser whose shortcut says "Browser" is a browser to the rule that suggests yours (ME-07).** "Opera Browser" and "Opera GX Browser" were not counted as browsers, so that a less used Edge or Chrome could be suggested.
+  The words that you say are kept with an app when they are its name's words in the way that its key was made of them ("notepad++" is "notepad plus plus", "c#" is "c sharp", "node.js" is "node js").
+- **What the tidying says it forgets is what it forgets (ME-13).** The question before "Tidy up now", the page and the list say that apps, folders and picks used more than 90 days before the latest thing that was counted are
+  forgotten (the rule counts from the latest record, and not from the clock of the PC), where they said "not used for 90 days". The picks that go with an app that is forgotten are counted and listed, and so are the
+  months of totals that go when many tasks are folded into the totals at once.
+- **Everything that you decided about a suggestion is listed in Settings > Memory (ME-07).** Only thirty rows were shown, suggestions first, so that a preference that you kept (an app that opens without asking), or a no, could be put out of
+  sight by suggestions, could not be changed or forgotten from the page, and the button that forgets what you decided was off. Only what is suggested is cut to a window now; every decision of yours is shown.
+- **"Stop using it" and "Not this" are about the app that the sentence names (ME-07).** They took the app that the box beside them showed, so that with another app chosen in the box they said no to that app, took away what was kept and
+  suggested the kept app again. Only "Use it" and "Change" take the app of the box now, and the words that are said afterwards say what was done ("Stopped. Beekeeper asks which app you mean ...").
+- **Nothing is counted while a private task has not ended (ME-05).** A task that began in a private session stays private when the session is over, and a task that waits for a question goes on with its next step
+  then: the folder of a file that it opened was counted, and shown in Settings > Memory and kept across restarts. The counters now give no ticket while a private task has not ended (the listener of the tasks says so), so
+  what the task, or the bar, opens until it ends is not counted.
+- **The undo of a change no longer lets go of a file because a read failed, counts what it left, and the record is kept with care.** A file that could not be read for a moment (no access, a file in use, a folder that
+  could not be listed for a renaming that only changed letters) was taken for a file that is not there, and its move was let go of for good; it stays for the next undo. A move that was written down and may have been made,
+  whose file was edited where it was put or is nowhere, is counted as one that stayed (the card said that the files were where they were). Tries at a locked file used up the twenty places of the record and pushed the last
+  real change out; they are counted apart. The clearing of old records at the start made `file-changes.json` (and rewrote it every six hours) though there was nothing to clear: it gives the store nothing then. The reasons
+  that say why the bar's sorting and renaming are no tool of a task said that a task did them with tools of its own: no such tool is made yet, and they say so.
+- **A rename that only changes the case of the letters has a way to Windows that does not depend on one answer.** The call that moves files without replacing any (no flag) was the only call, and a review said that
+  Windows answers it for a name in other letters (`Photo.PNG` to `photo.png`) as a name that is taken (or, on a path in its long form, with no access), which would have left the headline example "rename my files to
+  lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-` and eight hex
+  digits) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made. It was not seen on Windows: the check is in
+  `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
 - **Review fixes: a No turns Automatic thinking to the careful models, what a private session left to undo stays forgotten when another one begins, a call that a model names `check` is counted, and no bee begins
   after the time of the task is spent.** On **Automatic** (Settings > AI > Tasks with several steps > Thinking) a step that you said No to made the rest of the task careful only when the model asked for exactly that again,
   though the settings text said it did at once: it does at once now. A step that began in a private session and was answered in the next one (you were asked in the first, and the session ended and another began

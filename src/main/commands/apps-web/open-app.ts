@@ -1,5 +1,10 @@
 import { matchAliases, queryVariants } from '../../system/appAliases';
-import { canonicalBrowser, isBrowserRequest, type BrowserPreference } from '../../memory/typed';
+import {
+  browserCalled,
+  canonicalBrowser,
+  isBrowserRequest,
+  type BrowserPreference,
+} from '../../memory/typed';
 import type { AppMatch, InstalledApp } from '../../system/types';
 import type { CommandResult } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
@@ -64,10 +69,6 @@ export function browserMatches(browser: string, matches: readonly AppMatch[]): A
   const wanted = canonicalBrowser(browser);
   if (wanted === null) return [];
   return matches.filter(({ app }) => browserCalled(app.name) === wanted);
-}
-
-function browserCalled(appName: string): string | null {
-  return canonicalBrowser(appName) ?? canonicalBrowser(appName.replace(/\s+browser$/i, ''));
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
@@ -154,7 +155,8 @@ function afterQuestion(slots: OpenAppSlots, said: string, ctx: ParseContext): Op
   const same = names.filter((key) => cleanQuery(key) === slots.query);
   if (same.length === 0) return slots;
   const pick = names.includes(said) ? said : same.length === 1 ? same[0] : undefined;
-  return pick === undefined ? { ...slots, from: query } : { ...slots, from: query, pick };
+  // No app was named by the request: it is a request of its own, and what it opens is not counted as the user's choice for the words of the question.
+  return pick === undefined ? slots : { ...slots, from: query, pick };
 }
 
 export const openAppCommand = defineCommand<OpenAppSlots>({
@@ -482,11 +484,12 @@ async function launch(
         tone: 'success',
         icon: 'app',
         title: `Opening ${name}`,
-        // The words are the user's own, and the card is for them: it says why the question was not asked, and where to change it.
+        // The words are the user's own, and the card is for them: it says why the question was not asked, and where to change it. The history list says what any opening says: the why is not kept.
         ...(keptFor === undefined
           ? {}
           : {
               detail: `You chose it for \u201C${keptFor}\u201D. You can change that in Settings > Memory.`,
+              summary: `Opening ${name}`,
             }),
       }),
     ],

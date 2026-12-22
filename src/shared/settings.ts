@@ -179,6 +179,11 @@ export const MemorySchema = z.object({
    * turn it on; what was learned is listed in Settings > Memory, where it can be forgotten also while this is off.
    */
   learn: z.boolean().default(false),
+  /**
+   * Whether Beekeeper now and then points out, in the bar, that it noticed something about how you open apps, so that you look at it in Settings > Memory (it says nothing of what it noticed,
+   * and decides nothing). Off until you turn it on; it works only while `learn` is on.
+   */
+  suggestions: z.boolean().default(false),
 });
 
 /**

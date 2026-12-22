@@ -6,6 +6,7 @@ import { win32 } from 'node:path';
 import {
   checkRoot,
   folderStaysInside,
+  isUnknown,
   onlyCase,
   placeIsFree,
   protectedFolder,
@@ -256,13 +257,15 @@ export async function undoBatch(
     folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
   /**
    * Whether the file of a move is at the place that it came from already: the same file, whatever was done to it since (it is where it was wanted). It is looked for only in the folder that was
-   * changed, as it is now, and under a name that Windows takes for a file.
+   * changed, as it is now, and under a name that Windows takes for a file. `unknown` is that it cannot be told now: the folder is not as it was, or what is there cannot be read.
    */
-  const atHome = async (move: RecordedMove): Promise<boolean> => {
-    if (nameProblem(win32.basename(move.from)) !== null) return false;
-    if (!(await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok) return false;
+  const atHome = async (move: RecordedMove): Promise<'yes' | 'no' | 'unknown'> => {
+    if (nameProblem(win32.basename(move.from)) !== null) return 'no';
+    if (!(await checkRoot(ops, env.places, batch.root, batch.rootReal)).ok) return 'unknown';
     const found = await ops.facts(move.from);
-    return found?.kind === 'file' && found.id === move.was.id;
+    if (found === null) return 'no';
+    if (isUnknown(found)) return 'unknown';
+    return found.kind === 'file' && found.id === move.was.id ? 'yes' : 'no';
   };
   try {
     for (const move of [...batch.moves].reverse()) {
@@ -272,9 +275,9 @@ export async function undoBatch(
         break;
       }
       const wasMoved = move.state === 'moved';
-      /** A move that can never be taken back is let go of; it is told of when it was made. */
+      /** A move that can never be taken back is let go of, and told of: a move that the record has as planned may have been made, and the file that it was for is not where it was wanted. */
       const letGo = (): void => {
-        if (wasMoved) left += 1;
+        left += 1;
         move.state = 'skipped';
       };
       /** The file is where it came from already: a move that was made is done, and one that was not never was. */
@@ -297,16 +300,26 @@ export async function undoBatch(
       // A move that the record has as planned may or may not have been made (the PC lost power): the disk says. The file is looked for only in a folder that is as it should be.
       const there = inPlace ? await ops.facts(move.to) : null;
       if (!sameIdentity(there, move.was)) {
-        if (await atHome(move)) done();
+        // What cannot be told is not what is not there: a read that failed for a moment must not let go of a file, and the next undo looks again.
+        if (isUnknown(there)) {
+          left += 1;
+          continue;
+        }
+        const home = await atHome(move);
+        if (home === 'yes') done();
         // A folder that is not as it was is one that nothing is looked for in; it is for the user to see to.
-        else if (!inPlace) left += 1;
+        else if (home === 'unknown' || !inPlace) left += 1;
         else letGo();
         continue;
       }
       // A file that was only given its letters in another case is found under both of its names, so finding it cannot say whether it was renamed or is as it was, nor whether it was
-      // renamed again since: the folder says how the name is spelled, and the file is put back only when it is spelled as it was left.
+      // renamed again since: the folder says how the name is spelled, and the file is put back only when it is spelled as it was left. A folder that cannot be listed says nothing of it.
       if (onlyCase(move.from, move.to)) {
         const spelled = await spelledAs(ops, move.to);
+        if (spelled === null) {
+          left += 1;
+          continue;
+        }
         if (spelled !== win32.basename(move.to)) {
           if (spelled === win32.basename(move.from)) done();
           else letGo();

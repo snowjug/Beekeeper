@@ -232,6 +232,36 @@ describe('what changes while the port looks at a file, before it hands it to Win
     }
   });
 
+  it('hands nothing over when the switch is turned off, or read-only mode on, while the last word of the caller is being waited for', async () => {
+    for (const change of [
+      (state: { enabled: boolean; readOnly: boolean }) => {
+        state.enabled = false;
+      },
+      (state: { enabled: boolean; readOnly: boolean }) => {
+        state.readOnly = true;
+      },
+    ]) {
+      const state = { enabled: true, readOnly: false };
+      const { port, handed } = waiting(() => undefined);
+      const service = createFileToolsService({
+        files: port,
+        enabled: () => state.enabled,
+        fileAccess: () => 'ask',
+        readOnly: () => state.readOnly,
+      });
+      const signal = new AbortController().signal;
+      // The caller's word takes time (a question to the user), and the settings change while it is waited for: it says yes after that.
+      const slow = async () => {
+        await Promise.resolve();
+        change(state);
+        await Promise.resolve();
+        return true;
+      };
+      expect(await service.open(TAX_RETURN.path, signal, slow)).toEqual({ ok: true, value: false });
+      expect(handed).toEqual([]);
+    }
+  });
+
   it('hands the file over when nothing changed, and the last word of the caller is still asked, last', async () => {
     const state = { enabled: true, access: 'ask' as CapabilityMode, readOnly: false };
     const { port, handed } = waiting(() => undefined);

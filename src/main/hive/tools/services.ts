@@ -6,6 +6,7 @@ import type { FileChanges, HoldReason } from './files/changes/engine';
 import type { FileToolsService } from './files/service';
 import type { ClipboardHistory } from './clipboard/history';
 import type { WindowArranger } from './windows/service';
+import type { Workspaces } from './workspaces/service';
 
 /** The engine that changes files, with the switch of Settings > Tools, Guardian's permission and read-only mode looked at for it. */
 export interface FileChangesService extends FileChanges {
@@ -25,4 +26,6 @@ export interface ToolsServices {
   clipboard?: ClipboardHistory;
   /** Arranging windows (TO-10); absent where the PC cannot be asked about its windows: the commands then say that it is off. */
   windows?: WindowArranger;
+  /** Workspaces (TO-11); absent in a build that keeps no document: the commands then say that they are off. */
+  workspaces?: Workspaces;
 }

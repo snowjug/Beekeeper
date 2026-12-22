@@ -2,7 +2,8 @@
  * Fakes and builders for the tests of the PC doctor: a clock, drafts of offers, readings, and a PC that is a function of what was done to it (a program that is
  * closed frees its memory), so that a scenario can be told from the first reading to the verdict.
  */
-import type { ProposalDraft } from '@shared/hive/doctor/fixes';
+import { createHash } from 'node:crypto';
+import type { FixTarget, ProgramTarget, ProposalDraft } from '@shared/hive/doctor/fixes';
 import type { EventLevel } from '@shared/hive/doctor/events';
 import type {
   AdapterReading,
@@ -15,6 +16,7 @@ import type {
   ProgramReading,
   ProgramUse,
   Reading,
+  StartupIdentity,
   StartupItem,
   StartupReading,
 } from '@shared/hive/doctor/readings';
@@ -25,6 +27,8 @@ import type {
   DoctorCollectors,
   FixPorts,
   ProgramPolicy,
+  StartupOffRequest,
+  StartupOutcome,
 } from '@main/hive/doctor/ports';
 import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
 import { createFakeLogger } from '../../commands/helpers';
@@ -73,6 +77,12 @@ export class FakeTimers {
   get pending(): number {
     return this.timers.filter((timer) => !timer.off).length;
   }
+}
+
+/** What a fix of a program is done to: the processes that were measured. A target of another kind is a test that is wrong. */
+export function programsOfTarget(target: FixTarget): ProgramTarget {
+  if (target.kind !== 'programs') throw new Error(`the target is of kind ${target.kind}`);
+  return target;
 }
 
 export function closeDraft(overrides: Partial<ProposalDraft> = {}): ProposalDraft {
@@ -202,6 +212,8 @@ export interface FakeWorld {
   fixes: FixPorts;
   /** What was asked of the fix port, in order. */
   closes: CloseRequest[];
+  /** What was asked of the port that turns a startup entry off, in order. */
+  startups: StartupOffRequest[];
   /** Reads that were made, in order: "internet" is a reading of the network that was asked to make the internet checks. */
   reads: string[];
   /** What each reading of the network was asked, in order. */
@@ -216,6 +228,11 @@ export interface FakeWorld {
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
+  /** What the next change of a startup entry does, instead of turning it off. */
+  startupBehaviour:
+    ((request: StartupOffRequest, signal: AbortSignal) => Promise<StartupOutcome>) | null;
+  /** Runs when a reading is begun, with its part ("programs"): a test changes the machine here between two checks. */
+  onRead: ((part: string) => void) | null;
 }
 
 /** A Wi-Fi adapter that is joined, has an address and a router that gives the way out: what a PC that is online has. */
@@ -291,13 +308,29 @@ export function eventsOf(
   };
 }
 
-/** One entry that starts with Windows, as a test says it: of the user's own list, on, and called by the name of the program. */
+/** The identity that an entry of the user's own list has when it may be turned off: made of its name and its command in a way that a test can tell apart (the name in hex, a hash of the command). */
+export function identityOf(
+  name: string,
+  extra: Partial<StartupIdentity> = {},
+  command = `"C:\\apps\\${name}.exe"`,
+): StartupIdentity {
+  return {
+    hexName: Buffer.from(name, 'utf8').toString('hex'),
+    valueKind: 'string',
+    fingerprint: createHash('sha256').update(command, 'utf8').digest('hex'),
+    prior: 'none',
+    ...extra,
+  };
+}
+
+/** One entry that starts with Windows, as a test says it: of the user's own list, on, and called by the name of the program. It has no identity unless the test gives one (`identityOf`). */
 export function startupItem(program: string | null, extra: Partial<StartupItem> = {}): StartupItem {
   return {
     source: 'run-user',
     name: program,
     program,
     state: 'on',
+    identity: null,
     ...extra,
   };
 }
@@ -315,13 +348,17 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
   const state: FakeWorld = {
     world: initial,
     closes: [],
+    startups: [],
     reads: [],
     networkCalls: [],
     override: {},
     closeBehaviour: null,
+    startupBehaviour: null,
+    onRead: null,
     collectors: {
       health: (signal) => {
         state.reads.push('health');
+        state.onRead?.('health');
         if (signal.aborted) return Promise.resolve(gap('health', 'stopped'));
         return Promise.resolve(
           state.override.health ?? { status: 'ok', data: healthOf(state.world, clock.now) },
@@ -329,6 +366,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       programs: (signal) => {
         state.reads.push('programs');
+        state.onRead?.('programs');
         if (signal.aborted) return Promise.resolve(gap('programs', 'stopped'));
         return Promise.resolve(
           state.override.programs ?? { status: 'ok', data: programsOf(state.world, clock.now) },
@@ -336,6 +374,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       network: (signal, options) => {
         state.reads.push(options.probes ? 'internet' : 'network');
+        state.onRead?.('network');
         state.networkCalls.push({ probes: options.probes });
         if (signal.aborted) return Promise.resolve(gap('network', 'stopped'));
         return Promise.resolve(
@@ -344,6 +383,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       events: (signal) => {
         state.reads.push('events');
+        state.onRead?.('events');
         if (signal.aborted) return Promise.resolve(gap('system-log', 'stopped'));
         return Promise.resolve(
           state.override.events ?? { status: 'ok', data: eventsOf([], {}, clock.now) },
@@ -351,6 +391,7 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
       },
       startup: (signal) => {
         state.reads.push('startup');
+        state.onRead?.('startup');
         if (signal.aborted) return Promise.resolve(gap('startup', 'stopped'));
         return Promise.resolve(
           state.override.startup ?? { status: 'ok', data: startupOf([], {}, clock.now) },
@@ -378,6 +419,11 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
           }),
         };
         return Promise.resolve<CloseOutcome>({ status: ended > 0 ? 'closed' : 'not-running' });
+      },
+      disableStartup: (request, signal) => {
+        state.startups.push(request);
+        if (state.startupBehaviour !== null) return state.startupBehaviour(request, signal);
+        return Promise.resolve<StartupOutcome>({ status: 'turned-off' });
       },
     },
   };

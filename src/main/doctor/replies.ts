@@ -44,8 +44,8 @@ import {
   type StartupReading,
 } from '@shared/hive/doctor/readings';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
-import { entryName, programName } from '@shared/hive/doctor/text';
-import type { CloseOutcome } from '../hive/doctor/ports';
+import { entryName, programName, startupProgramName } from '@shared/hive/doctor/text';
+import type { CloseOutcome, StartupOffRequest, StartupOutcome } from '../hive/doctor/ports';
 
 const percent = z.number().min(0).max(100);
 const wholeNumber = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -455,6 +455,25 @@ export function parseEvents(
 }
 
 /**
+ * The shapes of the parts of the private identity that the script gives to an entry that may be turned off: the name as hex of its UTF-8 (a name of at most 64 characters is at most 192 bytes:
+ * 384 digits, and the shape allows 512), the SHA-256 of the command as it is written, and the approval as it was ("none", or its twelve bytes). The script that turns the entry off holds its
+ * argument to the same shapes, and so does the port that hands it over.
+ */
+const STARTUP_HEX_NAME = /^(?:[0-9a-f]{2}){1,256}$/;
+const STARTUP_FINGERPRINT = /^[0-9a-f]{64}$/;
+const STARTUP_PRIOR = /^(?:none|[0-9a-f]{24})$/;
+
+/** The identity as the script prints it: "n" the name in hex, "k" the kind of the value ("s" for text, "e" for text with variables), "h" the fingerprint and "p" the approval as it was. */
+const StartupPinSchema = z
+  .object({
+    n: z.string().regex(STARTUP_HEX_NAME),
+    k: z.enum(['s', 'e']),
+    h: z.string().regex(STARTUP_FINGERPRINT),
+    p: z.string().regex(STARTUP_PRIOR),
+  })
+  .strict();
+
+/**
  * One entry that starts with Windows, as the script tells it. The name and the program are text that someone else wrote and are held to a length here, and to what a plain name is when the
  * reading is made (see `parseStartup`); nothing else of an entry has a field, so a script that sent a command, a path or an argument would make the reply no reading.
  */
@@ -464,6 +483,7 @@ const StartupRowSchema = z
     name: z.string().max(256).nullable(),
     program: z.string().max(256).nullable(),
     state: z.enum(STARTUP_STATES),
+    pin: StartupPinSchema.nullable(),
   })
   .strict();
 
@@ -481,7 +501,8 @@ const StartupReplySchema = z
 
 /**
  * What starts when the user signs in, or why it could not be read. A name or a program that is not a plain name (one that a reader would see otherwise than it is written, a path, a quote) is
- * told as none, and never cleaned: the entry is kept, since it is there. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
+ * told as none, and never cleaned: the entry is kept, since it is there. The program is the file name that the script made (its ending already taken off): one that cleaning would
+ * change (a blank at its ends, a second ending) is none too, and an entry whose program is none has no identity. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
  * or unread, a source that is both, a source that is unread and has entries, one that has more entries than a source may be read for, a name twice in a source (Windows does not tell
  * two names apart that differ in case), a program for the entry of a Startup folder (nothing is made of the command of a file), and a source that is unread or cut with no word that says
  * so among the gaps (a reading that is not whole is never told as one that is).
@@ -509,7 +530,21 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     if (taken > MAX_STARTUP_PER_SOURCE) return invalid('startup');
     count.set(row.source, taken);
     if (row.program !== null && row.source.startsWith('folder-')) return invalid('startup');
+    // An identity is for an entry of the user's own list that is on, whose program is told and whose name is the one that it is the identity of: anywhere else it is a script that is wrong.
+    if (
+      row.pin !== null &&
+      (row.source !== 'run-user' ||
+        row.state !== 'on' ||
+        row.program === null ||
+        row.name === null ||
+        row.pin.n !== Buffer.from(row.name, 'utf8').toString('hex'))
+    ) {
+      return invalid('startup');
+    }
     const name = entryName(row.name);
+    // The script has taken the ending off the program already: the name is held to what it is, as it is (see `startupProgramName`), and an entry whose program is none has no identity,
+    // since nothing is ever offered for it.
+    const program = row.program === null ? null : startupProgramName(row.program);
     if (row.name !== null) {
       // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
       const seen = perSource.get(row.source) ?? new Set<string>();
@@ -521,8 +556,17 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     items.push({
       source: row.source,
       name,
-      program: row.program === null ? null : programName(row.program),
+      program,
       state: row.state,
+      identity:
+        row.pin === null || name === null || program === null
+          ? null
+          : {
+              hexName: row.pin.n,
+              valueKind: row.pin.k === 'e' ? 'expand' : 'string',
+              fingerprint: row.pin.h,
+              prior: row.pin.p,
+            },
     });
   }
   return {
@@ -566,4 +610,39 @@ export function parseClose(data: unknown, mode: 'polite' | 'force'): CloseOutcom
     return { status: 'denied' };
   }
   return ended > 0 ? { status: 'still-running', ended } : { status: 'still-running' };
+}
+
+/** What the request to turn off a startup entry is held to before it is handed over: the one source that is changed, and the shapes of the identity (see `STARTUP_HEX_NAME`). */
+const StartupOffRequestSchema = z
+  .object({
+    source: z.literal('run-user'),
+    hexName: z.string().regex(STARTUP_HEX_NAME),
+    valueKind: z.enum(['string', 'expand']),
+    fingerprint: z.string().regex(STARTUP_FINGERPRINT),
+    prior: z.string().regex(STARTUP_PRIOR),
+  })
+  .strict();
+
+/**
+ * The one argument of the helper that turns a startup entry off: "run-user:<name in hex>:<s or e>:<fingerprint>:<none or the approval in hex>", or null for a request that is not an identity
+ * that a reading made (another source, a text that is not hex, a fingerprint or an approval of another shape): such a request is no business of the helper, and nothing is handed over.
+ */
+export function startupTargetOf(request: StartupOffRequest): string | null {
+  const parsed = StartupOffRequestSchema.safeParse(request);
+  if (!parsed.success) return null;
+  const { source, hexName, valueKind, fingerprint, prior } = parsed.data;
+  return `${source}:${hexName}:${valueKind === 'expand' ? 'e' : 's'}:${fingerprint}:${prior}`;
+}
+
+/** The words that the helper that turns a startup entry off ends with: what it found and did, and nothing else. */
+const StartupOffReplySchema = z
+  .object({
+    outcome: z.enum(['turned-off', 'already-off', 'changed', 'denied', 'not-confirmed', 'unknown']),
+  })
+  .strict();
+
+/** What came of a request to turn off a startup entry, from the one word that the helper said. A reply that is not that is an answer that cannot be told: what was done is not known. */
+export function parseStartupOff(data: unknown): StartupOutcome {
+  const parsed = StartupOffReplySchema.safeParse(data);
+  return parsed.success ? { status: parsed.data.outcome } : { status: 'unknown' };
 }

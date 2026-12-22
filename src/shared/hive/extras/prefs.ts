@@ -14,6 +14,7 @@
  * and by nothing else.
  */
 import { z } from 'zod';
+import { stampOf, stampSchema } from './stamps';
 import {
   APP_KINDS,
   cleanName,
@@ -26,7 +27,7 @@ import {
 export const PREF_LIMITS = {
   /** How many decisions of the user are kept: the next new one is refused, and the user is told to forget one. */
   decisions: 50,
-  /** How many preferences a window is shown. */
+  /** How many preferences that are only suggested a window is shown: what the user decided is all shown. */
   shown: 30,
   /** How many apps a decision for some words may be changed to: the ones that the words were picked for. */
   candidates: 6,
@@ -49,7 +50,7 @@ const words = z
 /** The name that a browser is kept by in the memory: a few letters, digits and blanks. */
 const BROWSER_NAME = /^[A-Za-z][A-Za-z0-9 ]{0,29}$/;
 const browserName = z.string().regex(BROWSER_NAME);
-const at = z.number().int().min(0);
+const at = stampSchema;
 
 const AppRefSchema = z
   .object({
@@ -235,9 +236,18 @@ function appView(
   };
 }
 
+/** The apps that are suggested and that the user has not decided: not for words that they keep an app for, and not an app that they said no to for them. What the page suggests, and what is pointed out in the bar (ME-14). */
+export function undecidedApps(parts: Counted, prefs: readonly PrefState[]): AppSuggestion[] {
+  const stored = new Map(prefs.map((pref) => [prefIdOf(pref), pref]));
+  return appSuggestions(parts).filter((one) => {
+    const earlier = stored.get(`app:${one.subject}`);
+    return !(earlier?.kind === 'app' && (earlier.state === 'on' || sameApp(earlier.app, one.app)));
+  });
+}
+
 /**
- * What the page is shown: what is suggested first, then what the user kept, then what they said no to, each in the same order whatever the order of what was counted was, and no more than a
- * window shows. A preference that the user kept is shown whether or not what it was derived from is still counted.
+ * What the page is shown: what is suggested first (no more than a window shows), then what the user kept, then what they said no to (all of it), each in the same order whatever the order of what was
+ * counted was. A preference that the user kept is shown whether or not what it was derived from is still counted.
  */
 export function prefsViewOf(
   parts: Counted,
@@ -246,11 +256,7 @@ export function prefsViewOf(
 ): PrefView[] {
   const stored = new Map(prefs.map((pref) => [prefIdOf(pref), pref]));
   const suggested: PrefView[] = [];
-  for (const one of deriving.suggest === false ? [] : appSuggestions(parts)) {
-    const earlier = stored.get(`app:${one.subject}`);
-    if (earlier?.kind === 'app' && (earlier.state === 'on' || sameApp(earlier.app, one.app))) {
-      continue;
-    }
+  for (const one of deriving.suggest === false ? [] : undecidedApps(parts, prefs)) {
     suggested.push(appView(parts, one.subject, 'suggested', one.app));
   }
   const declined = stored.get('browser');
@@ -290,7 +296,8 @@ export function prefsViewOf(
     }
   }
   decided.sort((a, b) => compare(a.order, b.order));
-  return [...suggested, ...decided.map((one) => one.view)].slice(0, PREF_LIMITS.shown);
+  // Only what is suggested is cut to a window: what the user decided is all shown, for it is applied (a kept app is opened without asking) and can be changed or forgotten only where it is shown.
+  return [...suggested.slice(0, PREF_LIMITS.shown), ...decided.map((one) => one.view)];
 }
 
 /** The decisions with this one put first, in the place of the one for the same words that was there; 'full' when it is a new one and the user already kept as many as are kept. */
@@ -321,7 +328,7 @@ export function withAppDecision(
     subject,
     state,
     app: { key, name: shown, kind },
-    at: Math.max(0, Math.round(now)),
+    at: stampOf(now),
   });
 }
 
@@ -332,7 +339,7 @@ export function withBrowserDeclined(
   now: number,
 ): PrefState[] | 'full' | null {
   if (!BROWSER_NAME.test(value) || !Number.isFinite(now)) return null;
-  return put(prefs, { kind: 'browser', state: 'off', value, at: Math.max(0, Math.round(now)) });
+  return put(prefs, { kind: 'browser', state: 'off', value, at: stampOf(now) });
 }
 
 /** The decisions without the one that `id` names (`app:code`, `browser`); null when there is none. */

@@ -7,7 +7,9 @@
  * is no PowerShell 7 (set BEEKEEPER_PWSH to the path of `pwsh` to use another place than the default one).
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
+import { createHash } from 'node:crypto';
 import {
+  chmodSync,
   cpSync,
   existsSync,
   mkdirSync,
@@ -22,14 +24,18 @@ import { hostname, networkInterfaces, tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INTERNET_CHECK_HOST, MAX_ADAPTERS, STARTUP_SOURCES } from '@shared/hive/doctor/readings';
+import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { WATCHED_PROVIDERS } from '@shared/hive/doctor/events';
 import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
+import { programName } from '@shared/hive/doctor/text';
+import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
   parseEvents,
   parseHealth,
   parseNetwork,
   parsePrograms,
   parseStartup,
+  parseStartupOff,
 } from '@main/doctor/replies';
 import { parseScriptReply } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../../support/doctorScriptDriver';
@@ -46,6 +52,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-close.ps1',
   'doctor-events.ps1',
   'doctor-startup.ps1',
+  'doctor-startup-off.ps1',
 ];
 
 describe('the scripts of the doctor, as text', () => {
@@ -77,6 +84,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-close.ps1',
       'doctor-events.ps1',
       'doctor-startup.ps1',
+      'doctor-startup-off.ps1',
     ]) {
       const code = readFileSync(join(SCRIPTS, file), 'utf8');
       expect(code, file).not.toMatch(/\$_\.Exception\.Message|\$_\.ToString\(\)|\$Error\[/);
@@ -102,15 +110,20 @@ describe('the scripts of the doctor, as text', () => {
     expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
       /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
     );
-    // The helper of the system log is told how far back to read and how many records to take of each provider, and nothing that names a log, a provider or an id: the table is its own.
-    expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerProvider']);
+    // The helper of the system log is told how far back to read and how many records to take of each id of each provider, and nothing that names a log, a provider or an id: the table is its own.
+    expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerId']);
     expect(readFileSync(join(SCRIPTS, 'doctor-events.ps1'), 'utf8')).toMatch(
-      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerProvider = 1000\r?\n\)/m,
+      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerId = 1000\r?\n\)/m,
     );
     // The helper of the startup entries is told how many entries of a source to tell, and nothing that names a key, a folder or a program: the places are its own table.
     expect(paramsOf('doctor-startup.ps1')).toEqual(['MaxPerSource']);
     expect(readFileSync(join(SCRIPTS, 'doctor-startup.ps1'), 'utf8')).toMatch(
       /^param\(\r?\n {2}\[ValidateRange\(1, 40\)\]\[int\]\$MaxPerSource = 40\r?\n\)/m,
+    );
+    // The helper that turns an entry off is handed one text, the identity that the reading made of the entry, and nothing that names a key, a folder or a program: the keys are its own table.
+    expect(paramsOf('doctor-startup-off.ps1')).toEqual(['Target']);
+    expect(readFileSync(join(SCRIPTS, 'doctor-startup-off.ps1'), 'utf8')).toMatch(
+      /^param\(\r?\n {2}\[Parameter\(Mandatory = \$true\)\]\[string\]\$Target\r?\n\)/m,
     );
   });
 
@@ -138,7 +151,11 @@ describe('the scripts of the doctor, as text', () => {
 
   it('ask the System log of Windows and nothing else, and never read, render or print the text of a record', () => {
     const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
-    const section = doctor.slice(doctor.indexOf('# ---- The System log (doctor-events)'));
+    // The section of the log: up to the section of what starts with Windows (which has its own tests).
+    const section = doctor.slice(
+      doctor.indexOf('# ---- The System log (doctor-events)'),
+      doctor.indexOf('# ---- What starts with Windows (doctor-startup)'),
+    );
     const code = [section, readFileSync(join(SCRIPTS, 'doctor-events.ps1'), 'utf8')]
       .join('\n')
       .split('\n')
@@ -228,8 +245,10 @@ describe('the scripts of the doctor, as text', () => {
 
   it('read the startup places and nothing else, only to read them, and print no command, no path and no argument', () => {
     const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    // The part that reads: up to the part that turns an entry off, which has its own test (below).
     const section = doctor.slice(
       doctor.indexOf('# ---- What starts with Windows (doctor-startup)'),
+      doctor.indexOf('# ---- Turning off an entry'),
     );
     const code = [section, readFileSync(join(SCRIPTS, 'doctor-startup.ps1'), 'utf8')]
       .join('\n')
@@ -244,13 +263,54 @@ describe('the scripts of the doctor, as text', () => {
     expect(code).toMatch(/OpenSubKey\(\$Path, \$false\)/);
     // Only the registry of the places of the table, and the two folders of Windows' own names.
     expect(code).not.toMatch(/Get-ChildItem|Get-ItemProperty|HKCU:|HKLM:|Registry::/);
-    // The command of a Run value is read to be parsed, in one place, and is in no line that is printed.
-    expect(code.match(/\.Command\b/g)).toHaveLength(1);
+    // The command of a Run value is read in two places and nowhere else: to find the program that it starts, and to make the fingerprint of it that the identity holds (a hash: the command is
+    // not printed). It is in no line that is printed.
+    expect(code.match(/\.Command\b/g)).toHaveLength(2);
     const script = readFileSync(join(SCRIPTS, 'doctor-startup.ps1'), 'utf8');
-    expect(script.match(/\$entry\.Command/g)).toHaveLength(1);
+    expect(script.match(/\$entry\.Command/g)).toHaveLength(2);
     expect(script).toMatch(/\$program = Get-StartupProgram \$entry\.Command/);
+    expect(script).toMatch(/New-StartupPin \$raw \(\[string\]\$entry\.Command\)/);
     const printed = script.slice(script.indexOf('Write-Result'));
     expect(printed).not.toMatch(/Command|\$raw|\$entry/);
+  });
+
+  // DO-08 (the fix): the one change that the doctor makes to what starts with Windows is one write, of the approval of one entry, in the one key of approvals of this account.
+  it('turn an entry off by one write of its approval in the key of approvals of this account, and nothing else: no delete, no key of the machine, no way to name a key, and one word printed', () => {
+    const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    const script = readFileSync(join(SCRIPTS, 'doctor-startup-off.ps1'), 'utf8');
+    const code = [doctor.slice(doctor.indexOf('# ---- Turning off an entry')), script]
+      .join('\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    expect(code).not.toMatch(
+      /DeleteValue|DeleteSubKey|Set-ItemProperty|New-ItemProperty|Remove-ItemProperty|New-Item\b|Set-Content|Add-Content|Out-File|\[System\.IO\.File\]::|Remove-Item|Start-Process|Invoke-Expression|\biex\b|Add-Type|Invoke-WebRequest|Invoke-RestMethod|\.Start\(/,
+    );
+    expect(code).not.toMatch(/Get-ChildItem|Get-ItemProperty|HKCU:|HKLM:|Registry::|LocalMachine/);
+    // One write, in one place: the key is opened for writing, and made (that key and no other) when it is not there; the hive is the account's.
+    expect(code.match(/SetValue\(/g)).toHaveLength(1);
+    expect(code.match(/CreateSubKey\(/g)).toHaveLength(1);
+    expect(code.match(/OpenSubKey\(/g)).toHaveLength(1);
+    expect(code).toMatch(/OpenSubKey\(\[string\]\$source\.Approved, \$true\)/);
+    expect(code).toMatch(/CreateSubKey\(\[string\]\$source\.Approved\)/);
+    expect(code).toMatch(/\[Microsoft\.Win32\.RegistryHive\]::CurrentUser/);
+    expect(code).toMatch(
+      /SetValue\(\$Name, \$Bytes, \[Microsoft\.Win32\.RegistryValueKind\]::Binary\)/,
+    );
+    // The key is the table's row for the own list of the account, found by its word, and nothing that is handed over names a key.
+    expect(code).toMatch(/\$source\.Id -eq 'run-user'/);
+    expect(script).toMatch(/\$source = Get-OwnRunSource/);
+    // The one thing that is printed is a word of a closed list, and the words are the ones that the port reads.
+    expect(script.match(/Write-Result/g)).toHaveLength(1);
+    const words = new Set([...script.matchAll(/Write-Outcome '([a-z-]+)'/g)].map((one) => one[1]));
+    expect([...words].sort()).toEqual(
+      ['already-off', 'changed', 'denied', 'not-confirmed', 'turned-off', 'unknown'].sort(),
+    );
+    for (const word of words) {
+      expect(parseStartupOff({ outcome: word }), word ?? '').toEqual({ status: word });
+    }
+    // Nothing of an entry is in what is printed.
+    expect(script).not.toMatch(/Write-Result \(.*(?:\$name|\$value|\$Target|\$_)/);
   });
 });
 
@@ -518,6 +578,47 @@ describe.skipIf(!available)('the scripts of the doctor, run by PowerShell', () =
         'polite',
       ]);
       expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
+    }, 120_000);
+
+    // c-win F5, c-adv F4 (P2): the helper held a name to 240 digits (120 bytes), and 41 letters of a script that takes three bytes each are 246, so a name that the doctor measures and offers was
+    // refused when it was approved. A name is at most 60 letters of at most four bytes each: 480 digits.
+    it.each([
+      ['41 letters of three bytes each', '\u6e38'.repeat(41)],
+      [
+        'the longest name that the doctor tells: 60 letters of four bytes each',
+        '\u{20000}'.repeat(60),
+      ],
+    ])(
+      'takes the name of a program that the doctor tells as an argument that it understands: %s',
+      async (_what, name) => {
+        expect(programName(name)).toBe(name);
+        const ran = await scriptAsync('doctor-close.ps1', [
+          '-Targets',
+          `4194000:1766318400000:${hexOf(name)}`,
+          '-Mode',
+          'polite',
+        ]);
+        expect(dataOf(ran)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
+      },
+      120_000,
+    );
+
+    it('refuses a name of more than 480 digits as an argument that was not understood', async () => {
+      // 241 letters are 482 digits, and a name that is good UTF-8: it is the length that is refused, and not what the digits say.
+      const ran = await scriptAsync('doctor-close.ps1', [
+        '-Targets',
+        `4194000:1766318400000:${hexOf('a'.repeat(241))}`,
+        '-Mode',
+        'polite',
+      ]);
+      expect(() => dataOf(ran)).toThrow(/targets were not understood/);
+      const longest = await scriptAsync('doctor-close.ps1', [
+        '-Targets',
+        `4194000:1766318400000:${hexOf('a'.repeat(240))}`,
+        '-Mode',
+        'polite',
+      ]);
+      expect(dataOf(longest)).toEqual({ verified: 0, ended: 0, remaining: 0, denied: 0, gone: 1 });
     }, 120_000);
 
     // c-win F1 (P0), c-sec F2: a Process that is only asked for its name and its start holds nothing between two questions, so its id could go to another program after the check
@@ -924,7 +1025,7 @@ function Read-WatchedEvents {
     default { return , @() }
   }
 }`);
-      const ran = eventsRun(copy, ['-MaxPerProvider', '10']);
+      const ran = eventsRun(copy, ['-MaxPerId', '10']);
       expect(ran.stdout).not.toContain('SECRET');
       const reading = readingOf(ran);
       expect(reading.status).toBe('ok');
@@ -949,6 +1050,102 @@ function Read-WatchedEvents {
       ]);
     }, 120_000);
 
+    // c-win F1 (P1): `-MaxEvents` is the newest N records of the WHOLE filter, so a week of one noisy id (disk 153, corrected hardware errors) filled the limit and an older bad block (disk 7),
+    // a predicted failure (52) or a fatal hardware error never reached the reply, while the provider was told as read. The log is now asked once for each id of a provider.
+    it('says that the limit was reached for the id that reached it and for no other id of the provider: a noisy id does not make its quiet neighbours cut', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  if ($Watch.Provider -eq 'disk') {
+    $noisy = @(); foreach ($n in 1..$Max) { $noisy += ,(Rec 153 3 2 $null) }
+    return , @($noisy + @((Rec 7 2 100 $null)))
+  }
+  return , @()
+}`);
+      const reading = readingOf(eventsRun(copy, ['-MaxPerId', '10']));
+      expect(reading.status).toBe('ok');
+      const groups = reading.status === 'ok' ? reading.data.groups : [];
+      expect(groups.map((group) => [group.id, group.count, group.cut])).toEqual([
+        [153, 10, true],
+        [7, 1, false],
+      ]);
+    }, 120_000);
+
+    it('asks the log once for each id of each provider, in the order of the table, each for the days and the limit that it was given: an id that is noisy fills its own share and no other', () => {
+      const asked = join(home, 'asked-ids.txt');
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  $days = [math]::Round(((Get-Date) - $FilterHashtable.StartTime).TotalDays, 1)
+  [System.IO.File]::AppendAllText($env:BK_ASKED, $FilterHashtable.LogName + ' ' + $FilterHashtable.ProviderName + ' ' + (@($FilterHashtable.Id) -join ',') + ' ' + [string]$MaxEvents + ' ' + [string]$days + ' ' + (@($FilterHashtable.Level) -join ',') + [Environment]::NewLine)
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const ran = eventsRun(copy, ['-Days', '7', '-MaxPerId', '25'], { BK_ASKED: asked });
+      expect(readingOf(ran)).toMatchObject({
+        status: 'ok',
+        data: { groups: [], unread: [], gaps: [] },
+      });
+      const lines = readFileSync(asked, 'utf8').trim().split(/\r?\n/);
+      expect(lines).toEqual(
+        WATCHED_PROVIDERS.flatMap((watched) =>
+          watched.events.map(
+            (event) => `System ${watched.provider} ${event.id.toString()} 25 7 1,2,3`,
+          ),
+        ),
+      );
+    }, 120_000);
+
+    it('does not tell of a half of a provider: when the time is spent between two ids, the provider and every one after it are unread (told as a time out), and what was read before stands', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Get-WinEvent {
+  [CmdletBinding()] param($FilterHashtable, $MaxEvents)
+  if ($FilterHashtable.ProviderName -eq 'disk' -and $FilterHashtable.Id -eq 7) {
+    $script:EventsDeadline = [DateTime]::UtcNow.AddMilliseconds(-1)
+    return @((Rec 7 2 5 $null))
+  }
+  if ($FilterHashtable.ProviderName -eq 'Microsoft-Windows-Kernel-Power') { return @((Rec 41 1 5 $null)) }
+  throw [System.Management.Automation.ErrorRecord]::new([System.Exception]::new('none'), 'NoMatchingEventsFound,Microsoft.PowerShell.Commands.GetWinEventCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $null)
+}`);
+      const reading = readingOf(eventsRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      // The record of disk 7 that was read is not told: its provider is one that was not read.
+      expect(reading.data.groups.map((group) => [group.provider, group.id])).toEqual([
+        ['Microsoft-Windows-Kernel-Power', 41],
+      ]);
+      const names = WATCHED_PROVIDERS.map((watched) => watched.provider);
+      expect(reading.data.unread).toEqual(names.slice(names.indexOf('disk')));
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'timeout' }]);
+    }, 120_000);
+
+    // c-adv F6 (P2): the groups over the cap of 32 were dropped and told as nothing, so 40 blue screens of 40 different codes were told as 32, as if that were all of them.
+    it('counts every record when a provider has more groups than the cap: 40 blue screens of 40 codes are told as 40, the ones over the cap as one group with no code', () => {
+      const copy = withRows(`${RECORDS}
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  if ($Watch.Provider -eq 'Microsoft-Windows-WER-SystemErrorReporting') {
+    $all = @(); foreach ($n in 1..40) { $all += ,(Rec 1001 2 3 ('0x{0:x8}' -f $n)) }
+    return , $all
+  }
+  return , @()
+}`);
+      const reading = readingOf(eventsRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      const bugchecks = reading.data.groups.filter((group) => group.id === 1001);
+      expect(bugchecks.reduce((sum, group) => sum + group.count, 0)).toBe(40);
+      expect(bugchecks.filter((group) => group.code === null)).toHaveLength(1);
+      const finding = analyzeEvents({ events: reading.data, book: new EvidenceBook() }).find(
+        (output) => output.finding.rule === 'ev-bugcheck',
+      )?.finding;
+      expect(finding?.title).toBe('Windows stopped with a blue screen 40 times');
+      expect(finding?.summary).toContain('40 times');
+    }, 120_000);
+
     it('asks each provider once, in the order of the table, for the days and the limit that it was given', () => {
       const asked = join(home, 'asked.txt');
       const copy = withRows(`
@@ -959,7 +1156,7 @@ function Read-WatchedEvents {
   [System.IO.File]::AppendAllText($env:BK_ASKED, $Watch.Provider + ' ' + [string]$Max + ' ' + [string]$days + ' ' + (($Watch.Ids | ForEach-Object { [string]$_ }) -join ',') + [Environment]::NewLine)
   return , @()
 }`);
-      const ran = eventsRun(copy, ['-Days', '3', '-MaxPerProvider', '25'], { BK_ASKED: asked });
+      const ran = eventsRun(copy, ['-Days', '3', '-MaxPerId', '25'], { BK_ASKED: asked });
       expect(readingOf(ran)).toMatchObject({ status: 'gap' });
       const lines = readFileSync(asked, 'utf8').trim().split(/\r?\n/);
       expect(lines).toEqual(
@@ -991,6 +1188,29 @@ function Read-WatchedEvents { param($Watch, [DateTime]$Since, [int]$Max) return 
       expect(unread).toEqual(WATCHED_PROVIDERS.map((watched) => watched.provider));
     }, 120_000);
 
+    it('gives the reader of the records the end of its whole time, counted from its budget: one moment for every id of every provider, which is looked at before each id', () => {
+      const seen = join(home, 'deadline.txt');
+      const copy = withRows(`
+function Test-WindowsHere { return $true }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  [System.IO.File]::AppendAllText($env:BK_SEEN, [string](([DateTime]$script:EventsDeadline - [DateTime]::UtcNow).TotalSeconds) + [Environment]::NewLine)
+  return , @()
+}`);
+      eventsRun(copy, [], { BK_SEEN: seen });
+      const left = readFileSync(seen, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => Number(line));
+      expect(left).toHaveLength(WATCHED_PROVIDERS.length);
+      for (const seconds of left) {
+        expect(seconds).toBeGreaterThan(20);
+        expect(seconds).toBeLessThanOrEqual(40);
+      }
+      // The same moment all along: what is left only goes down.
+      expect(left).toEqual([...left].sort((a, b) => b - a));
+    }, 120_000);
+
     it('counts nothing that the table does not name, even when Windows hands it over: a record of another id, another level or with no time is not counted', () => {
       const copy = withRows(`${RECORDS}
 function Test-WindowsHere { return $true }
@@ -1011,8 +1231,8 @@ function Read-WatchedEvents {
       for (const args of [
         ['-Days', '0'],
         ['-Days', '32'],
-        ['-MaxPerProvider', '9'],
-        ['-MaxPerProvider', '5001'],
+        ['-MaxPerId', '9'],
+        ['-MaxPerId', '5001'],
         ['-Log', 'Security'],
       ]) {
         const ran = eventsRun(folder, args);
@@ -1031,7 +1251,7 @@ function Read-WatchedEvents {
 
     /** Entries as the registry and the folders give them: a name and, for the value of a Run key, the command that it holds; and an approval of twelve bytes. */
     const ENTRIES = `
-function Entry($name, $command) { [pscustomobject]@{ Name = $name; Command = $command } }
+function Entry($name, $command, $kind = 'string') { [pscustomobject]@{ Name = $name; Command = $command; Kind = $kind } }
 function Bytes($first) { return , [byte[]]@($first, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0) }
 function Test-WindowsHere { return $true }`;
 
@@ -1044,6 +1264,33 @@ function Test-WindowsHere { return $true }`;
       const unread = reading.status === 'ok' ? reading.data.unread : [];
       expect(unread).toEqual([...STARTUP_SOURCES]);
     }, 120_000);
+
+    // c-adv F5 (P1): `Directory.Exists` is false for a folder that this account may not look into, and the reader told it as empty: the entries of an unreadable Startup folder vanished
+    // from the list and from the notice of what was not read. Only a folder that is not there is empty; any other failure is the collector's, which names the source as unread.
+    it.skipIf(process.platform === 'win32' || process.getuid?.() === 0)(
+      'does not take a Startup folder that it may not look into for an empty one (it is denied), and takes one that is not there for empty',
+      () => {
+        const parent = mkdtempSync(join(home, 'locked-'));
+        const startup = join(parent, 'Startup');
+        mkdirSync(startup);
+        writeFileSync(join(startup, 'Important.lnk'), 'x');
+        const elsewhere = mkdtempSync(join(home, 'open-'));
+        chmodSync(parent, 0);
+        try {
+          const ran = command(`
+$says = [ordered]@{}
+try { $list = Get-StartupFolderFiles '${startup}' 40; $says.locked = @($list).Count } catch { $says.locked = Get-GapCode $_.Exception }
+try { $list = Get-StartupFolderFiles '${join(elsewhere, 'nowhere')}' 40; $says.missing = @($list).Count } catch { $says.missing = Get-GapCode $_.Exception }
+[Console]::Out.Write(($says | ConvertTo-Json -Compress))`);
+          expect(JSON.parse(ran.stdout)).toEqual({ locked: 'denied', missing: 0 });
+        } finally {
+          chmodSync(parent, 0o700);
+          rmSync(parent, { recursive: true, force: true });
+          rmSync(elsewhere, { recursive: true, force: true });
+        }
+      },
+      120_000,
+    );
 
     it('tells each entry by its name, the program that it starts and whether Windows has it on, and never a command, a path or an argument', () => {
       const copy = withRows(`${ENTRIES}
@@ -1073,17 +1320,46 @@ function Read-StartupApprovals {
       expect(reading.status).toBe('ok');
       if (reading.status !== 'ok') return;
       expect(reading.data.items).toEqual([
-        { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' },
-        { source: 'run-user', name: 'Steam', program: 'steam', state: 'off' },
-        { source: 'run-user', name: 'Updater', program: null, state: 'on' },
+        {
+          source: 'run-user',
+          name: 'Spotify',
+          program: 'Spotify',
+          state: 'on',
+          identity: {
+            hexName: hexOf('Spotify'),
+            valueKind: 'string',
+            fingerprint: createHash('sha256')
+              .update(
+                '"C:\\Users\\ana\\AppData\\Roaming\\Spotify\\Spotify.exe" --autostart --SECRET-ARG',
+                'utf8',
+              )
+              .digest('hex'),
+            prior: 'none',
+          },
+        },
+        { source: 'run-user', name: 'Steam', program: 'steam', state: 'off', identity: null },
+        { source: 'run-user', name: 'Updater', program: null, state: 'on', identity: null },
         {
           source: 'run-machine',
           name: 'SecurityHealth',
           program: 'SecurityHealthSystray',
           state: 'on',
+          identity: null,
         },
-        { source: 'run-machine', name: 'Weird', program: 'weird', state: 'unknown' },
-        { source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'on' },
+        {
+          source: 'run-machine',
+          name: 'Weird',
+          program: 'weird',
+          state: 'unknown',
+          identity: null,
+        },
+        {
+          source: 'folder-user',
+          name: 'Dropbox.lnk',
+          program: null,
+          state: 'on',
+          identity: null,
+        },
       ]);
       expect(reading.data).toMatchObject({ cut: [], unread: [], gaps: [] });
     }, 120_000);
@@ -1107,7 +1383,13 @@ function Read-StartupApprovals { param($Source) throw [System.UnauthorizedAccess
       expect(reading.status).toBe('ok');
       if (reading.status !== 'ok') return;
       expect(reading.data.items).toEqual([
-        { source: 'run-user', name: 'Spotify', program: 'spotify', state: 'unknown' },
+        {
+          source: 'run-user',
+          name: 'Spotify',
+          program: 'spotify',
+          state: 'unknown',
+          identity: null,
+        },
       ]);
       expect(reading.data.unread).toEqual([
         'run-machine',
@@ -1191,6 +1473,98 @@ function Read-StartupApprovals { param($Source) return @{} }`);
       expect(reading.data.items.every((item) => item.program === 'app')).toBe(true);
     }, 120_000);
 
+    it('tells the identity of an entry of the own list that may be turned off, and of no other: the name in hex, the kind of the value, the fingerprint of the command as it is written and the approval as it was', () => {
+      const spotify = '"C:\\apps\\Spotify.exe" --autostart --SECRET-ARG';
+      const steam = '"C:\\apps\\steam.exe" -silent';
+      const copy = withRows(`${ENTRIES}
+function Read-StartupSource {
+  param($Source, [int]$Max)
+  switch ($Source.Id) {
+    'run-user' {
+      return , @(
+        (Entry 'Spotify' '${spotify}'),
+        (Entry 'Steam' '${steam}' 'expand'),
+        (Entry 'OffOne' '"C:\\apps\\off.exe"'),
+        (Entry 'Updater' 'C:\\Program Files\\Some Vendor\\x.exe -x'),
+        (Entry ('n' * 65) '"C:\\apps\\long.exe"'),
+        (Entry ('a' + [string][char]0xD800) '"C:\\apps\\lone.exe"'),
+        (Entry 'Short12' '"C:\\apps\\s12.exe"'),
+        (Entry (([string][char]0x6F22) * 64) '"C:\\apps\\cjk64.exe"'),
+        (Entry (([string][char]0x6F22) * 65) '"C:\\apps\\cjk65.exe"'),
+        (Entry 'LoneCmd' ('"C:\\apps\\lonecmd.exe" ' + [string][char]0xD800)),
+        (Entry 'Replaced' ('"C:\\apps\\replaced.exe" ' + [string][char]0xFFFD))
+      )
+    }
+    'run-machine' { return , @((Entry 'Machine' '"C:\\apps\\m.exe"')) }
+    default { return , @() }
+  }
+}
+function Read-StartupApprovals {
+  param($Source)
+  if ($Source.Id -ne 'run-user') { return @{} }
+  return @{ 'steam' = (Bytes 6); 'offone' = (Bytes 3); 'short12' = ([byte[]](2, 0, 0, 0)) }
+}`);
+      const ran = startupRun(copy);
+      expect(ran.stdout).not.toMatch(/SECRET|autostart|apps/i);
+      const items = (
+        dataOf(ran) as {
+          items: Array<{ name: string | null; program: string | null; pin: unknown }>;
+        }
+      ).items;
+      const pin = (name: string) => items.find((item) => item.name === name)?.pin;
+      const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+      expect(pin('Spotify')).toEqual({
+        n: hexOf('Spotify'),
+        k: 's',
+        h: sha(spotify),
+        p: 'none',
+      });
+      expect(pin('Steam')).toEqual({
+        n: hexOf('Steam'),
+        k: 'e',
+        h: sha(steam),
+        p: '060000000000000000000000',
+      });
+      // An entry that is off, one whose program cannot be told, a name that is too long or has no UTF-8 that reads back, an approval that is not twelve bytes, and the machine's: none.
+      expect(pin('OffOne')).toBeNull();
+      expect(pin('Updater')).toBeNull();
+      expect(pin('Short12')).toBeNull();
+      expect(pin('Machine')).toBeNull();
+      // The longest name that gets an identity is 64 letters, which is 192 bytes of UTF-8 and so 384 digits (the change accepts 512): one letter more is none.
+      const cjk = '\u6F22'.repeat(64);
+      expect(pin(cjk)).toEqual({
+        n: hexOf(cjk),
+        k: 's',
+        h: sha('"C:\\apps\\cjk64.exe"'),
+        p: 'none',
+      });
+      expect((pin(cjk) as { n: string }).n).toHaveLength(384);
+      expect(items.find((item) => item.program === 'cjk65')?.pin).toBeNull();
+      // A command that has no UTF-8 that reads back has no fingerprint, and so no identity: it would have had the fingerprint of the command that has the replacement character instead.
+      expect(pin('LoneCmd')).toBeNull();
+      expect(pin('Replaced')).toEqual({
+        n: hexOf('Replaced'),
+        k: 's',
+        h: sha('"C:\\apps\\replaced.exe" \uFFFD'),
+        p: 'none',
+      });
+      expect(items.filter((item) => item.pin !== null)).toHaveLength(4);
+      expect(items.every((item) => 'pin' in item)).toBe(true);
+    }, 120_000);
+
+    it('tells no identity when what Windows keeps of the entries could not be read, since it is not known that they are on', () => {
+      const copy = withRows(`${ENTRIES}
+function Read-StartupSource {
+  param($Source, [int]$Max)
+  if ($Source.Id -eq 'run-user') { return , @((Entry 'Spotify' '"C:\\apps\\Spotify.exe"')) }
+  return , @()
+}
+function Read-StartupApprovals { param($Source) throw [System.UnauthorizedAccessException]::new('x') }`);
+      const items = (dataOf(startupRun(copy)) as { items: Array<{ state: string; pin: unknown }> })
+        .items;
+      expect(items).toEqual([expect.objectContaining({ state: 'unknown', pin: null })]);
+    }, 120_000);
+
     it('tells no program for what a Startup folder holds, even for a name that looks like a command', () => {
       const copy = withRows(`${ENTRIES}
 function Read-StartupSource {
@@ -1238,6 +1612,382 @@ function Read-StartupApprovals { param($Source) return @{} }`);
         const ran = startupRun(folder, args);
         expect(ran.status, args.join(' ')).not.toBe(0);
         expect(ran.stdout, args.join(' ')).not.toContain('"items"');
+      }
+    }, 120_000);
+  });
+
+  // DO-08 (the fix): the helper that turns an entry off, over a registry that a case says (the functions that read and write it are put in their place in a copy of the folder, as the readers'
+  // are), so that the real decision logic runs: what it checks, what it writes, and what it says for each way that it can go.
+  describe('doctor-startup-off.ps1', () => {
+    const COMMAND = '"C:\\apps\\Spotify.exe" --autostart --SECRET-ARG';
+    const sha = (text: string): string => createHash('sha256').update(text, 'utf8').digest('hex');
+    /** The identity that a reading made of an entry that is called `name`, as the helper is handed it. */
+    const targetOf = (
+      name: string,
+      patch: { kind?: string; command?: string; prior?: string } = {},
+    ): string =>
+      `run-user:${hexOf(name)}:${patch.kind ?? 's'}:${sha(patch.command ?? COMMAND)}:${patch.prior ?? 'none'}`;
+
+    /** A text for PowerShell: one that is plain, or an expression of its own (what an ASCII source cannot hold is made of its characters). */
+    type Text = string | { ps: string };
+    const ps = (text: Text): string =>
+      typeof text === 'string' ? `'${text.replace(/'/g, "''")}'` : text.ps;
+    const bytesPs = (hex: string): string =>
+      `([byte[]](${(hex.match(/../g) ?? []).map((pair) => `0x${pair}`).join(',')}))`;
+
+    interface World {
+      /** The value that the Run key has for the name that was looked at: as the registry has stored it. `null`: none. */
+      value?: { name: Text; command: Text; kind?: 'string' | 'expand' } | null;
+      /** What the key of approvals holds: for each name its bytes in hex, or `kind:<word>` for a value that is not bytes. */
+      approvals?: Record<string, string>;
+      readValue?: 'denied' | 'fails';
+      /** The first reading of the approvals fails. */
+      readApprovals?: 'denied' | 'fails';
+      /** What the write does; `writes` is what it does when nothing is wrong. */
+      write?: 'writes' | 'denied' | 'security' | 'fails' | 'fails-after-write' | 'ignored';
+      /** The reading of the approvals after the write fails. */
+      readBack?: 'denied' | 'fails';
+    }
+
+    const failure = (how: 'denied' | 'security' | 'fails'): string =>
+      how === 'denied'
+        ? "throw [System.UnauthorizedAccessException]::new('x')"
+        : how === 'security'
+          ? "throw [System.Security.SecurityException]::new('x')"
+          : "throw [System.IO.IOException]::new('SECRET C:\\Users\\ana')";
+
+    function seams(world: World): string {
+      const value = world.value === undefined ? { name: 'Spotify', command: COMMAND } : world.value;
+      const approvals = Object.entries(world.approvals ?? {})
+        .map(
+          ([name, what]) =>
+            `${ps(name)} = ${what.startsWith('kind:') ? ps(what.slice(5)) : bytesPs(what)}`,
+        )
+        .join('; ');
+      const write = world.write ?? 'writes';
+      // The names of the variables of the seams are their own: PowerShell does not tell $approvals from $Approvals, and the script has its own.
+      const writes = '$script:SeamStored[$Name] = $Bytes';
+      const onWrite =
+        write === 'writes'
+          ? writes
+          : write === 'ignored'
+            ? ''
+            : write === 'fails-after-write'
+              ? `${writes}; ${failure('fails')}`
+              : failure(write);
+      return `
+function Test-WindowsHere { return $true }
+$script:SeamLog = $env:BK_LOG
+$script:SeamStored = @{ ${approvals} }
+$script:SeamReads = 0
+function Note { param([string]$Line) [System.IO.File]::AppendAllText($script:SeamLog, $Line + [char]10) }
+function Read-StartupValue {
+  param([string]$Name)
+  Note ('value:' + $Name)
+  ${world.readValue === undefined ? '' : failure(world.readValue)}
+  ${
+    value === null
+      ? 'return $null'
+      : `return [pscustomobject]@{ Name = ${ps(value.name)}; Command = ${ps(value.command)}; Kind = '${value.kind ?? 'string'}' }`
+  }
+}
+function Read-StartupApprovals {
+  param($Source)
+  $script:SeamReads++
+  Note ('approvals:' + $script:SeamReads)
+  ${world.readApprovals === undefined ? '' : `if ($script:SeamReads -eq 1) { ${failure(world.readApprovals)} }`}
+  ${world.readBack === undefined ? '' : `if ($script:SeamReads -ge 2) { ${failure(world.readBack)} }`}
+  $copy = @{}
+  foreach ($key in $script:SeamStored.Keys) { $copy[$key] = $script:SeamStored[$key] }
+  return $copy
+}
+function Write-StartupApproval {
+  param([string]$Name, [byte[]]$Bytes)
+  Note ('write:' + $Name + ':' + (ConvertTo-HexBytes $Bytes))
+  ${onWrite}
+}`;
+    }
+
+    interface Reply {
+      ok: boolean;
+      data?: { outcome?: string };
+      code?: string;
+    }
+
+    function runOff(world: World, target: string) {
+      const copy = withRows(seams(world));
+      const log = join(copy, 'calls.log');
+      writeFileSync(log, '');
+      const ran = pwsh(['-File', join(copy, 'doctor-startup-off.ps1'), '-Target', target], {
+        BK_LOG: log,
+      });
+      const line =
+        ran.stdout
+          .split(/\r?\n/)
+          .filter((text) => text.startsWith('{'))
+          .at(-1) ?? '{}';
+      return {
+        ran,
+        reply: JSON.parse(line) as Reply,
+        calls: readFileSync(log, 'utf8')
+          .split('\n')
+          .filter((one) => one !== ''),
+      };
+    }
+
+    const OFF = '030000000000000000000000';
+    const ON = '020000000000000000000000';
+    const writes = (calls: string[]): string[] => calls.filter((one) => one.startsWith('write:'));
+    const says = (outcome: string): Reply => ({ ok: true, data: { outcome } });
+
+    it('turns off an entry that is as it was looked at: looks at it again, writes the twelve bytes that Task Manager writes for that name once, reads back, and says that it is turned off', () => {
+      const { ran, reply, calls } = runOff({}, targetOf('Spotify'));
+      expect(ran.status).toBe(0);
+      expect(reply).toEqual(says('turned-off'));
+      expect(ran.stdout.trim()).toBe('{"ok":true,"data":{"outcome":"turned-off"}}');
+      expect(calls.map((one) => one.replace(/:03000000[0-9a-f]{16}$/, ':<bytes>'))).toEqual([
+        'value:Spotify',
+        'approvals:1',
+        'write:Spotify:<bytes>',
+        'approvals:2',
+      ]);
+      // 03, the flags (none were there), and the moment as the time of Windows (eight bytes, little-endian: 100 ns since 1601).
+      const hex = /^write:Spotify:(03000000[0-9a-f]{16})$/.exec(calls[2] ?? '')?.[1] ?? '';
+      const time = Buffer.from(hex.slice(8), 'hex');
+      const fileTime = time.readUInt32LE(4) * 2 ** 32 + time.readUInt32LE(0);
+      expect(Math.abs(fileTime / 10_000 - 11_644_473_600_000 - Date.now())).toBeLessThan(120_000);
+    }, 120_000);
+
+    it('keeps the flags of the approval as it was, and writes over it', () => {
+      const prior = '020a0b0c0000000000000000';
+      const { reply, calls } = runOff(
+        { approvals: { Spotify: prior } },
+        targetOf('Spotify', { prior }),
+      );
+      expect(reply).toEqual(says('turned-off'));
+      expect(writes(calls)).toHaveLength(1);
+      expect(writes(calls)[0]).toMatch(/^write:Spotify:030a0b0c[0-9a-f]{16}$/);
+    }, 120_000);
+
+    it('turns off an entry whose value has variables in it, as the kind says, and an entry whose name has no plain letters in it', () => {
+      expect(
+        runOff(
+          { value: { name: 'Spotify', command: COMMAND, kind: 'expand' } },
+          targetOf('Spotify', { kind: 'e' }),
+        ).reply,
+      ).toEqual(says('turned-off'));
+      const name = { ps: '(([string][char]0x6F22) * 64)' };
+      const cjk = '\u6F22'.repeat(64);
+      const { reply, calls } = runOff({ value: { name, command: COMMAND } }, targetOf(cjk));
+      // The longest name that the doctor makes an identity of is 64 letters, which is 384 digits of hex: the helper takes it.
+      expect(hexOf(cjk)).toHaveLength(384);
+      expect(reply).toEqual(says('turned-off'));
+      expect(writes(calls)).toEqual([
+        expect.stringMatching(new RegExp(`^write:${cjk}:03`)) as string,
+      ]);
+    }, 120_000);
+
+    it('says that it is off already, and writes nothing, whatever the case of the name that Windows keeps it under', () => {
+      const { reply, calls } = runOff({ approvals: { SPOTIFY: OFF } }, targetOf('Spotify'));
+      expect(reply).toEqual(says('already-off'));
+      expect(writes(calls)).toEqual([]);
+      expect(calls).toEqual(['value:Spotify', 'approvals:1']);
+      // An approval that says off by its other byte (7) is off too.
+      expect(
+        runOff({ approvals: { Spotify: '070000000000000000000000' } }, targetOf('Spotify')).reply,
+      ).toEqual(says('already-off'));
+    }, 120_000);
+
+    it.each<[string, World, string?]>([
+      ['the entry is gone', { value: null }],
+      [
+        'its name is another case of the name that was looked at',
+        { value: { name: 'spotify', command: COMMAND } },
+      ],
+      [
+        'its value is of another kind',
+        { value: { name: 'Spotify', command: COMMAND, kind: 'expand' } },
+      ],
+      [
+        'its command is another',
+        { value: { name: 'Spotify', command: '"C:\\apps\\other.exe" --autostart' } },
+      ],
+      [
+        'its command has a lone surrogate, which no UTF-8 has',
+        { value: { name: 'Spotify', command: { ps: "('a' + [string][char]0xD800)" } } },
+      ],
+      [
+        'it was approved as it was not: it has an approval now, and had none',
+        { approvals: { Spotify: ON } },
+      ],
+      [
+        'its approval is gone, and it had one',
+        {},
+        targetOf('Spotify', { prior: '020000000000000000000000' }),
+      ],
+      ['its approval is another state', { approvals: { Spotify: '040000000000000000000000' } }],
+      ['its approval is not bytes', { approvals: { Spotify: 'kind:DWord' } }],
+      ['its approval is not twelve bytes long', { approvals: { Spotify: '02000000' } }],
+    ])(
+      'says that it is not what was looked at when %s, and writes nothing',
+      (_what, world, own) => {
+        const { reply, calls } = runOff(world, own ?? targetOf('Spotify'));
+        expect(reply).toEqual(says('changed'));
+        expect(writes(calls)).toEqual([]);
+      },
+      120_000,
+    );
+
+    // The P0 of the second review: a lax encoder writes a lone surrogate as the replacement character, and two commands would be one.
+    it('does not take a command with a lone surrogate for the command that has the replacement character in its place: it is another command', () => {
+      const looked = 'a\uFFFD';
+      const { reply, calls } = runOff(
+        { value: { name: 'Spotify', command: { ps: "('a' + [string][char]0xD800)" } } },
+        targetOf('Spotify', { command: looked }),
+      );
+      expect(reply).toEqual(says('changed'));
+      expect(writes(calls)).toEqual([]);
+      // And the command that has the replacement character itself is the one that was looked at.
+      expect(
+        runOff(
+          { value: { name: 'Spotify', command: { ps: "('a' + [string][char]0xFFFD)" } } },
+          targetOf('Spotify', { command: looked }),
+        ).reply,
+      ).toEqual(says('turned-off'));
+    }, 120_000);
+
+    it.each([
+      ['Windows does not allow it, by access', 'denied'],
+      ['Windows does not allow it, by security', 'security'],
+    ] as const)(
+      'says that nothing was written when %s, and does not read back',
+      (_what, how) => {
+        const { reply, calls } = runOff({ write: how }, targetOf('Spotify'));
+        expect(reply).toEqual(says('denied'));
+        expect(calls.filter((one) => one.startsWith('approvals:'))).toEqual(['approvals:1']);
+      },
+      120_000,
+    );
+
+    it('reads back after a write that failed in any other way, and says what it reads: it is not known whether the write was made', () => {
+      // It failed before anything was written: the entry reads as on.
+      expect(runOff({ write: 'fails' }, targetOf('Spotify')).reply).toEqual(says('not-confirmed'));
+      // It failed after the value was written: the entry reads as off.
+      expect(runOff({ write: 'fails-after-write' }, targetOf('Spotify')).reply).toEqual(
+        says('turned-off'),
+      );
+    }, 120_000);
+
+    it('says that it did not work when the write was made and the entry does not read as off', () => {
+      const { reply, calls } = runOff({ write: 'ignored' }, targetOf('Spotify'));
+      expect(reply).toEqual(says('not-confirmed'));
+      expect(writes(calls)).toHaveLength(1);
+    }, 120_000);
+
+    // The P1 of the second review: Windows refusing to be read after the write was made is no "nothing was changed".
+    it.each(['denied', 'fails'] as const)(
+      'says that it does not know when the write was made and reading it back %s',
+      (how) => {
+        const { reply, calls } = runOff({ readBack: how }, targetOf('Spotify'));
+        expect(reply).toEqual(says('unknown'));
+        expect(writes(calls)).toHaveLength(1);
+      },
+      120_000,
+    );
+
+    it('says that Windows did not allow it when it could not read the entry, or what Windows keeps of it, before anything was written; any other failure is a failure that nothing says more of', () => {
+      for (const world of [{ readValue: 'denied' }, { readApprovals: 'denied' }] as World[]) {
+        const { reply, calls } = runOff(world, targetOf('Spotify'));
+        expect(reply).toEqual(says('denied'));
+        expect(writes(calls)).toEqual([]);
+      }
+      for (const world of [{ readValue: 'fails' }, { readApprovals: 'fails' }] as World[]) {
+        const { ran, reply, calls } = runOff(world, targetOf('Spotify'));
+        expect(reply).toEqual({ ok: false, code: 'failed', message: expect.any(String) as string });
+        expect(writes(calls)).toEqual([]);
+        expect(ran.stdout).not.toMatch(/SECRET|Users|ana/);
+      }
+    }, 120_000);
+
+    it.each<[string, string]>([
+      ['another source', targetOf('Spotify').replace('run-user:', 'run-machine:')],
+      ['a source that names a key', `HKLM\\Software:${hexOf('Spotify')}:s:${'a'.repeat(64)}:none`],
+      ['no source', targetOf('Spotify').replace('run-user:', '')],
+      [
+        'a name in upper case',
+        targetOf('Spotify').replace(hexOf('Spotify'), hexOf('Spotify').toUpperCase()),
+      ],
+      [
+        'a name of an odd number of digits',
+        targetOf('Spotify').replace(hexOf('Spotify'), '53706f7469667'),
+      ],
+      ['no name', targetOf('Spotify').replace(hexOf('Spotify'), '')],
+      ['a name that is not UTF-8', targetOf('Spotify').replace(hexOf('Spotify'), 'ff')],
+      [
+        'a name of more than 256 bytes',
+        targetOf('Spotify').replace(hexOf('Spotify'), 'ab'.repeat(257)),
+      ],
+      ['a name of more than the doctor tells (65 letters)', targetOf('a'.repeat(65))],
+      ['a kind that is not s or e', targetOf('Spotify', { kind: 'x' })],
+      [
+        'a fingerprint that is short',
+        targetOf('Spotify').replace(sha(COMMAND), sha(COMMAND).slice(1)),
+      ],
+      [
+        'a fingerprint in upper case',
+        targetOf('Spotify').replace(sha(COMMAND), sha(COMMAND).toUpperCase()),
+      ],
+      ['an approval that is a word', targetOf('Spotify', { prior: 'on' })],
+      ['an approval of the wrong length', targetOf('Spotify', { prior: '02'.repeat(11) })],
+      ['an approval in upper case', targetOf('Spotify', { prior: 'AB'.repeat(12) })],
+      ['a part more', `${targetOf('Spotify')}:more`],
+      ['a command after it', `${targetOf('Spotify')}; calc`],
+      ['a line break at the end', `${targetOf('Spotify')}\n`],
+      ['a line more', `${targetOf('Spotify')}\nrun-user:${hexOf('x')}:s:${'a'.repeat(64)}:none`],
+      ['nothing but blanks', '   '],
+    ])(
+      'refuses %s as an identity that a reading made, and reads and writes nothing',
+      (_what, target) => {
+        const { ran, reply, calls } = runOff({}, target);
+        expect(reply).toMatchObject({ ok: false, code: 'invalid-argument' });
+        expect(calls).toEqual([]);
+        expect(ran.stdout).not.toMatch(/SECRET|Spotify/);
+      },
+      120_000,
+    );
+
+    it('says that it is a part of Windows, where this is not Windows, and reads and writes nothing', () => {
+      const copy = withRows('');
+      const ran = pwsh([
+        '-File',
+        join(copy, 'doctor-startup-off.ps1'),
+        '-Target',
+        targetOf('Spotify'),
+      ]);
+      expect(JSON.parse(ran.stdout.trim()) as Reply).toMatchObject({
+        ok: false,
+        code: 'unsupported',
+      });
+    }, 120_000);
+
+    it('prints one word of a closed list for every end, and nothing of the entry: not its name, its command, a path or the text of an error', () => {
+      const worlds: World[] = [
+        {},
+        { approvals: { Spotify: OFF } },
+        { value: null },
+        { write: 'denied' },
+        { write: 'fails' },
+        { write: 'ignored' },
+        { readBack: 'denied' },
+        { approvals: { Spotify: 'kind:DWord' } },
+      ];
+      for (const world of worlds) {
+        const { ran } = runOff(world, targetOf('Spotify'));
+        expect(ran.stdout.trim()).toMatch(
+          /^\{"ok":true,"data":\{"outcome":"(?:turned-off|already-off|changed|denied|not-confirmed|unknown)"\}\}$/,
+        );
+        expect(ran.stdout).not.toMatch(/SECRET|Spotify|apps|Users|ana/);
+        expect(ran.stderr).toBe('');
       }
     }, 120_000);
   });

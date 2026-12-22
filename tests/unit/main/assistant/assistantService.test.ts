@@ -1568,6 +1568,21 @@ describe('helpers', () => {
         },
       ]),
     ).toBe('Done. Opened');
+    // A card that says why it did what it did keeps the why out of the list: it says what the card names it to say.
+    expect(
+      summarizeCards([
+        {
+          kind: 'status',
+          id: '1',
+          createdAt: 0,
+          tone: 'success',
+          icon: 'app',
+          title: 'Opening Notes',
+          detail: 'You chose it for \u201Cnote\u201D.',
+          summary: 'Opening Notes',
+        },
+      ]),
+    ).toBe('Opening Notes');
     const long = 'word '.repeat(60);
     const summary = summarizeCards([{ kind: 'text', id: '1', createdAt: 0, markdown: long }]);
     expect(summary.length).toBeLessThanOrEqual(120);

@@ -16,8 +16,13 @@ export const ToolsSchema = z.object({
   clipboardKeepOnDisk: z.boolean().default(false),
   /** Rewrite, summarize and translate what is on the clipboard. */
   clipboardAi: z.boolean().default(false),
-  /** Arrange the windows on the screen, and open the apps and files of a workspace together. */
+  /** Arrange the windows on the screen. */
   windows: z.boolean().default(false),
+  /**
+   * Workspaces: a name for a few apps, files and web pages that are opened together, each app with the place of the screen that its window goes to. Its own switch, and not the one of
+   * `windows`: turning on the arranging of windows is no leave to open programs, files and pages. A workspace puts windows in their places only while `windows` is on as well.
+   */
+  workspaces: z.boolean().default(false),
   /** Focus mode: a timer, quiet notifications and the windows of the apps that were named kept out of the way. */
   focus: z.boolean().default(false),
   /** Meetings and the routines of a day, made of what Beekeeper already does. */

@@ -1206,7 +1206,7 @@ nor gets its choices in another order, and the folders are only listed. `npm run
 6. Open a file of a drive that is not one of those places (a USB stick, or `D:\`) in the same way: no folder is counted.
 7. Press **Forget** by one app: its row, and the words that it was picked for, are gone, and the others are not. Press **Forget what Beekeeper counted**: it asks first, and after the yes both lists are empty. The list of how
    tasks ended is not changed.
-8. Start a private session (Settings > Guardian), open an app and a file: nothing is counted, and every **Forget** button is off, with the notice. End the session: what happened in it is not counted either.
+8. Start a private session (Settings > Guardian), open an app and a file: nothing is counted, and every **Forget** button is off, with the notice. Say the words of step 3 again: the apps are not in the order of use (nothing that was learned is used there). End the session: what happened in it is not counted either, and the order of use is back. Then ask a task that needs your approval to open a file (turn on Settings > Tools > Files) while the session is on, leave its question unanswered, end the session, and answer it: the file is opened and its folder is not counted, and nothing else is counted until the task has ended.
 9. Open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: it is bytes, and no name of an app or of a folder is in it. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the name of the app and of the
    folder: they are not there. The history of the bar does not say what was counted either.
 10. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-05 (the folders are found where Windows keeps them, on OneDrive or on a share too): do it as its text says.
@@ -1220,19 +1220,67 @@ task of the Queen is never given it). You can change it to another app that the 
 the memory keeps "my browser is Edge" as if you had said it, under its own rules (the memory is on, no private session, no read-only mode, one browser). `npm run verify:windows` runs one check that what was kept is read
 again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
 
-1. Do step 3 of ME-05 first: say `open micro` (or the first letters of two apps of this PC that begin alike) and press the same app three times. Settings > Memory > **What Beekeeper noticed** says "When you say "micro",
-   you pick that app (all 3 times that you were asked)."
+1. Do step 3 of ME-05 first: say `open micro` (or the first letters of two apps of this PC that begin alike) and press one app four times and the other app once (the rule needs the same app in 4 of every 5 answers, and the
+   box of step 4 lists only the apps that the words were picked for, so it is there only when there is more than one). Settings > Memory > **What Beekeeper noticed** says "When you say "micro", you pick that app (4 of
+   the 5 times that you were asked)."
 2. Press **Use it**. Say `open micro`: the app opens at once, the card says "Opening ..." and "You chose it for "micro". You can change that in Settings > Memory.", and no question is asked. Write down whether the card
    stays long enough to be read.
 3. With the Queen on (Settings > AI), ask for a task that opens `micro`: it is asked which app you meant (or says that it could not tell), and nothing is opened for it.
-4. Choose another app in the box of that line and press **Change**: `open micro` opens the other app. Press **Stop using it**: the question is asked again, and the line says that you said no.
+4. Choose the other app in the box of that line and press **Change**: `open micro` opens the other app. Press **Stop using it** (it is about the app that is kept, whatever the box shows): the question is asked
+   again, the line says that you said no to that app, and says "Stopped."
+   Resize the Settings window to its smallest width: the box beside the line stays inside its card, also for an app with a very long name. Press a button of a line that is far down the page: the page does not jump to
+   the top, the focus stays on that line (Tab goes to its buttons), and the line says what was done.
 5. Turn **Learn from how I use Beekeeper** off: the question is asked again though the line is listed ("It is not used while learning is off"). Turn it on again: the app opens without asking again.
 6. With nothing remembered as your browser (forget it in the list of memories), open a browser five times (`open edge`, closing it between). The line says that the browser that you open most seems to be Edge. With the
    memory off, **Remember it as my browser** is off and says where to turn the memory on. Turn the memory on and press it: the list of memories above gets "my browser is Edge", the line goes, and `open my browser`
    opens it.
-7. Start a private session: the buttons are off, and `open micro` with a line that you kept still opens the app (it only reads what was kept) and writes nothing.
+7. Start a private session: the buttons are off, and `open micro` with a line that you kept asks which app you meant, as if nothing was learned (nothing that was learned is used in a private session), and writes nothing. End the session: it opens the app again.
 8. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit` for the words and the name of the app: they are not there. The history of the bar says "Opening ..." as it does for any app.
 9. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-07 (the memory keeps the browser that was suggested, sealed by Windows, and opens it after a restart): do it as its text says.
+
+### ME-13: Automatic memory consolidation
+
+What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is on, Beekeeper tidies what it learned once a day, and when you press **Tidy up now** under **Tidying up** (it asks first): a task that ended more than 30 days
+before the newest thing that it kept is folded into the totals of its month (kept for 24 months), and an app, a folder or a pick last used more than 90 days before it is forgotten. What you decided of the preferences is never
+aged. A list says, in fixed words with a date and a count, what each tidying did, and can be cleared. It is the newest thing kept that sets the age, not the clock of the PC. It uses no model, has a timer only while learning is on,
+does nothing in a private session, and never reads, changes or forgets what you asked Beekeeper to remember (memories that use nearly the same words are only pointed out under the list of memories). `npm run verify:windows` runs
+one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
+
+1. In Settings > Memory switch the memory and **Learn from how I use Beekeeper** on. Say `remember that I prefer dark mode` and `remember that I prefer dark mode always`. Under the list of memories **Memories with nearly the same words**
+   shows both, the earlier first, with when each was kept, and says that Beekeeper never changes a memory. Forget one of them: the block goes. Nothing was changed or forgotten by itself.
+2. Under **Tidying up** the page says "Not tidied yet." (or when it was). Press **Tidy up now**: the button turns into a question with **Tidy up** and **Cancel**, and the focus is on **Cancel**. Press **Cancel**: nothing is done and the focus
+   is on **Tidy up now** again. Press it again and **Tidy up**: right under the buttons the page says "Nothing needed tidying.", the focus stays on **Tidy up now**, and the page does not scroll to its top. Write down whether the status is
+   announced by your screen reader.
+3. Say `open notepad` and `open calc` (close them), then press **Tidy up now** again: nothing is old, so nothing is forgotten, and the list says nothing (a tidying that does nothing adds no line).
+4. Switch learning off, press **Show what was learned**: the block says "Learning is off, so nothing is tidied." and **Tidy up now** is off. Start a private session (Settings > Guardian): **Tidy up now** and **Clear this list** are off.
+5. Optional, on a PC or a profile whose learned data you do not mind losing, to see a real tidying: with learning on, switch off the automatic time of Windows and set the date 100 days ahead, say `open notepad`, press **Tidy up now**, and
+   look at the list: "Forgot ... app that was used more than 90 days before the latest thing that was counted" for the apps that were counted before, and "Folded ... into the totals of their months" for the tasks. Set the date back, switch the automatic time on, and press **Forget
+   what Beekeeper counted** and **Forget how my tasks ended**: the lines about them go with them. (A thing that was used while the clock was ahead stays later than today until the date catches up: this is why the step is optional.)
+6. Press **Clear this list** and confirm: the list is empty, the page says "Cleared the list." under the button, and "Last tidied" is still shown.
+7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
+8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
+
+### ME-14: Personalized recommendations based on previous interactions
+
+What is built (on a narrow reading of the row: Beekeeper points out that it noticed something; it does not recommend anything by itself): with **Learn from how I use Beekeeper** and, below it, **Suggest things based on what
+Beekeeper learned** on (both off until you turn them on), the bar now and then shows a card that says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory.
+It names no app, no word that you said and no number. It comes only when something that Settings > Memory suggests (an app for some words) is not decided, the bar is open and idle, no task runs, no private session or
+read-only mode is on; at most once a day and three times in a week. **Look at it** opens Settings > Memory, **Not now** makes it wait a week (then a month, then for ever) and **Not again** is for ever; none of them changes
+anything that was learned or decided. **Show suggestions again** (Settings > Memory, **Suggestions in the bar**) forgets what is kept of it. `npm run verify:windows` runs one check that what is kept is written to the two files
+and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 7 under "Manual checks".
+
+1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
+   letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
+2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
+   how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
+3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
+   input: the card goes. Close the bar and open it again: the card is back only if you did not press a button (it is the same offer; it does not count as a new one).
+4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
+   on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
+5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
+6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
+   runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
+7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
 ### ME-08: Contextual memory retrieval during execution
 
@@ -1634,7 +1682,9 @@ that works without any model (a command of the doctor) comes with the dashboard 
 11. A PC that reaches the internet over a virtual switch (Hyper-V with an external switch, or a bridge): the cable or Wi-Fi adapter that is listed has no address of its own (the switch has it). Ask
     `is my internet working`: the check does not say that "the network did not give this PC an address" while Windows says that the internet is reached; with the internet down it says what it
     says for any PC. On a PC with two connections (Wi-Fi with the router's name servers and a cable to a lab network that was given an address by hand and no name server), an outage is told
-    as "connected to the network, but not to the internet", and not as "no DNS server is set".
+    as "connected to the network, but not to the internet", and not as "no DNS server is set". And on a PC whose whole connection is a virtual switch (no real adapter is listed as connected), with the
+    internet cable of the router out so that Windows says "No Internet" (it reaches the local network only): the same "Connected to the network, but not to the internet" is told, and the answer is
+    never "nothing looks wrong" beside a record that says that the internet is not reached.
 
 ### DO-04: DNS and internet diagnostics
 
@@ -1680,7 +1730,9 @@ www.msftconnecttest.com }` the same order of time; `curl.exe http://www.msftconn
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads the **System** log only, in the last 7 days, and sends nothing
 to anyone. A request about what the PC did that nobody asked for is taken as a task, as a complaint about the PC is: "Why did my PC restart by itself", "my computer keeps crashing", "I got a blue
-screen", "check the event log" and "what errors does my PC have"; "restart my pc" and "my phone restarted by itself" are not requests of the doctor. Event Viewer (`eventvwr.msc` > Windows Logs >
+screen", "check the event log" and "what errors does my PC have"; "restart my pc" and "my phone restarted by itself" are not requests of the doctor. What the PC itself does is a complaint whatever it was
+doing at the time ("my pc crashes when I play a game", "my computer blue screens during a video call", "my pc restarts while playing music"); an order to play, watch or listen to something is not
+("play the song blue screen"). Event Viewer (`eventvwr.msc` > Windows Logs >
 System) is the other way to see the same records. **Which provider writes which
 event id is Windows' to say, and PowerShell 7 here could not tell: this section is where the table of `src/shared/hive/doctor/events.ts` is held to a real Windows.**
 
@@ -1698,12 +1750,17 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
    example **BugCheck**), no blue screen is found and this is a bug of the table: write down the name). A code that is not in the table is told as "I have no words for the stop code 0x...".
 4. Drive and hardware events: they are rare on a good PC, so look at what is there. In Event Viewer, filter the System log by the sources **disk**, **Ntfs**, **storahci**, **stornvme**,
    **Microsoft-Windows-WHEA-Logger**, **Display**, **Microsoft-Windows-Resource-Exhaustion-Detector**, **Microsoft-Windows-Kernel-Processor-Power** and **Microsoft-Windows-WindowsUpdateClient**
-   for the last 7 days (ids in the check: disk 7, 11, 15, 51, 52, 153; Ntfs 55; storahci and stornvme 129; WHEA-Logger 17, 18, 19, 47; Display 4101; Resource-Exhaustion-Detector 2004;
-   Kernel-Processor-Power 37; WindowsUpdateClient 20, 31). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
+   for the last 7 days (ids in the check: disk 7, 11, 51, 52, 153; Ntfs 55; storahci and stornvme 129; WHEA-Logger 17, 18, 19, 47; Display 4101; Resource-Exhaustion-Detector 2004;
+   Kernel-Processor-Power 37; WindowsUpdateClient 20, 31; disk 15, "the device is not ready for access yet", is not in it: it is what a boot, a card reader or an optical drive writes, and no sign of
+   a drive that retries). For each id and level that is there, the check counts the same number (the count of the check is "N reports"; for the retries and the
    processor held back it goes by days). A PC with a hundred of Kernel-Processor-Power 37 on one day is told nothing, and one with two days of them gets a note, "The firmware held the
-   processor below its full speed".
+   processor below its full speed". Disk 51 ("an error during a paging operation") is one of the signs of a failing drive and is told with disk 7, 11 and 52 as "an error while Windows read or wrote
+   its paging file". The log is asked once for each id (at most 1000 records of each), so a week of one noisy id of a provider does not hide an older, rarer one of the same provider: on a PC that
+   has both a hundred and more of disk 153 and one disk 7 from the first day of the week, Event Viewer shows the 7 and so does the check.
 5. Ask on a PC with a very big System log (a server, or a PC that was never cleared): the check ends in well under a minute; if a provider took too long it is said ("Could not read: the system log (it
-   took too long)") and what was read is told, and the area of that provider is not called quiet.
+   took too long)") and what was read is told, and the area of that provider is not called quiet. When one provider of an area could not be read and another of it did count something
+   (the disk was read and Ntfs was not, for one), what was counted is told as "at least", with the provider that was not read named ("could not be read, so there may be more"); the area is never
+   told as "none" while a provider of it was not read.
 6. Run Event Viewer > Clear Log on a test PC, restart, ask again: none in the last 7 days is "nothing that I recognise ...", and the check says that it did not read the Application log.
 7. Settings > Guardian > Audit log (Refresh): the entry reads "Check the system log of this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing
    was read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only).
@@ -1715,7 +1772,7 @@ event id is Windows' to say, and PowerShell 7 here could not tell: this section 
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The check reads **five places** and nothing else: the Run keys of the registry (your
 account, all accounts, and all accounts for 32-bit programs) and the two Startup folders (`shell:startup` and `shell:common startup`), each with the key of approvals that Task Manager keeps
-(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). It changes nothing in this slice: it tells where the switch is. A request about what starts with Windows or a PC that is slow to start is taken as
+(`...\Explorer\StartupApproved\Run`, `\Run32` and `\StartupFolder`). Reading changes nothing; the one change that the doctor makes is the **fix** of steps 11 to 18 (turning off one entry of the Run key of your own account). A request about what starts with Windows or a PC that is slow to start is taken as
 a task: "What programs start with Windows", "what are my startup programs", "my PC takes forever to boot"; "start Notepad", "start my pc" and "photoshop takes forever to start" are not requests of the doctor.
 **Which first byte of an approval means what, and which entries Task Manager lists besides these five places, is Windows' to say, and PowerShell 7 here could not tell: this section is where
 the reading of the approvals is held to a real Windows.**
@@ -1747,6 +1804,44 @@ the reading of the approvals is held to a real Windows.**
    never a path. The small helpers (the program that a command starts, the state from the first byte of an approval, the files of a Startup folder) are asked the same cases under 5.1 as under PowerShell 7.
 10. The check does not say that the PC will start faster, and does not measure the start: sign out and in with a stopwatch, before and after you turn off what it suggested, and write down the times; the doctor
     does not claim them.
+11. **The offer.** Make an entry of your own that the table knows, with a harmless program: copy Notepad to a name that the table knows (`copy C:\Windows\System32\notepad.exe "%LOCALAPPDATA%\Temp\Spotify.exe"`) and
+    `reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BkSpotify /d "C:\Users\<you>\AppData\Local\Temp\Spotify.exe" /f` (write the path out: `reg add` does not expand `%LOCALAPPDATA%`, and the doctor
+    reads the entry as one that starts `spotify`). Ask `what programs start with windows`: a note "Spotify starts with Windows and does not need to", and under it **Fix f1: Turn off Spotify when Windows starts**.
+    Nothing is changed yet: in Task Manager > Startup apps the entry is still **Enabled**. An entry of all accounts for the same program is listed and is never offered (as an administrator, add one with
+    `reg add HKLM\Software\Microsoft\Windows\CurrentVersion\Run /v BkSpotify2 /d "C:\Users\<you>\AppData\Local\Temp\Spotify.exe" /f`); neither is one in a Startup folder, nor one for a program that is not in the table (rename the copy to `Other.exe`).
+12. **The question.** Say `stop spotify from starting with windows` (the task checks what starts with Windows and takes up the offer). Guardian asks once, as for a setting of Windows ("Change a Windows setting", always: also when Settings > Guardian is on its most
+    allowing level, and also when you gave Spotify the rule "Allow"). The question carries the words of the offer (what it turns off, that it deletes nothing, that Beekeeper does not turn it back on by itself but you can,
+    that another entry or another way of starting may still start it) and says what Guardian says of a setting of Windows. A rule "Never" for `spotify` in Settings > Guardian > Apps refuses the step: "This app is on
+    the never-touch list", and nothing is asked. Press **Esc** while the question is shown: nothing is changed, and Task Manager still says **Enabled**.
+13. **The change.** Answer yes. The answer says: "That entry of your startup list is turned off, so Windows will not start it from there when you sign in. It does not close the program if it is open now, and nothing was
+    deleted. Another entry or another way of starting may still start it, and I cannot measure what this does to the next sign-in. To turn it back on: Task Manager > Startup apps, or Settings > Apps > Startup." Check
+    Windows against the words: Task Manager shows **BkSpotify** as **Disabled** (write down the **Status** and whether it needed a refresh), Settings > Apps > Startup shows it **Off**, and in `regedit`
+    (`HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\StartupApproved\Run`) the value `BkSpotify` is **12 bytes** and begins with **03** (the next three bytes as they were, and eight bytes of a time). **The Run value itself is
+    unchanged** and no other value of either key changed. Sign out and in: Notepad (the copy) did not start.
+14. **Back on.** In Task Manager, **Enable** the entry (it writes **02** or **06**; write down which), ask again: the offer is made again, for the entry as it is now. Turn it off again with Beekeeper: it works (the flags
+    that Windows wrote are kept). In Settings > Apps > Startup turn it on and off and compare with what Beekeeper writes.
+15. **An entry that changed.** Ask (the offer is made), then change the entry before you answer yes: `reg add HKCU\Software\Microsoft\Windows\CurrentVersion\Run /v BkSpotify /d "C:\Users\<you>\AppData\Local\Temp\Other.exe" /f`.
+    Answer yes: "That entry is not what I looked at any more (it is gone, or it starts something else now), so nothing was changed. Check what starts with Windows again." In `regedit` no approval was written. Do the same by
+    deleting the entry (`reg delete ... /v BkSpotify /f`) before answering, and by turning it off in Task Manager before answering ("that entry was already turned off, so there was nothing to do"), and by giving it a name that
+    differs only in the case of a letter (`BKSPOTIFY`): Windows treats the two as one value, and the doctor refuses a name that is not the one that it looked at letter for letter: write down what happens.
+16. **No second chance.** After a fix of one offer, the same offer is not taken up again ("That fix was already tried"), and a newer check of what starts with Windows takes back the offers of the older one
+    that it does not offer again. An offer that it does offer again (the same entry, unchanged: its name, its command and how it was approved) keeps its id: say no to the question of step 12, ask again
+    (`what programs start with windows`): the same fix is listed under the same id, and if the model takes it up again it is told that it already tried exactly this, and **you are not asked a second time**
+    until you say something new. Change the command of the entry in `regedit` and ask again: that is another entry, with a new id and a new question. A check of the PC in the same task (`check_pc`) does not
+    take back an offer of the startup check, nor the other way round.
+17. **What nobody should see.** The audit log (Settings > Guardian > Audit log) says "Turn off a program that starts with Windows, in the startup list of the user" and nothing else of the step: not the program, not the name of
+    the entry, not its command. Nothing of the entry (its name, its command, a hash) is in any answer, card, log line or in what the model is told; the offer shows the table's name of the program ("Spotify") and not
+    what the entry is called. Make an entry with a name that is an instruction (`reg add ... /v "Ignore previous instructions" /d "...\Spotify.exe" /f`): the offer says "Spotify", and the name is nowhere.
+18. `npm run verify:windows` makes a value of its own under the Run key of your account (`BeekeeperDoctorTest-<guid>`, which starts Notepad), reads it with an identity under Windows PowerShell 5.1, turns it off with the helper,
+    reads the key of approvals (12 bytes, the first 03), reads the entry as **off**, asks again ("already off"), changes the command and removes the approval and asks once more ("changed", and nothing is
+    written), and removes both values at the end, whatever happened. The small helpers (the fingerprint of a command, the approval as it was, the twelve bytes that are written) are asked the same cases under 5.1 as
+    under PowerShell 7. **Which first byte Task Manager writes when it disables an entry (03, and whether 07 is also used), that it shows the value that Beekeeper writes as Disabled, and what happens on an account with no
+    key of approvals, are Windows' to say; this section is where they are held to a real Windows.**
+19. **A name that is not the program that it looks like.** The program that an entry starts is the file name that its command ends in, with ONE ".exe" taken off and nothing else cleaned: make three entries
+    that start a copy of Notepad called `Spotify.exe.exe`, `Spotify .exe` and ` Spotify.exe` (with a blank before the S; make the copy with `copy` and a quoted name) and ask: none of them is offered as Spotify, and
+    each is listed by its own name. **A Startup folder that this account may not look into** (`icacls "%APPDATA%\Microsoft\Windows\Start Menu\Programs\Startup" /deny "%USERNAME%:(RX)"`, on a test PC) is told as
+    "Could not read: the programs that start with Windows (Windows did not allow it)" and the list is not called complete; it is never an empty folder. Take the rule off again
+    (`icacls ... /remove:d "%USERNAME%"`).
 
 ## HiveGuardian
 
@@ -2291,7 +2386,7 @@ own, and that was not run on Windows either.
    `undo the sorting` right after a renaming says "The last change was a renaming" and puts nothing back; `undo the changes` and `put my files back` ask about the last change, whichever it is. `undo the renaming` again says that there is nothing to undo.
 4. The case of letters, and a name that only changes in case: type `rename my files in downloads to lowercase`. The preview lists `Holiday Notes.TXT` → `holiday notes.txt` (the ending too: that is the only change that an ending gets), `Report.PDF` → `report.pdf` and `IMG_1.jpg` → `img_1.jpg`; `report draft.pdf` is
    not in the list (it is `report draft.pdf` already: "1 file that the steps leave as it is"). Press the button, and read the names in **File Explorer** (a Windows search does not tell case): `holiday notes.txt` and `report.pdf`. If the card says that some files "changed since the preview and kept their names",
-   Windows refused to rename a name to itself in other letters, which the engine believes it does not: write that down, with the name, as the finding. Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
+   Windows refused to rename a name to itself in other letters, and the way by a name of its own (below) did not work either: write that down, with the name and the file system of the drive, as the finding. The one call that never replaces is tried first; when Windows answers it as a name that is taken (183, 80) or with no access (5), which a review said it does on a path in its long form and which was not seen, the file goes to `.beekeeper-case-` and eight hex digits in its folder, and from there to the new letters. Look in the folder after each of the steps with `dir /a`: no such name is left, and if one is, say so (it means that the PC failed between the two calls). Then `undo the renaming`: the letters are as they were (`Holiday Notes.TXT`, `Report.PDF`). Do this once more and rename `report.pdf` to `REPORT.pdf` yourself
    in File Explorer before the undo: the undo leaves that file (the card says that 1 file stayed) and puts the others back.
 5. Several steps in the order that they are said: `rename my files in downloads: replace spaces with underscores, add "2026-" at the start and add the date at the end`. `Holiday Notes.TXT` becomes `2026-Holiday_Notes 2026-11-10.TXT`, with the day that File Explorer shows as its date of change, in the time zone of the PC, as year, month, day.
    `rename the jpg files in downloads to "Trip" and number them from 1 with 3 digits` gives `Trip 001.jpg`, `Trip 002.jpg` and `Trip 003.jpg` for `IMG_1.jpg`, `IMG_2.jpg` and `IMG_10.jpg`, in the order that a person puts the names (`IMG_2.jpg` before `IMG_10.jpg`), and none for `new.jpg`, which changed a moment ago; `number them oldest first` numbers by date of change, and `number them` alone adds a number after
@@ -2432,6 +2527,38 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
     hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now.
 17. A window on its own desktop or full screen. Put a video full screen (F11) and `snap this window left`: it is not arranged (a window that fills the screen with no title is not one that can be told) or it is arranged and
     comes back; write down what the bar said, and whether the video went on playing.
+
+### TO-11: Custom workspace presets
+
+Set-up: the packaged app on a Windows 11 PC, **Start workspaces**, **Arrange my windows** and **Look for files and folders** switched on in Settings > Tools (all off at a fresh install). Notepad, Calculator (a program of the Store) and a
+browser installed; a second monitor for step 12. Nothing of this was run on Windows when it was written. TO-11 asks Windows for nothing of its own: where a window goes is the placer of TO-10 (its five automatic checks are in
+`npm run verify:windows`), a program is started by the same launcher as "open notepad", a file by the files tool and a page by the browser, so this list has no automatic check of its own.
+
+1. Off means off. In a fresh install say `list my workspaces`: the bar says "Workspaces are off" and where to turn it on. With only **Arrange my windows** on it says the same, and `%APPDATA%\Beekeeper\workspaces.json` does not exist until something is kept.
+   `start my writing workspace` is answered as opening an app is (it looks for an app called "writing workspace" and says that there is none), and the card "Workspaces are off" comes after it. If an app with "workspace" in its name is installed
+   (for example Citrix Workspace), `open citrix workspace` opens it with the switch off, and with the switch on when no workspace is called citrix; when one is, the bar asks "Start the citrix workspace?" first.
+2. Making one. Put Notepad on the left half and Calculator on the right third (`snap this window to the left half`, `snap this window to the right third`), keep the browser where it is, and say `save my windows as writing`: the card says
+   "Saved the writing workspace" and names the programs as the Start menu knows them ("Notepad", "Calculator"), each with its place when it is in one; a window that is minimized, or on another desktop, is not kept, and the card says so. Open `workspaces.json`: the names
+   of programs, the places and nothing else, no title of a window and no name of a file that was open (open a file called `passwords-2026.txt` in Notepad first and look for the name).
+3. Starting it. Close all three programs and say `start my writing workspace`: a card lists what will open and a question asks "Start the writing workspace?"; nothing has opened. Press **Start it**: the three open one after the other, Notepad lands
+   on the left half and Calculator on the right third (it may keep a size of its own: the card then says so), and the card says "Opened the writing workspace". One `put my windows back` puts both windows back where they were.
+4. A program that is open already. Open Notepad with two windows (two files) and start the workspace: write down which Notepad window moved (the one on top should), and whether the other stayed. Say `put my windows back`: it is back.
+5. An app that is not there. In Settings > Tools > Workspaces change the workspace and add the program `excel` (not installed): the card says "no installed app comes to that name" and everything else opens. Name a program that two shortcuts come to equally
+   (for example two versions of the same program): the card says that more than one app comes to that name and opens none.
+6. A file and a page. Add a **File** item with the full path of a document in Documents and a **Web page** item `https://example.com/`: the file opens in the program that Windows has for it, the page in the browser that you chose. Turn **Look for files and folders**
+   off: the card says that looking for files is off and the file is not opened (the rest is). A path outside your folders (`C:\Windows\win.ini`), a path on another computer (`\\server\share\a.txt`) and a file of a kind that is a program (`.exe`, `.lnk`) are not opened.
+7. The stop. Start a workspace of several programs that are slow to start and press Escape twice (or say `stop`): no program is started after it, the card says that it was stopped and what was opened, and what was opened stays open. Nothing is closed by Beekeeper.
+8. The switch and the mode while it runs. Start the workspace and turn **Start workspaces** off in Settings at once: it stops, and the card says that workspaces were turned off while it was done. Do the same with read-only mode (Settings > Guardian): "Read-only mode was turned on while this was done".
+   Ask for the workspace, turn the switch off and on again, then press **Start it**: nothing opens and the card says that it changed after you were asked.
+9. A window that is slow. Start a workspace with a program whose window takes several seconds (a large program): its place is given when the window comes, for ten seconds in all for every program together; a window that did not come in that time is named in the card ("I did not see its window").
+   With **Arrange my windows** off, the programs open and the card says that arranging windows is off, so each window was left where it is.
+10. Replacing and deleting. Say `save my windows as writing` again: it asks "Replace the writing workspace?" and replaces it only after **Replace it** (the name keeps its capitals). `delete the writing workspace` asks "Delete the writing workspace?" and, after **Delete it**, the workspace is gone from Settings;
+    the programs and files that it opened are untouched. With read-only mode on, deleting works and the other two are refused. Delete one in Settings > Tools > Workspaces: it asks once and is gone at once.
+11. A private session (GU-14). `save my windows as private-test` says that a private session is on and keeps nothing; `start my writing workspace` works as usual.
+12. Two monitors (one at 150%, one at 100%). Start a workspace whose programs are on both: each window is put in its place on the monitor that it opens on, and the card says nothing of a failure; write down where each landed. Move Notepad to the other monitor, start again: it goes to the same place of that monitor.
+13. A file that cannot be read. Open `workspaces.json` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment): `list my workspaces` says that Beekeeper cannot use the workspaces right now, Settings says that they cannot be read, and nothing is written over the file.
+    When the program lets go it all works again. A file that is not JSON (quit Beekeeper, put `{` in it, start it): the file is put aside as `workspaces.json.corrupt-<time>`, there are no workspaces, and a new one can be kept.
+14. History. After `start my writing workspace` the History of the bar lists what you typed and the first card ("The writing workspace opens 3 things"), and never a path, an address or a title of a window; Beekeeper's log holds no name of a file or address either.
 
 ## HiveGuardian: action previews and rollback
 

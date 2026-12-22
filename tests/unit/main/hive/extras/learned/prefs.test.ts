@@ -168,6 +168,35 @@ describe('LearnedService: what the user decides of the preferences that were not
     expect(store.view().value.apps).toHaveLength(1);
   });
 
+  it('lists every decision of the user, and a forget of them all is possible, when so many things are suggested that they fill a window (c-cor F1, c-wire F1)', async () => {
+    const { service, store, picked } = setup();
+    for (let n = 0; n < PREF_LIMITS.shown + 5; n += 1) {
+      await picked(`tool ${n}`, { key: `tool ${n}`, name: `Tool ${n}`, kind: 'shortcut' }, 3);
+    }
+    const kept: PrefState[] = Array.from({ length: 31 }, (_, n) => ({
+      kind: 'app',
+      subject: `kept ${n}`,
+      state: n % 2 === 0 ? 'on' : 'off',
+      app: { key: CODE.key, name: CODE.name, kind: 'shortcut' },
+      at: 1_800_000_000_000,
+    }));
+    await store.edit((file) => ({
+      kind: 'write',
+      next: { ...file, prefs: kept },
+      result: undefined,
+    }));
+    const { prefs } = service.view();
+    expect(prefs.filter((one) => one.state === 'suggested')).toHaveLength(PREF_LIMITS.shown);
+    expect(
+      prefs
+        .filter((one) => one.state !== 'suggested')
+        .map((one) => one.id)
+        .sort(),
+    ).toEqual(kept.map((one) => `app:${one.kind === 'app' ? one.subject : ''}`).sort());
+    expect(await service.forget('prefs')).toEqual({ ok: true });
+    expect(service.view().prefs.filter((one) => one.state !== 'suggested')).toEqual([]);
+  });
+
   it('is refused in a private session, and said no to as it is for every change of what was learned', async () => {
     const { service, picked, mode } = setup();
     await picked('code', CODE, 4);
@@ -195,8 +224,8 @@ describe('LearnedService: what the user decides of the preferences that were not
     // Changing its mind about the words that are there is not a new decision.
     expect(await service.prefer(decline('code'))).toEqual({ ok: true });
     expect(store.view().value.prefs).toHaveLength(PREF_LIMITS.decisions);
-    await picked('mail', NOTES, 4);
-    expect(await service.prefer(use('mail', NOTES))).toEqual({ ok: false, reason: 'full' });
+    await picked('note', NOTES, 4);
+    expect(await service.prefer(use('note', NOTES))).toEqual({ ok: false, reason: 'full' });
   });
 });
 
@@ -282,6 +311,9 @@ describe('LearnedService: the browser', () => {
     ['full', 'memory-refused'],
     ['held', 'memory-refused'],
     ['something else', 'memory-refused'],
+    // A write that may or may not have been made is not told as one that was not.
+    ['unknown-outcome', 'unknown-outcome'],
+    ['write-failed', 'write-failed'],
   ] as const)(
     'says %s of the memory in the words of the page when it refuses (%s)',
     async (reason, said) => {
@@ -296,14 +328,14 @@ describe('LearnedService: the browser', () => {
     },
   );
 
-  it('says that the memory did not keep it when the memory fails', async () => {
+  it('does not say that the memory did not keep it when the memory fails: it is not known whether it did', async () => {
     const m = memory();
     m.world.remember.mockRejectedValueOnce(new Error('the disk is gone'));
     const { service, opened } = setup(m.browser);
     await opened(EDGE, 6);
     expect(await service.prefer({ op: 'rememberBrowser', value: 'Edge' })).toEqual({
       ok: false,
-      reason: 'memory-refused',
+      reason: 'unknown-outcome',
     });
   });
 

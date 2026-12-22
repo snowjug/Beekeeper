@@ -120,29 +120,28 @@ export function answerTextOf(cards: readonly Card[]): string | null {
   return null;
 }
 
-/** One line for the history list. */
+/** What a card says in its own words, for the history list. */
+function wordsOfCard(card: Card): string {
+  switch (card.kind) {
+    case 'status':
+      return card.detail ? `${card.title}. ${card.detail}` : card.title;
+    case 'text':
+    case 'answer':
+      return card.markdown;
+    case 'weather':
+      return `${card.place}: ${Math.round(card.current.temp)}\u00b0, ${card.current.summary}`;
+    case 'task':
+      return 'Started a task';
+    default:
+      return card.copyText ?? card.kind;
+  }
+}
+
+/** One line for the history list: what the first card says, or what it says that the history should say instead (`summary`). */
 export function summarizeCards(cards: readonly Card[]): string {
   const first = cards[0];
   if (!first) return '';
-  let text = '';
-  switch (first.kind) {
-    case 'status':
-      text = first.detail ? `${first.title}. ${first.detail}` : first.title;
-      break;
-    case 'text':
-    case 'answer':
-      text = first.markdown;
-      break;
-    case 'weather':
-      text = `${first.place}: ${Math.round(first.current.temp)}\u00b0, ${first.current.summary}`;
-      break;
-    case 'task':
-      text = 'Started a task';
-      break;
-    default:
-      text = first.copyText ?? first.kind;
-  }
-  const flat = text.replace(/\s+/g, ' ').trim();
+  const flat = (first.summary ?? wordsOfCard(first)).replace(/\s+/g, ' ').trim();
   return flat.length > SUMMARY_LENGTH ? `${flat.slice(0, SUMMARY_LENGTH - 1)}\u2026` : flat;
 }
 

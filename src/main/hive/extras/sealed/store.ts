@@ -155,10 +155,12 @@ export class SealedStore<T> {
 
   /**
    * The program's own bookkeeping: refused while the switch is off and while a private session is on, at the turn of the change and again right before the file is put in place.
-   * With a `ticket` (the `epoch` that the one who begins the thing took) it is also refused as `stale` when the epoch is another then.
+   * With a `ticket` (the `epoch` that the one who begins the thing took) it is also refused as `stale` when the epoch is another then. With `also`, a word of the one who records that is
+   * asked at the same two moments (a switch of its own that the store knows nothing of): when it says no, the record is refused as `stale`.
    */
-  record<R>(change: Change<T, R>, ticket?: number): Promise<SealedResult<R>> {
-    const fresh = (): boolean => ticket === undefined || this.epoch === ticket;
+  record<R>(change: Change<T, R>, ticket?: number, also?: () => boolean): Promise<SealedResult<R>> {
+    const fresh = (): boolean =>
+      (ticket === undefined || this.epoch === ticket) && (also === undefined || also());
     return this.locked(async () => {
       if (!fresh()) return refused('stale');
       if (!this.deps.enabled()) return refused('off');

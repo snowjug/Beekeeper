@@ -14,9 +14,9 @@ export interface LearnedScreen {
 }
 
 /**
- * What was learned, as the main process says it: asked for when this is first used, and taken from every `learned:changed` that follows, and the private session as it is
- * said on `guardian:state`. The page uses it only while learning is on, or when the user asks to look at what was kept. Each answer replaces the last, and an answer to a question that
- * was asked before a newer view came (one that the main process pushed, or one that was asked for later) is not shown: it is older than what is shown.
+ * What was learned, as the main process says it: asked for when this is first used, and asked for again at every `learned:changed` that follows (which carries nothing: no view is made for
+ * a page that did not ask), and the private session as it is said on `guardian:state`. The page uses it only while learning is on, or when the user asks to look at what was kept. Each
+ * answer replaces the last, and an answer to a question that was asked before a newer one is not shown: it is older than what is shown.
  */
 export function useLearnedView(): LearnedScreen {
   const controller = useController();
@@ -24,15 +24,8 @@ export function useLearnedView(): LearnedScreen {
   const [live, setLive] = useState<boolean | null>(null);
   const [failed, setFailed] = useState(false);
   const mounted = useRef(true);
-  /** Counts the views that were pushed and the questions that were asked: an answer is shown only when nothing newer came while it was on its way. */
+  /** Counts the questions that were asked: an answer is shown only when nothing newer was asked while it was on its way. */
   const newest = useRef(0);
-
-  const take = useCallback((next: LearnedView): void => {
-    if (!mounted.current) return;
-    newest.current += 1;
-    setView(next);
-    setFailed(false);
-  }, []);
 
   const refresh = useCallback(async (): Promise<void> => {
     newest.current += 1;
@@ -50,7 +43,9 @@ export function useLearnedView(): LearnedScreen {
 
   useEffect(() => {
     mounted.current = true;
-    const off = controller.bridge.on('learned:changed', take);
+    const off = controller.bridge.on('learned:changed', () => {
+      void refresh();
+    });
     const offSession = controller.bridge.on('guardian:state', (state) => {
       if (mounted.current) setLive(state.privateSession);
     });
@@ -60,7 +55,7 @@ export function useLearnedView(): LearnedScreen {
       off();
       offSession();
     };
-  }, [controller, refresh, take]);
+  }, [controller, refresh]);
 
   return { view, privateSession: live ?? view?.private ?? false, failed, refresh };
 }

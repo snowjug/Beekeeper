@@ -1,0 +1,223 @@
+import { act, render, screen, waitFor, within } from '@testing-library/react';
+import userEvent from '@testing-library/user-event';
+import { MotionConfig } from 'framer-motion';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { SUGGESTION_WORDS } from '@shared/hive/extras/suggestWords';
+import { App } from '@renderer/assistant/App';
+import { ControllerContext } from '@renderer/assistant/context';
+import { AssistantController } from '@renderer/assistant/controller';
+import { useAssistantStore } from '@renderer/assistant/store';
+import { baseHandlers, createBridge, voice, type Handler } from './support';
+
+vi.stubGlobal(
+  'ResizeObserver',
+  class {
+    observe = vi.fn();
+    unobserve = vi.fn();
+    disconnect = vi.fn();
+  },
+);
+
+beforeEach(() => {
+  act(() => useAssistantStore.getState().reset());
+});
+
+const OFFER = { id: 'offer-1', kind: 'preferences' } as const;
+const CHIP = "What's the weather?";
+
+/** The whole bar, open and idle, with the three channels of the pointing out answered as `handlers` say. */
+async function openBar(handlers: Record<string, Handler> = {}) {
+  const fake = createBridge(
+    baseHandlers({
+      'suggestions:next': () => null,
+      'suggestions:shown': () => ({ ok: true }),
+      'suggestions:answer': () => ({ ok: true }),
+      ...handlers,
+    }),
+  );
+  const controller = new AssistantController(fake.bridge, voice());
+  const off = await controller.start();
+  act(() => useAssistantStore.getState().noteShown({ listen: false, source: 'hotkey' }));
+  render(
+    <MotionConfig reducedMotion="always">
+      <ControllerContext.Provider value={controller}>
+        <App
+          levelRef={{ current: 0 }}
+          onToggleListening={() => undefined}
+          onToggleConversation={() => undefined}
+        />
+      </ControllerContext.Provider>
+    </MotionConfig>,
+  );
+  return { fake, off };
+}
+
+const card = () => screen.findByRole('region', { name: SUGGESTION_WORDS.region });
+
+describe('the card in the bar that points out that something was noticed about apps (ME-14)', () => {
+  it('shows the chips as always, and asks once, when there is nothing to point out', async () => {
+    const { fake, off } = await openBar();
+    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+    await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));
+    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    expect(fake.inputsOf('suggestions:shown')).toEqual([]);
+    expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+    off();
+  });
+
+  it('draws the card in place of the chips, with fixed words and no name, once the main process has kept that it was drawn', async () => {
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    const shown = await card();
+    expect(within(shown).getByText(SUGGESTION_WORDS.title)).toBeInTheDocument();
+    expect(within(shown).getByText(SUGGESTION_WORDS.detail)).toBeInTheDocument();
+    expect(
+      within(shown)
+        .getAllByRole('button')
+        .map((one) => one.textContent),
+    ).toEqual(['Look at it', 'Not now', 'Not again']);
+    expect(screen.queryByRole('button', { name: CHIP })).toBeNull();
+    // It was asked for, then said to be drawn, in that order, and the answer to the second is what lets it stay.
+    expect(fake.sent().map((call) => call.channel)).toContain('suggestions:next');
+    const order = fake
+      .sent()
+      .map((call) => call.channel)
+      .filter((name) => name.startsWith('suggestions:'));
+    expect(order).toEqual(['suggestions:next', 'suggestions:shown']);
+    expect(fake.inputsOf('suggestions:shown')).toEqual([{ id: 'offer-1' }]);
+    off();
+  });
+
+  it('is heard by a screen reader in a polite region of its own, takes no focus, and comes before the input in the order of the page', async () => {
+    const { off } = await openBar({ 'suggestions:next': () => OFFER });
+    const shown = await card();
+    await waitFor(() =>
+      expect(
+        screen.getByText(SUGGESTION_WORDS.announce, { selector: '[aria-live="polite"]' }),
+      ).toBeInTheDocument(),
+    );
+    expect(shown.contains(document.activeElement)).toBe(false);
+    const input = screen.getByRole('textbox');
+    // The card is before the input: Shift+Tab from the input reaches it.
+    expect(shown.compareDocumentPosition(input) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy();
+    off();
+  });
+
+  it('draws nothing, and leaves the chips, when the main process says that it did not keep that the card was drawn', async () => {
+    const { fake, off } = await openBar({
+      'suggestions:next': () => OFFER,
+      'suggestions:shown': () => ({ ok: false, reason: 'stale' }),
+    });
+    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+    await waitFor(() => expect(fake.inputsOf('suggestions:shown')).toHaveLength(1));
+    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    off();
+  });
+
+  it('shows the chips as always when the main process cannot be asked, or cannot be told', async () => {
+    const asked = await openBar({
+      'suggestions:next': () => {
+        throw new Error('not ready');
+      },
+    });
+    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    asked.off();
+  });
+
+  it.each([
+    ['nothing', undefined, null],
+    ['null', null, null],
+    ['an object with no id', { kind: 'preferences' }, null],
+    ['an id that is no text', { id: 7, kind: 'preferences' }, null],
+    ['an offer', OFFER, OFFER],
+  ])('reads %s from the main process as what it is', async (_what, answer, expected) => {
+    const fake = createBridge(baseHandlers({ 'suggestions:next': () => answer }));
+    const controller = new AssistantController(fake.bridge, voice());
+    expect(await controller.suggestionOffer()).toEqual(expected);
+  });
+
+  it('shows the chips as always when what is answered is no offer', async () => {
+    const { fake, off } = await openBar({ 'suggestions:next': () => undefined });
+    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+    await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));
+    expect(fake.inputsOf('suggestions:shown')).toEqual([]);
+    off();
+  });
+
+  it.each([
+    ['Look at it', 'accept'],
+    ['Not now', 'later'],
+    ['Not again', 'never'],
+  ] as const)(
+    'says what %s was, takes the card away and puts the chips back',
+    async (label, answer) => {
+      const user = userEvent.setup();
+      const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+      const shown = await card();
+      await user.click(within(shown).getByRole('button', { name: label }));
+      await waitFor(() =>
+        expect(fake.inputsOf('suggestions:answer')).toEqual([{ id: 'offer-1', answer }]),
+      );
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+      expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+      off();
+    },
+  );
+
+  it('does not draw the card for a bar that has left the idle view while it was asked: nothing is said to have been drawn', async () => {
+    const user = userEvent.setup();
+    let release: () => void = () => undefined;
+    const waiting = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const { fake, off } = await openBar({
+      'suggestions:next': async () => {
+        await waiting;
+        return OFFER;
+      },
+    });
+    // The user types before the main process has answered: the chips go, and so does the idle view.
+    await user.type(screen.getByRole('textbox'), 'hello');
+    expect(screen.queryByRole('button', { name: CHIP })).toBeNull();
+    release();
+    await act(async () => {
+      await Promise.resolve();
+      await Promise.resolve();
+    });
+    expect(fake.inputsOf('suggestions:shown')).toEqual([]);
+    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    off();
+  });
+
+  it('asks nothing when the bar is not idle on its home view: the history is not the place for it', async () => {
+    const fake = createBridge(
+      baseHandlers({
+        'suggestions:next': () => OFFER,
+        'suggestions:shown': () => ({ ok: true }),
+        'assistant:history': () => ({ entries: [], total: 0 }),
+      }),
+    );
+    const controller = new AssistantController(fake.bridge, voice());
+    const off = await controller.start();
+    act(() => {
+      useAssistantStore.getState().noteShown({ listen: false, source: 'hotkey' });
+      useAssistantStore.getState().setView('history');
+    });
+    render(
+      <MotionConfig reducedMotion="always">
+        <ControllerContext.Provider value={controller}>
+          <App
+            levelRef={{ current: 0 }}
+            onToggleListening={() => undefined}
+            onToggleConversation={() => undefined}
+          />
+        </ControllerContext.Provider>
+      </MotionConfig>,
+    );
+    await act(async () => {
+      await Promise.resolve();
+    });
+    expect(fake.inputsOf('suggestions:next')).toEqual([]);
+    off();
+  });
+});

@@ -163,12 +163,12 @@ describe('appSuggestions: when you say these words you pick this app', () => {
 
   it('is made for each words apart, the most picked first and then by the words', () => {
     let parts = answered('code', [[CODE, 4]]);
-    parts = answered('mail', [[{ key: 'outlook', name: 'Outlook', kind: 'shortcut' }, 5]], parts);
-    parts = answered('edit', [[NOTES, 3]], parts);
+    parts = answered('out', [[{ key: 'outlook', name: 'Outlook', kind: 'shortcut' }, 5]], parts);
+    parts = answered('note', [[NOTES, 3]], parts);
     expect(appSuggestions(parts).map((one) => [one.subject, one.picked])).toEqual([
-      ['mail', 5],
+      ['out', 5],
       ['code', 4],
-      ['edit', 3],
+      ['note', 3],
     ]);
   });
 
@@ -304,7 +304,7 @@ describe('prefsViewOf: what the page is shown', () => {
     expect((declined[0] as BrowserPrefView).browser).toBe('Edge');
   });
 
-  it('puts what is suggested first, then what is on, then what is off, and shows no more than a window shows', () => {
+  it('puts what is suggested first, then what is on, then what is off, and leaves out no decision of the user', () => {
     let parts = noUsage();
     const prefs: PrefState[] = [];
     for (let n = 0; n < 40; n += 1) {
@@ -314,10 +314,37 @@ describe('prefsViewOf: what the page is shown', () => {
     }
     parts = answered('code', [[CODE, 4]], parts);
     const view = prefsViewOf(parts, prefs.slice(0, PREF_LIMITS.decisions), DERIVING);
-    expect(view).toHaveLength(PREF_LIMITS.shown);
+    expect(view).toHaveLength(41);
     expect(view[0]).toMatchObject({ id: 'app:code', state: 'suggested' });
+    expect(
+      view
+        .filter((one) => one.state !== 'suggested')
+        .map((one) => one.id)
+        .sort(),
+    ).toEqual(prefs.map((one) => prefIdOf(one)).sort());
     const states = view.map((one) => one.state);
     expect(states.indexOf('off')).toBeGreaterThan(states.lastIndexOf('on'));
+  });
+
+  it('cuts only what is suggested to a window, so that a kept preference or a no is never put out of sight by suggestions (c-cor F1, c-wire F1)', () => {
+    let parts = noUsage();
+    const prefs: PrefState[] = [];
+    for (let n = 0; n < PREF_LIMITS.shown + 5; n += 1) {
+      const app = { key: `tool ${n}`, name: `Tool ${n}`, kind: 'shortcut' };
+      parts = answered(`tool ${n}`, [[app, 3]], parts);
+    }
+    for (let n = 0; n < PREF_LIMITS.decisions; n += 1) {
+      prefs.push(decision(n % 3 === 0 ? 'off' : 'on', `kept ${n}`, CODE));
+    }
+    const view = prefsViewOf(parts, prefs, DERIVING);
+    expect(view.filter((one) => one.state === 'suggested')).toHaveLength(PREF_LIMITS.shown);
+    expect(view.filter((one) => one.state !== 'suggested')).toHaveLength(PREF_LIMITS.decisions);
+    // Every one of them can be told apart and acted on by its id.
+    expect(new Set(view.map((one) => one.id)).size).toBe(view.length);
+    for (const one of prefs) {
+      expect(view.find((shown) => shown.id === prefIdOf(one))?.state).toBe(one.state);
+    }
+    expect(view.slice(0, PREF_LIMITS.shown).every((one) => one.state === 'suggested')).toBe(true);
   });
 
   it('is the same whatever the order of what was counted is', () => {
@@ -402,8 +429,8 @@ describe('the decisions that are kept', () => {
 
   it('offers no more than a few apps to change to, the most picked first', () => {
     const many = Array.from({ length: 9 }, (_, n) => ({
-      key: `app ${n}`,
-      name: `App ${n}`,
+      key: `code app ${n}`,
+      name: `Code app ${n}`,
       kind: 'shortcut' as const,
     }));
     const parts = answered(

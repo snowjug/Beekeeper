@@ -229,6 +229,7 @@ export async function startController(options: StartOptions = {}): Promise<Harne
       diskProblem: false,
       saveProblem: false,
     }),
+    'workspaces:list': () => ({ ready: true, workspaces: [] }),
     'updates:state': () => ({ status: 'idle' as const }),
     'app:log': () => undefined,
     ...options.handlers,

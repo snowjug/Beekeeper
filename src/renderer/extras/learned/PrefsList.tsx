@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useState, type ReactNode } from 'react';
 import { Button } from '@renderer/components/Button';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
 import type { AppPrefView, PrefView } from '@shared/hive/extras/prefs';
@@ -9,6 +9,46 @@ export type PreferInput =
   | { op: 'use' | 'decline'; subject: string; key: string; kind: AppKind }
   | { op: 'forget'; id: string }
   | { op: 'rememberBrowser' | 'declineBrowser'; value: string };
+
+/** What was done with a preference, said where the user acted: in the line that they acted on (or under the heading of the list when that line is gone). */
+export interface PrefSaid {
+  /** The id of the line that was acted on. */
+  row: string;
+  text: string;
+  tone: 'success' | 'warning';
+}
+
+/** The id of the line that a request is about. */
+export function rowOfRequest(request: PreferInput): string {
+  switch (request.op) {
+    case 'use':
+    case 'decline':
+      return `app:${request.subject}`;
+    case 'forget':
+      return request.id;
+    case 'rememberBrowser':
+    case 'declineBrowser':
+      return 'browser';
+  }
+}
+
+/**
+ * The key of a line: its id, which stays the same when the line is kept or changed, so that it is the same element and keeps the focus. The same words may be in two lines (an app that the user said
+ * no to, and another that is suggested for them): the second of them has a key of its own.
+ */
+function lineKey(prefs: readonly PrefView[], index: number): string {
+  const line = prefs[index];
+  const before = prefs.slice(0, index).filter((pref) => pref.id === line?.id).length;
+  return before === 0 ? (line?.id ?? '') : `${line?.id ?? ''}#${before + 1}`;
+}
+
+/** What was done in a line: the words of the result, where the user is looking. */
+function Said({ said }: { said: PrefSaid | null }): ReactNode {
+  if (said === null) return null;
+  return (
+    <span className={said.tone === 'warning' ? 'text-danger' : 'text-success'}>{said.text}</span>
+  );
+}
 
 /** A name that a program or the user's own words made is shown as text of its own direction, and never read as anything but text. */
 function Plain({ children }: { children: string }) {
@@ -32,7 +72,10 @@ function evidenceInWords(picked: number, of: number): string {
 
 interface RowProps {
   disabled: boolean;
-  onPrefer: (request: PreferInput) => void;
+  /** What the user asked, and what it was before they asked. */
+  onPrefer: (request: PreferInput, before: PrefView['state']) => void;
+  /** What was done with this line, when the user acted on it. */
+  said: PrefSaid | null;
 }
 
 /** One preference about an app for some words: what was noticed or decided, and what the user may do about it. The apps that can be put in its place are the ones that the words were picked for. */
@@ -41,18 +84,27 @@ function AppPrefRow({
   learning,
   disabled,
   onPrefer,
+  said,
 }: RowProps & { pref: AppPrefView; learning: boolean }) {
-  const [chosen, setChosen] = useState(`${pref.app.kind}:${pref.app.key}`);
+  // What the user chose in the box is theirs for the line as it is: a line that became another (it was kept, or changed) begins with its own app shown. The line is the same element all the same, so
+  // that the focus that is put on it stays and what is said in it is not lost.
+  const shown = `${pref.app.kind}:${pref.app.key}`;
+  const identity = `${pref.state}:${shown}`;
+  const [picked, setPicked] = useState<{ identity: string; value: string } | null>(null);
+  const chosen = picked?.identity === identity ? picked.value : shown;
   const choice = pref.candidates.find((one) => `${one.kind}:${one.key}` === chosen) ?? pref.app;
   const sameAsShown = choice.key === pref.app.key && choice.kind === pref.app.kind;
-  const request = (op: 'use' | 'decline'): PreferInput => ({
-    op,
-    subject: pref.subject,
-    key: choice.key,
-    kind: choice.kind,
-  });
+  // Use it and Change take the app that the box shows; Stop using it and Not this are about the app that is shown in the sentence (the one that is kept, or suggested), whichever app the box shows.
+  const request = (op: 'use' | 'decline'): PreferInput => {
+    const app = op === 'use' ? choice : pref.app;
+    return { op, subject: pref.subject, key: app.key, kind: app.kind };
+  };
   return (
-    <li className="flex flex-col gap-1.5 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]">
+    <li
+      data-focus-id={`pref:${pref.id}`}
+      tabIndex={-1}
+      className="flex flex-col gap-1.5 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
+    >
       <span>
         {pref.state === 'suggested' ? (
           <>
@@ -81,10 +133,10 @@ function AppPrefRow({
         {pref.candidates.length > 1 ? (
           <select
             aria-label={`The app to open for \u201C${pref.subject}\u201D`}
-            className="rounded-md border border-border bg-transparent px-2 py-1 text-[13px] text-fg"
+            className="max-w-full min-w-0 rounded-md border border-border bg-transparent px-2 py-1 text-[13px] text-fg"
             value={chosen}
             disabled={disabled}
-            onChange={(event) => setChosen(event.target.value)}
+            onChange={(event) => setPicked({ identity, value: event.target.value })}
           >
             {pref.candidates.map((one) => (
               <option key={`${one.kind}:${one.key}`} value={`${one.kind}:${one.key}`}>
@@ -98,7 +150,7 @@ function AppPrefRow({
             size="sm"
             aria-label={`${pref.state === 'on' ? 'Change to' : 'Use'} ${choice.name} for \u201C${pref.subject}\u201D`}
             disabled={disabled}
-            onClick={() => onPrefer(request('use'))}
+            onClick={() => onPrefer(request('use'), pref.state)}
           >
             {pref.state === 'on' ? 'Change' : 'Use it'}
           </Button>
@@ -106,9 +158,9 @@ function AppPrefRow({
         {pref.state === 'off' ? null : (
           <Button
             size="sm"
-            aria-label={`${pref.state === 'on' ? 'Stop using' : 'Not'} ${choice.name} for \u201C${pref.subject}\u201D`}
+            aria-label={`${pref.state === 'on' ? 'Stop using' : 'Not'} ${pref.app.name} for \u201C${pref.subject}\u201D`}
             disabled={disabled}
-            onClick={() => onPrefer(request('decline'))}
+            onClick={() => onPrefer(request('decline'), pref.state)}
           >
             {pref.state === 'on' ? 'Stop using it' : 'Not this'}
           </Button>
@@ -118,12 +170,13 @@ function AppPrefRow({
             size="sm"
             aria-label={`Forget what you decided for \u201C${pref.subject}\u201D`}
             disabled={disabled}
-            onClick={() => onPrefer({ op: 'forget', id: pref.id })}
+            onClick={() => onPrefer({ op: 'forget', id: pref.id }, pref.state)}
           >
             Forget
           </Button>
         )}
       </span>
+      <Said said={said} />
     </li>
   );
 }
@@ -136,8 +189,10 @@ interface PrefsListProps {
   memoryOn: boolean;
   /** Something is under way, or a private session is on: nothing can be changed now. */
   disabled: boolean;
-  onPrefer: (request: PreferInput) => void;
+  onPrefer: (request: PreferInput, before: PrefView['state']) => void;
   onForgetAll: () => Promise<void>;
+  /** What was done with a preference or with all of them, said where the user acted. */
+  said: PrefSaid | null;
 }
 
 /**
@@ -151,35 +206,53 @@ export function PrefsList({
   disabled,
   onPrefer,
   onForgetAll,
+  said,
 }: PrefsListProps) {
   const decided = prefs.filter((pref) => pref.state !== 'suggested').length;
+  // What was done with a line that is gone (it was forgotten) is said under the heading, where the focus is.
+  const lineKnown = said !== null && prefs.some((pref) => pref.id === said.row);
+  const saidOf = (id: string): PrefSaid | null => (said?.row === id ? said : null);
   return (
     <div>
-      <h3 className="mb-1 text-[12px] font-semibold text-fg-muted">What Beekeeper noticed</h3>
+      <h3
+        data-focus-id="prefs"
+        tabIndex={-1}
+        className="mb-1 text-[12px] font-semibold text-fg-muted"
+      >
+        What Beekeeper noticed
+      </h3>
       <p className="mb-2 text-[12px] leading-[18px] text-fg-muted">
         Beekeeper suggests an app for some words when it asked you which app you meant at least 3
         times and you picked the same one in at least 4 of every 5 of them. It suggests a browser
         when you opened browsers at least 5 times, one of them in at least 4 of every 5, and no
         browser is remembered. Nothing is used until you say so.
       </p>
+      {lineKnown ? null : (
+        <p className="mb-2 text-[13px] leading-5">
+          <Said said={said} />
+        </p>
+      )}
       {prefs.length === 0 ? (
         <p className="text-[13px] leading-5 text-fg-muted">
           Nothing has been noticed yet that is worth a suggestion.
         </p>
       ) : (
         <ul aria-label="What Beekeeper noticed" className="flex flex-col gap-3">
-          {prefs.map((pref) =>
+          {prefs.map((pref, index) =>
             pref.kind === 'app' ? (
               <AppPrefRow
-                key={`${pref.id}:${pref.state}:${pref.app.kind}:${pref.app.key}`}
+                key={lineKey(prefs, index)}
                 pref={pref}
                 learning={learning}
                 disabled={disabled}
                 onPrefer={onPrefer}
+                said={saidOf(pref.id)}
               />
             ) : (
               <li
-                key={`browser:${pref.state}:${pref.browser}`}
+                key="browser"
+                data-focus-id="pref:browser"
+                tabIndex={-1}
                 className="flex flex-col gap-1.5 text-[13px] leading-5 text-fg [overflow-wrap:anywhere]"
               >
                 <span>
@@ -190,7 +263,9 @@ export function PrefsList({
                         ? ''
                         : ` (${pref.evidence.opened} of the ${pref.evidence.of} times that you opened a browser)`}
                       , and Beekeeper does not know which browser is yours.
-                      {memoryOn ? '' : ' Turn on the memory above to remember it.'}
+                      {memoryOn
+                        ? ' Remembering it adds a memory like any other: the assistant may use it, and you can forget it in the list of memories above.'
+                        : ' Turn on the memory above to remember it.'}
                     </>
                   ) : (
                     <>
@@ -205,7 +280,9 @@ export function PrefsList({
                         size="sm"
                         aria-label={`Remember ${pref.browser} as my browser`}
                         disabled={disabled || !memoryOn}
-                        onClick={() => onPrefer({ op: 'rememberBrowser', value: pref.browser })}
+                        onClick={() =>
+                          onPrefer({ op: 'rememberBrowser', value: pref.browser }, pref.state)
+                        }
                       >
                         Remember it as my browser
                       </Button>
@@ -213,7 +290,9 @@ export function PrefsList({
                         size="sm"
                         aria-label={`Not ${pref.browser} as my browser`}
                         disabled={disabled}
-                        onClick={() => onPrefer({ op: 'declineBrowser', value: pref.browser })}
+                        onClick={() =>
+                          onPrefer({ op: 'declineBrowser', value: pref.browser }, pref.state)
+                        }
                       >
                         Not this
                       </Button>
@@ -223,12 +302,13 @@ export function PrefsList({
                       size="sm"
                       aria-label={`Forget that you said no to ${pref.browser} as your browser`}
                       disabled={disabled}
-                      onClick={() => onPrefer({ op: 'forget', id: pref.id })}
+                      onClick={() => onPrefer({ op: 'forget', id: pref.id }, pref.state)}
                     >
                       Forget
                     </Button>
                   )}
                 </span>
+                <Said said={saidOf(pref.id)} />
               </li>
             ),
           )}
