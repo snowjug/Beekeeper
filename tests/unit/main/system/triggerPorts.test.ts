@@ -89,8 +89,13 @@ describe('the files of the folder of a trigger', () => {
         },
       },
     );
-    // One that cannot be asked about now counts as there: left out, it would be a new file when it can be again (c-cor 201503 F3).
-    await expect(ports.filesIn('/d')).resolves.toEqual(['a.txt', 'cloud.docx', 'held.docx']);
+    // One that cannot be asked about now is neither: it is told apart, so that the watch keeps it as it was (c-cor 201503 F3, c-cor 211131 F1).
+    const unsure: string[] = [];
+    await expect(ports.filesIn('/d', (name) => unsure.push(name))).resolves.toEqual([
+      'a.txt',
+      'cloud.docx',
+    ]);
+    expect(unsure).toEqual(['held.docx']);
     expect(asked.sort()).toEqual(['cloud.docx', 'gone', 'held.docx', 'junction']);
   });
 });

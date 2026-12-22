@@ -27,6 +27,9 @@ jobs:
 
       - name: Lint
         run: npm run lint
+        env:
+          # The typed rules of eslint over the whole tree need more than the default heap of Node.
+          NODE_OPTIONS: --max-old-space-size=8192
 
       - name: Unit tests
         run: npm test
