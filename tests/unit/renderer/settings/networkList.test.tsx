@@ -37,6 +37,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'ElevenLabs (optional)': 'ElevenLabs (optional)',
   'Live conversation (optional)': 'Live conversation (optional)',
   'Your own language models (optional)': 'Your own language models (optional)',
+  'Summaries of documents (optional)': 'Summaries of documents (optional)',
   'Tasks with several steps (optional)': 'Tasks with several steps (optional)',
   'Reading web pages for a task (optional)': 'Reading web pages for a task (optional)',
   'Documents on a file server': 'Documents on a file server',
