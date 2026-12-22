@@ -1556,7 +1556,8 @@ with about ten memories (`remember that plant 1 is a fern`, `remember that plant
 
 Workflows are off at a fresh install. Set-up for every check below: the packaged app on a Windows 11 PC, with the screen at 100%, and a model for tasks set up (Settings > AI > Tasks with several steps). Open Settings from the
 tray icon and go to **Workflows** (between Memory and Privacy). The files are in `%APPDATA%\Beekeeper\workflows` once there is something to keep. Everything that a workflow shows you to confirm is in a window of Windows that
-Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for.
+Beekeeper opens, and only Windows shows how it looks, how large it is and what its buttons do: that is what these checks are for. At Guardian's default level (**Ask every time**) each step of a run that changes something is also asked about
+in the bar, which a run brings to the front: press **Allow** there after the window.
 
 ### LE-03: Keep a task as a workflow, and the window that asks
 
