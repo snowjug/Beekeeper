@@ -1276,6 +1276,13 @@ describe('WorkflowHistory: clearing it', () => {
     expect(await world.history.clear()).toEqual({ outcome: 'cleared' });
   });
 
+  it('answers a clear that a stop reached before its turn as not made, of an empty history too', async () => {
+    const world = setup();
+    const asked = world.history.clear();
+    world.history.stopped();
+    expect(await asked).toEqual({ outcome: 'failed' });
+  });
+
   it('is for what is kept, and a run that begins after it is kept', async () => {
     const world = setup();
     await keep(world, 1);
