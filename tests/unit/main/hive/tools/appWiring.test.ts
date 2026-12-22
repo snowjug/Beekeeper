@@ -138,3 +138,17 @@ describe('app.ts puts the everyday tools in', () => {
     );
   });
 });
+
+describe('app.ts and arranging windows', () => {
+  it('asks the bar to hold back its hiding while the placer changes a window in a way that gives it the focus: a window that takes the focus must not hide the answer that the person is to read', () => {
+    const placers = givenTo('createLazyWindowPlacer');
+    expect(placers).toHaveLength(1);
+    expect(placers[0]).toEqual({ holdBar: '() => assistant.holdBlur()' });
+  });
+
+  it('gives the service that arranges windows the placer, and the table of the names that people know apps by', () => {
+    const windows = givenTo('createHiveTools')[0]?.['windows'] ?? '';
+    expect(windows).toContain('placer: windowPlacer');
+    expect(windows).toContain('knownPrograms: programsOfKnownApp');
+  });
+});

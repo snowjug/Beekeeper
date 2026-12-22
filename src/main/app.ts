@@ -125,6 +125,7 @@ import { createTimersService, openTimersStore } from './services/timers';
 import { createUndoHandlers } from './services/undoHandlers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
+import { programsOfKnownApp } from './system/appAliases';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createClipboardForeground } from './system/clipboardForeground';
@@ -913,7 +914,8 @@ export function bootstrap(mainDir: string): AppContext {
     selfPid: process.pid,
     ownImages: () => [process.execPath, engines.imagePath()],
   });
-  const windowPlacer = createLazyWindowPlacer();
+  // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
+  const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
@@ -971,6 +973,8 @@ export function bootstrap(mainDir: string): AppContext {
       placer: windowPlacer,
       monitors: createElectronMonitors(),
       selfPid: process.pid,
+      // The names that people know apps by ("file explorer" is explorer, "word" is winword) find the windows of those programs before a title is looked in.
+      knownPrograms: programsOfKnownApp,
       logger,
     },
     // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows

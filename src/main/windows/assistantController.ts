@@ -23,6 +23,10 @@ export function displayUnderCursor(): Display {
 
 const HIDE_FALLBACK_MS = 700;
 const BLUR_GRACE_MS = 350;
+/** How long after a hold ends a loss of focus is still taken for the doing of the window that was changed: Windows tells the bar of it a moment after that window took the focus. */
+const HOLD_TAIL_MS = 400;
+/** The longest that a hold lasts when it is never ended (a call to Windows that does not return), so that the bar is never kept up for ever. */
+const HOLD_MAX_MS = 10_000;
 
 export interface AssistantControllerDeps {
   windows: WindowManager;
@@ -48,6 +52,13 @@ export class AssistantController {
   private shownAt = 0;
   private hideTimer: NodeJS.Timeout | null = null;
   private readonly visibilityListeners = new Set<(visible: boolean) => void>();
+  /** The holds of the blur that have not ended. */
+  private holds = 0;
+  /** Until when a loss of focus is still taken for the doing of a window that was changed, after the last hold ended. */
+  private heldUntil = 0;
+  /** The bar lost the focus while it held its blur, and has not had it back since. */
+  private lostFocusHeld = false;
+  private afterHoldTimer: NodeJS.Timeout | null = null;
 
   constructor(private readonly deps: AssistantControllerDeps) {}
 
@@ -71,9 +82,47 @@ export class AssistantController {
         if (this.deps.hideOnBlur === false) return;
         if (!this.visible || this.pinned || this.suspended) return;
         if (Date.now() - this.shownAt < BLUR_GRACE_MS) return;
+        if (this.blurHeld()) {
+          this.lostFocusHeld = true;
+          return;
+        }
         this.hide('blur');
       });
     }
+  }
+
+  /** Whether a loss of focus is the doing of a window that the bar changed (a hold is on, or ended a moment ago), and not the user leaving it. */
+  private blurHeld(): boolean {
+    return this.holds > 0 || Date.now() < this.heldUntil;
+  }
+
+  /**
+   * Keeps the bar up while a window is changed in a way that gives that window the focus (Windows activates a window that is maximized or restored): the loss of focus that follows is not the user leaving the bar,
+   * and the bar must stay for its answer to be read and its button to be used. The hold lasts until the function that is returned is called, and a moment longer, as Windows tells the bar a little after the other
+   * window took the focus; a hold that is never ended is let go after a few seconds. When the bar lost the focus meanwhile and is still up, it takes the focus back, so that a click elsewhere hides it as it does.
+   */
+  holdBlur(): () => void {
+    this.holds += 1;
+    let ended = false;
+    const end = (): void => {
+      if (ended) return;
+      ended = true;
+      clearTimeout(cap);
+      this.holds -= 1;
+      this.heldUntil = Date.now() + HOLD_TAIL_MS;
+      if (this.afterHoldTimer !== null) clearTimeout(this.afterHoldTimer);
+      this.afterHoldTimer = setTimeout(() => this.afterHold(), HOLD_TAIL_MS);
+    };
+    const cap = setTimeout(end, HOLD_MAX_MS);
+    return end;
+  }
+
+  private afterHold(): void {
+    this.afterHoldTimer = null;
+    if (this.holds > 0 || !this.lostFocusHeld) return;
+    this.lostFocusHeld = false;
+    const win = this.deps.windows.get('assistant');
+    if (win && this.visible && !this.suspended && !win.isFocused()) win.focus();
   }
 
   isVisible(): boolean {

@@ -9,6 +9,7 @@ import type {
   LayoutFailure,
   LayoutPlan,
   Monitor,
+  MonitorTarget,
   Move,
   Operation,
   Rect,
@@ -47,7 +48,8 @@ interface Point {
 /**
  * The moves that carry out an operation, in the order in which the windows were given. A window that is minimized cannot be arranged, so a snap, a move to another monitor and a tiling leave
  * it out; a change of state (maximize, minimize, restore) is asked of every window that was given, and needs no monitor. There is no plan when there is no window to arrange (`no-windows`, whatever
- * is asked), when there is no monitor (`no-monitor`), when a move to another monitor has only one (`one-monitor`) and when a tiling cannot give each window a place of a useful size (`too-many`).
+ * is asked), when there is no monitor (`no-monitor`), when a move to another monitor has only one (`one-monitor`), when a move to the left or to the right has no monitor on that side
+ * (`no-monitor-that-way`) and when a tiling cannot give each window a place of a useful size (`too-many`).
  * A move that is not a change of state asks for a place, a rectangle, and for nothing else.
  */
 export function planLayout({ operation, windows, monitors }: LayoutInput): LayoutPlan {
@@ -248,23 +250,65 @@ function byPosition(a: Monitor, b: Monitor): number {
   return a.id < b.id ? -1 : 1;
 }
 
-/** Each window goes to the monitor after (or before) the one that it is on, in the order of `byPosition` and round again at the end, and keeps its place and size there. */
+/**
+ * Each window goes to the monitor that is told from the one that it is on, in the order of `byPosition`: the one after it ("next") or before it ("previous"), round again at the end; the one at its side
+ * ("left", "right"), and none when it is on the last one that way, which is no plan (`no-monitor-that-way`), never a round to the other end; the second or the last of all, whichever monitor it is on (a
+ * window that is on that monitor is carried over to the same work area, which leaves it where it is). It keeps its place and its size there.
+ */
 function planMonitorMove(
   windows: readonly ArrangeableWindow[],
   monitors: Monitors,
-  to: 'next' | 'previous',
+  to: MonitorTarget,
 ): LayoutPlan {
   if (monitors.length < 2) return fail('one-monitor');
   const order: [Monitor, ...Monitor[]] = [...monitors];
-  order.sort(to === 'next' ? byPosition : (a, b) => byPosition(b, a));
-  return {
-    ok: true,
-    moves: windows.map((window) => {
-      const from = locate(window.frame, monitors);
-      const destination = order[order.indexOf(from) + 1] ?? order[0];
-      return { window, target: { rect: carryOver(window, from.work, destination.work) } };
-    }),
-  };
+  order.sort(byPosition);
+  const moves: Move[] = [];
+  for (const window of windows) {
+    const from = locate(window.frame, monitors);
+    const destination = destinationOf(to, order, from);
+    if (destination === undefined) return fail('no-monitor-that-way');
+    moves.push({ window, target: { rect: carryOver(window, from.work, destination.work) } });
+  }
+  return { ok: true, moves };
+}
+
+/** The monitor that a move comes to from `from`, in `order` (that of `byPosition`); nothing when there is none at that side. */
+function destinationOf(to: MonitorTarget, order: Monitors, from: Monitor): Monitor | undefined {
+  const at = order.indexOf(from);
+  switch (to) {
+    case 'next':
+      return order[at + 1] ?? order[0];
+    case 'previous':
+      return order[at - 1] ?? order.at(-1);
+    case 'second':
+      return order[1];
+    case 'last':
+      return order.at(-1);
+    case 'left':
+    case 'right':
+      return atSide(order, from, to);
+  }
+}
+
+/**
+ * The monitor on the left or on the right of another: of those whose centre is beyond that edge of it (a monitor that is above or below it, or only partly beside it, is not at its side) the one whose
+ * centre is the nearest to its centre, and of two that are as near the first in the order. Nothing when none is on that side.
+ */
+function atSide(order: Monitors, from: Monitor, side: 'left' | 'right'): Monitor | undefined {
+  const beyond = order.filter(({ bounds }) =>
+    side === 'right'
+      ? 2 * bounds.x + bounds.width > 2 * (from.bounds.x + from.bounds.width)
+      : 2 * bounds.x + bounds.width < 2 * from.bounds.x,
+  );
+  return hasMonitors(beyond) ? best(beyond, (monitor) => -centresApart(monitor, from)) : undefined;
+}
+
+/** The square of the distance between the centres of two monitors, worked out in doubled numbers so that a centre that is on half a pixel is still a whole number. */
+function centresApart(a: Monitor, b: Monitor): number {
+  const across = 2 * (a.bounds.x - b.bounds.x) + a.bounds.width - b.bounds.width;
+  const down = 2 * (a.bounds.y - b.bounds.y) + a.bounds.height - b.bounds.height;
+  return across * across + down * down;
 }
 
 /**

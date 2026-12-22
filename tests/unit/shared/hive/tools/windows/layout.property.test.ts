@@ -10,6 +10,7 @@ import {
   type ArrangeableWindow,
   type LayoutPlan,
   type Monitor,
+  type MonitorTarget,
   type Operation,
   type Rect,
   type Snap,
@@ -155,6 +156,15 @@ function makeWindow(
   };
 }
 
+const MONITOR_TARGETS: readonly MonitorTarget[] = [
+  'next',
+  'previous',
+  'left',
+  'right',
+  'second',
+  'last',
+];
+
 function makeOperation(random: Random): Operation {
   switch (random.int(0, 3)) {
     case 0:
@@ -162,7 +172,7 @@ function makeOperation(random: Random): Operation {
     case 1:
       return { kind: 'state', state: random.pick(['maximize', 'minimize', 'restore'] as const) };
     case 2:
-      return { kind: 'monitor', to: random.pick(['next', 'previous'] as const) };
+      return { kind: 'monitor', to: random.pick(MONITOR_TARGETS) };
     default:
       return { kind: 'tile', how: random.pick(TILES) };
   }
@@ -179,18 +189,65 @@ function plainWindows(
   );
 }
 
-/** The monitor after (or before) another, in the order from the left, then from the top, then by id, worked out as a ring with the remainder of a division. */
-function neighbour(monitors: readonly Monitor[], from: Monitor, to: 'next' | 'previous'): Monitor {
-  const order = [...monitors].sort(
+/** The monitors from the left, then from the top, then by id. */
+const inOrder = (monitors: readonly Monitor[]): Monitor[] =>
+  [...monitors].sort(
     (a, b) =>
       a.bounds.x - b.bounds.x ||
       a.bounds.y - b.bounds.y ||
       (a.id < b.id ? -1 : a.id > b.id ? 1 : 0),
   );
+
+/** The monitor after (or before) another, in the order from the left, then from the top, then by id, worked out as a ring with the remainder of a division. */
+function neighbour(monitors: readonly Monitor[], from: Monitor, to: 'next' | 'previous'): Monitor {
+  const order = inOrder(monitors);
   const found =
     order[(order.indexOf(from) + (to === 'next' ? 1 : order.length - 1)) % order.length];
   if (found === undefined) throw new Error('A ring of monitors has no gap.');
   return found;
+}
+
+const centreOf = (monitor: Monitor): { x: number; y: number } => ({
+  x: monitor.bounds.x + monitor.bounds.width / 2,
+  y: monitor.bounds.y + monitor.bounds.height / 2,
+});
+
+/**
+ * The monitor that a window on `from` goes to, worked out again from the rules, or null when there is none. The next and the previous one come round again at the end of the order from the left;
+ * the second and the last are those of that order whatever monitor the window is on; on the left or on the right is a monitor whose centre is beyond that edge of `from`, the nearest to the centre
+ * of `from` of those, and the first in the order of two that are as near.
+ */
+function destinationOf(
+  monitors: readonly Monitor[],
+  from: Monitor,
+  to: MonitorTarget,
+): Monitor | null {
+  const order = inOrder(monitors);
+  switch (to) {
+    case 'next':
+    case 'previous':
+      return neighbour(monitors, from, to);
+    case 'second':
+      return order[1] ?? null;
+    case 'last':
+      return order[order.length - 1] ?? null;
+    case 'left':
+    case 'right': {
+      const here = centreOf(from);
+      const beyond = order.filter((monitor) =>
+        to === 'right'
+          ? centreOf(monitor).x > right(from.bounds)
+          : centreOf(monitor).x < from.bounds.x,
+      );
+      const distance = (monitor: Monitor): number =>
+        (centreOf(monitor).x - here.x) ** 2 + (centreOf(monitor).y - here.y) ** 2;
+      let nearest: Monitor | null = null;
+      for (const monitor of beyond) {
+        if (nearest === null || distance(monitor) < distance(nearest)) nearest = monitor;
+      }
+      return nearest;
+    }
+  }
 }
 
 const arranged = ({ operation, windows }: LayoutInput): ArrangeableWindow[] =>
@@ -203,6 +260,13 @@ function expectedFailure(input: LayoutInput, wanted: readonly ArrangeableWindow[
   if (operation.kind === 'state') return null;
   if (monitors.length === 0) return 'no-monitor';
   if (operation.kind === 'monitor' && monitors.length < 2) return 'one-monitor';
+  if (operation.kind === 'monitor') {
+    const lost = wanted.some((window) => {
+      const from = monitorOf(window.frame, monitors);
+      return from === undefined || destinationOf(monitors, from, operation.to) === null;
+    });
+    if (lost) return 'no-monitor-that-way';
+  }
   if (operation.kind === 'tile' && wanted.length > TILE_LIMITS[operation.how]) return 'too-many';
   return null;
 }
@@ -305,8 +369,12 @@ property(
       } else if (operation.kind === 'monitor') {
         const from = monitorOf(window.frame, monitors);
         holds(from !== undefined, 'a monitor was expected');
-        const to = neighbour(monitors, from, operation.to);
-        holds(to !== from, 'moved to the monitor that it is on');
+        const to = destinationOf(monitors, from, operation.to);
+        holds(to !== null, 'a monitor to go to was expected');
+        holds(
+          to !== from || operation.to === 'second' || operation.to === 'last',
+          'moved to the monitor that it is on',
+        );
         if (window.state === 'maximized') {
           holds(sameRect(placed, to.work), 'a window that is maximized did not get the work area');
         } else {
