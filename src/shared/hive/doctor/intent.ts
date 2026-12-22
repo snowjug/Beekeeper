@@ -141,6 +141,14 @@ const NOT_THE_CONNECTION =
 const ANOTHER_DEVICE =
   /\b(?:phone|iphone|android|tablet|ipad|tv|television|printer|xbox|playstation|ps5|kindle|alexa)\b/;
 
+/** The words before a "connection" that make it that of this PC. */
+const OWN_CONNECTION =
+  'my|our|the|this|internet|wifi|wireless|network|ethernet|broadband|wired|lan|home|office|hotspot|no|lost|lose|losing|slow|bad|poor|unstable|flaky|spotty|unreliable|weak|terrible|awful|crappy|useless';
+/** A "connection" that is not this PC's internet connection: of something else by the word before it (a database, a Bluetooth device), or to something else (a meeting, a server). */
+const ELSEWHERE_CONNECTION = new RegExp(
+  `(?<!(?:^| )(?:${OWN_CONNECTION}) )(?<!^)\\bconnections?\\b|\\bconnections? (?:to|with|between) (?!(?:(?:my|the|our|this) )?(?:internet|web|wifi|wireless|network|router|modem)\\b)`,
+  'g',
+);
 /** What is asked of the connection outright: to check it, to fix it, whether it works, whether the PC is on it. */
 const NETWORK_THINGS = 'internet|wifi|wireless|network|ethernet|broadband|connection';
 const NETWORK_ASKS: readonly RegExp[] = [
@@ -306,13 +314,11 @@ function eventsTroubleOf(flat: string): boolean {
 }
 
 /**
- * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for. A
- * request that is longer than the router takes may still say so (it is asked only of the words of a task that is under way): as a whole or in one of its clauses, so that what is said of a
- * phone in one does not take back what is said of this PC in another.
+ * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for. It is
+ * asked of the words of a task that is under way, which may be longer than a request that the router takes, and it is true when it is so as a whole or in one of its clauses: what is said of
+ * a phone in one does not take back what is said of this PC in another.
  */
 export function wantsNetwork(text: string): boolean {
-  const asked = askedOf(text);
-  if (asked !== null) return networkTroubleOf(asked.flat);
   const spoken = words(text);
   if (spoken.length === 0 || spoken.length > MAX_WORDS_ABOUT_THE_CONNECTION) return false;
   if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
@@ -412,7 +418,10 @@ function servicesTroubleOf(flat: string): boolean {
  */
 function networkTroubleOf(flat: string): boolean {
   // "Wi-Fi" and "wi fi" are one word.
-  const said = flat.replace(/\bwi fi\b/g, 'wifi').replace(NOT_THE_CONNECTION, ' ');
+  const said = flat
+    .replace(/\bwi fi\b/g, 'wifi')
+    .replace(NOT_THE_CONNECTION, ' ')
+    .replace(ELSEWHERE_CONNECTION, ' ');
   if (SPEED_TEST.test(said) || ANOTHER_DEVICE.test(said)) return false;
   if (NETWORK_ASKS.some((pattern) => pattern.test(said))) return true;
   const spoken = said.split(/\s+/).filter((word) => word !== '');

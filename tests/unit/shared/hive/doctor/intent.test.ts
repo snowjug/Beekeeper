@@ -246,8 +246,13 @@ describe('a long request that is about the connection', () => {
     'Check my internet connection because it has been dropping repeatedly since this morning and I have already restarted the router twice without seeing any improvement at all',
     'Please check my wifi, it keeps disconnecting on my laptop every few minutes today, although my phone works perfectly fine on the very same network all day long',
     'My internet has been really slow all day long and I have tried turning the router off and on again and nothing helps at all so please find out why',
+    'Check my PC: my phone is online, but my internet is down.',
+    'my phone works but the wifi on this computer keeps dropping',
+    'my connection keeps dropping',
+    'connection is really slow today',
+    'my connection to the internet keeps cutting out',
+    'the internet connection is unstable',
   ])('is about the connection: %s', (text) => {
-    expect(text.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsNetwork(text)).toBe(true);
   });
 
@@ -255,8 +260,12 @@ describe('a long request that is about the connection', () => {
     'Write a long message to my cousin about the holiday we are planning for next summer in the mountains, the food there and the people that we want to visit',
     'My phone has had no internet since this morning at the office and I have restarted it twice and removed the network and added it again without any luck',
     'My internet is slow and there may be a virus or some other malware on this computer because strange windows keep opening up by themselves every single morning now',
+    'my phone has no internet',
+    'I lost connection to the meeting',
+    'the database connection is broken',
+    'my bluetooth connection is dead',
+    'the connection to the server is down',
   ])('is not about the connection: %s', (text) => {
-    expect(text.split(/\s+/).length).toBeGreaterThan(24);
     expect(wantsNetwork(text)).toBe(false);
   });
 

@@ -233,6 +233,7 @@ describe('the check of the internet', () => {
       'tidy up',
       'my pc is slow',
       'i got a blue screen',
+      'my bluetooth connection is dead',
     ]) {
       const s = setup();
       s.state.internetChecks = true;
