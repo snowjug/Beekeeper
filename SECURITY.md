@@ -1201,6 +1201,26 @@ architecture is built around "renderers cannot do anything the main process has 
   have chosen without this one (so "open citrix workspace" opens the app), after the check of read-only mode that was made for the words as a start; this adds no authority, since what runs then is the command
   that would have run. A compromised assistant window can submit a request and
   press a confirm button as it can for every question of the bar. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): focus mode and the one notifier.** Focus mode (Settings > Tools > Focus, off) is one service
+  (`src/main/hive/tools/focus/service.ts`) that the bar, the tray, the chip of the bar, Settings and the emergency stop all end in. It begins only with its switch on and read-only mode off (the effect kind of
+  its start and extend is `window.arrange`, so read-only mode refuses them before the command begins), it always ends by itself (25 minutes when none is said, 8 hours at most), and ending is never refused. It looks
+  at the time, the switch and read-only mode every two seconds against two clocks (the clock of the PC, which goes on while it sleeps and may be set back, and one that only goes forward; the time is up when either
+  says so), and what asks Windows to keep windows out of the way is begun and not waited for, so that a call that sticks cannot keep focus from ending. The keeping is done by the windows service (`keeper`): it
+  minimizes only windows of the programs that were named, by the whole name of the program and never by a title, that are on the list of windows that can be arranged (not Beekeeper's own, not the shell, titled,
+  large enough, not letting clicks through, not always on top) and that have a button in the taskbar (`recoverable`, from `GetWindow` and the extended style: a dialog or a tool window that its program owns is left
+  as it is, since nobody could bring it back and its owner is blocked behind it), at most five windows per look and three tries per window, looks at the switch and read-only mode again right before each window,
+  never touches again a window that was brought back, keeps no record to put back, and never closes, moves or types into a window. Windows of those programs that are minimized or hidden are looked at too (the same
+  facts of each: program and frame, and only for the programs that were named, by `notShown` of the probe) at the first look that can tell, so that one that was put away before focus began, or by the person, is left
+  alone when it comes back; one that a program makes hidden and shows later is a new window, and is minimized. A stop (the Stop buttons, the words "stop" and "cancel", and the double Escape that stops a task that works the screen) ends the
+  keeping and leaves the rest of focus on; Esc, which closes the bar, the words that only close the bar or quiet it ("close", "never mind", "be quiet": `dismissal`) and the app quitting are not a stop of it
+  (`src/main/hive/tools/focus/stop.ts`). A stop that ended the keeping leaves the line that every stop leaves in the audit log ("cancelled focus 1": no program and no window), and none in a private session.
+  The notices that arrive by themselves are held by `src/main/notifier.ts`, the one place that decides: every notice of the PC is made in `src/main/notifier.electron.ts` and sent with a kind
+  (`informational`, `own` or `essential`), a test fails for any other file of `src/main` that makes one or imports `Notification` from Electron, only `informational` notices are held, a held notice is counted
+  and dropped (its title, its words and what a click does are not kept), and a kind that is not known is shown. The end of a task, a question that a task waits on, a timer and the answer to what a person just asked
+  (the toast of an update that the person asked for with "Check for updates" among them) are never held. The IPC of focus: `focus:status`, `focus:end` and the event `focus:changed` carry when focus ends and what it does
+  of the windows, never a name of a program or a notice; `focus:programs` carries the names of the programs that have a window (the name of the file, never a title) and answers the settings window alone. Focus does
+  not switch on the Do Not Disturb of Windows (there is no supported way to), and the words say so ("do not disturb" begins nothing, so read-only mode lets it be answered). A focus that was on while a private
+  session was on makes no notice of Windows and no entry of the audit log. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

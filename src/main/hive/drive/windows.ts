@@ -48,6 +48,15 @@ export interface WindowProbe {
    * probe cannot tell. Never throws.
    */
   visible(signal: AbortSignal): Promise<readonly ProbedWindow[] | null>;
+  /**
+   * The windows that exist and are not drawn on the screen now (the opposite of `visible`): minimised, hidden by their program (one that sits in the tray) or on another desktop. It is for a program that has to tell a
+   * window that was put away from one that is new, when it comes back; `wanted` says, by the name of the file of a program (lower case, as `app` tells it), which programs it wants to hear of, so that no other window
+   * is looked into. A window whose place cannot be measured is left out. Null when the probe cannot tell. Absent: it cannot be told. Never throws.
+   */
+  notShown?(
+    signal: AbortSignal,
+    wanted?: (app: string) => boolean,
+  ): Promise<readonly ProbedWindow[] | null>;
   /** The window in front, the one that gets the keys; null when that cannot be told. Never throws. */
   foreground(signal: AbortSignal): Promise<ProbedWindow | null>;
   /**

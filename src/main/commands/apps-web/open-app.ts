@@ -143,7 +143,9 @@ const QUESTION_WINDOW_MS = 10 * 60_000;
  */
 function afterQuestion(slots: OpenAppSlots, said: string, ctx: ParseContext): OpenAppSlots {
   const last = ctx.turns.at(-1);
-  if (last?.commandId !== 'open-app' || ctx.now.getTime() - last.at > QUESTION_WINDOW_MS) {
+  if (last === undefined || ctx.now.getTime() - last.at > QUESTION_WINDOW_MS) return slots;
+  // The question is this command's own; it may have been asked for the words of another command that handed them on (`handOn`), which says so in the context of its turn.
+  if (last.commandId !== 'open-app' && last.context?.['handedOnBy'] !== last.commandId) {
     return slots;
   }
   const offered: unknown = last.context?.['chooseFrom'];

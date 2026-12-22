@@ -8,6 +8,7 @@
  * moved by somebody else since is left alone.
  */
 import { failureForLog } from '@shared/failure';
+import { decideKeeping } from '@shared/hive/tools/focus/keep';
 import { monitorOf, planLayout } from '@shared/hive/tools/windows/layout';
 import type {
   ArrangeRequest,
@@ -33,6 +34,10 @@ const MAX_WINDOWS = 40;
 /** The smallest window that is worth arranging: what is smaller is a tool tip, a gadget or a shell window. */
 const MIN_WIDTH = 100;
 const MIN_HEIGHT = 50;
+/** How many times a window that could not be minimized is tried before it is left alone. */
+const MAX_KEEP_TRIES = 3;
+/** The most windows that one look of a keeper minimizes: a look is short, and the rest is for the next. */
+const MAX_MINIMIZED_PER_LOOK = 5;
 /** How far a window may be from where it was put and still be where it was put, in pixels. */
 const TOLERANCE = 4;
 
@@ -44,8 +49,8 @@ export interface WindowsPolicy {
 }
 
 export interface WindowArrangerDeps {
-  /** The windows that can be seen: the same probe as the screen tools use. */
-  probe: Pick<WindowProbe, 'visible'>;
+  /** The windows that can be seen: the same probe as the screen tools use. And, where it can tell, the windows that exist and are not on the screen, so that one that was put away is not taken for a new one. */
+  probe: Pick<WindowProbe, 'visible' | 'notShown'>;
   placer: WindowPlacerPort;
   monitors: MonitorsPort;
   /** Asked again at every call, so that a switch takes effect at once. */
@@ -127,6 +132,25 @@ export interface ArrangeOptions {
   group?: symbol;
 }
 
+/** What one look of a keeper came to. `ok: false`: it was ended (the switch, read-only mode, a stop) or could not look; what it had done before that stands. */
+export type KeeperOutcome =
+  | {
+      ok: true;
+      /** The windows that were minimized by this look. */
+      minimized: number;
+      /** The windows that were brought back since the last look, and are left alone from now on. */
+      letGo: number;
+    }
+  | { ok: false; reason: ArrangeRefusal | 'cannot-look' | 'stopped' };
+
+/**
+ * Keeps the windows of some programs minimized (focus mode, TO-16), one look at a time: it minimizes a window that it has not seen before, and leaves alone for good one that it minimized and that is on the
+ * screen again. It writes nothing down to put back, and never looks at a title.
+ */
+export interface WindowKeeper {
+  tick(signal: AbortSignal): Promise<KeeperOutcome>;
+}
+
 export interface WindowArranger {
   /** Why nothing can be arranged now, or null. */
   unavailable(): ArrangeRefusal | null;
@@ -137,6 +161,8 @@ export interface WindowArranger {
     signal: AbortSignal,
     options?: ArrangeOptions,
   ): Promise<ArrangeOutcome>;
+  /** A keeper of the windows of these programs, with nothing remembered yet. */
+  keeper(programs: readonly string[]): WindowKeeper;
   /**
    * The windows that can be arranged as they stand, the one on top first, with the monitors that they are on: what a workspace is made of ("save my windows as writing"). It changes nothing, and tells
    * the program and the frame of each window and nothing else: a title is not carried out of the service.
@@ -198,8 +224,8 @@ function arrangeable(window: ProbedWindow, selfPid: number): boolean {
   );
 }
 
-/** What a name is compared as: lower case, with nothing that is not a letter or a digit. */
-const squashed = (text: string): string => text.toLowerCase().replace(/[^a-z0-9]+/g, '');
+/** What a name is compared as: lower case, with nothing that is not a letter or a digit (of any alphabet: a program that is called by letters that are not Latin is a program, and two names that differ by an accent are two). */
+const squashed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
 
 /** The program as it is said to the user: the name of its file, without ".exe". */
 const programName = (app: string): string => app.replace(/\.exe$/i, '');
@@ -225,6 +251,20 @@ const HALT_WORDS: Readonly<Record<ArrangeRefusal, string>> = {
   off: 'Arranging windows was turned off.',
   'read-only': 'Read-only mode was turned on.',
 };
+
+/**
+ * Whether a name is the name of the program of a window, and no other: its own name (without ".exe"), as a person writes it (case, spaces and punctuation do not count). A program that is kept out of the way by
+ * a standing list is the one that was named: "word" is not "winword", nor "1password", and a title is never looked in.
+ */
+function isProgram(name: string, window: ProbedWindow): boolean {
+  return isProgramFile(name, window.app);
+}
+
+/** The same, for the name of the file of a program as the probe tells it (lower case). */
+function isProgramFile(name: string, app: string | null): boolean {
+  const wanted = squashed(programName(name));
+  return wanted !== '' && wanted === squashed(programName(app ?? ''));
+}
 
 export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
   const logger = deps.logger ?? silentLogger;
@@ -475,6 +515,137 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       : { ok: true, windows, monitors: deps.monitors() };
   }
 
+  /**
+   * A keeper of the windows of some programs (focus mode). It remembers, by the id of a window and the process that it belongs to, which windows it has minimized and which it leaves alone, and forgets
+   * a window that is gone, so that a window that is given the handle of one that was closed is not taken for it.
+   */
+  function keeper(programs: readonly string[]): WindowKeeper {
+    const names = [...programs];
+    const handled = new Map<string, number>();
+    const released = new Map<string, number>();
+    const tries = new Map<string, number>();
+    /** Whether the windows that were put away when focus began have been told: a look that could not tell them is not the first. */
+    let toldAway = false;
+
+    const forget = (id: string): void => {
+      handled.delete(id);
+      released.delete(id);
+      tries.delete(id);
+    };
+
+    /**
+     * Forgets the windows that were remembered and are nowhere: not on the screen and not among the windows that exist and are not shown. A window that is only minimized by somebody is still there, and is remembered.
+     */
+    async function forgetGone(known: ReadonlySet<string>, signal: AbortSignal): Promise<void> {
+      for (const [id, pid] of [...handled, ...released]) {
+        if (known.has(id) || signal.aborted) continue;
+        if ((await deps.placer.read({ id, pid })) === null) forget(id);
+      }
+    }
+
+    async function look(signal: AbortSignal): Promise<KeeperOutcome> {
+      if (names.length === 0) return { ok: true, minimized: 0, letGo: 0 };
+      const refused = refusal();
+      if (refused !== null) return { ok: false, reason: refused };
+      if (signal.aborted) return { ok: false, reason: 'stopped' };
+      const listed = await deps.probe.visible(signal);
+      // The windows of these programs that exist and are not on the screen (minimized, hidden by their program, on another desktop).
+      const away =
+        listed === null || deps.probe.notShown === undefined
+          ? null
+          : await deps.probe.notShown(signal, (app) =>
+              names.some((name) => isProgramFile(name, app)),
+            );
+      // The switch or read-only mode may have turned while the windows were being looked at: nothing is touched then.
+      const turned = refusal();
+      if (turned !== null) return { ok: false, reason: turned };
+      if (signal.aborted) return { ok: false, reason: 'stopped' };
+      if (listed === null) return { ok: false, reason: 'cannot-look' };
+
+      const mine = listed
+        .filter(
+          (window) =>
+            arrangeable(window, deps.selfPid) && names.some((name) => isProgram(name, window)),
+        )
+        .slice(0, MAX_WINDOWS);
+      const awayIds = new Set<string>();
+      for (const window of away ?? []) {
+        if (!names.some((name) => isProgram(name, window))) continue;
+        awayIds.add(window.id);
+        // What was put away when focus began, by the person or by its program, is theirs, and is left alone when it comes back. A window that is not shown at a later look is one that its program has not shown yet: it is new when it is.
+        if (!toldAway && !handled.has(window.id) && !released.has(window.id)) {
+          released.set(window.id, window.pid);
+        }
+      }
+      if (away !== null) toldAway = true;
+      await forgetGone(new Set([...listed.map((window) => window.id), ...awayIds]), signal);
+      const byId = new Map(mine.map((window) => [window.id, window]));
+      const decision = decideKeeping(
+        mine.map((window) => ({ id: window.id, app: programName(window.app ?? '') })),
+        { handled: new Set(handled.keys()), released: new Set(released.keys()) },
+      );
+      for (const id of decision.release) {
+        released.set(id, byId.get(id)?.pid ?? handled.get(id) ?? 0);
+        handled.delete(id);
+      }
+
+      let minimized = 0;
+      let tried = 0;
+      for (const target of decision.minimize) {
+        const window = byId.get(target.id);
+        if (window === undefined) continue;
+        const key: WindowKey = { id: window.id, pid: window.pid };
+        const standing = await deps.placer.read(key);
+        if (standing === null) continue;
+        if (standing.state === 'minimized') {
+          handled.set(window.id, window.pid);
+          continue;
+        }
+        // A window that has no button in the taskbar (a dialog that its program owns) is left as it is: nobody could bring it back, and its owner is blocked while it is there.
+        if (!standing.recoverable) continue;
+        // A look is short: what is left is for the next one, so that a request of the person is not kept waiting behind a long row of windows.
+        if (tried >= MAX_MINIMIZED_PER_LOOK) break;
+        // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again.
+        const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
+        if (stopped !== null) return { ok: false, reason: stopped };
+        tried += 1;
+        const outcome = await deps.placer.place(key, { state: 'minimize' }, signal);
+        if (outcome.ok) {
+          handled.set(window.id, window.pid);
+          tries.delete(window.id);
+          minimized += 1;
+        } else if (outcome.reason === 'stopped') {
+          return { ok: false, reason: refusal() ?? 'stopped' };
+        } else if (outcome.reason === 'refused') {
+          // A program with more rights than Beekeeper: it is not tried again.
+          released.set(window.id, window.pid);
+        } else if (outcome.reason !== 'gone' && outcome.reason !== 'not-the-same') {
+          const failures = (tries.get(window.id) ?? 0) + 1;
+          tries.set(window.id, failures);
+          if (failures >= MAX_KEEP_TRIES) released.set(window.id, window.pid);
+        }
+      }
+      return { ok: true, minimized, letGo: decision.release.length };
+    }
+
+    return {
+      tick: (caller) =>
+        inTurn(() =>
+          supervised(caller, async (signal) => {
+            try {
+              return await look(signal);
+            } catch (error) {
+              logger.warn(
+                'A look at the windows to keep out of the way failed',
+                failureForLog(error),
+              );
+              return { ok: false, reason: 'cannot-look' } as const;
+            }
+          }),
+        ),
+    };
+  }
+
   async function undo(caller: AbortSignal): Promise<UndoOutcome> {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
@@ -551,6 +722,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     },
 
     arrange: (request, signal, options) => inTurn(() => arrange(request, signal, options)),
+    keeper,
     snapshot,
     undo: (signal) => inTurn(() => undo(signal)),
     hasUndo: () => {

@@ -21,6 +21,11 @@ export interface Standing {
   frame: Rect;
   /** The window has a frame that can be dragged to give it another size. */
   resizable: boolean;
+  /**
+   * The window has a button in the taskbar, which is where a person brings a minimized window back from. A window that is owned by another (a dialog, which blocks its owner while it is open) or is a tool window has none:
+   * minimizing it would hide what a person has to answer, with no way back that they can see. Focus mode never minimizes such a window.
+   */
+  recoverable: boolean;
   /** What puts the window back as it is (its state and its place), opaque to everybody but the port that made it. */
   token: string;
 }

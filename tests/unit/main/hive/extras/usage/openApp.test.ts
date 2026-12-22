@@ -207,13 +207,21 @@ function after(
   offered: unknown,
   at = NOW.getTime() - 5_000,
   commandId: string | null = 'open-app',
+  handedOnBy?: string,
 ): ParseContext {
   const turn: ConversationTurn = {
     id: 't1',
     at,
     text: 'open code',
     commandId,
-    ...(offered === undefined ? {} : { context: { chooseFrom: offered as never } }),
+    ...(offered === undefined
+      ? {}
+      : {
+          context: {
+            chooseFrom: offered as never,
+            ...(handedOnBy === undefined ? {} : { handedOnBy }),
+          },
+        }),
   };
   return { now: NOW, turns: [turn] };
 }
@@ -294,6 +302,27 @@ describe('open-app: a press of a button of the question is the answer to it', ()
 
   it('is a request of its own when the turn before was another command', () => {
     expect(slotsFor('open visual studio code', after(OFFERED, undefined, 'weather'))).toEqual({
+      query: 'visual studio code',
+    });
+  });
+
+  it('is the answer to a question that another command handed on, which says so in the context of its turn, and to no other turn than its own', () => {
+    expect(
+      slotsFor('open visual studio code', after(OFFERED, undefined, 'workspace', 'workspace')),
+    ).toEqual({
+      query: 'visual studio code',
+      from: 'code',
+      pick: 'visual studio code',
+    });
+    // The context is of another command than the one that was recorded: it is not the one that handed the question on.
+    expect(
+      slotsFor('open visual studio code', after(OFFERED, undefined, 'weather', 'workspace')),
+    ).toEqual({
+      query: 'visual studio code',
+    });
+    expect(
+      slotsFor('open visual studio code', after(OFFERED, undefined, null, 'workspace')),
+    ).toEqual({
       query: 'visual studio code',
     });
   });
