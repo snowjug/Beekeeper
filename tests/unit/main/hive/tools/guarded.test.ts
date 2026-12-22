@@ -73,6 +73,7 @@ describe('the services of a step that can be stopped', () => {
         setVolume: LAST,
         adjustVolume: LAST,
         setMuted: LAST,
+        restoreVolume: LAST,
         setBrightness: LAST,
       };
       expect(spy.mock.calls[0]).toEqual(expected[call] ?? ['a', 'b']);

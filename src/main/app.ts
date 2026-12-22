@@ -1116,10 +1116,17 @@ export function bootstrap(mainDir: string): AppContext {
     drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
+    notify: ({ title, body }) => {
+      notifier.notify({ title, body, kind: 'essential' });
+    },
     history: doctorHistory,
     trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // A private session that begins makes what the doctor is doing private for good, also when it ends before the doctor is done.
+  privateSession.onChange((on) => {
+    if (on) doctor.service.privateBegan();
+  });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
   registerDoctorHandlers({
     router,
@@ -1379,6 +1386,7 @@ export function bootstrap(mainDir: string): AppContext {
       apps: system,
       newId: randomUUID,
       isPrivate: () => privateSession.isOn(),
+      forget: () => windows.broadcast('palette:forget', null),
     },
     // Summarizing, rewriting and translating what was copied (Settings > Tools, off until the user turns it on): the same models as a summary of a document, with the same question before the cloud.
     writing: {

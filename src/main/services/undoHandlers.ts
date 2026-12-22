@@ -4,7 +4,7 @@
  * thing is as the step left it. The effects on files have no handler here: they are put back by whoever moves the files.
  *
  * Every call that changes something is held to read-only mode as it is made, as it is for the commands (`guardForReadOnly`): the register looks at the mode before it
- * begins, but an undo takes a while (the volume is read and set by a helper of Windows, in two calls), and the mode can come on in that time.
+ * begins, but an undo takes a while (the volume is read and then set by a helper of Windows), and the mode can come on in that time.
  */
 import { guardForReadOnly } from '../assistant/readOnlyServices';
 import type { UndoHandlers } from '../guardian/rollback';
@@ -27,22 +27,23 @@ export function createUndoHandlers(
 
   return {
     volume: {
-      verify: async ({ before, after }) => {
+      verify: async ({ before, after }, _signal, attempt) => {
         const now = await services().system.getVolume();
+        // Another device is the default now: its volume is not what the step changed.
+        if (after.device !== undefined && now.device !== after.device) return 'changed';
         const level = Math.round(now.percent);
-        // As the step left it, or half way back: the level is put back and the mute is not yet (a stop came between the two settings), and what is left is still for the undo to do.
-        const asLeft = level === after.percent && now.muted === after.muted;
-        const halfWay = level === before.percent && now.muted === after.muted;
-        return asLeft || halfWay ? 'as-left' : 'changed';
+        const is = (state: { percent: number; muted: boolean }): boolean =>
+          level === state.percent && now.muted === state.muted;
+        if (is(after)) return 'as-left';
+        if (attempt?.interrupted !== true) return 'changed';
+        // A try that was cut off: the helper mutes first when it was muted and unmutes last when it was not, so this, or the whole of it, is all that it can leave.
+        const halfWay = before.muted
+          ? { percent: after.percent, muted: true }
+          : { percent: before.percent, muted: after.muted };
+        return is(before) || is(halfWay) ? 'as-left' : 'changed';
       },
       undo: async ({ before }, signal) => {
-        const { system } = held();
-        // The level is set only when it is not back already, so that a second try does not set it again for nothing (the helper of Windows unmutes whenever it sets a level).
-        const now = await system.getVolume();
-        if (Math.round(now.percent) !== before.percent) {
-          await system.setVolume(before.percent, signal);
-        }
-        await system.setMuted(before.muted, signal);
+        await held().system.restoreVolume(before, signal);
       },
     },
 

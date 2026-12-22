@@ -11,6 +11,7 @@ import type { ClipboardHistory } from './clipboard/history';
 import type { ClipboardWriting } from './clipboard/writing';
 import type { ClipboardTransfer } from './clipboard/transfer';
 import type { Focus } from './focus/service';
+import type { Routines } from './routines/service';
 import type { WindowArranger } from './windows/service';
 import type { Workspaces } from './workspaces/service';
 
@@ -54,4 +55,6 @@ export interface ToolsServices {
   workspaces?: Workspaces;
   /** Focus mode (TO-16); absent where the notices of the PC cannot be held back: the commands then say that it is off. */
   focus?: Focus;
+  /** The meeting under way (TO-17); absent in a build without it: the commands then say that meetings and routines are off. */
+  routines?: Routines;
 }

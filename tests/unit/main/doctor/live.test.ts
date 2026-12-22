@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { createLiveSampler, type CpuTimes, type LiveSamplerDeps } from '@main/doctor/live';
+import {
+  busyBetween,
+  createLiveSampler,
+  processorTotals,
+  type CpuTimes,
+  type LiveSamplerDeps,
+} from '@main/doctor/live';
 
 const core = (busy: number, idle: number): CpuTimes => ({
   times: { user: busy, nice: 0, sys: 0, idle, irq: 0 },
@@ -29,6 +35,19 @@ function world(extra: Partial<LiveSamplerDeps> = {}) {
 }
 
 describe('the figures of the health view', () => {
+  it('counts the time of interrupts once on Windows, where the system time of the processors holds it already', () => {
+    const at = (user: number, sys: number, idle: number, irq: number): CpuTimes[] => [
+      { times: { user, nice: 0, sys, idle, irq } },
+    ];
+    const between = (platform: string) =>
+      busyBetween(
+        processorTotals(at(0, 0, 0, 0), platform),
+        processorTotals(at(10, 60, 30, 50), platform),
+      );
+    expect(between('win32')).toBe(70);
+    expect(between('linux')).toBe(80);
+  });
+
   it('takes two looks the first time, and says how busy the processors were between them', async () => {
     const { state, sample } = world();
     await expect(sample()).resolves.toEqual({

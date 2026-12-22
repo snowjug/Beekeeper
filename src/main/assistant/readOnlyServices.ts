@@ -39,6 +39,7 @@ export const READ_ONLY_EFFECTS = {
     setVolume: 'changes',
     adjustVolume: 'changes',
     setMuted: 'changes',
+    restoreVolume: 'changes',
     getBrightness: 'looks',
     setBrightness: 'changes',
     getBattery: 'looks',
@@ -203,6 +204,7 @@ const HELPERS = {
     setVolume: signalAt(1),
     adjustVolume: signalAt(1),
     setMuted: signalAt(1),
+    restoreVolume: signalAt(1),
     setBrightness: signalAt(1),
   },
 } as const satisfies Record<string, Record<string, HoldsSignal>>;

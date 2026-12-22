@@ -1388,6 +1388,8 @@ describe('a request for the Queen', () => {
     'search for payroll everywhere after which send it to sam',
     'search for payroll on my pc open it on youtube',
     'search everything for payroll after that youtube it',
+    'open notepad then search my pc for confidential payroll',
+    'search for public recipes; search my pc for confidential payroll',
   ])('keeps "%s" on this PC', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1406,6 +1408,8 @@ describe('a request for the Queen', () => {
     await built.service.submit('find payroll files in my project everywhere then open one', 'text');
     // c-sec 151212 F1: the file search takes this one at a sure score.
     await built.service.submit('find my project files named client-acquisition on my pc', 'text');
+    // c-sec 160320 F1
+    await built.service.submit('find my project files named payroll on my pc to open it', 'text');
     expect(claims).not.toHaveBeenCalled();
     expect(start).not.toHaveBeenCalled();
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();

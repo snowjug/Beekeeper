@@ -32,6 +32,7 @@ import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
+import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
@@ -94,11 +95,11 @@ export interface HiveToolsDeps {
 const cloudTextAllowed = (settings: Settings): boolean =>
   settings.tools.cloudText && !settings.ai.localOnly;
 
-/** What the palette needs of the program besides the files and workspaces of these tools. */
+/** What the palette needs of the program besides the files and workspaces of these tools, and the way to tell the bar to forget what it lists. */
 export type PalettePorts = Pick<
   PaletteDeps,
   'commands' | 'routes' | 'apps' | 'newId' | 'isPrivate'
->;
+> & { forget: () => void };
 
 /** What summarizing a document needs of the PC; what may be read and sent is decided by the settings, here. */
 export type SummariesPorts = Pick<
@@ -427,6 +428,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
       ...(focus === undefined ? {} : { focus }),
+      routines: createRoutines(() => deps.settings().tools.routines),
     },
     family: {
       id: 'tools',
@@ -447,6 +449,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
       palette?.end();
+      deps.palette?.forget();
     },
     noteForeground() {
       windows?.noteForeground();
@@ -459,6 +462,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       workspaces?.refresh();
       focus?.refresh();
       palette?.end();
+      deps.palette?.forget();
     },
     barHidden() {
       palette?.hide();

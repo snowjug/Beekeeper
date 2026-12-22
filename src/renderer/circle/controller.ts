@@ -13,7 +13,7 @@ import {
   useCircleStore,
   type SelectionSource,
 } from './store';
-import { segmentsOf } from './translate/segments';
+import { otherTextOf, segmentsOf } from './translate/segments';
 
 const SHEET_COLLAPSED_RATIO = 0.42;
 const OCR_RESIZE_DELAY_MS = 220;
@@ -268,7 +268,8 @@ export class CircleController {
     if (!session?.translator || !result) return;
     const language = state.translateTo ?? session.translateTo;
     this.stopTranslation();
-    const segments = segmentsOf(result.lines.map((line) => this.toViewportLine(line)));
+    const lines = result.lines.map((line) => this.toViewportLine(line));
+    const segments = segmentsOf(lines);
     const texts = segments.map((segment) => segment.text);
     const refusal =
       segments.length === 0
@@ -298,6 +299,7 @@ export class CircleController {
         of: result,
         language,
         segments,
+        others: otherTextOf(lines),
         translations: reply.translations,
         translator: { model: reply.model, local: reply.local },
         hidden: false,
@@ -328,7 +330,26 @@ export class CircleController {
     if (translate.status === 'done') setTranslate({ ...translate, hidden: !translate.hidden });
   }
 
+  /** What of the translation could be drawn over the screen. When nothing could, the results stay up. */
+  translationDrawn(
+    translations: ReadonlyArray<string | null>,
+    boxes: ReadonlyArray<Rect | null>,
+  ): void {
+    const { translate, setTranslate } = this.store.getState();
+    if (translate.status !== 'done' || translate.translations !== translations) return;
+    const drawn = boxes.filter((box): box is Rect => box !== null);
+    const crowded = translations.filter((text, index) => text !== null && !boxes[index]).length;
+    setTranslate({ ...translate, drawn: { boxes: drawn, crowded } });
+    if (drawn.length === 0) this.showResults();
+  }
+
+  /** The results asked for from the translation bar, or in its place: the keyboard goes with them. */
   showResults(): void {
+    this.openResults();
+    this.store.getState().setFocusResults(true);
+  }
+
+  private openResults(): void {
     this.store.getState().setSheetOpen(true);
     this.updateSceneOffset();
   }
@@ -378,6 +399,8 @@ export class CircleController {
   private scheduleOcr(delayMs: number): void {
     if (this.ocrTimer !== null) window.clearTimeout(this.ocrTimer);
     this.stopTranslation();
+    // A translation had put the results away: the new reading, and what can be done with it, are in them.
+    if (!this.store.getState().sheetOpen) this.openResults();
     this.store.getState().setOcr({ status: 'loading', result: null, text: '' });
     this.ocrTimer = window.setTimeout(() => {
       this.ocrTimer = null;

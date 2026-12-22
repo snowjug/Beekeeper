@@ -185,7 +185,9 @@ export interface DoctorService {
   ): { diagnosis: Diagnosis; changed?: () => boolean };
   /** How a step of a request was said to be private: kept until the request is forgotten, and any of them is enough. */
   notePrivacy(scope: Scope, isPrivate: () => boolean): void;
-  /** Whether a step of the request was said to be private, asked again each time (also after the request is forgotten). */
+  /** A private session began: every request that the doctor knows of is private for the doctor from then on, whatever the Queen says of its task (security gate 2026-12-22). */
+  privateBegan(): void;
+  /** Whether a step of the request was said to be private, or a private session began since the doctor knew of it: asked again each time (also after the request is forgotten). */
   privacyOf(scope: Scope): () => boolean;
   /** The diagnosis of a check of the PC with what kept happening over time (DO-11), read only when the request is not private. */
   withTrends(diagnosis: Diagnosis, secret: boolean): Diagnosis;
@@ -222,8 +224,9 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const recurrence =
     deps.history === undefined ? undefined : new Recurrence({ store: deps.history, now: deps.now });
   const activities = new Set<Activity>();
-  // How each request was said to be private, by the plans of its steps: kept until the request is forgotten, since sibling bees share a request and each result asks.
-  const privacy = new Map<Scope, Set<() => boolean>>();
+  // How each request was said to be private, by the plans of its steps, and whether a private session began while the doctor knew of it: kept until the request is forgotten, since sibling bees share a
+  // request and each result asks.
+  const privacy = new Map<Scope, { asked: Set<() => boolean>; during: boolean }>();
   // The memory (DO-11, DO-16) that each check of a request was told with, so that what came of it is forgotten once that memory is.
   const fromMemory = new Map<Scope, Array<{ at: number; changed: () => boolean }>>();
   let memories = 0;
@@ -972,14 +975,18 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       scheduleSweep();
     },
     notePrivacy: (scope, isPrivate) => {
-      const said = privacy.get(scope);
-      if (said === undefined) privacy.set(scope, new Set([isPrivate]));
-      else said.add(isPrivate);
+      const known = privacy.get(scope);
+      if (known === undefined) privacy.set(scope, { asked: new Set([isPrivate]), during: false });
+      else known.asked.add(isPrivate);
+    },
+    privateBegan: () => {
+      for (const known of privacy.values()) known.during = true;
     },
     privacyOf: (scope) => {
-      // The set is held by what is returned: the answer stays right after the request is forgotten.
-      const said = privacy.get(scope);
-      return () => said !== undefined && [...said].some((isPrivate) => isPrivate());
+      // The record is held by what is returned: the answer stays right after the request is forgotten.
+      const known = privacy.get(scope);
+      return () =>
+        known !== undefined && (known.during || [...known.asked].some((isPrivate) => isPrivate()));
     },
     reportOf,
     snapshotOf: (scope) => {

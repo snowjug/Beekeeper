@@ -49,6 +49,8 @@ export interface DoctorOptions {
   privateNow?: () => boolean;
   /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. */
   mayChange?: () => boolean;
+  /** A notice of the PC, for what no answer can say (a report that stays after a stop). */
+  notify?: (notice: { title: string; body: string }) => void;
   /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. */
   history?: HistoryStore;
   /** The history of how busy this PC is (DO-11), told with a check of the PC. */
@@ -140,6 +142,7 @@ export function createDoctor(options: DoctorOptions): Doctor {
       internetChecks,
       ...(options.privateNow === undefined ? {} : { privateNow: options.privateNow }),
       ...(options.mayChange === undefined ? {} : { mayChange: options.mayChange }),
+      ...(options.notify === undefined ? {} : { notify: options.notify }),
       ...(options.documents === undefined
         ? {}
         : {

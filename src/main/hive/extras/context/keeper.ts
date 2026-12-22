@@ -21,11 +21,7 @@ import type { Logger } from '@shared/logger';
 import type { SealedStore } from '../sealed/store';
 
 /** The commands whose follow-up means the same after a restart without what they kept in their context (the weather is kept with what it was asked about). Not the window arrangements: what would be put back is gone with the program. */
-const CUES: ReadonlySet<string> = new Set([
-  'organize-files',
-  'rename-files',
-  'undo-file-changes',
-]);
+const CUES: ReadonlySet<string> = new Set(['organize-files', 'rename-files', 'undo-file-changes']);
 
 function weatherOf(turn: ConversationTurn): WeatherCue | null {
   const slots = (turn.slots ?? {}) as Record<string, unknown>;
