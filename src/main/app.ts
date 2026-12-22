@@ -182,6 +182,7 @@ import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyPasteTarget } from './system/pasteTarget';
 import { createLazyWindowProbe } from './system/windowProbe';
+import { createDurableMove } from './system/win32Move';
 import { trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
@@ -1320,6 +1321,8 @@ export function bootstrap(mainDir: string): AppContext {
     defaults: emptyJournal,
     parse: parseJournalFile,
     logger,
+    // What is about to be moved is on the disk before anything is moved, so that a power cut cannot leave a change that nothing can take back.
+    durable: { move: createDurableMove() },
   });
   // The workspaces of the user (a name for a few apps, files and pages that are opened together): a document of the user data folder with what the user wrote or what was taken from the screen (names of
   // programs, paths of files, addresses of pages), never the text of a document. A file that is not one is put aside by the store and not written over.

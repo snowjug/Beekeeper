@@ -1,9 +1,10 @@
 import { mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
-import { rename, writeFile } from 'node:fs/promises';
+import { open, rename, writeFile } from 'node:fs/promises';
 import { basename, dirname } from 'node:path';
 import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import { StoreLockedError } from '@shared/storeLocked';
+import { MovedButNotFlushed, type DurableMoveSource } from '../system/win32Move';
 
 export interface JsonStoreOptions<T> {
   filePath: string;
@@ -21,6 +22,11 @@ export interface JsonStoreOptions<T> {
   /** Delay before a write that failed is tried again, with nothing changed since. Default 5 s. */
   retryMs?: number;
   logger?: Logger;
+  /**
+   * For a document that must be on the disk when `flush` says so (the record that is written ahead of a change of files): its bytes are flushed before it is put in place, and it is put in place by the
+   * move that is on the disk when it returns (`createDurableMove`), or, where there is none, by a rename and a flush of the folder (of the file on Windows). A flush that fails is a write that failed.
+   */
+  durable?: { move: DurableMoveSource | undefined };
 }
 
 /**
@@ -64,6 +70,28 @@ function renameSyncWithRetry(from: string, to: string): void {
       if (!RETRYABLE.has(code) || attempt >= 5) throw error;
       sleepSync(20 * (attempt + 1));
     }
+  }
+}
+
+/** Writes the text to the file and flushes it: the bytes are on the disk when this returns. */
+async function writeFlushed(path: string, data: string): Promise<void> {
+  const handle = await open(path, 'w');
+  try {
+    await handle.writeFile(data, 'utf8');
+    await handle.sync();
+  } finally {
+    await handle.close();
+  }
+}
+
+/** Flushes the name of a file that was renamed into place, as far as Node alone can: its folder, or, since Windows cannot open one, the file. */
+async function flushPlaced(path: string): Promise<void> {
+  const windows = process.platform === 'win32';
+  const handle = await open(windows ? path : dirname(path), windows ? 'r+' : 'r');
+  try {
+    await handle.sync();
+  } finally {
+    await handle.close();
   }
 }
 
@@ -403,7 +431,10 @@ export class JsonStore<T> {
     const version = this.version;
     const data = this.serialize();
     mkdirSync(dirname(filePath), { recursive: true });
-    await writeFile(temp, data, 'utf8');
+    const { durable } = this.options;
+    if (durable === undefined) await writeFile(temp, data, 'utf8');
+    else await writeFlushed(temp, data);
+    const move = await durable?.move?.();
     for (let attempt = 0; ; attempt += 1) {
       // The end of the process wrote a newer value while this one was written or waited (`flushSync`): this one is of no use, and it must not replace that.
       if (this.persisted >= version) {
@@ -412,17 +443,8 @@ export class JsonStore<T> {
         return;
       }
       try {
-        await rename(temp, filePath);
-        // The file holds this value now, whatever the end of the process wrote while the rename was under way: a rename that was submitted cannot be taken back, and the temporary file
-        // that the end of the process tried to take away may have stayed (a program has it open). When that wrote a newer value, this older one may have been put over it, and the
-        // newer one is written again; when the rename took place before it, that is the same value once more.
-        const newer = this.persisted > version;
-        this.persisted = version;
-        this.failures = 0;
-        // The document is in place: a copy of it that the end of the process left beside it is of no use, and holds what may have been cleared since.
-        this.dropExitSnapshot();
-        if (newer) this.flushSync();
-        return;
+        if (move === undefined) await rename(temp, filePath);
+        else move(temp, filePath);
       } catch (error) {
         const code = (error as NodeJS.ErrnoException).code ?? '';
         // The end of the process took the temporary file away to keep this older value from replacing its own, and the file is its.
@@ -430,9 +452,23 @@ export class JsonStore<T> {
           this.failures = 0;
           return;
         }
-        if (!RETRYABLE.has(code) || attempt >= 5) throw error;
+        // A move that was made, and could not be flushed, is not made again: there is nothing left to move.
+        if (error instanceof MovedButNotFlushed || !RETRYABLE.has(code) || attempt >= 5)
+          throw error;
         await sleep(40 * (attempt + 1));
+        continue;
       }
+      if (durable !== undefined && move === undefined) await flushPlaced(filePath);
+      // The file holds this value now, whatever the end of the process wrote while the rename was under way: a rename that was submitted cannot be taken back, and the temporary file
+      // that the end of the process tried to take away may have stayed (a program has it open). When that wrote a newer value, this older one may have been put over it, and the
+      // newer one is written again; when the rename took place before it, that is the same value once more.
+      const newer = this.persisted > version;
+      this.persisted = version;
+      this.failures = 0;
+      // The document is in place: a copy of it that the end of the process left beside it is of no use, and holds what may have been cleared since.
+      this.dropExitSnapshot();
+      if (newer) this.flushSync();
+      return;
     }
   }
 }
