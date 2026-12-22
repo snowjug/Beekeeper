@@ -19,10 +19,13 @@ import {
   type WeatherCue,
 } from '@shared/hive/extras/context';
 import type { Logger } from '@shared/logger';
-import type { SealedResult, SealedStore, SealedView } from '../sealed/store';
+import type { SealedRefusal, SealedResult, SealedStore, SealedView } from '../sealed/store';
 
 /** The commands whose follow-up means the same after a restart without what they kept in their context (the weather is kept with what it was asked about). Not the window arrangements: what would be put back is gone with the program. */
 const CUES: ReadonlySet<string> = new Set(['organize-files', 'rename-files', 'undo-file-changes']);
+
+/** A write that was refused for what the user did, which is no failure: nothing is to be kept then. */
+const REFUSED: ReadonlySet<SealedRefusal> = new Set(['off', 'private', 'stale']);
 
 function weatherOf(turn: ConversationTurn): WeatherCue | null {
   const slots = (turn.slots ?? {}) as Record<string, unknown>;
@@ -233,23 +236,39 @@ export class ContextKeeper {
       this.mayExist = true;
       written = await this.write();
     }
-    if (written.ok) {
-      this.forgetOwed();
-      // A mark that stays and is not named would have it erased at the next start: it is written again, naming what stayed.
-      if (this.leftOut(written.result)) written = await this.write();
+    if (!written.ok) {
+      // A switch or a private session that came while it was written is no failure.
+      this.missed = !REFUSED.has(written.reason);
+      // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
+      await this.erase();
+      return;
     }
-    // A switch or a private session that came while it was written is no failure.
-    this.missed = written.ok
-      ? this.leftOut(written.result)
-      : !['off', 'private', 'stale'].includes(written.reason);
-    // A write that did not happen leaves an older conversation, which may hold what was forgotten since: it goes.
-    if (!written.ok) await this.erase();
+    this.forgetOwed();
+    let named = written.result;
+    // A mark that stays and is not named would have it erased at the next start: it is written again, naming what stayed.
+    const stayed = this.marks().filter((token) => token !== '');
+    if (stayed.some((token) => !named.includes(token))) {
+      const again = await this.write(stayed);
+      if (again.ok) named = again.result;
+      else if (REFUSED.has(again.reason)) {
+        this.missed = false;
+        await this.erase();
+        return;
+      }
+      // Otherwise what was written first stays: it is this conversation, and only misses a mark.
+    }
+    // A mark that is not named, or that cannot be read, has it erased at the next start: it is not kept.
+    this.missed = this.marks().some((token) => !named.includes(token));
   }
 
-  /** A write that resolves to the marks that it named. */
-  private write(): Promise<SealedResult<readonly string[]>> {
+  private marks(): readonly string[] {
+    return this.deps.mark.read() ?? [];
+  }
+
+  /** A write that resolves to the marks that it named: those that `stayed` first, then those that there are. */
+  private write(stayed: readonly string[] = []): Promise<SealedResult<readonly string[]>> {
     return this.deps.store.record(() => {
-      const after = (this.deps.mark.read() ?? [])
+      const after = [...new Set([...stayed, ...this.marks()])]
         .filter((token) => token !== '')
         .slice(0, CONTEXT_LIMITS.marks);
       return {
@@ -262,10 +281,6 @@ export class ContextKeeper {
         result: after,
       };
     });
-  }
-
-  private leftOut(named: readonly string[]): boolean {
-    return (this.deps.mark.read() ?? []).some((token) => !named.includes(token));
   }
 
   private forgetOwed(): void {

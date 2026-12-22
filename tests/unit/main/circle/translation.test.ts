@@ -160,12 +160,14 @@ describe('what is kept from the model', () => {
     ['a value with another column read between its lines', ['correct-', 'Help', 'horse'], [0, 2]],
     ['a value over three lines of a column', ['cor', 'Help', 'rect-ho', 'Other', 'rse'], [0, 2, 4]],
     ['its end read before its start', ['horse', 'Help', 'correct-'], [0, 2]],
-    ['not one piece that only ends and begins like it', ['horsecorrect', 'Save'], []],
     [
-      'not a start and an end that do not meet',
-      ['correct', 'Help', 'a horse', 'horsx', 'Save'],
-      [],
+      'a value whose first line shares a piece with another column',
+      ['correct- Help', 'horse'],
+      [0, 1],
     ],
+    ['a value whose end follows other text', ['correct-', 'Open horse'], [0, 1]],
+    ['not one piece that only ends and begins like it', ['horsecorrect', 'Save'], []],
+    ['not a start and an end that do not meet', ['correct', 'Help', 'ahorse', 'horsx', 'Save'], []],
   ])('is %s (VI-01)', (_name, pieces, held) => {
     expect([...sensitivePieces(pieces, ['correct-horse'])].sort()).toEqual(held);
   });
@@ -179,6 +181,18 @@ describe('what is kept from the model', () => {
   });
 
   it.each([
+    ['test-test-go', ['test-', 'go']],
+    ['a-a', ['a-', 'Save']],
+  ])('is not %s made of a word used twice (c-adv 223823 F3)', (secret, pieces) => {
+    expect([...sensitivePieces(pieces, [secret])]).toEqual([]);
+  });
+
+  it('is everything on a screen that would take too long to search', () => {
+    const pieces = Array.from({ length: 60 }, () => 'a aa aaa a aa a');
+    expect(sensitivePieces(pieces, ['a'.repeat(40)]).size).toBe(60);
+  });
+
+  it.each([
     ['joined without its hyphen', 'a-b', ['This word is ab', 'Save'], [0]],
     ['broken before a digit', 'A-7', ['Say A- 7 now', 'Save'], [0]],
     ['broken over two pieces', 'a-b', ['Say a-', 'b now', 'Save'], [0, 1]],
@@ -188,6 +202,10 @@ describe('what is kept from the model', () => {
     ['read its end first', 'A-7', ['7 now', 'Help', 'A-'], [0, 2]],
     ['its end first and nothing else', 'a-b', ['b', 'Help', 'a-'], [0, 2]],
     ['broken before a digit around a column', 'A-7', ['Say A-', 'Help', '7'], [0, 2]],
+    ['read with spaces around its hyphen', 'a-b', ['This word is a - b', 'Save'], [0]],
+    ['read with a space before its hyphen', 'a-b', ['Say a -b', 'Save'], [0]],
+    ['read with spaces around it before a digit', 'A-7', ['Say A - 7', 'Save'], [0]],
+    ['read with a space before its hyphen, at a line end', 'a-b', ['a -', 'Help', 'b'], [0, 2]],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
   ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
     expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);
