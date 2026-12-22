@@ -9,6 +9,7 @@ import {
 import { aiModelsShape } from './ai/settings';
 import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
+import { TRANSLATE_CODES } from './circle/translate';
 import { recoverBees } from './hive/agents/custom';
 import { aiAgentShape } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
@@ -120,6 +121,8 @@ export const HotkeysSchema = z.object({
 
 export const CircleSchema = z.object({
   defaultAction: z.enum(['show', 'copy', 'search', 'translate']).default('show'),
+  /** The language that "Translate here" draws over a selection (VI-01): the one picked last. */
+  translateTo: z.enum(TRANSLATE_CODES).default('hi'),
 });
 
 /** Capture Studio: the preview that opens after a screenshot (frame, toolbar, pin, share). */

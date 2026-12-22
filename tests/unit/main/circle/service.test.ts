@@ -95,8 +95,14 @@ function setup(
     ocr,
     store,
     actions,
-    ai: options.ai ?? { canAskAboutImage: () => options.canAskAboutImage ?? false, askAboutImage },
+    ai: options.ai ?? {
+      canAskAboutImage: () => options.canAskAboutImage ?? false,
+      askAboutImage,
+      translator: () => null,
+      translate: () => Promise.resolve({ ok: false, message: 'No model.' }),
+    },
     settings: () => DEFAULT_SETTINGS,
+    keepLanguage: () => undefined,
     newId: () => 'session-12345678',
     logger: options.logger ?? silentLogger,
   });

@@ -592,6 +592,12 @@ export function bootstrap(mainDir: string): AppContext {
     store: captures,
     ai,
     settings: () => settings.get(),
+    // The language picked for "Translate here" is kept for the next time, except in a private session.
+    keepLanguage: (translateTo) => {
+      if (!privateSession.isOn() && settings.get().circle.translateTo !== translateTo) {
+        settings.update({ circle: { translateTo } });
+      }
+    },
     newId: randomUUID,
     logger,
     actions: createCircleActions({

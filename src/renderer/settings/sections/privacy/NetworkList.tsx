@@ -70,7 +70,7 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   {
     icon: 'sparkle',
     title: 'Azure (optional)',
-    text: 'Only if you add keys and turn it on: your voice goes to your Azure Speech resource, and questions (plus any screen selection you ask about) to your Azure OpenAI deployment.',
+    text: 'Only if you add keys and turn it on: your voice goes to your Azure Speech resource, and questions (plus any screen selection you ask about, and the text of one that you translate with "Translate here") to your Azure OpenAI deployment.',
   },
   {
     icon: 'speaker',
@@ -85,7 +85,7 @@ export const NETWORK_USES: readonly NetworkUse[] = [
   {
     icon: 'cloud',
     title: 'Your own language models (optional)',
-    text: 'Only for a model that you add and turn on under AI: your question, your standing instructions and, for "Ask about this", the circled image (if the model reads images) go to the address that you typed for that model, with your own key. A model on this PC keeps them here, and "Keep questions on this PC" keeps them away from a model in the cloud.',
+    text: 'Only for a model that you add and turn on under AI: your question, your standing instructions and, for "Ask about this", the circled image (if the model reads images) go to the address that you typed for that model, with your own key; "Translate here" sends the text of your selection alone. A model on this PC keeps them here, and "Keep questions on this PC" keeps them away from a model in the cloud.',
   },
   {
     icon: 'sparkle',

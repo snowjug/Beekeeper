@@ -1,13 +1,15 @@
 import type { ConversationTurn } from '@shared/cards';
+import type { CircleTranslateResult, TranslateCode, Translator } from '@shared/circle/translate';
 import { failureForLog } from '@shared/failure';
 import type { AiTestResult, SpeechTokenResult, StreamEvent } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import type { AnswerStreamer } from '../assistant/assistantService';
+import { MAX_REPLY_CHARS, parseTranslations, translationMessages } from '../circle/translation';
 import type { AzureEnv } from '../env';
 import type { AzureOpenAiClient, AzureOpenAiConfig } from './azureOpenAi';
 import { resolveAzureConfig } from './azureConfig';
-import type { ChatRequest } from './chat';
+import type { ChatRequest, FinishReason } from './chat';
 import type { ChatRunner, RunOptions } from './chatRunner';
 import { AiError, describeFailure } from './errors';
 import { describeFallback } from './fallback';
@@ -22,6 +24,19 @@ const REGION = /^[a-z0-9-]{1,40}$/i;
 const CUT_OFF_NOTICE = 'The answer was cut off: the model ran out of room.';
 /** What a question about a picture asks of a model, for the answer and for whether there is anyone to give it. */
 const PICTURE_QUESTION: RunOptions = { needs: ['vision'] };
+/**
+ * A translation is a quick task. It sends no sampling settings or length limit: reasoning models refuse them, and the
+ * reply is bounded while it streams.
+ */
+const TRANSLATION_RUN: RunOptions = { mode: 'fast' };
+
+function unreadableTranslation(reason: FinishReason): string {
+  if (reason === 'filtered') return 'The model declined to translate this text.';
+  if (reason === 'length') {
+    return 'The model ran out of room before it finished. Select less text and try again.';
+  }
+  return 'The reply of the model could not be read as a translation.';
+}
 
 export interface SecretReader {
   get(name: 'speech' | 'openai'): string | null;
@@ -155,6 +170,69 @@ export class AiService implements AnswerStreamer {
         error: (message) => emit({ streamId, error: message }),
       },
     );
+  }
+
+  /** The model that "Translate here" would use (VI-01), or null when none can answer. */
+  translator(): Translator | null {
+    const first = this.deps.chat.first(TRANSLATION_RUN);
+    return first === null ? null : { model: first.model, local: first.local === true };
+  }
+
+  /**
+   * Translates pieces of text that were read from a screen (Circle to Search, VI-01). The reply is read as it arrives
+   * and stopped when it grows far beyond what a translation needs. What goes wrong is in the result. `onThisPc` holds
+   * the run to a model on this PC: the user was told that the text would stay here.
+   */
+  async translate(
+    pieces: readonly string[],
+    language: TranslateCode,
+    signal: AbortSignal,
+    { onThisPc = false }: { onThisPc?: boolean } = {},
+  ): Promise<CircleTranslateResult> {
+    const stopped: CircleTranslateResult = { ok: false, message: 'Stopped.' };
+    const runaway = new AbortController();
+    let reply = '';
+    let used: Translator = { model: '', local: false };
+    let notice: string | undefined;
+    let reason: FinishReason = 'stop';
+    try {
+      const run = this.deps.chat.run(
+        { messages: translationMessages(pieces, language) },
+        AbortSignal.any([signal, runaway.signal]),
+        onThisPc ? { ...TRANSLATION_RUN, localOnly: true } : TRANSLATION_RUN,
+      );
+      for await (const event of run) {
+        if (signal.aborted) return stopped;
+        if (event.type === 'text') {
+          reply += event.delta;
+          if (reply.length > MAX_REPLY_CHARS) {
+            runaway.abort();
+            return {
+              ok: false,
+              message: 'The model wrote far more than a translation needs, so it was stopped.',
+            };
+          }
+        } else if (event.type === 'provider') {
+          used = { model: event.info.model, local: event.info.local === true };
+        } else if (event.type === 'fallback') notice = describeFallback(event);
+        else if (event.type === 'done') reason = event.reason;
+      }
+      if (signal.aborted) return stopped;
+      const translations = parseTranslations(reply, pieces.length);
+      if (translations === null) return { ok: false, message: unreadableTranslation(reason) };
+      return {
+        ok: true,
+        translations,
+        ...used,
+        ...(notice === undefined ? {} : { notice }),
+        cut: reason === 'length',
+        held: 0,
+      };
+    } catch (error) {
+      if (signal.aborted) return stopped;
+      this.deps.logger.warn('Translation failed', failureForLog(error));
+      return { ok: false, message: describeFailure(error) };
+    }
   }
 
   /** Tests one language-model provider (the Azure deployment or one the user added) with a tiny question. */

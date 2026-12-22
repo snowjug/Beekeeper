@@ -71,6 +71,7 @@ function scripted(events: readonly RunEvent[], error?: Error) {
   const asked: Array<{ request: unknown; options: unknown }> = [];
   const runner: ChatRunner = {
     isAvailable: () => true,
+    first: () => null,
     firstModel: () => 'gpt-4o',
     async *run(request, _signal, options) {
       asked.push({ request, options });

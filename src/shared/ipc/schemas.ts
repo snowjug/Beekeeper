@@ -7,6 +7,12 @@ import { z } from 'zod';
 import { LLM_KEY_PATTERN } from '../ai/settings';
 import type { UsageSummary } from '../ai/usage';
 import type { Card } from '../cards';
+import {
+  TRANSLATE_CODES,
+  TRANSLATE_LIMITS,
+  withinTranslateLimits,
+  type CircleTranslateResult,
+} from '../circle/translate';
 import { SettingsPatchSchema, type SettingsView } from '../settings';
 import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
@@ -278,6 +284,23 @@ export const invokeSchemas = {
     output: z.void(),
   },
   'circle:stopAi': { input: z.object({ streamId: identifier.optional() }), output: z.void() },
+  'circle:translate': {
+    input: z
+      .object({
+        sessionId: identifier,
+        segments: z
+          .array(z.string().min(1).max(TRANSLATE_LIMITS.segmentChars))
+          .min(1)
+          .max(TRANSLATE_LIMITS.segments),
+        language: z.enum(TRANSLATE_CODES),
+      })
+      .refine(
+        (input) => withinTranslateLimits(input.segments),
+        'Too much text to translate at once.',
+      ),
+    output: out<CircleTranslateResult>(),
+  },
+  'circle:stopTranslate': { input: z.void(), output: z.void() },
   'circle:close': { input: z.void(), output: z.void() },
 
   'privacy:clearNotes': { input: z.void(), output: out<number>() },
