@@ -1116,10 +1116,17 @@ export function bootstrap(mainDir: string): AppContext {
     drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
+    notify: ({ title, body }) => {
+      notifier.notify({ title, body, kind: 'essential' });
+    },
     history: doctorHistory,
     trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // A private session that begins makes what the doctor is doing private for good, also when it ends before the doctor is done.
+  privateSession.onChange((on) => {
+    if (on) doctor.service.privateBegan();
+  });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
   registerDoctorHandlers({
     router,

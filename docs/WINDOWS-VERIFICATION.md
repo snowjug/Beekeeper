@@ -3399,6 +3399,19 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 20. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
     for `notepad` set to Never touch, and open a new Notepad window: it stays where it is, for as long as you wait. Say `start focus for 10 minutes` on its own (your own command, which the rules are not for): Notepad is minimized again.
 
+### TO-17: Meeting and daily routine assistance
+
+The command reads words and writes notes, a timer and a reminder of Beekeeper's own; no helper of Windows is used, so nothing of it is in `npm run verify:windows`. The end-to-end test `tests/e2e/routines.spec.ts` takes a
+meeting from the bar to its summary, a reminder and the end of the day in the built app. What a person checks:
+
+Set-up: Settings > Tools > **Meetings and daily routines** on. It is the daily briefing (`good morning`) and this.
+
+1. Say (or type) `start a meeting for 2 minutes`: "Meeting started", with a button for focus mode (nothing starts by itself). Two minutes later the timer "Meeting ends" rings.
+2. `meeting note: we ship on Friday` and `action item: send the report` by voice: each says it was noted, and `show my notes` lists them as "Meeting <time>: ..." and "Action (meeting <time>): ...".
+3. `end the meeting`: the summary has both, and the button **Remind me tomorrow: send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already".
+4. `wrap up my day`: tomorrow's reminders, the timers still to come today and the notes of today.
+5. Switch the tool off: `start a meeting` goes where it went before (it may open an app called "meeting") and says that the switch is off.
+
 ### UX-10: The dashboard
 
 Set-up: the packaged app on a Windows 11 PC, with two monitors if you have them. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is what is on the screen and how Windows puts a window into full screen.

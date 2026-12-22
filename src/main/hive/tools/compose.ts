@@ -32,6 +32,7 @@ import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
 import { createFocus } from './focus/service';
+import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
@@ -424,6 +425,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
       ...(focus === undefined ? {} : { focus }),
+      routines: createRoutines(() => deps.settings().tools.routines),
     },
     family: {
       id: 'tools',

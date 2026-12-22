@@ -696,4 +696,6 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It asks the user on a card whether to start, replace or delete a workspace, and what a yes is given to is what that card showed: a model has no such card. A task will not start a workspace in one step either: it will open the apps, files and pages one by one with the tools for them, each step asked of Guardian.',
   focus:
     'It begins and ends a mode that the user asks for in words, with a time, and ending it is a word of the user that no model may say for them. A task will get tools of its own for focus (start, end, ask), each asked of Guardian, and a mode that a task began stays until the user ends it.',
+  routines:
+    'It holds a meeting of the user in memory, made of their own words, and sets a reminder for an action item only when the user presses its button. A task uses add_note, start_timer, set_reminder and daily_briefing for what it is asked.',
 };

@@ -329,6 +329,14 @@ const PHRASES: Record<string, readonly string[]> = {
     'how long is left in focus mode',
     'end focus',
   ],
+  routines: [
+    'start a meeting',
+    'meeting note we ship on friday',
+    'action item send the report',
+    'show the meeting notes',
+    'end the meeting',
+    'wrap up my day',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [
