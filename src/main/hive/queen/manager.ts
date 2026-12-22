@@ -1066,9 +1066,7 @@ export class TaskManager {
     }
     this.tick(run);
     this.active = null;
-    // The history is given the end of the task, once, and nothing of a task that is private (it is not kept). It is given before the listeners are told, so that a page that is told sees the record.
     const isPrivate = this.privateRun(run);
-    if (!isPrivate && run.record !== null) this.giveToHistory(run.record, snapshot(view));
     this.lastEnded = isPrivate ? null : taskStatusOf(view);
     if (!isPrivate) {
       const keeps = run.kind === 'queen' && run.captures && result.state === 'succeeded';
@@ -1087,6 +1085,9 @@ export class TaskManager {
         this.records.delete(dropped.id);
       }
     }
+    // The history is given the end of the task, once, and nothing of a task that is private (it is not kept). The task is listed as ended before it is given, so that a page that the history tells at that
+    // moment has the task among those that ended; the listeners are told after it, so that a page that is told sees the record.
+    if (!isPrivate && run.record !== null) this.giveToHistory(run.record, snapshot(view));
     this.emit(run);
   }
 

@@ -1,4 +1,5 @@
 import type { ActivitySnapshot } from '@shared/hive/activity';
+import { isTaskFinished } from '@shared/hive/task';
 import {
   averageMs,
   successRate,
@@ -95,6 +96,8 @@ export function HistoryGroup({
   onClear: () => Promise<void>;
 }) {
   const { kept, recording } = snapshot;
+  // The tasks that ended and are still listed under Right now go with the clear whether a record of them was made or not (with the history off none is).
+  const held = snapshot.tasks.filter((task) => isTaskFinished(task.state)).length;
   return (
     <SettingsGroup
       title="How tasks went"
@@ -123,7 +126,7 @@ export function HistoryGroup({
           label="Clear the record"
           confirmLabel="Yes, clear it"
           icon="trash-can"
-          disabled={kept === 0}
+          disabled={kept === 0 && held === 0}
           onConfirm={onClear}
         />
       </SettingRow>

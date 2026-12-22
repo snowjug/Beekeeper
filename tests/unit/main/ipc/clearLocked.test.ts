@@ -320,8 +320,28 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     expect(assistantService.forgetConversation).toHaveBeenCalledTimes(1);
   });
 
+  it('a clear that says that a copy is left was made, and forgets how the tasks went and the tasks that ended as well: the rows are gone, and so are the words of the tasks', async () => {
+    keep('history.json', HISTORY);
+    writeFileSync(join(dir, 'history.json.exit.tmp'), 'the plaintext of what was kept');
+    locks.hold('history.json.exit.tmp', ['remove']);
+    const { call, hiveActivity, forgotten } = core();
+    hiveActivity.recording()?.(OVER);
+    expect(hiveActivity.kept()).toBe(1);
+
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+
+    expect(hiveActivity.kept()).toBe(0);
+    expect(forgotten).toHaveBeenCalledTimes(1);
+    // Tried again while the copy is still there, it is told again and nothing of the tasks is left to forget.
+    hiveActivity.recording()?.(OVER);
+    await expect(call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+    expect(hiveActivity.kept()).toBe(0);
+    expect(forgotten).toHaveBeenCalledTimes(2);
+  });
+
   it('a failure of another kind is not hidden, and forgets nothing', async () => {
-    const { call, history, assistantService } = core();
+    const { call, history, assistantService, hiveActivity, forgotten } = core();
+    hiveActivity.recording()?.(OVER);
     vi.spyOn(history, 'clear').mockImplementation(() => {
       throw new Error('the disk is full');
     });
@@ -329,6 +349,8 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     await expect(call('assistant:clearHistory')).rejects.toThrow('the disk is full');
 
     expect(assistantService.forgetConversation).not.toHaveBeenCalled();
+    expect(hiveActivity.kept()).toBe(1);
+    expect(forgotten).not.toHaveBeenCalled();
   });
 
   it('a delete takes the requests out, makes the program forget the turns of them, and says whether the file holds it', async () => {

@@ -108,7 +108,9 @@ describe('Privacy section', () => {
 
   // AG-16: how the tasks went is kept for the session, follows the history switch and goes with "Clear history".
   describe('with the record of how the tasks went', () => {
-    const kept = (n: number) => () => ({ kept: n });
+    const kept =
+      (n: number, held = 0) =>
+      () => ({ kept: n, held });
 
     it('says in the words of the switch that the record follows it', async () => {
       const { h } = await mount(<PrivacySection />, {
@@ -158,6 +160,49 @@ describe('Privacy section', () => {
         ),
       ).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Clear history' })).toBeEnabled();
+      h.stop();
+    });
+
+    it('can clear when no record was made but tasks that ended are still listed (the history is off): the words and the button say so, and it clears them', async () => {
+      const user = userEvent.setup();
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': () => ({ entries: [], total: 0 }),
+          'hive:kept': kept(0, 2),
+          'assistant:clearHistory': () => 0,
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 0 saved conversations from this PC, and 2 ended tasks that Settings > Hive lists.',
+        ),
+      ).toBeInTheDocument();
+      const button = screen.getByRole('button', { name: 'Clear history' });
+      expect(button).toBeEnabled();
+
+      await user.click(button);
+      await user.click(screen.getByRole('button', { name: 'Yes, clear it' }));
+      await waitFor(() => expect(h.inputsOf('assistant:clearHistory')).toHaveLength(1));
+      expect(
+        await screen.findByText('Deletes 0 saved conversations from this PC.'),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Clear history' })).toBeDisabled();
+      h.stop();
+    });
+
+    it('says how the tasks went, and not the tasks that ended, when there are records of them: they are the same tasks', async () => {
+      const { h } = await mount(<PrivacySection />, {
+        handlers: {
+          'assistant:history': () => ({ entries: [], total: 0 }),
+          'hive:kept': kept(3, 3),
+        },
+      });
+      expect(
+        await screen.findByText(
+          'Deletes 0 saved conversations from this PC, and how 3 tasks went (Settings > Hive).',
+        ),
+      ).toBeInTheDocument();
+      expect(screen.queryByText(/ended tasks? that/)).toBeNull();
       h.stop();
     });
 

@@ -16,9 +16,10 @@ export interface HiveAck {
   ok: boolean;
 }
 
-/** How many records of how the tasks went are kept. */
+/** How many records of how the tasks went are kept, and how many tasks that ended are still listed (what "Clear history" forgets of the Hive): two numbers and nothing of the tasks. */
 export interface HiveKept {
   kept: number;
+  held: number;
 }
 
 export const hiveInvokeSchemas = {
