@@ -294,6 +294,28 @@ describe('AssistantService.submit', () => {
       expect(historyAdd).not.toHaveBeenCalled();
       expect(service.getTurns()[0]).not.toHaveProperty('historyId');
     });
+
+    it('is not saved to the history when the user switched the history off and on again while it ran, and the requests after it are saved as they were (c-sec 024705 F1)', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd, replaceSettings } = setup({ forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      // Told by whoever changes the settings, at each turn of the switch.
+      replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: false } }));
+      service.historySwitched();
+      replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: true } }));
+      service.historySwitched();
+      release();
+      await submitting;
+      expect(historyAdd).not.toHaveBeenCalled();
+      // What was said stays in the short context of the conversation: only the saving is withdrawn.
+      expect(service.getTurns()).toHaveLength(1);
+      expect(service.getTurns()[0]).not.toHaveProperty('historyId');
+
+      await service.submit('calculate 2 + 2', 'text');
+      expect(historyAdd).toHaveBeenCalledOnce();
+      expect(historyAdd).toHaveBeenCalledWith(expect.objectContaining({ text: 'calculate 2 + 2' }));
+    });
   });
 
   describe('the answer that is being written, and the rows of the history that are deleted', () => {

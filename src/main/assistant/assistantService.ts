@@ -173,6 +173,8 @@ export class AssistantService {
   private readonly writing = new Map<string, AnswerOwner>();
   /** Grows each time what was said so far is forgotten: a request that began before that is not part of what follows. */
   private generation = 0;
+  /** Grows each time the user turns the saving of the history on or off: a request that began before that is not saved after it, whatever the switch says when it ends (off and on again is not the same choice). */
+  private historyEpoch = 0;
   /** Controller of the run that is being executed (a new request aborts the previous one). */
   private abort: AbortController | null = null;
   /** The run whose command has not come back yet: what a stop of the user ends. */
@@ -189,6 +191,14 @@ export class AssistantService {
 
   getLastAnswerText(): string | null {
     return this.last?.text ?? null;
+  }
+
+  /**
+   * The user turned "Save conversation history" on or off (told by whoever changes the settings, at every turn of the switch): a request that is under way is not saved to the history, whatever the switch says when it ends. The short context
+   * of the conversation is not touched: what was said stays there for the follow-ups, as it does while the history is off.
+   */
+  historySwitched(): void {
+    this.historyEpoch += 1;
   }
 
   /**
@@ -351,6 +361,7 @@ export class AssistantService {
     this.abort = controller;
     // What this request is part of is decided when it is made, before anything is waited for (the memory is asked first, and may take a while): what is forgotten after that is not part of it.
     const generation = this.generation;
+    const historyEpoch = this.historyEpoch;
     // What is said to the memory is answered by it, before the commands, the history and the model are asked anything.
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
@@ -411,8 +422,10 @@ export class AssistantService {
     const isPrivate = privateAtStart || (this.deps.isPrivate?.() ?? false);
     const commandId = intent?.command.id ?? null;
     const saved =
-      // The history counts as it was when the request began and as it is now: one that was off when it was asked is not saved because it was switched on while it ran, and one that was switched off meanwhile does not get it (the settings are replaced, not changed, so the ones that were read first are not these).
+      // The history counts as it was when the request began and as it is now, and as it was all the time between: one that was off when it was asked is not saved because it was switched on while it ran, one that was
+      // switched off meanwhile does not get it, and neither does one for which the switch was turned off and on again (the settings are replaced, not changed, so the ones that were read first are not these).
       current &&
+      historyEpoch === this.historyEpoch &&
       settings.privacy.saveHistory &&
       this.deps.getSettings().privacy.saveHistory &&
       !isPrivate

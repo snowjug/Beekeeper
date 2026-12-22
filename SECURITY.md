@@ -198,7 +198,8 @@ architecture is built around "renderers cannot do anything the main process has 
   also when it says that a copy is left (the history was cleared then) and not when the file could not be read (nothing was), and it is told as made only after `JsonStore.flush()` says that the file holds it (the page is
   told when it does not, and asks again for what the history holds). The bar is told of every clear and delete, from the bar or from Settings (`assistant:historyChanged`: an event for the assistant window,
   with no payload), so that a History that is open asks again and a bar that has it closed holds none of the words. `submit` takes its generation before its first await, and the save to the history is
-  guarded by it and by the switch **Save conversation history** as it was when the request began and as it is when it ends (the settings are replaced, not changed, so they are read again), so that a request that began
+  guarded by it and by the switch **Save conversation history** as it was when the request began and as it is when it ends, and by a count of the turns of the switch (`historySwitched`, told by `settings.onChange`: off and on
+  again while the request ran is not the same choice; the settings are replaced, not changed, so they are read again), so that a request that began
   before a clear or the end of a private session is not saved or remembered after it, and one that began while the switch was off, or that ran while it was turned off, is not saved (the five exchanges that Beekeeper keeps in
   memory for follow-ups hold it all the same: they are no history, and are forgotten when Beekeeper quits). The conversations are worked out in the page from the whole list (200) and only
   then searched and filtered, and a delete of a conversation sends the names of all of its requests as they were drawn (the id of a conversation is a name for the page, and is never sent); what the main process is
