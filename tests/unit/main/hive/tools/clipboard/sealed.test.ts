@@ -1,6 +1,7 @@
 import { createCipheriv, randomBytes } from 'node:crypto';
 import { describe, expect, it } from 'vitest';
 import { CLIPBOARD_FILE_VERSION, type ClipboardItem } from '@shared/hive/tools/clipboard/item';
+import { createClipboardHistory } from '@main/hive/tools/clipboard/history';
 import type { ClipboardStorage } from '@main/hive/tools/clipboard/ports';
 import {
   createSealedStorage,
@@ -11,6 +12,7 @@ import {
   type SealedName,
 } from '@main/hive/tools/clipboard/sealed';
 import { property } from '../../../../support/property';
+import { FakeClipboard, FakeEvery, notepad, SELF_PID } from './support';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
 
@@ -445,6 +447,46 @@ describe('the sealed file of the clipboard history', () => {
         expect(await storage.load()).toEqual({ state: 'damaged' });
       }
     });
+  });
+});
+
+describe('a deletion once the list is no longer to be kept on the disk', () => {
+  it('is not said to be off the disk while a file that could not be removed still holds the item, and removes it when it can', async () => {
+    const { files, cipher, storage } = world();
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
+    const onTheNextStart = (): Promise<unknown> =>
+      createSealedStorage({ files, cipher, random: (bytes) => randomBytes(bytes) }).load();
+    const clipboard = new FakeClipboard();
+    const policy = { enabled: true, keepOnDisk: true, readOnly: false, rules: [] };
+    const history = createClipboardHistory({
+      storage,
+      probe: clipboard,
+      text: clipboard,
+      foreground: () => Promise.resolve(notepad),
+      selfPid: SELF_PID,
+      policy: () => policy,
+      isPrivate: () => false,
+      every: new FakeEvery().every,
+      now: () => NOW,
+      newId: () => 'new',
+    });
+    history.refresh();
+    await history.poll();
+
+    // The user turns "Keep it when Beekeeper closes" off while another program holds the files.
+    files.removable = false;
+    policy.keepOnDisk = false;
+    history.refresh();
+    expect(await history.remove({ id: 'a' })).toMatchObject({ ok: true, onDisk: false });
+    expect(await onTheNextStart()).toEqual({ state: 'ready', items: ITEMS });
+    expect(history.status().diskProblem).toBe(true);
+
+    files.removable = true;
+    expect(await history.remove({ id: 'b' })).toMatchObject({ ok: true, onDisk: true });
+    expect(await onTheNextStart()).toEqual({ state: 'absent' });
+    expect(history.status().diskProblem).toBe(false);
+    history.dispose();
   });
 });
 

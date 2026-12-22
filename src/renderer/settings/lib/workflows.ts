@@ -3,7 +3,10 @@ import type { HistoryState, RunEnding } from '@shared/hive/workflowHistory';
 import type {
   HistoryTrouble,
   WorkflowChangeRefusal,
+  WorkflowDraftRefusal,
+  WorkflowPhraseRefusal,
   WorkflowRunRefusal,
+  WorkflowScheduleRefusal,
   WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
@@ -79,6 +82,59 @@ export const IMPORT_KEPT_WORDS: Readonly<Record<'saved' | 'unchanged', string>> 
   unchanged: 'You have this workflow already, so nothing was changed.',
 };
 
+/** What the page says of a workflow that was not kept from what the user wrote (LE-05). Nothing is said of a draft that the user did not confirm: they pressed Cancel, and know it. No word of the draft is repeated. */
+export const DRAFT_REFUSAL_WORDS: Readonly<Record<WorkflowDraftRefusal, string | null>> = {
+  off: 'Workflows are off, so nothing was drafted. Turn them on above.',
+  private: 'A private session is on, so nothing was drafted. End it to draft a workflow.',
+  busy: 'Beekeeper is busy with a draft or with a window that asks you something, so nothing was kept. Try again when it is done.',
+  'no-model':
+    'No language model that can call tools is ready, so nothing was drafted. Check Settings > AI.',
+  model: 'The model did not answer, so nothing was kept.',
+  stopped: 'Stopped: nothing was kept.',
+  nothing:
+    'The model found no step that a workflow can hold in what you wrote, so nothing was kept. Say what to open or change, step by step.',
+  'not-runnable':
+    'A step of the draft cannot run in a workflow, or cannot be described, so nothing was kept.',
+  'too-long': 'The draft is too long to confirm in the windows of Windows, so nothing was kept.',
+  declined: null,
+  changed:
+    'Something changed while it was drafted or while the window was open (your workflows, a private session or the switch), so nothing was kept.',
+  full: 'You keep as many workflows as Beekeeper can hold. Delete one, then draft this again.',
+  'needs-repair':
+    'The file of your workflows has to be repaired before anything is kept in it, so nothing was kept.',
+  unreadable: 'The file of your workflows cannot be read right now, so nothing was kept.',
+  failed: 'The workflow could not be written to your disk, so nothing was kept.',
+  unknown: 'It is not known whether the workflow was kept. Look at the list below.',
+  unavailable: 'Something went wrong, so nothing was kept.',
+};
+
+/** What the page says of a time that was not saved (LE-07). */
+export const SCHEDULE_REFUSAL_WORDS: Readonly<Record<WorkflowScheduleRefusal, string>> = {
+  private: 'A private session is on, so nothing was saved. End it to change a time.',
+  missing: 'That workflow is not there any more, so nothing was saved.',
+  'not-schedulable':
+    'This workflow cannot be offered at a time: it takes a value that has no default, it holds a value that was not in your words, or it came from a file. Nothing was saved.',
+  'too-many':
+    'As many workflows have a time as Beekeeper offers. Take the time of one away first. Nothing was saved.',
+  unsaved:
+    'The change is in use now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
+  unavailable: 'Something went wrong, so nothing was saved.',
+};
+
+/** What the page says of a voice command that was not saved. */
+export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string>> = {
+  private: 'A private session is on, so nothing was saved. End it to change a voice command.',
+  missing: 'That workflow is not there any more, so nothing was saved.',
+  short: 'Use two words or more, so that it is not said in passing. Nothing was saved.',
+  long: 'That is too long: use 80 characters or fewer. Nothing was saved.',
+  reserved:
+    'Beekeeper already reads those words as something of its own, so nothing was saved. Choose other words.',
+  taken: 'Another workflow has those words, so nothing was saved. Choose other words.',
+  unsaved:
+    'The change is in use now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
+  unavailable: 'Something went wrong, so nothing was saved.',
+};
+
 /**
  * What the page says of what the last run of a workflow changed when none of it was put back, for each answer of the closed list. Nothing is said when the user did not confirm: they pressed Cancel, and
  * know it. None of it repeats a word that a workflow or a failure wrote.
@@ -120,6 +176,7 @@ export function undoneWords(undone: number, left: number, stopped = false): stri
 export const SOURCE_WORDS: Readonly<Record<WorkflowSource, string>> = {
   'saved-task': 'kept from a task',
   written: 'written by hand',
+  drafted: 'drafted from your words',
   imported: 'imported from a file',
 };
 

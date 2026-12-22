@@ -4,7 +4,16 @@
  * that was said to be done could be undone by a power loss. Here the files are the real ones over a real folder, on the platform that Windows is, with only the native module (koffi) faked: the
  * move that is asked of it is the call that the application makes, `MoveFileExW` with the write-through flag, and nothing is given to the factories to use it.
  */
-import { mkdirSync, mkdtempSync, readFileSync, readdirSync, renameSync, rmSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  readdirSync,
+  renameSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import type * as FsPromises from 'node:fs/promises';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
@@ -70,6 +79,21 @@ vi.mock('@main/system/win32', async (original) => {
           },
         }),
       });
+    },
+  };
+});
+
+vi.mock('node:fs/promises', async (original) => {
+  const real = await original<typeof FsPromises>();
+  return {
+    ...real,
+    // Windows gives Node no flush of a folder (EPERM). Where these tests run on Windows and say that the platform is another, the flush of a folder does nothing, as that platform would make it.
+    open: async (...args: Parameters<typeof real.open>) => {
+      const handle = await real.open(...args);
+      if (native.host && process.platform !== 'win32' && statSync(args[0]).isDirectory()) {
+        handle.sync = () => Promise.resolve();
+      }
+      return handle;
     },
   };
 });

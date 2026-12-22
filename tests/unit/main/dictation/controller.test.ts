@@ -113,11 +113,13 @@ function setup(options: Options = {}) {
   const logger = createFakeLogger();
   const clock = { now: 1_000_000 };
 
+  const findServices = vi.fn(() => Promise.resolve(services));
+
   const controller = new DictationController({
     logger,
     settings: () => settings,
     speech: { transcribe },
-    services: () => Promise.resolve(services),
+    services: findServices,
     pill,
     escape: { arm: armEscape, disarm: disarmEscape },
     isOwnWindow: options.own ?? (() => false),
@@ -135,6 +137,8 @@ function setup(options: Options = {}) {
 
   return {
     controller,
+    findServices,
+    services,
     settings,
     switchMicrophoneOff,
     order,
@@ -542,6 +546,47 @@ describe('cancelling', () => {
     expect(harness.setMicActive).not.toHaveBeenCalled();
     expect(harness.setWakePaused).toHaveBeenLastCalledWith(false);
     expect(harness.controller.phase).toBe('idle');
+  });
+
+  // c-adv 113221 F3: a microphone switched off while Windows was being asked, or between pieces of the typing, still typed.
+  it('types no more once the microphone is switched off: not what waits for Windows, nor the rest of what is being typed', async () => {
+    const waiting = setup();
+    await startListening(waiting);
+    let found: (value: Win32Services | null) => void = () => undefined;
+    waiting.findServices.mockImplementationOnce(
+      () =>
+        new Promise<Win32Services | null>((resolve) => {
+          found = resolve;
+        }),
+    );
+    const held = waiting.controller.submit(speech());
+    await settle();
+    expect(waiting.controller.phase).toBe('typing');
+    waiting.switchMicrophoneOff();
+    waiting.controller.cancel('mic-off');
+    found(waiting.services);
+    await expect(held).resolves.toEqual({ ok: false, message: 'Cancelled.' });
+    expect(waiting.typeText).not.toHaveBeenCalled();
+    expect(waiting.writeText).not.toHaveBeenCalled();
+
+    const typing = setup();
+    let finish: (value: InjectOutcome) => void = () => undefined;
+    typing.typeText.mockReturnValue(
+      new Promise<InjectOutcome>((resolve) => {
+        finish = resolve;
+      }),
+    );
+    await startListening(typing);
+    const submitted = typing.controller.submit(speech());
+    await settle();
+    const mayContinue = typing.typeText.mock.calls[0]?.[1]?.shouldContinue;
+    expect(mayContinue?.()).toBe(true);
+    typing.switchMicrophoneOff();
+    typing.controller.cancel('mic-off');
+    expect(mayContinue?.()).toBe(false);
+    finish({ status: 'failed', reason: 'interrupted', typed: 3 });
+    await submitted;
+    expect(typing.writeText).not.toHaveBeenCalled();
   });
 
   it('cannot cancel what is already being typed', async () => {

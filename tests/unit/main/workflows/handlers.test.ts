@@ -27,6 +27,7 @@ function setup() {
     clearHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     undoRun: vi.fn((_id: string, _owner: string) => ({ ok: true, undone: 2, left: 0 })),
+    setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
   };
   const transfer = {
     exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
@@ -66,6 +67,11 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:export'), `${role} export`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:import'), `${role} import`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:undoRun'), `${role} undoRun`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:setPhrase'), `${role} setPhrase`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:draft'), `${role} draft`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:setSchedule'), `${role} setSchedule`).toBe(
+        role === 'settings',
+      );
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -114,6 +120,49 @@ describe('the IPC of the workflows', () => {
         values: Object.fromEntries(Array.from({ length: 12 }, (_, i) => [`p${i}`, 1])),
       }),
     ).toBe(true);
+  });
+
+  it('takes the id of a workflow and a time of each day or of some days, or nothing, for its time: no other kind, no ids of a schedule', () => {
+    const takes = (payload: unknown): boolean =>
+      validateInvoke('workflows:setSchedule', payload).ok;
+    for (const rule of [
+      null,
+      { kind: 'daily', at: '08:00' },
+      { kind: 'weekly', at: '23:59', days: [0, 6] },
+    ]) {
+      expect(takes({ id: ID, rule }), JSON.stringify(rule)).toBe(true);
+    }
+    for (const rule of [
+      undefined,
+      { kind: 'every', every: 5 },
+      { kind: 'daily', at: '24:00' },
+      { kind: 'daily', at: '08:00', paused: false },
+      { kind: 'daily', at: '08:00', workflowId: ID },
+      { kind: 'weekly', at: '08:00', days: [] },
+      { kind: 'weekly', at: '08:00', days: [1, 1] },
+      { kind: 'weekly', at: '08:00', days: [7] },
+    ]) {
+      expect(takes({ id: ID, rule }), JSON.stringify(rule)).toBe(false);
+    }
+    expect(takes({ id: 'short', rule: null })).toBe(false);
+  });
+
+  it('takes what the user wrote for a draft, of at most 500 characters and not blank, and nothing else: no steps, no tools, no model', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:draft', payload).ok;
+    expect(takes({ description: 'open notepad' })).toBe(true);
+    expect(takes({ description: 'x'.repeat(500) })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { description: '' },
+      { description: '   ' },
+      { description: 'x'.repeat(501) },
+      { description: 7 },
+      { description: 'x', tools: [] },
+      { description: 'x', steps: [] },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
   });
 
   it('takes the id of a task for the button of a card, and nothing else: no draft, no name, no steps', () => {
@@ -173,6 +222,34 @@ describe('the IPC of the workflows', () => {
     expect(call('workflows:undoRun', { id: ID })).toEqual({ ok: true, undone: 2, left: 0 });
     expect(service.undoRun).toHaveBeenCalledTimes(1);
     expect(service.undoRun).toHaveBeenCalledWith(ID, 'settings');
+  });
+
+  it('takes the id of a workflow and its phrase, or none, to give it a voice command, and nothing else', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:setPhrase', payload).ok;
+    expect(takes({ id: ID, phrase: 'start my day' })).toBe(true);
+    expect(takes({ id: ID, phrase: null })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { id: ID },
+      { phrase: 'start my day' },
+      { id: 'short', phrase: 'start my day' },
+      { id: ID, phrase: 'x'.repeat(201) },
+      { id: ID, phrase: 7 },
+      { id: ID, phrase: 'start my day', run: true },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('asks the service to give a workflow its phrase, or to take it away, and hands it nothing else', () => {
+    const { call, service } = setup();
+    expect(call('workflows:setPhrase', { id: ID, phrase: 'start my day' })).toEqual({ ok: true });
+    expect(call('workflows:setPhrase', { id: ID, phrase: null })).toEqual({ ok: true });
+    expect(service.setPhrase.mock.calls).toEqual([
+      [ID, 'start my day'],
+      [ID, null],
+    ]);
   });
 
   it('takes nothing to import: no path, no file and no text come from a page, for the user names the file in a window of Windows', () => {

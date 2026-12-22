@@ -123,12 +123,13 @@ describe('what the logger keeps of what it is handed', () => {
   });
 
   it('keeps every transport so, and the console of a program that is run in development as it is, and no other', () => {
-    const data = ['x=1', { token: 'abc' }];
+    // A token that no hex hash of a label can hold by chance.
+    const data = ['x=1', { token: 'qzx' }];
     for (const transport of ['file', 'ipc', 'console']) {
-      expect(JSON.stringify(kept(false, transport, data)), transport).not.toContain('abc');
+      expect(JSON.stringify(kept(false, transport, data)), transport).not.toContain('qzx');
     }
-    expect(JSON.stringify(kept(true, 'file', data))).not.toContain('abc');
-    expect(JSON.stringify(kept(true, 'ipc', data))).not.toContain('abc');
+    expect(JSON.stringify(kept(true, 'file', data))).not.toContain('qzx');
+    expect(JSON.stringify(kept(true, 'ipc', data))).not.toContain('qzx');
     expect(kept(true, 'console', data)).toEqual(data);
   });
 });

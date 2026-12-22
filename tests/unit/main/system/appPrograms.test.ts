@@ -40,14 +40,24 @@ describe('a shortcut that does not tell what it runs', () => {
   });
 
   it.each([
-    // Windows has no built-in app for PowerShell 7: its own shortcut is how it is started.
-    ['pwsh', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'],
-    ['pwsh', ' C:\\Program Files\\PowerShell\\7\\PWSH.EXE '],
-    ['notepad', 'C:\\Windows\\notepad.exe'],
-    ['code', 'C:\\notes\\todo.md'],
-  ])('is not one that leads to %s by %s', (program, target) => {
-    expect(hidesWhatItRuns(program, target)).toBe(false);
+    // Windows has no built-in app for PowerShell 7: its own shortcut is how it is started. Its installer gives it an argument that only sets the folder.
+    ['pwsh', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', ''],
+    ['pwsh', ' C:\\Program Files\\PowerShell\\7\\PWSH.EXE ', ''],
+    ['pwsh', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe', '-WorkingDirectory ~'],
+    ['notepad', 'C:\\Windows\\notepad.exe', ''],
+    ['notepad', 'C:\\Windows\\notepad.exe', 'C:\\notes.txt'],
+    ['code', 'C:\\notes\\todo.md', ''],
+  ])('is not one that leads to %s by %s with the arguments "%s"', (program, target, args) => {
+    expect(hidesWhatItRuns(program, target, args)).toBe(false);
   });
+
+  it.each(['-File C:\\setup.ps1', '-c Get-Date', '-WorkingDirectory ~ -File x.ps1'])(
+    'is a shortcut to PowerShell 7 with the arguments "%s"',
+    (args) => {
+      const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+      expect(hidesWhatItRuns('pwsh', pwsh, args)).toBe(true);
+    },
+  );
 });
 
 describe('the program that a shortcut starts', () => {

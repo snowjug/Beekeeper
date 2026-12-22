@@ -238,6 +238,25 @@ export function aliasesRunningAs(program: string): AppAlias[] {
   return APP_ALIASES.filter((alias) => alias.processes?.includes(program) === true);
 }
 
+/** What may follow the name of an app in a shortcut of the app itself: a version or the size of its build ("x64"). */
+const NAME_QUALIFIERS = /(?: (?:\d+|x64|x86|arm64|bit))+$/;
+
+/**
+ * Whether a name is a name of one of these apps itself, and not of something else that starts their programs: one of the
+ * names of the table, with no more than a version or a build after it, or a word in brackets that says which build it is
+ * ("Word 2016", "PowerShell 7 (x64)", "Outlook (classic)"). "Chrome Remote Desktop" and "Chrome Gmail" are other apps
+ * than Chrome.
+ */
+export function isNameOfApp(
+  app: { name: string; key: string },
+  aliases: readonly AppAlias[],
+): boolean {
+  const bare = normalizeAppName(app.name.replace(/\([^()]*\)\s*$/, ''))
+    .replace(/^microsoft office /, '')
+    .replace(NAME_QUALIFIERS, '');
+  return aliases.some((alias) => alias.names.includes(app.key) || alias.names.includes(bare));
+}
+
 function titleCase(text: string): string {
   return text
     .split(' ')

@@ -164,15 +164,25 @@ describe('mergeKept', () => {
     expect(mergeKept(copy, pins('expired', NOW - week - 1), NOW)).toEqual(copy);
   });
 
-  it('keeps for a day more what would be gone at once without the pin that it lost', () => {
-    const longAgo = NOW - 2 * CLIPBOARD_LIMITS.ttlMs;
+  it('keeps the time of a copy whose pin goes, so that it is not said to be new and goes when its day is over', () => {
     const merged = mergeKept(
-      [make('pinned in a long outage', longAgo, { pinned: true })],
+      [make('pinned earlier today', NOW - 23 * HOUR, { pinned: true })],
       pins('disk', NOW - HOUR),
       NOW,
     );
-    expect(merged[0]).toEqual(make('pinned in a long outage', NOW));
-    expect(expireItems(merged, NOW)).toEqual(merged);
+    expect(merged[0]).toEqual(make('pinned earlier today', NOW - 23 * HOUR));
+    expect(texts(expireItems(merged, NOW + 2 * HOUR))).not.toContain('pinned earlier today');
+  });
+
+  it('drops a copy whose pin goes when it is too old to be kept without it, and does not keep it for longer than a week', () => {
+    const almostAWeek = NOW - CLIPBOARD_LIMITS.pinnedTtlMs + 1;
+    const merged = mergeKept(
+      [make('pinned in a long outage', almostAWeek, { pinned: true })],
+      pins('disk', NOW),
+      NOW,
+    );
+    expect(texts(merged)).toEqual(texts(pins('disk', NOW)));
+    expect(pinnedTexts(merged)).toHaveLength(CLIPBOARD_LIMITS.pinned);
   });
 
   it('changes nothing in the lists that it was given, and is the list of memory when the disk holds nothing', () => {

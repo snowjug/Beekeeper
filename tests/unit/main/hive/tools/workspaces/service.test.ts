@@ -884,12 +884,6 @@ describe('the windows of a workspace', () => {
     const world = workspacesWorld({
       workspaces: [tools],
       windows: [
-        listed(
-          '1',
-          'explorer.exe',
-          { x: 100, y: 100, width: 800, height: 600 },
-          { title: 'Downloads' },
-        ),
         listed('2', 'taskmgr.exe', { x: 200, y: 200, width: 700, height: 500 }),
         listed('3', 'calculatorapp.exe', { x: 300, y: 300, width: 400, height: 500 }),
       ],
@@ -897,6 +891,15 @@ describe('the windows of a workspace', () => {
     for (const name of ['File Explorer', 'Task Manager', 'Calculator']) {
       world.open.apps.set(name.toLowerCase(), [found(entry(name), 1)]);
     }
+    // File Explorer opens a window of its own: one that was there before is not taken for it (see below).
+    world.open.beforeLaunch = (name) => {
+      if (name !== 'File Explorer' || world.windows === undefined) return;
+      const bounds = { x: 100, y: 100, width: 800, height: 600 };
+      world.windows.placer.add('1', bounds);
+      world.windows.screen.windows?.unshift(
+        listed('1', 'explorer.exe', bounds, { title: 'Downloads' }),
+      );
+    };
     const outcome = await world.service.start(idOf(1), world.open, world.signal);
     expect(outcome).toMatchObject({
       ok: true,
@@ -907,11 +910,58 @@ describe('the windows of a workspace', () => {
       ],
     });
     expect(world.arranged.map((request) => request.subject)).toEqual([
-      { kind: 'apps', names: ['explorer'], byProgram: true },
+      { kind: 'apps', names: ['explorer'], byProgram: true, notAmong: new Set(['2', '3']) },
       { kind: 'apps', names: ['taskmgr'], byProgram: true },
       { kind: 'apps', names: ['calculatorapp'], byProgram: true },
     ]);
     expect(world.windows?.placer.placed.map((move) => move.id)).toEqual(['1', '2', '3']);
+  });
+
+  it.each([
+    ['a new window of File Explorer comes', true],
+    ['none comes', false],
+  ])(
+    'never moves a window of explorer.exe that was on the screen before File Explorer was opened, as the Control Panel is one, when %s',
+    async (_what, opens) => {
+      const explorer = builtinApps().find((one) => one.name === 'File Explorer');
+      const bounds = { x: 100, y: 100, width: 800, height: 600 };
+      const world = workspacesWorld({
+        workspaces: [workspace('Files', [{ kind: 'app', app: 'File Explorer', slot: 'left' }], 1)],
+        windows: [listed('1', 'explorer.exe', bounds, { title: 'Control Panel' })],
+      });
+      world.open.apps.set('file explorer', [found(explorer as InstalledApp, 1)]);
+      world.onSleep.run = (count) => {
+        if (!opens || count !== 2 || world.windows === undefined) return;
+        world.windows.placer.add('2', bounds);
+        world.windows.screen.windows?.push(listed('2', 'explorer.exe', bounds, { title: 'Home' }));
+      };
+      const outcome = await world.service.start(idOf(1), world.open, world.signal);
+      expect(outcome).toMatchObject({
+        ok: true,
+        slots: [{ result: opens ? 'placed' : 'no-window' }],
+      });
+      expect(world.windows?.placer.placed.map((move) => move.id)).toEqual(opens ? ['2'] : []);
+    },
+  );
+
+  it('moves no window for File Explorer when the windows on the screen before it was opened could not be told', async () => {
+    const explorer = builtinApps().find((one) => one.name === 'File Explorer');
+    const bounds = { x: 100, y: 100, width: 800, height: 600 };
+    const world = workspacesWorld({
+      workspaces: [workspace('Files', [{ kind: 'app', app: 'File Explorer', slot: 'left' }], 1)],
+      windows: [],
+    });
+    world.open.apps.set('file explorer', [found(explorer as InstalledApp, 1)]);
+    if (world.windows === undefined) throw new Error('The windows were not made.');
+    const screen = world.windows.screen;
+    screen.windows = null;
+    world.open.beforeLaunch = () => {
+      world.windows?.placer.add('1', bounds);
+      screen.windows = [listed('1', 'explorer.exe', bounds)];
+    };
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, slots: [{ result: 'not-arranged' }] });
+    expect(world.windows.placer.placed).toEqual([]);
   });
 
   it('are found by the name that the workspace holds when the app tells no program: a packaged app of the Store, a shortcut that leads to no program that can be told', async () => {

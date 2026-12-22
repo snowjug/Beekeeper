@@ -22,6 +22,17 @@ const CODE = SCRIPT.split('\n')
   .join('\n');
 
 describe('ui-tree.ps1', () => {
+  it('registers the providers of the classic controls of Windows before it asks for any window, without which a password box is a pane that is named by what it holds (WINDOWS CI, VI-10)', () => {
+    const registered = CODE.indexOf(
+      '[System.Windows.Automation.ClientSettings]::RegisterClientSideProviderAssembly($providers.GetName())',
+    );
+    expect(CODE).toContain("LoadWithPartialName('UIAutomationClientsideProviders')");
+    expect(registered).toBeGreaterThan(0);
+    expect(registered).toBeLessThan(
+      CODE.indexOf('[System.Windows.Automation.AutomationElement]::FromHandle'),
+    );
+  });
+
   it('is written in ASCII only: Windows PowerShell 5.1 reads a file without a byte order mark in the ANSI code page', () => {
     const outside = [...SCRIPT].filter((character) => character.charCodeAt(0) > 127);
     expect(outside).toEqual([]);

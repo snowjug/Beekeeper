@@ -131,6 +131,13 @@ export const scheduleSchema = z.discriminatedUnion('kind', [
   }),
 ]);
 
+/** When a workflow is offered, as the page sends it and as it is kept: a time of each day, or of some days of the week, and no ids (LE-07). */
+export const scheduleRuleSchema = z.discriminatedUnion('kind', [
+  z.strictObject({ kind: z.literal('daily'), at: atSchema }),
+  z.strictObject({ kind: z.literal('weekly'), at: atSchema, days: daysSchema }),
+]);
+export type ScheduleRule = z.infer<typeof scheduleRuleSchema>;
+
 /** Which code a field that is wrong is reported as; a fault of the shape (an unknown field) comes first, then the fields in the order of a schedule. */
 const PROBLEM_OF_FIELD: Readonly<Record<string, ScheduleProblem>> = {
   id: 'bad-id',
