@@ -561,6 +561,8 @@ export async function undoBatch(
     // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
     if (stoppedBy === null && batch.kind === 'organize') {
       let cut = false;
+      // A folder that could not be taken away just now (a program holds it) is still to be taken away, by the next undo.
+      let refused = false;
       for (const path of [...batch.madeFolders].reverse()) {
         // Only the folder that the change made, and only while it is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not
         // once a stop or a reason to hold has come: nothing on the disk is changed after that.
@@ -577,13 +579,15 @@ export async function undoBatch(
         }
         if (removal === 'removed' || removal === 'missing') {
           batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+        } else if (removal === 'failed') {
+          refused = true;
         }
       }
-      cleared = !cut;
+      cleared = !cut && !refused;
     }
   } finally {
     const open = batch.moves.some((move) => move.state === 'moved' || move.state === 'planned');
-    // Folders that were not looked at yet are still to be undone.
+    // Folders that were not looked at, or could not be taken away, are still to be undone.
     batch.state = open || (!cleared && batch.madeFolders.length > 0) ? 'partly-undone' : 'undone';
     await env.journal.save(batch);
   }
