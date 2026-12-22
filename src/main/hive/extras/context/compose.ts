@@ -3,8 +3,8 @@
  * and the keeper over it. Nothing is read or written, and no folder made, for a user who did not switch it on.
  */
 import { randomBytes } from 'node:crypto';
-import { readFileSync, rmSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { basename, dirname, join } from 'node:path';
 import type { ConversationTurn } from '@shared/cards';
 import { emptyContext, type ContextFile } from '@shared/hive/extras/context';
 import type { Logger } from '@shared/logger';
@@ -40,21 +40,38 @@ export function removeContextFiles(dir: string): void {
   rmSync(dir, options);
 }
 
-const TOKEN = /^[\da-f]{8}(?:-[\da-f]{4}){3}-[\da-f]{12}$/;
+const TOKEN_CHARS = 64;
 
-/** A file beside the folder, not in it: whatever holds the files of the folder open does not hold this one. */
+/**
+ * The marks of the erases that are owed: files beside the folder, not in it, and a new one for each erase, so that a
+ * program that holds the files of the folder, or an older mark, does not stop a new one.
+ */
 export function owedMarkFile(dir: string): OwedMark {
-  const path = `${dir}.erase`;
+  const folder = dirname(dir);
+  const base = `${basename(dir)}.erase`;
+  const names = (): string[] =>
+    readdirSync(folder).filter((name) => name === base || name.startsWith(`${base}.`));
   return {
-    set: (token) => writeFileSync(path, token),
-    clear: () => rmSync(path, { force: true }),
+    set: (token) => writeFileSync(join(folder, `${base}.${token}`), ''),
+    clear: () => {
+      let failure: Error | undefined;
+      for (const name of names()) {
+        try {
+          rmSync(join(folder, name), { force: true });
+        } catch (error) {
+          failure = error as Error;
+        }
+      }
+      if (failure !== undefined) throw failure;
+    },
     read: () => {
       try {
-        const token = readFileSync(path, 'utf8');
-        return TOKEN.test(token) ? token : '';
+        const tokens = names().map((name) => name.slice(base.length + 1));
+        if (tokens.length === 0) return null;
+        return tokens.map((token) => (token.length <= TOKEN_CHARS ? token : ''));
       } catch (error) {
-        // A mark that cannot be read, or holds no token, names none: its erase is owed all the same.
-        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : '';
+        // A folder that cannot be listed does not say that no erase is owed.
+        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : [''];
       }
     },
   };
