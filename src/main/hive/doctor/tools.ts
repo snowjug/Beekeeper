@@ -503,10 +503,14 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     run: AnyCommandModule['run'],
   ): AnyCommandModule =>
     hidden(id, number, title, async (slots, ctx) => {
-      const looking = reports?.look?.();
+      // Asked before anything is waited for: when the permission to look goes, or the doctor is switched off, before the result is told, it is told to no one (c-sec 215840 F1).
+      const over = service.forgetting();
+      const looking = reports?.look?.(ctx.signal);
       const result = await run(slots, ctx);
       await looking;
-      return result;
+      // A refusal holds nothing that was read, and says why itself.
+      if (result.failed === true || !over()) return result;
+      return notDone(ctx, describeNoCheck(enabled() ? 'stopped' : 'off'));
     });
 
   const modules: AnyCommandModule[] = [

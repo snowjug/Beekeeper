@@ -247,6 +247,20 @@ describe('the folder of the reports', () => {
     expect(read.filter((path) => path.startsWith('\\\\'))).toEqual([]);
   });
 
+  // c-cor 215416 F2: a stop ends the look for Documents, and a look that was ended moves nothing.
+  it('gives up looking for Documents when the step is stopped', async () => {
+    const stop = new AbortController();
+    const reports = createReportStore({
+      documents: () => documents,
+      current: (signal) =>
+        new Promise((resolve) => signal?.addEventListener('abort', () => resolve(null))),
+    });
+    const looking = reports.look?.(stop.signal);
+    stop.abort();
+    await looking;
+    expect(reports.folder()).toBe(join(documents, 'Beekeeper', 'Reports'));
+  });
+
   it('knows a mapped network drive by its kind', async () => {
     const asked: string[] = [];
     const reports = createReportStore({
