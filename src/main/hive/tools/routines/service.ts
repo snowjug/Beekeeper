@@ -42,11 +42,17 @@ export interface Routines {
 export const meetingLabel = (startedAt: number): string =>
   new Date(startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
-/** What tells one meeting from every other, for the buttons of its summary ("Dec 22 3:00:05 PM"): the time of day alone comes again (c-cor 161353 F1). */
+/** What tells one meeting from every other, for the buttons of its summary ("Dec 22 3:00:05.250 PM"): the time of day alone comes again (c-cor 161353 F1, c-sec 182918 F1). */
 export const meetingRef = (startedAt: number): string => {
   const at = new Date(startedAt);
   const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  return `${day} ${at.toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit', second: '2-digit' })}`;
+  const time = at.toLocaleTimeString('en-US', {
+    hour: 'numeric',
+    minute: '2-digit',
+    second: '2-digit',
+    fractionalSecondDigits: 3,
+  });
+  return `${day} ${time}`;
 };
 
 export function createRoutines(enabled: () => boolean): Routines {

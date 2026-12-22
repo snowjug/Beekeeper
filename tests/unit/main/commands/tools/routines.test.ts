@@ -155,7 +155,7 @@ describe('a meeting', () => {
     expect(ended.speech).toBe('The meeting is over: 1 note and 1 action item.');
     expect(commands(summary)).toEqual([
       expect.stringMatching(
-        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}:\d{2}\s[AP]M meeting$/u,
+        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}:\d{2}\.\d{3}\s[AP]M meeting$/u,
       ),
     ]);
     // The button reaches this command, and schedules the exact words for tomorrow at nine.
@@ -216,20 +216,23 @@ describe('a meeting', () => {
     expect(status((await w.say('start a meeting')).cards[0]).title).toBe('Meeting started');
   });
 
-  // c-cor 161353 F1, c-adv 164344 F2: the button of an older summary must not set the reminder of a later meeting of the same clock time.
-  it('does not let the button of an earlier summary set a reminder of a later meeting', async () => {
-    const w = world();
-    await w.say('start a meeting');
-    await w.say('action item: send the first report');
-    const [old] = commands((await w.say('end the meeting')).cards[0]);
-    w.state.now += 24 * 60 * 60_000;
-    await w.say('start a meeting');
-    await w.say('action item: call the second customer');
-    await w.say('end the meeting');
-    const pressed = await w.say(old ?? '');
-    expect(status(pressed.cards[0]).title).toBe('I no longer have that action item');
-    expect(w.spies.schedule).not.toHaveBeenCalled();
-  });
+  // c-cor 161353 F1, c-adv 164344 F2, c-sec 182918 F1: the button of an older summary must not set the reminder of a later meeting of the same clock time.
+  it.each([24 * 60 * 60_000, 500])(
+    'does not let the button of an earlier summary set a reminder of a meeting %d ms later',
+    async (later) => {
+      const w = world();
+      await w.say('start a meeting');
+      await w.say('action item: send the first report');
+      const [old] = commands((await w.say('end the meeting')).cards[0]);
+      w.state.now += later;
+      await w.say('start a meeting');
+      await w.say('action item: call the second customer');
+      await w.say('end the meeting');
+      const pressed = await w.say(old ?? '');
+      expect(status(pressed.cards[0]).title).toBe('I no longer have that action item');
+      expect(w.spies.schedule).not.toHaveBeenCalled();
+    },
+  );
 
   // c-adv 164344 F3: the summary is not lost when the timer of the end cannot be cancelled.
   it.each<[string, (w: ReturnType<typeof world>) => void]>([

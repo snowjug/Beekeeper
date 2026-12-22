@@ -9,7 +9,7 @@ export type ParsedRoutine =
   /** `body` is in lower case, as the words were read: the command gives the note its capitals back. */
   | { action: 'note' | 'action'; body: string }
   | { action: 'show' | 'end' | 'wrap' }
-  /** The button of a meeting summary: a reminder for tomorrow of its action item number `item`, of the meeting that is named by `meeting` ("dec 22 3:00:05 pm"). */
+  /** The button of a meeting summary: a reminder for tomorrow of its action item number `item`, of the meeting that is named by `meeting` ("dec 22 3:00:05.250 pm"). */
   | { action: 'remind'; item: number; meeting: string };
 
 const THE_MEETING = String.raw`(?:(?:a|an|the|my|this|our)\s+)?meeting`;
@@ -38,7 +38,7 @@ const END =
 const WRAP =
   /^(?:(?:wrap\s+up|sum\s+up|summari[sz]e)\s+(?:my\s+|the\s+)?day|(?:(?:give|show)\s+me\s+)?(?:(?:an?|my|the)\s+)?(?:end[\s-]of[\s-](?:the[\s-])?day|day[\s-]end)(?:\s+(?:summary|wrap[\s-]?up|review))?|(?:my\s+)?day\s+wrap[\s-]?up)$/;
 const REMIND =
-  /^remind me about (?:the )?action item (\d{1,3}) of the ([a-z]{3} \d{1,2} \d{1,2}:\d{2}:\d{2} ?[ap]\.?m\.?) meeting$/;
+  /^remind me about (?:the )?action item (\d{1,3}) of the ([a-z]{3} \d{1,2} \d{1,2}:\d{2}:\d{2}\.\d{3} ?[ap]\.?m\.?) meeting$/;
 
 export function parseRoutine(text: string): { slots: ParsedRoutine; score: number } | null {
   const remind = REMIND.exec(text);
