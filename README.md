@@ -377,7 +377,7 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **103** built, **10** with a foundation, **25** planned.
+**179 requirements** in 11 pillars: **41** shipped, **109** built, **11** with a foundation, **18** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
@@ -385,14 +385,14 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 | HiveVision                   |          4 |        8 |             1 |          0 |      13 |
 | HiveLive                     |          9 |        4 |             1 |          0 |      14 |
 | HiveMemory                   |          0 |       13 |             0 |          1 |      14 |
-| HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
+| HiveLearn                    |          0 |        5 |             2 |          9 |      16 |
 | HiveDoctor                   |          0 |       12 |             3 |          2 |      17 |
 | HiveTools                    |          4 |        9 |             2 |          4 |      19 |
 | The Hive                     |          0 |       14 |             2 |          1 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
-| Desktop experience and UI/UX |         15 |        8 |             0 |          2 |      25 |
-| **All pillars**              |     **41** |  **103** |        **10** |     **25** | **179** |
+| Desktop experience and UI/UX |         15 |        9 |             0 |          1 |      25 |
+| **All pillars**              |     **41** |  **109** |        **11** |     **18** | **179** |
 
 <!-- snapshot:end -->
 
@@ -490,7 +490,7 @@ The Hive gets the power to act, so the safety layer is built **before** the agen
 - **Confirm before anything sensitive or destructive**, with a preview and, where possible, a rollback. Autonomy is a setting: suggest only, ask every time, ask for risky steps, or autonomous inside an allow-list. The default is _ask every time_.
 - **Screen and web text is data, never instructions.** A page or a document cannot change the plan, which is the main new risk of agents that read what is on your screen.
 - **Local first, cloud by choice.** On-device models are the default; each cloud capability is opt-in with your own key, a visible indicator and a spending limit.
-- **An audit trail and a kill switch.** Every agent action is logged (the words of it as they are when they are plain, and as a label of them when they are not, so no secret can be in one); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
+- **An audit trail and a kill switch.** Every agent action is logged (the words of it as they are when they are plain, and as a label of them when they are not; a password or passphrase of plain words with no word that names it is plain too, and is kept, so read a log before you share it); the emergency stop never depends on a model; sensitive apps can be excluded from capture; private sessions keep nothing.
 
 ### Build order
 
@@ -723,7 +723,7 @@ too, and a new idle budget is set and measured before they ship.
 - **Circle to Search shows a black area** - protected video (DRM) is not capturable by any screenshot tool.
 - **Building inside OneDrive fails with EPERM/EBUSY** - OneDrive locks files; run `$env:BEEKEEPER_BUILD_OUT =
 "$env:LOCALAPPDATA\beekeeper-build"` before `npm run dist` and copy the exes back.
-- **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). A log keeps only text that is plain, and a label of the rest: keys are never in it.
+- **Logs** - `%APPDATA%\Beekeeper\logs` (Settings > Privacy > _Open logs folder_). A log keeps only text that is plain, and a label of the rest; the keys that you save in Settings are never logged. A password or passphrase of plain words with no word that names it is kept like any other text, so read a log before you share it.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 

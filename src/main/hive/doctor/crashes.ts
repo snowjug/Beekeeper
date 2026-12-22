@@ -51,9 +51,28 @@ function namesOf(names: readonly string[]): string {
     : `${shown.slice(0, -1).join(', ')} and ${shown.at(-1) ?? ''}`;
 }
 
+/** The code that a program crashed with most often, or nothing. */
+const mostOften = (codes: ReadonlyMap<string, number>): string | undefined =>
+  [...codes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0]?.[0];
+
+/** The same in a record of the evidence, which keeps it however few the crashes were (c-adv 062706 F9). */
+const topCode = (codes: ReadonlyMap<string, number>): string => {
+  const code = mostOften(codes);
+  return code === undefined ? '' : `, code ${code}`;
+};
+
+/** What is said of the programs that a finding does not tell one by one: how many of them the evidence has (it has the ten that failed most), and how many it does not. */
+function restOf(rest: readonly Tally[], recorded: ReadonlyMap<Tally, string>): string {
+  const cited = rest.filter((tally) => recorded.has(tally)).length;
+  const left = rest.length - cited;
+  if (left === 0) return `${cited.toString()} more are in the evidence.`;
+  if (cited === 0) return `${left.toString()} more are not listed.`;
+  return `${cited.toString()} more are in the evidence, and ${left.toString()} others are not listed.`;
+}
+
 /** The code that a program crashed with most often, in the words of the table of errors when it is there. */
 function codeWords(codes: ReadonlyMap<string, number>): string {
-  const [code] = [...codes].sort((a, b) => b[1] - a[1] || a[0].localeCompare(b[0]))[0] ?? [];
+  const code = mostOften(codes);
   if (code === undefined) return '';
   const found = lookupValue(Number.parseInt(code.slice(2), 16), false);
   // An exception is a status of the kernel: a code that the table has as something else is not explained as that.
@@ -95,10 +114,15 @@ function tallies(crashes: CrashesReading): { named: Tally[]; unnamed: number } {
   return { named, unnamed };
 }
 
-/** What was read, with the gap of a log that was read only in part when a query reached its limit: a check that found nothing must not then say that there was nothing. */
+/**
+ * What was read, with the gap of a log that was read only in part: a query that reached its limit, or one that did not answer though no gap was said (c-adv 062706 F7). A check
+ * that found nothing must not then say that there was nothing.
+ */
 export function withCutCrashes(crashes: CrashesReading): CrashesReading {
-  if (!crashes.cut || crashes.gaps.some((gap) => gap.part === 'application-log')) return crashes;
-  return { ...crashes, gaps: [...crashes.gaps, { part: 'application-log', code: 'partial' }] };
+  if (!crashes.cut && !crashes.unread) return crashes;
+  if (crashes.gaps.some((gap) => gap.part === 'application-log')) return crashes;
+  const code = crashes.unread ? 'failed' : 'partial';
+  return { ...crashes, gaps: [...crashes.gaps, { part: 'application-log', code }] };
 }
 
 export function analyzeCrashes(input: CrashesInput): RuleOutput[] {
@@ -137,7 +161,7 @@ export function analyzeCrashes(input: CrashesInput): RuleOutput[] {
         id: `ap.${tally.kind}.${(index + 1).toString()}`,
         kind: 'crash',
         label: `${tally.name} ${WORDS[tally.kind].did}`,
-        value: `${least}${times(tally.count, tally.kind)} on ${days(tally.days.size)}, the last ${formatAgo((at - tally.lastAt) / 1000)}`,
+        value: `${least}${times(tally.count, tally.kind)} on ${days(tally.days.size)}, the last ${formatAgo((at - tally.lastAt) / 1000)}${topCode(tally.codes)}`,
         at,
       }),
     );
@@ -162,9 +186,7 @@ export function analyzeCrashes(input: CrashesInput): RuleOutput[] {
       const told = `${tally.name}: ${least}${times(tally.count, kind)} on ${days(tally.days.size)}, the last ${formatAgo((at - tally.lastAt) / 1000)}.`;
       return `${told}${codeWords(tally.codes)}`;
     });
-    if (again.length > SHOWN) {
-      lines.push(`${(again.length - SHOWN).toString()} more are in the evidence.`);
-    }
+    if (again.length > SHOWN) lines.push(restOf(again.slice(SHOWN), recorded));
     const one = again.length === 1;
     const verb = kind === 'crash' ? 'crashing' : 'freezing';
     add({

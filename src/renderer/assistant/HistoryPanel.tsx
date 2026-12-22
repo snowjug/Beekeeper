@@ -104,13 +104,8 @@ export function HistoryPanel() {
             </Button>
           </>
         ) : (
-          <Button
-            size="sm"
-            variant="ghost"
-            icon="trash-can"
-            disabled={history.length === 0 && query === ''}
-            onClick={() => setConfirmClear(true)}
-          >
+          // On when nothing is listed too: a clear also takes away a copy of the file that an earlier one had to leave.
+          <Button size="sm" variant="ghost" icon="trash-can" onClick={() => setConfirmClear(true)}>
             Clear
           </Button>
         )}

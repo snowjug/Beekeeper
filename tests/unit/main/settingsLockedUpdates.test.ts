@@ -161,8 +161,11 @@ function valueAt(settings: unknown, path: string): unknown {
 }
 
 describe('the settings that stand for a file that cannot be read', () => {
-  /** Switched on by default, and off while nothing is known of what the user chose: what the program does by itself on the network or on the disk. */
-  const OFF_WHILE_LOCKED = ['privacy.saveHistory', 'updates.autoUpdate'];
+  /**
+   * Switched on by default, and off while nothing is known of what the user chose: what the program does by itself on the network or on the disk, and a permission that the user may have
+   * taken back (the microphone, GU-01).
+   */
+  const OFF_WHILE_LOCKED = ['privacy.saveHistory', 'updates.autoUpdate', 'voice.microphoneAllowed'];
   /**
    * Switched on by default and kept on: a convenience of this PC that does nothing on the network and nothing by itself (the voice that speaks an answer is the one of this PC, since the engines
    * of the cloud are off by default; the studio shows a capture that the user took; dictation types what the user dictates on its hotkey).
@@ -191,6 +194,11 @@ describe('the settings that stand for a file that cannot be read', () => {
 
   it.each(KEPT_ON)('keep %s on: it is a convenience of this PC', (path) => {
     expect(valueAt(lockedSettings(), path)).toBe(true);
+  });
+
+  // GU-06, GU-07: what hides things from models and pictures is a restriction.
+  it('have the hiding of secrets and the black-out of sensitive programs on', () => {
+    expect(lockedSettings().guardian).toMatchObject({ hideSecrets: true, coverInCaptures: true });
   });
 
   it('keep every cloud service and every agent off, and the engines of the voice on this PC, and the questions to a language model on this PC', () => {

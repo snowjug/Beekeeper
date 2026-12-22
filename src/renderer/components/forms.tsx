@@ -253,6 +253,8 @@ export interface SelectFieldProps {
   options: readonly SelectOption[];
   onChange: (value: string) => void;
   label: string;
+  /** For a visible label of its own that names it (`htmlFor`). */
+  id?: string;
   disabled?: boolean;
   /** Looks disabled but stays focusable and readable (a single fixed choice). */
   readOnly?: boolean;
@@ -265,6 +267,7 @@ export function SelectField({
   options,
   onChange,
   label,
+  id,
   disabled = false,
   readOnly = false,
   fullWidth = false,
@@ -273,6 +276,7 @@ export function SelectField({
   return (
     <div className={`relative ${fullWidth ? 'w-full' : 'w-[240px]'}`}>
       <select
+        id={id}
         aria-label={label}
         aria-describedby={describedBy}
         aria-disabled={readOnly || undefined}

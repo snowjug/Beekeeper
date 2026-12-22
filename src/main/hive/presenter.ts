@@ -44,9 +44,10 @@ export function presentTasks(deps: TaskPresenterDeps): () => void {
 
   return deps.manager.onChange((view, info) => {
     deps.send(view);
-    if (deps.isBarVisible()) return;
+    const visible = deps.isBarVisible();
 
     if (view.question !== undefined) {
+      if (visible) return;
       const key = `${view.id}\u0000${view.question}`;
       if (asked.has(key)) return;
       asked.add(key);
@@ -58,7 +59,9 @@ export function presentTasks(deps: TaskPresenterDeps): () => void {
       return;
     }
     if (isTaskFinished(view.state) && !told.has(view.id)) {
+      // Also an end that the bar showed: a finished task can be sent again (`captureChanged`), and that is no news.
       told.add(view.id);
+      if (visible) return;
       const state = view.state as keyof typeof ENDED_TITLES;
       deps.notify({
         title: ENDED_TITLES[state],

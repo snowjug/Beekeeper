@@ -16,7 +16,7 @@ param(
 
 $Watched = @(
   @{ Log = 'Application'; Provider = 'Application Error'; Ids = @(1000) },
-  @{ Log = 'Application'; Provider = 'Application Hang'; Ids = @(1002) }
+  @{ Log = 'Application'; Provider = 'Application Hang'; Ids = @(1002); Levels = @(1, 2, 3, 4) }
 )
 $Kinds = @{ 1000 = 'crash'; 1002 = 'hang' }
 

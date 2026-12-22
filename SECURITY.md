@@ -216,16 +216,16 @@ architecture is built around "renderers cannot do anything the main process has 
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
   in Settings > Workflows; there too **Delete** and **Delete all…** delete what was kept, **Repair…** and **Start again…** deal with a file that has records that could not be read or
   is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory` and `workflows:startFreshHistory`, the
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
-  `workflows:import` are the settings window's too and are told of below, and each of the eleven
+  `workflows:import` are the settings window's too and are told of below, and each of the twelve
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
   the window closes it). The text of the window is made in the main process from a review of the one frozen copy of the workflow (`reviewWorkflow`: what each
   step does is what the plan of its tool says, never what the workflow says of itself, and a summary that does not fit its line is a step that is not run), and
-  everything that a workflow, a page or a model wrote is on lines that begin with `| ` (nothing that no reader sees, as the gate says it, so that what it keeps by its effect, such as the half-space of Persian, stays; no tab; a line break of the writer on a line of its own,
-  lines of at most 64 characters, broken by character; and a text that its lines show as another, because it has a tab or a line that begins or ends with a blank, is written out once more after them, between quotes), so that a value cannot forge a heading or the line that asks to run, and two texts that the step is given as two are two windows. Nothing is cut: a review is shown over
+  everything that a workflow, a page or a model wrote is on lines that begin with `| ` or, where a line goes on, `|+` (nothing that no reader sees, as the gate says it, so that what it keeps by its effect, such as the half-space of Persian, stays; no tab; a line break of the writer on a line of its own,
+  lines of at most 64 characters, broken by character, with a line that goes on from a line that was too wide marked `|+`, so that nothing is left out where a line is broken; and a text that its lines show as another, because it has a tab, a long run of blanks, or a line that begins or ends with a blank, is written out once more after them, between quotes), so that a value cannot forge a heading or the line that asks to run, and two texts that the step is given as two are two windows. Nothing is cut: a review is shown over
   as many pages as it takes (16 lines each), and one that would take more than twelve is not confirmed, and so is not run or kept. After the last page, in the
   same turn and with nothing to wait for, the mode, the generation of the store and the digest of the workflow are compared with what was shown, and the
   approval is issued, redeemed and handed to the manager, which holds the one slot (`WorkflowService.run`): a workflow that was deleted or cleared, a private
@@ -244,15 +244,23 @@ architecture is built around "renderers cannot do anything the main process has 
   and a file that is damaged is put aside (`.old`) and never deleted. What the page lists of the history is the newest 50 runs, each with the name that its workflow has now (the user's own, shown as text, and none
   for a workflow that is not in the list), one word for how it ended, how many of its steps went well and how long it took, and, for each workflow of the list, the place of the step that was refused, denied or failed
   in the most runs: numbers and words of closed lists, never the digest of a workflow, the id of a step or anything that a step said or was given, and nothing in it is fed back to a planner or changes a workflow
-  (LE-16 is a report). Every step passes the same gate as any task's step, under the
+  (LE-16 is a report). What a run changed can be put back from the row of its workflow (**Undo…**, `workflows:undoRun`, `WorkflowService.undoRun`): the page names a workflow and nothing else; the service
+  holds, in memory only, the id of the task of the last run of each workflow that this session started, counts what Guardian recorded of that task (the register of GU-18, `RollbackRegistry`: only changes that were
+  recorded, the volume, the brightness, a note, a timer), asks in a window of Windows with that number and the name of the workflow as data, and puts back only on a yes, after comparing the mode and the store
+  again in the same turn (`changed` when the workflow was changed or deleted, or a private session or the switch came while the window was open, and a stop closes the window as a no, which the page does not
+  answer; `busy`, with nothing put back, while a task is under way or when one began meanwhile, since the changes of a run that goes on are not all there yet; and, the other way round, no workflow is run (`busy`) while what a run changed is being put back); the register checks that each thing is as the
+  step left it, holds the undo to read-only mode, to the protected places, to the audit log and to the emergency stop, and never puts a change back twice. A stop, or a private session that begins, ends what is
+  being put back: the register begins no change after the one that was stopped (for a private session the service ends the series by the signal that it gave the register), so that no change after either is put
+  back (the page says how many were put back before it). The register keeps nothing on the disk, so a restart forgets it all and the row has no button then, and says nothing of it. No tool of a model calls it; the service does
+  it whatever the switch of the workflows says (the page shows the row only while the switch is on), and it is refused in a private session. Every step passes the same gate as any task's step, under the
   ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
   The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
   step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
-  that a damaged file be put aside, that the history of the runs be deleted, or that a damaged file of the history be put aside: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
-  said. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
+  that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
+  said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
@@ -449,7 +457,8 @@ architecture is built around "renderers cannot do anything the main process has 
   to the memory when it has just shown you a list, and a stop in the same words. The memory is asked first of what is said, so it would have
   forgotten a memory (or asked which one, or said that read-only mode is on) and the stop would never have run. While a task runs, is paused
   or waits for you (the Queen says so), or while a confirmation waits for a click, counts down (a restart, a shutdown, sleep: ten seconds
-  that you can cancel) or runs (the confirmations of the application say so), or while a command that was asked for has not answered yet, or
+  that you can cancel) or runs (the confirmations of the application say so), or while the window in which a workflow is confirmed is open or a change is being put back (what a run of a workflow changed, or a change that
+  you undo in Settings > Guardian), or while a command that was asked for has not answered yet, or
   while the memory is making a change or has one waiting for its turn (what is said to the memory then is made after the change, and `forget that`
   would delete what the change had just kept or listed), a request that is no more than a stop (`stop`, `cancel`,
   `never mind`, `forget that`, as the `stop` command reads them) is not given to the memory: it goes to the `stop` command, typed or

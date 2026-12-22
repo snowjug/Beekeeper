@@ -25,6 +25,7 @@ function open(files: WorkflowFiles) {
   const changes: string[][] = [];
   const file = new HistoryFile({
     files,
+    sha256,
     pause: (ms) => {
       pauses.push(ms);
     },
@@ -130,6 +131,24 @@ describe('the history of runs, over the real file and a fake folder', () => {
     expect(world.history.view()).toMatchObject({ state: 'ready', runs: [] });
     expect(await record(world, 1)).toBe('recorded');
     expect(open(files).history.view().runs).toHaveLength(1);
+  });
+
+  it('puts aside only the damaged file that was seen: a history that was put in its place keeps its name, and is what is shown (c-sec 051311 F1)', async () => {
+    const files = new FakeWorkflowFiles();
+    files.seed(NAME, 'damaged');
+    const world = open(files);
+    expect(world.history.view().state).toBe('damaged');
+    // What a sync or a restore does while the page shows the damaged one.
+    const restored = historyFileText([{ id: 'restored-run-1', ...inputOf(1) }]);
+    files.seed(NAME, restored);
+
+    expect(await world.history.startFresh()).toEqual({ outcome: 'changed' });
+    expect(files.aside).toEqual([]);
+    expect(files.text(NAME)).toBe(restored);
+    expect(world.history.view()).toMatchObject({
+      state: 'ready',
+      runs: [{ id: 'restored-run-1' }],
+    });
   });
 
   it('keeps a file of another version as it is: it is damaged, and is not written over', async () => {

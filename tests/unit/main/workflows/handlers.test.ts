@@ -26,6 +26,7 @@ function setup() {
     startFresh: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
     clearHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
+    undoRun: vi.fn((_id: string, _owner: string) => ({ ok: true, undone: 2, left: 0 })),
   };
   const transfer = {
     exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
@@ -64,6 +65,7 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:saveTask'), `${role} saveTask`).toBe(role === 'assistant');
       expect(canInvoke(role, 'workflows:export'), `${role} export`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:import'), `${role} import`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:undoRun'), `${role} undoRun`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -146,6 +148,31 @@ describe('the IPC of the workflows', () => {
     ]) {
       expect(takes(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('takes the id of a workflow to put back the changes of, and nothing else: what is put back is what Guardian recorded of its last run', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:undoRun', payload).ok;
+    expect(takes({ id: ID })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { id: 'short' },
+      { id: `${ID}\u200b` },
+      { id: 7 },
+      { id: ID, taskId: 'task-1' },
+      { id: ID, count: 3 },
+      { id: ID, entries: ['a'] },
+      { taskId: 'task-1' },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('asks the service to put back what the last run changed as the settings window, for the id that was named, and hands it nothing else', () => {
+    const { call, service } = setup();
+    expect(call('workflows:undoRun', { id: ID })).toEqual({ ok: true, undone: 2, left: 0 });
+    expect(service.undoRun).toHaveBeenCalledTimes(1);
+    expect(service.undoRun).toHaveBeenCalledWith(ID, 'settings');
   });
 
   it('takes nothing to import: no path, no file and no text come from a page, for the user names the file in a window of Windows', () => {

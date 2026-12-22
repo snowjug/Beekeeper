@@ -78,7 +78,7 @@ export interface AssistantServiceDeps {
   queen?: QueenPort | null;
   /**
    * Whether something besides a task of the Queen is under way that a stop would end and that must not be left to the memory: a question
-   * that waits for a click, a restart that counts down, an action that runs (the confirmations of the application). While there is, a
+   * that waits for a click, a restart that counts down, an action that runs (the confirmations of the application), the window of a workflow, or a change that is being put back. While there is, a
    * request that is no more than a stop is the stop, as it is while a task is under way. Not given: nothing is known of them.
    */
   stoppable?: () => boolean;

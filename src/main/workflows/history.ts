@@ -157,20 +157,28 @@ export class WorkflowHistory {
     );
   }
 
-  /** For a file that is damaged: it is put aside (never deleted) and the history begins again. Only a damaged file is: one that is locked or not readable may be fine at the next look. */
+  /**
+   * For a file that is damaged: it is put aside (never deleted) and the history begins again. Only a damaged file is: one that is locked or not readable may be fine at the next look. And only the file
+   * that was seen: one that came in its place keeps its name, the page is told to look again, and what it holds is read at that look.
+   */
   startFresh(): Promise<StartFreshOutcome> {
     return this.locked<StartFreshOutcome>(
       () => {
         if (this.deps.isPrivate()) return { outcome: 'private' };
-        if (this.known().state !== 'damaged') return { outcome: 'not-needed' };
+        const load = this.known();
+        if (load.state !== 'damaged') return { outcome: 'not-needed' };
+        let outcome: 'started' | 'changed' = 'started';
         try {
-          this.deps.file.startFresh();
-        } catch {
-          return { outcome: 'failed' };
+          this.deps.file.startFresh(load.fingerprint);
+        } catch (error) {
+          if (!(error instanceof WorkflowWriteError) || error.kind !== 'refused') {
+            return { outcome: 'failed' };
+          }
+          outcome = 'changed';
         }
-        this.current = { state: 'absent' };
+        this.current = null;
         this.notice();
-        return { outcome: 'started' };
+        return { outcome };
       },
       { outcome: 'failed' },
     );

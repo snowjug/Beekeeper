@@ -74,6 +74,8 @@ export function createAskUser(
       summary: `Asked: ${question}`,
       observation: `The user answered: "${text}"`,
       cards: [],
+      // What the user said is theirs: it does not expire with what a tool found.
+      accounted: true,
     };
   };
 }

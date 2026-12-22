@@ -1,10 +1,11 @@
-import { canonicalJson } from '@shared/hive/workflow';
+import { canonicalJson, type Sha256 } from '@shared/hive/workflow';
 import {
   parseRunRecord,
   WORKFLOW_HISTORY_FILE_VERSION,
   WORKFLOW_HISTORY_LIMITS,
   type RunRecord,
 } from '@shared/hive/workflowHistory';
+import { fingerprintOf, putAsideSeen } from './file';
 import {
   WorkflowWriteError,
   type WorkflowDamage,
@@ -18,6 +19,8 @@ export interface HistoryFileDeps {
    * that are under way, and two of them over one folder would each remove the temporary file of the other's write.
    */
   files: WorkflowFiles;
+  /** The hash of the fingerprint that a damaged file is known by, as for the file of the workflows. */
+  sha256: Sha256;
   /** Waits this many milliseconds with the process held: a look is synchronous, and the tries at the first one are spaced. The real one is `pauseSync` of `diskFiles.ts`. */
   pause: (ms: number) => void;
 }
@@ -42,7 +45,8 @@ function codeOf(error: unknown): string {
 
 /**
  * What opening the file finds, as the file of the workflows does: `locked` and `unavailable` are not known to be bad, so neither is written over, and both are read again at the next look;
- * `damaged` is kept as it is until the user starts fresh. `dropped` is how many records were left out: not a valid run, a repeated id, or more than are kept.
+ * `damaged` is kept as it is until the user starts fresh, and carries the fingerprint of its bytes, so that only the file that was seen is put aside. `dropped` is how many records were left out: not a
+ * valid run, a repeated id, or more than are kept.
  */
 export type HistoryLoad =
   | { readonly state: 'absent' }
@@ -52,7 +56,7 @@ export type HistoryLoad =
       readonly dropped: number;
     }
   | { readonly state: 'locked' }
-  | { readonly state: 'damaged'; readonly reason: WorkflowDamage }
+  | { readonly state: 'damaged'; readonly reason: WorkflowDamage; readonly fingerprint: string }
   | { readonly state: 'unavailable' };
 
 /**
@@ -68,13 +72,17 @@ export interface HistoryFileApi {
    * of the kind `refused`.
    */
   commit(runs: readonly RunRecord[], mayReplace?: () => boolean): Promise<void>;
-  /** Puts the file aside (never deletes it); the next `load` finds nothing. */
-  startFresh(): void;
+  /** Puts the file aside (never deletes it) when it is the damaged file that was seen (see `putAsideSeen`), and refuses otherwise; the next `load` finds nothing. */
+  startFresh(fingerprint: string): void;
   /** Tries again to remove what a write that was cut off left behind, when that is still to do, and does nothing else: it reads no file. */
   retryCleanup?(): void;
 }
 
-const damaged = (reason: WorkflowDamage): HistoryLoad => ({ state: 'damaged', reason });
+const damaged = (reason: WorkflowDamage, bytes: Uint8Array, sha256: Sha256): HistoryLoad => ({
+  state: 'damaged',
+  reason,
+  fingerprint: fingerprintOf(bytes, sha256),
+});
 
 function isObject(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value);
@@ -85,18 +93,20 @@ export function historyFileText(runs: readonly RunRecord[]): string {
   return canonicalJson({ version: WORKFLOW_HISTORY_FILE_VERSION, runs });
 }
 
-function decode(bytes: Uint8Array): HistoryLoad {
-  if (bytes.length > WORKFLOW_HISTORY_LIMITS.fileBytes) return damaged('size');
+function decode(bytes: Uint8Array, sha256: Sha256): HistoryLoad {
+  if (bytes.length > WORKFLOW_HISTORY_LIMITS.fileBytes) return damaged('size', bytes, sha256);
   let data: unknown;
   try {
     data = JSON.parse(new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(bytes));
   } catch {
-    return damaged('parse');
+    return damaged('parse', bytes, sha256);
   }
-  if (!isObject(data)) return damaged('schema');
-  if (data['version'] !== WORKFLOW_HISTORY_FILE_VERSION) return damaged('version');
+  if (!isObject(data)) return damaged('schema', bytes, sha256);
+  if (data['version'] !== WORKFLOW_HISTORY_FILE_VERSION) return damaged('version', bytes, sha256);
   const items = data['runs'];
-  if (Object.keys(data).length !== 2 || !Array.isArray(items)) return damaged('schema');
+  if (Object.keys(data).length !== 2 || !Array.isArray(items)) {
+    return damaged('schema', bytes, sha256);
+  }
   const runs: RunRecord[] = [];
   const ids = new Set<string>();
   for (const item of items as readonly unknown[]) {
@@ -155,12 +165,8 @@ export class HistoryFile implements HistoryFileApi {
     await turn;
   }
 
-  startFresh(): void {
-    try {
-      this.deps.files.moveAside(NAME);
-    } catch {
-      throw new WorkflowWriteError('io', `${NAME} could not be put aside`);
-    }
+  startFresh(fingerprint: string): void {
+    putAsideSeen(this.deps.files, NAME, fingerprint, this.deps.sha256);
     this.writable = null;
   }
 
@@ -177,7 +183,7 @@ export class HistoryFile implements HistoryFileApi {
         this.deps.pause(WAIT_MS * attempt);
         continue;
       }
-      return bytes === null ? { state: 'absent' } : decode(bytes);
+      return bytes === null ? { state: 'absent' } : decode(bytes, this.deps.sha256);
     }
   }
 

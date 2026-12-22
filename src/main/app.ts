@@ -117,6 +117,9 @@ import { createNodeProjectDisk } from './hive/developer/disk';
 import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
+import { createPluginFiles } from './hive/plugins/files';
+import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
+import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { NOT_SAVED, registerCoreHandlers } from './ipc/handlers';
@@ -517,6 +520,13 @@ export function bootstrap(mainDir: string): AppContext {
     changed: (view) => windows.send('settings', 'workflows:changed', view),
     confirm: createElectronConfirm((owner) => windows.get(owner)),
     transfer: createElectronTransferPorts(() => windows.get('settings')),
+    // The register of what can be put back is made further down, after the Queen that the workflows wait for: it is asked for when it is used.
+    undo: () => rollback,
+    // A run is asked for on the page of the settings, and its card, with Pause and Cancel, is in the bar: the bar is put in front as it is for a question of Guardian, and it does not listen.
+    reveal: () => {
+      if (!assistant.isVisible()) assistant.show({ listen: false, source: 'api' });
+      assistant.setPinned(true);
+    },
     newId: randomUUID,
     newToken: () => randomBytes(32).toString('base64url'),
     now: Date.now,
@@ -641,8 +651,12 @@ export function bootstrap(mainDir: string): AppContext {
         },
       active: () => queen?.port.active() ?? false,
     },
-    // A question that waits for a click, a restart that counts down, an action that runs and the window in which a workflow is confirmed are what a stop ends: "forget that" is their stop too.
-    stoppable: () => confirmations.activeCount() > 0 || workflows.confirming(),
+    // A question that waits for a click, a restart that counts down, an action that runs, the window in which a workflow is confirmed and a change that is being put back (what a run changed, or from Settings >
+    // Guardian) are what a stop ends: "forget that" is their stop too.
+    stoppable: () =>
+      confirmations.activeCount() > 0 ||
+      workflows.stoppable() ||
+      rollback.list().some((one) => one.state === 'undoing'),
     emitStream: (event) => windows.send('assistant', 'assistant:stream', event),
     // The bar may show the history (pinned, say) when a task that a request started is over: it is told to read it again.
     historyChanged: () => windows.send('assistant', 'assistant:historyChanged', null),
@@ -925,7 +939,11 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
     logger,
   });
-  rollback.onChange((list) => windows.send('settings', 'guardian:rollbacksChanged', list));
+  rollback.onChange((list) => {
+    windows.send('settings', 'guardian:rollbacksChanged', list);
+    // How many changes of the last run of a workflow can be put back is on the page of the workflows.
+    workflows.undoChanged();
+  });
   privateSession.onChange((on) => {
     if (!on) rollback.forgetPrivate();
   });
@@ -979,6 +997,32 @@ export function bootstrap(mainDir: string): AppContext {
   const pageReader = createWebTools({
     fetcher: createPageFetcher(),
     enabled: () => settings.get().ai.agentReadPages,
+    hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+  });
+  // The plug-ins (AG-17): manifests in the plugins folder of Beekeeper's data, used as far as the user approved them, and only while Settings > AI has them on. What was approved is a file of its own,
+  // which only the main process writes. No code of a plug-in runs: the program asks the site itself, with the same checks as for a page that is read.
+  const pluginPins = new JsonStore<PinsFile>({
+    filePath: join(paths.userData, 'plugin-pins.json'),
+    defaults: emptyPins,
+    parse: parsePinsFile,
+    logger,
+  });
+  const pluginStore = createPluginStore({
+    files: createPluginFiles(join(paths.userData, 'plugins')),
+    pins: pluginPins,
+    logger,
+  });
+  const lookForPlugins = (): void => {
+    if (!settings.get().ai.agentPlugins) return;
+    pluginStore.scan().catch((error: unknown) => {
+      logger.warn('The plug-ins could not be read', failureForLog(error));
+    });
+  };
+  lookForPlugins();
+  const pluginTools = createPluginTools({
+    store: pluginStore,
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentPlugins,
     hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
@@ -1206,7 +1250,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family, pageReader, projectFiles],
+    families: [hiveTools.family, doctor.family, pageReader, projectFiles, pluginTools],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -1383,6 +1427,11 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // Plug-ins were switched on (their folder is read) or off (what is under way stops).
+    if (next.ai.agentPlugins !== previous.ai.agentPlugins) {
+      if (next.ai.agentPlugins) lookForPlugins();
+      else pluginStore.stopAll();
+    }
     // "Remember what the doctor finds" turned, or the doctor did: told to the store, so that what was begun before is not written after.
     if (
       previous.doctor.enabled !== next.doctor.enabled ||
@@ -1485,6 +1534,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageStore.flushSync();
     usageLeftover.flushSync();
     workspacesFile.flushSync();
+    pluginPins.flushSync();
   };
   flushWhenTheSessionEnds({
     windows: () => BrowserWindow.getAllWindows(),
