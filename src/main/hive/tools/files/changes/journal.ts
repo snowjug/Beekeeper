@@ -92,12 +92,13 @@ export interface UndoJournal {
 }
 
 /**
- * Whether a batch has anything left to undo: a file that was moved, or one that may have been (a batch that was cut off), and that is not put back yet. A batch whose every file was refused
- * by the disk, or left out, has nothing to take back, and does not stand in front of the one before it.
+ * Whether a batch has anything left to undo: a file that was moved, or one that may have been (a batch that was cut off), and that is not put back yet, or a folder that an undo that was cut off has
+ * not taken away yet. A batch whose every file was refused by the disk, or left out, has nothing to take back, and does not stand in front of the one before it.
  */
 const undoable = (candidate: UndoBatch): boolean =>
   candidate.state !== 'undone' &&
-  candidate.moves.some((move) => move.state === 'moved' || move.state === 'planned');
+  (candidate.moves.some((move) => move.state === 'moved' || move.state === 'planned') ||
+    (candidate.state === 'partly-undone' && candidate.madeFolders.length > 0));
 
 export function createUndoJournal(deps: UndoJournalDeps): UndoJournal {
   const inMemory = new Map<string, UndoBatch>();

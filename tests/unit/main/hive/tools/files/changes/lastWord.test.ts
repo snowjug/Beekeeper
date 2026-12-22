@@ -205,6 +205,47 @@ describe('the last word, right before a file is touched', () => {
     expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\a.pdf`);
     expect(asked).toBe(0);
     expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+
+    // c-wire 182529 F1: the folder is still to be taken away, by another undo once the reason is gone.
+    expect(world.changes.lastChange()).toMatchObject({ id: last.id, files: 0 });
+    world.hold.reason = null;
+    world.ops.afterMove = null;
+    expect(await world.changes.undo(last.id, world.signal)).toEqual({
+      ok: true,
+      restored: 0,
+      left: 0,
+      stoppedBy: null,
+    });
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(false);
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
+  it('takes away in the next undo the folders that a stop left, and keeps the record on the disk for it', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, OCTOBER);
+    world.ops.file(`${DOWNLOADS}\\b.jpg`, KB, OCTOBER);
+    const plan = await planFor(world, 'kind-and-month');
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    const stop = new AbortController();
+    world.ops.onCall = (call) => {
+      if (call === 'removeFolderIfEmpty') stop.abort();
+    };
+    await world.changes.undo(last.id, stop.signal);
+    expect(world.storage.state.file.batches[0]?.state).toBe('partly-undone');
+    expect(world.changes.lastChange()).toMatchObject({ id: last.id, files: 0 });
+    world.ops.onCall = null;
+    await world.changes.undo(last.id, world.signal);
+    expect(world.ops.paths().filter((path) => path.startsWith(`${DOWNLOADS}\\`))).toEqual([
+      `${DOWNLOADS}\\a.pdf`,
+      `${DOWNLOADS}\\b.jpg`,
+    ]);
+    expect(world.storage.state.file.batches[0]).toMatchObject({
+      state: 'undone',
+      madeFolders: [],
+    });
+    expect(world.changes.lastChange()).toBeNull();
   });
 
   it('does not look at the next file once a stop has come between two files that are put back', async () => {

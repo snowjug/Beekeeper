@@ -302,23 +302,38 @@ export const undoFileChangesCommand = defineCommand<UndoSlots>({
     let result: UndoOutcome | undefined;
     const files = `${String(last.files)} ${last.files === 1 ? 'file' : 'files'}`;
     const renamed = last.kind === 'rename';
-    const title = renamed
-      ? `Put back the old names of ${files} in ${folder}?`
-      : `Put back ${files} in ${folder}?`;
+    // An undo that was cut off after the files were back left folders that the sorting made: what is asked about then is those.
+    const foldersOnly = last.files === 0;
+    const title = foldersOnly
+      ? `Remove the empty folders that the sorting made in ${folder}?`
+      : renamed
+        ? `Put back the old names of ${files} in ${folder}?`
+        : `Put back ${files} in ${folder}?`;
     // The question is about this change, and the yes is for it: when another is the last by then, nothing is put back.
     const asked = last.id;
     const question = ctx.services.confirm.request({
       action: 'file-changes',
       title,
-      detail: renamed
-        ? 'They get the names that they had. A file that changed since, or whose old name is taken, keeps the name that it has.'
-        : 'They go back where they were. A file that changed since, or whose old place is taken, stays where it is.',
-      confirmLabel: renamed ? 'Put the names back' : 'Put them back',
+      detail: foldersOnly
+        ? 'The files are back where they were. Only folders that the sorting made, and that are empty, are removed.'
+        : renamed
+          ? 'They get the names that they had. A file that changed since, or whose old name is taken, keeps the name that it has.'
+          : 'They go back where they were. A file that changed since, or whose old place is taken, stays where it is.',
+      confirmLabel: foldersOnly
+        ? 'Remove the folders'
+        : renamed
+          ? 'Put the names back'
+          : 'Put them back',
       danger: false,
       run: async (signal) => {
         result = await changes.undo(asked, signal);
       },
-      outcome: () => (result === undefined ? undefined : undoneCard(ctx, result)),
+      outcome: () => {
+        if (result === undefined) return undefined;
+        const after = changes.lastChange();
+        const left = after?.id === asked && after.files === 0;
+        return undoneCard(ctx, result, left ? 'left' : foldersOnly ? 'cleared' : undefined);
+      },
     });
     return { cards: [question], speech: `${title} Please confirm on the screen.`, pin: true };
   },

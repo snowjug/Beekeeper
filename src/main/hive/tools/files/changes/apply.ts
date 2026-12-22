@@ -388,6 +388,8 @@ export async function undoBatch(
   let left = 0;
   let stranded = 0;
   let stoppedBy: Undone['stoppedBy'] = null;
+  /** Whether every folder that the change made has been looked at: when a stop, a hold or a disk that fails cuts that off, the rest is for another undo. */
+  let cleared = batch.kind !== 'organize';
   const stays = (folder: string): Promise<boolean> =>
     folderStaysInside(ops, env.places, batch.root, batch.rootReal, folder);
   /** A file that waits under its name, taken back to the name that it had, tried again while it is held. */
@@ -539,18 +541,31 @@ export async function undoBatch(
     }
     // A change that renamed files made no folder: a record that says it did is not one that this engine wrote, and nothing is taken away for it.
     if (stoppedBy === null && batch.kind === 'organize') {
+      let cut = false;
       for (const path of [...batch.madeFolders].reverse()) {
         // Only the folder that the change made, and only while it is still a plain folder of the folder that was sorted: the record may not make the engine take away a folder anywhere else. And not
         // once a stop or a reason to hold has come: nothing on the disk is changed after that.
-        if (!proceed()) break;
+        if (!proceed()) {
+          cut = true;
+          break;
+        }
         if (!(await isMadeByChange(ops, batch, path))) continue;
         if (!(await stays(path))) continue;
-        if ((await ops.removeFolderIfEmpty(path, proceed)) === 'held') break;
+        const removal = await ops.removeFolderIfEmpty(path, proceed);
+        if (removal === 'held') {
+          cut = true;
+          break;
+        }
+        if (removal === 'removed' || removal === 'missing') {
+          batch.madeFolders = batch.madeFolders.filter((made) => made !== path);
+        }
       }
+      cleared = !cut;
     }
   } finally {
     const open = batch.moves.some((move) => move.state === 'moved' || move.state === 'planned');
-    batch.state = open ? 'partly-undone' : 'undone';
+    // Folders that were not looked at yet are still to be undone.
+    batch.state = open || (!cleared && batch.madeFolders.length > 0) ? 'partly-undone' : 'undone';
     await env.journal.save(batch);
   }
   return { restored, left, ...(stranded > 0 ? { stranded } : {}), stoppedBy };

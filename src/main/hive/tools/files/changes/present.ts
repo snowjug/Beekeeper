@@ -724,8 +724,14 @@ export function appliedCard(
   });
 }
 
+/**
+ * What is known of the folders that the sorting made after an undo, when there is something to say of them: some are still to be taken away (`left`), or the undo was only for them and none is
+ * (`cleared`).
+ */
+export type UndoFolders = 'left' | 'cleared';
+
 /** What taking the last change back came to. */
-export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
+export function undoneCard(ctx: RunContext, outcome: UndoOutcome, folders?: UndoFolders): Card {
   if (!outcome.ok) {
     switch (outcome.reason) {
       case 'nothing':
@@ -786,16 +792,30 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
       ? `${underTheName(stranded)}: say "undo" again to put ${stranded === 1 ? 'it' : 'them'} back.`
       : '',
     stoppedBy === null ? '' : 'I stopped early: say "undo" again to put back the rest.',
+    folders === 'left' && stoppedBy === null && restored + left > 0
+      ? 'Some empty folders that the sorting made are still there: say "undo" again to remove them.'
+      : '',
   ]
     .filter((part) => part !== '')
     .join(' ');
   // Every file was where it was already (a putting back that was cut off had done it): there was nothing to move, and nothing is wrong.
   if (restored === 0 && left === 0 && stoppedBy === null) {
+    if (folders === 'left') {
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'info',
+        title: 'Some empty folders are still there',
+        detail: 'Say "undo" again to remove the folders that the sorting made.',
+      });
+    }
     return statusCard(ctx, {
       tone: 'neutral',
       icon: 'check',
-      title: 'The files are where they were',
-      detail: 'Nothing needed to be moved.',
+      title: folders === 'cleared' ? 'Nothing more to put back' : 'The files are where they were',
+      detail:
+        folders === 'cleared'
+          ? 'The folders that the sorting made, and that were empty, were removed.'
+          : 'Nothing needed to be moved.',
     });
   }
   return statusCard(ctx, {
