@@ -7,6 +7,7 @@ import { waitingPathOf } from '@shared/hive/tools/waitingName';
 import {
   checkRoot,
   folderStaysInside,
+  hiddenOrInCloud,
   isUnknown,
   onlyCase,
   placeIsFree,
@@ -218,12 +219,14 @@ export async function applyPlan(
         move.state = 'skipped';
         continue;
       }
-      // The folder that it goes into is looked at again, as it is now: one that was moved away, made a link, or found to be in a protected place since the files before it went in takes no more.
-      // For a file that is only given another name that is the sorted folder itself: still where it really was, not protected, and on this PC.
+      // The folder that it goes into is looked at again, as it is now: one that was moved away, made a link, hidden, or found to be in a protected place since the files before it went in takes no
+      // more. For a file that is only given another name that is the sorted folder itself: still where it really was, not protected, and on this PC.
+      const into = win32.dirname(move.to);
       const stays =
         plan.kind === 'rename'
           ? (await checkRoot(ops, env.places, plan.root, rootReal)).ok
-          : await folderStaysInside(ops, env.places, plan.root, rootReal, win32.dirname(move.to));
+          : (await folderStaysInside(ops, env.places, plan.root, rootReal, into)) &&
+            !(await hiddenOrInCloud(ops, plan.root, into));
       if (!stays) {
         move.state = 'skipped';
         continue;
