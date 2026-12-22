@@ -217,19 +217,23 @@ export interface FakePlatform extends StudioPlatform {
   emitDisplayChange: () => void;
   displayList: DisplayInfo[];
   dark: { value: boolean };
+  /** The accent and the number of the look that the platform tells (the scheme is `dark`). */
+  look: { accent: string; seq: number };
 }
 
 export function createFakePlatform(): FakePlatform {
   const listeners = new Set<() => void>();
   const notices: Notice[] = [];
   const dark = { value: false };
+  const look = { accent: '#ffb300', seq: 1 };
   const platform: FakePlatform = {
     notices,
     displayList: [DISPLAY],
     dark,
+    look,
     cursorDisplay: vi.fn(() => DISPLAY),
     displays: () => platform.displayList,
-    isDark: () => dark.value,
+    appearance: () => ({ theme: dark.value ? 'dark' : 'light', ...look }),
     onDisplayChange(listener) {
       listeners.add(listener);
       return () => {

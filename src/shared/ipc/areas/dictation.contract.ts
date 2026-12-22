@@ -13,6 +13,9 @@ export interface DictationStart {
   maxSeconds: number;
   earcons: boolean;
   theme: 'light' | 'dark';
+  /** The base colour of the accent and the number of the look that this and `theme` are of (`Appearance`). */
+  accent: string;
+  appearanceSeq: number;
   /** Accelerator that finishes the dictation (shown in the hint); null when it is not registered. */
   hotkey: string | null;
 }

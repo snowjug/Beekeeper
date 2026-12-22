@@ -42,6 +42,9 @@ export interface StudioSession {
   glowFrame: boolean;
   dismissAfterSeconds: number;
   theme: 'light' | 'dark';
+  /** The base colour of the accent and the number of the look that this and `theme` are of (`Appearance`). */
+  accent: string;
+  appearanceSeq: number;
 }
 
 export type StudioAssistTask = 'text' | 'sensitive';

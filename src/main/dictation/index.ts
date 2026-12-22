@@ -1,4 +1,4 @@
-import { BrowserWindow, globalShortcut, nativeTheme } from 'electron';
+import { BrowserWindow, globalShortcut } from 'electron';
 import type { FeatureDeps } from '../features/types';
 import { createElectronClipboard } from './clipboard.electron';
 import { DictationController } from './controller';
@@ -61,7 +61,7 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
       const entry = ctx.hotkeys.status().dictation;
       return entry.registered ? entry.accelerator : null;
     },
-    theme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
+    appearance: () => ctx.appearance.current(),
     clipboard,
   });
 

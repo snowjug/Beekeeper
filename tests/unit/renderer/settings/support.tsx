@@ -104,6 +104,8 @@ export function makeInfo(overrides: Partial<AppInfo> = {}): AppInfo {
     portable: false,
     material: 'mica',
     theme: 'dark',
+    accent: '#ffb300',
+    appearanceSeq: 1,
     role: 'settings',
     osBuild: 26100,
     userDataPath: 'C:\\Users\\tester\\AppData\\Roaming\\Beekeeper',
