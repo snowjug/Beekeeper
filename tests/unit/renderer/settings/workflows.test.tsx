@@ -3100,6 +3100,18 @@ describe('Workflows page: what a workflow is offered at besides a time (LE-08)',
       ),
     ).toBeInTheDocument();
     off.stop();
+    document.body.innerHTML = '';
+
+    const lost = await mount({
+      offers: true,
+      main: one({ trigger: { ...DOWNLOADS, unwatched: true } }),
+    });
+    expect(
+      await screen.findByText(
+        `It is to be offered ${DOWNLOADS.words}, but that folder cannot be watched just now. Beekeeper keeps trying.`,
+      ),
+    ).toBeInTheDocument();
+    lost.stop();
   });
 
   it('opens the window of the folders, says that it waits, and says under the workflow that the trigger was saved', async () => {

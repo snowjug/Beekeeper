@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Trigger } from '@shared/hive/workflowTrigger';
 import {
   FOLDER_RETRY_MS,
@@ -32,6 +32,7 @@ function world() {
     wait: null as Promise<void> | null,
   };
   const told: string[] = [];
+  const changes = vi.fn();
   const logger = createFakeLogger();
   const watch = new TriggerWatch({
     now: () => now,
@@ -57,6 +58,7 @@ function world() {
       return screen.windows === null ? null : [...screen.windows];
     },
     happened: (id) => told.push(id),
+    changed: changes,
     logger,
   });
   /** Moves the clock on, running each timer that is due on the way, and what it starts. */
@@ -79,7 +81,7 @@ function world() {
     watched.get(path)?.happened();
     await pass(FOLDER_SETTLE_MS);
   };
-  return { watch, pass, put, watched, files, broken, screen, told, logger, timers };
+  return { watch, pass, put, watched, files, broken, screen, told, changes, logger, timers };
 }
 
 describe('a folder of a trigger', () => {
@@ -212,6 +214,33 @@ describe('a folder of a trigger', () => {
     w.watched.get('/in')?.failed();
     w.watch.set([], true);
     expect(w.timers.size).toBe(0);
+  });
+
+  it('says which folders cannot be watched, and tells when that changes (c-wire 183321 F4)', async () => {
+    const w = world();
+    w.broken.watch.add('/gone');
+    w.watch.set(
+      [
+        ['wf-1', folder('/gone')],
+        ['wf-2', folder('/in')],
+      ],
+      true,
+    );
+    expect([...w.watch.unwatched()]).toEqual(['/gone']);
+    expect(w.changes).toHaveBeenCalledTimes(1);
+    // A try that fails again tells nothing new.
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.changes).toHaveBeenCalledTimes(1);
+    w.broken.watch.clear();
+    await w.pass(FOLDER_RETRY_MS * 2);
+    expect(w.watch.unwatched().size).toBe(0);
+    expect(w.changes).toHaveBeenCalledTimes(2);
+    w.watched.get('/in')?.failed();
+    expect([...w.watch.unwatched()]).toEqual(['/in']);
+    expect(w.changes).toHaveBeenCalledTimes(3);
+    w.watch.set([], true);
+    expect(w.watch.unwatched().size).toBe(0);
+    expect(w.changes).toHaveBeenCalledTimes(4);
   });
 
   it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {

@@ -75,13 +75,20 @@ function fakeTransfer() {
   return { ports, saves, opens, files };
 }
 
-function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean } = {}) {
+function make(
+  start: {
+    enabled?: boolean;
+    history?: boolean;
+    isPrivate?: boolean;
+    files?: FakeWorkflowFiles;
+  } = {},
+) {
   const mode = {
     enabled: start.enabled ?? true,
     history: start.history ?? true,
     isPrivate: start.isPrivate ?? false,
   };
-  const files = new FakeWorkflowFiles();
+  const files = start.files ?? new FakeWorkflowFiles();
   const views: WorkflowsView[] = [];
   const windows = fakeWindows();
   const transfers = fakeTransfer();
@@ -1105,6 +1112,29 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     expect([...w.watched.watched]).toEqual([FOLDER]);
     w.workflows.dispose();
     expect(w.watched.watched.size).toBe(0);
+    expect(w.clock.timers).toHaveLength(0);
+  });
+
+  it('watches for the triggers once the file of the workflows, held by another program at the start, can be read (c-wire 183321 F3)', async () => {
+    const before = make();
+    attached(before);
+    await before.workflows.store.save(workflowOf(1));
+    before.workflows.dispose();
+
+    const files = before.files;
+    files.readFails = Object.assign(new Error('busy'), { code: 'EBUSY' });
+    const w = make({ files });
+    w.triggers.file = { version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: FOLDER } } };
+    attached(w);
+    expect(w.workflows.store.view().state).toBe('locked');
+    expect(w.watched.watched.size).toBe(0);
+    w.clock.timers.shift()?.run();
+    expect(w.watched.watched.size).toBe(0);
+    files.readFails = null;
+    w.clock.timers.shift()?.run();
+    expect([...w.watched.watched]).toEqual([FOLDER]);
+    expect(w.views.at(-1)?.state).toBe('ready');
+    w.workflows.dispose();
     expect(w.clock.timers).toHaveLength(0);
   });
 });

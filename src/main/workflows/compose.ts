@@ -327,6 +327,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         triggers,
         armTriggers: () => armTriggers(),
         chooseFolder: deps.chooseFolder,
+        unwatched: (path) => watch?.unwatched().has(path) === true,
         programs: async () => {
           const windows = await deps.watch.windows(new Set());
           if (windows === null) return [];
@@ -344,6 +345,8 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         clearTimer: clock.clearTimer,
         ...deps.watch,
         happened: (id) => offers?.happened(id),
+        // The page says which folder cannot be watched.
+        changed: publish,
         logger: deps.logger,
       });
       armTriggers = () => {
@@ -387,12 +390,31 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         armTriggers();
         publish();
       });
+      // The file of the workflows as well: the triggers are armed by the names that it gives, and no one else looks again when it could not be read.
+      const readable = (): boolean => {
+        const { state } = store.view();
+        return state !== 'locked' && state !== 'unavailable';
+      };
+      let named = readable();
       looks = new Backoff({
-        look: () => deps.schedules.isReady?.() !== false && deps.triggers.isReady?.() !== false,
+        look: () => {
+          const workflows = readable();
+          if (workflows && !named) {
+            named = true;
+            prune();
+            armTriggers();
+            publish();
+          }
+          return (
+            workflows && deps.schedules.isReady?.() !== false && deps.triggers.isReady?.() !== false
+          );
+        },
         setTimer: clock.setTimer,
         clearTimer: clock.clearTimer,
       });
-      if (deps.schedules.isReady?.() === false || deps.triggers.isReady?.() === false) looks.arm();
+      if (!named || deps.schedules.isReady?.() === false || deps.triggers.isReady?.() === false) {
+        looks.arm();
+      }
       transfer = new WorkflowTransfer({
         store,
         describe,

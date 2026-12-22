@@ -197,6 +197,8 @@ function world(
     isPrivate: () => mode.isPrivate,
   });
   const modeChanged = vi.fn(() => realStore.modeChanged());
+  /** The folders of triggers that cannot be watched now. */
+  const unwatched = new Set<string>();
   const saving: { override: (() => Promise<SaveOutcome>) | null } = { override: null };
   const store = {
     view: () => realStore.view(),
@@ -302,6 +304,7 @@ function world(
       programs.next === null
         ? Promise.reject(new Error('no list'))
         : Promise.resolve(programs.next),
+    unwatched: (path) => unwatched.has(path),
     reads: (words) => own.has(words.toLowerCase()),
     notice,
     logger,
@@ -341,6 +344,7 @@ function world(
     offers,
     triggers,
     armTriggers,
+    unwatched,
     folder,
     programs,
     recorder,
@@ -3844,6 +3848,12 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
       words: 'when a new file is in “Downloads”',
     });
     expect(JSON.stringify(view)).not.toContain('Users');
+    w.unwatched.add(FOLDER);
+    expect(w.service.view().workflows[0]?.trigger).toEqual({
+      kind: 'folder',
+      words: 'when a new file is in “Downloads”',
+      unwatched: true,
+    });
   });
 
   it('keeps nothing when no folder is chosen, and opens one window of the folders at a time', async () => {

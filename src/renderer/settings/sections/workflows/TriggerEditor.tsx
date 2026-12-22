@@ -121,9 +121,11 @@ export function TriggerEditor({
             dir="auto"
             className="min-w-0 text-[12px] leading-[18px] text-fg-muted [overflow-wrap:anywhere]"
           >
-            {offering
-              ? `Offered ${item.trigger.words}.`
-              : `It would be offered ${item.trigger.words}. Turn the offers on above to be told.`}
+            {!offering
+              ? `It would be offered ${item.trigger.words}. Turn the offers on above to be told.`
+              : item.trigger.unwatched === true
+                ? `It is to be offered ${item.trigger.words}, but that folder cannot be watched just now. Beekeeper keeps trying.`
+                : `Offered ${item.trigger.words}.`}
           </p>
         )}
         <Button

@@ -189,6 +189,8 @@ export interface WorkflowServiceDeps {
   /** The window of Windows in which the user chooses the folder of a trigger (its path, or null when nothing was chosen), and the programs that have a window now. */
   chooseFolder: () => Promise<string | null>;
   programs: () => Promise<readonly string[]>;
+  /** Whether this folder of a trigger cannot be watched just now (it is tried again after a while). */
+  unwatched: (folder: string) => boolean;
   /** Whether Beekeeper reads these words as something of its own (a command, a stop, a request to the memory), so that they cannot be the phrase of a workflow. */
   reads: (words: string) => boolean;
   /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
@@ -429,6 +431,9 @@ export class WorkflowService {
                 kind: trigger.kind,
                 words: triggerWords(trigger),
                 ...(trigger.kind === 'program' ? { program: trigger.program } : {}),
+                ...(trigger.kind === 'folder' && this.deps.unwatched(trigger.folder)
+                  ? { unwatched: true as const }
+                  : {}),
               },
             }),
         ...(failing === null ? {} : { failing }),

@@ -46,6 +46,8 @@ export interface TriggerWatchDeps {
   windows: (programs: ReadonlySet<string>) => Promise<readonly SeenWindow[] | null>;
   /** The trigger of this workflow happened. */
   happened: (workflowId: string) => void;
+  /** Which folders cannot be watched changed (`unwatched`). */
+  changed?: () => void;
   logger: Logger;
 }
 
@@ -64,6 +66,8 @@ export class TriggerWatch {
   private wantedFolders: ReadonlySet<string> = new Set();
   private retry: unknown = null;
   private retryMs = FOLDER_RETRY_MS;
+  /** The unwatched folders as they were last told. */
+  private reported = '';
   private look: unknown = null;
   private looking = false;
   private seen: Set<string> | null = null;
@@ -89,6 +93,11 @@ export class TriggerWatch {
 
   dispose(): void {
     this.set([], false);
+  }
+
+  /** The folders that are wanted and cannot be watched now. */
+  unwatched(): ReadonlySet<string> {
+    return new Set([...this.wantedFolders].filter((path) => !this.folders.has(path)));
   }
 
   private programs(): ReadonlySet<string> {
@@ -136,8 +145,9 @@ export class TriggerWatch {
 
   /** While a wanted folder is not watched, it is tried again after a while; once all are, nothing waits. */
   private tryLater(): void {
-    const missing = [...this.wantedFolders].some((path) => !this.folders.has(path));
-    if (!missing) {
+    const missing = this.unwatched();
+    this.report(missing);
+    if (missing.size === 0) {
       if (this.retry !== null) this.deps.clearTimer(this.retry);
       this.retry = null;
       this.retryMs = FOLDER_RETRY_MS;
@@ -149,6 +159,13 @@ export class TriggerWatch {
       this.watchMissing();
     }, this.retryMs);
     this.retryMs = Math.min(this.retryMs * 2, FOLDER_RETRY_MOST_MS);
+  }
+
+  private report(missing: ReadonlySet<string>): void {
+    const told = [...missing].sort().join('\n');
+    if (told === this.reported) return;
+    this.reported = told;
+    this.deps.changed?.();
   }
 
   private closeFolder(path: string, folder: Folder): void {

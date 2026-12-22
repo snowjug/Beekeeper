@@ -26,6 +26,8 @@ export interface WorkflowItem extends WorkflowSummary {
     readonly kind: 'folder' | 'program';
     readonly words: string;
     readonly program?: string;
+    /** Its folder cannot be watched just now, so nothing is offered at it until it can be again. */
+    readonly unwatched?: true;
   };
   /** A time or a trigger may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
   readonly schedulable: boolean;
