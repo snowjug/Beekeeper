@@ -808,6 +808,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
                 onExport={exportOne}
                 onUndo={undoOne}
                 onStop={stopEverything}
+                puttingBack={view.puttingBack}
                 onDelete={deleteOne}
                 onPhrase={setPhrase}
                 onSchedule={setSchedule}

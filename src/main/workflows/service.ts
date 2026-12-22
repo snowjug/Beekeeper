@@ -442,6 +442,7 @@ export class WorkflowService {
       history: this.historyPage(history, names),
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
+      puttingBack: this.puttingBack(),
       offersPaused: this.deps.offers.paused(),
       recording: this.deps.recorder.view(),
     };
@@ -1179,6 +1180,8 @@ export class WorkflowService {
       // it ended is answered as stopped.
       const stopping = new AbortController();
       this.undoing = stopping;
+      // The page is told that the question is answered and the putting back is under way.
+      this.deps.changed();
       // What was asked about may be another number by now (another window's putting back, a change that was forgotten): what is left is counted against what is there as the series begins.
       const asked = this.undoable(taskId);
       let results: UndoResult[];
@@ -1186,6 +1189,7 @@ export class WorkflowService {
         results = await this.deps.undo.undoTask(taskId, { signal: stopping.signal });
       } finally {
         this.undoing = null;
+        this.deps.changed();
       }
       if (results.length === 0) return undoRefused('not-needed');
       const undone = results.filter((one) => one.ok).length;

@@ -201,6 +201,8 @@ export interface WorkflowsView extends Omit<WorkflowStoreView, 'workflows'> {
   readonly confirming: boolean;
   /** A model is being asked for a workflow from what the user wrote (LE-05): a second request is not made until it has answered. */
   readonly drafting: boolean;
+  /** What a run changed is being put back now (LE-15): the question is answered, and only Stop ends it. */
+  readonly puttingBack: boolean;
   /** An emergency stop holds back the offers of the workflows that have a time, until the offers are turned on again (LE-07). */
   readonly offersPaused: boolean;
   /** What is being watched, or waits to be reviewed (LE-01, LE-02); null when there is no recording. */

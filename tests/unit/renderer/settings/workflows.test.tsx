@@ -137,6 +137,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     confirming: false,
     drafting: false,
     offersPaused: false,
+    puttingBack: false,
     recording: null,
     ...over,
   };
@@ -2044,6 +2045,33 @@ describe('Workflows page: Undo', () => {
     await user.click(undoButton('Workflow 1'));
     await user.click(await screen.findByRole('button', { name: 'Stop' }));
     await waitFor(() => expect(toastTitles()).toContain('Not everything could be stopped'));
+    await act(async () => {
+      held.open();
+      await held.promise;
+    });
+    h.stop();
+  });
+
+  it('says that the changes are being put back, not that a window waits, once the question is answered (c-cor 092836 F2)', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { undoable: 1 })] }),
+      handlers: undoing(async () => {
+        await held.promise;
+        return { ok: true, undone: 1, left: 0 };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(undoButton('Workflow 1'));
+    expect(await screen.findByRole('status')).toHaveTextContent('Waiting for you in the window');
+    h.emit(
+      'workflows:changed',
+      view({ workflows: [workflow(1, { undoable: 1 })], puttingBack: true }),
+    );
+    expect(screen.getByRole('status')).toHaveTextContent(
+      'Putting back what the run changed: Esc or Stop ends it.',
+    );
     await act(async () => {
       held.open();
       await held.promise;

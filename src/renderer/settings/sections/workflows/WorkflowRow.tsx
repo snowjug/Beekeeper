@@ -49,6 +49,8 @@ export interface WorkflowRowProps {
   onUndo: (item: WorkflowItem) => Promise<void>;
   /** A stop, which ends what is being put back. */
   onStop: () => void;
+  /** What the last run changed is being put back now: the question is answered. */
+  puttingBack: boolean;
   /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
   onDelete: (item: WorkflowItem) => Promise<void>;
   /** Gives the workflow a phrase (a voice command), or takes it away; resolves to whether it was done. */
@@ -94,6 +96,7 @@ export function WorkflowRow({
   onExport,
   onUndo,
   onStop,
+  puttingBack,
   onDelete,
   onPhrase,
   onSchedule,
@@ -427,11 +430,19 @@ export function WorkflowRow({
       ) : undoing ? (
         <div className="flex items-center justify-between gap-3">
           <div className="min-w-0 text-[12px] leading-[18px] text-fg-muted">
-            <p id={formId} role="status">
-              Waiting for you in the window of Windows that asks whether to put back what the run
-              changed.
-            </p>
-            <p>Once you say yes it is put back: Esc or Stop ends it.</p>
+            {puttingBack ? (
+              <p id={formId} role="status">
+                Putting back what the run changed: Esc or Stop ends it.
+              </p>
+            ) : (
+              <>
+                <p id={formId} role="status">
+                  Waiting for you in the window of Windows that asks whether to put back what the
+                  run changed.
+                </p>
+                <p>Once you say yes it is put back: Esc or Stop ends it.</p>
+              </>
+            )}
           </div>
           <Button size="sm" onClick={onStop}>
             Stop

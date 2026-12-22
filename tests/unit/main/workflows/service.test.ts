@@ -1110,6 +1110,30 @@ describe('putting back what the last run of a workflow changed', () => {
     });
   });
 
+  it('tells the page once the question is answered that the changes are being put back, and when that is over (c-cor 092836 F2)', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.undo.entries = [changeOf(1, 'task-1')];
+    await ran(w, id);
+    let done: () => void = () => undefined;
+    w.undo.gate = new Promise((resolve) => (done = resolve));
+    const before = w.windows.opened.length;
+    const asked = w.service.undoRun(id, 'settings');
+    await flush();
+    expect(w.service.view().puttingBack).toBe(false);
+
+    w.changed.mockClear();
+    w.windows.press(before, true);
+    await flush();
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.service.view().puttingBack).toBe(true);
+    w.changed.mockClear();
+    done();
+    await asked;
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.service.view().puttingBack).toBe(false);
+  });
+
   it('asks in a native window over the settings window, with how many changes there are and the name of the workflow as data, and puts back what that task changed, and only it, on a yes', async () => {
     const w = world();
     const id = await w.keep(1);
