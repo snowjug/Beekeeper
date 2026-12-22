@@ -86,6 +86,8 @@ export type CaptureFailure = {
   reason:
     | WorkspaceRefusal
     | SaveFailure
+    /** The workspace that the person agreed to replace was changed or deleted since they were asked. */
+    | 'changed'
     /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
     | 'windows-off'
     /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
@@ -165,12 +167,15 @@ export interface Workspaces {
   /** Keeps a workspace: a new one, or the one that `id` names changed. */
   save(input: unknown, options?: { replace?: boolean }): SaveOutcome;
   remove(id: string): RemoveOutcome;
-  /** Makes a workspace of the windows that are on the screen, and keeps it. */
+  /**
+   * Makes a workspace of the windows that are on the screen, and keeps it. `replacing` is the workspace that a person agreed to put it in the place of: it is replaced only while it is what they were shown, when the
+   * windows are kept, and nothing is kept otherwise (`changed`).
+   */
   capture(
     name: string,
     ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
     signal: AbortSignal,
-    options?: { replace?: boolean },
+    options?: { replacing?: Workspace },
   ): Promise<CaptureOutcome>;
   /**
    * Starts a workspace. `asked` is what a yes is given to: the workspace is started only when it is that, as it is kept now, and when the switch and the mode have not turned off since
@@ -254,6 +259,10 @@ const SHARED_BY_MANY: ReadonlySet<string> = new Set(['mmc']);
 /** Whether two apps are the same: what an app is started by (the file of a shortcut, the package of a packaged app, the file of a built-in app) names one. */
 const sameApp = (one: InstalledAppRef, other: InstalledAppRef): boolean =>
   one.target === other.target;
+
+/** Whether two workspaces are the same: the same id, name and items in the same order. */
+const same = (one: Workspace, other: Workspace): boolean =>
+  one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
 
 export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   const logger = deps.logger ?? silentLogger;
@@ -396,7 +405,7 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     name: string,
     ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
     caller: AbortSignal,
-    options: { replace?: boolean } = {},
+    { replacing }: { replacing?: Workspace } = {},
   ): Promise<CaptureOutcome> {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
@@ -407,7 +416,11 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     if (!WorkspaceSchema.shape.name.safeParse(name).success)
       return { ok: false, reason: 'invalid' };
     if (!deps.store.ready()) return { ok: false, reason: 'locked' };
-    if (find(name) !== null && options.replace !== true) return { ok: false, reason: 'exists' };
+    /** Whether the workspace that was to be replaced is not what the person was shown any more. A file that cannot be read says nothing of it: `save` says that. */
+    const replacedIsGone = (): boolean =>
+      replacing !== undefined && deps.store.ready() && !list().some((one) => same(one, replacing));
+    if (replacedIsGone()) return { ok: false, reason: 'changed' };
+    if (replacing === undefined && find(name) !== null) return { ok: false, reason: 'exists' };
     if (caller.aborted) return { ok: false, reason: 'stopped' };
     const began = privateEpoch;
     /**
@@ -440,7 +453,13 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
       const again = unchanged();
       if (again !== null) return again;
       if (signal.aborted) return { ok: false, reason: 'stopped' };
-      const saved = save({ name, items }, { replace: options.replace === true });
+      // Nothing is waited for between this look and the write: what is replaced is what was looked at.
+      if (replacedIsGone()) return { ok: false, reason: 'changed' };
+      const saved = save(
+        replacing === undefined
+          ? { name, items }
+          : { id: replacing.id, name: replacing.name, items },
+      );
       return saved.ok
         ? { ...saved, left: programsLeftOut(looked.windows, captured) }
         : { ok: false, reason: saved.reason };
@@ -615,10 +634,6 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     const halted = ended ? haltedBy() : null;
     return { ok: true, workspace, items, slots, ...(halted === null ? {} : { halted }) };
   }
-
-  /** Whether two workspaces are the same: the same name and the same items in the same order. */
-  const same = (one: Workspace, other: Workspace): boolean =>
-    one.id === other.id && JSON.stringify(one) === JSON.stringify(other);
 
   function start(
     id: string,

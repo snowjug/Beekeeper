@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { snapRect } from '@shared/hive/tools/windows/layout';
-import type { WorkspaceItem } from '@shared/hive/tools/workspaces/model';
+import type { Workspace, WorkspaceItem } from '@shared/hive/tools/workspaces/model';
 import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import { builtinApps } from '@main/system/builtinApps';
 import type { InstalledApp } from '@main/system/types';
@@ -1231,12 +1231,78 @@ describe('the workspace that the windows on the screen make', () => {
       ok: false,
       reason: 'exists',
     });
+    const [kept] = world.service.list();
+    if (kept === undefined) throw new Error('Nothing was kept.');
     const outcome = await world.service.capture('Writing', world.open, world.signal, {
-      replace: true,
+      replacing: kept,
     });
-    expect(outcome).toMatchObject({ ok: true, replaced: true });
+    expect(outcome).toMatchObject({ ok: true, replaced: true, workspace: { id: kept.id } });
     expect(world.service.list()).toHaveLength(1);
     expect(world.service.list()[0]?.items).toHaveLength(3);
+  });
+
+  it('replaces only the workspace that it was agreed to replace, as it was: one that was changed or deleted since, or while the programs were looked for, is left as it is', async () => {
+    const excel: WorkspaceItem = { kind: 'app', app: 'excel' };
+    const changes: Record<string, (world: ReturnType<typeof capturing>, kept: Workspace) => void> = {
+      changed: (world, kept) => world.service.save({ ...kept, items: [excel] }),
+      'deleted and made again': (world, kept) => {
+        world.service.remove(kept.id);
+        world.service.save({ name: kept.name, items: [excel] });
+      },
+      deleted: (world, kept) => world.service.remove(kept.id),
+    };
+    for (const [how, change] of Object.entries(changes)) {
+      for (const when of ['before', 'during'] as const) {
+        const world = capturing();
+        const saved = world.service.save({ name: 'Writing', items: [chrome] });
+        if (!saved.ok) throw new Error('Nothing was kept.');
+        let release: () => void = () => undefined;
+        world.open.findGate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        if (when === 'before') change(world, saved.workspace);
+        const pending = world.service.capture('Writing', world.open, world.signal, {
+          replacing: saved.workspace,
+        });
+        await new Promise((resolve) => setImmediate(resolve));
+        if (when === 'during') change(world, saved.workspace);
+        const held = world.service.list();
+        release();
+        expect(await pending, `${how} ${when}`).toEqual({ ok: false, reason: 'changed' });
+        expect(world.service.list(), `${how} ${when}`).toEqual(held);
+        // Nothing is looked at for one that is known to be changed already.
+        if (when === 'before') expect(world.open.programQueries).toEqual([]);
+      }
+    }
+  });
+
+  it('replaces the workspace when only another one changed meanwhile, and says that the file cannot be used when it cannot be read any more', async () => {
+    const world = capturing();
+    const saved = world.service.save({ name: 'Writing', items: [chrome] });
+    if (!saved.ok) throw new Error('Nothing was kept.');
+    let release: () => void = () => undefined;
+    const gated = (): void => {
+      world.open.findGate = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+    };
+    gated();
+    const pending = world.service.capture('Writing', world.open, world.signal, {
+      replacing: saved.workspace,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    world.service.save({ name: 'Reading', items: [word] });
+    release();
+    expect(await pending).toMatchObject({ ok: true, replaced: true });
+
+    gated();
+    const locked = world.service.capture('Writing', world.open, world.signal, {
+      replacing: world.service.find('writing') ?? saved.workspace,
+    });
+    await new Promise((resolve) => setImmediate(resolve));
+    world.store.locked = true;
+    release();
+    expect(await locked).toEqual({ ok: false, reason: 'locked' });
   });
 
   it('is refused while the switch is off or read-only mode is on, and when the windows cannot be looked at, or there are none', async () => {
