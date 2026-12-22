@@ -16,10 +16,14 @@ import type {
   ProgramReading,
   ProgramUse,
   Reading,
+  ServiceIdRead,
+  ServiceItem,
+  ServicesReading,
   StartupIdentity,
   StartupItem,
   StartupReading,
 } from '@shared/hive/doctor/readings';
+import { SERVICES, SERVICE_FAILURES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type {
   CloseOutcome,
@@ -225,6 +229,7 @@ export interface FakeWorld {
     network?: Reading<NetworkReading>;
     events?: Reading<EventsReading>;
     startup?: Reading<StartupReading>;
+    services?: Reading<ServicesReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
@@ -344,6 +349,43 @@ export function startupOf(
   return { at, items, cut: [], unread: [], gaps: [], ...overrides };
 }
 
+/** A service of the table as Windows usually has it (running; by itself for the ones that always run, when it is needed for the others), unless a patch says another. */
+export function serviceItem(name: string, patch: Partial<ServiceItem> = {}): ServiceItem {
+  const known = SERVICES.find((one) => one.name === name);
+  return {
+    name,
+    state: 'running',
+    start: known?.always === true ? 'auto' : 'manual',
+    needs: [],
+    needsOthers: false,
+    ...patch,
+  };
+}
+
+/** The services of a PC that has them as Windows usually does, with what a test changes of them (by name) and of the reading; the log was read in full and held nothing. */
+export function servicesReading(
+  patches: Record<string, Partial<ServiceItem>> = {},
+  overrides: Partial<ServicesReading> = {},
+  at = START,
+): ServicesReading {
+  const ids: ServiceIdRead[] = SERVICE_FAILURES.map((one) => ({
+    id: one.id,
+    returned: 0,
+    cut: false,
+  }));
+  return {
+    at,
+    windowDays: THRESHOLDS.services.windowDays,
+    services: SERVICES.map((one) => serviceItem(one.name, patches[one.name] ?? {})),
+    absent: [],
+    failures: [],
+    ids,
+    unread: [],
+    gaps: [],
+    ...overrides,
+  };
+}
+
 export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeWorld {
   const state: FakeWorld = {
     world: initial,
@@ -395,6 +437,17 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
         if (signal.aborted) return Promise.resolve(gap('startup', 'stopped'));
         return Promise.resolve(
           state.override.startup ?? { status: 'ok', data: startupOf([], {}, clock.now) },
+        );
+      },
+      services: (signal) => {
+        state.reads.push('services');
+        state.onRead?.('services');
+        if (signal.aborted) return Promise.resolve(gap('services', 'stopped'));
+        return Promise.resolve(
+          state.override.services ?? {
+            status: 'ok',
+            data: servicesReading({}, {}, clock.now),
+          },
         );
       },
     },

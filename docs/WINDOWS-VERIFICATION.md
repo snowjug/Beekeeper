@@ -1876,6 +1876,66 @@ the reading of the approvals is held to a real Windows.**
       path, a share that is not there, a drive of another letter and a path through a junction are refused in under two seconds (a lookup of a server that is not there takes longer), and the cache of names does not hold the name
       that was made up. **What a real share, a real mapped drive and a real link of a Windows do (that no connection is made, that `Get-SmbConnection` stays as it was) is for you to say; this step is where that is held to Windows.**
 
+### DO-09: Windows service diagnostics
+
+Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner), and a **test PC or a virtual machine** for the steps that stop or change a service (they are put back at the
+end of each). The check asks about **thirty-two services of Windows by name**, never any other, and reads, for each, whether it runs, how it is set to start and which of the others it needs directly, and, from the System log,
+what the Service Control Manager recorded of trouble with them in the last 7 days (ids 7000, 7001, 7009, 7011, 7023, 7024, 7031 and 7034). It does not use WMI, starts, stops and changes nothing, and sends nothing to anyone.
+A request is one for the doctor when it says that something that runs in the background does not work or asks which services failed (`which services failed`, `windows update is stuck`, `why won't my printer print`, `why is there no sound`,
+`bluetooth is not working`); `restart the print spooler` (an order) and `my phone's bluetooth is not working` (another device) are not. **In a Windows PowerShell window never type `sc`: there it is `Set-Content`, and
+`sc qc Spooler` writes a file called `qc`. Type `sc.exe`.** **Which value of each record holds the name of the service, which start type each service has by default and which services need which are taken from public
+descriptions and not from a Windows: this section is where the table of `src/shared/hive/doctor/services.ts` is held to a real one.**
+
+1. Ask `which services failed`. Guardian asks the usual question for looking at the PC ("Let Beekeeper look at the programs, startup items, services, network and error log ..."): press **Allow**. The step "Check the services of
+   Windows on this PC" ends, and the answer is headed "Services check". On a PC where nothing is wrong it says "nothing wrong with the services that I look at" (and not "nothing looks wrong"), lists each of the
+   thirty-two services (`sv.rpcss: Remote Procedure Call (RPC): running; starts by itself`, `sv.wuauserv: Windows Update: stopped; starts when it is needed`, and so on, with `sv.log` for the log) and ends with "Not read
+   by this check: any service that is not in its list ...". Compare each line with `Get-Service RpcSs,wuauserv,Spooler,Audiosrv | Format-Table Name,Status,StartType` and with `sc.exe qc Spooler` (START_TYPE), and with
+   `services.msc` (Startup type: Automatic, Automatic (Delayed Start), Manual, Disabled): the words are "starts by itself", "starts a little after startup", "starts when it is needed" and "set to Disabled". Write down every
+   service whose line does not fit, and every default that is not the one of your Windows: the table is to be changed to what Windows does.
+2. **Stopped is no fault.** Windows Update (`wuauserv`) is usually stopped when it has nothing to do. Ask `windows update is stuck`: the answer lists the services of updates, tells Windows Update as "stopped; starts when it is
+   needed" (or "running" while it works) and makes no finding of it, and says that only the services of one part of Windows (updates) and the parts that should always run were judged.
+3. **The eleven that should always run.** On a PC that is up, Remote Procedure Call, RPC Endpoint Mapper, DCOM Server Process Launcher, Windows Event Log, Windows Management Instrumentation, Task Scheduler, User Profile Service,
+   Power, Plug and Play, Cryptographic Services and Base Filtering Engine (`RpcSs`, `RpcEptMapper`, `DcomLaunch`, `EventLog`, `Winmgmt`, `Schedule`, `ProfSvc`, `Power`, `PlugPlay`, `CryptSvc`, `BFE`) are running, and the check says
+   nothing of them. **On a PC where one of them is not running** the check says "Parts of Windows that should always be running are not", with what it is for and "If this PC has only just started, wait a few minutes and ask
+   again": write down which one, and the Windows version, for the table.
+4. **A service that is stopped and starts by itself.** On the test PC, as administrator: `Stop-Service Spooler` (its start stays Automatic). Ask `why won't my printer print`: "A service that starts by itself is not running": Print
+   Spooler is "stopped; starts by itself", with what it is for and that restarting the PC starts it again. Put it back: `Start-Service Spooler`.
+5. **Disabled.** `sc.exe config Spooler start= disabled` and `sc.exe stop Spooler`, ask again: "A service of Windows is set to Disabled", as a **note** ("Some people set Print Spooler to Disabled on purpose, so that may be no
+   fault"), and the evidence says "stopped; set to Disabled". Do the same with `wuauserv` (a **warning**: "No updates are found or installed without it"). With the spooler **running** and then set to Disabled
+   (`sc.exe config Spooler start= disabled` while it runs) the answer says "set to Disabled, and it is still running now": the state and the start are two things. Put them back (`sc.exe config Spooler start= auto`, `sc.exe start
+Spooler`; `sc.exe config wuauserv start= demand`).
+6. **A service that needs a service that is Disabled.** `sc.exe config AudioEndpointBuilder start= disabled`, ask `why is there no sound`: besides the note for the one that is Disabled, "Windows Audio needs Windows Audio Endpoint
+   Builder, which is set to Disabled", and it says that what a service needs that is not in the list was not looked at. Compare with `sc.exe qc Audiosrv` (DEPENDENCIES). Put it back (`sc.exe config AudioEndpointBuilder start= auto`).
+7. **WMI is not asked, and nothing is started.** On the test PC: `Stop-Service Winmgmt -Force` (it stops its dependents), ask `which services failed`: the answer says "Parts of Windows that should always be running are not:
+   Windows Management Instrumentation", "It is stopped", and afterwards `(Get-Service Winmgmt).Status` still says **Stopped**: the check did not start it (asking WMI would have). Start it again (`Start-Service Winmgmt`).
+   For more proof enable **Applications and Services Logs > Microsoft > Windows > WMI-Activity > Operational** in Event Viewer, ask again and look: no operation is from the helper.
+8. **Trouble that Windows recorded.** On the test PC end the spooler as a crash does: `taskkill /f /im spoolsv.exe`. The Service Control Manager writes event **7031** (or **7034** when no recovery action is set) in the System
+   log: "The Print Spooler service terminated unexpectedly". Ask `why won't my printer print`: "Windows recorded trouble with Print Spooler" with "1 report that it ended unexpectedly, on 1 day; the last was N minutes ago", a
+   warning, and "These are what Windows wrote down in the past, not proof that a service is failing now". Compare in Event Viewer (System, source **Service Control Manager**): the same record. Repeat three times on the same day:
+   "3 reports ... on 1 day", still a warning: **a problem comes only with records on three days or more** (a day counts once, whatever the records of it). Records of **7000** ("The X service failed to start"), **7001**, **7009**
+   ("A timeout was reached ... while waiting for the X service to connect") and **7011** ("A timeout (30000 milliseconds) was reached while waiting for a transaction response from the X service") are counted
+   too: where your PC has some (filter the System log by those ids and by Critical, Error and Warning), ask `which services failed` and compare each with what the check says. **7009 and 7011 hold the name of the service in the
+   second value and the time in the first**: write down a record that the check does not match to the service that Event Viewer shows (and what the name in the record is).
+9. **Another display language.** The name in a record is the one that is shown in Windows (Print Spooler, Windows Update): in a Windows with another display language the records and `services.msc` use that language, and the
+   check must still match them (it reads the display names of the table from the PC itself). Repeat step 8 on a PC in another language, and write down any record that is told as "names that are not in my list".
+10. **Names that match nothing.** Records of services that are not in the table (a program of another maker whose service ended unexpectedly) are counted and never named: ask `which services failed` (every part) and the answer says
+    "Windows recorded, in the last 7 days, N reports of trouble with services that are not in my list ... I do not name them". Compare N with the records of Event Viewer for the same ids and levels, less the ones of the
+    thirty-two. For a part of Windows that is asked about (`why is there no sound`) they are not told.
+11. **A PC that has no such service.** On a PC with no Wi-Fi (a desktop, a virtual machine) `Get-Service WlanSvc` says "Cannot find any service with service name 'WlanSvc'": the evidence says "WLAN AutoConfig: not on this PC" and
+    no finding is made of it.
+12. **A log with more records than were read.** Run the helper by hand with a small limit (`powershell -NoProfile -ExecutionPolicy Bypass -File resources\scripts\doctor-services.ps1 -Days 7 -MaxPerId 10`): an id that has ten records or
+    more says `"cut":true`, and in the app the counts of that id are told as "at least". A System log that is very big (a server) ends the check in well under a minute: if an id was not reached in the time that the check has,
+    the answer says "Could not read: the system log (it took too long)" first, and what was read stands.
+13. **Nothing was changed, nothing was sent.** Run `Get-Service | Sort-Object Name | Format-Table Name,Status,StartType > before.txt`, ask `which services failed`, run it again into `after.txt` and compare (`fc before.txt
+after.txt`): no service differs because of the check. With Process Monitor (filter: Process Name is powershell.exe, Operation is RegSetValue, RegCreateKey or RegDeleteValue) no value is written, the keys
+    `HKLM\SYSTEM\CurrentControlSet\Services\<name>` of the thirty-two are opened for reading only, and there is no network traffic of the helper. The answer holds no path, no account (LocalSystem, NT AUTHORITY\...) and no
+    name of a service that is not in the table.
+14. Settings > Guardian > Audit log (Refresh): the entry reads "Check the services of Windows on this PC" and says nothing of what was found. Set **What runs on this PC** to **Never** and ask: "Not allowed", and nothing was
+    read. Switch Settings > Doctor off and ask: the planner has no tool for it. The Doctor Bee never makes this check (ask `my computer is slow, find out why`: it has check_pc only), and `my phone's bluetooth is not working`
+    and `restart the print spooler` do not make it.
+15. `npm run verify:windows` runs the helper under Windows PowerShell 5.1: every service of the table is told or absent, the start types are those of `Get-Service`, the eleven that should always run do, the reply holds no
+    path and no account, and no part is unread. The small helpers (the state and the start type of a service) are asked the same cases under 5.1 as under PowerShell 7.
+
 ### DO-10: Explain system errors in simple language
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that runs on this PC or in the cloud, as the planner). The step reads nothing of the PC and sends nothing: it looks a code up in a table that is

@@ -410,6 +410,20 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
+printer print`, `why is there no sound`, `bluetooth is not working`), an eighth tool, `check_services`, reads, for a closed list of thirty-two services of Windows (the ones that updates, the network,
+  sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
+  service that is set to Disabled and still runs is told as both), which of the others in the list it needs directly, and how many times in the last 7 days the Service Control Manager recorded in the
+  System log that one of them did not start, did not answer in time or ended unexpectedly. The model chooses the part of Windows (`updates`, `network`, `sound`, `printing`, `security`, `system`,
+  `devices` or all of them) from that closed list and cannot name a service. Six findings: a part of Windows that should always run is not running (eleven of them, whatever the part asked about), a
+  service that is set to start by itself is not running, services set to Disabled (a warning for Windows Update, Wi-Fi, sound and the firewall; a note where people do it on purpose, such as printing,
+  another antivirus and Bluetooth; nothing for what is turned off to save the disk), a service that needs another that is set to Disabled, and what Windows recorded of a service of the list (a warning
+  on one day, a problem on three days or more, a day counted once whatever the kinds of record, "at least" when the log was cut or not read in full) and, when every part is asked about, of names that
+  are in no list. A service that starts when it is needed and is stopped is told as normal and never as a fault, the log is told as the past and never as proof, and what could not be read comes first.
+  Nothing is started, stopped or changed and no fix is offered: the answer says that the Services app has the switch and that it asks for an administrator. WMI is not used, because asking WMI can start the
+  very service that is being checked: the states come from the Service Control Manager one name at a time, and the start types and the services that each needs from the registry, read only. No name of a
+  service that is not in the list is read, counted or told, and no command or account of a service. The tool is the Queen's alone and a look at this PC for Guardian (What runs on this PC). See DO-09 in
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes and a real PowerShell 7 that is not Windows, and which record of the Service Control Manager holds the name of the service, and in which value, has not been compared with a Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

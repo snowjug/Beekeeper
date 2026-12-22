@@ -27,6 +27,7 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INTERNET_CHECK_HOST, MAX_ADAPTERS, STARTUP_SOURCES } from '@shared/hive/doctor/readings';
 import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { WATCHED_PROVIDERS } from '@shared/hive/doctor/events';
+import { SERVICES, SERVICE_FAILURES } from '@shared/hive/doctor/services';
 import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
 import { programName } from '@shared/hive/doctor/text';
 import { analyzeEvents } from '@main/hive/doctor/eventlog';
@@ -35,6 +36,7 @@ import {
   parseHealth,
   parseNetwork,
   parsePrograms,
+  parseServices,
   parseStartup,
   parseStartupOff,
 } from '@main/doctor/replies';
@@ -52,6 +54,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-programs.ps1',
   'doctor-close.ps1',
   'doctor-events.ps1',
+  'doctor-services.ps1',
   'doctor-startup.ps1',
   'doctor-startup-off.ps1',
 ];
@@ -84,6 +87,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-programs.ps1',
       'doctor-close.ps1',
       'doctor-events.ps1',
+      'doctor-services.ps1',
       'doctor-startup.ps1',
       'doctor-startup-off.ps1',
     ]) {
@@ -114,6 +118,11 @@ describe('the scripts of the doctor, as text', () => {
     // The helper of the system log is told how far back to read and how many records to take of each id of each provider, and nothing that names a log, a provider or an id: the table is its own.
     expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerId']);
     expect(readFileSync(join(SCRIPTS, 'doctor-events.ps1'), 'utf8')).toMatch(
+      /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerId = 1000\r?\n\)/m,
+    );
+    // The helper of the services is told how far back to read the log and how many records to take of each id, and nothing that names a service, a log or an id: the table is its own.
+    expect(paramsOf('doctor-services.ps1')).toEqual(['Days', 'MaxPerId']);
+    expect(readFileSync(join(SCRIPTS, 'doctor-services.ps1'), 'utf8')).toMatch(
       /^param\(\r?\n {2}\[ValidateRange\(1, 31\)\]\[int\]\$Days = 7,\r?\n {2}\[ValidateRange\(10, 5000\)\]\[int\]\$MaxPerId = 1000\r?\n\)/m,
     );
     // The helper of the startup entries is told how many entries of a source to tell, and nothing that names a key, a folder or a program: the places are its own table.
@@ -148,6 +157,47 @@ describe('the scripts of the doctor, as text', () => {
         stopCodeId: watched.events.find((event) => event.stopCode === true)?.id,
       })),
     );
+  });
+
+  // DO-09: the table that the helper reads is the table that the doctor judges by: a service or an id that is only in one of them is read and never told, or told and never read.
+  it('hold the services to the table of the doctor: the same short names in the same order, and the same eight ids of the log with the same place of the name in each', () => {
+    const script = readFileSync(join(SCRIPTS, 'doctor-services.ps1'), 'utf8');
+    const block = /\$Services = @\(([\s\S]*?)\n\)/.exec(script)?.[1] ?? '';
+    const names = [...block.matchAll(/'([^']+)'/g)].map((found) => found[1]);
+    expect(names.length).toBeGreaterThan(20);
+    expect(names).toEqual(SERVICES.map((one) => one.name));
+    const ids = /\$FailureIds = @\(([^)]*)\)/.exec(script)?.[1] ?? '';
+    expect(ids.split(',').map((one) => Number(one.trim()))).toEqual(
+      SERVICE_FAILURES.map((one) => one.id),
+    );
+    const at = /\$FailureAt = @\{([^}]*)\}/.exec(script)?.[1] ?? '';
+    expect(
+      [...at.matchAll(/(\d+) = (\d)/g)].map((found) => [Number(found[1]), Number(found[2])]),
+    ).toEqual(SERVICE_FAILURES.map((one) => [one.id, one.at]));
+  });
+
+  // DO-09 (review of the design, P0): asking WMI starts the WMI service, so no part of the services is read through it; the state is the Service Control Manager's and the rest is registry, for
+  // reading only; nothing starts, stops or changes a service; and nothing of any other service is asked for.
+  it('read the services of the table through the Service Control Manager and the registry only: no WMI, nothing that starts, stops or changes a service, no write, and one place that asks', () => {
+    const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    const section = doctor.slice(doctor.indexOf('# ---- The services (doctor-services)'));
+    const code = [section, readFileSync(join(SCRIPTS, 'doctor-services.ps1'), 'utf8')]
+      .join('\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    expect(section.length).toBeGreaterThan(500);
+    expect(code).not.toMatch(
+      /Get-Rows|Get-CimInstance|Get-WmiObject|ManagementObjectSearcher|\bwmic\b|Start-Service|Stop-Service|Restart-Service|Set-Service|Suspend-Service|Resume-Service|New-Service|Remove-Service|\bsc\.exe\b|\bnet\.exe\b|Invoke-Expression|\biex\b|Add-Type|Start-Process|\.Start\(|SetValue|DeleteValue|DeleteSubKey|CreateSubKey|New-Item\b|Set-Content|Out-File|\[System\.IO\.File\]::(?:Write|Delete|Move|Copy|Create|Open)/,
+    );
+    // Services are asked for by the names of the table, one at a time: nothing is enumerated (no `Get-Service` with no name, no `GetServices`).
+    expect(code.match(/Get-Service\b/g)).toHaveLength(1);
+    expect(code).toMatch(/Get-Service -Name \$Name -ErrorAction Stop/);
+    expect(code).not.toMatch(/GetServices|ServiceController\]::|Get-Service \*|Get-Service\s*\|/);
+    // The key of a service is opened for reading only, by the one helper that opens the keys of the registry for this reading.
+    expect(code.match(/Open-StartupKey 'LocalMachine'/g)).toHaveLength(1);
+    expect(code).toMatch(/\('SYSTEM\\CurrentControlSet\\Services\\' \+ \$Name\)/);
+    expect(code).not.toMatch(/OpenSubKey\([^)]*\$true/);
   });
 
   it('ask the System log of Windows and nothing else, and never read, render or print the text of a record', () => {
@@ -310,7 +360,14 @@ describe('the scripts of the doctor, as text', () => {
   it('turn an entry off by one write of its approval in the key of approvals of this account, and nothing else: no delete, no key of the machine, no way to name a key, and one word printed', () => {
     const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
     const script = readFileSync(join(SCRIPTS, 'doctor-startup-off.ps1'), 'utf8');
-    const code = [doctor.slice(doctor.indexOf('# ---- Turning off an entry')), script]
+    // The section of the change: up to the section of the services (which opens a key of the machine for reading, and has its own tests).
+    const code = [
+      doctor.slice(
+        doctor.indexOf('# ---- Turning off an entry'),
+        doctor.indexOf('# ---- The services (doctor-services)'),
+      ),
+      script,
+    ]
       .join('\n')
       .split('\n')
       .filter((line) => !line.trim().startsWith('#'))
@@ -1302,6 +1359,363 @@ function Read-WatchedEvents {
         const ran = eventsRun(folder, args);
         expect(ran.status, args.join(' ')).not.toBe(0);
         expect(ran.stdout, args.join(' ')).not.toContain('"groups"');
+      }
+    }, 120_000);
+  });
+
+  // DO-09: the services of Windows and what the Service Control Manager wrote of them are not here. The seams are functions of `_doctor.ps1`: whether this is Windows, the facts about a service (the
+  // Service Control Manager and the registry) and the records of the log; the rest is the script's own text.
+  describe('doctor-services.ps1', () => {
+    const servicesRun = (copy: string, args: string[] = [], extra: NodeJS.ProcessEnv = {}): Ran =>
+      pwsh(['-File', join(copy, 'doctor-services.ps1'), ...args], extra);
+    const readingOf = (ran: Ran, windowDays = 7) =>
+      parseServices(dataOf(ran), Date.now(), { windowDays });
+    const dayNumber = (hoursAgo: number): number => {
+      const when = new Date(Date.now() - hoursAgo * 3_600_000);
+      return when.getFullYear() * 10_000 + (when.getMonth() + 1) * 100 + when.getDate();
+    };
+
+    /** Windows as the cases say it: what Windows says of a service, and the records of the Service Control Manager, with the values that they hold (the name is among them). */
+    const WINDOWS = `
+function Test-WindowsHere { return $true }
+function Facts($name, $display, $state, $start, $needs = @(), $groups = $false) {
+  [pscustomobject]@{ Name = $name; DisplayName = $display; State = $state; Start = $start; Needs = $needs; NeedsGroups = $groups }
+}
+function ScmRec($id, $level, $hoursAgo, $first, $second) {
+  [pscustomobject]@{ Id = $id; Level = $level; TimeCreated = (Get-Date).AddHours(-$hoursAgo); Properties = @([pscustomobject]@{ Value = $first }, [pscustomobject]@{ Value = $second }) }
+}
+function Get-ServiceFacts { param([string]$Name) return (Facts $Name ('Display of ' + $Name) 'running' 'auto') }
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  foreach ($id in $Watch.Ids) { $script:EventsReached.Add([int]$id) }
+  return , [System.Collections.Generic.List[object]]::new()
+}`;
+    const withWindows = (more = '') => withRows(`${WINDOWS}\n${more}`);
+
+    it('says that the services are a part that this PC does not offer, when this is not Windows, and that the states and the log are unread: it is no quiet PC', () => {
+      const ran = servicesRun(folder);
+      expect(readingOf(ran)).toMatchObject({
+        status: 'ok',
+        data: {
+          services: [],
+          absent: [],
+          failures: [],
+          ids: [],
+          unread: ['services', 'failures'],
+          gaps: [
+            { part: 'services', code: 'unsupported' },
+            { part: 'system-log', code: 'unsupported' },
+          ],
+          windowDays: 7,
+        },
+      });
+    }, 120_000);
+
+    it('tells each service of the table, in the order of the table, by its state and how it is set to start and which of the others it needs directly, and says which are not on this PC', () => {
+      const copy = withWindows(`
+function Get-ServiceFacts {
+  param([string]$Name)
+  switch ($Name) {
+    'WlanSvc' { return $null }
+    'wuauserv' { return (Facts 'wuauserv' 'SECRET Display Name' 'stopped' 'manual' @('rpcss', 'RpcEptMapper', 'wuauserv', 'rpcss', 'SECRET-VendorService') $true) }
+    'Audiosrv' { return (Facts 'Audiosrv' 'x' 'pending' 'delayed' @('AudioEndpointBuilder')) }
+    'Spooler' { return (Facts 'Spooler' 'x' 'running' 'disabled') }
+    'bthserv' { return (Facts 'bthserv' 'x' 'unknown' 'unknown') }
+    default { return (Facts $Name ('Display of ' + $Name) 'running' 'auto') }
+  }
+}`);
+      const ran = servicesRun(copy);
+      // Nothing that Windows called a service is printed, and nothing is printed but one line of JSON.
+      expect(ran.stdout).not.toMatch(/SECRET|Display of|VendorService/);
+      expect(ran.stdout.trim().split(/\r?\n/)).toHaveLength(1);
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.services.map((one) => one.name)).toEqual(
+        SERVICES.map((one) => one.name).filter((name) => name !== 'WlanSvc'),
+      );
+      expect(reading.data.absent).toEqual(['WlanSvc']);
+      const by = (name: string) => reading.data.services.find((one) => one.name === name);
+      // What it needs is told by the names of the table, once each, never itself, and a need that is not in the table (or a group) is not named: it is said to be there.
+      expect(by('wuauserv')).toEqual({
+        name: 'wuauserv',
+        state: 'stopped',
+        start: 'manual',
+        needs: ['RpcSs', 'RpcEptMapper'],
+        needsOthers: true,
+      });
+      expect(by('Audiosrv')).toEqual({
+        name: 'Audiosrv',
+        state: 'pending',
+        start: 'delayed',
+        needs: ['AudioEndpointBuilder'],
+        needsOthers: false,
+      });
+      expect([by('Spooler')?.state, by('Spooler')?.start]).toEqual(['running', 'disabled']);
+      expect([by('bthserv')?.state, by('bthserv')?.start]).toEqual(['unknown', 'unknown']);
+      expect(reading.data).toMatchObject({ unread: [], gaps: [], failures: [] });
+      expect(reading.data.ids.map((one) => one.id)).toEqual(SERVICE_FAILURES.map((one) => one.id));
+    }, 120_000);
+
+    it('tells what a service needs by the names of the table, once each and never itself, and says that it needs more when a need is not in the table or is a group: what is printed is the table, and never a name that Windows gave', () => {
+      const copy = withWindows(`
+function Get-ServiceFacts {
+  param([string]$Name)
+  switch ($Name) {
+    'wuauserv' { return (Facts 'wuauserv' 'x' 'running' 'manual' @('rpcss', 'RpcEptMapper', 'wuauserv', 'RPCSS') $false) }
+    'BITS' { return (Facts 'BITS' 'x' 'running' 'manual' @('RpcSs', 'SECRET-VendorService') $false) }
+    'msiserver' { return (Facts 'msiserver' 'x' 'running' 'manual' @('RpcSs') $true) }
+    'Spooler' { return (Facts 'Spooler' 'x' 'running' 'manual' @() $false) }
+    default { return (Facts $Name ('Display of ' + $Name) 'running' 'auto') }
+  }
+}`);
+      const ran = servicesRun(copy);
+      expect(ran.stdout).not.toMatch(/SECRET|VendorService|rpcss"/);
+      // The reply as the script wrote it, before anything reads it: the parser takes a service twice or itself out, and the script must not give it one.
+      const rows = (
+        dataOf(ran) as {
+          services: Array<{ name: string; needs: string[]; needsOthers: boolean }>;
+        }
+      ).services;
+      const row = (name: string) => rows.find((one) => one.name === name);
+      expect(row('wuauserv')).toMatchObject({
+        needs: ['RpcSs', 'RpcEptMapper'],
+        needsOthers: false,
+      });
+      expect(row('BITS')).toMatchObject({ needs: ['RpcSs'], needsOthers: true });
+      expect(row('msiserver')).toMatchObject({ needs: ['RpcSs'], needsOthers: true });
+      expect(row('Spooler')).toMatchObject({ needs: [], needsOthers: false });
+    }, 120_000);
+
+    it('matches a record to the display name of a service that Windows tells with blanks around it, and counts it for that service', () => {
+      const copy = withWindows(`
+function Get-ServiceFacts {
+  param([string]$Name)
+  if ($Name -eq 'msiserver') { return (Facts 'msiserver' '  Padded  Installer ' 'running' 'manual') }
+  return (Facts $Name ('Display of ' + $Name) 'running' 'auto')
+}
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  foreach ($id in $Watch.Ids) { $script:EventsReached.Add([int]$id) }
+  return , @((ScmRec 7000 2 1 'padded  installer' $null))
+}`);
+      const reading = readingOf(servicesRun(copy));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.failures).toMatchObject([{ service: 'msiserver', id: 7000, count: 1 }]);
+    }, 120_000);
+
+    it('gives the reader of the records the end of its whole time, counted from its budget, which is inside the time that the reader of the app gives the helper', () => {
+      const seen = join(home, 'services-deadline.txt');
+      const copy = withWindows(`
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  [System.IO.File]::AppendAllText($env:BK_SEEN, [string](([DateTime]$script:EventsDeadline - [DateTime]::UtcNow).TotalSeconds) + [Environment]::NewLine)
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  return , @()
+}`);
+      servicesRun(copy, [], { BK_SEEN: seen });
+      const left = readFileSync(seen, 'utf8')
+        .trim()
+        .split(/\r?\n/)
+        .map((line) => Number(line));
+      // One query for all the ids, asked once: what is left is the budget less the time that the facts took.
+      expect(left).toHaveLength(1);
+      expect(left[0]).toBeGreaterThan(15);
+      expect(left[0]).toBeLessThanOrEqual(25);
+    }, 120_000);
+
+    it('says in one word that the services could not be read when something outside of the readings fails, and tells nothing of what it said', () => {
+      const copy = withWindows(`
+function New-Gaps { throw [System.InvalidOperationException]::new('SECRET-WORDS C:\\\\Users\\\\ana') }`);
+      const ran = servicesRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      expect(() => dataOf(ran)).toThrow(/The services could not be read/);
+    }, 120_000);
+
+    it('counts what the Service Control Manager wrote of a service of the table by its display name or its short name, in any case, and takes a name that matches none, or two of them, for no service', () => {
+      const copy = withWindows(`
+function Get-ServiceFacts {
+  param([string]$Name)
+  switch ($Name) {
+    'wuauserv' { return (Facts 'wuauserv' 'Windows Update' 'running' 'manual') }
+    'BITS' { return (Facts 'BITS' 'Background Intelligent Transfer Service' 'running' 'manual') }
+    'Spooler' { return (Facts 'Spooler' 'Shared Name' 'running' 'auto') }
+    'W32Time' { return (Facts 'W32Time' 'Shared Name' 'running' 'auto') }
+    default { return (Facts $Name ('Display of ' + $Name) 'running' 'auto') }
+  }
+}
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  foreach ($id in $Watch.Ids) { $script:EventsReached.Add([int]$id) }
+  return , @(
+    (ScmRec 7000 2 5 'Windows Update' $null),
+    (ScmRec 7000 2 30 '  windows UPDATE  ' $null),
+    (ScmRec 7001 2 1 'Windows Update' 'Remote Procedure Call (RPC)'),
+    (ScmRec 7009 2 2 '30000' 'BITS'),
+    (ScmRec 7011 2 3 '30000' 'background intelligent transfer service'),
+    (ScmRec 7011 2 4 '30000' 'bits'),
+    (ScmRec 7031 2 6 'SECRET Vendor Service' '1'),
+    (ScmRec 7034 2 7 'Shared Name' '1'),
+    (ScmRec 7034 2 8 $null $null),
+    (ScmRec 7023 4 9 'Windows Update' $null),
+    [pscustomobject]@{ Id = 7000; Level = 2; TimeCreated = $null; Properties = @() },
+    [pscustomobject]@{ Id = 7040; Level = 2; TimeCreated = (Get-Date); Properties = @([pscustomobject]@{ Value = 'Windows Update' }) }
+  )
+}`);
+      const ran = servicesRun(copy);
+      expect(ran.stdout).not.toMatch(/SECRET|Windows Update|Display of|Shared Name/);
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      const failure = (service: string | null, id: number) =>
+        reading.data.failures.find((one) => one.service === service && one.id === id);
+      // Two records of 7000 for Windows Update, by its display name (the second with blanks and other letters), on two days when they were written so.
+      expect(failure('wuauserv', 7000)).toMatchObject({ count: 2 });
+      expect(failure('wuauserv', 7000)?.days).toEqual(
+        [...new Set([dayNumber(30), dayNumber(5)])].sort(),
+      );
+      expect(failure('wuauserv', 7000)?.lastAt).toBeGreaterThan(Date.now() - 6 * 3_600_000);
+      expect(failure('wuauserv', 7000)?.lastAt).toBeLessThan(Date.now() - 4 * 3_600_000);
+      // 7001 names the service that did not start in the first value and what it needed in the second: it is the first that counts.
+      expect(failure('wuauserv', 7001)).toMatchObject({ count: 1 });
+      // 7009 and 7011 begin with a time: the second value is the service, by its short name or its display name.
+      expect(failure('BITS', 7009)).toMatchObject({ count: 1 });
+      expect(failure('BITS', 7011)).toMatchObject({ count: 2 });
+      // A name that matches no service of the table, one that two of them have, a record with no name and a record that is a record of another kind are no service.
+      expect(failure(null, 7031)).toMatchObject({ count: 1 });
+      expect(failure(null, 7034)).toMatchObject({ count: 2 });
+      expect(failure('Spooler', 7034)).toBeUndefined();
+      expect(failure('W32Time', 7034)).toBeUndefined();
+      // A record of a level that is not counted, one with no time and an id that is not one of the eight are not counted as failures, but the log gave them: that is what `returned` says.
+      expect(reading.data.failures.some((one) => one.id === 7023)).toBe(false);
+      expect(reading.data.failures.some((one) => one.id === 7040)).toBe(false);
+      const returned = Object.fromEntries(reading.data.ids.map((one) => [one.id, one.returned]));
+      expect(returned).toMatchObject({
+        7000: 3,
+        7001: 1,
+        7009: 1,
+        7011: 2,
+        7023: 1,
+        7031: 1,
+        7034: 2,
+        7024: 0,
+      });
+      expect(reading.data.ids.every((one) => !one.cut)).toBe(true);
+    }, 120_000);
+
+    it('says for each id what the log gave and whether it was cut, even when nothing was about a service of the table: a noisy id is cut and a quiet one is not', () => {
+      const copy = withWindows(`
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  foreach ($id in $Watch.Ids) { $script:EventsReached.Add([int]$id) }
+  $many = @(); foreach ($n in 1..$Max) { $many += ,(ScmRec 7031 2 1 ('Vendor ' + [string]$n) '1') }
+  return , $many
+}`);
+      const reading = readingOf(servicesRun(copy, ['-MaxPerId', '10']));
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.failures).toMatchObject([{ service: null, id: 7031, count: 10 }]);
+      expect(reading.data.ids.map((one) => [one.id, one.returned, one.cut])).toEqual(
+        SERVICE_FAILURES.map((one) => [one.id, one.id === 7031 ? 10 : 0, one.id === 7031]),
+      );
+    }, 120_000);
+
+    it('keeps what it read of the ids that it reached when the log was not read in full, names the log as unread with the reason, and tells only the ids that were reached', () => {
+      const copy = withWindows(`
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  $script:EventsStopped = [System.TimeoutException]::new('SECRET-WORDS')
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  $script:EventsReached.Add(7000)
+  $script:EventsReached.Add(7001)
+  return , @((ScmRec 7000 2 2 'Display of BITS' $null))
+}`);
+      const ran = servicesRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.failures).toMatchObject([{ service: 'BITS', id: 7000, count: 1 }]);
+      expect(reading.data.ids.map((one) => one.id)).toEqual([7000, 7001]);
+      expect(reading.data.unread).toEqual(['failures']);
+      expect(reading.data.gaps).toEqual([{ part: 'system-log', code: 'timeout' }]);
+      expect(reading.data.services).toHaveLength(SERVICES.length);
+    }, 120_000);
+
+    it('names the log as unread with the word for why when it cannot be asked at all, and still tells the states', () => {
+      const copy = withWindows(`
+function Read-WatchedEvents { param($Watch, [DateTime]$Since, [int]$Max) throw [System.UnauthorizedAccessException]::new('SECRET-WORDS C:\\\\Users\\\\ana') }`);
+      const ran = servicesRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      expect(readingOf(ran)).toMatchObject({
+        status: 'ok',
+        data: {
+          unread: ['failures'],
+          gaps: [{ part: 'system-log', code: 'denied' }],
+          failures: [],
+          ids: [],
+        },
+      });
+    }, 120_000);
+
+    it('names the states as unread when Windows will not tell of a service, leaves that service out of the list and out of the absent, and tells the others', () => {
+      const copy = withWindows(`
+function Get-ServiceFacts {
+  param([string]$Name)
+  if ($Name -eq 'Spooler') { throw [System.UnauthorizedAccessException]::new('SECRET-WORDS C:\\\\Users\\\\ana') }
+  return (Facts $Name ('Display of ' + $Name) 'running' 'auto')
+}`);
+      const ran = servicesRun(copy);
+      expect(ran.stdout).not.toContain('SECRET');
+      const reading = readingOf(ran);
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.unread).toEqual(['services']);
+      expect(reading.data.gaps).toEqual([{ part: 'services', code: 'denied' }]);
+      expect(reading.data.services.map((one) => one.name)).not.toContain('Spooler');
+      expect(reading.data.absent).not.toContain('Spooler');
+      expect(reading.data.services).toHaveLength(SERVICES.length - 1);
+    }, 120_000);
+
+    it('asks the log once, for the eight ids of the Service Control Manager in the order of the table, for the days and the limit that it was given', () => {
+      const asked = join(home, 'asked-services.txt');
+      const copy = withWindows(`
+function Read-WatchedEvents {
+  param($Watch, [DateTime]$Since, [int]$Max)
+  $days = [math]::Round(((Get-Date) - $Since).TotalDays, 1)
+  [System.IO.File]::AppendAllText($env:BK_ASKED, $Watch.Provider + ' ' + [string]$Max + ' ' + [string]$days + ' ' + (($Watch.Ids | ForEach-Object { [string]$_ }) -join ',') + [Environment]::NewLine)
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  return , @()
+}`);
+      const ran = servicesRun(copy, ['-Days', '3', '-MaxPerId', '25'], { BK_ASKED: asked });
+      expect(readFileSync(asked, 'utf8').trim()).toBe(
+        `Service Control Manager 25 3 ${SERVICE_FAILURES.map((one) => one.id.toString()).join(',')}`,
+      );
+      expect(dataOf(ran)).toMatchObject({ windowDays: 3 });
+    }, 120_000);
+
+    it('refuses a number of days or of records that is out of range, and reads nothing', () => {
+      for (const args of [
+        ['-Days', '0'],
+        ['-Days', '32'],
+        ['-MaxPerId', '9'],
+        ['-MaxPerId', '5001'],
+        ['-Service', 'x'],
+      ]) {
+        const ran = servicesRun(folder, args);
+        expect(ran.status, args.join(' ')).not.toBe(0);
+        expect(ran.stdout, args.join(' ')).not.toContain('"services"');
       }
     }, 120_000);
   });

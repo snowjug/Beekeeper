@@ -7,7 +7,9 @@
  * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on;
  * `check_events` reads the counts and times of a fixed list of events of the System log of Windows, and nothing that a record says; `check_startup` reads which programs start when the user signs
  * in (the names, never a command) and whether Windows has them on, advises, and offers to turn off the entries of the user's own list that start a program of a closed table (a fix that
- * `apply_fix` takes up by its id, like any other: the user is asked, and what is told after is what was verified).
+ * `apply_fix` takes up by its id, like any other: the user is asked, and what is told after is what was verified). `check_services` reads whether each of a closed table of the services of
+ * Windows runs and how it is set to start, and how often the Service Control Manager recorded trouble with one of them: it names no service that is not in the table, starts, stops and
+ * changes nothing, and its one argument is a part of Windows from a closed list.
  */
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
@@ -16,6 +18,7 @@ import {
   describeDiagnosis,
   describeNoCheck,
   describeNotRead,
+  describeNotReadServices,
   describeNotReadStartup,
   describeNotTested,
   describeRefusal,
@@ -25,6 +28,7 @@ import { asksWhatUses, wantsDoctor, wantsErrorExplained } from '@shared/hive/doc
 import { explainError } from '@shared/hive/doctor/errors';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
+import { SERVICE_TOPICS } from '@shared/hive/doctor/services';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
@@ -39,6 +43,7 @@ export const INTERNET_TOOL = 'test_internet';
 export const EVENTS_TOOL = 'check_events';
 export const STARTUP_TOOL = 'check_startup';
 export const EXPLAIN_TOOL = 'explain_error';
+export const SERVICES_TOOL = 'check_services';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -59,6 +64,9 @@ const EventsSlots = z.object({}).strict();
 /** The code that the user wrote, as a short text: what is made of it (a code of the table or nothing) is decided by code, and no word of it is told again. */
 const ErrorCode = z.string().min(1).max(160);
 const ExplainSlots = z.object({ code: ErrorCode }).strict();
+/** The part of Windows that a check of the services is about: a word of a closed list, and never the name of a service. */
+const SERVICE_PARTS = ['all', ...SERVICE_TOPICS] as const;
+const ServicesSlots = z.object({ topic: z.enum(SERVICE_PARTS) }).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -202,6 +210,27 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         // The findings and the evidence, and up to eight fixes with what each will do: more than the usual short stretch, and all of it (a test holds the longest answer to this), so that what
         // was not read is said at the end.
         observationChars: 9000,
+      };
+    },
+  });
+
+  const checkServices = defineTool({
+    name: SERVICES_TOOL,
+    description:
+      'Look at the services of Windows, for when something that runs in the background does not work: Windows Update is stuck or keeps failing, there is no sound, a printer does not print, Wi-Fi or Bluetooth does not connect, the firewall or Defender seems off, or a service stopped or failed. Choose with "topic" the part of Windows that the complaint is about: updates, network, sound, printing, security (the firewall and Defender), system (the parts of Windows that should always run, the clock, search) or devices (Bluetooth, plug and play); leave it out, or say all, when that is not clear. For a fixed list of about thirty services of Windows (never any other) it reads whether each one runs and how it is set to start (by itself, when it is needed, or Disabled), which of the others it needs directly, and how many times in the last 7 days Windows recorded that a service did not start or ended unexpectedly. It tells what looks wrong, with the evidence under each finding (ids such as sv.wuauserv), and it names no service that is not in its list. It does not read what a service runs or the account that it runs as, sends nothing over the network and changes nothing: it cannot start, stop or enable a service, so tell the user what it says to do (the Services app, or restarting the PC). Most services start when they are needed, so a service that is stopped is no fault by itself, and a record of the log is the past: evidence, not proof of what is wrong now. The user is asked before it looks.',
+    args: z.object({ topic: z.enum(SERVICE_PARTS).optional() }).strict(),
+    plan: ({ topic }, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-services',
+        slots: { topic: topic ?? 'all' },
+        gate: { kind: 'system.inspect', summary: 'Check the services of Windows on this PC' },
+        // The findings and the states of the services that were asked about, and what was not read at the end (a test holds the longest answer to this).
+        observationChars: 11_000,
       };
     },
   });
@@ -351,6 +380,20 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         stepNote: said.note,
       });
     }),
+    hidden(
+      'doctor-services',
+      708,
+      'Check the services of Windows',
+      async (slots, ctx): Promise<CommandResult> => {
+        const { topic } = ServicesSlots.parse(slots);
+        const result = await service.diagnoseServices(topic, ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'services');
+        // What it did not read, and what a stopped service means, are said at its end, so that nobody tells the user that a service that is not in the list is fine, or that a service that is stopped is broken.
+        const text = `${said.text}\n\n${describeNotReadServices(topic)}`;
+        return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -392,6 +435,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       testInternet,
       checkEvents,
       checkStartup,
+      checkServices,
       explain,
     ] as HiveTool[],
     modules,
