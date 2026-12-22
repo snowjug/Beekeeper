@@ -791,6 +791,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
+  the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had
@@ -860,6 +862,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   with the next read; a deletion could be answered as off the disk while a later write that was to remove it was still to come or had failed; and what was copied while the file could not be read was never written after it was
   read. What was deleted (or unpinned) is now taken out of what is read, the answer waits for the write that holds it, the recovered list is written, at most five pins are kept after it, and **Clear now** is offered while the
   file may still hold copies.
+- **A deletion from the clipboard history is not confirmed while the old file is still there, and a copy keeps its time (TO-04).** With "Keep it when Beekeeper closes" off, "delete number 3" answered that the item was deleted
+  while a file that could not be removed still held it; the removal is now tried again, and the card says when it fails. A pin that was taken off because more than five came together (the file was read late) could make a copy
+  that was days old look just copied, and keep it for longer than a week: it keeps the time of the copy now.
+- **Settings > Tools leaves you where you are, and the language badge of dictation reads over any window (UX-17).** A "Try again" that worked while you typed in another field took the cursor from it and scrolled the page; it moves
+  the focus only while you are still at the button now. The badge of the dictation pill (EN, हि, Auto) was tinted over the see-through glass of the pill, so that its text fell below 4.5:1 over a white or a black window, in
+  some themes and colors; its tint lies on an opaque fill now.
 - **Focus mode takes no time with a minus sign, and the countdown follows a clock that was set (TO-16).** "Focus for -25 minutes" started 25 minutes, and "extend focus by -10 minutes" added ten; a time with a sign in front
   of it is no time now. When the clock of the PC was set back or forward, the chip went on counting down to the end that it had been told, which was not the end any more; the end that is, is told again.
 - **A window that gives its handle to another program while Beekeeper waits for it is not touched (TO-10).** Between two calls to Windows there are waits (400 to 500 milliseconds for a window to settle, a second and a half for
@@ -870,6 +878,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   on changes nothing; a loss of focus just after the bar is shown is taken back while a window is being changed; "-.5 hours" and "(-25) minutes" are no time.
 - **Workspaces open what they name (TO-11).** `cmd` and `powershell` open the shells of Windows and not a shortcut that runs a script; a web app of a browser or a document is not taken for the program; Device Manager and Event Viewer, which share one
   program, are opened and not placed; a yes to replacing a workspace is for the workspace as it was shown; the page of Settings follows what the bar keeps or deletes, and **Change** brings the editor into view; a name in Hindi is read as it was said.
+- **Workspaces take only the app that was named, and move only its window (TO-11).** A web app called after a browser ("Chrome Remote Desktop", or a shortcut that opens a page with `--app`) is not opened or kept for the browser; a shortcut
+  that became a document after it was looked at is not opened; a shortcut to PowerShell 7 whose arguments run something is not taken for PowerShell; Command Prompt and PowerShell start in your user folder and their windows, which another
+  program draws, are not moved; a program whose file name begins or ends with a space has no window moved; and File Explorer moves only a window that was not on the screen before (not the Control Panel).
 - **Turning off the suggestions in the bar voids what was offered (ME-14).** An offer that the bar had been given could still be taken by the main process after the switch was turned off (and was still good when it was turned
   on again): the time that it was shown could be kept, and an answer could be taken. The switch (and Guardian's read-only mode) is looked at when the bar says that it drew the card and when the user answers, and again
   right before the file is put in place; turning the switch off or on lets the offer go. The history of a Hindi request that opened an app that you kept now has its summary in Hindi too.

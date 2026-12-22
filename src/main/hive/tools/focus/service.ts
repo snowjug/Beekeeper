@@ -23,7 +23,7 @@ import {
 import type { FocusKeeping, FocusProgramsListing } from '@shared/hive/tools/focus/ipc';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { Hold, Notifier, Released } from '../../../notifier';
-import type { WindowArranger, WindowKeeper } from '../windows/service';
+import type { MayTouch, WindowArranger, WindowKeeper } from '../windows/service';
 import { endedWords, oneMinuteLeftWords, type EndReason } from './notices';
 
 export type { EndReason } from './notices';
@@ -103,9 +103,14 @@ export interface Focus {
   unavailable(): FocusRefusal | null;
   /**
    * Begins focus, or begins it again from now when it is on. The programs that it keeps minimized are the ones that the settings name now, or `apps` instead, when whoever starts it was asked about just those (a
-   * task of the Queen: none while arranging windows is off, so that switching it on later minimizes nothing that was not asked about).
+   * task of the Queen: none while arranging windows is off, so that switching it on later minimizes nothing that was not asked about). A task's focus carries `mayTouch`, what Guardian's rules for apps let it
+   * minimize.
    */
-  start(request: { durationMs?: number; apps?: readonly string[] }): StartOutcome;
+  start(request: {
+    durationMs?: number;
+    apps?: readonly string[];
+    mayTouch?: MayTouch;
+  }): StartOutcome;
   /** Puts the end of focus that is on later by this much. */
   extend(extraMs: number): ExtendOutcome;
   /** Ends focus, whoever asks and whatever the switch and the mode say. Null when it was not on. */
@@ -304,7 +309,11 @@ export function createFocus(deps: FocusDeps): Focus {
     return deps.windows?.unavailable() === null ? 'keeping' : 'windows-off';
   }
 
-  function start(request: { durationMs?: number; apps?: readonly string[] }): StartOutcome {
+  function start(request: {
+    durationMs?: number;
+    apps?: readonly string[];
+    mayTouch?: MayTouch;
+  }): StartOutcome {
     const refused = refusal();
     if (refused !== null) return { ok: false, reason: refused };
     const length = clampFocusMs(request.durationMs ?? DEFAULT_FOCUS_MS);
@@ -315,7 +324,9 @@ export function createFocus(deps: FocusDeps): Focus {
     else hold = deps.notifier.hold();
     const apps = [...(request.apps ?? deps.policy().apps)];
     const keeper =
-      apps.length > 0 && deps.windows !== undefined ? deps.windows.keeper(apps) : undefined;
+      apps.length > 0 && deps.windows !== undefined
+        ? deps.windows.keeper(apps, request.mayTouch)
+        : undefined;
     const now = deps.now();
     const mono = monotonic();
     const mine: Session = {

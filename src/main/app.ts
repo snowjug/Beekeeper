@@ -423,11 +423,11 @@ export function bootstrap(mainDir: string): AppContext {
     picturesDir: paths.picturesDir,
     capture: captureWithoutOverlays,
     logger,
-    // Windows says where a shortcut of the Start menu leads: the program it starts is what the rules for apps are about.
+    // Windows says what a shortcut of the Start menu leads to: the program it starts is what the rules for apps are about.
     readShortcut: (path) => {
       try {
-        const { target } = shell.readShortcutLink(path);
-        return target === '' ? null : target;
+        const { target, args } = shell.readShortcutLink(path);
+        return target === '' ? null : { target, args: args ?? '' };
       } catch {
         return null;
       }
@@ -1232,6 +1232,8 @@ export function bootstrap(mainDir: string): AppContext {
       selfPid: process.pid,
       // The names that people know apps by ("file explorer" is explorer, "word" is winword) find the windows of those programs before a title is looked in.
       knownPrograms: programsOfKnownApp,
+      // What Guardian is told of the other names of a program: a task's rules for apps are held to them at each window.
+      programsOf,
       logger,
     },
     // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows

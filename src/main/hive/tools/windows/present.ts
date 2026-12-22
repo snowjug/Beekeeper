@@ -141,6 +141,7 @@ const PROBLEMS: Readonly<Record<Exclude<WindowResult, 'moved' | 'unchanged'>, st
   gone: 'it was closed',
   failed: 'it could not be moved',
   stopped: 'it was not reached before the stop',
+  blocked: 'your rules for apps keep a task from touching it',
 };
 
 const UNDO_ACTION: CardAction = {

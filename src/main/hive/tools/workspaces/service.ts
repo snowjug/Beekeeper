@@ -17,6 +17,7 @@ import {
   type WorkspaceItem,
 } from '@shared/hive/tools/workspaces/model';
 import { captureItems, programsLeftOut } from '@shared/hive/tools/workspaces/capture';
+import { programIdentity } from '@shared/hive/tools/windows/program';
 import type { Snap } from '@shared/hive/tools/windows/types';
 import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
@@ -236,7 +237,7 @@ function seenAs(program: string, starting: readonly AppMatchRef[]): AppMatchRef 
 
 /**
  * The app that a name of an app in a workspace is, and may be opened for it: the app that starts the program of that name (the name of a program that was seen in a window is no name of an app, and the ranking of names does
- * not find one by it), else the one that the name is clearly of (what the person calls it: "Word", "Google Chrome").
+ * not find one by it), else the one that the name is clearly of (what the person calls it: "Word", "Google Chrome"), never a shortcut that only starts that program (a web app of a browser is not the browser).
  */
 async function appNamed(
   name: string,
@@ -244,7 +245,10 @@ async function appNamed(
 ): Promise<Resolved> {
   const starting = startedBy(name, await ports.findAppsByProgram(name, APP_LOOKUP_LIMIT));
   if (starting.kind !== 'none') return starting;
-  const decision = decideLaunch(name, await ports.findApps(name, APP_LOOKUP_LIMIT));
+  const named = (await ports.findApps(name, APP_LOOKUP_LIMIT)).filter(
+    (match) => match.substitute !== true,
+  );
+  const decision = decideLaunch(name, named);
   if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
   return decision.kind === 'choose' ? { kind: 'unclear' } : { kind: 'none' };
 }
@@ -255,6 +259,18 @@ const tellsProgram = (app: InstalledAppRef): app is InstalledAppRef & { program:
 
 /** The programs in whose windows many apps show: the consoles of Windows all run in "mmc", and a window of it is not told from that of another console. */
 const SHARED_BY_MANY: ReadonlySet<string> = new Set(['mmc']);
+
+/** The shells: the window of one is drawn by another program (conhost.exe, or Windows Terminal, which shows others too), so that no window can be told to be the one that was opened. */
+const SHELLS: ReadonlySet<string> = new Set(['cmd', 'powershell', 'pwsh']);
+
+/** File Explorer draws the Control Panel too (both are explorer.exe): only a window that was not on the screen before it was opened is taken for its. */
+const EXPLORER = 'explorer';
+
+/** What the arranging of windows is to find an app that was opened by: the program (null when no window can be told to be its), and the windows that were there before it was opened. */
+interface Placing {
+  program: string | null;
+  before?: ReadonlySet<string> | null;
+}
 
 /** Whether two apps are the same: what an app is started by (the file of a shortcut, the package of a packaged app, the file of a built-in app) names one. */
 const sameApp = (one: InstalledAppRef, other: InstalledAppRef): boolean =>
@@ -471,19 +487,26 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   /**
    * The program by which the windows of an app that was started are found, as the name of its file: the one that the app says (where its shortcut leads, the file that a built-in app shows its windows as),
    * else the name that the workspace holds (a program that was seen in a window is kept by that name, and a name that is the name of a program is that program). A program that many apps share is no way to
-   * find the window of one of them, so the name is all there is then, and no window is moved for it.
+   * find the window of one of them, so the name is all there is then, and no window is moved for it. Null when no window is to be looked for: a shell, and a program with a space at an end of its name
+   * (" tool.exe"), which the arranging of windows, leaving the spaces around a name out, would take for another file.
    */
   const programOf = (
     app: InstalledAppRef,
     item: Extract<WorkspaceItem, { kind: 'app' }>,
-  ): string =>
-    tellsProgram(app) && !SHARED_BY_MANY.has(app.program) ? app.program : shownApp(item.app);
+  ): string | null => {
+    const program =
+      tellsProgram(app) && !SHARED_BY_MANY.has(app.program) ? app.program : shownApp(item.app);
+    const shell =
+      SHELLS.has(programIdentity(program)) ||
+      (app.kind === 'builtin' && SHELLS.has(programIdentity(app.target)));
+    return shell || program !== program.trim() ? null : program;
+  };
 
   async function openItem(
     item: WorkspaceItem,
     ports: OpenPorts,
     signal: AbortSignal,
-  ): Promise<ItemResult & { program?: string }> {
+  ): Promise<ItemResult & { placing?: Placing }> {
     try {
       switch (item.kind) {
         case 'app': {
@@ -498,8 +521,14 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
           };
           // The look is handed on. A guard that stands over the system calls (read-only mode) puts a look of its own in its place, and what is left of the time before the program is started is covered by the
           // signal, which is ended by the supervisor the moment the switch or the mode turns, and which `launchApp` honours until the program is started.
+          const program = programOf(chosen.match.app, item);
+          const before =
+            item.slot !== undefined && program !== null && programIdentity(program) === EXPLORER
+              ? await deps.windows?.onScreen(signal)
+              : undefined;
           await ports.launchApp(chosen.match.app, signal, lastLook);
-          return { item, result: 'opened', program: programOf(chosen.match.app, item) };
+          const placing = { program, ...(before === undefined ? {} : { before }) };
+          return { item, result: 'opened', placing };
         }
         case 'file': {
           const answer = await ports.openFile(item.path, signal, () =>
@@ -528,7 +557,7 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
    * What is done is put back by one "put my windows back".
    */
   async function placeAll(
-    wanted: readonly { app: string; program: string; slot: Snap }[],
+    wanted: readonly (Placing & { app: string; slot: Snap })[],
     arranger: WindowArranger | undefined,
     signal: AbortSignal,
   ): Promise<SlotResult[]> {
@@ -555,10 +584,21 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
           settle(index, 'stopped');
           continue;
         }
+        const { program, before } = one;
+        if (program === null || before === null) {
+          // No window can be told to be the one of this app: none is looked for.
+          settle(index, arranger.unavailable() === 'off' ? 'windows-off' : 'not-arranged');
+          continue;
+        }
         const outcome = await arranger.arrange(
           {
             operation: { kind: 'snap', where: one.slot },
-            subject: { kind: 'apps', names: [one.program], byProgram: true },
+            subject: {
+              kind: 'apps',
+              names: [program],
+              byProgram: true,
+              ...(before === undefined ? {} : { notAmong: before }),
+            },
           },
           signal,
           { group },
@@ -598,7 +638,7 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     haltedBy: () => WorkspaceRefusal | null,
   ): Promise<StartOutcome> {
     const items: ItemResult[] = [];
-    const programs = new Map<number, string>();
+    const opening = new Map<number, Placing>();
     let stopped = false;
     for (const [index, item] of workspace.items.entries()) {
       // The last word before something is opened: the switch, read-only mode and a stop are looked at again, as any of them may have come since the start began.
@@ -607,25 +647,21 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
         items.push({ item, result: 'stopped' });
         continue;
       }
-      const { program, ...opened } = await openItem(item, ports, signal);
+      const { placing, ...opened } = await openItem(item, ports, signal);
       // What came of an item after the switch, the mode or a stop took effect is not its own failure: it was not reached.
       if (opened.result !== 'opened' && (refusal() !== null || signal.aborted)) {
         stopped = true;
         items.push({ item, result: 'stopped' });
         continue;
       }
-      if (program !== undefined) programs.set(index, program);
+      if (placing !== undefined) opening.set(index, placing);
       items.push(opened);
     }
-    const wanted: { app: string; program: string; slot: Snap }[] = [];
+    const wanted: (Placing & { app: string; slot: Snap })[] = [];
     for (const [index, item] of workspace.items.entries()) {
-      if (item.kind !== 'app' || item.slot === undefined || items[index]?.result !== 'opened')
-        continue;
-      wanted.push({
-        app: shownApp(item.app),
-        program: programs.get(index) ?? shownApp(item.app),
-        slot: item.slot,
-      });
+      const placing = opening.get(index);
+      if (item.kind !== 'app' || item.slot === undefined || placing === undefined) continue;
+      wanted.push({ ...placing, app: shownApp(item.app), slot: item.slot });
     }
     const slots = await placeAll(wanted, deps.windows, signal);
     const ended =

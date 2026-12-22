@@ -3,6 +3,7 @@
  * rectangle of the window, which holds borders that are not seen), that the state of a window is told and changed, and that a window is put back by its token. No window of another program is touched. Switched on by
  * `npm run verify:windows`.
  */
+import { setTimeout as sleep } from 'node:timers/promises';
 import { afterAll, describe, expect, it } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import type { PlaceOutcome, WindowKey } from '@main/hive/tools/windows/ports';
@@ -21,6 +22,10 @@ const WITHIN_PX = 2;
 const MONITOR_DEFAULTTONEAREST = 2;
 /** A MONITORINFO is its size, the rectangle of the monitor, the rectangle that is free of the taskbar and the flags: 4 + 16 + 16 + 4 bytes. */
 const MONITORINFO_BYTES = 40;
+/** How long a window has to stand unchanged before its place is taken, and how long it is given to get there. */
+const STILL_MS = 500;
+const STILL_WITHIN_MS = 10_000;
+const LOOK_EVERY_MS = 100;
 
 /** The part of the monitor of a window that is free of the taskbar, in the pixels of the screen: where a window is arranged. Asked of Windows for the window, and not guessed. */
 async function workAreaOf(handle: string): Promise<Rect> {
@@ -68,6 +73,24 @@ const describeRect = (rect: Rect | undefined): string =>
     ? 'no frame'
     : `x ${String(rect.x)}, y ${String(rect.y)}, ${String(rect.width)} x ${String(rect.height)}`;
 
+/** The rectangle of a window, borders that are not drawn and all, for the message of a check that failed. */
+async function windowRectOf(handle: string): Promise<Rect> {
+  const koffi = await loadKoffi();
+  const getWindowRect = koffi
+    .load('user32.dll')
+    .func('int GetWindowRect(intptr_t hWnd, void *lpRect)') as (
+    window: number,
+    rect: Buffer,
+  ) => number;
+  const rect = Buffer.alloc(16);
+  if (getWindowRect(Number(handle), rect) === 0) {
+    throw new Error(`Windows could not say where the window ${handle} is.`);
+  }
+  const left = rect.readInt32LE(0);
+  const top = rect.readInt32LE(4);
+  return { x: left, y: top, width: rect.readInt32LE(8) - left, height: rect.readInt32LE(12) - top };
+}
+
 /** What the placer said, for the message of a check that did not get what it asked for. */
 const said = (outcome: PlaceOutcome): string => JSON.stringify(outcome);
 
@@ -92,6 +115,27 @@ describe.skipIf(!enabled)('the window placer, asked to arrange a throw-away wind
       );
     }
     return found;
+  }
+
+  /**
+   * How the window stands once it has stopped changing, with its rectangle. Windows draws a change after the call that asked for it has returned: on GitHub's Windows Server a frame read right after a restore was once
+   * 7 px taller at the bottom than the placement that was read at the same moment.
+   */
+  async function stillStanding(key: WindowKey) {
+    let seen = await placer.read(key);
+    let still = 0;
+    for (let waited = 0; waited < STILL_WITHIN_MS && still < STILL_MS; waited += LOOK_EVERY_MS) {
+      await sleep(LOOK_EVERY_MS);
+      const now = await placer.read(key);
+      still =
+        now !== null &&
+        seen?.token === now.token &&
+        describeRect(seen.frame) === describeRect(now.frame)
+          ? still + LOOK_EVERY_MS
+          : 0;
+      seen = now;
+    }
+    return seen === null ? null : { ...seen, rect: await windowRectOf(key.id) };
   }
 
   /** The throw-away window, named as the placer is asked about it, once the native module of the placer is loaded (the app warms it when it starts). */
@@ -221,7 +265,7 @@ describe.skipIf(!enabled)('the window placer, asked to arrange a throw-away wind
     const { key } = await subject();
     const brought = await placer.place(key, { state: 'restore' }, signal);
     expect(brought.ok, `Restoring it first: the placer says ${said(brought)}`).toBe(true);
-    const before = await placer.read(key);
+    const before = await stillStanding(key);
     if (before === null) {
       throw new Error(
         'The placer cannot read the throw-away window: there is no token to put it back by.',
@@ -246,11 +290,11 @@ describe.skipIf(!enabled)('the window placer, asked to arrange a throw-away wind
       back.ok,
       `Putting it back by its token: the placer says ${said(back)}. If it says "failed", the call that puts a window back (SetWindowPlacement, made by koffi on a worker thread) did not answer within a second and a half, or ended with an error.`,
     ).toBe(true);
-    const after = await placer.read(key);
+    const after = await stillStanding(key);
     expect(after?.state, 'how the window stands after it was put back').toBe(before.state);
     expect(
       after !== null && edgesWithin(after.frame, before.frame),
-      `After the token the window is at ${describeRect(after?.frame)}, and it was at ${describeRect(before.frame)}.`,
+      `After the token the window is at ${describeRect(after?.frame)} (its rectangle: ${describeRect(after?.rect)}), and it was at ${describeRect(before.frame)} (${describeRect(before.rect)}).`,
     ).toBe(true);
   });
 
