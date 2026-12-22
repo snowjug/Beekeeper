@@ -420,12 +420,15 @@ architecture is built around "renderers cannot do anything the main process has 
   the voice of a real PC.
 - **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
   that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
-  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
-  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
-  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
-  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
-  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
-  checks the capture and the limits again. Nothing is stored and no text is logged.
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The main process sends
+  nothing unless it can make every piece that the overlay passes out of one of its own readings of this capture, as the
+  overlay joins them (runs of words of a line, a run of four words or more going on with another, a word broken with a hyphen
+  put together). The text is JSON data in a user message beside a fixed instruction; no history, memory or standing
+  instructions go with it. A piece that looks like a password, a key or a card number is not sent: Guardian's recognizers look
+  at each piece alone, each with the next and all together, with a space and with a new line between, and at what stood beside
+  its label in the readings. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is
+  taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may
+  ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
