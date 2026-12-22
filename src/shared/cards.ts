@@ -279,6 +279,8 @@ export interface ConfirmCard extends CardBase {
   action: ConfirmAction;
   title: string;
   detail?: string;
+  /** What the step writes, line by line (the removed lines after "- ", the added after "+ "), shown as it is. */
+  preview?: readonly string[];
   confirmLabel: string;
   danger: boolean;
   /** When set, confirming starts a cancellable countdown of this many seconds. */
