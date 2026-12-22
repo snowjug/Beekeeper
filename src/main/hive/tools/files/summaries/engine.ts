@@ -11,6 +11,7 @@ import { MAX_WORDS, type FileQuery } from '@shared/hive/tools/fileQuery';
 import type { ChatRequest, FinishReason } from '../../../../ai/chat';
 import { describeFailure } from '../../../../ai/errors';
 import type { RunEvent } from '../../../../ai/fallback';
+import { hideSensitive } from '../../../../guardian/mask';
 import { UNTRUSTED_DATA_POLICY, wrapUntrusted } from '../../../../guardian/untrusted';
 import type { FileSearchPort } from '../../ports';
 import { inside } from '../changes/guard';
@@ -218,9 +219,13 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (signal.aborted) return refused('stopped');
       const files = found.filter((file) => file.kind !== 'folder');
       if (files.length === 0) return refused('not-found');
-      const documents = files.filter((file) => documentKind(file.name) !== null);
-      if (documents.length === 0) return refused('unsupported');
       const wanted = foldName(name);
+      // A file of that very name is meant, readable or not: another whose name only holds the words never takes its place.
+      const named = files.filter((file) => foldName(file.name) === wanted);
+      const documents = (named.length > 0 ? named : files).filter(
+        (file) => documentKind(file.name) !== null,
+      );
+      if (documents.length === 0) return refused('unsupported');
       const exact = documents.filter(
         (file) => foldName(file.name) === wanted || foldName(stemOf(file.name)) === wanted,
       );
@@ -248,9 +253,9 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       const kind: DocumentKind | null = documentKind(name);
       if (kind === null) return refused('unsupported');
       const limits = kind === 'text' || kind === 'html' ? TEXT_LIMITS : PACKAGE_LIMITS;
-      const read = await readDocument(deps, path, limits, signal);
-      if (!read.ok) return refused(read.why);
-      const extracted = extractText(kind, read.bytes);
+      const read = await readDocument(deps, path, limits, signal, () => deps.hold() === null);
+      if (!read.ok) return refused(deps.hold() ?? read.why);
+      const extracted = extractText(kind, read.bytes, read.cut);
       if (!extracted.ok) {
         return refused(extracted.why === 'unreadable' ? 'bad-format' : extracted.why);
       }
@@ -272,7 +277,8 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       const most = model.local ? LOCAL_CHARS : CLOUD_CHARS;
       const wrapped = wrapUntrusted(extracted.text.slice(0, most + MASK_MARGIN), {
         source: 'file',
-        label: name,
+        // A name can hold a number that is as private as the words in the file.
+        label: hideSensitive(name).text,
         nonce: deps.nonce(),
         maxChars: most,
         hide: true,
@@ -283,7 +289,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
           name,
           where: whereOf(path),
           chars: Math.min(wrapped.originalLength, most),
-          cut: read.cut || extracted.text.length > most,
+          cut: read.cut || extracted.cut === true || extracted.text.length > most,
           injection: wrapped.scan.severity === 'high',
           model,
           request: {
@@ -330,8 +336,14 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (!note('begin')) return refused('no-record');
       let text = '';
       let finish: FinishReason | null = null;
+      let revoked = false;
       try {
         for await (const event of deps.models.run(prepared.request, signal, model)) {
+          // A permission that is taken back ends the asking too.
+          if (deps.hold() !== null) {
+            revoked = true;
+            break;
+          }
           if (event.type === 'text') {
             text += event.delta;
             if (text.length > MAX_SUMMARY_CHARS) {
@@ -347,7 +359,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
         if (signal.aborted) return refused('stopped');
         return refused('model-failed', describeFailure(error));
       }
-      note('end', true);
+      note('end', !revoked);
       if (signal.aborted) return refused('stopped');
       if (over()) return refused('session-ended');
       const after = deps.hold();

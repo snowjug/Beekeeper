@@ -33,6 +33,7 @@ function setup() {
       disk,
       protectedPaths: () => [],
       isLocal: () => Promise.resolve(true),
+      resolve: (path) => disk.realpath(path).catch(() => null),
       models: {
         choose: (localOnly) => (localOnly ? null : CLOUD),
         run: () => {

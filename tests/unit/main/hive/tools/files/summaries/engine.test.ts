@@ -11,7 +11,9 @@ import {
   type SummariesDeps,
   type SummaryNote,
 } from '@main/hive/tools/files/summaries/engine';
+import { MAX_SLIDES } from '@main/hive/tools/files/summaries/extract';
 import { FakeDisk } from '../../../developer/support/fakeDisk';
+import { zipOf } from '../../support/zipFixtures';
 
 const HOME = 'C:\\Users\\me';
 const DOWNLOADS = `${HOME}\\Downloads`;
@@ -46,6 +48,7 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     models: [PC] as ProviderInfo[],
     auditFails: false,
     answer: ['A list: milk.'] as string[],
+    onDelta: undefined as (() => void) | undefined,
     failure: null as Error | null,
   };
   const sent: { request: ChatRequest; model: ProviderInfo }[] = [];
@@ -56,6 +59,7 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     roots: () => [DOCUMENTS, DOWNLOADS],
     protectedPaths: () => [],
     isLocal: () => Promise.resolve(true),
+    resolve: (path) => disk.realpath(path).catch(() => null),
     search: {
       search: (query) => {
         queries.push(query);
@@ -81,7 +85,10 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
       async *run(request, _signal, chosen): AsyncIterable<RunEvent> {
         sent.push({ request, model: chosen });
         if (state.failure !== null) throw state.failure;
-        for (const delta of state.answer) yield { type: 'text', delta };
+        for (const delta of state.answer) {
+          state.onDelta?.();
+          yield { type: 'text', delta };
+        }
         yield { type: 'done', reason: 'stop' };
       },
     },
@@ -145,6 +152,14 @@ describe('the document that a name means', () => {
     });
   });
 
+  it('is never another file whose name only holds the words, when a file has that very name', async () => {
+    const w = world({ [`${DOWNLOADS}\\report.pdf`]: 'x', [`${DOWNLOADS}\\report.pdf.txt`]: 'x' });
+    expect(await w.summaries.find({ name: 'report.pdf' }, signal)).toEqual({
+      ok: false,
+      reason: 'unsupported',
+    });
+  });
+
   it('is looked for in the folder that was named, and says when it cannot be read or is not there', async () => {
     const w = world(FILES);
     expect(await w.summaries.find({ name: 'report', folder: 'documents' }, signal)).toEqual({
@@ -187,6 +202,41 @@ describe('what is given to which model', () => {
     expect(request?.tools).toBeUndefined();
     expect(request?.memory).toBeUndefined();
     expect(request?.messages[0]?.content).toContain('untrusted-data');
+  });
+
+  it('ends the reading and the asking when the permission is taken back', async () => {
+    const reading = world({ [`${DOWNLOADS}\\notes.txt`]: 'word '.repeat(60_000) });
+    reading.disk.before = (op) => {
+      if (op === 'read') reading.state.hold = 'denied';
+    };
+    expect(await reading.summaries.prepare(`${DOWNLOADS}\\notes.txt`, signal)).toEqual({
+      ok: false,
+      reason: 'denied',
+    });
+    expect(reading.disk.calls.filter((call) => call.startsWith('read '))).toHaveLength(1);
+
+    const asking = world();
+    const made = await prepared(asking);
+    asking.state.answer = ['one ', 'two'];
+    asking.state.onDelta = () => (asking.state.hold = 'off');
+    expect(await asking.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'off' });
+    expect(asking.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+  });
+
+  it('gives a model no number of the name that the words would not give either, and says when slides were left out', async () => {
+    const card = '4111111111111111';
+    const slide = '<p:sld><a:p><a:r><a:t>x</a:t></a:r></a:p></p:sld>';
+    const deck = zipOf(
+      Array.from({ length: MAX_SLIDES + 1 }, (_, index) => ({
+        name: `ppt/slides/slide${String(index + 1)}.xml`,
+        content: slide,
+      })),
+    );
+    const w = world({ [`${DOWNLOADS}\\${card}.txt`]: 'Groceries.' });
+    w.disk.file(`${DOWNLOADS}\\deck.pptx`, deck);
+    await w.summaries.summarize(await prepared(w, `${DOWNLOADS}\\${card}.txt`), signal);
+    expect(JSON.stringify(w.sent)).not.toContain(card);
+    expect(await prepared(w, `${DOWNLOADS}\\deck.pptx`)).toMatchObject({ cut: true });
   });
 
   it('is only the first part of a long document, a smaller one for a model on this PC', async () => {
