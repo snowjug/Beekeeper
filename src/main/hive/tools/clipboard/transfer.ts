@@ -190,6 +190,8 @@ const NOTED_MS = 10 * 60 * 1000;
 const COPY_WAIT_MS = 1500;
 const COPY_POLL_MS = 50;
 const COPY_SETTLE_MS = 100;
+/** Some programs put their own focus back a moment after their window comes to the front, and keys sent at once are lost (AutoHotkey waits as long after it brings a window forward). */
+const ACTIVATE_SETTLE_MS = 100;
 /** How long after Ctrl+C the copy of a program may still land: what the history of the clipboard is told when a private session ends. */
 const LATE_COPY_MS = 5_000;
 
@@ -309,6 +311,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       if (!(await deps.windows.activate(window, signal))) {
         return refused(signal.aborted ? 'stopped' : 'not-activated', { app });
       }
+      await sleep(ACTIVATE_SETTLE_MS);
       const before = deps.probe.sequence();
       if (before === null) return refused('unreadable');
       pressed = now();
@@ -492,6 +495,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       if (!(await deps.windows.activate(current, signal))) {
         return failed(signal.aborted ? 'stopped' : 'not-activated');
       }
+      await sleep(ACTIVATE_SETTLE_MS);
       let sequence = prepared.sequence;
       if (source.kind === 'item') {
         try {
