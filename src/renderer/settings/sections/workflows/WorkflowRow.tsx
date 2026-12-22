@@ -1,4 +1,4 @@
-import { useEffect, useId, useRef, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
 import { SelectField } from '@renderer/components/forms';
@@ -21,6 +21,8 @@ export interface WorkflowRowProps {
   busy: boolean;
   /** A private session is on: nothing is run or deleted in it (a file may still be written, which keeps nothing). */
   private: boolean;
+  /** The workflows are on: with them off nothing is run or taken out to a file, and what was kept can still be put back and deleted. */
+  runnable: boolean;
   /** What the last press of Run, Export, Undo or Delete on this workflow came to, in words, or nothing. */
   said: Said | null;
   /** Asks for a run with these values; resolves when the user has decided in the window of Windows. */
@@ -48,6 +50,7 @@ export function WorkflowRow({
   now,
   busy,
   private: inPrivate,
+  runnable,
   said,
   onRun,
   onExport,
@@ -67,10 +70,20 @@ export function WorkflowRow({
   const runButton = useRef<HTMLButtonElement>(null);
   const exportButton = useRef<HTMLButtonElement>(null);
   const undoButton = useRef<HTMLButtonElement>(null);
+  const deleteButton = useRef<HTMLButtonElement | null>(null);
   const formId = useId();
 
+  // What came of a press can be under the window: it is brought into view when it is drawn, and when it says another thing, and the focus stays where it is. (jsdom has no `scrollIntoView`.)
+  const intoView = useCallback(
+    (notice: HTMLDivElement | null): void => {
+      if (said === null || notice === null || typeof notice.scrollIntoView !== 'function') return;
+      notice.scrollIntoView({ block: 'nearest' });
+    },
+    [said],
+  );
+
   // The window of Windows had the focus while it was open: it goes back to the button that asked, once the page has drawn that button enabled again (a disabled button cannot take it). The button that
-  // puts back what a run changed is gone when all of it was put back, and the focus goes to Run then.
+  // puts back what a run changed is gone when all of it was put back, and the focus goes to Run then, or to Delete while the workflows are off.
   useEffect(() => {
     if (back === null) return;
     const button =
@@ -78,7 +91,7 @@ export function WorkflowRow({
         ? runButton.current
         : back === 'export'
           ? exportButton.current
-          : (undoButton.current ?? runButton.current);
+          : (undoButton.current ?? runButton.current ?? deleteButton.current);
     if (button !== null && !button.disabled) button.focus();
     setBack(null);
   }, [back]);
@@ -170,31 +183,38 @@ export function WorkflowRow({
               Undo…
             </Button>
           ) : null}
+          {runnable ? (
+            <>
+              <Button
+                ref={exportButton}
+                size="sm"
+                icon="download"
+                aria-label={`Export: ${item.name}`}
+                aria-describedby={exporting ? formId : undefined}
+                disabled={busy || waiting || exporting || undoing || deleting}
+                onClick={() => void exportIt()}
+              >
+                Export…
+              </Button>
+              <Button
+                ref={runButton}
+                size="sm"
+                variant="primary"
+                icon="play"
+                aria-label={`Run: ${item.name}`}
+                aria-describedby={waiting ? formId : undefined}
+                disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+                onClick={press}
+              >
+                {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
+              </Button>
+            </>
+          ) : null}
           <Button
-            ref={exportButton}
-            size="sm"
-            icon="download"
-            aria-label={`Export: ${item.name}`}
-            aria-describedby={exporting ? formId : undefined}
-            disabled={busy || waiting || exporting || undoing || deleting}
-            onClick={() => void exportIt()}
-          >
-            Export…
-          </Button>
-          <Button
-            ref={runButton}
-            size="sm"
-            variant="primary"
-            icon="play"
-            aria-label={`Run: ${item.name}`}
-            aria-describedby={waiting ? formId : undefined}
-            disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
-            onClick={press}
-          >
-            {item.params.length > 0 && !asking ? 'Run…' : 'Run'}
-          </Button>
-          <Button
-            ref={deleteRef}
+            ref={(node) => {
+              deleteButton.current = node;
+              deleteRef(node);
+            }}
             size="sm"
             icon="trash"
             aria-label={`Delete: ${item.name}`}
@@ -207,7 +227,7 @@ export function WorkflowRow({
         </div>
       </div>
 
-      {asking ? (
+      {runnable && asking ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-sunken px-3 py-2.5">
           {item.params.map((param) => {
             const id = `${formId}-${param.name}`;
@@ -234,6 +254,7 @@ export function WorkflowRow({
                   />
                 ) : param.type === 'choice' ? (
                   <SelectField
+                    id={id}
                     label={param.label}
                     value={typeof value === 'string' ? value : ''}
                     options={param.options.map((option) => ({ value: option, label: option }))}
@@ -284,9 +305,11 @@ export function WorkflowRow({
           Waiting for you in the window of Windows that asks whether to delete it.
         </p>
       ) : said === null ? null : (
-        <InlineNotice tone={said.tone} live>
-          {said.text}
-        </InlineNotice>
+        <div ref={intoView}>
+          <InlineNotice tone={said.tone} live>
+            {said.text}
+          </InlineNotice>
+        </div>
       )}
     </li>
   );

@@ -178,13 +178,37 @@ describe('Workflows page: the switches', () => {
     h.stop();
   });
 
-  it('show nothing of the workflows and ask for nothing while workflows are off', async () => {
-    const h = await mount({ enabled: false, main: view({ workflows: [workflow(1)] }) });
-    expect(screen.queryByText('Workflow 1')).toBeNull();
+  it('show nothing of the workflows while they are off and nothing was ever kept', async () => {
+    const h = await mount({ enabled: false, main: view() });
+    await waitFor(() => expect(h.inputsOf('workflows:view')).toHaveLength(1));
     expect(screen.queryByRole('list')).toBeNull();
-    expect(h.inputsOf('workflows:view')).toEqual([]);
-    h.emit('workflows:changed', view({ workflows: [workflow(1)] }));
-    expect(screen.queryByText('Workflow 1')).toBeNull();
+    expect(screen.queryByText(/Workflows are off/)).toBeNull();
+    h.stop();
+  });
+
+  it('list what was kept before while they are off, to delete, with nothing to run, export or import (c-wire 202037 F4)', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      enabled: false,
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        'workflows:delete': () => {
+          h.view.view = view({ revision: 2 });
+          h.emit('workflows:changed', h.view.view);
+          return { ok: true };
+        },
+      },
+    });
+    await screen.findByText('Workflow 1');
+    expect(screen.getByText(/Workflows are off/)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: 'Run: Workflow 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Export: Workflow 1' })).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Import a workflow…' })).toBeNull();
+    expect(screen.getByRole('button', { name: 'Delete all…' })).toBeEnabled();
+    await user.click(screen.getByRole('button', { name: 'Delete: Workflow 1' }));
+    const none = await screen.findByText('No workflow is kept.');
+    await waitFor(() => expect(none.closest('[tabindex="-1"]')).toHaveFocus());
+    expect(h.inputsOf('workflows:delete')).toEqual([{ id: workflow(1).id, revision: 1 }]);
     h.stop();
   });
 
@@ -383,6 +407,28 @@ describe('Workflows page: Run', () => {
     h.stop();
   });
 
+  it('brings the words of a refusal into view, for the row can be at the foot of the window, and leaves the focus where it is (c-ui 055353 F1)', async () => {
+    const user = userEvent.setup();
+    const shown: string[] = [];
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      const h = await mount({
+        main: view({ workflows: [workflow(1)] }),
+        run: () => ({ ok: false, reason: 'busy' }),
+      });
+      await screen.findByText('Workflow 1');
+      await user.click(runButton('Workflow 1'));
+      await screen.findByText(RUN_REFUSAL_WORDS.busy as string);
+      expect(shown).toContain(RUN_REFUSAL_WORDS.busy);
+      await waitFor(() => expect(runButton('Workflow 1')).toHaveFocus());
+      h.stop();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('keeps the words of a refusal under the workflow that was run, and not under another', async () => {
     const user = userEvent.setup();
     const h = await mount({
@@ -464,6 +510,9 @@ describe('Workflows page: the values of a run', () => {
     expect(screen.getByLabelText('Whom?')).toHaveValue('');
     expect(screen.getByLabelText('How often?')).toHaveValue(null);
     expect(screen.getByRole('combobox', { name: 'Which one?' })).toHaveValue('notepad');
+    // The label that is drawn names the choice as it names the other fields: pressing it goes to the box (c-ui 055353 F2).
+    await user.click(screen.getByText('Which one?', { selector: 'label' }));
+    expect(screen.getByRole('combobox', { name: 'Which one?' })).toHaveFocus();
     await user.click(runButton('Workflow 1'));
     await waitFor(() => expect(h.inputsOf('workflows:run')).toHaveLength(1));
     expect(h.inputsOf('workflows:run')[0]).toEqual({
@@ -624,6 +673,22 @@ describe('Workflows page: Delete', () => {
       h.stop();
     },
   );
+
+  it('keeps the warning of a deletion whose outcome is not known when the row that was pressed is gone (c-adv 214847 F4)', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: changing(() => {
+        h.view.view = view({ revision: 2 });
+        return { ok: false, reason: 'unknown' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(deleteButton('Workflow 1'));
+    await screen.findByText(/No workflow is kept yet/);
+    expect(screen.getAllByText(changeRefusalWords('delete', 'unknown') as string)).toHaveLength(1);
+    h.stop();
+  });
 
   it('does not ask for the list again after a failure that says nothing of it', async () => {
     const user = userEvent.setup();
@@ -989,11 +1054,20 @@ describe('Workflows page: the history of the runs', () => {
     h.stop();
   });
 
-  it('shows nothing of the history, and asks for nothing, while workflows are off', async () => {
+  it('shows the history that was kept while workflows are off, to delete it (c-wire 202037 F4)', async () => {
     const h = await mount({ enabled: false, main: view({ history: keeping(1) }) });
+    expect(await screen.findByRole('heading', { name: HISTORY_HEADING })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeEnabled();
+    h.stop();
+  });
+
+  it('shows nothing of a history that holds nothing while workflows are off, on or off', async () => {
+    const h = await mount({
+      enabled: false,
+      main: view({ history: historyOf({ enabled: true }) }),
+    });
+    await waitFor(() => expect(h.inputsOf('workflows:view')).toHaveLength(1));
     expect(screen.queryByRole('heading', { name: HISTORY_HEADING })).toBeNull();
-    expect(screen.queryByText('Workflow 1')).toBeNull();
-    expect(h.inputsOf('workflows:view')).toEqual([]);
     h.stop();
   });
 
@@ -1063,6 +1137,24 @@ describe('Workflows page: the history of the runs', () => {
       expect(screen.queryByRole('button', { name: CLEAR_HISTORY })).toBeNull();
       expect(screen.getByRole('button', { name: DELETE_ALL })).toBeEnabled();
       elsewhere();
+      h.stop();
+    });
+
+    it('keeps the warning of a deletion of the history whose outcome is not known when the block that held it is gone (c-cor 063119 F2)', async () => {
+      const user = userEvent.setup();
+      const off = (page: HistoryPage): HistoryPage => ({ ...page, enabled: false });
+      const h = await mount({
+        main: view({ workflows: [workflow(1)], history: off(keeping(1)) }),
+        handlers: changing(() => {
+          h.view.view = view({ workflows: [workflow(1)], history: historyOf() });
+          return { ok: false, reason: 'unknown' };
+        }),
+      });
+      await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+      await waitFor(() => expect(screen.queryByText(HISTORY_HEADING)).toBeNull());
+      expect(
+        screen.getAllByText(changeRefusalWords('clearHistory', 'unknown') as string),
+      ).toHaveLength(1);
       h.stop();
     });
 
