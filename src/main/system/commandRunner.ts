@@ -89,7 +89,7 @@ export const processGroup: Contain = (pid) => {
 
 /** Names of variables that hold keys, tokens or passwords, and of the variables of this program: none is given to a command, whose output a model is shown. */
 const WITHHELD =
-  /(?:api[_-]?key|token|secret|passw(?:or)?d|credential)|_key$|^key$|^(?:electron|beekeeper|azure_openai|azure_speech)_/i;
+  /(?:api[_-]?key|token|secret|passw(?:or)?d|credential)|(?:^|_)key(?:_|$)|^(?:electron|beekeeper|azure_openai|azure_speech)_/i;
 
 /** What a command is started with: no colours and no questions, and Windows does not look for a program in the folder that it runs in (a planted `npm.cmd`). */
 const SET: Readonly<Record<string, string>> = {

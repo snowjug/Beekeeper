@@ -1208,6 +1208,26 @@ describe('what is changed in the folder', () => {
     },
   );
 
+  // c-cor 192853 F1: a new file that could not be read back was said to be unchanged, and one that could not be moved aside was said to be kept beside.
+  it.each([
+    ['moved aside', false, 'conflict'],
+    ['moved aside nowhere', true, 'unchecked'],
+  ])(
+    'does not say that nothing was changed when a new file cannot be read back and is %s',
+    async (_what, stays, reason) => {
+      const disk = project();
+      const open = disk.open.bind(disk);
+      disk.open = (path) =>
+        path === `${ROOT}\\new.ts` ? Promise.reject(new Error('EBUSY')) : open(path);
+      const move = disk.createOnly.bind(disk);
+      disk.createOnly = (from, to, proceed) =>
+        stays && from === `${ROOT}\\new.ts` ? Promise.resolve('failed') : move(from, to, proceed);
+
+      expect(await create(disk, ['new.ts'])).toEqual({ ok: false, reason });
+      expect((await namesIn(disk, ROOT)).includes('new.ts')).toBe(stays);
+    },
+  );
+
   // c-docs 183358 F1: a backup that could not be removed stays on the disk with the old text, which the user is told of, and which no task reads.
   it('says which file holds the text of before when it cannot be removed, and reads it no more', async () => {
     const disk = project();

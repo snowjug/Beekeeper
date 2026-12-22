@@ -270,6 +270,15 @@ export class FakeDisk implements ProjectDisk {
 
   realpath(path: string): Promise<string> {
     this.trace('realpath', path);
+    return Promise.resolve().then(() => this.resolved(path));
+  }
+
+  realpathNow(path: string): string {
+    this.trace('realpath', path);
+    return this.resolved(path);
+  }
+
+  private resolved(path: string): string {
     const resolve = (at: string, depth: number): string => {
       const { names } = this.names(at);
       let done = win32.parse(win32.normalize(at)).root;
@@ -285,7 +294,7 @@ export class FakeDisk implements ProjectDisk {
       }
       return done;
     };
-    return Promise.resolve().then(() => resolve(path, 0));
+    return resolve(path, 0);
   }
 
   async *entries(path: string): AsyncIterable<string> {
