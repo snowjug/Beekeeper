@@ -178,7 +178,19 @@ const failed = (reason: InjectFailure, typed: number): InjectOutcome => ({
 
 const CTRL_DOWN: KeyEvent = { vk: VK_CONTROL, scan: SCAN_CONTROL, flags: 0 };
 const CTRL_UP: KeyEvent = { ...CTRL_DOWN, flags: KEYEVENTF_KEYUP };
-const PASTE_KEYS: readonly KeyEvent[] = [CTRL_DOWN, ...keyPress(VK_V, SCAN_V), CTRL_UP];
+
+/** Presses Ctrl with a key. When Windows takes only part of it, what went down is let go of. True when all of it was taken. */
+function sendCtrlShortcut(win32: Win32Input, vk: number, scan: number): boolean {
+  const events = [CTRL_DOWN, ...keyPress(vk, scan), CTRL_UP];
+  const accepted = win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE);
+  if (accepted >= events.length) return true;
+  if (accepted > 0) {
+    // The key is down when its press was taken and not its release, which is the third event.
+    const held = accepted === 2 ? [{ vk, scan, flags: KEYEVENTF_KEYUP }, CTRL_UP] : [CTRL_UP];
+    win32.sendInput(held.length, encodeEvents(held), INPUT_SIZE);
+  }
+  return false;
+}
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -219,11 +231,7 @@ export async function sendPasteKeys(
   );
   if (!released) return failed('keys-held', 0);
   if (!guard()) return failed('interrupted', 0);
-  const accepted = win32.sendInput(PASTE_KEYS.length, encodeEvents(PASTE_KEYS), INPUT_SIZE);
-  if (accepted >= PASTE_KEYS.length) return OK;
-  // Never leave Ctrl pressed.
-  if (accepted > 0) win32.sendInput(1, encodeEvents([CTRL_UP]), INPUT_SIZE);
-  return failed('refused', 0);
+  return sendCtrlShortcut(win32, VK_V, SCAN_V) ? OK : failed('refused', 0);
 }
 
 /** Characters of the groups whose events were all accepted. */
@@ -336,12 +344,8 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
         return failed('interrupted', 0);
       }
 
-      const accepted = send(PASTE_KEYS);
-      if (accepted < PASTE_KEYS.length) {
-        // Never leave Ctrl pressed; the transcript stays on the clipboard for the user.
-        if (accepted > 0) send([CTRL_UP]);
-        return failed('refused', 0);
-      }
+      // Refused: the transcript stays on the clipboard for the user.
+      if (!sendCtrlShortcut(win32, VK_V, SCAN_V)) return failed('refused', 0);
       if (restorable) scheduleRestore(text, snapshot);
       return OK;
     },

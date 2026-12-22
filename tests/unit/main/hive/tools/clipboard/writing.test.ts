@@ -52,6 +52,7 @@ function pc(
     reads: 0,
     readied: false,
     changeWhileRead: false,
+    duringAnswer: () => undefined as void,
     notes: [] as WritingNote[],
     asked: [] as Array<{ request: ChatRequest; model: ProviderInfo }>,
   };
@@ -83,6 +84,7 @@ function pc(
       async *run(request, _signal, model) {
         world.asked.push({ request, model });
         yield { type: 'text', delta: world.answer };
+        world.duringAnswer();
         yield { type: 'done', reason: world.finish };
         await Promise.resolve();
       },
@@ -215,6 +217,28 @@ describe('writing what was copied (TO-05)', () => {
     Object.assign(world, change);
     expect(await writing.run(prepared, signal)).toEqual({ ok: false, reason });
     expect(world.asked).toEqual([]);
+  });
+
+  it('logs no answer for one that is dropped: stopped, its private session over, or the switch off while the model wrote', async () => {
+    const stopped = pc();
+    const controller = new AbortController();
+    stopped.world.duringAnswer = () => controller.abort();
+    expect(await stopped.writing.run(await stopped.prepare(), controller.signal)).toEqual({
+      ok: false,
+      reason: 'stopped',
+    });
+    const off = pc();
+    off.world.duringAnswer = () => (off.world.enabled = false);
+    expect(await off.writing.run(await off.prepare(), signal)).toEqual({
+      ok: false,
+      reason: 'off',
+    });
+    for (const { world } of [stopped, off]) {
+      expect(world.notes.map((note) => [note.phase, note.ok])).toEqual([
+        ['begin', undefined],
+        ['end', false],
+      ]);
+    }
   });
 
   it('drops what was asked in a private session that ended, and an item that is not there any more', async () => {
