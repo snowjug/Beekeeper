@@ -1853,11 +1853,15 @@ the reading of the approvals is held to a real Windows.**
 20. **A Startup folder that is not a plain folder of this PC is not looked at, and nothing is contacted for it (c-docs F1).** The check lists the files of the two Startup folders only when each is a plain folder on the drive
     that Windows is on. One that Windows has redirected to another computer (`\\server\share`), one on a drive of another letter (a mapped network drive is one) and one reached through a link (a symbolic link or a junction,
     which may lead to a share) are **not looked at**: that would make this PC contact the other computer (a name lookup, a connection, a sign-in), and the doctor uses the network for the internet checks that you switched on and for
-    nothing else. **On a test account**, write down the value that you change and put it back after each case. Before each case run `ipconfig /flushdns` (as an administrator) and write down `Get-SmbConnection` and
-    `netstat -ano | findstr :445`; ask `what programs start with windows`; then look at the same again and at `ipconfig /displaydns | findstr /i bk-nowhere`. **In every case below** the answer says "Could not read: the programs
+    nothing else. **On a test account**, write down the value that you change and put it back after each case. **Watch the traffic while you ask, not before and after** (a snapshot misses an access that is made over a
+    connection that already exists, such as a mapped drive, and ends before you look): start a capture that Windows has (`netsh trace start capture=yes tracefile=%TEMP%\bk-startup.etl`, as an administrator, and `netsh trace stop`
+    after; or `pktmon start --capture`, and `pktmon stop`), or Process Monitor of Sysinternals filtered to the process `powershell.exe` that the app started and to a path that holds the name of the server, and on the
+    server the audit of file shares (events 5140 and 5145, with the time). Run `ipconfig /flushdns` (as an administrator) first; ask `what programs start with windows`; then stop the capture and look at it, at `Get-SmbConnection`, at
+    `netstat -ano | findstr :445` and at `ipconfig /displaydns | findstr /i bk-nowhere`. **In every case below** the answer says "Could not read: the programs
     that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)" and, among the places that were not read in full, "not read: your Startup folder"; what is in your startup
-    list and in the Startup folder of all accounts is listed as usual and is not called complete; **the cache of names holds no entry for the made-up server, there is no new SMB connection and no connection to port 445**, and the answer
-    comes at once (a folder on a server that is not there would make Windows wait for seconds).
+    list and in the Startup folder of all accounts is listed as usual and is not called complete; **the capture shows no packet to or from the server (no name lookup, no port 445), Process Monitor shows no operation of the helper
+    on a path of the share, the server's audit shows nothing of this PC for that time, and the cache of names holds no entry for the made-up server**, and the answer comes at once (a folder on a server that is not there would make
+    Windows wait for seconds).
     - **Redirected to a share:** in `regedit`, `HKCU\Software\Microsoft\Windows\CurrentVersion\Explorer\User Shell Folders`, value `Startup` (REG_EXPAND_SZ), set `\\bk-nowhere-test\Startup`, and sign out and in (Windows
       reads it then). Do it again with a real test server and a share that holds a shortcut: on the server `Get-SmbSession` and `Get-SmbOpenFile` show no session of your account and no open file, and, if you switched on the
       audit of file shares there, no event 5140 or 5145 for it.

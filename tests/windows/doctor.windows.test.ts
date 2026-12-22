@@ -208,9 +208,16 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
     const { items, unread, cut, gaps } = reading.data;
     // A Startup folder that Windows has redirected to another computer, that is on a drive of another letter or that is reached through a link is not looked at, and is told as "declined" (DO-08 step 20 of the
-    // checklist): on a PC whose Startup folders are not plain ones the gap is that, and is for a person to look at.
-    expect(gaps, 'a place could not be read, or was not looked at').toEqual([]);
-    expect(unread, 'a place could not be read, or was not looked at').toEqual([]);
+    // checklist): on a PC like that it is the right answer, and it is for a person to confirm. Nothing else may be unread.
+    expect(
+      gaps.filter((gap) => gap.code !== 'declined'),
+      'a place could not be read',
+    ).toEqual([]);
+    expect(
+      unread.filter((source) => !source.startsWith('folder-')),
+      'a place could not be read',
+    ).toEqual([]);
+    if (unread.length > 0) expect(gaps.map((gap) => gap.code)).toContain('declined');
     expect(cut, 'a place has more entries than the doctor reads').toEqual([]);
     for (const item of items) {
       // The entry of a Startup folder is a file: nothing is made of what a shortcut points at. (A state that is not known is the doctor's safe answer for an approval that it does not understand, and is for a person to compare with Task Manager.)
@@ -243,7 +250,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     const other = systemLetter === 'Z' ? 'Y' : 'Z';
     /** What the check must say of a path, worked out another way: written with a drive letter, on the drive of Windows, with no link at any part of it. */
     const plain = (path: string): boolean => {
-      if (!/^[A-Za-z]:\\/.test(path) || path.slice(0, 1).toUpperCase() !== systemLetter)
+      if (!/^[A-Za-z]:\\[^:/]*$/.test(path) || path.slice(0, 1).toUpperCase() !== systemLetter)
         return false;
       let walked = path.slice(0, 2);
       for (const part of path.slice(3).split('\\')) {
@@ -257,8 +264,16 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       }
       return true;
     };
-    const base = mkdtempSync(join(tmpdir(), 'beekeeper-startup-check-'));
+    // The folders of the case are made in the profile of this account (on the drive of Windows on a PC that is set up as usual) and not in the folder for temporary files, which may be on another drive:
+    // the case of the junction means nothing where they are not plain folders, and says so.
+    const base = mkdtempSync(
+      join(process.env['LOCALAPPDATA'] ?? tmpdir(), 'beekeeper-startup-check-'),
+    );
     try {
+      expect(
+        plain(base),
+        'the profile of this account is not a plain folder on the drive of Windows, so this check cannot be made here',
+      ).toBe(true);
       const real = join(base, 'real');
       mkdirSync(join(real, 'Startup'), { recursive: true });
       writeFileSync(join(real, 'Startup', 'Check.lnk'), 'x');
