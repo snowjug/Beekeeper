@@ -48,7 +48,7 @@ import {
   type ScreenReading,
   type ScreenTextPort,
 } from './ports';
-import { secretBoxes } from './secretPixels';
+import { hiddenReading, secretBoxes } from './secretPixels';
 import { readPlaces, type PlaceReading } from './placeText';
 import { editOfChord, MAX_FIELD_CHARS, PASTE, TypedField, type FieldEdit } from './typedField';
 import { sendsByKeys, sendsByTyping } from './sending';
@@ -775,12 +775,18 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   /** The first ask of the task that has the engine, until the engine is free for it (`onEngaged`). */
   let engagement: { taskId: string; ready: Promise<void> } | null = null;
 
-  /** Words that the screen showed (a title, what was read there) as they are told on while passwords and card numbers are hidden from what tasks read (GU-07): hidden whole, before any of them is cut. */
+  /**
+   * Words that the screen showed (a title, a program's name, what was read there) as they are told on while passwords and card numbers are hidden from what tasks read (GU-07): made plain (nothing
+   * that is not seen, one space between words) and hidden whole, before any of them is cut.
+   */
   const screenWords = (text: string): string =>
-    deps.hideSecrets?.() === true ? hideSensitive(stripHidden(text)).text : text;
-  const screenTitle = <T extends { title: string }>(window: T): T => ({
+    deps.hideSecrets?.() === true
+      ? hideSensitive(stripHidden(text).replace(/\s+/g, ' ')).text
+      : text;
+  const screenWindow = <T extends { title: string; app: string | null }>(window: T): T => ({
     ...window,
     title: screenWords(window.title),
+    app: window.app === null ? null : screenWords(window.app),
   });
 
   /** The windows that are on the screen and the one in front, as the probe tells it; null for what it cannot tell. */
@@ -1309,12 +1315,17 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           untracked = field.untracked(edit);
         }
         const target = targetOf(window, step.label, window.own, read, untracked);
+        // What is told of the place (to the question, and to the Guardian Bee) is read with the secret lines hidden; what the rules judge is read as it is.
+        const toldRead =
+          read !== undefined && deps.hideSecrets?.() === true && look.reading !== null
+            ? readPlaces(hiddenReading(look.reading), step.points ?? [])
+            : read;
         const detail = [
-          whereWords(screenTitle(window), look.front === null ? null : screenTitle(look.front)),
+          whereWords(screenWindow(window), look.front === null ? null : screenWindow(look.front)),
           step.detail,
-          read === undefined || read.seen === ''
+          toldRead === undefined || toldRead.seen === ''
             ? undefined
-            : `Read there on this PC: "${shorten(screenWords(read.seen), MAX_READ_SHOWN_CHARS)}".`,
+            : `Read there on this PC: "${shorten(screenWords(toldRead.seen), MAX_READ_SHOWN_CHARS)}".`,
         ]
           .filter((part): part is string => part !== undefined)
           .join(' ');
@@ -2006,7 +2017,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           const name = (told: WindowInfo | null): string =>
             neverLooked(told)
               ? 'a window that Beekeeper never looks at'
-              : windowName(told === null ? null : screenTitle(told));
+              : windowName(told === null ? null : screenWindow(told));
           said.push(
             `The window in front is now ${name(after.activeWindow)}; it was ${name(window)}.`,
           );
