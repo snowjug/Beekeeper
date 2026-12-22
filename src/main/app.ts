@@ -173,6 +173,7 @@ import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
 import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
+import { createLazyPlaceFile } from './system/placeFile';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createElectronTrash } from './system/trash.electron';
@@ -1489,10 +1490,10 @@ export function bootstrap(mainDir: string): AppContext {
   // A history that was left on in an earlier session starts looking again with the program.
   hiveTools.refresh();
   services.tools = hiveTools.services;
-  // The files of the one project folder that the user chose, read for a task (AG-07): off until Settings > AI has the switch on and a folder. Nothing in it is changed or run, a drive that is not of this
-  // PC is not looked at, and no place that agents are kept out of is in it.
+  // The files of the one project folder that the user chose (AG-07): read for a task once Settings > AI has the switch on and a folder, and changed only with the second switch on and the user's word
+  // for each change. Nothing in it is run, a drive that is not of this PC is not looked at, and no place that agents are kept out of is in it.
   const projectReader = createProjectReader({
-    disk: createNodeProjectDisk(createLazyFileFlagsPort()),
+    disk: createNodeProjectDisk(createLazyFileFlagsPort(), undefined, createLazyPlaceFile()),
     drives,
     protectedRoots: () => protectedRoots,
     profile: () => app.getPath('home'),
@@ -1504,6 +1505,7 @@ export function bootstrap(mainDir: string): AppContext {
     hide: () => settings.get().guardian.hideSecrets,
     permitted: () => settings.get().guardian.fileAccess !== 'deny',
     editable: () => settings.get().ai.agentDeveloperEdits,
+    readOnly: readOnlyNow,
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({

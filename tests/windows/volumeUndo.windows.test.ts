@@ -25,13 +25,14 @@ describe.skipIf(!enabled)('putting the volume back on the real PC', () => {
     }),
   );
   let found: VolumeState | null = null;
+  // What went wrong while looking: told by the first check, as the report says nothing of a hook that failed.
+  let broken = '';
 
   beforeAll(async () => {
     try {
       found = await audio.getVolume();
     } catch (error) {
-      // Anything else (a helper that does not compile or run) fails the checks.
-      if (!(error instanceof SystemError) || error.code !== 'unsupported') throw error;
+      if (!(error instanceof SystemError) || error.code !== 'unsupported') broken = String(error);
     }
   }, 120_000);
 
@@ -40,6 +41,10 @@ describe.skipIf(!enabled)('putting the volume back on the real PC', () => {
   }, 60_000);
 
   const NONE = 'This PC has no playback device.';
+
+  it('[GU-18] compiles the helper and reads the volume, or says that there is no playback device', () => {
+    expect(broken).toBe('');
+  });
 
   it('[GU-18] names the playback device that the volume was read from', ({ skip }) => {
     skip(found === null, NONE);

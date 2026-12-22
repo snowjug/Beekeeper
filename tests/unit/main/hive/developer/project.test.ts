@@ -916,36 +916,64 @@ describe('what is found in the folder', () => {
 
 describe('what is changed in the folder', () => {
   const OTHER = 'C:\\Users\\Ana\\other';
-  const create = (disk: FakeDisk, path: string[]) =>
-    reader(disk).create(ROOT, path, ['made'], signal);
+  const ALLOWED = { allowed: () => true };
+  const MAIN = `${ROOT}\\src\\main.ts`;
+  const staged = `${ROOT}\\src\\.bk-write-`;
+  const create = (disk: FakeDisk, path: string[], stop = signal) =>
+    reader(disk).create(ROOT, path, ['made'], stop, ALLOWED);
+  const edit = (disk: FakeDisk, look = ALLOWED, stop = signal) =>
+    reader(disk).edit(ROOT, ['src', 'main.ts'], ['hello();'], ['bye();'], stop, look);
+  const namesIn = async (disk: FakeDisk, folder: string): Promise<string[]> => {
+    const names: string[] = [];
+    for await (const name of disk.entries(folder)) names.push(name);
+    return names.sort();
+  };
+  const calls = (disk: FakeDisk, op: string): string[] =>
+    disk.calls.filter((call) => call.startsWith(`${op} `));
 
-  it('is no file under a name that holds secrets, however it is asked for', async () => {
+  it('writes the new content to a file of its own beside it, and puts that in its place in one call', async () => {
+    const disk = project();
+    const before = await disk.facts(MAIN);
+
+    expect(await edit(disk)).toEqual({ ok: true, path: 'src\\main.ts' });
+
+    expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nbye();\n");
+    expect(calls(disk, 'write')).toEqual([expect.stringContaining(staged)]);
+    expect(calls(disk, 'replace')).toEqual([`replace ${MAIN}`]);
+    expect((await disk.facts(MAIN))?.id).not.toBe(before?.id);
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
+  });
+
+  it('is no file under a name that holds secrets or that cannot be a name, however it is asked for', async () => {
     const disk = project();
     expect(await create(disk, ['.env'])).toEqual({ ok: false, reason: 'secret' });
-    expect(disk.calls.filter((call) => call.startsWith('create '))).toEqual([]);
+    expect(await create(disk, ['a.txt:stream'])).toEqual({ ok: false, reason: 'not-a-file' });
+    expect(calls(disk, 'create')).toEqual([]);
+  });
+
+  it('writes nothing to a file that Windows keeps from being written', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\locked.txt`, 'keep\n', { readonly: true });
+
+    expect(
+      await reader(disk).edit(ROOT, ['locked.txt'], ['keep'], ['gone'], signal, ALLOWED),
+    ).toEqual({ ok: false, reason: 'unwritable' });
+    expect(disk.text(`${ROOT}\\locked.txt`)).toBe('keep\n');
+    expect(calls(disk, 'create')).toEqual([]);
   });
 
   it('writes nothing outside when the file is swapped for a link between the look at it and its opening', async () => {
     const disk = project();
     disk.file(`${OTHER}\\main.ts`, 'hello();\n');
-    const path = `${ROOT}\\src\\main.ts`;
     disk.before = (op, at) => {
-      if (op === 'open' && at === path) {
+      if (op === 'open' && at === MAIN) {
         disk.before = () => undefined;
-        disk.remove(path);
-        disk.link(path, `${OTHER}\\main.ts`);
+        disk.remove(MAIN);
+        disk.link(MAIN, `${OTHER}\\main.ts`);
       }
     };
 
-    const result = await reader(disk).edit(
-      ROOT,
-      ['src', 'main.ts'],
-      ['hello();'],
-      ['bye();'],
-      signal,
-    );
-
-    expect(result).toEqual({ ok: false, reason: 'changed' });
+    expect(await edit(disk)).toEqual({ ok: false, reason: 'changed' });
     expect(disk.text(`${OTHER}\\main.ts`)).toBe('hello();\n');
   });
 
@@ -955,7 +983,7 @@ describe('what is changed in the folder', () => {
     const path = `${ROOT}\\src\\new.ts`;
     let away = false;
     disk.before = (op, at) => {
-      if (op === 'create' && at === path) {
+      if (op === 'create' && at.startsWith(staged)) {
         away = true;
         disk.remove(`${ROOT}\\src`);
         disk.link(`${ROOT}\\src`, OTHER);
@@ -968,10 +996,10 @@ describe('what is changed in the folder', () => {
 
     expect(await create(disk, ['src', 'new.ts'])).toEqual({ ok: false, reason: 'changed' });
     expect(disk.text(path)).toBe('theirs');
-    expect(disk.text(`${OTHER}\\new.ts`)).toBe('');
+    expect(calls(disk, 'write')).toEqual([]);
   });
 
-  it('takes away a file that was made through a link that came in its way', async () => {
+  it('takes away a file that was made through a link that came in its way, and writes nothing into it', async () => {
     const disk = project();
     disk.mkdir(OTHER);
     disk.before = (op) => {
@@ -982,17 +1010,109 @@ describe('what is changed in the folder', () => {
       }
     };
 
-    expect(await create(disk, ['src', 'new.ts'])).toEqual({ ok: false, reason: 'link' });
-    await expect(disk.facts(`${OTHER}\\new.ts`)).resolves.toBeNull();
+    expect(await create(disk, ['src', 'new.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(calls(disk, 'write')).toEqual([]);
+    expect(await namesIn(disk, OTHER)).toEqual([]);
   });
 
-  it('takes away a file that it could not write', async () => {
+  // c-win 155019 F1: a file that could not be written whole was left half changed.
+  it.each([
+    [
+      'the new content cannot be written',
+      (disk: FakeDisk) => {
+        disk.before = (op) => {
+          if (op === 'write') throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+        };
+      },
+    ],
+    [
+      'it cannot be put in place',
+      (disk: FakeDisk) => {
+        disk.replace = () => Promise.resolve('failed');
+      },
+    ],
+  ])('leaves the file as it was, and nothing beside it, when %s', async (_what, fail) => {
     const disk = project();
+    fail(disk);
+
+    expect(await edit(disk)).toEqual({ ok: false, reason: 'unwritable' });
+
+    expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nhello();\n");
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
+  });
+
+  // c-win 155019 F2: what was taken away after a failure was found by name, and an editor's file of that name could be taken with it.
+  it('leaves a file that another program saves under the name while the new one is made', async () => {
+    const disk = project();
+    const path = `${ROOT}\\new.ts`;
     disk.before = (op) => {
-      if (op === 'write') throw Object.assign(new Error('ENOSPC'), { code: 'ENOSPC' });
+      if (op === 'createOnly') {
+        disk.before = () => undefined;
+        disk.file(path, 'theirs');
+      }
     };
 
-    expect(await create(disk, ['new.ts'])).toEqual({ ok: false, reason: 'unwritable' });
-    await expect(disk.facts(`${ROOT}\\new.ts`)).resolves.toBeNull();
+    expect(await create(disk, ['new.ts'])).toEqual({ ok: false, reason: 'exists' });
+
+    expect(disk.text(path)).toBe('theirs');
+    expect(await namesIn(disk, ROOT)).toEqual(['.github', 'new.ts', 'package.json', 'src']);
+    expect(calls(disk, 'unlink')).toEqual([expect.stringContaining(`${ROOT}\\.bk-write-`)]);
+  });
+
+  // c-win 155019 F4: a stop while Windows was still answering did not keep the file from being written.
+  it.each([
+    ['while the new file is looked at', 'realpath'],
+    ['as it is put in place', 'replace'],
+  ])('puts nothing in place when the task is stopped %s', async (_what, when) => {
+    const disk = project();
+    const stop = new AbortController();
+    disk.before = (op, at) => {
+      if (op === when && (when === 'replace' || at.startsWith(staged))) stop.abort();
+    };
+
+    expect(await edit(disk, ALLOWED, stop.signal)).toEqual({ ok: false, reason: 'stopped' });
+
+    expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nhello();\n");
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
+    // Stopped before the content was written, nothing is written at all.
+    expect(calls(disk, 'write')).toHaveLength(when === 'replace' ? 1 : 0);
+    expect(calls(disk, 'replace')).toHaveLength(when === 'replace' ? 1 : 0);
+  });
+
+  it('leaves a file that another program put under the name while the new one was written', async () => {
+    const disk = project();
+    let written = false;
+    disk.before = (op, at) => {
+      if (op === 'write') written = true;
+      else if (written && op === 'facts' && at === MAIN) {
+        disk.before = () => undefined;
+        disk.remove(MAIN);
+        disk.file(MAIN, "import { hello } from './hello';\n\nhello();\n");
+      }
+    };
+
+    expect(await edit(disk)).toEqual({ ok: false, reason: 'changed' });
+    expect(calls(disk, 'replace')).toEqual([]);
+  });
+
+  // c-win 155019 F3: read-only mode or the switch that came on while the files were read did not stop the write.
+  it.each([
+    ['the last word says no', false],
+    ['it is switched off as it is put in place', true],
+  ])('puts nothing in place when %s', async (_what, atTheCall) => {
+    const disk = project();
+    let allowed = true;
+    disk.before = (op) => {
+      if (atTheCall && op === 'replace') allowed = false;
+    };
+    const look = {
+      allowed: () => allowed,
+      lastWord: () => Promise.resolve(atTheCall),
+    };
+
+    expect(await edit(disk, look)).toEqual({ ok: false, reason: 'not-allowed' });
+
+    expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nhello();\n");
+    expect(calls(disk, 'replace').length).toBe(atTheCall ? 1 : 0);
   });
 });
