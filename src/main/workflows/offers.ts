@@ -122,7 +122,8 @@ export class WorkflowOffers {
   /** The trigger of the workflow happened (LE-08): it is offered as a time is, under the same rules. */
   happened(workflowId: string): void {
     // While the file of the hold cannot be read, a hold may be in it: nothing is offered. It is asked first, for reading it may bring the hold back.
-    if (!this.deps.enabled() || this.deps.isPrivate() || this.deps.holds.known?.() === false) return;
+    if (!this.deps.enabled() || this.deps.isPrivate() || this.deps.holds.known?.() === false)
+      return;
     if (this.paused()) return;
     const trigger = this.triggers.get(workflowId);
     const name = this.deps.nameOf(workflowId);

@@ -462,7 +462,9 @@ export function recordConfirmation(
   unresolved = 0,
 ): Confirmation {
   const programs =
-    unresolved === 1 ? '1 program that you opened was' : `${unresolved} programs that you opened were`;
+    unresolved === 1
+      ? '1 program that you opened was'
+      : `${unresolved} programs that you opened were`;
   return reviewed(
     review,
     'Beekeeper noticed these steps while you recorded. Nothing has been run. Check every step: they are kept as a workflow only if you say so, and it runs only when you ask, and you are asked again then.',
