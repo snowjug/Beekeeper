@@ -152,6 +152,15 @@ describe('findApps', () => {
     expect(sleep).toHaveBeenCalledWith(6000);
   });
 
+  it('answers from what is listed by now, without waiting, when asked for that', async () => {
+    const never = new Promise<unknown>(() => undefined);
+    const sleep = vi.fn(() => new Promise<void>(() => undefined));
+    const { api } = setup({ uwp: never, sleep });
+    const matches = await api.findApps('notep', 5, { indexedOnly: true });
+    expect(matches[0]).toMatchObject({ app: { name: 'Notepad', kind: 'builtin' } });
+    expect(sleep).not.toHaveBeenCalled();
+  });
+
   it('understands aliases and returns several candidates best first', async () => {
     const { api } = setup();
     expect((await api.findApps('vs code'))[0]?.app.name).toBe('Visual Studio Code');

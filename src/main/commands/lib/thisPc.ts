@@ -69,10 +69,12 @@ const EVERY_PLACE =
 /** A search that says, anywhere, that it looks on this PC: "search for the lease on my pc ...". */
 const SEARCHING = new RegExp(String.raw`^${SEARCHES}\b`);
 const ON_THIS_PC = new RegExp(String.raw`${PLACE}(?:${THIS_PC}|${STUFF})(?=[\s,;.]|$)`);
-/** A question ("how to speed up windows on my pc") is the web's. */
-const QUESTION = new RegExp(
-  String.raw`^${SEARCHES}\s+(?:for\s+)?(?:how|why|what|when|where|who|which|whether|can\s+(?:i|you|it)|is\s+(?:it|there)|should\s+i|will)\b`,
-);
+const ON_MY_STUFF = new RegExp(String.raw`${PLACE}${STUFF}(?=[\s,;.]|$)`);
+/**
+ * A question of how things are done ("how to speed up windows", "the best way to ...") is the web's; what was said, done or kept ("why we rejected acme") is the user's own, and is not one.
+ */
+const GENERAL = String.raw`(?:how\s+(?:to|do|can|should|would|does)|(?:what(?:'s|\s+is|\s+are)\s+)?(?:the\s+)?best\s+way|where\s+(?:to|can|do)|why\s+(?:is|are|does|do)\s+(?:my|the|a|this)|can\s+(?:i|you|it)|is\s+(?:it|there)|should\s+i)\b`;
+const QUESTION = new RegExp(String.raw`^${SEARCHES}\s+(?:for\s+)?${GENERAL}`);
 /** "find the lease everywhere": said at the end of a part of a request. */
 const EVERYWHERE_AT_END = new RegExp(String.raw`^${SEARCHES}\s+.+\s+everywhere${POLITE}$`);
 /** A request that names the web first is the web's: "search the web for ... everywhere". */
@@ -81,9 +83,12 @@ const WEB_FIRST =
 /** A place on the web said at the end, outside quotes: "search everything for cats on youtube" is a request for the web. */
 const WEB_AT_END =
   /\s(?:on|in|using|with|via|through)\s+(?:the\s+)?(?:web|internet|google|bing|youtube)$|\s\S+\s+online$/;
-/** A later part that does something with what was found ("and open it", "to read it", "then look them up"): the search is of this PC, whatever place the request names. */
+/**
+ * A later part that does something with what was found ("and open it", "to read it online", "then email the results"): the search is of this PC, whatever place the request names. A word of
+ * the query that is a verb too ("plug and play") does nothing with it.
+ */
 const THEN_DOES =
-  /^(?:(?:in\s+order\s+)?to\s+)?(?:open|play|watch|stream|send|e-?mail|share|show|save|copy|read|view|print|post|upload|delete|check|use|find|search|look|youtube|google|bing|summari[sz]e)\b|\b(?:it|them|that\s+one|this\s+one)\b/;
+  /^(?:in\s+order\s+)?to\s+(?:open|play|watch|stream|send|e-?mail|share|show|save|copy|read|view|print|post|upload|delete|check|use)\b|\b(?:it|them|those|these|ones|that\s+one|this\s+one|the\s+results?)\b/;
 /** A search of the user's own folders or of what Beekeeper keeps. */
 const MY_THINGS_FIRST = new RegExp(String.raw`${LOOK_IN}(?:${OWN_THINGS})(?=[\s,;.]|$)`);
 const IN_MY_THINGS = new RegExp(String.raw`${PLACE}${OWN_THINGS}(?=[\s,;.]|$)`);
@@ -100,19 +105,33 @@ const MY_OWN_IN_HINDI =
 /** A question ("where can i find drivers on my computer", "tell me how to search my pc") is the web's. */
 const ASKING =
   /^(?:how|why|what|when|where|who|which|whether|is|are|does|do|did|should)\b|^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b).)*\b(?:how|why|ways?)\b/;
-const VERB_WITHIN = String.raw`\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate)\b(?!\s+(?:for\s+)?(?:how|why|what|when|where|who|which|whether|can\s+(?:i|you|it)|is\s+(?:it|there)|should\s+i|will)\b)`;
+const VERBS_WITHIN = String.raw`\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate)\b`;
+/** The same, unless a question of how follows ("search for how to ..."). */
+const VERB_WITHIN = String.raw`${VERBS_WITHIN}(?!\s+(?:for\s+)?${GENERAL})`;
 const LOOK_WITHIN = String.raw`\b(?:search|serach|look)\s+(?:through\s+|in\s+|on\s+)?`;
 /** "... search my pc ...", or "... find the lease on my computer". */
-const lookingIn = (places: string): RegExp =>
-  new RegExp(
-    String.raw`(?:${LOOK_WITHIN}${places}|${VERB_WITHIN}.*?${PLACE}${places})(?=[\s,;.]|$)`,
-  );
-const MY_OWN_LATER = lookingIn(String.raw`(?:${THIS_PC}|${STUFF})`);
-const MY_THINGS_LATER = lookingIn(OWN_THINGS);
+const lookingIn = (verb: string, places: string): RegExp =>
+  new RegExp(String.raw`(?:${LOOK_WITHIN}${places}|${verb}.*?${PLACE}${places})(?=[\s,;.]|$)`);
+const MY_OWN_LATER = lookingIn(VERB_WITHIN, String.raw`(?:${THIS_PC}|${STUFF})`);
+// A source of the user's own that is named is looked in, whatever the words looked for ask.
+const MY_THINGS_LATER = lookingIn(VERBS_WITHIN, OWN_THINGS);
 const EVERY_PLACE_LATER = new RegExp(
   String.raw`${LOOK_WITHIN}(?:everything|everywhere)(?=[\s,;.]|$)`,
 );
 const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere${POLITE}$`);
+/** A later part that hands on or works on what was found ("and send it to sam", "then tell me what it says"). */
+const HANDS_ON =
+  /^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)\b.*?\s(?:it|them|those|these|ones|me|us|that\s+one|this\s+one|the\s+results?|to\s+\S+)(?=[\s,;.]|$)/;
+const JOINS =
+  /\s+(?:and\s+then|and|then|after\s+that|afterwards|after\s+which)\s+|\s*[,;]\s*|\.\s+/;
+
+/** Whether the words, outside quotes, go on after a joiner to hand on what was found: the only way that words about the user's own things make a task of the Queen. */
+export function handsOnWhatIsFound(text: string): boolean {
+  return maskQuotes(text)
+    .split(JOINS)
+    .slice(1)
+    .some((part) => HANDS_ON.test(alone(part)));
+}
 
 /**
  * Whether a search of everything is for the web: its first clause ends by naming it, or the whole request does and no later part acts on what is found ("salt and pepper on youtube" is a
@@ -130,6 +149,7 @@ function namesThisPc(text: string): boolean {
   const plain = maskQuotes(text);
   if (MY_OWN.test(plain)) return true;
   if (WEB_FIRST.test(plain)) return false;
+  if (SEARCHING.test(plain) && ON_MY_STUFF.test(plain)) return true;
   if (SEARCHING.test(plain) && !QUESTION.test(plain) && ON_THIS_PC.test(plain)) return true;
   const clauses = clausesOf(plain);
   const first = clauses[0] ?? plain;
@@ -146,7 +166,8 @@ function namesThisPc(text: string): boolean {
 function namesMyThings(text: string): boolean {
   const plain = maskQuotes(text);
   if (MY_THINGS_FIRST.test(plain)) return true;
-  if (WEB_FIRST.test(plain) || QUESTION.test(plain)) return false;
+  if (WEB_FIRST.test(plain)) return false;
+  // A search that names one of the user's own sources is of it, whatever the words looked for ask ("search for why we rejected acme in my browser history").
   if (SEARCHING.test(plain) && IN_MY_THINGS.test(plain)) return true;
   return !ASKING.test(plain) && MY_THINGS_LATER.test(plain);
 }

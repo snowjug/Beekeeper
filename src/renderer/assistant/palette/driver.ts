@@ -5,6 +5,7 @@
 import {
   paletteSlowTakes,
   paletteTakes,
+  type PaletteAnswer,
   type PaletteItem,
   type PalettePart,
 } from '@shared/hive/tools/palette';
@@ -14,6 +15,8 @@ import { shownPalette, type useAssistantStore } from '../store';
 /** How long the field rests before the quick rows, and the slow ones (apps and files), are asked for. */
 export const PALETTE_QUICK_MS = 120;
 export const PALETTE_SLOW_MS = 400;
+/** When the apps of the slow rows were not all listed yet, they are asked for once more this much later, when the packaged ones are. */
+export const PALETTE_AGAIN_MS = 4_000;
 
 export class PaletteDriver {
   /** Goes up whenever what was asked is no longer wanted. */
@@ -38,11 +41,8 @@ export class PaletteDriver {
     // The rows of the words before stay as they are until the new ones come, but none of them is picked or run.
     if (state.palette !== null) state.setPalette({ ...state.palette, pick: null });
     const ask = this.asks;
-    const after = (ms: number, part: PalettePart): void => {
-      this.timers.push(window.setTimeout(() => void this.ask(ask, text, part), ms));
-    };
-    after(PALETTE_QUICK_MS, 'quick');
-    if (paletteSlowTakes(text)) after(PALETTE_SLOW_MS, 'slow');
+    this.after(PALETTE_QUICK_MS, ask, text, 'quick');
+    if (paletteSlowTakes(text)) this.after(PALETTE_SLOW_MS, ask, text, 'slow');
   }
 
   /** Ends what was asked and takes the list away. */
@@ -85,15 +85,21 @@ export class PaletteDriver {
     this.slow = [];
   }
 
+  private after(ms: number, ask: number, text: string, part: PalettePart): void {
+    this.timers.push(window.setTimeout(() => void this.ask(ask, text, part), ms));
+  }
+
   private async ask(ask: number, text: string, part: PalettePart): Promise<void> {
     if (ask !== this.asks) return;
-    const answer = await this.bridge
+    const answer: PaletteAnswer = await this.bridge
       .invoke('palette:query', { text: text.trim(), part })
       .catch(() => ({ items: [] }));
     const state = this.store.getState();
     if (ask !== this.asks || state.input !== text) return;
     if (part === 'quick') this.quick = answer.items;
-    else this.slow = answer.items;
+    else if (part === 'slow') this.slow = answer.items;
+    else this.slow = [...answer.items, ...this.slow.filter((item) => item.kind !== 'app')];
+    if (answer.again === true) this.after(PALETTE_AGAIN_MS, ask, text, 'apps');
     const items = [...this.quick, ...this.slow];
     const pick = state.palette?.text === text ? state.palette.pick : null;
     state.setPalette({ text, items, pick: items.some((item) => item.id === pick) ? pick : null });

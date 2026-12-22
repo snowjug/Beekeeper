@@ -8,6 +8,8 @@
  */
 import { DEFAULT_PERSONALITY, MAX_INSTRUCTIONS, type Personality } from '@shared/ai/style';
 import type { ConversationTurn } from '@shared/cards';
+import { keepsWords } from '../commands/lib/thisPc';
+import { normalizeInput } from '../commands/text';
 import type { ChatMessage } from './chat';
 
 export interface PromptStyle {
@@ -73,9 +75,13 @@ function joinSections(sections: readonly string[]): string {
   return sections.filter((section) => section !== '').join('\n\n');
 }
 
-/** The last few requests of the conversation as a block for a system prompt; empty when there were none. */
+/**
+ * The last few requests of the conversation as a block for a system prompt; empty when there were none. Words about the user's own things stay on this PC: no model is given them again
+ * (`commands/lib/thisPc.ts`), though the follow-ups of the commands still see them.
+ */
 export function earlierRequests(turns: readonly ConversationTurn[]): string {
   const recent = turns
+    .filter((turn) => !keepsWords(normalizeInput(turn.text).text))
     .slice(-MAX_CONTEXT_TURNS)
     .map((turn) => `- ${turn.text.trim()}`)
     .filter((line) => line.length > 2);
