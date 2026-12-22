@@ -861,7 +861,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
-- **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a junction that cannot be looked at is not counted as a file either.
+- **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a new one that cannot be looked at yet is looked at again until it can be; a junction that cannot be looked at is not counted as a file either.
 - **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** nor when the hold is read only while Beekeeper starts; and they are armed even when the file of the workflows was held only for the very first look at the start.
 - **Deleting a workflow no longer says that its trigger is gone while a copy of it that Beekeeper made when it last closed is still on the disk.**
 - **A trigger folder given by a short Windows name (with `~1` in it) no longer ends Beekeeper** when something changes in it.
