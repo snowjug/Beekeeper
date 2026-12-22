@@ -35,7 +35,8 @@ export function ToolsSection() {
           label="Organize files and folders"
           description={
             'Sort the files of a folder into folders of it, for example your Downloads ("organize my downloads"), or give many of them other names ("rename my files in downloads to lowercase"), and put the last change back ("undo"). ' +
-            'It always shows what it would do and waits for your yes. It only changes files inside that folder, one by one, and never replaces, copies or deletes one; the ending of a name (.pdf) stays as it is.'
+            'It always shows what it would do and waits for your yes. It only changes files inside that folder, one by one, and never replaces, copies or deletes one; the ending of a name (.pdf) stays as it is. ' +
+            'A sorting or a renaming that you ask for in the bar stays on this PC. In a task, the names of files and folders that the plan shows are given to the AI model that plans the task, before you are asked (a model on this PC, or the one in the cloud that you chose under AI).'
           }
           checked={tools.fileChanges}
           onChange={fileChanges.change}

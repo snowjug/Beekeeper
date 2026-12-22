@@ -262,13 +262,16 @@ export class DictationController implements DictationFeature {
       this.deps.escape.arm(() => this.cancel('escape'));
       this.state = 'listening';
       this.arm(session, this.timings.listenMs);
+      const look = this.deps.appearance();
       this.deps.pill.start({
         language: resolveLanguage(settings),
         micDeviceId: settings.voice.micDeviceId,
         silenceMs: Math.round(settings.dictation.silenceSeconds * 1000),
         maxSeconds: this.timings.maxSeconds,
         earcons: settings.voice.earcons,
-        theme: this.deps.theme(),
+        theme: look.theme,
+        accent: look.accent,
+        appearanceSeq: look.seq,
         hotkey: this.deps.hotkey(),
       });
       this.deps.logger.info(

@@ -522,13 +522,15 @@ describe('the program that a shortcut leads to', () => {
     expect(spawnDetached).toHaveBeenCalledTimes(1);
   });
 
-  it('is not looked for when shortcuts cannot be read, and not for an app that is not a shortcut', async () => {
+  it('is not looked for when shortcuts cannot be read, and not for an app that is not a shortcut: a built-in app says its own', async () => {
     const read = vi.fn(reader);
     const without = setup({ files: [NEUTRAL] });
     expect((await without.api.findApps('neutral tools'))[0]?.app.program).toBeUndefined();
     const { api } = setup({ readShortcut: read });
-    expect((await api.findApps('notepad'))[0]?.app).toMatchObject({ kind: 'builtin' });
-    expect((await api.findApps('notepad'))[0]?.app.program).toBeUndefined();
+    expect((await api.findApps('notepad'))[0]?.app).toMatchObject({
+      kind: 'builtin',
+      program: 'notepad',
+    });
     expect(read).not.toHaveBeenCalled();
   });
 
@@ -550,6 +552,179 @@ describe('the program that a shortcut leads to', () => {
       code: 'failed',
     });
     expect(spawnDetached).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('findAppsByProgram', () => {
+  const WORD = 'C:\\Program Files\\Microsoft Office\\root\\Office16\\WINWORD.EXE';
+  const CHROME = 'C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe';
+  const CMD = 'C:\\Windows\\System32\\cmd.exe';
+  /** Where each shortcut of the Start menu leads: a browser has a shortcut for each web app that it made. */
+  const leads: Record<string, string> = {
+    [`${MENU}\\Word.lnk`]: WORD,
+    [`${MENU}\\Google Chrome.lnk`]: CHROME,
+    [`${MENU}\\Gmail.lnk`]: CHROME,
+    [`${MENU}\\YouTube.lnk`]: CHROME,
+  };
+  const startMenu = (options: Options = {}) =>
+    setup({
+      files: [...Object.keys(leads), ...Object.values(leads), CMD],
+      readShortcut: (path) => leads[path] ?? null,
+      ...options,
+    });
+  const namesOf = (matches: readonly { app: InstalledApp }[]): string[] =>
+    matches.map((match) => match.app.name);
+  /** A list of packaged apps that is never read to its end, and a wait that is over at once. */
+  const never = new Promise<unknown>(() => undefined);
+
+  it('finds an app by the program that its shortcut starts, which its name does not say, and never by the ranking of names', async () => {
+    const { api } = startMenu();
+    // The name that a window has ("winword") is no name of the app ("Word"): the ranking of names finds nothing for it.
+    expect(await api.findApps('winword')).toEqual([]);
+    const [word, ...others] = await api.findAppsByProgram('winword');
+    expect(word?.app).toMatchObject({ name: 'Word', kind: 'shortcut', program: 'winword' });
+    expect(others).toEqual([]);
+    for (const written of ['WINWORD.EXE', ' Winword ', 'winword.exe']) {
+      expect(namesOf(await api.findAppsByProgram(written)), written).toEqual(['Word']);
+    }
+  });
+
+  it('finds a built-in app by the program that shows its windows, and a packaged app by the programs that its name stands for', async () => {
+    const sleep = vi.fn(() => never as Promise<void>);
+    const { api } = startMenu({
+      uwp: [{ name: 'Windows Terminal', appId: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App' }],
+      sleep,
+    });
+    expect(namesOf(await api.findAppsByProgram('calculatorapp'))).toEqual(['Calculator']);
+    expect(namesOf(await api.findAppsByProgram('systemsettings'))).toEqual(['Settings']);
+    const [terminal] = await api.findAppsByProgram('windowsterminal');
+    expect(terminal?.app).toMatchObject({ name: 'Windows Terminal', kind: 'uwp' });
+    expect(terminal?.app).not.toHaveProperty('program');
+  });
+
+  it('tells nothing of a program that nothing starts, and of a console that another program draws', async () => {
+    const { api } = startMenu();
+    for (const program of ['zzzzqqqq', 'cmd', 'calc']) {
+      expect(await api.findAppsByProgram(program), program).toEqual([]);
+    }
+  });
+
+  it('asks nothing of Windows for what is no program: no name, or one too long to be one', async () => {
+    const read = vi.fn((path: string) => leads[path] ?? null);
+    const { api } = startMenu({ readShortcut: read });
+    for (const program of ['', '   ', 'x'.repeat(101)]) {
+      expect(await api.findAppsByProgram(program), program).toEqual([]);
+    }
+    expect(read).not.toHaveBeenCalled();
+  });
+
+  it('hands out as many apps as it is asked for, one at the least and twenty-five at the most', async () => {
+    const many = Array.from(
+      { length: 30 },
+      (_unused, index) => `${MENU}\\Tool ${String(index)}.lnk`,
+    );
+    const { api } = startMenu({ files: [...many, CHROME], readShortcut: () => CHROME });
+    expect(await api.findAppsByProgram('chrome', 0)).toHaveLength(1);
+    expect(await api.findAppsByProgram('chrome', 7)).toHaveLength(7);
+    expect(await api.findAppsByProgram('chrome', 100)).toHaveLength(25);
+    expect(await api.findAppsByProgram('chrome')).toHaveLength(5);
+  });
+
+  it('tells the apps that start one program apart by the name that fits it, so that the web apps of a browser do not hide the browser', async () => {
+    const { api } = startMenu();
+    const matches = await api.findAppsByProgram('chrome');
+    expect(namesOf(matches)).toEqual(['Google Chrome', 'Gmail', 'YouTube']);
+    expect(matches[0]?.score).toBeCloseTo(0.98);
+    // What starts the program and is not called for it comes after, as well as a name that fits it, and is not noise.
+    expect(matches[1]?.score).toBe(0.5);
+    expect(matches[2]?.score).toBe(0.5);
+    expect(namesOf(await api.findAppsByProgram('chrome', 2))).toEqual(['Google Chrome', 'Gmail']);
+  });
+
+  it('tells the apps that start a program that no alias knows apart by how the program is called', async () => {
+    const tools = 'C:\\Tools\\foo.exe';
+    const { api } = startMenu({
+      files: [`${MENU}\\Foo Updater.lnk`, `${MENU}\\Foo.lnk`, `${MENU}\\Bar.lnk`, tools],
+      readShortcut: () => tools,
+    });
+    const matches = await api.findAppsByProgram('foo');
+    expect(namesOf(matches)).toEqual(['Foo', 'Foo Updater', 'Bar']);
+    expect(matches[0]?.score).toBe(1);
+    expect(matches[1]?.score).toBeGreaterThan(0.85);
+    expect(matches[2]?.score).toBe(0.5);
+  });
+
+  it('goes by where a shortcut leads and not by what it is called: a shortcut called Word that leads to the command interpreter starts that', async () => {
+    const { api } = startMenu({ files: [`${MENU}\\Word.lnk`, CMD], readShortcut: () => CMD });
+    expect(await api.findAppsByProgram('winword')).toEqual([]);
+    expect(namesOf(await api.findAppsByProgram('cmd'))).toEqual(['Word']);
+  });
+
+  it('leaves out a shortcut that starts what its arguments say (Explorer itself, a script host): what it starts is not known, and it takes no place of one that does', async () => {
+    const opaque = 'C:\\Windows\\explorer.exe';
+    // Its name fits the program better than that of File Explorer does.
+    const { api } = startMenu({
+      files: [`${MENU}\\Explorer.lnk`, opaque],
+      readShortcut: () => opaque,
+    });
+    expect(namesOf(await api.findAppsByProgram('explorer'))).toEqual(['File Explorer']);
+    expect(namesOf(await api.findAppsByProgram('explorer', 1))).toEqual(['File Explorer']);
+  });
+
+  it('leaves out a shortcut that leads somewhere else by the time that it is handed out', async () => {
+    const where = { target: WORD };
+    const { api } = startMenu({
+      files: [`${MENU}\\Word.lnk`, WORD, CMD],
+      readShortcut: () => where.target,
+    });
+    expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
+    where.target = CMD;
+    expect(await api.findAppsByProgram('winword')).toEqual([]);
+  });
+
+  it('leaves out a shortcut to a folder, which Explorer opens, once it leads to Explorer itself: that starts what it is told', async () => {
+    const explorer = 'C:\\Windows\\explorer.exe';
+    const where = { target: 'C:\\Work\\tools' };
+    const { api } = startMenu({
+      files: [`${MENU}\\Tools.lnk`, 'C:\\Work\\tools\\a.txt', explorer],
+      readShortcut: () => where.target,
+    });
+    expect(namesOf(await api.findAppsByProgram('explorer'))).toEqual(['File Explorer', 'Tools']);
+    where.target = explorer;
+    expect(namesOf(await api.findAppsByProgram('explorer'))).toEqual(['File Explorer']);
+  });
+
+  it('reads each shortcut of the Start menu once, however many programs are asked about', async () => {
+    const read = vi.fn((path: string) => leads[path] ?? null);
+    const { api } = startMenu({ readShortcut: read });
+    await api.findAppsByProgram('winword');
+    // The four shortcuts are read, and the one that was found is read once more as it is handed out.
+    expect(read).toHaveBeenCalledTimes(5);
+    await api.findAppsByProgram('chrome');
+    // Nothing is scanned again: only the three that were found are read as they are handed out.
+    expect(read).toHaveBeenCalledTimes(8);
+  });
+
+  it('reads the Start menu again when the list of apps is scanned again: a shortcut that was changed is not taken for what it was', async () => {
+    const where = { target: WORD };
+    const { api } = startMenu({
+      files: [`${MENU}\\Word.lnk`, WORD, CMD],
+      readShortcut: () => where.target,
+    });
+    expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
+    where.target = CMD;
+    await api.refreshApps();
+    expect(await api.findAppsByProgram('winword')).toEqual([]);
+    expect(namesOf(await api.findAppsByProgram('cmd'))).toEqual(['Word']);
+  });
+
+  it('waits for the packaged apps only when nothing else starts the program, and gives up on a list that never comes', async () => {
+    const sleep = vi.fn(() => Promise.resolve());
+    const { api } = startMenu({ uwp: never, sleep });
+    expect(namesOf(await api.findAppsByProgram('calculatorapp'))).toEqual(['Calculator']);
+    expect(sleep).not.toHaveBeenCalled();
+    expect(await api.findAppsByProgram('windowsterminal')).toEqual([]);
+    expect(sleep).toHaveBeenCalledWith(6000);
   });
 });
 

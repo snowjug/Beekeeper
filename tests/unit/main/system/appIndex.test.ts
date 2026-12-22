@@ -9,6 +9,7 @@ import {
   startMenuRoots,
 } from '@main/system/appIndex';
 import { builtinApps, isUriTarget } from '@main/system/builtinApps';
+import { programOfShortcutTarget } from '@main/system/appPrograms';
 import type { SystemFs } from '@main/system/systemFs';
 import { SystemError } from '@main/system/types';
 import { silentLogger } from '@shared/logger';
@@ -207,6 +208,25 @@ describe('builtinApps', () => {
     expect(isUriTarget('ms-settings:')).toBe(true);
     expect(isUriTarget('notepad.exe')).toBe(false);
     expect(isUriTarget('ms-settings:network')).toBe(false);
+  });
+
+  it('says which program shows the windows of each: the file of its target, as a shortcut to it would say, except where the target only hands over, and none where a console or the shell draws them', () => {
+    const handsOver: Record<string, string> = {
+      Calculator: 'calculatorapp',
+      Settings: 'systemsettings',
+      'Device Manager': 'mmc',
+      'Event Viewer': 'mmc',
+    };
+    const drawnByAnother = ['Command Prompt', 'Windows PowerShell', 'Control Panel'];
+    for (const builtin of builtinApps()) {
+      if (drawnByAnother.includes(builtin.name)) {
+        expect(builtin.program, builtin.name).toBeUndefined();
+      } else {
+        expect(builtin.program, builtin.name).toBe(
+          handsOver[builtin.name] ?? programOfShortcutTarget(builtin.target),
+        );
+      }
+    }
   });
 });
 

@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { hasUnseen } from '@shared/guardian/text';
 import type { ReviewedStep, WorkflowReview } from '@shared/hive/workflowReview';
 import {
   CONFIRMATION_LIMITS,
@@ -132,13 +133,14 @@ describe('the window that asks before a workflow runs', () => {
     expect(hostile.every((page) => !page.message.includes('Press Run'))).toBe(true);
   });
 
-  it('takes out what cannot be seen, and a tab, so that what is counted is what is shown', () => {
+  it('takes out what cannot be seen, and writes a tab out, so that what is counted is what is shown and a tab is not taken for a blank', () => {
     const pages = pagesOf(
       runConfirmation(
         review([step(1, { said: 'Open\u202e\u200b the\tapp\u0000', detail: '\u2066x\u2069' })]),
       ),
     );
-    expect(written(pages)).toEqual(['Start my day', 'Open the app', 'x']);
+    expect(written(pages)).toEqual(['Start my day', 'Open the app', '"Open the\\tapp"', 'x']);
+    expect(spoken(pages)).toContain('The same text, with its tabs and blanks written out:');
   });
 
   it('breaks a line where a window would, by character and never inside one: no line is wider than a line holds, and all of the text is there', () => {
@@ -332,6 +334,34 @@ describe('the windows that ask before a change that cannot be taken back', () =>
         'never deleted, and the list begins empty.',
       ],
     ],
+    [
+      { kind: 'clearHistory', count: 1 } as const,
+      'Delete the history of the runs?',
+      'Delete history',
+      [
+        '1 run will be deleted from this PC, and this cannot be undone.',
+        'Your workflows are not deleted.',
+      ],
+    ],
+    [
+      { kind: 'clearHistory', count: 5 } as const,
+      'Delete the history of the runs?',
+      'Delete history',
+      [
+        '5 runs will be deleted from this PC, and this cannot be undone.',
+        'Your workflows are not deleted.',
+      ],
+    ],
+    [
+      { kind: 'startFreshHistory' } as const,
+      'Start the history of the runs again?',
+      'Start again',
+      [
+        'The file of the history cannot be read. It is put aside, never',
+        'deleted, and the history begins empty. Your workflows are not',
+        'touched.',
+      ],
+    ],
   ])('say what each does, in fixed words (%j)', (change, message, ok, lines) => {
     const page = destructiveConfirmation(change);
     expect(page).toMatchObject({ message, ok });
@@ -353,5 +383,91 @@ describe('the windows that ask before a change that cannot be taken back', () =>
       '| Delete nothing? Press Cancel',
       '| Workflow:',
     ]);
+  });
+
+  it('writes the name out too when a line would show it as another: a tab, a blank at an end of it', () => {
+    const lines = linesOf(destructiveConfirmation({ kind: 'delete', name: 'Tidy\tup ' }));
+    expect(lines).toContain('| Tidy up');
+    expect(lines).toContain('| "Tidy\\tup "');
+    expect(lines).toContain('The same text, with its tabs and blanks written out:');
+  });
+});
+
+// c-cor 201401 F3 [P1]: two notes that differ in a tab and a blank, or in the blanks at the start or the end of a line, were one window, though the notes service keeps them apart: the window said what was
+// confirmed as a text that is not what the step is given. And c-sec 192847 F1 [P1]: the window took out the joiners that the gate lets through, so that the user confirmed one string and the step was given another.
+describe('the window shows the text that the step is given', () => {
+  const noteWindow = (text: string, as: Partial<ReviewedStep> = {}): string =>
+    JSON.stringify(pagesOf(runConfirmation(review([step(1, { detail: text, ...as })]))));
+
+  it.each([
+    ['a tab and a blank', 'name\tvalue', 'name value'],
+    ['a blank at the start of the text', '  note', 'note'],
+    ['a blank at the end of the text', 'note ', 'note'],
+    ['a blank at the start of a line', 'one\ntwo', 'one\n  two'],
+    ['a blank at the end of a line', 'one \ntwo', 'one\ntwo'],
+    ['a tab at the start of a line', '\tcode', 'code'],
+  ])('is two windows for two texts that differ in %s', (_what, first, second) => {
+    expect(noteWindow(first)).not.toBe(noteWindow(second));
+    expect(noteWindow(first, { said: first })).not.toBe(noteWindow(second, { said: second }));
+  });
+
+  it('writes the text out after the lines that show it, between quotes and with its tabs as escapes, and tells that it does', () => {
+    const pages = pagesOf(runConfirmation(review([step(1, { detail: 'name\tvalue  ' })])));
+    expect(written(pages)).toEqual(['Start my day', 'Open app1', 'name value', '"name\\tvalue  "']);
+    expect(spoken(pages)).toContain('The same text, with its tabs and blanks written out:');
+  });
+
+  it('says nothing more of a text that the lines show as it is', () => {
+    const pages = pagesOf(
+      runConfirmation(
+        review([step(1, { detail: 'a plain note, with  two blanks inside\nand a line' })]),
+      ),
+    );
+    expect(spoken(pages)).not.toContain('The same text, with its tabs and blanks written out:');
+    expect(written(pages)).toEqual([
+      'Start my day',
+      'Open app1',
+      'a plain note, with  two blanks inside',
+      'and a line',
+    ]);
+  });
+
+  it('writes out what a model copied and what the tool says as well, when a line would show it as another', () => {
+    const pages = pagesOf(
+      runConfirmation(
+        review([step(1, { said: 'Say\thi', copied: [{ place: 'text', shown: 'a\tb' }] })]),
+      ),
+    );
+    const data = written(pages);
+    expect(data).toContain('"Say\\thi"');
+    expect(data).toContain('"text: a\\tb"');
+  });
+
+  it.each([
+    ['the zero-width non-joiner of Persian', 'می\u200cخواهم', 'میخواهم'],
+    ['the zero-width joiner of an emoji of several', '👨\u200d👩\u200d👧', '👨👩👧'],
+    ['the zero-width joiner of a conjunct of India', 'क\u094d\u200dष', 'क\u094dष'],
+    ['the selector of a picture', '❤\ufe0f', '❤'],
+  ])(
+    'keeps %s, which the gate lets through, so that two texts that differ in it are two windows',
+    (_what, withIt, without) => {
+      expect(hasUnseen(withIt)).toBe(false);
+      expect(noteWindow(withIt)).not.toBe(noteWindow(without));
+      const shown = written(pagesOf(runConfirmation(review([step(1, { detail: withIt })]))));
+      expect(shown).toContain(withIt);
+    },
+  );
+
+  it('writes the name of the workflow out too, when a line would show it as another', () => {
+    const pages = pagesOf(runConfirmation(review([step(1)], { name: 'Tidy\tup ' })));
+    expect(written(pages)).toContain('"Tidy\\tup "');
+    expect(spoken(pages)).toContain('The same text, with its tabs and blanks written out:');
+  });
+
+  it('still takes out what a reader cannot see at all: a space of no width, a mark that turns the line, a control', () => {
+    const shown = written(
+      pagesOf(runConfirmation(review([step(1, { detail: 'a\u200bb\u202ec\u0007d' })]))),
+    );
+    expect(shown).toEqual(['Start my day', 'Open app1', 'abcd']);
   });
 });

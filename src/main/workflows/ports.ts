@@ -21,11 +21,12 @@ export interface WorkflowFiles {
   write(name: WorkflowFileName, data: Uint8Array, mayReplace?: () => boolean): Promise<void>;
   /**
    * Puts the file aside under a name that holds the time and a number: `<name>.<time to the millisecond>-<n>.old`, where `n` is the first number from 1 for which no file has the name. The name is
-   * taken with the exclusive flag, so that a file that has it is never written over, which a rename onto a name that was only looked at would do: the file is copied, the copy is flushed, and the
-   * original is removed only then, and only while it is still what was copied. It throws when it fails, with nothing put aside and the file as it was, and when no name is free after 1000 tries.
-   * A file that is not there is no failure. It does not wait, for the stores ask it without waiting.
+   * taken with the exclusive flag (an empty file, so that a file that has the name is never written over), and the file is moved over it in one step: nothing is removed by the name that the file had,
+   * which would remove a file that was put in place between a look at the file and the removal. `isThis`, when it is given, is asked about the bytes of the file that was moved and of no other: when it says no
+   * the file is given its name back (it stays where it was put aside when a file has the name by then) and the call fails with a `WorkflowWriteError` of the kind `refused`. It throws when it fails, and when no name
+   * is free after 1000 tries; when it fails before the file was moved, nothing is put aside and the file is as it was. A file that is not there is no failure. It does not wait, for the stores ask it without waiting.
    */
-  moveAside(name: WorkflowFileName): void;
+  moveAside(name: WorkflowFileName, isThis?: (bytes: Uint8Array) => boolean): void;
   /**
    * Keeps a copy of the file, byte for byte, and leaves the file as it is: the copy has the name `<name>.<time to the second>-<n>.bak`, where `n` is the first number from 1 for which no file has the
    * name, and it is made so that a name that is taken, also one that was taken meanwhile, is never written over. The copy is flushed, and so is its name. A file that is not there is no failure, and

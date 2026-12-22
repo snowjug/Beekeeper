@@ -25,6 +25,7 @@ export type Effect = 'looks' | 'changes';
 export const READ_ONLY_EFFECTS = {
   system: {
     findApps: 'looks',
+    findAppsByProgram: 'looks',
     launchApp: 'changes',
     findOpenApps: 'looks',
     closeApp: 'changes',
@@ -46,6 +47,7 @@ export const READ_ONLY_EFFECTS = {
   notes: {
     add: 'changes',
     list: 'looks',
+    assertReadable: 'looks',
     deleteLast: 'changes',
     clear: 'changes',
   } satisfies Record<keyof NotesService, Effect>,
@@ -53,6 +55,7 @@ export const READ_ONLY_EFFECTS = {
     startTimer: 'changes',
     schedule: 'changes',
     list: 'looks',
+    assertReadable: 'looks',
     cancel: 'changes',
     cancelAll: 'changes',
     onFire: 'looks',
@@ -94,15 +97,24 @@ interface Mode {
  * The calls that are given a last look, which is asked as the last thing before they do something on this PC (write a
  * file, start a program, close windows, end a program), since the mode can be switched on in the time that they take (the
  * screen is captured, the apps are looked for, the windows are listed): `args` as the caller made them, and the look in
- * the place where the call takes it. A look that says no throws `ReadOnlyError`, and nothing is done.
+ * the place where the call takes it. A look that says no throws `ReadOnlyError`, and nothing is done. A start that is
+ * given a look of its own (an app that was kept for some words, which must still be kept when it is started) has it asked
+ * after the look of the mode, and a no of it stops the start with what it threw.
  */
 type PutsLookIn = (args: readonly unknown[], look: LastLook) => unknown[];
 const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
+/** The look of the mode, and then the look that the caller gave: either says no by throwing. */
+const alongside =
+  (callers: unknown, look: LastLook): LastLook =>
+  (changedAlready) => {
+    look(changedAlready);
+    if (typeof callers === 'function') (callers as LastLook)(changedAlready);
+  };
 const LAST_LOOKS = {
   system: {
     takeScreenshot: (args, look) => [args[0], look],
-    launchApp: (args, look) => [args[0], args[1], look],
+    launchApp: (args, look) => [args[0], args[1], alongside(args[2], look)],
     closeApp: (args, look) => [args[0], { ...(isRecord(args[1]) ? args[1] : {}), lastLook: look }],
   },
 } as const satisfies Record<string, Record<string, PutsLookIn>>;

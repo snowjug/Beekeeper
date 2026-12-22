@@ -217,7 +217,7 @@ describe('a drive that logged errors, and one that retried', () => {
     );
     // Each sign once, in one order whatever the order of the groups, as a list that ends in "and".
     expect(only(all.findings, 'ev-disk-failing').summary).toContain(
-      ' of a bad block, a controller error, a failure that the drive predicts, an error while Windows read or wrote its paging file and a damaged file system (the last',
+      ' of a bad block, a controller error, a failure that the drive predicts, a read or write of the drive that failed and a damaged file system (the last',
     );
     expect(all.book.get('ev.disk')?.value).toContain('5 reports');
   });
@@ -266,7 +266,9 @@ describe('a drive that logged errors, and one that retried', () => {
     const paging = run(reading([group('disk', 51, 'warning', 1)]));
     const finding = only(paging.findings, 'ev-disk-failing');
     expect(finding.severity).toBe('problem');
-    expect(finding.summary).toContain('an error while Windows read or wrote its paging file');
+    expect(finding.summary).toContain('a read or write of the drive that failed');
+    // c-win 005623 F1: a paging operation is any read or write through memory, not proof of the paging file.
+    expect(finding.summary).not.toContain('paging file');
     expect(finding.summary).toMatch(/Back up your files/);
     expect(rulesOf(paging.findings)).toEqual(['ev-disk-failing']);
     expect(paging.book.get('ev.retries')?.value).toBe('none in the last 7 days');

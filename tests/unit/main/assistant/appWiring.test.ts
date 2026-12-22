@@ -1,0 +1,38 @@
+/**
+ * `app.ts` tells the assistant service of the changes that it does not see by itself, and it is not run by any test: so what it must do is read from the file as it is, and a line that is taken out stops the
+ * test. What the service does with what it is told is run by `assistantService.test.ts`.
+ */
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
+import ts from 'typescript';
+import { describe, expect, it } from 'vitest';
+
+const APP = join(resolve(__dirname, '..', '..', '..', '..'), 'src/main/app.ts');
+const app = ts.createSourceFile(APP, readFileSync(APP, 'utf8'), ts.ScriptTarget.Latest, true);
+
+function everyNode(node: ts.Node): ts.Node[] {
+  return [node, ...node.getChildren(app).flatMap(everyNode)];
+}
+
+/** Whether a node is inside an argument of a call of this function. */
+function within(node: ts.Node, callee: string): boolean {
+  for (let up: ts.Node | undefined = node.parent; up !== undefined; up = up.parent) {
+    if (ts.isCallExpression(up) && up.expression.getText(app) === callee) return true;
+  }
+  return false;
+}
+
+describe('app.ts tells the assistant service', () => {
+  // c-sec 024705 F1 (P1): a request that is under way is not saved to the history across a switch that was turned off and on again; the service cannot see that by itself (it reads the settings at its start and at its end).
+  it('of every turn of "Save conversation history", whichever way, so that a request that is under way is not saved across it', () => {
+    const told = everyNode(app).filter(
+      (node): node is ts.IfStatement =>
+        ts.isIfStatement(node) &&
+        within(node, 'settings.onChange') &&
+        node.thenStatement.getText(app).includes('assistantService.historySwitched()'),
+    );
+    expect(told.map((node) => node.expression.getText(app))).toEqual([
+      'next.privacy.saveHistory !== previous.privacy.saveHistory',
+    ]);
+  });
+});

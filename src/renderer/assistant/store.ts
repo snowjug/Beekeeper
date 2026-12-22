@@ -97,6 +97,8 @@ export interface AssistantActions {
   setHistoryFilter: (filter: HistoryFilter) => void;
   /** The list as it is after a delete, and what was told of it, in one change, so that what is read out is not first the count and then the words. */
   setHistoryDeleted: (entries: HistoryEntry[], said: string | null) => void;
+  /** What was told of a delete, when the list that it was told with is not the one that is drawn. */
+  setHistorySaid: (said: string | null) => void;
   pulseOrb: () => void;
   noteShown: (event: AssistantShowEvent) => void;
   reset: () => void;
@@ -237,6 +239,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
   setHistoryQuery: (historyQuery) => set({ historyQuery, historySaid: null }),
   setHistoryFilter: (historyFilter) => set({ historyFilter, historySaid: null }),
   setHistoryDeleted: (history, historySaid) => set({ history, historySaid }),
+  setHistorySaid: (historySaid) => set({ historySaid }),
   pulseOrb: () => set((state) => ({ pulse: state.pulse + 1 })),
   noteShown: (event) =>
     set((state) => ({ showCount: state.showCount + 1, lastShow: event, visible: true })),
@@ -250,7 +253,6 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       focus: state.focus,
       // Whether a conversation is on is the voice loop's to say, and a new showing of the bar does not end it.
       conversation: state.conversation,
-      history: state.history,
       showCount: state.showCount,
     })),
 }));

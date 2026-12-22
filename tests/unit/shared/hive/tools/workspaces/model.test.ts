@@ -185,6 +185,18 @@ describe('the file that holds the workspaces', () => {
       WorkspacesFileSchema.safeParse(file([one, { ...other, name: 'my  writing' }])).success,
     ).toBe(true);
   });
+
+  it('keeps a workspace that was kept under a name that cannot be said, which is not given any more: what the person has is not dropped', () => {
+    const old = workspace({ name: 'Work (client A)' });
+    expect(WorkspaceSchema.safeParse(old).success).toBe(false);
+    const other = workspace({ name: 'Reading', id: '1f8fad5b-d9cb-469f-a165-70867728950e' });
+    const read = WorkspacesFileSchema.parse(file([old, other]));
+    expect(read.workspaces.map((one) => one.name)).toEqual(['Work (client A)', 'Reading']);
+    // What a name may never be, it is not in a file either.
+    for (const name of ['', 'a\nb', 'wri\u200bting', 'a'.repeat(41)]) {
+      expect(WorkspacesFileSchema.safeParse(file([workspace({ name })])).success, name).toBe(false);
+    }
+  });
 });
 
 describe('what an item is called to the person who sees it', () => {

@@ -57,6 +57,9 @@ export function confirmWords(all: number, hidden: number): string {
   return `${question} ${hidden} ${hidden === 1 ? 'is' : 'are'} hidden by the search or the filter.`;
 }
 
+/** What is told of a clear of the history, before the count of what is left (nothing). */
+export const CLEARED_WORDS = 'Cleared.';
+
 /** What is told of a delete: deleted only when the file on this PC says so. */
 export function deletedWords(removed: number, saved: boolean): string {
   if (saved)

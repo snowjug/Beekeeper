@@ -115,6 +115,7 @@ export const SAMPLE_SYSTEM_INFO = {
 export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi {
   return {
     findApps: vi.fn(() => Promise.resolve([])),
+    findAppsByProgram: vi.fn(() => Promise.resolve([])),
     launchApp: vi.fn(() => Promise.resolve()),
     findOpenApps: vi.fn(() => Promise.resolve({ processes: [] })),
     closeApp: vi.fn(() => Promise.resolve({ status: 'closed' as const, processes: [] })),
@@ -186,6 +187,7 @@ export function createFakeServices(
     notes: {
       add: vi.fn(() => note),
       list: vi.fn(() => ({ notes: [], total: 0 })),
+      assertReadable: vi.fn(),
       deleteLast: vi.fn(() => null),
       clear: vi.fn(() => 0),
     },
@@ -193,6 +195,7 @@ export function createFakeServices(
       startTimer: vi.fn(() => record),
       schedule: vi.fn(() => record),
       list: vi.fn(() => []),
+      assertReadable: vi.fn(),
       cancel: vi.fn(() => false),
       cancelAll: vi.fn(() => 0),
       onFire: vi.fn(() => () => undefined),

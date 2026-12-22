@@ -7,7 +7,7 @@ export function Marked({ text, words }: { text: string; words: readonly string[]
     <>
       {markWords(text, words).map((part, index) =>
         part.match ? (
-          <mark key={index} className="rounded-sm bg-accent/25 text-inherit">
+          <mark key={index} className="rounded-sm bg-accent/25 text-fg">
             {part.text}
           </mark>
         ) : (

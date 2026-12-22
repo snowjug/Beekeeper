@@ -38,10 +38,11 @@ import {
   type PlanInput,
   type PlanResult,
 } from '../queen/planner';
+import { anyForget, FORGOTTEN_SAID } from '../queen/forgetting';
 import { watchForOrders } from '../queen/watch';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
 import type { Toolbox } from '../tools/toolbox';
-import { describeArgsProblem } from '../tools/types';
+import { describeArgsProblem, type Forget } from '../tools/types';
 import {
   DELEGATE,
   DELEGATE_MANY,
@@ -138,7 +139,7 @@ interface Counted {
   thinking: AgentMode;
 }
 
-type Handler = (call: ToolCall, signal: AbortSignal) => Promise<StepOutcome>;
+type Handler = (call: ToolCall, signal: AbortSignal, carried?: Forget) => Promise<StepOutcome>;
 
 /** What the Queen is given for one run of hers: one part by itself, or two or three at the same time. */
 export interface DelegationHandlers {
@@ -229,6 +230,7 @@ function together(outcomes: readonly StepOutcome[]): StepOutcome {
   const finished = outcomes.filter((one) => one.status === 'done').length;
   const stoppedAll = outcomes.some((one) => one.status === 'stopped');
   const allDone = finished === outcomes.length;
+  const forget = anyForget(...outcomes.map((one) => one.forget));
   return {
     tool: DELEGATE_MANY,
     status: stoppedAll ? 'stopped' : allDone ? 'done' : 'failed',
@@ -242,6 +244,7 @@ function together(outcomes: readonly StepOutcome[]): StepOutcome {
       : outcomes.map((one) => one.observation).join('\n\n'),
     cards: [],
     ...(outcomes.some((one) => one.mayHaveActed === true) ? { mayHaveActed: true } : {}),
+    ...(forget === undefined ? {} : { forget }),
   };
 }
 
@@ -318,28 +321,30 @@ export class AgentRuntime {
     };
     const guarded =
       (who: string, handle: Handler): Handler =>
-      async (call, signal) => {
+      async (call, signal, carried) => {
         if (!this.deps.enabled()) return refused(OFF);
         if (signal.aborted) return stopped(who);
         if (counted.busy) return refused(BUSY);
         counted.busy = true;
         try {
-          return await handle(call, signal);
+          return await handle(call, signal, carried);
         } finally {
           counted.busy = false;
         }
       };
     return {
-      delegate: guarded('The bee', async (call, signal) => {
+      delegate: guarded('The bee', async (call, signal, carried) => {
         const parsed = this.parse(call, delegateArgs);
         if ('status' in parsed) return parsed;
         const planned = await this.plan(run, counted, parsed.data, signal, NOTHING_PENDING, 1);
         if ('status' in planned) return planned;
         // The memories were asked for after the part was checked, and that took time of the task: no bee begins when it is spent.
         if (this.timeLeft(run) <= 0) return refused(NO_TIME);
-        return this.work(run, this.commit(run, counted, planned), counted, signal);
+        return this.work(run, this.commit(run, counted, planned), counted, signal, carried);
       }),
-      delegateMany: guarded('The bees', (call, signal) => this.many(run, counted, call, signal)),
+      delegateMany: guarded('The bees', (call, signal, carried) =>
+        this.many(run, counted, call, signal, carried),
+      ),
     };
   }
 
@@ -370,6 +375,7 @@ export class AgentRuntime {
     counted: Counted,
     call: ToolCall,
     signal: AbortSignal,
+    carried?: Forget,
   ): Promise<StepOutcome> {
     const parsed = this.parse(call, delegateManyArgs);
     if ('status' in parsed) return parsed;
@@ -406,7 +412,7 @@ export class AgentRuntime {
       parts.map((part) =>
         'status' in part
           ? Promise.resolve(part)
-          : this.work(run, part, counted, signal).catch((error: unknown) => {
+          : this.work(run, part, counted, signal, carried).catch((error: unknown) => {
               this.deps.logger.error('A bee ended with an error', failureForLog(error));
               return failed(BROKEN);
             }),
@@ -533,6 +539,11 @@ export class AgentRuntime {
           `There is no answer called ${name}. Answers are named after the bee that gave them, such as scout-1, and only those of this task can be passed on.`,
         );
       }
+      if (found.forget?.() === true) {
+        return refused(
+          `What ${name} found is forgotten now and is not passed on. Do the part without it, or look again.`,
+        );
+      }
       if (!mayRead(role, found)) {
         return refused(
           `The ${role.name} works with the internet, so what another bee found on this PC cannot be passed to it by name. Hand that part to a bee that stays on this PC, or do it yourself.`,
@@ -549,6 +560,7 @@ export class AgentRuntime {
     part: Part,
     counted: Counted,
     signal: AbortSignal,
+    carried?: Forget,
   ): Promise<StepOutcome> {
     counted.running += 1;
     let waiting = false;
@@ -559,7 +571,7 @@ export class AgentRuntime {
       this.sayWaiting(run, counted);
     };
     try {
-      return await this.beeWork(run, part, counted, signal, waits);
+      return await this.beeWork(run, part, counted, signal, waits, carried);
     } finally {
       if (waiting) counted.waiting -= 1;
       counted.running -= 1;
@@ -581,6 +593,7 @@ export class AgentRuntime {
     counted: Counted,
     signal: AbortSignal,
     waits: (waiting: boolean) => void,
+    carried?: Forget,
   ): Promise<StepOutcome> {
     const { role, id } = part;
     const child = this.deps.gate.beginTask({
@@ -638,6 +651,9 @@ export class AgentRuntime {
 
     run.emit({ type: 'agent-started', id, role: role.id, name: role.name });
     let result: PlanResult;
+    // What an earlier bee said that is not kept for long is cleared from this bee's conversation when it is due, and from its own answer. So is the note, when the conversation that wrote
+    // it held something that expires: it may repeat it.
+    const handed = anyForget(carried, ...part.inputs.map((found) => found.forget));
     try {
       result = await runPlan(
         {
@@ -671,6 +687,14 @@ export class AgentRuntime {
           ),
           budget: part.budget,
           options,
+          ...(handed === undefined
+            ? {}
+            : {
+                handedOn: {
+                  forget: handed,
+                  instead: briefingOf(carried === undefined ? part.note : FORGOTTEN_SAID, []),
+                },
+              }),
           ...(part.escalates ? { escalates: true } : {}),
           ...(part.memory === undefined ? {} : { memory: part.memory }),
         },
@@ -686,6 +710,8 @@ export class AgentRuntime {
       child.cancel('ui');
     }
     counted.childCalls += result.toolCalls;
+    // Its answer is not kept for longer than what it was made from, whether it was handed to it or found by it.
+    const forget = anyForget(handed, result.forget);
     // What it said is kept for the Queen to pass on by name: what a bee that was stopped had not finished saying is not.
     if (result.state !== 'cancelled') {
       counted.context.put({
@@ -695,6 +721,7 @@ export class AgentRuntime {
         ok: result.state === 'succeeded',
         text: cleanAnswer(result.answer, role),
         network: role.network,
+        ...(forget === undefined ? {} : { forget }),
       });
     }
     try {
@@ -708,7 +735,8 @@ export class AgentRuntime {
       );
     }
     run.emit({ type: 'agent-finished', id, state: stateOf(result) });
-    return this.answerOf(run, role, id, result, steps, acted);
+    const answered = this.answerOf(run, role, id, result, steps, acted);
+    return forget === undefined ? answered : { ...answered, forget };
   }
 
   /** What the Queen is told of a bee's part: its answer as data, in an untrusted block that is scanned (a finding taints the request), and how it went in fixed words. */

@@ -572,9 +572,13 @@ function Get-EventGroups {
 # $null when every id was read. The caller tells the provider as one that was not read in full, with the word for that reason, so that what was counted is a lower bound. The one place that asks
 # the log of Windows: the tests of this helper put their own records in its place.
 $script:EventsStopped = $null
+# The ids whose query was made and answered (with records or with none) in the last read of Read-WatchedEvents, in the order of the row: the ids that were reached. The log helper that tells the
+# state of each id (the services) needs them; the one that tells only counts does not.
+$script:EventsReached = $null
 function Read-WatchedEvents {
   param($Watch, [DateTime]$Since, [int]$Max)
   $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
   $all = [System.Collections.Generic.List[object]]::new()
   foreach ($id in $Watch.Ids) {
     if ($null -ne $script:EventsDeadline -and [DateTime]::UtcNow -gt $script:EventsDeadline) {
@@ -583,9 +587,11 @@ function Read-WatchedEvents {
     }
     $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
     try {
-      foreach ($record in @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)) { $all.Add($record) }
+      # Each record is kept as it comes: a query that fails part way has still told what it gave before.
+      Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop | ForEach-Object { $all.Add($_) }
+      $script:EventsReached.Add([int]$id)
     } catch {
-      if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { continue }
+      if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { $script:EventsReached.Add([int]$id); continue }
       if ($null -eq $script:EventsStopped) { $script:EventsStopped = $_.Exception }
     }
   }
@@ -957,4 +963,136 @@ function Write-StartupApproval {
   } finally {
     $base.Dispose()
   }
+}
+
+# ---- The services (doctor-services) -----------------------------------------------------------------------------------------------------------------------------------
+# What the doctor reads of a short, closed list of the services of Windows (the table of doctor-services.ps1, held to src/shared/hive/doctor/services.ts by a test): whether each is running (the
+# Service Control Manager, through Get-Service: WMI is NOT used, because a client that asks WMI starts the WMI service when it is stopped and enabled, and the doctor must not change what it
+# looks at), how it is set to start and what it needs directly (the key of the service in the registry, opened for reading only). Nothing is asked about a service that is not in the table, so no
+# name of another maker's software is read, and what is printed of one that is in it is a word of a closed list and a name of the table, never what the PC calls it.
+
+# How the Service Control Manager says that a service is, as one word of the closed list of the doctor: running, stopped, paused, pending (going from one to another) or not told.
+function ConvertTo-ServiceState {
+  param($Status)
+  $word = [string]$Status
+  if ($word -ceq 'Running') { return 'running' }
+  if ($word -ceq 'Stopped') { return 'stopped' }
+  if ($word -ceq 'Paused') { return 'paused' }
+  if ($word -ceq 'StartPending' -or $word -ceq 'StopPending' -or $word -ceq 'ContinuePending' -or $word -ceq 'PausePending') { return 'pending' }
+  return 'unknown'
+}
+
+# How a service is set to start, from the registry: `Start` 2 is automatic (and delayed when `DelayedAutostart` is 1), 3 is manual and 4 is disabled. Anything else (the boot or system start of a
+# driver, a value that is not a number, no value) is not told: it is `unknown`, never one of the others.
+function ConvertTo-ServiceStart {
+  param($Start, $Delayed)
+  if ($null -eq $Start) { return 'unknown' }
+  $number = -1
+  try { $number = [int]$Start } catch { return 'unknown' }
+  if ($number -eq 2) {
+    if ($Delayed -eq 1) { return 'delayed' }
+    return 'auto'
+  }
+  if ($number -eq 3) { return 'manual' }
+  if ($number -eq 4) { return 'disabled' }
+  return 'unknown'
+}
+
+# The facts about one service of the table, or $null when this PC has no service of that name (a PC with no Wi-Fi has no WLAN service: that is no fault). A service that Windows will not tell of
+# is an exception (see Get-GapCode). `Name` and `DisplayName` are what Windows calls it, used only to be matched to the name that a record of the log holds; `Needs` are the names that its key lists
+# as services that it needs (`DependOnService`), and `NeedsGroups` says that it also needs a group of services (one running member of a group is enough, which is not judged here). The one place
+# that asks Windows about a service: the tests of the helper put their own facts in its place.
+function Get-ServiceFacts {
+  param([string]$Name)
+  $found = $null
+  try {
+    $found = Get-Service -Name $Name -ErrorAction Stop
+  } catch {
+    if ([string]$_.FullyQualifiedErrorId -like 'NoServiceFoundForGivenName*') { return $null }
+    throw
+  }
+  $start = $null
+  $delayed = $null
+  $needs = @()
+  $groups = $false
+  $key = Open-StartupKey 'LocalMachine' ('SYSTEM\CurrentControlSet\Services\' + $Name)
+  if ($null -ne $key) {
+    try {
+      $start = $key.GetValue('Start', $null)
+      $delayed = $key.GetValue('DelayedAutostart', $null)
+      $depends = $key.GetValue('DependOnService', $null)
+      if ($depends -is [string[]]) { $needs = @($depends) }
+      $group = $key.GetValue('DependOnGroup', $null)
+      if ($group -is [string[]] -and @($group | Where-Object { $_ -ne '' }).Count -gt 0) { $groups = $true }
+    } finally {
+      $key.Dispose()
+    }
+  }
+  return [pscustomobject]@{
+    Name = [string]$found.ServiceName
+    DisplayName = [string]$found.DisplayName
+    State = (ConvertTo-ServiceState $found.Status)
+    Start = (ConvertTo-ServiceStart $start $delayed)
+    Needs = $needs
+    NeedsGroups = $groups
+  }
+}
+
+# The name that a record of the Service Control Manager holds of its service, as the text that is at `$At` among its values (the first, or the second where the first is a time), with the blanks
+# at its ends taken off; $null when there is none, when it is not text or when it is longer than a name can be. It is only ever matched: it is never printed.
+function Get-ServiceToken {
+  param($Record, [int]$At)
+  $value = $null
+  try { $value = $Record.Properties[$At].Value } catch { return $null }
+  if ($value -isnot [string]) { return $null }
+  $text = $value.Trim()
+  if ($text.Length -eq 0 -or $text.Length -gt 256) { return $null }
+  return $text
+}
+
+# What the records of the Service Control Manager come to, as one line of JSON for each service of the table (or for the records that name none: `service` null) and id: how many records, on
+# which days of this PC (as numbers like 20261222, so that the days of several ids can be put together without counting a day twice) and when the newest was written; and, apart, how many records
+# the log gave for each id whoever they were about (`$returned`, a table of id to number), which is what the limit `$Max` was asked of. `$Tokens` is a table of a name in lower case to the short
+# name of the one service of the table that has it (its short name or its display name: a name that two of them have is not in it, so that a record is never given to the wrong one); a record that
+# names nothing that is in it is told as no service, and never as the service of another maker. `$At` is a table of id to the place of the name in a record, and `$Ids` the ids that are counted. A
+# record of another id, of a level that is no critical, error or warning, or with no time is not counted. The lines are returned as a list (never unrolled), the services in the order of `$Order`.
+function Get-ServiceFailureGroups {
+  param($Records, $Tokens, $At, $Ids, $Order, [int]$Max)
+  $groups = @{}
+  $returned = @{}
+  foreach ($record in $Records) {
+    $id = 0
+    try { $id = [int]$record.Id } catch { continue }
+    if ($Ids -notcontains $id) { continue }
+    $returned[[string]$id] = [int]$returned[[string]$id] + 1
+    if ($null -eq (ConvertTo-LevelWord $record.Level)) { continue }
+    $when = $null
+    try { $when = $record.TimeCreated } catch { continue }
+    if ($when -isnot [DateTime]) { continue }
+    $service = $null
+    $token = Get-ServiceToken $record ([int]$At[$id])
+    if ($null -ne $token -and $Tokens.ContainsKey($token.ToLowerInvariant())) { $service = [string]$Tokens[$token.ToLowerInvariant()] }
+    $key = [string]$service + '|' + [string]$id
+    if (-not $groups.ContainsKey($key)) {
+      $groups[$key] = [pscustomobject]@{ Service = $service; Id = $id; Total = 0; Seen = @{}; Newest = [long]0 }
+    }
+    $group = $groups[$key]
+    $group.Total = [int]$group.Total + 1
+    $group.Seen[[int]$when.ToString('yyyyMMdd', [System.Globalization.CultureInfo]::InvariantCulture)] = $true
+    $ms = [long][math]::Floor(($when.ToUniversalTime() - $script:Epoch).TotalMilliseconds)
+    if ($ms -gt [long]$group.Newest) { $group.Newest = $ms }
+  }
+  $lines = [System.Collections.Generic.List[string]]::new()
+  $rank = @{}
+  for ($i = 0; $i -lt $Order.Count; $i++) { $rank[[string]$Order[$i]] = $i }
+  $ordered = @($groups.Values | Sort-Object -Property @{ Expression = { if ($null -eq $_.Service) { -1 } else { [int]$rank[[string]$_.Service] } } }, @{ Expression = { $_.Id } })
+  foreach ($group in $ordered) {
+    $serviceJson = 'null'
+    if ($null -ne $group.Service) { $serviceJson = '"' + [string]$group.Service + '"' }
+    $days = [System.Collections.Generic.List[string]]::new()
+    foreach ($day in @($group.Seen.Keys | Sort-Object)) { $days.Add([string][int]$day) }
+    $lines.Add('{"service":' + $serviceJson + ',"id":' + [string]$group.Id + ',"count":' + [string]$group.Total +
+      ',"days":[' + [string]::Join(',', $days) + '],"lastAt":' + [string]$group.Newest + '}')
+  }
+  return @{ Lines = $lines; Returned = $returned }
 }

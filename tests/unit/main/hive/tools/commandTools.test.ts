@@ -358,20 +358,23 @@ describe('every command is a tool or has a reason not to be', () => {
     expect(CASES.filter((testCase) => testCase.kind === 'screen.capture')).toEqual([]);
   });
 
-  it('does not say that a task sorts or renames files with tools that are not there: it says that none does yet', () => {
-    // No tool of a model changes the files of the user yet: when one is made, the reason of its command is its name, as the reason of search-files is, and this is where to say so.
+  it('names, for sorting and renaming, the tools that a task does them with, and they are there', () => {
     const hive = createHiveTools({
       files: fakeSearchPort({ roots: [] }).port,
       settings: () => SettingsSchema.parse({}),
     });
-    const names = [...COMMAND_TOOLS, ...hive.family.tools].map((tool) => tool.name);
-    expect(names.filter((name) => /organi[sz]e|rename|sort|file_plan/.test(name))).toEqual([]);
-    for (const id of ['organize-files', 'rename-files']) {
-      const reason = EXCLUDED_COMMANDS[id] ?? '';
-      expect(reason, id).toContain('A task cannot');
-      expect(reason, id).toContain('yet');
-      expect(reason, id).not.toContain('with its own tools');
+    const names = hive.family.tools.map((tool) => tool.name);
+    for (const [id, tool] of [
+      ['organize-files', 'plan_organize_files'],
+      ['organize-files', 'apply_file_plan'],
+      ['rename-files', 'plan_rename_files'],
+      ['rename-files', 'apply_file_plan'],
+    ] as const) {
+      expect(EXCLUDED_COMMANDS[id], `${id}: ${tool}`).toContain(tool);
+      expect(names, tool).toContain(tool);
     }
+    expect(EXCLUDED_COMMANDS['undo-file-changes']).toContain('no tool of a model undoes');
+    expect(names.filter((name) => /undo/.test(name))).toEqual([]);
   });
 
   it('has a case for every tool, and no case for a tool that is not there', () => {

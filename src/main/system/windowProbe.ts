@@ -28,6 +28,8 @@ export interface Win32Probe {
   getWindowLongPtrW: (handle: number, index: number) => number;
   /** A child window of a class (a UTF-16 name, ended by a zero), after another; 0 when there is none. */
   findWindowExW: (parent: number, after: number, className: Buffer, title: Buffer | null) => number;
+  /** Writes the name of the class of a window as UTF-16 and returns how many characters it holds; 0 when Windows would not say. */
+  getClassNameW: (handle: number, name: Buffer, max: number) => number;
   /** An attribute of a window by DWM; 0 is success. */
   dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
   openProcess: (access: number, inherit: number, pid: number) => number;
@@ -94,6 +96,9 @@ export function bindWin32Probe(koffi: KoffiLike): Win32Probe {
     findWindowExW: user32.func(
       'intptr_t FindWindowExW(intptr_t hWndParent, intptr_t hWndChildAfter, void *lpszClass, void *lpszWindow)',
     ) as Win32Probe['findWindowExW'],
+    getClassNameW: user32.func(
+      'int GetClassNameW(intptr_t hWnd, void *lpClassName, int nMaxCount)',
+    ) as Win32Probe['getClassNameW'],
     dwmGetWindowAttribute: dwmapi.func(
       'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
     ) as Win32Probe['dwmGetWindowAttribute'],
@@ -133,6 +138,11 @@ const MAX_WINDOWS = 1024;
 /** Windows 10 and 11 show a program in a frame of this program: what is in it belongs to another. */
 const UWP_FRAME = 'applicationframehost.exe';
 const UWP_CORE_CLASS = 'Windows.UI.Core.CoreWindow';
+/** The process of File Explorer runs the desktop and the taskbars as well: only a window of one of these classes shows a folder. */
+const EXPLORER = 'explorer.exe';
+const FOLDER_CLASSES: ReadonlySet<string> = new Set(['CabinetWClass', 'ExploreWClass']);
+/** The name of a class of windows is at most 256 characters. */
+const MAX_CLASS_CHARS = 256;
 
 /** A pixel as the 64-bit number Windows takes a POINT for: x in the low half, y in the high half. */
 export function packPoint(x: number, y: number): bigint {
@@ -239,6 +249,17 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     };
   };
 
+  /** Whether a window of File Explorer shows a folder, as its class tells it. */
+  const showsFolder = (handle: number, image: string): boolean => {
+    if (winPath.basename(image).toLowerCase() !== EXPLORER) return false;
+    const name = Buffer.alloc((MAX_CLASS_CHARS + 1) * 2);
+    const length = win32.getClassNameW(handle, name, MAX_CLASS_CHARS + 1);
+    return (
+      length > 0 &&
+      FOLDER_CLASSES.has(name.toString('utf16le', 0, Math.min(length, MAX_CLASS_CHARS) * 2))
+    );
+  };
+
   /**
    * The programs of its own, asked for the first time that they are needed and not again in the survey that this is made
    * for: the list is of files that may be big and may be checked, and a survey asks about every window there is.
@@ -303,6 +324,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       own,
       ...(clickThrough ? { clickThrough: true } : {}),
       ...((style & WS_EX_TOPMOST) !== 0 ? { topmost: true } : {}),
+      ...(image !== null && showsFolder(handle, image) ? { folder: true } : {}),
     };
   };
 
@@ -327,6 +349,16 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     }
     // One that lets every click through is drawn all the same: a picture shows it, so it is listed (marked as such).
     return true;
+  };
+
+  /** The window in front, as the keys have it now: null when none has them or when it cannot be told. The calls of Windows are made at once, with nothing awaited. */
+  const frontNow = (): ProbedWindow | null => {
+    try {
+      const handle = win32.getForegroundWindow();
+      return handle === 0 ? null : describe(topLevel(handle), new Map());
+    } catch {
+      return null;
+    }
   };
 
   return {
@@ -384,13 +416,10 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     },
 
     foreground() {
-      try {
-        const handle = win32.getForegroundWindow();
-        return Promise.resolve(handle === 0 ? null : describe(topLevel(handle), new Map()));
-      } catch {
-        return Promise.resolve(null);
-      }
+      return Promise.resolve(frontNow());
     },
+
+    foregroundNow: frontNow,
 
     activate(window, signal) {
       try {
@@ -453,15 +482,22 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: () => Promise.resolve(null),
     notShown: () => Promise.resolve(null),
     foreground: () => Promise.resolve(null),
+    foregroundNow: () => null,
     activate: () => Promise.resolve(false),
     program: () => Promise.resolve(null),
   };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<WindowProbe> | null = null;
+  // The probe once it is loaded: what is asked for at once (`foregroundNow`) cannot wait for the load.
+  let loaded: WindowProbe | null = null;
   const probe = (): Promise<WindowProbe> => {
     loading ??= (options.load ?? loadKoffi)()
       .then((koffi) => createWindowProbe(bindWin32Probe(koffi), options))
-      .catch(() => none);
+      .catch(() => none)
+      .then((made) => {
+        loaded = made;
+        return made;
+      });
     return loading;
   };
   return {
@@ -469,6 +505,14 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
     visible: async (signal) => (await probe()).visible(signal),
     notShown: async (signal, wanted) => (await probe()).notShown?.(signal, wanted) ?? null,
     foreground: async (signal) => (await probe()).foreground(signal),
+    foregroundNow: () => {
+      if (loaded === null) {
+        // The first read starts the load and tells nothing: the ones after it tell.
+        void probe();
+        return null;
+      }
+      return loaded.foregroundNow?.() ?? null;
+    },
     activate: async (window, signal) => (await probe()).activate(window, signal),
     program: async (pid, signal, since) => (await probe()).program?.(pid, signal, since) ?? null,
   };

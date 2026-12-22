@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import type { ArrangeRequest } from '@shared/hive/tools/windows/types';
+import type { ArrangeRequest, MonitorTarget } from '@shared/hive/tools/windows/types';
 import { FULL, listed, MINUTE, RIGHT, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
 const snapLeft: ArrangeRequest = {
@@ -227,26 +227,27 @@ describe('programs that are named', () => {
       listed('1', 'notepad', undefined, { title: 'My word list - Notepad' }),
       listed('2', 'winword'),
     ]);
-    const request = (byProgram: boolean): ArrangeRequest => ({
+    const request = (name: string, byProgram: boolean): ArrangeRequest => ({
       operation: { kind: 'snap', where: 'left' },
-      subject: { kind: 'apps', names: ['word'], ...(byProgram ? { byProgram: true } : {}) },
+      subject: { kind: 'apps', names: [name], ...(byProgram ? { byProgram: true } : {}) },
     });
     // By the words of a person, a title is in it: the window of the program that holds the word in its title is the one on top.
-    await world.arranger.arrange(request(false), world.signal);
+    await world.arranger.arrange(request('list', false), world.signal);
     expect(world.placer.placed.map((move) => move.id)).toEqual(['1']);
     world.placer.placed.length = 0;
     // By the name of a program, the window of notepad is not the window of word, whatever its title says.
-    const outcome = await world.arranger.arrange(request(true), world.signal);
+    const outcome = await world.arranger.arrange(request('winword', true), world.signal);
     expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'winword', result: 'moved' }] });
     expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
-    const none = await world.arranger.arrange(
-      {
-        operation: { kind: 'snap', where: 'left' },
-        subject: { kind: 'apps', names: ['list'], byProgram: true },
-      },
-      world.signal,
-    );
-    expect(none).toEqual({ ok: false, reason: 'no-windows' });
+    // And "word" is what a person says of "winword", and no name of a program: the name of a program is the whole of it.
+    expect(await world.arranger.arrange(request('word', true), world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    expect(await world.arranger.arrange(request('list', true), world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
   });
 
   it('names a program that is called in letters that are not Latin, and tells a name that differs by an accent from another', async () => {
@@ -376,6 +377,267 @@ describe('programs that are named', () => {
   );
 });
 
+describe('programs that are named by a program, as a workspace names those that it started', () => {
+  const snapProgram = (name: string): ArrangeRequest => ({
+    operation: { kind: 'snap', where: 'left' },
+    subject: { kind: 'apps', names: [name], byProgram: true },
+  });
+
+  it('takes the program that has the name and not one whose name only begins with it, though that one is listed first: "code" is not "Code - Insiders"', async () => {
+    const world = windowsWorld([
+      listed('1', 'Code - Insiders.exe', undefined, { title: 'main.ts - Visual Studio Code' }),
+      listed('2', 'Code.exe', undefined, { title: 'main.ts - Visual Studio Code' }),
+    ]);
+    const stable = await world.arranger.arrange(snapProgram('code'), world.signal);
+    expect(stable).toMatchObject({ ok: true, windows: [{ app: 'Code', result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
+    const insiders = await world.arranger.arrange(snapProgram('Code - Insiders'), world.signal);
+    expect(insiders).toMatchObject({
+      ok: true,
+      windows: [{ app: 'Code - Insiders', result: 'moved' }],
+    });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2', '1']);
+  });
+
+  it('takes the program with the whole name, with its punctuation and its digits, from among those whose names are alike: "notepad" is no "notepad++" and no "notepad2"', async () => {
+    const world = windowsWorld([
+      listed('1', 'notepad2.exe'),
+      listed('2', 'notepad++.exe'),
+      listed('3', 'notepad.exe'),
+    ]);
+    for (const [name, id] of [
+      ['notepad', '3'],
+      ['notepad++', '2'],
+      ['notepad2', '1'],
+    ] as const) {
+      world.placer.placed.length = 0;
+      const outcome = await world.arranger.arrange(snapProgram(name), world.signal);
+      expect(outcome, name).toMatchObject({ ok: true, windows: [{ result: 'moved' }] });
+      expect(
+        world.placer.placed.map((move) => move.id),
+        name,
+      ).toEqual([id]);
+    }
+  });
+
+  it('takes a name for no program that only ends with it or has it inside: "code" is no "vscode", and "word" is no "winword" and no "1password"', async () => {
+    const world = windowsWorld([
+      listed('1', 'vscode.exe'),
+      listed('2', '1password.exe'),
+      listed('3', 'winword.exe'),
+      listed('4', 'wordpad.exe'),
+    ]);
+    for (const name of ['code', 'word', 'password', 'pad', 'win']) {
+      expect(await world.arranger.arrange(snapProgram(name), world.signal), name).toEqual({
+        ok: false,
+        reason: 'no-windows',
+      });
+    }
+    expect(world.placer.placeCalls).toBe(0);
+    const outcome = await world.arranger.arrange(snapProgram('winword'), world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'winword', result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['3']);
+  });
+
+  it('takes the name of a program with punctuation for that program alone: "msteams" is no "ms-teams"', async () => {
+    const world = windowsWorld([listed('1', 'ms-teams.exe'), listed('2', 'msteams.exe')]);
+    const hyphen = await world.arranger.arrange(snapProgram('ms-teams'), world.signal);
+    expect(hyphen).toMatchObject({ ok: true, windows: [{ app: 'ms-teams' }] });
+    const joined = await world.arranger.arrange(snapProgram('msteams'), world.signal);
+    expect(joined).toMatchObject({ ok: true, windows: [{ app: 'msteams' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1', '2']);
+    expect(await world.arranger.arrange(snapProgram('ms teams'), world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+  });
+
+  it.each(['code', 'CODE', 'Code.exe', 'code.EXE', '  Code  '])(
+    'does not mind the case of "%s", a ".exe" after it or the spaces around it',
+    async (name) => {
+      const world = windowsWorld([listed('1', 'Code.EXE')]);
+      const outcome = await world.arranger.arrange(snapProgram(name), world.signal);
+      expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'moved' }] });
+    },
+  );
+
+  it('takes a name that has no letter and no digit for the name of no program, though a window has that very name', async () => {
+    const world = windowsWorld([
+      listed('1', '....exe'),
+      listed('2', '+++.exe'),
+      listed('3', '-.exe'),
+    ]);
+    for (const name of ['...', '+++', '-', '-.exe']) {
+      expect(await world.arranger.arrange(snapProgram(name), world.signal), name).toEqual({
+        ok: false,
+        reason: 'no-windows',
+      });
+    }
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it('takes letters that are written whole and letters that are written with a mark after them for the same letters', async () => {
+    const world = windowsWorld([listed('1', 'caf\u00e9.exe')]);
+    const outcome = await world.arranger.arrange(snapProgram('cafe\u0301'), world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ result: 'moved' }] });
+  });
+
+  it('keeps what a person says looser: "foo", said in the bar, is the program on top whose name begins with it', async () => {
+    const world = windowsWorld([listed('1', 'Foo Beta.exe'), listed('2', 'Foo.exe')]);
+    // What a person says is looked for by its beginning (and in titles), as before: the window that is on top is the one that is meant.
+    await world.arranger.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['foo'] },
+      },
+      world.signal,
+    );
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1']);
+  });
+});
+
+describe('programs that are said by the name that people know them by', () => {
+  const said = (name: string, byProgram = false): ArrangeRequest => ({
+    operation: { kind: 'snap', where: 'left' },
+    subject: { kind: 'apps', names: [name], ...(byProgram ? { byProgram: true } : {}) },
+  });
+  const downloads = (): WindowsWorld =>
+    windowsWorld([
+      listed('1', 'notepad'),
+      listed('2', 'explorer.exe', undefined, { title: 'Downloads' }),
+    ]);
+
+  it.each([
+    'file explorer',
+    'File Explorer',
+    'windows explorer',
+    'explorer',
+    'files',
+    'file manager',
+    'my files',
+  ])('finds a window of File Explorer, which is titled by its folder, by "%s"', async (name) => {
+    const world = downloads();
+    const outcome = await world.arranger.arrange(said(name), world.signal);
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'explorer', result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
+  });
+
+  it('arranges what the documented "put notepad and file explorer side by side" names: the two windows, one in each half', async () => {
+    const world = downloads();
+    const outcome = await world.arranger.arrange(
+      {
+        operation: { kind: 'tile', how: 'side-by-side' },
+        subject: { kind: 'apps', names: ['notepad', 'file explorer'] },
+      },
+      world.signal,
+    );
+    expect(outcome).toMatchObject({
+      ok: true,
+      windows: [
+        { app: 'notepad', result: 'moved' },
+        { app: 'explorer', result: 'moved' },
+      ],
+      missing: [],
+    });
+    expect(world.placer.placed).toEqual([
+      { id: '1', target: { rect: { x: 0, y: 0, width: 960, height: 1040 } } },
+      { id: '2', target: { rect: { x: 960, y: 0, width: 960, height: 1040 } } },
+    ]);
+  });
+
+  it('looks for the windows of the app that a name is known for before it looks in titles: "file explorer" is the folder window and not a page that says so in its title', async () => {
+    const world = windowsWorld([
+      listed('1', 'chrome', undefined, { title: 'File Explorer tips - Google Chrome' }),
+      listed('2', 'explorer', undefined, { title: 'Downloads' }),
+    ]);
+    await world.arranger.arrange(said('file explorer'), world.signal);
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
+  });
+
+  it('goes to the program of a known name, and not to a window above it that has the name in its title or a name that only begins with it: "word" is winword, and "code" is code', async () => {
+    const world = windowsWorld([
+      listed('1', 'notepad', undefined, { title: 'My word list - Notepad' }),
+      listed('2', 'winword'),
+      listed('3', 'Code - Insiders.exe'),
+      listed('4', 'Code.exe'),
+    ]);
+    await world.arranger.arrange(said('word'), world.signal);
+    await world.arranger.arrange(said('code'), world.signal);
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2', '4']);
+  });
+
+  it('goes on to the words that a person says when no window of the known app is open, as it did', async () => {
+    const world = windowsWorld([
+      listed('1', 'notepad', undefined, { title: 'My File Explorer notes - Notepad' }),
+      listed('2', 'msteams'),
+    ]);
+    await world.arranger.arrange(said('file explorer'), world.signal);
+    // The table knows "teams" as ms-teams and teams; the window of a program that is called otherwise is found by the end of its name.
+    await world.arranger.arrange(said('teams'), world.signal);
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1', '2']);
+  });
+
+  it('takes the names of the table as they are, and no name that is near one of them', async () => {
+    const world = downloads();
+    expect(await world.arranger.arrange(said('files explorer'), world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it('does not take what a program is called for a known name: "file explorer" is the name of no program', async () => {
+    const world = downloads();
+    expect(await world.arranger.arrange(said('file explorer', true), world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    expect(world.placer.placeCalls).toBe(0);
+  });
+
+  it('asks the table that it is given for what a person said, and never for the name that a program was given', async () => {
+    const asked: string[] = [];
+    const world = windowsWorld([listed('1', 'explorer.exe', undefined, { title: 'Downloads' })], {
+      knownPrograms: (name) => {
+        asked.push(name);
+        return name === 'the folders' ? ['explorer'] : [];
+      },
+    });
+    await world.arranger.arrange(said('the folders'), world.signal);
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['1']);
+    expect(await world.arranger.arrange(said('explorer', true), world.signal)).toMatchObject({
+      ok: true,
+    });
+    expect(asked).toEqual(['the folders']);
+  });
+
+  it('looks for a name by the words that a person says only, when it is given no table, or when the table fails', async () => {
+    const without = windowsWorld([listed('1', 'explorer.exe', undefined, { title: 'Downloads' })], {
+      knownPrograms: null,
+    });
+    // Without the table the program that the name is known for is not known: "file explorer" is found by no program and by no title.
+    expect(await without.arranger.arrange(said('file explorer'), without.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    // The words that a person says still find a window by the beginning of its program, as they did.
+    expect(await without.arranger.arrange(said('explor'), without.signal)).toMatchObject({
+      ok: true,
+      windows: [{ app: 'explorer', result: 'moved' }],
+    });
+
+    const failing = windowsWorld([listed('1', 'explorer.exe', undefined, { title: 'Downloads' })], {
+      knownPrograms: () => {
+        throw new Error('the table is gone');
+      },
+    });
+    expect(await failing.arranger.arrange(said('explor'), failing.signal)).toMatchObject({
+      ok: true,
+      windows: [{ app: 'explorer', result: 'moved' }],
+    });
+  });
+});
+
 describe('every window', () => {
   it('is minimized on every monitor, except what cannot be arranged', async () => {
     const world = windowsWorld(
@@ -498,6 +760,31 @@ describe('what is made of the layout', () => {
     );
     expect(outcome).toEqual({ ok: false, reason });
     expect(world.placer.placed).toEqual([]);
+  });
+
+  it('moves a window to the monitor on its right, and refuses to go on past the last one, so that nothing is moved', async () => {
+    const world = windowsWorld(
+      [listed('1', 'chrome', { x: 100, y: 100, width: 800, height: 600 })],
+      { monitors: [RIGHT, FULL] },
+    );
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    const monitorMove = (to: MonitorTarget) =>
+      world.arranger.arrange(
+        { operation: { kind: 'monitor', to }, subject: { kind: 'this' } },
+        world.signal,
+      );
+    expect(await monitorMove('left')).toEqual({ ok: false, reason: 'no-monitor-that-way' });
+    expect(world.placer.placed).toEqual([]);
+    expect(await monitorMove('right')).toMatchObject({
+      ok: true,
+      windows: [{ app: 'chrome', result: 'moved' }],
+    });
+    expect(world.placer.placed).toEqual([
+      { id: '1', target: { rect: { x: 2020, y: 100, width: 800, height: 600 } } },
+    ]);
+    expect(await monitorMove('right')).toEqual({ ok: false, reason: 'no-monitor-that-way' });
+    expect(world.placer.placed).toHaveLength(1);
   });
 
   it('cannot place a window when the monitors cannot be told', async () => {

@@ -260,6 +260,59 @@ const CASES = [
   '$out.partialAsked = @($script:idsAsked)',
   '$out.partialIds = @($partialList | ForEach-Object { [int]$_.Id })',
   '$script:EventsStopped = $null',
+  // A query that fails after it gave a record has given it (a bad block that was read is told), and the id is not one that was read in full.
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) if ($FilterHashtable.Id -eq 7) { New-FakeRecord 7 2 $d1 $null; throw [System.InvalidOperationException]::new("x") }; return @((New-FakeRecord 11 2 $d2 $null)) }',
+  '$streamList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 11) } $d1 50',
+  '$out.streamIds = @($streamList | ForEach-Object { [int]$_.Id })',
+  '$out.streamStopped = Get-GapCode $script:EventsStopped',
+  '$out.streamReached = @($script:EventsReached)',
+  '$script:EventsStopped = $null',
+  // The services (DO-09): what the Service Control Manager says of a service and how the registry says that it is set to start, each as one word of a closed list; anything else is not told.
+  '$st = [System.Collections.Generic.List[string]]::new()',
+  "foreach ($word in @('Running', 'Stopped', 'Paused', 'StartPending', 'StopPending', 'ContinuePending', 'PausePending', 'running', 'stopped', 'PAUSED', 'startpending', 'Exploded')) { $st.Add($word + ':' + (ConvertTo-ServiceState $word)) }",
+  "$st.Add('null:' + (ConvertTo-ServiceState $null))",
+  '$out.svcStates = @($st)',
+  '$sa = [ordered]@{}',
+  '$sa.auto = ConvertTo-ServiceStart 2 $null',
+  '$sa.autoZero = ConvertTo-ServiceStart 2 0',
+  '$sa.delayed = ConvertTo-ServiceStart 2 1',
+  '$sa.manual = ConvertTo-ServiceStart 3 $null',
+  '$sa.manualDelayed = ConvertTo-ServiceStart 3 1',
+  '$sa.disabled = ConvertTo-ServiceStart 4 $null',
+  '$sa.boot = ConvertTo-ServiceStart 0 $null',
+  '$sa.system = ConvertTo-ServiceStart 1 $null',
+  '$sa.five = ConvertTo-ServiceStart 5 $null',
+  "$sa.text = ConvertTo-ServiceStart 'x' $null",
+  "$sa.numberAsText = ConvertTo-ServiceStart '4' $null",
+  '$sa.none = ConvertTo-ServiceStart $null 1',
+  '$out.svcStarts = $sa',
+  // The facts about one service: `Get-Service` (the Service Control Manager) and the key of the service in the registry are the only two things that are asked of Windows, and here the cases say what they
+  // answer. A PC with no such service has none (that is no error), any other trouble is an error, how it is set to start and what it needs are the key's, and the key is closed after.
+  "$script:FakeServices = @{ Plain = @{ Display = 'Plain Display'; Status = 'Running' }; Late = @{ Display = 'Late Display'; Status = 'StartPending' }; Bare = @{ Display = 'Bare Display'; Status = 'Stopped' }; Locked = @{ Fail = $true } }",
+  "$script:FakeKeys = @{ Plain = @{ Start = 2; DelayedAutostart = 1; DependOnService = [string[]]@('RpcSs', 'Other'); DependOnGroup = [string[]]@('', 'TDI') }; Late = @{ Start = 3; DependOnService = 'not a list'; DependOnGroup = [string[]]@('') } }",
+  '$script:KeysClosed = 0',
+  "function Get-Service { [CmdletBinding()] param([string]$Name) $one = $script:FakeServices[$Name]; if ($null -eq $one) { throw [System.Management.Automation.ErrorRecord]::new([System.Management.Automation.ItemNotFoundException]::new('no service'), 'NoServiceFoundForGivenName,Microsoft.PowerShell.Commands.GetServiceCommand', [System.Management.Automation.ErrorCategory]::ObjectNotFound, $Name) }; if ($one.Fail) { throw [System.UnauthorizedAccessException]::new('x') }; return [pscustomobject]@{ ServiceName = $Name; DisplayName = $one.Display; Status = $one.Status } }",
+  "function Open-StartupKey { param([string]$Hive, [string]$Path) $prefix = 'SYSTEM\\CurrentControlSet\\Services\\'; if ($Hive -ne 'LocalMachine' -or -not $Path.StartsWith($prefix)) { return $null }; $values = $script:FakeKeys[$Path.Substring($prefix.Length)]; if ($null -eq $values) { return $null }; $key = [pscustomobject]@{ Values = $values }; $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n, $d) if ($this.Values.ContainsKey($n)) { return , $this.Values[$n] }; return $d }; $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { $script:KeysClosed = [int]$script:KeysClosed + 1 }; return $key }",
+  "$f = Get-ServiceFacts 'Plain'",
+  '$out.svcFactsPlain = [ordered]@{ name = $f.Name; display = $f.DisplayName; state = $f.State; start = $f.Start; needs = @($f.Needs); groups = $f.NeedsGroups; closed = $script:KeysClosed }',
+  "$f = Get-ServiceFacts 'Late'",
+  '$out.svcFactsLate = [ordered]@{ state = $f.State; start = $f.Start; needs = @($f.Needs).Count; groups = $f.NeedsGroups; closed = $script:KeysClosed }',
+  "$f = Get-ServiceFacts 'Bare'",
+  '$out.svcFactsBare = [ordered]@{ state = $f.State; start = $f.Start; needs = @($f.Needs).Count; groups = $f.NeedsGroups; closed = $script:KeysClosed }',
+  "$out.svcFactsAbsent = ($null -eq (Get-ServiceFacts 'Nowhere'))",
+  "$out.svcFactsDenied = 'none'",
+  "try { [void](Get-ServiceFacts 'Locked') } catch { $out.svcFactsDenied = $_.Exception.GetType().Name }",
+  // The name that a record of the Service Control Manager holds: the text at the place that was asked, with its blanks taken off, and nothing else (a number, a blank text, a text that is longer than a name can be).
+  'function New-ScmRecord($first, $second) { [pscustomobject]@{ Properties = @([pscustomobject]@{ Value = $first }, [pscustomobject]@{ Value = $second }) } }',
+  '$tk = [ordered]@{}',
+  "$tk.trim = Get-ServiceToken (New-ScmRecord '  Print Spooler  ' $null) 0",
+  "$tk.second = Get-ServiceToken (New-ScmRecord '30000' 'BITS') 1",
+  '$tk.number = Get-ServiceToken (New-ScmRecord 7 $null) 0',
+  "$tk.blank = Get-ServiceToken (New-ScmRecord '   ' $null) 0",
+  "$tk.long256 = (Get-ServiceToken (New-ScmRecord ('x' * 256) $null) 0).Length",
+  "$tk.long257 = Get-ServiceToken (New-ScmRecord ('x' * 257) $null) 0",
+  '$tk.missing = Get-ServiceToken (New-ScmRecord $null $null) 5',
+  '$out.svcTokens = $tk',
   // What starts with Windows (DO-08): the program that a command starts is the file name when that is certain and none otherwise; whether an entry is on comes from the first byte of its approval;
   // and the files of a Startup folder are the files, by name, without desktop.ini. The commands are written here, so that the cases do not depend on the machine that they run on.
   '$progs = [ordered]@{}',
@@ -693,6 +746,84 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect(out['partialStopped']).toBe('denied');
       expect(out['partialAsked']).toEqual(['7/50', '153/50', '11/50', '52/50']);
       expect(out['partialIds']).toEqual([7, 11]);
+      expect(out['streamIds']).toEqual([7, 11]);
+      expect(out['streamStopped']).toBe('failed');
+      expect(out['streamReached']).toEqual([11]);
+    },
+  },
+  {
+    name: 'tell what the Service Control Manager says of a service as one word of a closed list (a name in another case, and what it does not say, is not told), and how a service is set to start from its number in the registry (delayed only for an automatic start, and anything else is not told)',
+    check: (out) => {
+      expect(out['svcStates']).toEqual([
+        'Running:running',
+        'Stopped:stopped',
+        'Paused:paused',
+        'StartPending:pending',
+        'StopPending:pending',
+        'ContinuePending:pending',
+        'PausePending:pending',
+        // Windows says the words in one case; a word in another is not what it said.
+        'running:unknown',
+        'stopped:unknown',
+        'PAUSED:unknown',
+        'startpending:unknown',
+        'Exploded:unknown',
+        'null:unknown',
+      ]);
+      expect(out['svcStarts']).toEqual({
+        auto: 'auto',
+        autoZero: 'auto',
+        delayed: 'delayed',
+        manual: 'manual',
+        manualDelayed: 'manual',
+        disabled: 'disabled',
+        boot: 'unknown',
+        system: 'unknown',
+        five: 'unknown',
+        text: 'unknown',
+        numberAsText: 'disabled',
+        none: 'unknown',
+      });
+    },
+  },
+  {
+    name: 'tell the facts about a service from the Service Control Manager and the key of the service (none for a PC that has no such service, and an error for any other trouble; a start and what it needs only as the key says, a group only when it names one; the key closed), and the name that a record holds as the text at the place that was asked, with no blank at its ends and nothing that is not a name',
+    check: (out) => {
+      expect(out['svcFactsPlain']).toEqual({
+        name: 'Plain',
+        display: 'Plain Display',
+        state: 'running',
+        start: 'delayed',
+        needs: ['RpcSs', 'Other'],
+        groups: true,
+        closed: 1,
+      });
+      // A start that is manual, a need that is not a list, and a group of nothing but an empty text: no needs, and no group. A service with no key has an unknown start and nothing is closed for it.
+      expect(out['svcFactsLate']).toEqual({
+        state: 'pending',
+        start: 'manual',
+        needs: 0,
+        groups: false,
+        closed: 2,
+      });
+      expect(out['svcFactsBare']).toEqual({
+        state: 'stopped',
+        start: 'unknown',
+        needs: 0,
+        groups: false,
+        closed: 2,
+      });
+      expect(out['svcFactsAbsent']).toBe(true);
+      expect(out['svcFactsDenied']).toBe('UnauthorizedAccessException');
+      expect(out['svcTokens']).toEqual({
+        trim: 'Print Spooler',
+        second: 'BITS',
+        number: null,
+        blank: null,
+        long256: 256,
+        long257: null,
+        missing: null,
+      });
     },
   },
   {

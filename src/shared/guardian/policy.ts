@@ -303,6 +303,11 @@ const requestShape = {
    */
   ceiling: z.enum(RISKS).optional(),
   target: ActionTargetSchema.optional(),
+  /**
+   * What the step is, for remembering a no, when its words may differ between two askings of the same thing (a number that was measured again): steps of one kind and one key are
+   * the same to the user. A no to such a step holds for the task that was told it as well, until the user says something new or says yes. It is in no record and on no card.
+   */
+  same: z.string().min(1).max(200).optional(),
 };
 
 /** What a tool hands the gate. The task and the agent are added by the gate, never by the tool. */

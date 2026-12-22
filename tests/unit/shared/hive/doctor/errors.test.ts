@@ -169,6 +169,40 @@ describe('what is made of the words of a user', () => {
     expect(parseErrorQuery('event 7 disk 0x5')).toMatchObject({ kind: 'event', id: 7 });
   });
 
+  // c-cor 015159 F1: a text that has "event" and a word like "disk" or "display" in it is an event only when the event's own number is written with "event".
+  it.each([
+    [
+      'what does error 1603 mean? my disk had an event',
+      { kind: 'value', value: 1603, decimal: true },
+    ],
+    ['error 5 after a disk event', { kind: 'value', value: 5, decimal: true }],
+    ['error 5 on the display during the event', { kind: 'value', value: 5, decimal: true }],
+    ['event 7 on the disk, Kernel-Power was fine', { kind: 'event', provider: 'disk', id: 7 }],
+    ['the disk 153 event', { kind: 'event', provider: 'disk', id: 153 }],
+  ])('reads %j as what it asks about', (text, query) => {
+    expect(parseErrorQuery(text)).toEqual(query);
+  });
+
+  // c-cor 015159 F3: eight hex digits with a letter among them, as a dump writes a stop code.
+  it('reads eight hex digits with a letter among them as a value, with a leading zero too', () => {
+    expect(parseErrorQuery('what does stop code 0000007E mean')).toEqual({
+      kind: 'value',
+      value: 0x7e,
+      decimal: false,
+    });
+  });
+
+  // c-adv 021735 F4 and c-win 005623 F2: a facility that is not the kernel's is not a status of the kernel, and a fail-fast stop is not proof of damaged memory.
+  it('does not name a status of Media Foundation as the kernel’s, nor a fail-fast stop as damaged memory', () => {
+    const media = explainError('0xc00d36c4').text;
+    expect(media).not.toContain('NTSTATUS');
+    expect(media).toContain('Media Foundation');
+    const stop = explainError('0xc0000409').text;
+    expect(stop).toContain('fail-fast');
+    expect(stop).not.toMatch(/found that it had damaged its own memory/);
+    expect(stop).toMatch(/one of the reasons/);
+  });
+
   property('never throws, whatever the words are', (random) => {
     const text = random.text(0, 80);
     expect(() => parseErrorQuery(text)).not.toThrow();

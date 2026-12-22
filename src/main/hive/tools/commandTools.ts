@@ -671,11 +671,11 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
   'found-file':
     'It opens what the last search showed, by its number, which only means something in the conversation with the user: a task opens a file with open_file, by the path that the search gave it.',
   'organize-files':
-    'It makes a plan from the words of the user, shows it and moves the files after a click of the user on a card of the bar. A task cannot sort files yet: no tool of a model does it (one will, with tools that keep the plan, show it and ask Guardian about the moves).',
+    'It makes a plan from the words of the user, shows it and moves the files after a click of the user on a card of the bar. Its tools are plan_organize_files and apply_file_plan: the first plans and changes nothing, the second asks Guardian, with a question written from the stored plan, and applies that plan once; the phrases of the bar are for the user.',
   'undo-file-changes':
     'It puts back the last change of files, which only the user asks for, with a click on a card of the bar: no tool of a model undoes a change.',
   'rename-files':
-    'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. A task cannot rename files yet: no tool of a model does it (one will, with tools that keep the plan, show it and ask Guardian about the moves).',
+    'It reads the steps from the words of the user, shows the new names and gives them to the files after a click of the user on a card of the bar. Its tools are plan_rename_files and apply_file_plan, which take the steps as arguments that a schema holds to a closed set, in place of the words of the bar.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
   'arrange-windows':

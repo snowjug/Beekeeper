@@ -149,7 +149,7 @@ export function refusalCard(ctx: RunContext, reason: FilesRefusal): Card {
         icon: 'settings',
         title: 'Looking for files is off',
         detail:
-          'Turn it on in Settings > Tools. It reads the names of the files and folders in your Documents, Desktop, Downloads and Pictures folders, and nothing leaves this PC.',
+          'Turn it on in Settings > Tools. It reads the names of the files and folders in your Documents, Desktop, Downloads and Pictures folders. Asked in the bar, that stays on this PC; in a task, what it finds is given to the model that plans the task.',
       });
     case 'denied':
       return statusCard(ctx, {

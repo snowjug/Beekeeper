@@ -64,6 +64,8 @@ describe('what the router answers a window on app:info', () => {
     portable: false,
     material: 'mica',
     theme: 'dark',
+    accent: '#ffb300',
+    appearanceSeq: 1,
     role: 'worker',
     osBuild: 26100,
     userDataPath: 'C:\\Users\\sentinel-person\\AppData\\Roaming\\Beekeeper',

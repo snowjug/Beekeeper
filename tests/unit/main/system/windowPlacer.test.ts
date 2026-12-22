@@ -1,5 +1,5 @@
 import { getEventListeners } from 'node:events';
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { PlaceOutcome, WindowKey, WindowPlacerPort } from '@main/hive/tools/windows/ports';
 import type { KoffiLike } from '@main/system/win32';
 import {
@@ -7,8 +7,27 @@ import {
   createLazyWindowPlacer,
   createWindowPlacer,
   type Win32Placer,
+  type WindowPlacerOptions,
 } from '@main/system/windowPlacer';
 import type { Rect } from '@shared/hive/tools/windows/types';
+import { FakeBarWindow } from '../../support/fakeBarWindow';
+
+const barDisplay = {
+  id: 1,
+  bounds: { x: 0, y: 0, width: 1280, height: 720 },
+  workArea: { x: 0, y: 0, width: 1280, height: 680 },
+  scaleFactor: 1,
+};
+
+vi.mock('electron', () => ({
+  screen: {
+    getAllDisplays: () => [barDisplay],
+    getCursorScreenPoint: () => ({ x: 10, y: 10 }),
+    getPrimaryDisplay: () => barDisplay,
+  },
+}));
+
+const { AssistantController } = await import('@main/windows/assistantController');
 
 const SW_SHOWNORMAL = 1;
 const SW_SHOWMINIMIZED = 2;
@@ -495,11 +514,14 @@ interface Setup {
   quirks?: Quirks;
 }
 
-function scene(setup: Setup = {}): { desktop: FakeDesktop; placer: WindowPlacerPort } {
+function scene(
+  setup: Setup = {},
+  options: WindowPlacerOptions = {},
+): { desktop: FakeDesktop; placer: WindowPlacerPort } {
   const desktop = new FakeDesktop();
   desktop.windows.set(HANDLE, { ...standardWindow(), ...setup.window });
   desktop.quirks = { ...setup.quirks };
-  return { desktop, placer: createWindowPlacer(desktop, { sleep: desktop.sleep }) };
+  return { desktop, placer: createWindowPlacer(desktop, { sleep: desktop.sleep, ...options }) };
 }
 
 const signal = new AbortController().signal;
@@ -1618,6 +1640,261 @@ describe('putting a window back, by a call that is made on a worker thread', () 
   });
 });
 
+/**
+ * A bar that says when it is held back from hiding and when it is let go, among the calls that are made to Windows that change a window and the waits for the window to stand as it was asked to: the call must come
+ * between the two, and so must the waits while the window is being changed.
+ */
+function barScene(setup: Setup = {}, options: WindowPlacerOptions = {}) {
+  const log: string[] = [];
+  let holding = false;
+  const made = scene(setup, {
+    holdBar: () => {
+      holding = true;
+      log.push('held');
+      return () => {
+        holding = false;
+        log.push('let go');
+      };
+    },
+    ...options,
+  });
+  made.desktop.onCall = () => {
+    const last = made.desktop.calls.at(-1);
+    if (last === 'showWindowAsync' || last === 'setWindowPlacement' || last === 'setWindowPos') {
+      log.push(last);
+    }
+  };
+  made.desktop.onWait = () => {
+    if (holding) log.push('waited');
+  };
+  return { ...made, log };
+}
+
+describe('the assistant bar, while a window is changed in a way that gives it the focus', () => {
+  it.each([
+    ['maximizes', { state: 'maximize' }, {}],
+    ['minimizes', { state: 'minimize' }, {}],
+    ['restores', { state: 'restore' }, { window: { show: SW_SHOWMAXIMIZED } }],
+  ] as const)(
+    'is held before the call that %s a window, and let go once the window stands so',
+    async (_what, target, setup) => {
+      const { placer, log } = barScene(setup);
+      expect(await placer.place(KEY, target, signal)).toMatchObject({ ok: true });
+      // The window answers 30 ms after it is asked, which is two waits of 25 ms.
+      expect(log).toEqual(['held', 'showWindowAsync', 'waited', 'waited', 'let go']);
+    },
+  );
+
+  it('is held once for the two restores that a window takes that was maximized before it was minimized', async () => {
+    const { placer, log } = barScene({
+      window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+    });
+    expect(await placer.place(KEY, { state: 'restore' }, signal)).toMatchObject({ ok: true });
+    expect(log).toEqual([
+      'held',
+      'showWindowAsync',
+      'waited',
+      'waited',
+      'showWindowAsync',
+      'waited',
+      'waited',
+      'let go',
+    ]);
+  });
+
+  it('is held for the restore of a window that is put in a place, and not for the putting of it', async () => {
+    const { placer, log } = barScene({ window: { show: SW_SHOWMAXIMIZED } });
+    expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });
+    expect(log).toEqual(['held', 'showWindowAsync', 'waited', 'waited', 'let go', 'setWindowPos']);
+  });
+
+  it('is not held for a window that is put in a place, which does not give it the focus', async () => {
+    const { placer, log } = barScene();
+    expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });
+    expect(log).toEqual(['setWindowPos']);
+  });
+
+  it('is held for the call that puts a window back by its token', async () => {
+    const { placer, log } = barScene();
+    const token = placementBytes(SW_SHOWMAXIMIZED, WORK).toString('base64');
+    expect(await placer.restore(KEY, token, signal)).toMatchObject({ ok: true });
+    // The wait is the one for the call itself to answer, which a window that is hung keeps for 1500 ms.
+    expect(log).toEqual(['held', 'setWindowPlacement', 'waited', 'let go']);
+  });
+
+  it('is not held when the window is not one that was looked at, or when no call is made to change it', async () => {
+    const { placer, log } = barScene();
+    expect(await placer.place({ id: '9999', pid: PID }, { state: 'maximize' }, signal)).toEqual({
+      ok: false,
+      reason: 'gone',
+    });
+    expect(await placer.place({ id: '1001', pid: 1 }, { state: 'maximize' }, signal)).toEqual({
+      ok: false,
+      reason: 'not-the-same',
+    });
+    expect(await placer.restore(KEY, 'not a token', signal)).toEqual(FAILED);
+    expect(log).toEqual([]);
+  });
+
+  it('is held for as long as the window is waited for, though it never takes its state, and let go then', async () => {
+    const { placer, log } = barScene({ quirks: { ignoresShow: true } });
+    expect(await placer.place(KEY, { state: 'maximize' }, signal)).toMatchObject({
+      ok: false,
+      reason: 'not-where-put',
+    });
+    expect(log).toEqual(['held', 'showWindowAsync', ...Array<string>(16).fill('waited'), 'let go']);
+  });
+
+  it('is let go when a call to Windows fails', async () => {
+    const { desktop, placer, log } = barScene();
+    desktop.throwing.add('showWindowAsync');
+    expect(await placer.place(KEY, { state: 'maximize' }, signal)).toEqual(FAILED);
+    expect(log).toEqual(['held', 'showWindowAsync', 'let go']);
+  });
+
+  it('is let go when the window is gone while it is waited for', async () => {
+    const { desktop, placer, log } = barScene();
+    const logged = desktop.onWait;
+    desktop.onWait = (count) => {
+      logged?.(count);
+      desktop.windows.delete(HANDLE);
+    };
+    // The window that was asked about is not there any more: that is said as it is (it is gone), and the bar is let go all the same.
+    expect(await placer.place(KEY, { state: 'maximize' }, signal)).toEqual({
+      ok: false,
+      reason: 'gone',
+    });
+    expect(log).toEqual(['held', 'showWindowAsync', 'waited', 'let go']);
+  });
+
+  it('is let go when a stop comes while the window is waited for, and when it comes as a window is put back', async () => {
+    const waiting = barScene();
+    const stop = new AbortController();
+    const waited = waiting.desktop.onWait;
+    waiting.desktop.onWait = (count) => {
+      waited?.(count);
+      stop.abort();
+    };
+    expect(await waiting.placer.place(KEY, { state: 'maximize' }, stop.signal)).toEqual(STOPPED);
+    expect(waiting.log).toEqual(['held', 'showWindowAsync', 'waited', 'let go']);
+    const back = barScene({ quirks: { placementHangs: true } });
+    const halt = new AbortController();
+    const logged = back.desktop.onCall;
+    back.desktop.onCall = (count) => {
+      logged?.(count);
+      if (back.desktop.calls.at(-1) === 'setWindowPlacement') halt.abort();
+    };
+    const token = placementBytes(SW_SHOWMAXIMIZED, WORK).toString('base64');
+    expect(await back.placer.restore(KEY, token, halt.signal)).toEqual(STOPPED);
+    expect(back.log).toEqual(['held', 'setWindowPlacement', 'let go']);
+  });
+
+  it('changes the window as it does when the bar cannot be held, or let go', async () => {
+    const refusing = scene(
+      {},
+      {
+        holdBar: () => {
+          throw new Error('The bar is not there.');
+        },
+      },
+    );
+    expect(await refusing.placer.place(KEY, { state: 'maximize' }, signal)).toMatchObject({
+      ok: true,
+      standing: { state: 'maximized' },
+    });
+    const clinging = scene(
+      {},
+      {
+        holdBar: () => () => {
+          throw new Error('The bar cannot be let go.');
+        },
+      },
+    );
+    expect(await clinging.placer.place(KEY, { state: 'maximize' }, signal)).toMatchObject({
+      ok: true,
+      standing: { state: 'maximized' },
+    });
+  });
+});
+
+describe('the assistant bar that hides when it loses the focus, while a window is maximized, restored or put back', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(new Date('2026-01-01T10:00:00Z'));
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  /** The bar on the screen for longer than the moment in which it does not hide, and a desktop that tells the bar that it lost the focus when Windows is asked to show a window, and once more a moment later. */
+  function barOnScreen(setup: Setup = {}, held = true) {
+    const win = new FakeBarWindow();
+    const send = vi.fn();
+    const controller = new AssistantController({
+      windows: { ensure: () => win, get: () => win, send } as never,
+      logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+    });
+    controller.preload();
+    controller.show({ listen: false, source: 'api' });
+    vi.advanceTimersByTime(400);
+    const made = scene(setup, held ? { holdBar: () => controller.holdBlur() } : {});
+    made.desktop.onCall = () => {
+      const last = made.desktop.calls.at(-1);
+      if (last === 'showWindowAsync' || last === 'setWindowPlacement') win.loseFocus();
+    };
+    made.desktop.onWait = (count) => {
+      if (count === 1) win.loseFocus();
+    };
+    return { ...made, controller, win, send };
+  }
+
+  const hid = (send: ReturnType<typeof vi.fn>): boolean =>
+    send.mock.calls.some((call) => call[1] === 'assistant:hide');
+
+  it.each([
+    ['maximized', { state: 'maximize' }, {}],
+    ['restored', { state: 'restore' }, { window: { show: SW_SHOWMAXIMIZED } }],
+  ] as const)(
+    'stays up, with its answer, when the window that is %s takes the focus from it',
+    async (_what, target, setup) => {
+      const { placer, controller, win, send } = barOnScreen(setup);
+      expect(await placer.place(KEY, target, signal)).toMatchObject({ ok: true });
+      // Windows tells the bar of its loss a moment after the window is shown, too.
+      vi.advanceTimersByTime(399);
+      win.loseFocus();
+      expect(hid(send)).toBe(false);
+      expect(controller.isVisible()).toBe(true);
+      // The bar has the focus again after that, and is hidden by the user leaving it, as it is.
+      vi.advanceTimersByTime(1);
+      expect(win.focused).toBe(true);
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+    },
+  );
+
+  it('stays up when a window that is put in a place has to be restored first', async () => {
+    const { placer, controller, send } = barOnScreen({ window: { show: SW_SHOWMAXIMIZED } });
+    expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });
+    expect(hid(send)).toBe(false);
+    expect(controller.isVisible()).toBe(true);
+  });
+
+  it('stays up when a window is put back by its token, which shows it as it was', async () => {
+    const { placer, controller, send } = barOnScreen();
+    const token = placementBytes(SW_SHOWMAXIMIZED, WORK).toString('base64');
+    expect(await placer.restore(KEY, token, signal)).toMatchObject({ ok: true });
+    expect(hid(send)).toBe(false);
+    expect(controller.isVisible()).toBe(true);
+  });
+
+  it('is hidden by the same change when it is not held, which is what happened', async () => {
+    const { placer, controller, send } = barOnScreen({}, false);
+    expect(await placer.place(KEY, { state: 'maximize' }, signal)).toMatchObject({ ok: true });
+    expect(hid(send)).toBe(true);
+    expect(controller.isVisible()).toBe(false);
+  });
+});
+
 describe('a window that is not the one that was looked at', () => {
   const operations: Array<
     [string, (placer: WindowPlacerPort, key: WindowKey) => Promise<PlaceOutcome>]
@@ -2001,6 +2278,25 @@ describe('the placer of this PC', () => {
     ).toMatchObject({ ok: true, standing: { state: 'normal' } });
     expect(desktop.placementsSet).toHaveLength(1);
     expect(load).toHaveBeenCalledTimes(1);
+  });
+
+  it('hands the bar that it is to hold on to the placer that it makes', async () => {
+    const { desktop } = scene();
+    const log: string[] = [];
+    const placer = createLazyWindowPlacer({
+      platform: 'win32',
+      load: () => Promise.resolve(koffiOf(desktop)),
+      sleep: desktop.sleep,
+      holdBar: () => {
+        log.push('held');
+        return () => {
+          log.push('let go');
+        };
+      },
+    });
+    await placer.warm();
+    expect(await placer.place(KEY, { state: 'maximize' }, signal)).toMatchObject({ ok: true });
+    expect(log).toEqual(['held', 'let go']);
   });
 
   it('is warmed by a call that waits for the module, once, and then tells the window in front at once', async () => {

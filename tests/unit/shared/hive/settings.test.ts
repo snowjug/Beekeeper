@@ -14,6 +14,8 @@ describe('the settings of the Queen', () => {
     expect(DEFAULT_SETTINGS.ai).toMatchObject({
       agentEnabled: false,
       driveEnabled: false,
+      // VI-12: nothing of the program in front is told until the user switches it on.
+      agentActiveContext: false,
       agentTeamEnabled: false,
       agentReadPages: false,
       agentDeveloper: false,
@@ -85,6 +87,7 @@ describe('the settings of the Queen', () => {
       { agentMaxMinutes: AGENT_MINUTES.max + 1 },
       { agentEnabled: 'yes' },
       { driveEnabled: 'yes' },
+      { agentActiveContext: 'yes' },
       { agentTeamEnabled: 'yes' },
       { agentTeamEnabled: 1 },
       { agentReadPages: 'yes' },

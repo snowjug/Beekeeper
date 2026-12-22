@@ -106,6 +106,10 @@ const ASKS: readonly RegExp[] = [
 
 /** The most words that a request may have to be taken for a complaint: a long text that has "slow" in it is most likely about something else. */
 const MAX_WORDS = 24;
+/** The most words of a request that may still be about the connection (see `wantsNetwork`): a long complaint is a request, and a page that was pasted is not. */
+const MAX_WORDS_ABOUT_THE_CONNECTION = 120;
+/** Where one thing that is said ends and the next begins. */
+const CLAUSE_ENDS = /[.!?;,\n]+|\b(?:although|and|because|but|though|whereas)\b/i;
 /** How far after the machine its trouble may be said ("my computer has become really slow"), and how far before ("my really slow computer"). */
 const MAX_WORDS_AFTER = 8;
 const MAX_WORDS_BEFORE = 2;
@@ -137,6 +141,14 @@ const NOT_THE_CONNECTION =
 const ANOTHER_DEVICE =
   /\b(?:phone|iphone|android|tablet|ipad|tv|television|printer|xbox|playstation|ps5|kindle|alexa)\b/;
 
+/** The words before a "connection" that make it that of this PC. */
+const OWN_CONNECTION =
+  'my|our|the|this|internet|wifi|wireless|network|ethernet|broadband|wired|lan|home|office|hotspot|no|lost|lose|losing|slow|bad|poor|unstable|flaky|spotty|unreliable|weak|terrible|awful|crappy|useless';
+/** A "connection" that is not this PC's internet connection: of something else by the word before it (a database, a Bluetooth device), or to something else (a meeting, a server). */
+const ELSEWHERE_CONNECTION = new RegExp(
+  `(?<!(?:^| )(?:${OWN_CONNECTION}) )(?<!^)\\bconnections?\\b|\\bconnections? (?:to|with|between) (?!(?:(?:my|the|our|this) )?(?:internet|web|wifi|wireless|network|router|modem)\\b)`,
+  'g',
+);
 /** What is asked of the connection outright: to check it, to fix it, whether it works, whether the PC is on it. */
 const NETWORK_THINGS = 'internet|wifi|wireless|network|ethernet|broadband|connection';
 const NETWORK_ASKS: readonly RegExp[] = [
@@ -266,7 +278,11 @@ export function wantsDoctor(text: string): boolean {
   if (ASKS.some((pattern) => pattern.test(flat))) return true;
   if (RESOURCE_COMPLAINTS.some((pattern) => pattern.test(flat))) return true;
   return (
-    troubleOf(spoken) || networkTroubleOf(flat) || eventsTroubleOf(flat) || startupTroubleOf(flat)
+    troubleOf(spoken) ||
+    networkTroubleOf(flat) ||
+    eventsTroubleOf(flat) ||
+    startupTroubleOf(flat) ||
+    servicesTroubleOf(flat)
   );
 }
 
@@ -298,6 +314,18 @@ function eventsTroubleOf(flat: string): boolean {
 }
 
 /**
+ * Whether the request is about the connection of this PC (the internet, the Wi-Fi or the network said to be slow, down or dropping, or asked about): what the internet checks are for. It is
+ * asked of the words of a task that is under way, which may be longer than a request that the router takes, and it is true when it is so as a whole or in one of its clauses: what is said of
+ * a phone in one does not take back what is said of this PC in another.
+ */
+export function wantsNetwork(text: string): boolean {
+  const spoken = words(text);
+  if (spoken.length === 0 || spoken.length > MAX_WORDS_ABOUT_THE_CONNECTION) return false;
+  if (spoken.some((word) => ANOTHER_JOB.has(word))) return false;
+  return [text, ...text.split(CLAUSE_ENDS)].some((part) => networkTroubleOf(words(part).join(' ')));
+}
+
+/**
  * Whether the request is about what starts with Windows or about a PC that takes long to start: what the check of the startup entries is for (DO-08). A request about another device (a
  * phone that is slow to start) is not.
  */
@@ -312,12 +340,88 @@ function startupTroubleOf(flat: string): boolean {
 }
 
 /**
+ * The other device is meant, for the requests of the services: the list of `ANOTHER_DEVICE` without the printer, which a PC prints to and whose queue (the Print Spooler) is on this PC.
+ */
+const OTHER_DEVICE =
+  /\b(?:phone|iphone|android|tablet|ipad|tv|television|xbox|playstation|ps5|kindle|alexa)\b/;
+
+/** An order to do something with a service or a program ("restart the print spooler", "open services") is no complaint: its verb comes first, and the router of the Queen has it. */
+const SERVICE_ORDER =
+  /^(?:(?:please|hey|ok|okay|just|can you|could you|would you|will you|i want you to|i would like you to|beekeeper) )*(?:open|launch|start|run|restart|stop|kill|disable|enable|turn|set|configure|install|uninstall|play|go to|reset)\b/;
+
+/** How a service, or what it does, is said to be doing badly. */
+const SERVICE_TROUBLE =
+  "stopped|stops|stopping|failed|fails|failing|crashed|crashes|crashing|disabled|not running|(?:isn't|aren't|wasn't|weren't) running|broken|stuck|hung|hanging|frozen|missing|terminated|unexpectedly|not starting|not working|(?:isn't|aren't|wasn't) working|(?:won't|wont|will not|doesn't|does not|didn't|did not|can't|cant|cannot|can not|couldn't) (?:start|run|work|install|update|connect|print)";
+
+/** What a person asks of a service that is not a trouble: whether it runs. */
+const SERVICE_STATE = `${SERVICE_TROUBLE}|running|started|enabled`;
+
+/** The services that people name, by what Windows calls them or by what they do. A name that is also a word of everyday speech ("bits") is not here. */
+const SERVICE_NAMES =
+  'print spooler|spooler|windows update service|windows audio|audio service|audio endpoint builder|wlan autoconfig|wlan service|dns client|dhcp client|background intelligent transfer|windows installer service|windows search|windows firewall service|windows time service|windows defender service|bluetooth support service|security center|sysmain|superfetch|workstation service|network location awareness';
+
+/**
+ * The words that fit a part of Windows that a service runs: after the subject ("windows update is stuck") or, for a few words, before it ("no sound"). The window is the same as for a
+ * connection that is said to be slow: a trouble that is said far from its subject is about something else.
+ */
+function near(subject: string, trouble: string): RegExp {
+  return new RegExp(
+    `\\b(?:${subject})\\b(?: \\S+){0,${MAX_WORDS_AFTER.toString()}} (?:${trouble})(?![\\w'])|\\b(?:${trouble})(?![\\w'])(?: \\S+){0,${MAX_WORDS_BEFORE.toString()}} (?:${subject})\\b`,
+  );
+}
+
+/** What is asked of the services outright, and what is said of the parts of Windows that run on them: printing, updates, sound, Bluetooth and the clock of this PC. */
+const SERVICE_ASKS: readonly RegExp[] = [
+  /\b(?:check|list|show|find|scan|look at|looking at|diagnose|inspect|analy[sz]e|review) (?:me )?(?:(?:all|any|my|the|this|our|windows|pc|computer|system|stopped|failed|disabled|running|which|what) ){0,3}services\b/,
+  near('services?', SERVICE_STATE),
+  near(SERVICE_NAMES, SERVICE_STATE),
+  near(
+    'printer|printing|print jobs?|print queue',
+    "stuck|hung|frozen|hanging|offline|not responding|not working|(?:isn't|aren't|wasn't) working|(?:won't|wont|will not|doesn't|does not|can't|cant|cannot|can not) work|errors?",
+  ),
+  /\b(?:won't|wont|will not|can't|cant|cannot|can not|couldn't|unable to|doesn't|does not|didn't|isn't)(?: \S+){0,2} (?:print|printing|printed)\b|\bnot (?:printing|printed)\b/,
+  near(
+    'windows updates?|updating windows',
+    `${SERVICE_TROUBLE}|keeps|error|errors|loop|looping|forever|0%`,
+  ),
+  /\b(?:no|lost|lose|losing) (?:the |my |any )?(?:sound|audio)\b/,
+  near(
+    'sound|audio|speakers?|headphones?|microphone|mic',
+    "not working|stopped working|isn't working|aren't working|doesn't work|won't work|gone|dead|cut out",
+  ),
+  /\b(?:can't|cant|cannot|can not|couldn't) hear (?:anything|any sound|a thing)\b/,
+  near(
+    'bluetooth',
+    `${SERVICE_TROUBLE}|disconnecting|disconnects|disappeared|gone|greyed out|grayed out|not showing|not connecting|not found`,
+  ),
+  /\b(?:pc|computer|laptop|windows|system) (?:clock|time)(?: \S+){0,3} (?:wrong|off|incorrect|not (?:right|correct|syncing|updating)|drifting)\b/,
+];
+
+/**
+ * Whether the request is about the services of Windows (DO-09): which have failed or stopped, whether one runs, or a part of Windows that runs on one and does not work (a printer that does
+ * not print, Windows Update that is stuck, no sound, Bluetooth that does not connect). A request about another device (a phone's Bluetooth, the sound of a TV), an order (restart the print
+ * spooler, open services) and a text that only has the word in some other use are not.
+ */
+export function wantsServices(text: string): boolean {
+  const asked = askedOf(text);
+  return asked !== null && servicesTroubleOf(asked.flat);
+}
+
+function servicesTroubleOf(flat: string): boolean {
+  if (OTHER_DEVICE.test(flat) || SERVICE_ORDER.test(flat)) return false;
+  return SERVICE_ASKS.some((pattern) => pattern.test(flat));
+}
+
+/**
  * Whether the request is about the connection of this PC: the internet, the Wi-Fi, the network said to be slow, down or dropping, or asked about outright. A request about
  * another device (a phone, a TV), about a measure of speed (that is no check of the doctor), or about what only has the word in its name (a browser, a bank) is not.
  */
 function networkTroubleOf(flat: string): boolean {
   // "Wi-Fi" and "wi fi" are one word.
-  const said = flat.replace(/\bwi fi\b/g, 'wifi').replace(NOT_THE_CONNECTION, ' ');
+  const said = flat
+    .replace(/\bwi fi\b/g, 'wifi')
+    .replace(NOT_THE_CONNECTION, ' ')
+    .replace(ELSEWHERE_CONNECTION, ' ');
   if (SPEED_TEST.test(said) || ANOTHER_DEVICE.test(said)) return false;
   if (NETWORK_ASKS.some((pattern) => pattern.test(said))) return true;
   const spoken = said.split(/\s+/).filter((word) => word !== '');
@@ -346,9 +450,13 @@ function troubleOf(spoken: readonly string[]): boolean {
 /** What is asked of an error: what it means, what it is, how to fix it, why it came. */
 const ERROR_ASKS =
   /\b(?:mean|means|meaning|explain|what(?:'s| is| are| does)|why (?:am i getting|do i get|did i get|is it saying)|how (?:do i|can i|to) fix|fix|help|error|errors|code|failed|failure|bsod|bug check|stop code)\b/;
-/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20"). */
+/** What makes a number a sum or a conversion and no error code ("what is 0x1000 plus 0x20", "what is 0x80070005 in decimal"): not a word that only happens to be there ("it happened three times"). */
 const ARITHMETIC =
-  /\b(?:decimal|binary|octal|hexadecimal|hex|convert|calculate|plus|minus|times|divided|sum|multiply)\b/;
+  /\b(?:convert|calculate|multiply|sum of|difference of)\b|\b(?:in|to|into|as) (?:decimal|binary|octal|hex|hexadecimal)\b|\b(?:decimal|binary|octal) (?:value|form|number|equivalent)\b|\b(?:0x[0-9a-f]+|\d+) (?:plus|minus|times|divided by|multiplied by) (?:0x[0-9a-f]+|\d+)\b/;
+/** The same, written with a sign: the signs are not words, so they are looked for in the text as it is. */
+const SIGNED_SUM = /(?:0x[0-9a-f]+|\b\d+)\s*[+*\u00d7]\s*(?:0x[0-9a-f]+|\d+)\b/i;
+/** The name of an error, as it is pasted: the words in it ("virus" in ERROR_VIRUS_INFECTED) say nothing of what is asked about. */
+const ERROR_NAME = /\b[A-Z][A-Z0-9]*(?:_[A-Z0-9]+)+\b/g;
 /** A word that says that the number is an error. */
 const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|blue screen)\b/;
 
@@ -358,10 +466,11 @@ const ERRORISH = /\b(?:error|errors|code|errno|errorlevel|status|bsod|bug check|
  * conversion is not, and neither is a code on another device.
  */
 export function wantsErrorExplained(text: string): boolean {
-  const asked = askedOf(text);
+  const asked = askedOf(text.replace(ERROR_NAME, 'error'));
   if (asked === null) return false;
   const { flat } = asked;
-  if (ARITHMETIC.test(flat) || ANOTHER_DEVICE.test(flat) || !ERROR_ASKS.test(flat)) return false;
+  if (ARITHMETIC.test(flat) || SIGNED_SUM.test(text) || ANOTHER_DEVICE.test(flat)) return false;
+  if (!ERROR_ASKS.test(flat)) return false;
   const query = parseErrorQuery(text);
   if (query === null) return false;
   if (query.kind === 'value' && query.value < 0x80000000) {

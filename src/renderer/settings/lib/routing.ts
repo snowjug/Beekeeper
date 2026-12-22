@@ -87,6 +87,7 @@ export function aiGroupsShown(
     | 'guardianReview'
     | 'customBees'
     | 'driveEnabled'
+    | 'agentActiveContext'
     | 'personality'
     | 'instructions'
   >,
@@ -110,7 +111,7 @@ export function aiGroupsShown(
       ai.agentMode !== 'deliberate' ||
       ai.guardianReview !== 'off',
     bees: ai.agentTeamEnabled || ai.customBees.length > 0 || beesFailed,
-    drive: withModels || ai.driveEnabled || engineKept,
+    drive: withModels || ai.driveEnabled || engineKept || ai.agentActiveContext,
   };
 }
 

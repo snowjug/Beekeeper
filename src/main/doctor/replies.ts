@@ -28,6 +28,8 @@ import {
   MAX_STARTUP_ITEMS,
   MAX_STARTUP_PER_SOURCE,
   PROXY_KINDS,
+  SERVICE_STARTS,
+  SERVICE_STATES,
   STARTUP_SOURCES,
   STARTUP_STATES,
   type AdapterReading,
@@ -40,9 +42,14 @@ import {
   type ProgramReading,
   type ProgramUse,
   type Reading,
+  type ServiceFailure,
+  type ServiceIdRead,
+  type ServiceItem,
+  type ServicesReading,
   type StartupItem,
   type StartupReading,
 } from '@shared/hive/doctor/readings';
+import { SERVICES, SERVICE_FAILURES, failureOf, serviceNamed } from '@shared/hive/doctor/services';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
 import { entryName, programName, startupProgramName } from '@shared/hive/doctor/text';
 import type { CloseOutcome, StartupOffRequest, StartupOutcome } from '../hive/doctor/ports';
@@ -576,6 +583,172 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
       items,
       cut: [...cut],
       unread: [...unread],
+      gaps: reply.gaps,
+    },
+  };
+}
+
+const ServiceRowSchema = z
+  .object({
+    name: z.string().min(1).max(40),
+    state: z.enum(SERVICE_STATES),
+    start: z.enum(SERVICE_STARTS),
+    needs: z.array(z.string().min(1).max(40)).max(SERVICES.length),
+    needsOthers: z.boolean(),
+  })
+  .strict();
+
+const ServiceFailureRowSchema = z
+  .object({
+    service: z.string().min(1).max(40).nullable(),
+    id: z.number().int(),
+    count: z.number().int().min(1).max(100_000),
+    days: z.array(z.number().int()).max(32),
+    lastAt: epochMs,
+  })
+  .strict();
+
+const ServiceIdReadSchema = z
+  .object({
+    id: z.number().int(),
+    returned: z.number().int().min(0).max(100_000),
+    cut: z.boolean(),
+  })
+  .strict();
+
+const ServicesReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowDays: z.number().int().min(1).max(31),
+    services: z.array(ServiceRowSchema).max(SERVICES.length),
+    absent: z.array(z.string().min(1).max(40)).max(SERVICES.length),
+    failures: z.array(ServiceFailureRowSchema).max((SERVICES.length + 1) * SERVICE_FAILURES.length),
+    ids: z.array(ServiceIdReadSchema).max(SERVICE_FAILURES.length),
+    unread: z.array(z.enum(['services', 'failures'])).max(2),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/** A day as a number like 20261222 (year, month, day of this PC): the shape of one, and no more (the script makes them from real dates). */
+function isDayNumber(day: number): boolean {
+  const month = Math.floor(day / 100) % 100;
+  return (
+    day >= 20_000_101 &&
+    day <= 99_991_231 &&
+    month >= 1 &&
+    month <= 12 &&
+    day % 100 >= 1 &&
+    day % 100 <= 31
+  );
+}
+
+export interface ServicesReplyOptions {
+  /** The number of days that the log was asked for: a reply for another number is not the answer to the question. */
+  windowDays: number;
+}
+
+/**
+ * The services of the table (and what the Service Control Manager wrote of them), or why they could not be read. A reply that no script that is right could write is no reading: a name that
+ * is not in the table, a service twice, a state that is not in the closed lists, an id that is not one of the eight, a day that is no day, more days than records, records of one id
+ * that are more than the log gave for it, and a reply that does not account for every service of the table (each is there, or is said to be absent) or for every id (each gave what it gave)
+ * without saying that the states or the log were not read in full.
+ */
+export function parseServices(
+  data: unknown,
+  now: number,
+  options: ServicesReplyOptions,
+): Reading<ServicesReading> {
+  const parsed = ServicesReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('services');
+  const reply = parsed.data;
+  if (reply.windowDays !== options.windowDays) return invalid('services');
+  if (new Set(reply.unread).size !== reply.unread.length) return invalid('services');
+  const at = stamp(reply.takenAt, now);
+
+  const known = new Set<string>();
+  const services: ServiceItem[] = [];
+  for (const row of reply.services) {
+    const one = serviceNamed(row.name);
+    if (one === undefined || known.has(one.name)) return invalid('services');
+    known.add(one.name);
+    const needs: string[] = [];
+    for (const name of row.needs) {
+      const needed = serviceNamed(name);
+      if (needed === undefined) return invalid('services');
+      if (needed.name !== one.name && !needs.includes(needed.name)) needs.push(needed.name);
+    }
+    services.push({
+      name: one.name,
+      state: row.state,
+      start: row.start,
+      needs,
+      needsOthers: row.needsOthers,
+    });
+  }
+  const absent: string[] = [];
+  for (const name of reply.absent) {
+    const one = serviceNamed(name);
+    if (one === undefined || known.has(one.name)) return invalid('services');
+    known.add(one.name);
+    absent.push(one.name);
+  }
+  if (!reply.unread.includes('services') && known.size !== SERVICES.length) {
+    return invalid('services');
+  }
+
+  const read = new Map<number, ServiceIdRead>();
+  for (const row of reply.ids) {
+    if (failureOf(row.id) === undefined || read.has(row.id)) return invalid('services');
+    read.set(row.id, { id: row.id, returned: row.returned, cut: row.cut });
+  }
+  if (!reply.unread.includes('failures') && read.size !== SERVICE_FAILURES.length) {
+    return invalid('services');
+  }
+
+  const kept = new Set<string>();
+  const matched = new Map<number, number>();
+  const failures: ServiceFailure[] = [];
+  for (const row of reply.failures) {
+    if (!read.has(row.id)) return invalid('services');
+    let service: string | null = null;
+    if (row.service !== null) {
+      const one = serviceNamed(row.service);
+      if (one === undefined) return invalid('services');
+      service = one.name;
+    }
+    const key = `${service ?? ''}|${row.id.toString()}`;
+    if (kept.has(key)) return invalid('services');
+    kept.add(key);
+    const days = row.days;
+    const ordered = days.every(
+      (day, index) => isDayNumber(day) && (index === 0 || (days[index - 1] ?? 0) < day),
+    );
+    if (!ordered || days.length > row.count || days.length > reply.windowDays + 1) {
+      return invalid('services');
+    }
+    matched.set(row.id, (matched.get(row.id) ?? 0) + row.count);
+    failures.push({
+      service,
+      id: row.id,
+      count: row.count,
+      days,
+      lastAt: Math.min(row.lastAt, at),
+    });
+  }
+  for (const [id, count] of matched) {
+    if (count > (read.get(id)?.returned ?? 0)) return invalid('services');
+  }
+
+  return {
+    status: 'ok',
+    data: {
+      at,
+      windowDays: reply.windowDays,
+      services,
+      absent,
+      failures,
+      ids: [...read.values()],
+      unread: reply.unread,
       gaps: reply.gaps,
     },
   };

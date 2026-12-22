@@ -2,14 +2,17 @@ import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Workspace } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE } from '@shared/hive/tools/workspaces/sayable';
 import type {
   WorkspaceDeleteResult,
   WorkspaceSaveResult,
   WorkspacesListing,
 } from '@shared/hive/tools/workspaces/ipc';
 import { ToolsSection } from '@renderer/tools/ToolsSection';
+import { useToastStore } from '@renderer/components/Toast';
 import {
   clearToasts,
+  gate,
   renderWithController,
   startController,
   toastTitles,
@@ -17,6 +20,7 @@ import {
 } from '../settings/support';
 
 const ID = '00000000-0000-4000-8000-000000000001';
+const SECOND_ID = '00000000-0000-4000-8000-000000000002';
 const writing: Workspace = {
   id: ID,
   name: 'Writing',
@@ -36,8 +40,12 @@ async function mount(options: StartOptions = {}) {
 }
 
 /** The list that the page asks for, as a person with these workspaces has it. */
-function listing(workspaces: Workspace[] = [], ready = true): () => WorkspacesListing {
-  return () => ({ ready, workspaces });
+function listing(
+  workspaces: Workspace[] = [],
+  ready = true,
+  onDisk = true,
+): () => WorkspacesListing {
+  return () => ({ ready, workspaces, onDisk });
 }
 
 afterEach(() => {
@@ -75,10 +83,12 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
-  it('says that the file cannot be read, and does not offer to add a workspace to it', async () => {
-    const { h } = await mount({ handlers: { 'workspaces:list': listing([], false) } });
+  it('says that the file cannot be read, and does not offer to add a workspace to it, nor say that a change is only in memory', async () => {
+    // The file has nothing of what is listed while it cannot be read (`onDisk` is false then, as main says it).
+    const { h } = await mount({ handlers: { 'workspaces:list': listing([], false, false) } });
     expect(await screen.findByText('Your workspaces cannot be read now')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New workspace' })).toBeDisabled();
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
     h.stop();
   });
 
@@ -87,12 +97,12 @@ describe('Settings > Tools > Workspaces', () => {
     let kept: Workspace[] = [];
     const { h } = await mount({
       handlers: {
-        'workspaces:list': () => ({ ready: true, workspaces: kept }),
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
         'workspaces:save': (input): WorkspaceSaveResult => {
           const sent = input as { name: string; items: Workspace['items'] };
           const workspace: Workspace = { id: ID, name: sent.name, items: sent.items };
           kept = [workspace];
-          return { ok: true, workspace, replaced: false };
+          return { ok: true, workspace, replaced: false, onDisk: true };
         },
       },
     });
@@ -116,6 +126,107 @@ describe('Settings > Tools > Workspaces', () => {
     expect(await screen.findByText('Reading')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Workspace name' })).not.toBeInTheDocument();
     expect(toastTitles()).toContain('Kept the Reading workspace');
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says in a warning that a workspace is kept in memory only when the file does not have it yet, goes on saying it, and lets it be tried again', async () => {
+    const user = userEvent.setup();
+    let kept: Workspace[] = [];
+    let onDisk = false;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk }),
+        'workspaces:save': (input): WorkspaceSaveResult => {
+          const sent = input as { name: string; items: Workspace['items'] };
+          const workspace: Workspace = { id: ID, name: sent.name, items: sent.items };
+          kept = [workspace];
+          return { ok: true, workspace, replaced: false, onDisk };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    await user.type(screen.getByRole('textbox', { name: 'Workspace name' }), 'Reading');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'kindle');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(await screen.findByText('Reading')).toBeInTheDocument();
+
+    // The toast does not say that it was kept as it would of a workspace that is on the disk: it is a warning, and says what is the case.
+    expect(toastTitles()).toEqual(['Kept the Reading workspace, but only in memory']);
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      tone: 'warning',
+      message:
+        'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper keeps trying.',
+    });
+    // The page goes on saying it, with a way to try again.
+    expect(await screen.findByText('Your latest change is only in memory')).toBeInTheDocument();
+    onDisk = true;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:list').length).toBeGreaterThanOrEqual(3);
+    h.stop();
+  });
+
+  it('says next to the name which names are allowed, and refuses one that cannot be said before it asks main', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:save': (input): WorkspaceSaveResult => {
+          const sent = input as { name: string; items: Workspace['items'] };
+          return {
+            ok: true,
+            workspace: { id: ID, name: sent.name, items: sent.items },
+            replaced: false,
+            onDisk: true,
+          };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    const field = screen.getByRole('textbox', { name: 'Workspace name' });
+    // The rule is read with the field before anything is typed, and is no complaint yet.
+    expect(field).toHaveAccessibleDescription(SAYABLE_NAME_RULE);
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(SAYABLE_NAME_RULE)).not.toHaveAttribute('role', 'alert');
+
+    await user.type(field, 'Work (client A)');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'word');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(h.inputsOf('workspaces:save')).toEqual([]);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(field).toHaveFocus();
+    expect(screen.getByText(SAYABLE_NAME_RULE)).toHaveAttribute('role', 'alert');
+
+    // Writing the name again takes the complaint off, and a name that can be said is kept.
+    await user.clear(field);
+    expect(field).not.toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByText(SAYABLE_NAME_RULE)).not.toHaveAttribute('role', 'alert');
+    await user.type(field, 'Work client A');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(h.inputsOf('workspaces:save')).toEqual([
+      { name: 'Work client A', items: [{ kind: 'app', app: 'word' }] },
+    ]);
+    h.stop();
+  });
+
+  it('says that a workspace that was kept under a name that cannot be said cannot be started by it from the bar, and what to do', async () => {
+    const old: Workspace = { ...writing, name: 'Work (client A)' };
+    const reading: Workspace = {
+      ...writing,
+      id: '00000000-0000-4000-8000-000000000002',
+      name: 'Reading',
+    };
+    const { h } = await mount({ handlers: { 'workspaces:list': listing([old, reading]) } });
+    expect(await screen.findByText('Work (client A)')).toBeInTheDocument();
+    const notice = screen.getByText(
+      /cannot be said to start it, so the bar cannot start this workspace/,
+    );
+    expect(notice).toHaveTextContent(SAYABLE_NAME_RULE);
+    // Only that one says it.
+    expect(screen.getAllByText(/cannot be said to start it/)).toHaveLength(1);
+    expect(screen.getByText('Reading')).toBeInTheDocument();
     h.stop();
   });
 
@@ -171,6 +282,7 @@ describe('Settings > Tools > Workspaces', () => {
             ok: true,
             workspace: { id: sent.id, name: sent.name, items: sent.items },
             replaced: true,
+            onDisk: true,
           };
         },
       },
@@ -215,18 +327,116 @@ describe('Settings > Tools > Workspaces', () => {
       within(alert).getByText('There is a workspace with that name already.'),
     ).toBeInTheDocument();
     expect(screen.getByRole('textbox', { name: 'Item 1' })).toHaveValue('word');
+
+    // The editor is given back to the person: it can be written in again and be saved again.
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    expect(name).not.toHaveAttribute('readonly');
+    await user.type(name, ' desk');
+    expect(name).toHaveValue('Writing desk');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(h.inputsOf('workspaces:save')).toHaveLength(2);
     h.stop();
   });
 
-  it('deletes a workspace after a second press, by its id, and says whether the file has it', async () => {
+  it('does not take what is typed while the workspace is being kept, so that nothing that was typed is thrown away when the answer comes', async () => {
+    const user = userEvent.setup();
+    const answer = gate();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:save': async (input): Promise<WorkspaceSaveResult> => {
+          await answer.promise;
+          const sent = input as { name: string; items: Workspace['items'] };
+          const workspace: Workspace = { id: SECOND_ID, name: sent.name, items: sent.items };
+          return { ok: true, workspace, replaced: false, onDisk: true };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    const name = screen.getByRole('textbox', { name: 'Workspace name' });
+    await user.type(name, 'Reading');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'kindle');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    await waitFor(() => expect(h.inputsOf('workspaces:save')).toHaveLength(1));
+
+    // Typing is refused while the answer is awaited: what the editor shows is what is kept.
+    await user.type(name, ' more');
+    expect(name).toHaveValue('Reading');
+    expect(name).toHaveAttribute('readonly');
+
+    answer.open();
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Workspace name' })).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:save')).toEqual([
+      { name: 'Reading', items: [{ kind: 'app', app: 'kindle' }] },
+    ]);
+    expect(toastTitles()).toEqual(['Kept the Reading workspace']);
+    h.stop();
+  });
+
+  it('holds every control of the editor still while the workspace is being kept, and asks only once', async () => {
+    const user = userEvent.setup();
+    const answer = gate();
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': listing([writing]),
+        'workspaces:save': async (input): Promise<WorkspaceSaveResult> => {
+          await answer.promise;
+          const sent = input as { name: string; items: Workspace['items'] };
+          const workspace: Workspace = { id: SECOND_ID, name: sent.name, items: sent.items };
+          return { ok: true, workspace, replaced: false, onDisk: true };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    await user.type(screen.getByRole('textbox', { name: 'Workspace name' }), 'Reading');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'kindle');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    const saving = await screen.findByRole('button', { name: 'Saving...' });
+    expect(saving).toHaveAttribute('aria-disabled', 'true');
+    expect(screen.getByRole('form', { name: 'New workspace' })).toHaveAttribute(
+      'aria-busy',
+      'true',
+    );
+
+    const item = screen.getByRole('textbox', { name: 'Item 1' });
+    await user.type(item, ' more');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Item 1 place' }), 'right');
+    await user.selectOptions(screen.getByRole('combobox', { name: 'Item 1 kind' }), 'url');
+    await user.click(screen.getByRole('button', { name: 'Add an item' }));
+    await user.click(screen.getByRole('button', { name: 'Remove item 1' }));
+    await user.click(screen.getByRole('button', { name: 'Cancel' }));
+    // Another workspace cannot be opened over the one that is being kept either.
+    await user.click(screen.getByRole('button', { name: 'Change the Writing workspace' }));
+    expect(item).toHaveAttribute('readonly');
+    expect(item).toHaveValue('kindle');
+    expect(screen.getByRole('combobox', { name: 'Item 1 place' })).toHaveValue('');
+    expect(screen.getByRole('combobox', { name: 'Item 1 kind' })).toHaveValue('app');
+    expect(screen.getAllByRole('textbox', { name: /^Item \d$/ })).toHaveLength(1);
+    expect(screen.getByRole('textbox', { name: 'Workspace name' })).toHaveValue('Reading');
+
+    // Enter in the field and a press of the button that says that it is saving ask nothing more.
+    await user.type(screen.getByRole('textbox', { name: 'Workspace name' }), '{Enter}');
+    await user.click(saving);
+    expect(h.inputsOf('workspaces:save')).toHaveLength(1);
+
+    answer.open();
+    await waitFor(() =>
+      expect(screen.queryByRole('textbox', { name: 'Workspace name' })).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:save')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('deletes a workspace after a second press, by its id, and says so when the file has it', async () => {
     const user = userEvent.setup();
     let kept = [writing];
     const { h } = await mount({
       handlers: {
-        'workspaces:list': () => ({ ready: true, workspaces: kept }),
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
         'workspaces:delete': (): WorkspaceDeleteResult => {
           kept = [];
-          return { ok: true, onDisk: false };
+          return { ok: true, onDisk: true };
         },
       },
     });
@@ -235,7 +445,51 @@ describe('Settings > Tools > Workspaces', () => {
     await user.click(screen.getByRole('button', { name: 'Yes, delete it' }));
     await waitFor(() => expect(h.inputsOf('workspaces:delete')).toEqual([{ id: ID }]));
     expect(await screen.findByText('No workspaces yet')).toBeInTheDocument();
-    expect(toastTitles()).toContain('Deleted the Writing workspace');
+    expect(useToastStore.getState().toasts).toEqual([
+      expect.objectContaining({ title: 'Deleted the Writing workspace', tone: 'success' }),
+    ]);
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('does not say that a workspace was deleted when the file still has it: it says that it is gone from the list only and may come back, and lets it be tried again', async () => {
+    const user = userEvent.setup();
+    let kept = [writing];
+    let onDisk = true;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk }),
+        'workspaces:delete': (): WorkspaceDeleteResult => {
+          kept = [];
+          onDisk = false;
+          return { ok: true, onDisk: false };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'Delete' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, delete it' }));
+    expect(await screen.findByText('Your latest change is only in memory')).toBeInTheDocument();
+    expect(screen.getByText('No workspaces yet')).toBeInTheDocument();
+    const [toast, ...others] = useToastStore.getState().toasts;
+    expect(others).toEqual([]);
+    expect(toast).toMatchObject({
+      title: 'Removed the Writing workspace from the list, but not from the disk',
+      tone: 'warning',
+    });
+    expect(toast?.message).toMatch(/may come back when Beekeeper starts again/);
+    expect(toast?.message).toMatch(/Try again/);
+    // A sentence of this length is not gone in the time of a plain notice.
+    expect(toast?.durationMs).toBeGreaterThan(4000);
+    expect(toastTitles().some((title) => /deleted/i.test(title))).toBe(false);
+
+    // The file can be written now: asking again writes it, and nothing is said to be in memory any more.
+    onDisk = true;
+    const asked = h.inputsOf('workspaces:list').length;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:list').length).toBeGreaterThan(asked);
     h.stop();
   });
 

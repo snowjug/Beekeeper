@@ -64,6 +64,16 @@ describe('PC doctor page', () => {
     expect(screen.getByText(/never the command or the path/)).toBeInTheDocument();
     expect(
       screen.getByText(
+        /whether each of a short list of about thirty services of Windows is running/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /never what one runs, the account that it runs as or any service that is not on that list/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
         /says so in plain words from a table inside Beekeeper, and reads nothing of your PC for that/,
       ),
     ).toBeInTheDocument();

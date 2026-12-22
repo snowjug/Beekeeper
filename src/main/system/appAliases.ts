@@ -219,6 +219,25 @@ export function matchAliases(variants: readonly string[]): AliasHit[] {
   return hits;
 }
 
+/**
+ * The programs (names of files, without ".exe") of the app that a word is the name of in this table: "file explorer" and "files" are explorer, "word" is winword. Only the names that the table holds as they are count
+ * (a name that is near one of them is no name of an app). None when the word is the name of no app of the table, or of one that has no program in it. This is what the arranging of windows is given to find the windows
+ * of an app that a person named by the name that people know it by (`WindowArrangerDeps.knownPrograms`): the hive does not import the adapters.
+ */
+export function programsOfKnownApp(name: string): string[] {
+  const programs = new Set<string>();
+  for (const { alias, exact } of matchAliases(queryVariants(name))) {
+    if (!exact) continue;
+    for (const program of alias.processes ?? []) programs.add(program);
+  }
+  return [...programs];
+}
+
+/** The aliases whose apps show their windows as this program (the name of its file, without ".exe", in lower case). */
+export function aliasesRunningAs(program: string): AppAlias[] {
+  return APP_ALIASES.filter((alias) => alias.processes?.includes(program) === true);
+}
+
 function titleCase(text: string): string {
   return text
     .split(' ')

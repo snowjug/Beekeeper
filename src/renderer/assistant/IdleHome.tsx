@@ -4,6 +4,7 @@ import type { SuggestionAnswer } from '@shared/hive/extras/suggest';
 import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import { Button } from '@renderer/components/Button';
 import { useController } from './context';
+import { useAssistantStore } from './store';
 import { Suggestions } from './Suggestions';
 
 /**
@@ -40,9 +41,15 @@ export function NoticedCard({ onAnswer }: { onAnswer: (answer: SuggestionAnswer)
  */
 export function IdleHome() {
   const controller = useController();
+  const privateSession = useAssistantStore((state) => state.privateSession);
   const [offer, setOffer] = useState<SuggestionOffer | null>(null);
 
   useEffect(() => {
+    // Nothing is pointed out in a private session, and a card that was drawn before it began is taken away (it is not the user's to answer in it); when the session ends the main process is asked again.
+    if (privateSession) {
+      setOffer(null);
+      return undefined;
+    }
     let present = true;
     void (async () => {
       const found = await controller.suggestionOffer();
@@ -53,7 +60,7 @@ export function IdleHome() {
     return () => {
       present = false;
     };
-  }, [controller]);
+  }, [controller, privateSession]);
 
   const answer = (said: SuggestionAnswer): void => {
     if (offer === null) return;

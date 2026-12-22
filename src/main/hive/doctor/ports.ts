@@ -8,6 +8,7 @@ import type {
   NetworkReading,
   ProgramReading,
   Reading,
+  ServicesReading,
   StartupReading,
 } from '@shared/hive/doctor/readings';
 
@@ -34,6 +35,12 @@ export interface DoctorCollectors {
    * read is named in the reading, and what it holds is not known. The same promise as above.
    */
   startup(signal: AbortSignal): Promise<Reading<StartupReading>>;
+  /**
+   * The services of the closed table (`services.ts`): whether each is running, how it is set to start and which of the others it needs directly, and what the Service Control Manager
+   * wrote in the System log of trouble with them. Only the services of the table are asked about, one by one; nothing is started, stopped or changed, WMI is not used, and nothing of a
+   * service of another maker is read. A part that could not be read is named in the reading and is never taken for nothing. The same promise as above.
+   */
+  services(signal: AbortSignal): Promise<Reading<ServicesReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */

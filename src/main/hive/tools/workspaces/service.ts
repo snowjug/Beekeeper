@@ -73,20 +73,27 @@ export type CaptureOutcome =
       replaced: boolean;
       /** How many programs with a window did not fit: a workspace holds at most as many as `MAX_ITEMS`. */
       left: number;
+      /** Whether the file has it yet: it is written within a moment, and again later when it could not be. False: it is kept in memory only, and is gone when Beekeeper closes before the file can be written. */
+      onDisk: boolean;
     }
-  | {
-      ok: false;
-      reason:
-        | WorkspaceRefusal
-        | SaveFailure
-        /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
-        | 'windows-off'
-        /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
-        | 'private'
-        | 'cannot-look'
-        | 'no-windows'
-        | 'stopped';
-    };
+  | CaptureFailure;
+
+/** What was kept of the windows that are open, before the file was asked whether it has it. */
+type Kept = Omit<Extract<CaptureOutcome, { ok: true }>, 'onDisk'>;
+
+export type CaptureFailure = {
+  ok: false;
+  reason:
+    | WorkspaceRefusal
+    | SaveFailure
+    /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
+    | 'windows-off'
+    /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
+    | 'private'
+    | 'cannot-look'
+    | 'no-windows'
+    | 'stopped';
+};
 
 export type ItemResultKind =
   | 'opened'
@@ -161,7 +168,7 @@ export interface Workspaces {
   /** Makes a workspace of the windows that are on the screen, and keeps it. */
   capture(
     name: string,
-    ports: Pick<OpenPorts, 'findApps'>,
+    ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
     signal: AbortSignal,
     options?: { replace?: boolean },
   ): Promise<CaptureOutcome>;
@@ -196,6 +203,47 @@ const isRecord = (value: unknown): value is Record<string, unknown> =>
   typeof value === 'object' && value !== null && !Array.isArray(value);
 
 const KEYS = new Set(['id', 'name', 'items']);
+
+/** What a name of an app comes to among the installed apps. */
+type Resolved = { kind: 'launch'; match: AppMatchRef } | { kind: 'unclear' } | { kind: 'none' };
+
+/**
+ * The app among those that start a program that is the one to open: the only one, or the one whose name also fits the program clearly (the apps that a program is started by are often more than one: a browser has a shortcut for
+ * each web app that it made). `unclear` when it cannot be told, and `none` when no app starts it.
+ */
+function startedBy(program: string, starting: readonly AppMatchRef[]): Resolved {
+  const [first] = starting;
+  if (first === undefined) return { kind: 'none' };
+  if (new Set(starting.map(({ app }) => app.key)).size === 1)
+    return { kind: 'launch', match: first };
+  const decision = decideLaunch(program, starting);
+  return decision.kind === 'launch'
+    ? { kind: 'launch', match: decision.match }
+    : { kind: 'unclear' };
+}
+
+/**
+ * The app that a name of an app in a workspace is, and may be opened for it: the app that starts the program of that name (the name of a program that was seen in a window is no name of an app, and the ranking of names does
+ * not find one by it), else the one that the name is clearly of (what the person calls it: "Word", "Google Chrome").
+ */
+async function appNamed(
+  name: string,
+  ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
+): Promise<Resolved> {
+  const starting = startedBy(name, await ports.findAppsByProgram(name, APP_LOOKUP_LIMIT));
+  if (starting.kind !== 'none') return starting;
+  const decision = decideLaunch(name, await ports.findApps(name, APP_LOOKUP_LIMIT));
+  if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
+  return decision.kind === 'choose' ? { kind: 'unclear' } : { kind: 'none' };
+}
+
+/** Whether the app says which program its windows are found by: a shortcut by where it leads, a built-in app by its entry of the catalog. */
+const tellsProgram = (app: InstalledAppRef): app is InstalledAppRef & { program: string } =>
+  typeof app.program === 'string' && app.program !== '';
+
+/** Whether two apps are the same: what an app is started by (the file of a shortcut, the package of a packaged app, the file of a built-in app) names one. */
+const sameApp = (one: InstalledAppRef, other: InstalledAppRef): boolean =>
+  one.target === other.target;
 
 export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   const logger = deps.logger ?? silentLogger;
@@ -312,22 +360,25 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   }
 
   /**
-   * The name that the person knows an app by, for a program that was seen in a window: the name of the installed app whose shortcut leads to that program, so that what is kept reads as "Word" and not as
-   * "winword", and is found by that name when it is started. The name of the program itself when no installed app leads to it (or when the name of the app is not one that a workspace can hold).
+   * The name that the person knows an app by, for a program that was seen in a window: the name of the installed app that starts that program (told by what it starts, and not by what it is called), so that what is kept
+   * reads as "Word" and not as "winword". It is kept only when the app tells its own program (a shortcut by where it leads, a built-in app by its entry of the catalog), since that is what its windows are found by
+   * afterwards, and only when that name comes to the same app again when it is started. Otherwise the name of the program itself, which is what a window has and what starting it looks for first.
    */
   async function knownAs(
     item: WorkspaceItem,
-    ports: Pick<OpenPorts, 'findApps'>,
+    ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
   ): Promise<WorkspaceItem> {
     if (item.kind !== 'app') return item;
     try {
-      const matches = await ports.findApps(item.app, APP_LOOKUP_LIMIT);
-      const led = matches.filter(({ app }) => app.kind === 'shortcut' && app.program === item.app);
-      const names = new Set(led.map(({ app }) => app.key));
-      const [first] = led;
-      if (first === undefined || names.size !== 1) return item;
-      const renamed = WorkspaceItemSchema.safeParse({ ...item, app: first.app.name });
-      return renamed.success ? renamed.data : item;
+      const chosen = startedBy(item.app, await ports.findAppsByProgram(item.app, APP_LOOKUP_LIMIT));
+      if (chosen.kind !== 'launch' || !tellsProgram(chosen.match.app)) return item;
+      const { name } = chosen.match.app;
+      const renamed = WorkspaceItemSchema.safeParse({ ...item, app: name });
+      if (!renamed.success) return item;
+      const again = await appNamed(name, ports);
+      return again.kind === 'launch' && sameApp(again.match.app, chosen.match.app)
+        ? renamed.data
+        : item;
     } catch {
       return item;
     }
@@ -335,7 +386,7 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
 
   async function capture(
     name: string,
-    ports: Pick<OpenPorts, 'findApps'>,
+    ports: Pick<OpenPorts, 'findApps' | 'findAppsByProgram'>,
     caller: AbortSignal,
     options: { replace?: boolean } = {},
   ): Promise<CaptureOutcome> {
@@ -355,12 +406,12 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
      * Nothing is kept when the switch or the mode forbids workspaces, or when a private session is on, or began or ended, since the capture began. (A switch that went off and on is no case of its own: every
      * look that sees it off ends the request that is under way, which is stopped then.)
      */
-    const unchanged = (): CaptureOutcome | null => {
+    const unchanged = (): CaptureFailure | null => {
       const turned = refusal();
       if (turned !== null) return { ok: false, reason: turned };
       return privateNow() || privateEpoch !== began ? { ok: false, reason: 'private' } : null;
     };
-    return supervisor.run(caller, async (signal): Promise<CaptureOutcome> => {
+    const outcome = await supervisor.run(caller, async (signal): Promise<Kept | CaptureFailure> => {
       const looked = await windows.snapshot(signal);
       const changed = unchanged();
       if (changed !== null) return changed;
@@ -386,33 +437,18 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
         ? { ...saved, left: programsLeftOut(looked.windows, captured) }
         : { ok: false, reason: saved.reason };
     });
+    // What was kept is told to be on the disk only when the file has it: the write follows a change within a moment, and this waits for it (a stop does not undo what was kept).
+    return outcome.ok ? { ...outcome, onDisk: await deps.store.flush() } : outcome;
   }
 
-  /** The app that a name comes to and may be opened for it: one that is told by the program that its shortcut leads to, else the one that the name is clearly of. */
-  function chosenApp(
-    item: Extract<WorkspaceItem, { kind: 'app' }>,
-    matches: readonly AppMatchRef[],
-  ): { kind: 'launch'; match: AppMatchRef } | { kind: 'unclear' } | { kind: 'none' } {
-    const name = shownApp(item.app);
-    const wanted = name.toLowerCase();
-    const led = matches.filter(({ app }) => app.kind === 'shortcut' && app.program === wanted);
-    const [only] = led;
-    if (only !== undefined && new Set(led.map(({ app }) => app.key)).size === 1) {
-      return { kind: 'launch', match: only };
-    }
-    const decision = decideLaunch(name, led.length > 0 ? led : matches);
-    if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
-    return decision.kind === 'choose' ? { kind: 'unclear' } : { kind: 'none' };
-  }
-
-  /** The program by which the windows of an app that was started are found: the one that its shortcut leads to, else the name that the workspace holds. */
+  /**
+   * The program by which the windows of an app that was started are found, as the name of its file: the one that the app says (where its shortcut leads, the file that a built-in app shows its windows as),
+   * else the name that the workspace holds (a program that was seen in a window is kept by that name, and a name that is the name of a program is that program).
+   */
   const programOf = (
     app: InstalledAppRef,
     item: Extract<WorkspaceItem, { kind: 'app' }>,
-  ): string =>
-    app.kind === 'shortcut' && typeof app.program === 'string' && app.program !== ''
-      ? app.program
-      : shownApp(item.app);
+  ): string => (tellsProgram(app) ? app.program : shownApp(item.app));
 
   async function openItem(
     item: WorkspaceItem,
@@ -422,9 +458,8 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
     try {
       switch (item.kind) {
         case 'app': {
-          const matches = await ports.findApps(shownApp(item.app), APP_LOOKUP_LIMIT);
+          const chosen = await appNamed(shownApp(item.app), ports);
           if (signal.aborted || refusal() !== null) return { item, result: 'stopped' };
-          const chosen = chosenApp(item, matches);
           if (chosen.kind === 'none') return { item, result: 'not-found' };
           if (chosen.kind === 'unclear') return { item, result: 'unclear' };
           const lastLook = (): void => {

@@ -10,7 +10,7 @@
  * Nothing is cut. A review that does not fit in a few windows one after the other (each says which page it is, and the one that does the thing is the last) is not confirmed: the answer
  * is that it is too long, and nothing is run or saved on a page that did not show all of it.
  */
-import { stripHidden } from '@shared/guardian/text';
+import { asAsked } from '@shared/guardian/text';
 import type { WorkflowReview } from '@shared/hive/workflowReview';
 
 export const CONFIRMATION_LIMITS = {
@@ -73,14 +73,40 @@ function wrap(text: string, width: number): string[] {
 /** What Beekeeper says, in lines that fit. */
 const said = (text: string): string[] => wrap(text, CONFIRMATION_LIMITS.columns);
 
-/** A datum as lines: nothing hidden, no tab, one line for each break that the writer made, none wider than a line of data holds, each of them marked. */
+/**
+ * A datum as lines: nothing that is not seen, no tab, one line for each break that the writer made, none wider than a line of data holds, each of them marked. What a reader sees by its effect stays (the joiners of
+ * an emoji of several, of Persian, Arabic and the scripts of India, and the selectors of a picture): it is the text that the gate lets through and the step keeps, and taking it out would show a text that the step is
+ * not given (c-sec 192847 F1). The gate's own rule says which characters are not seen (`asAsked`).
+ */
 function dataLines(value: string): string[] {
   const width = CONFIRMATION_LIMITS.columns - DATA_MARKER.length;
-  return stripHidden(value)
+  return asAsked(value)
     .replace(/\t/g, ' ')
     .split(LINE_BREAKS)
     .flatMap((written) => wrap(written.trim(), width))
     .map((line) => `${DATA_MARKER}${line}`.trimEnd());
+}
+
+/** Said before a text that is written out, after the lines that show it. */
+const WRITTEN_OUT = 'The same text, with its tabs and blanks written out:';
+
+/**
+ * Whether lines show a text as another than it is: a tab is shown as a blank, and the blanks at the ends of a line are not seen, so that "name<tab>value" and "name value", or "note" and "  note", are one page and
+ * two notes (c-cor 201401 F3). A text that lines show as it is needs nothing more.
+ */
+function shownAsAnother(text: string): boolean {
+  return text.includes('\t') || text.split(LINE_BREAKS).some((line) => line !== line.trim());
+}
+
+/**
+ * A datum as lines, and, when lines would show it as another text, the same text written out after them: between quotes, with its tabs and its line breaks as escapes, so that the blanks at its ends can be seen
+ * and two texts that differ only in what a line loses are two pages. What is written out is the text as it is shown (without what is not seen).
+ */
+function datumLines(value: string): string[] {
+  const seen = asAsked(value);
+  const lines = dataLines(seen);
+  if (!shownAsAnother(seen)) return lines;
+  return [...lines, ...said(WRITTEN_OUT), ...dataLines(JSON.stringify(seen))];
 }
 
 /** The lines that a step is: what the tool says of it and what it carries, and what a model copied (to be checked one by one). */
@@ -91,11 +117,11 @@ function stepLines(step: WorkflowReview['steps'][number], count: number): readon
   const add = (texts: readonly string[]): void => {
     for (const text of texts) lines.push({ text, step: step.position });
   };
-  add(dataLines(step.said));
-  if (step.detail !== null) add(dataLines(step.detail));
+  add(datumLines(step.said));
+  if (step.detail !== null) add(datumLines(step.detail));
   if (step.copied.length > 0) {
     add(said('Copied from what Beekeeper read, not from your words:'));
-    for (const literal of step.copied) add(dataLines(`${literal.place}: ${literal.shown}`));
+    for (const literal of step.copied) add(datumLines(`${literal.place}: ${literal.shown}`));
   }
   return lines;
 }
@@ -159,7 +185,7 @@ function reviewed(
   return paged(
     [
       ...plain(said(intro)),
-      ...plain([label, ...dataLines(review.name)]),
+      ...plain([label, ...datumLines(review.name)]),
       ...plain(notes.flatMap(said)),
       ...plain(copiedNote(review.copiedCount)),
       ...review.steps.flatMap((step) => stepLines(step, count)),
@@ -224,7 +250,9 @@ export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }
   | { readonly kind: 'clear'; readonly count: number }
   | { readonly kind: 'repair'; readonly dropped: number }
-  | { readonly kind: 'startFresh' };
+  | { readonly kind: 'startFresh' }
+  | { readonly kind: 'clearHistory'; readonly count: number }
+  | { readonly kind: 'startFreshHistory' };
 
 /** Fixed words, and the name of one workflow as data. */
 export function destructiveConfirmation(change: DestructiveChange): ConfirmPage {
@@ -237,7 +265,7 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
         detail: [
           ...said('It will be deleted from this PC, and this cannot be undone.'),
           'Workflow:',
-          ...dataLines(change.name),
+          ...datumLines(change.name),
         ].join('\n'),
         ok: 'Delete workflow',
       };
@@ -262,6 +290,22 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
         message: 'Start the workflows again?',
         detail: said(
           'The file of your workflows cannot be read. It is put aside, never deleted, and the list begins empty.',
+        ).join('\n'),
+        ok: 'Start again',
+      };
+    case 'clearHistory':
+      return {
+        message: 'Delete the history of the runs?',
+        detail: said(
+          `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
+        ).join('\n'),
+        ok: 'Delete history',
+      };
+    case 'startFreshHistory':
+      return {
+        message: 'Start the history of the runs again?',
+        detail: said(
+          'The file of the history cannot be read. It is put aside, never deleted, and the history begins empty. Your workflows are not touched.',
         ).join('\n'),
         ok: 'Start again',
       };

@@ -9,6 +9,7 @@ import {
 } from '@renderer/components/forms';
 import { useController, useSettingsStore, useSetter, useView } from '../context';
 import { validateCity } from '../lib/validation';
+import { AccentPicker } from '../ui/AccentPicker';
 import { TextField } from '../ui/fields';
 import { SectionPage } from '../ui/SectionPage';
 
@@ -76,6 +77,18 @@ export function GeneralSection() {
             value={general.theme}
             options={THEMES}
             onChange={(theme) => setGeneral('theme', theme)}
+          />
+        </SettingRow>
+        <SettingRow
+          label="Accent color"
+          description="Colors the buttons, switches and highlights. Warnings stay amber."
+          stacked
+        >
+          <AccentPicker
+            choice={general.accent}
+            custom={general.accentCustom}
+            onChoose={(accent) => setGeneral('accent', accent)}
+            onType={(accentCustom) => setGeneral('accentCustom', accentCustom)}
           />
         </SettingRow>
         <SettingRow

@@ -1,4 +1,5 @@
 import type { ToolSpec as ChatToolSpec } from '../../ai/chat';
+import type { GuardTask } from '../../guardian/gate';
 import { COMMAND_TOOLS } from './commandTools';
 import { toolDefinition, type HiveTool } from './types';
 
@@ -7,6 +8,14 @@ const NAME = /^[a-z][a-z0-9_]{0,39}$/;
 /** Who is asking: what a task is offered may depend on what that task has done so far. */
 export interface ToolScope {
   taskId?: string;
+  /** What the user said to the request (see `TaskTree.said`), for a tool that is offered only for some requests. */
+  said?: readonly string[];
+  /** The request runs a workflow that the user approved as a whole. */
+  replay?: boolean;
+}
+
+export function scopeOf(task: Pick<GuardTask, 'taskId' | 'tree'>): ToolScope {
+  return { taskId: task.taskId, said: task.tree.said, replay: task.tree.isReplay };
 }
 
 export interface ToolboxOptions {

@@ -10,6 +10,7 @@ import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
+import { SERVICES } from '@shared/hive/doctor/services';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
 import { createProgramPolicy } from '@main/doctor/policy';
@@ -203,6 +204,76 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     );
   }, 180_000);
 
+  it('[DO-09] reads the services of the table under Windows PowerShell 5.1: each is told or is absent, the start types are what Get-Service says, the services that should always run do, and not a name that Windows gave, a path or an account is in the reply', async () => {
+    const reading = await collectors.services(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { services, absent, unread, gaps, windowDays } = reading.data;
+    expect(gaps, 'a part of the services or of the log could not be read').toEqual([]);
+    expect(unread, 'a part could not be read').toEqual([]);
+    expect(windowDays).toBe(7);
+    // Every service of the table is told or is absent, and none is both.
+    const told = new Set(services.map((one) => one.name));
+    expect(absent.filter((name) => told.has(name))).toEqual([]);
+    expect([...told, ...absent].sort()).toEqual(SERVICES.map((one) => one.name).sort());
+    // Get-Service asks the same Service Control Manager, and the start type is not a thing that changes between two looks: what the helper says must be what it says (Automatic is `auto` or `delayed`:
+    // Windows PowerShell 5.1 does not tell them apart). The services that should always run, run on a PC that is up.
+    const asked = spawnSync(
+      WINDOWS_POWERSHELL,
+      [
+        ...WINDOWS_POWERSHELL_FLAGS,
+        '-Command',
+        `Get-Service -Name ${SERVICES.map((one) => `'${one.name}'`).join(',')} -ErrorAction SilentlyContinue | ForEach-Object { $_.Name + ' ' + $_.Status + ' ' + $_.StartType }`,
+      ],
+      { encoding: 'utf8', timeout: 60_000 },
+    );
+    const said = new Map(
+      asked.stdout
+        .split(/\r?\n/)
+        .map((line) => line.trim().split(' '))
+        .filter((parts) => parts.length === 3)
+        .map(([name, status, type]) => [(name ?? '').toLowerCase(), { status, type }] as const),
+    );
+    for (const one of services) {
+      const known = SERVICES.find((candidate) => candidate.name === one.name);
+      const theirs = said.get(one.name.toLowerCase());
+      expect(theirs, `Get-Service has no ${one.name}`).toBeDefined();
+      const type = theirs?.type ?? '';
+      const expected =
+        type === 'Automatic'
+          ? ['auto', 'delayed']
+          : type === 'Manual'
+            ? ['manual']
+            : type === 'Disabled'
+              ? ['disabled']
+              : [];
+      expect(expected, `${one.name}: ${type}`).toContain(one.start);
+      if (known?.always === true)
+        expect(one.state, `${one.name} should be running`).toBe('running');
+    }
+    // The raw reply: the fields of the reply and of a row and no more, and no text that Windows wrote (a path, an account, the name of a service that is not in the table).
+    const raw = await runner.run(
+      'doctor-services',
+      { Days: 7, MaxPerId: 1000 },
+      { signal, timeoutMs: 90_000 },
+    );
+    expect(Object.keys(raw as object).sort()).toEqual([
+      'absent',
+      'failures',
+      'gaps',
+      'ids',
+      'services',
+      'takenAt',
+      'unread',
+      'windowDays',
+    ]);
+    for (const row of (raw as { services: Array<Record<string, unknown>> }).services) {
+      expect(Object.keys(row).sort()).toEqual(['name', 'needs', 'needsOthers', 'start', 'state']);
+    }
+    expect(JSON.stringify(raw)).not.toMatch(
+      /\.exe|[A-Za-z]:\\|LocalSystem|NT AUTHORITY|NetworkService|LocalService/i,
+    );
+  }, 180_000);
+
   it('[DO-08] reads what starts with Windows under Windows PowerShell 5.1: the Run keys and the Startup folders of this PC, each entry by its name with the program that it starts and whether it is on, and not a command, a path or an argument', async () => {
     const reading = await collectors.startup(signal);
     if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
@@ -372,18 +443,20 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       shell(
         `$v = (Get-ItemProperty -Path '${APPROVED}' -Name '${name}' -ErrorAction SilentlyContinue).'${name}'; if ($null -eq $v) { 'none' } else { [System.BitConverter]::ToString($v).Replace('-', '').ToLower() }`,
       );
-    const identityOf = async () => {
+    // By its list and name: an entry that is off has no identity, which is kept for an entry that is on only.
+    const entryOf = async () => {
       const reading = await collectors.startup(signal);
       if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
-      return reading.data.items.find((item) => item.identity?.hexName === hexName);
+      return reading.data.items.find((item) => item.source === 'run-user' && item.name === name);
     };
     try {
       shell(`Set-ItemProperty -Path '${RUN}' -Name '${name}' -Value '${command}'`);
-      const entry = await identityOf();
-      expect(entry, 'the doctor made no identity of the throw-away entry').toBeDefined();
+      const entry = await entryOf();
+      expect(entry, 'the doctor did not read the throw-away entry').toBeDefined();
       expect(entry?.state).toBe('on');
       const identity = entry?.identity;
       if (identity == null) throw new Error('no identity');
+      expect(identity.hexName).toBe(hexName);
       expect(identity.valueKind).toBe('string');
       expect(identity.prior).toBe('none');
       const request = { source: 'run-user', ...identity } as const;
@@ -391,7 +464,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'turned-off' });
       // Twelve bytes, the first of them 03: what Task Manager shows as disabled.
       expect(approval()).toMatch(/^03[0-9a-f]{22}$/);
-      expect((await identityOf())?.state, 'the reading says that it is off now').toBe('off');
+      expect((await entryOf())?.state, 'the reading says that it is off now').toBe('off');
       // The entry itself was not touched.
       expect(shell(`(Get-ItemProperty -Path '${RUN}' -Name '${name}').'${name}'`)).toBe(command);
       expect(await fixes.disableStartup(request, signal)).toEqual({ status: 'already-off' });

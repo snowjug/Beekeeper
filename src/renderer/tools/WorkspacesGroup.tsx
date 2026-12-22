@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useId, useRef, useState, type RefObject } from 'react';
 import {
   describeItem,
   MAX_ITEMS,
@@ -8,17 +8,26 @@ import {
   WORKSPACES_GROUP_TITLE,
   WORKSPACES_SWITCH_LABEL,
   WorkspaceItemSchema,
+  WorkspaceSchema,
   type Workspace,
   type WorkspaceItem,
 } from '@shared/hive/tools/workspaces/model';
+import { SAYABLE_NAME_RULE, isSayable } from '@shared/hive/tools/workspaces/sayable';
 import type { WorkspaceSaveResult, WorkspacesListing } from '@shared/hive/tools/workspaces/ipc';
 import { SNAPS, type Snap } from '@shared/hive/tools/windows/types';
 import { PLACE_WORDS, WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
 import { Button, IconButton } from '@renderer/components/Button';
-import { SelectField, SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import {
+  SelectField,
+  SettingRow,
+  SettingsGroup,
+  StatusPill,
+  ToggleRow,
+} from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
 import { useController, useView } from '@renderer/settings/context';
 import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
+import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { useToolsSwitch } from './useToolsSwitch';
 
 const INPUT_CLASS =
@@ -39,6 +48,8 @@ interface Draft {
   id?: string;
   name: string;
   items: DraftItem[];
+  /** The name that was asked to be kept and refused: it is what the complaint about the name is about, for as long as the name is still that one. */
+  refused?: string;
 }
 
 const KINDS: readonly { value: Kind; label: string }[] = [
@@ -69,6 +80,14 @@ const REASONS: Readonly<Record<Extract<WorkspaceSaveResult, { ok: false }>['reas
   unknown: 'That workspace is not there any more.',
   locked: 'The file that holds the workspaces is in use by another program. Try again in a moment.',
 };
+
+/** What is said of a change that the file does not have yet: it is tried again by itself, and until it is written it is gone if Beekeeper closes. */
+const NOT_ON_DISK =
+  'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper keeps trying.';
+
+/** What is said of a deletion that the file does not have yet: the workspace is gone from the list and not from the file, which is what Beekeeper reads when it starts. */
+const DELETE_NOT_ON_DISK =
+  'The file that holds your workspaces could not be written yet, so it may come back when Beekeeper starts again. Beekeeper keeps trying, and Try again on this page asks it to now.';
 
 let nextKey = 0;
 const blankItem = (kind: Kind = 'app'): DraftItem => ({
@@ -122,6 +141,8 @@ function itemsOf(
 function Editor({
   draft,
   problem,
+  nameRefused,
+  nameRef,
   busy,
   onChange,
   onSave,
@@ -129,11 +150,15 @@ function Editor({
 }: {
   draft: Draft;
   problem: string | null;
+  /** The name that was typed is one that cannot be kept: the rule that says which names are allowed is then the complaint. */
+  nameRefused: boolean;
+  nameRef: RefObject<HTMLInputElement>;
   busy: boolean;
   onChange: (next: Draft) => void;
   onSave: () => void;
   onCancel: () => void;
 }) {
+  const ruleId = useId();
   const setItem = (key: number, change: Partial<DraftItem>): void => {
     onChange({
       ...draft,
@@ -154,6 +179,8 @@ function Editor({
       }
     >
       <form
+        aria-label={draft.id === undefined ? 'New workspace' : 'Change the workspace'}
+        aria-busy={busy}
         className="flex flex-col gap-2"
         onSubmit={(event) => {
           event.preventDefault();
@@ -161,16 +188,27 @@ function Editor({
         }}
       >
         <input
+          ref={nameRef}
           type="text"
           aria-label="Workspace name"
+          aria-describedby={ruleId}
+          aria-invalid={nameRefused}
           placeholder="Name, e.g. Writing"
           value={draft.name}
+          readOnly={busy}
           maxLength={MAX_NAME}
           spellCheck={false}
           autoComplete="off"
           onChange={(event) => onChange({ ...draft, name: event.target.value })}
           className={`${INPUT_CLASS} w-full max-w-[320px]`}
         />
+        <p
+          id={ruleId}
+          role={nameRefused ? 'alert' : undefined}
+          className={`max-w-[520px] text-[12.5px] leading-[18px] ${nameRefused ? 'text-danger' : 'text-fg-muted'}`}
+        >
+          {SAYABLE_NAME_RULE}
+        </p>
         {draft.items.map((one, index) => {
           const number = String(index + 1);
           return (
@@ -179,6 +217,7 @@ function Editor({
                 label={`Item ${number} kind`}
                 value={one.kind}
                 options={KINDS}
+                readOnly={busy}
                 onChange={(value) => setItem(one.key, { kind: value as Kind, value: '', slot: '' })}
               />
               <input
@@ -186,6 +225,7 @@ function Editor({
                 aria-label={`Item ${number}`}
                 placeholder={HINTS[one.kind]}
                 value={one.value}
+                readOnly={busy}
                 maxLength={MAX_VALUE[one.kind]}
                 spellCheck={false}
                 autoComplete="off"
@@ -197,6 +237,7 @@ function Editor({
                   label={`Item ${number} place`}
                   value={one.slot}
                   options={SLOT_OPTIONS}
+                  readOnly={busy}
                   onChange={(value) => setItem(one.key, { slot: value as Snap | '' })}
                 />
               ) : null}
@@ -204,6 +245,7 @@ function Editor({
                 icon="trash-can"
                 size="sm"
                 label={`Remove item ${number}`}
+                disabled={busy}
                 onClick={() =>
                   onChange({ ...draft, items: draft.items.filter((it) => it.key !== one.key) })
                 }
@@ -217,15 +259,15 @@ function Editor({
             size="sm"
             variant="secondary"
             icon="plus"
-            disabled={draft.items.length >= MAX_ITEMS}
+            disabled={busy || draft.items.length >= MAX_ITEMS}
             onClick={() => onChange({ ...draft, items: [...draft.items, blankItem()] })}
           >
             Add an item
           </Button>
-          <Button type="submit" size="sm" variant="primary" disabled={busy}>
-            Save workspace
+          <Button type="submit" size="sm" variant="primary" aria-disabled={busy ? true : undefined}>
+            {busy ? 'Saving...' : 'Save workspace'}
           </Button>
-          <Button type="button" size="sm" variant="ghost" onClick={onCancel}>
+          <Button type="button" size="sm" variant="ghost" disabled={busy} onClick={onCancel}>
             Cancel
           </Button>
         </div>
@@ -243,6 +285,7 @@ export function WorkspacesGroup() {
   const [draft, setDraft] = useState<Draft | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const nameField = useRef<HTMLInputElement>(null);
 
   const reload = useCallback((): void => {
     controller.bridge
@@ -254,10 +297,17 @@ export function WorkspacesGroup() {
   useEffect(reload, [reload]);
 
   const save = async (): Promise<void> => {
-    if (draft === null) return;
+    if (draft === null || busy) return;
     const name = draft.name.trim();
     if (name === '') {
       setProblem('Give the workspace a name.');
+      return;
+    }
+    // A name that cannot be said cannot start the workspace: it is refused here, as main does, before anything is asked of it.
+    if (!WorkspaceSchema.shape.name.safeParse(name).success) {
+      setProblem(null);
+      setDraft({ ...draft, refused: name });
+      nameField.current?.focus();
       return;
     }
     const items = itemsOf(draft);
@@ -280,7 +330,16 @@ export function WorkspacesGroup() {
       setProblem(result.message ?? REASONS[result.reason]);
       return;
     }
-    showToast({ title: `Kept the ${result.workspace.name} workspace`, tone: 'success' });
+    showToast(
+      result.onDisk
+        ? { title: `Kept the ${result.workspace.name} workspace`, tone: 'success' }
+        : {
+            title: `Kept the ${result.workspace.name} workspace, but only in memory`,
+            message: NOT_ON_DISK,
+            tone: 'warning',
+            durationMs: 8000,
+          },
+    );
     setDraft(null);
     reload();
   };
@@ -292,10 +351,14 @@ export function WorkspacesGroup() {
     if (result === undefined) return;
     if (!result.ok) {
       showToast({ title: REASONS[result.reason], tone: 'error' });
+    } else if (result.onDisk) {
+      showToast({ title: `Deleted the ${workspace.name} workspace`, tone: 'success' });
     } else {
       showToast({
-        title: `Deleted the ${workspace.name} workspace`,
-        tone: result.onDisk ? 'success' : 'warning',
+        title: `Removed the ${workspace.name} workspace from the list, but not from the disk`,
+        message: DELETE_NOT_ON_DISK,
+        tone: 'warning',
+        durationMs: 8000,
       });
     }
     reload();
@@ -317,6 +380,17 @@ export function WorkspacesGroup() {
         onChange={start.change}
         below={start.notice}
       />
+      {listing?.ready === true && !listing.onDisk ? (
+        <SettingRow
+          label="Your latest change is only in memory"
+          status={<StatusPill tone="warning">Not on the disk</StatusPill>}
+          description="The file that holds your workspaces could not be written yet. A workspace that you kept may be gone, and one that you deleted may come back, if Beekeeper closes before it can. It tries again by itself."
+        >
+          <Button size="sm" variant="secondary" icon="refresh" onClick={() => reload()}>
+            Try again
+          </Button>
+        </SettingRow>
+      ) : null}
       {listing === null ? (
         <SettingRow label="Looking at your workspaces..." />
       ) : !listing.ready ? (
@@ -337,12 +411,20 @@ export function WorkspacesGroup() {
             key={workspace.id}
             label={workspace.name}
             description={workspace.items.map((item) => describeItem(item)).join('; ')}
+            below={
+              isSayable(workspace.name) ? undefined : (
+                <InlineNotice tone="warning">
+                  {`This name cannot be said to start it, so the bar cannot start this workspace. Give it another name with Change. ${SAYABLE_NAME_RULE}`}
+                </InlineNotice>
+              )
+            }
           >
             <div className="flex items-center gap-2">
               <Button
                 size="sm"
                 variant="secondary"
                 aria-label={`Change the ${workspace.name} workspace`}
+                disabled={busy}
                 onClick={() => {
                   setProblem(null);
                   setDraft(draftOf(workspace));
@@ -379,6 +461,8 @@ export function WorkspacesGroup() {
         <Editor
           draft={draft}
           problem={problem}
+          nameRefused={draft.refused === draft.name.trim()}
+          nameRef={nameField}
           busy={busy}
           onChange={setDraft}
           onSave={() => void save()}

@@ -182,6 +182,16 @@ describe('a run of a workflow, and the history of the tasks of the Queen (AG-16)
 });
 
 describe('a run of a workflow', () => {
+  it('marks the request as the replay of a workflow that the user approved, with no words of theirs, so that a tool that is offered only for some requests is there for it', async () => {
+    const { manager, held, heldAt } = setup();
+    expect(manager.startWorkflow(approved(workflowOf(['a']))).ok).toBe(true);
+    await vi.waitFor(() => expect(held).toHaveLength(1));
+    expect(heldAt(0).task.tree.isReplay).toBe(true);
+    expect(heldAt(0).task.tree.said).toEqual([]);
+    heldAt(0).release();
+    await manager.idle();
+  });
+
   it('runs the steps of the approved snapshot one after the other through the tool runner, shows each on the card, and ends in fixed words', async () => {
     const { manager, views, held, heldAt, memory } = setup();
     const started = manager.startWorkflow(approved(workflowOf(['a', 'b'])));
