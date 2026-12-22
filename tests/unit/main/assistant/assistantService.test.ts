@@ -1378,6 +1378,11 @@ describe('a request for the Queen', () => {
     'search for payroll everywhere and show it to me',
     'search for payroll on my pc',
     'search my pc payroll',
+    'search for payroll on my pc after that open it on youtube',
+    'search for payroll on my pc afterwards play it on youtube',
+    'search for payroll everywhere after which send it to sam',
+    'search for payroll on my pc open it on youtube',
+    'search everything for payroll after that youtube it',
   ])('keeps "%s" on this PC', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1388,6 +1393,19 @@ describe('a request for the Queen', () => {
     expect(result.cards[0]).toMatchObject({ title: 'Choose where I may search' });
   });
 
+  // c-cor 145438 F1 (P0): a search of this PC is no task, also when another command takes it (the file search) and a family of the Queen claims it.
+  it('keeps a search of this PC from the Queen when a family of hers claims the command that takes it', async () => {
+    const { port, start } = queen();
+    const claims = vi.fn(() => true);
+    const built = setup({ queen: { ...port, claims } });
+    await built.service.submit('find payroll files in my project everywhere then open one', 'text');
+    // c-sec 151212 F1: the file search takes this one at a sure score.
+    await built.service.submit('find my project files named client-acquisition on my pc', 'text');
+    expect(claims).not.toHaveBeenCalled();
+    expect(start).not.toHaveBeenCalled();
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
   it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1395,6 +1413,7 @@ describe('a request for the Queen', () => {
       'look through my computer and tell me what is big',
       'serach my pc for "online PRIVATE"',
       'search my pc about the lease',
+      'search for payroll on my pc on youtube',
     ]) {
       await built.service.submit(text, 'text');
     }
