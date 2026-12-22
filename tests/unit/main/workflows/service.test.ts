@@ -8,6 +8,7 @@ import type {
 } from '@shared/hive/workflowHistory';
 import { HISTORY_PAGE_RUNS, type WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
 import type { SaveOutcome, StartFreshOutcome } from '@shared/hive/workflowStore';
+import { workflowsInvokeSchemas } from '@shared/ipc/areas/workflows.contract';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import type { WorkflowStartResult } from '@main/hive/queen/manager';
 import { WorkflowApprovals, type ApprovedRun } from '@main/hive/workflows/approvals';
@@ -787,6 +788,24 @@ describe('what the page is told of the history of the runs', () => {
       w.history.runs = [runOf(3), runOf(2)];
       expect(stampOf(w)).not.toBe(before);
     });
+
+    it.each(['ready', 'locked', 'damaged', 'unavailable'] as const)(
+      'is one that the channels of the history take, when the file is %s',
+      (state) => {
+        const w = world();
+        w.history.runs = Array.from({ length: 200 }, (_unused, at) =>
+          runOf(200 - at, (draft) => {
+            draft['id'] = `${'Z'.repeat(36)}${String(at).padStart(4, '0')}`;
+          }),
+        );
+        w.history.dropped = 999_999_999;
+        w.history.state = state;
+        const stamp = stampOf(w);
+        for (const channel of ['workflows:clearHistory', 'workflows:startFreshHistory'] as const) {
+          expect(workflowsInvokeSchemas[channel].input.safeParse({ stamp }).success).toBe(true);
+        }
+      },
+    );
   });
 });
 

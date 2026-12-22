@@ -15,6 +15,14 @@ const out = <T>() => z.custom<T>();
 /** The revision of the list that the page was looking at (`WorkflowStoreView.revision`): a whole number that goes up from 0. Whether it is the store's is for the store to say; it answers `changed`. */
 const RevisionSchema = z.number().int().nonnegative();
 
+/**
+ * What the page saw of the history (`HistoryPage.stamp`): the state, how many records were left out, how many runs, and the id of the newest one, as the service writes them. The history has no
+ * revision, so what a request to clear it names is this; whether it is the history's is for the service to say, and it answers `changed`.
+ */
+const StampSchema = z
+  .string()
+  .regex(/^(ready|locked|damaged|unavailable)\|\d{1,9}\|\d{1,3}\|[A-Za-z0-9_-]{0,40}$/);
+
 /** The name of a parameter, as the workflows have them (`PARAM_NAME` of `workflow.ts`): lower-case letters, digits and `_`. */
 const ParamNameSchema = z.string().regex(/^[a-z][a-z0-9_]{0,29}$/);
 
@@ -63,6 +71,14 @@ export const workflowsInvokeSchemas = {
   },
   'workflows:startFresh': {
     input: z.object({ revision: RevisionSchema }).strict(),
+    output: out<WorkflowChangeAnswer>(),
+  },
+  'workflows:clearHistory': {
+    input: z.object({ stamp: StampSchema }).strict(),
+    output: out<WorkflowChangeAnswer>(),
+  },
+  'workflows:startFreshHistory': {
+    input: z.object({ stamp: StampSchema }).strict(),
     output: out<WorkflowChangeAnswer>(),
   },
 };
