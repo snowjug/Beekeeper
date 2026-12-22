@@ -85,6 +85,8 @@ export type PlanEvent =
    * that had them can be named. `label` is the name of the model's provider.
    */
   | { type: 'memories'; label: string; local: boolean }
+  /** A provider was asked, for the first time in this task, with the words of `PlanInput.hint`: `name` is what they are about. */
+  | { type: 'told'; name: string }
   | { type: 'message'; text: string }
   /**
    * `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. `check` is set for the
@@ -162,6 +164,18 @@ export interface PlanInput {
    * every step of it that changes something is asked about. A function that throws or rejects gives nothing, and says so in the log.
    */
   memory?: () => string | undefined | Promise<string | undefined>;
+  /** Words that the model of this task is told and that no part of the task keeps (VI-12, the program that was in front when the bar was opened): see `PlanHint`. */
+  hint?: PlanHint;
+}
+
+/**
+ * Something about the PC that is told to the model of one task. `text` is asked before every turn and put at the end of that turn's request only, as a message of the user that is never put into the
+ * conversation, so that a turn after the user took back what allowed it carries none. `name` is what the words are about, for the card, which is told (`told`) when a provider is first asked with them.
+ */
+export interface PlanHint {
+  name: string;
+  /** The words, or null when what allowed them was taken back. */
+  text: () => string | null;
 }
 
 /** What a planner needs of a model: one that can call tools, and takes its time over them. */
@@ -183,6 +197,8 @@ async function collectTurn(
   options: RunOptions,
   emit: (event: PlanEvent) => void,
   memoriesGiven: (info: ProviderInfo) => void,
+  /** Called each time that a provider is asked with this request. */
+  asked: () => void = () => undefined,
 ): Promise<Turn> {
   const turn: Turn = { text: '', calls: [], finish: null, fromMemories: false };
   // What the meter counts for the request, provider by provider, is added up and told when the request is over: one that fails after it was counted still cost what it cost.
@@ -211,6 +227,7 @@ async function collectTurn(
           // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
           turn.fromMemories = false;
           emit({ type: 'model', model: event.info.model });
+          asked();
           break;
         case 'memory':
           // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
@@ -303,6 +320,18 @@ function keepNewestPictures(messages: ChatMessage[], keep: number): void {
 function withVision(options: RunOptions): RunOptions {
   const needs = options.needs ?? [];
   return needs.includes('vision') ? options : { ...options, needs: [...needs, 'vision'] };
+}
+
+/** The words of the hint for this turn, or nothing: words that cannot be had are not given, and the log says so without them. */
+function asideFor(hint: PlanHint | undefined, logger: Logger): string | null {
+  if (hint === undefined) return null;
+  try {
+    const words = hint.text();
+    return words === '' ? null : words;
+  } catch (error) {
+    logger.warn('What was to be told to the model could not be asked for', failureForLog(error));
+    return null;
+  }
 }
 
 /** What the memory has for this turn: a block, or nothing. It never throws: a memory that cannot be read is no memory, and the task goes on. */
@@ -466,6 +495,9 @@ export async function runPlan(
     emit({ type: 'memories', label: info.label, local: info.local === true });
   };
 
+  // The words of the hint go with the turn that they were asked for (`PlanInput.hint`), and the card is told once, when a provider is first asked with them.
+  let told = false;
+
   for (;;) {
     if (!(await control.proceed()) || task.signal.aborted) return stopped();
     revise(control.amendments());
@@ -479,6 +511,14 @@ export async function runPlan(
     emit({ type: 'thinking' });
     // Asked for again every turn: what was forgotten or switched off since the last one is not given again.
     const memories = await memoriesFor(input, deps.logger);
+    // Asked right before the turn goes, so that what the user took back while the memories were looked for is not told.
+    const { hint } = input;
+    const aside = asideFor(hint, deps.logger);
+    const sent = (): void => {
+      if (told || hint === undefined || aside === null) return;
+      told = true;
+      emit({ type: 'told', name: hint.name });
+    };
     // What any model of the request was given is behind what every model of it is told from then on (an answer, a note, a result that was handed on).
     const behind = derived ?? task.tree.memoryBlock ?? undefined;
     // What is not kept for long and is due is taken out before the model is asked, whatever was done in the meantime (a wait for the user, a pause).
@@ -498,7 +538,8 @@ export async function runPlan(
         // Copies: a request is handed over as it is now, whatever is added to the conversation later. The tools are
         // asked for again every turn: what a task may use can change with what it has done.
         {
-          messages: [...messages],
+          messages:
+            aside === null ? [...messages] : [...messages, { role: 'user', content: aside }],
           tools: deps.toolbox.definitions(scopeOf(task)),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
@@ -514,6 +555,7 @@ export async function runPlan(
           // while another asks for a step were all given them, and no page is read for the request then.
           task.tree.markMemoryGiven();
         },
+        sent,
       );
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))

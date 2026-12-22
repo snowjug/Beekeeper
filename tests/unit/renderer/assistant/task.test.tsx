@@ -674,6 +674,19 @@ describe('the card of a task that runs', () => {
     );
     expect(screen.queryByText(/Using your screen/)).not.toBeInTheDocument();
   });
+
+  it('says which program was in front when it was told to the model, for a task that runs and for one that ended (VI-12)', () => {
+    const card = renderCard(view({ told: 'Notepad' }));
+    const line = 'Told the model which program was in front: Notepad.';
+    expect(screen.getByText(line)).toBeInTheDocument();
+    card.show(view({ state: 'succeeded', answer: 'Done.', endedAt: START + 5, told: 'Notepad' }));
+    expect(screen.getByText(line)).toBeInTheDocument();
+  });
+
+  it('says nothing of it for a task that was told of no program', () => {
+    renderCard(view());
+    expect(screen.queryByText(/which program was in front/)).not.toBeInTheDocument();
+  });
 });
 
 describe('what the Queen said, on the card of a task', () => {

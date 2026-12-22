@@ -32,6 +32,12 @@ describe('Settings > Tools', () => {
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/Nothing leaves this PC/)).not.toBeInTheDocument();
+    // Sorting and renaming too: a task is told the names that the plan shows, before the user is asked.
+    expect(
+      screen.getByText(
+        /the names of files and folders that the plan shows are given to the AI model that plans the task, before you are asked/,
+      ),
+    ).toBeInTheDocument();
     expect(
       screen.getByText(/Everything on this page is off until you turn it on/),
     ).toBeInTheDocument();

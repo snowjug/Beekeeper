@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { workflowDigest } from '@shared/hive/workflow';
+import { workflowDigest, workflowFileText } from '@shared/hive/workflow';
 import type { WorkflowsView } from '@shared/hive/workflowPage';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import type { WorkflowStartResult } from '@main/hive/queen/manager';
@@ -7,6 +7,7 @@ import type { ApprovedRun } from '@main/hive/workflows/approvals';
 import type { ConfirmPage } from '@main/workflows/confirmation';
 import type { ConfirmPort } from '@main/workflows/confirmer';
 import { createWorkflows } from '@main/workflows/compose';
+import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
 import { historyText, inputOf } from './historySupport';
 import { FakeWorkflowFiles, flush, NOW, sha256, workflowOf } from './support';
@@ -29,6 +30,33 @@ function fakeWindows() {
   return { port, opened, press: (index: number, pressed: boolean) => presses[index]?.(pressed) };
 }
 
+/** The windows in which the user names a file, held open until the test chooses, and the files that are read and written. */
+function fakeTransfer() {
+  const saves: Array<{
+    proposed: string;
+    signal: AbortSignal;
+    choose: (path: string | null) => void;
+  }> = [];
+  const opens: Array<{ signal: AbortSignal; choose: (path: string | null) => void }> = [];
+  const files = new Map<string, string>();
+  const ports: TransferPorts = {
+    chooseToSave: (proposed, signal) =>
+      new Promise((resolve) => saves.push({ proposed, signal, choose: resolve })),
+    chooseToOpen: (signal) => new Promise((resolve) => opens.push({ signal, choose: resolve })),
+    read: (path) => {
+      const text = files.get(path);
+      return Promise.resolve(
+        text === undefined ? { ok: false, reason: 'unreadable' } : { ok: true, text },
+      );
+    },
+    write: (path, text) => {
+      files.set(path, text);
+      return Promise.resolve(true);
+    },
+  };
+  return { ports, saves, opens, files };
+}
+
 function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean } = {}) {
   const mode = {
     enabled: start.enabled ?? true,
@@ -38,6 +66,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   const files = new FakeWorkflowFiles();
   const views: WorkflowsView[] = [];
   const windows = fakeWindows();
+  const transfers = fakeTransfer();
   const told = { throws: false };
   let ids = 0;
   let tokens = 0;
@@ -51,6 +80,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
       if (told.throws) throw new Error('the page is gone');
     },
     confirm: windows.port,
+    transfer: transfers.ports,
     newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
     newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
     now: () => NOW,
@@ -83,7 +113,20 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input, { role, sender: { id: 1 } });
   };
-  return { workflows, mode, files, views, windows, told, manager, router, handlers, call, started };
+  return {
+    workflows,
+    mode,
+    files,
+    views,
+    windows,
+    transfers,
+    told,
+    manager,
+    router,
+    handlers,
+    call,
+    started,
+  };
 }
 
 const attached = (world: ReturnType<typeof make>) => {
@@ -127,18 +170,22 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the seven of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the eleven of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
     attached(w);
     expect([...w.handlers.keys()].sort()).toEqual([
       'workflows:clear',
+      'workflows:clearHistory',
       'workflows:delete',
+      'workflows:export',
+      'workflows:import',
       'workflows:repair',
       'workflows:run',
       'workflows:saveTask',
       'workflows:startFresh',
+      'workflows:startFreshHistory',
       'workflows:view',
     ]);
   });
@@ -160,6 +207,7 @@ describe('the channels, over the real store and window', () => {
     expect(w.call('workflows:view')).toMatchObject({
       state: 'ready',
       workflows: [{ id: saved.id, name: 'Workflow 1', stepCount: 1, params: [] }],
+      history: { state: 'ready', enabled: true, total: 0, runs: [], trouble: [] },
       confirming: false,
     });
     const run = w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>;
@@ -179,6 +227,169 @@ describe('the channels, over the real store and window', () => {
       w.call('workflows:run', { id: 'wf-000001', values: {} }) as Promise<unknown>,
     ).resolves.toEqual({ ok: false, reason: 'off' });
     expect(w.windows.opened).toHaveLength(0);
+  });
+
+  it('list the runs that were kept with the name of their workflow, and delete the history on the yes of the user in the window, for the stamp that the page saw, and tell the page', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const record = w.workflows.forQueen.recording?.();
+    const run = inputOf(1, (draft) => {
+      draft['workflowId'] = saved.id;
+    });
+    record?.(run);
+    await flush();
+
+    const seen = w.call('workflows:view') as WorkflowsView;
+    expect(seen.history.runs).toEqual([
+      {
+        id: expect.any(String) as string,
+        name: 'Workflow 1',
+        startedAt: run.startedAt,
+        durationMs: run.durationMs,
+        ending: 'done',
+        stepsDone: 2,
+        stepCount: 2,
+      },
+    ]);
+    const told = w.views.length;
+    const asked = w.call('workflows:clearHistory', {
+      stamp: seen.history.stamp,
+    }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Delete the history of the runs?',
+      ok: 'Delete history',
+    });
+    expect(w.workflows.history.view().runs).toHaveLength(1);
+    w.windows.press(0, true);
+    await expect(asked).resolves.toEqual({ ok: true });
+
+    expect(w.workflows.history.view().runs).toEqual([]);
+    expect(JSON.parse(w.files.text('workflow-history.json') as string)).toEqual({
+      version: 1,
+      runs: [],
+    });
+    expect(w.views.length).toBeGreaterThan(told);
+    expect(w.views.at(-1)?.history).toMatchObject({ total: 0, runs: [] });
+    expect(w.workflows.store.get(saved.id)).not.toBeNull();
+  });
+
+  it('refuse to delete a history that is not the one that the page saw, with no window, and leave it as it is', async () => {
+    const w = make();
+    attached(w);
+    w.workflows.forQueen.recording?.()?.(inputOf(1));
+    await flush();
+    const old = (w.call('workflows:view') as WorkflowsView).history.stamp;
+    w.workflows.forQueen.recording?.()?.(inputOf(2));
+    await flush();
+    await expect(
+      w.call('workflows:clearHistory', { stamp: old }) as Promise<unknown>,
+    ).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.workflows.history.view().runs).toHaveLength(2);
+  });
+
+  it('put a damaged file of the history aside on the yes of the user, begin the history again, and leave the workflows alone', async () => {
+    const w = make();
+    w.files.seed('workflow-history.json', 'this is not a history');
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+
+    const seen = w.call('workflows:view') as WorkflowsView;
+    expect(seen.history).toMatchObject({ state: 'damaged', runs: [], total: 0 });
+    const asked = w.call('workflows:startFreshHistory', {
+      stamp: seen.history.stamp,
+    }) as Promise<unknown>;
+    await flush();
+    expect(w.windows.opened[0]?.page).toMatchObject({
+      message: 'Start the history of the runs again?',
+    });
+    w.windows.press(0, true);
+    await expect(asked).resolves.toEqual({ ok: true });
+
+    expect(w.files.aside.map((one) => one.name)).toEqual(['workflow-history.json']);
+    expect((w.call('workflows:view') as WorkflowsView).history).toMatchObject({
+      state: 'ready',
+      total: 0,
+    });
+    expect(w.workflows.store.list()).toHaveLength(1);
+  });
+});
+
+describe('the transfer to and from files, over the real store and window', () => {
+  it('exports a workflow to the file that the user names, in the one window that the workflows have: nothing else is asked while it is open, and a stop closes it', async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const exported = w.call('workflows:export', { id: saved.id }) as Promise<unknown>;
+    await flush();
+    expect(w.transfers.saves.map((one) => one.proposed)).toEqual(['Workflow 1.workflow.json']);
+    expect(w.views.at(-1)?.confirming).toBe(true);
+    await expect(
+      w.call('workflows:run', { id: saved.id, values: {} }) as Promise<unknown>,
+    ).resolves.toEqual({ ok: false, reason: 'busy' });
+    expect(w.windows.opened).toHaveLength(0);
+    w.transfers.saves[0]?.choose('C:\\day.workflow.json');
+    await expect(exported).resolves.toEqual({ ok: true });
+    expect(w.transfers.files.get('C:\\day.workflow.json')).toBe(
+      workflowFileText(workflowOf(1), sha256),
+    );
+    expect(w.views.at(-1)?.confirming).toBe(false);
+
+    const again = w.call('workflows:export', { id: saved.id }) as Promise<unknown>;
+    await flush();
+    expect(w.workflows.stopped()).toBe(1);
+    expect(w.transfers.saves[1]?.signal.aborted).toBe(true);
+    w.transfers.saves[1]?.choose(null);
+    await expect(again).resolves.toEqual({ ok: false, reason: 'declined' });
+  });
+
+  it('imports the file that the user names, and keeps it as an imported workflow when the user confirms it in a window of Windows', async () => {
+    const w = make();
+    attached(w);
+    w.transfers.files.set('C:\\in.workflow.json', workflowFileText(workflowOf(2), sha256));
+    const imported = w.call('workflows:import') as Promise<unknown>;
+    await flush();
+    w.transfers.opens[0]?.choose('C:\\in.workflow.json');
+    await flush();
+    expect(w.windows.opened).toHaveLength(1);
+    expect(w.windows.opened[0]?.page.detail).toContain('| Workflow 2');
+    expect(w.workflows.store.list()).toHaveLength(0);
+    w.windows.press(0, true);
+    await expect(imported).resolves.toMatchObject({ ok: true, kept: 'saved' });
+    expect(w.workflows.store.list()).toMatchObject([{ name: 'Workflow 2', source: 'imported' }]);
+  });
+
+  it('brings nothing in and takes nothing out with the switch off, and opens no window of either kind', async () => {
+    const w = make({ enabled: false });
+    attached(w);
+    await expect(w.call('workflows:import') as Promise<unknown>).resolves.toEqual({
+      ok: false,
+      reason: 'off',
+    });
+    await expect(
+      w.call('workflows:export', { id: 'wf-000001' }) as Promise<unknown>,
+    ).resolves.toEqual({ ok: false, reason: 'off' });
+    expect(w.transfers.opens).toHaveLength(0);
+    expect(w.transfers.saves).toHaveLength(0);
+  });
+
+  it('closes the window in which the file is named when the mode changes, and keeps nothing', async () => {
+    const w = make();
+    attached(w);
+    const imported = w.call('workflows:import') as Promise<unknown>;
+    await flush();
+    w.mode.isPrivate = true;
+    w.workflows.modeChanged();
+    expect(w.transfers.opens[0]?.signal.aborted).toBe(true);
+    w.transfers.opens[0]?.choose('C:\\in.workflow.json');
+    await expect(imported).resolves.toEqual({ ok: false, reason: 'changed' });
+    expect(w.workflows.store.list()).toHaveLength(0);
   });
 });
 

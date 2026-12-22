@@ -11,6 +11,7 @@ import type {
 import type { SettingsPatch, SettingsView } from '@shared/settings';
 import type { SpeechPackId } from '@shared/speech/packs';
 import { showToast } from '@renderer/components/Toast';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { friendlyError } from './lib/errors';
 import { sectionMeta, type SettingsPage } from './lib/nav';
 import { deepEqual, isNoopPatch, settingsOf } from './lib/patch';
@@ -30,6 +31,7 @@ const DRIVE_UNAVAILABLE = 'The state of the screen engine could not be read righ
 const NOT_SAVED =
   'Beekeeper could not save that setting. Look at the switch for what it is now, and try again in a moment.';
 
+/** The theme of the first paint, before the window has asked how the interface looks. */
 export function applyTheme(theme: 'light' | 'dark'): void {
   document.documentElement.dataset['theme'] = theme;
 }
@@ -70,6 +72,8 @@ export class SettingsController {
   private readonly newest = new Map<string, number>();
   /** How many times the state of the screen engine was asked: an answer that comes after a later ask is not taken. */
   private driveReads = 0;
+  /** Paints the newest of the looks (the theme and the accent) that the window is told. */
+  private readonly keepLook = createLookKeeper();
 
   constructor(
     readonly bridge: SettingsBridge,
@@ -83,7 +87,7 @@ export class SettingsController {
     const { bridge, store } = this;
     const offs = [
       bridge.on('settings:changed', (view) => this.confirm(view)),
-      bridge.on('theme:changed', ({ theme }) => applyTheme(theme)),
+      bridge.on('theme:changed', (look) => void this.keepLook(look)),
       bridge.on('settings:navigate', ({ section }) => this.navigate(section)),
       bridge.on('updates:state', (updates) => store.setState({ updates })),
       bridge.on('voice:modelProgress', (model) => store.setState({ model })),
@@ -451,7 +455,7 @@ export class SettingsController {
     try {
       const info = await this.bridge.invoke('app:info');
       this.store.setState({ info });
-      applyTheme(info.theme);
+      this.keepLook(lookOf(info));
     } catch (error) {
       this.report('app:info', error);
     }

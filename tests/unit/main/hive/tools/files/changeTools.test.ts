@@ -169,7 +169,31 @@ describe('the tools that sort and rename files', () => {
     expect(planned.ok && planned.slots).toEqual({
       request: { folder: 'downloads', strategy: 'kind' },
       owner: 'task-9',
+      isPrivate: expect.any(Function) as () => boolean,
     });
+  });
+
+  it('ask whether the task is private when the command runs, and not when the call is planned', () => {
+    const { byName } = toolsOver({ 'task-1:plan-1': SAMPLE_PLAN });
+    let kept = false;
+    const context = { now: NOW, taskId: 'task-1', isPrivate: () => kept };
+    for (const [name, args] of [
+      ['plan_organize_files', { folder: 'downloads', strategy: 'kind' }],
+      [
+        'plan_rename_files',
+        { folder: 'downloads', selection: EVERY_FILE, steps: [{ op: 'case', to: 'lower' }] },
+      ],
+      ['apply_file_plan', { planId: 'plan-1' }],
+    ] as const) {
+      const tool = byName(name);
+      kept = false;
+      const planned = tool.plan(tool.args.parse(args), context);
+      if (!planned.ok) throw new Error(planned.message);
+      const slots = planned.slots as { isPrivate: () => boolean };
+      expect(slots.isPrivate()).toBe(false);
+      kept = true;
+      expect(slots.isPrivate()).toBe(true);
+    }
   });
 
   it('ask about what a stored plan comes to when it is to be done, in the words of the plan and not of a model, as a step that changes files', () => {
@@ -180,15 +204,20 @@ describe('the tools that sort and rename files', () => {
       kind: 'file.move',
       audit: 'Sort files into folders',
       target: { path: SAMPLE_PLAN.root },
+      detailIsWhole: true,
     });
     expect(sorting?.summary).toBe(
       `Move ${String(SAMPLE_PLAN.moves.length)} files into ${String(SAMPLE_PLAN.folders.length)} folders of Downloads ${SAMPLE_PLAN.strategy}`,
     );
-    expect(sorting?.detail).toContain('Saying "undo the sorting" afterwards puts them back.');
+    expect(sorting?.detail).toContain('"undo the sorting" puts them back.');
     const renaming = gateOf(plan('apply_file_plan', { planId: 'plan-2' }));
-    expect(renaming).toMatchObject({ kind: 'file.move', audit: 'Rename files in a folder' });
+    expect(renaming).toMatchObject({
+      kind: 'file.move',
+      audit: 'Rename files in a folder',
+      detailIsWhole: true,
+    });
     expect(renaming?.summary).toBe('Rename 3 files in Downloads: replace "IMG" with "Holiday"');
-    expect(renaming?.detail).toContain('IMG_1.jpg -> Holiday_1.jpg');
+    expect(renaming?.detail).toContain('"IMG_1.jpg" -> "Holiday_1.jpg"');
   });
 
   it('refuse to do a plan that is not there: one that another task made, one that was used, one that never was', () => {
@@ -287,7 +316,11 @@ describe('what the commands that the tools run answer, in cards that say that no
         ...(withService ? { changes: fake.service } : {}),
       },
     });
-    const result = await module.run(slots, runContext({ services }));
+    // A call of a command says whether its task is private; one of the tests says so itself.
+    const result = await module.run(
+      { isPrivate: () => false, ...(slots as object) },
+      runContext({ services }),
+    );
     return { fake, result, cards: result.cards };
   }
 
@@ -305,7 +338,18 @@ describe('what the commands that the tools run answer, in cards that say that no
       { folder: 'downloads', strategy: 'kind' },
       'task-1',
       expect.anything(),
+      { privateTask: false },
     );
+  });
+
+  it.each([
+    ['tools-plan-organize-files', 'plan', SORT_SLOTS],
+    ['tools-plan-rename-files', 'planRename', RENAME_SLOTS],
+    ['tools-apply-file-plan', 'apply', { planId: 'plan-1', owner: 'task-1' }],
+  ] as const)('tells the engine that a private task is one (%s)', async (id, asked, slots) => {
+    const { fake } = await run(id, { ...slots, isPrivate: () => true });
+    expect(fake[asked]).toHaveBeenCalledTimes(1);
+    expect(fake[asked].mock.calls[0]?.at(-1)).toEqual({ privateTask: true });
   });
 
   it('says of a plan for renaming that files get other names, and lists the old and the new name of each', async () => {
@@ -317,7 +361,12 @@ describe('what the commands that the tools run answer, in cards that say that no
     expect(listing(cards[1]).markdown).toBe(renameLines(RENAME_PLAN));
     expect(listing(cards[1]).markdown).toContain('\u2192');
     expect(result.failed).toBeUndefined();
-    expect(fake.planRename).toHaveBeenCalledWith(RENAME_SLOTS.request, 'task-1', expect.anything());
+    expect(fake.planRename).toHaveBeenCalledWith(
+      RENAME_SLOTS.request,
+      'task-1',
+      expect.anything(),
+      { privateTask: false },
+    );
   });
 
   it.each([
@@ -532,14 +581,10 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
       'Move 3 files into 2 folders of Downloads by kind of file',
     );
     expect(moveQuestion?.prompt.detail).toContain(
-      'Images: 2 files (a new folder), for example IMG_1.jpg, photo.png',
+      'Images (new folder): 2 files ("IMG_1.jpg", "photo.png")',
     );
-    expect(moveQuestion?.prompt.detail).toContain(
-      'Documents: 1 file (a new folder), for example report.pdf',
-    );
-    expect(moveQuestion?.prompt.detail).toContain(
-      'Saying "undo the sorting" afterwards puts them back.',
-    );
+    expect(moveQuestion?.prompt.detail).toContain('Documents (new folder): 1 file ("report.pdf")');
+    expect(moveQuestion?.prompt.detail).toContain('"undo the sorting" puts them back.');
     // The files are where the plan said, and the task says that it worked.
     expect(built.ops.has(`${DOWNLOADS}\\Documents\\report.pdf`)).toBe(true);
     expect(built.ops.has(`${DOWNLOADS}\\Images\\photo.png`)).toBe(true);
@@ -601,6 +646,33 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
     expect(built.hive.services.changes?.lastChange()).toMatchObject({ kind: 'rename', files: 1 });
   });
 
+  it('refuses a renaming whose steps cannot be shown whole, however the real change is padded, and asks nothing about it', async () => {
+    const pad = { op: 'replace', find: 'q'.repeat(60), with: 'z'.repeat(60) };
+    const steps = [
+      { op: 'case', to: 'lower' },
+      pad,
+      pad,
+      pad,
+      { op: 'replace', find: 'img', with: 'discard' },
+      pad,
+      pad,
+      pad,
+    ];
+    const built = queenWith({ fileChanges: true }, [
+      [call('plan_rename_files', { folder: 'downloads', selection: EVERY_FILE, steps }, 'a'), done],
+      [call('apply_file_plan', { planId: 'p1' }, 'b'), done],
+      [text('I could not.'), done],
+    ]);
+    built.queen.port.start('tidy the names');
+    await built.queen.manager.idle();
+    expect(JSON.stringify(built.requests[1]?.messages)).toContain('too long to ask about');
+    expect(JSON.stringify(built.requests[2]?.messages)).toContain('shows every step of a renaming');
+    expect(
+      built.approvals.asked.filter((asked) => asked.prompt.title.startsWith('Rename')),
+    ).toEqual([]);
+    expect(built.ops.log).toEqual([]);
+  });
+
   it('does a plan once: the second call for the same plan is found to be no plan', async () => {
     const built = queenWith({ fileChanges: true }, [
       [call('plan_organize_files', SORT, 'a'), done],
@@ -635,6 +707,29 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
 
   const toldOfThePlan = (built: ReturnType<typeof queenWith>): string =>
     String(built.requests[1]?.messages.find((message) => message.role === 'tool')?.content);
+
+  it('sends the model that plans, before anything is asked about a move, the names of the folders of the rules and the first names of the files, as the privacy text says', async () => {
+    const built = queenWith(
+      {
+        fileChanges: true,
+        downloadRules: [{ folder: 'Tax papers', extensions: ['pdf'], words: [] }],
+      },
+      [
+        [call('plan_organize_files', { folder: 'downloads', strategy: 'rules' }, 'a'), done],
+        [text('Planned.'), done],
+      ],
+    );
+    built.queen.port.start('plan the sorting of my downloads by my rules');
+    await built.queen.manager.idle();
+    const told = toldOfThePlan(built);
+    expect(told).toContain('Tax papers');
+    expect(told).toContain('report.pdf');
+    expect(told).toContain('photo.png');
+    expect(built.ops.log).toEqual([]);
+    expect(built.approvals.asked.filter((asked) => asked.prompt.title.startsWith('Move'))).toEqual(
+      [],
+    );
+  });
 
   it('tells a model what a big plan for sorting comes to, up to 3000 characters and no more', async () => {
     const built = queenWith({ fileChanges: true }, [

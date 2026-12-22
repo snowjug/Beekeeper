@@ -356,6 +356,14 @@ describe('reviewWorkflow', () => {
     ]);
   });
 
+  it.each(['written', 'saved-task', 'imported'] as const)(
+    'says where the workflow came from, as it is: %s',
+    (source) => {
+      const review = reviewWorkflow({ ...workflow([open('a')]), source }, NO_VALUES, says);
+      expect(review.source).toBe(source);
+    },
+  );
+
   it('is schedulable when nothing was copied by a model', () => {
     const review = reviewWorkflow(workflow([open('a'), open('b')]), NO_VALUES, says);
     expect(review).toMatchObject({ copiedCount: 0, schedulable: true, runnable: true });

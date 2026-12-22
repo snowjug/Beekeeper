@@ -28,6 +28,8 @@ export interface Win32Probe {
   getWindowLongPtrW: (handle: number, index: number) => number;
   /** A child window of a class (a UTF-16 name, ended by a zero), after another; 0 when there is none. */
   findWindowExW: (parent: number, after: number, className: Buffer, title: Buffer | null) => number;
+  /** Writes the name of the class of a window as UTF-16 and returns how many characters it holds; 0 when Windows would not say. */
+  getClassNameW: (handle: number, name: Buffer, max: number) => number;
   /** An attribute of a window by DWM; 0 is success. */
   dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
   openProcess: (access: number, inherit: number, pid: number) => number;
@@ -94,6 +96,9 @@ export function bindWin32Probe(koffi: KoffiLike): Win32Probe {
     findWindowExW: user32.func(
       'intptr_t FindWindowExW(intptr_t hWndParent, intptr_t hWndChildAfter, void *lpszClass, void *lpszWindow)',
     ) as Win32Probe['findWindowExW'],
+    getClassNameW: user32.func(
+      'int GetClassNameW(intptr_t hWnd, void *lpClassName, int nMaxCount)',
+    ) as Win32Probe['getClassNameW'],
     dwmGetWindowAttribute: dwmapi.func(
       'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
     ) as Win32Probe['dwmGetWindowAttribute'],
@@ -133,6 +138,11 @@ const MAX_WINDOWS = 1024;
 /** Windows 10 and 11 show a program in a frame of this program: what is in it belongs to another. */
 const UWP_FRAME = 'applicationframehost.exe';
 const UWP_CORE_CLASS = 'Windows.UI.Core.CoreWindow';
+/** The process of File Explorer runs the desktop and the taskbars as well: only a window of one of these classes shows a folder. */
+const EXPLORER = 'explorer.exe';
+const FOLDER_CLASSES: ReadonlySet<string> = new Set(['CabinetWClass', 'ExploreWClass']);
+/** The name of a class of windows is at most 256 characters. */
+const MAX_CLASS_CHARS = 256;
 
 /** A pixel as the 64-bit number Windows takes a POINT for: x in the low half, y in the high half. */
 export function packPoint(x: number, y: number): bigint {
@@ -239,6 +249,17 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     };
   };
 
+  /** Whether a window of File Explorer shows a folder, as its class tells it. */
+  const showsFolder = (handle: number, image: string): boolean => {
+    if (winPath.basename(image).toLowerCase() !== EXPLORER) return false;
+    const name = Buffer.alloc((MAX_CLASS_CHARS + 1) * 2);
+    const length = win32.getClassNameW(handle, name, MAX_CLASS_CHARS + 1);
+    return (
+      length > 0 &&
+      FOLDER_CLASSES.has(name.toString('utf16le', 0, Math.min(length, MAX_CLASS_CHARS) * 2))
+    );
+  };
+
   /**
    * The programs of its own, asked for the first time that they are needed and not again in the survey that this is made
    * for: the list is of files that may be big and may be checked, and a survey asks about every window there is.
@@ -303,6 +324,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       own,
       ...(clickThrough ? { clickThrough: true } : {}),
       ...((style & WS_EX_TOPMOST) !== 0 ? { topmost: true } : {}),
+      ...(image !== null && showsFolder(handle, image) ? { folder: true } : {}),
     };
   };
 

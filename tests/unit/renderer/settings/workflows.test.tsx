@@ -4,18 +4,30 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { Param } from '@shared/hive/workflow';
 import {
   WORKFLOW_CHANGE_REFUSALS,
+  type HistoryPage,
+  type HistoryRunItem,
   type WorkflowChangeAnswer,
   type WorkflowItem,
   type WorkflowRunAnswer,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
+import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/workflowTransfer';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
 import {
   changeRefusalWords,
   droppedWords,
+  durationWords,
+  ENDING_WORDS,
+  EXPORT_REFUSAL_WORDS,
+  HISTORY_STATE_WORDS,
+  historyDroppedWords,
+  IMPORT_KEPT_WORDS,
+  IMPORT_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
+  stepsWords,
+  troubleWords,
   type WorkflowChange,
 } from '@renderer/settings/lib/workflows';
 import {
@@ -54,6 +66,34 @@ function workflow(n: number, over: Partial<WorkflowItem> = {}): WorkflowItem {
   };
 }
 
+/** The history as the page is told of it: off, with no run, unless the test says otherwise. */
+function historyOf(over: Partial<HistoryPage> = {}): HistoryPage {
+  return {
+    state: 'ready',
+    enabled: false,
+    dropped: 0,
+    total: 0,
+    runs: [],
+    trouble: [],
+    stamp: 'ready|0|0|',
+    ...over,
+  };
+}
+
+/** Run n of the history: the newer the run, the lower its number. */
+function runItem(n: number, over: Partial<HistoryRunItem> = {}): HistoryRunItem {
+  return {
+    id: `run-00000${n}`,
+    name: `Workflow ${n}`,
+    startedAt: ago(n * HOUR),
+    durationMs: 3_000,
+    ending: 'done',
+    stepsDone: 2,
+    stepCount: 2,
+    ...over,
+  };
+}
+
 function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
   return {
     state: 'ready',
@@ -62,6 +102,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     dropped: 0,
     revision: 1,
     workflows: [],
+    history: historyOf(),
     confirming: false,
     ...over,
   };
@@ -109,6 +150,8 @@ function loseFocus(): () => void {
 
 const switchNamed = (name: string) => screen.getByRole('switch', { name });
 const runButton = (name: string) => screen.getByRole('button', { name: `Run: ${name}` });
+const exportButton = (name: string) => screen.getByRole('button', { name: `Export: ${name}` });
+const importButton = () => screen.getByRole('button', { name: 'Import a workflow…' });
 
 describe('Workflows page: the switches', () => {
   it('are off by default, send one minimal patch each time, and keep the history switch from being used while workflows are off', async () => {
@@ -442,7 +485,7 @@ describe('Workflows page: the values of a run', () => {
   });
 });
 
-/** The answers of the four changes that cannot be taken back, as the main process gives them: one function for the channels of all four, which is told which was asked. */
+/** The answers of the six changes that cannot be taken back, as the main process gives them: one function for the channels of all six, which is told which was asked. */
 function changing(
   answer: (
     channel: string,
@@ -456,6 +499,8 @@ function changing(
     'workflows:clear': take('workflows:clear'),
     'workflows:repair': take('workflows:repair'),
     'workflows:startFresh': take('workflows:startFresh'),
+    'workflows:clearHistory': take('workflows:clearHistory'),
+    'workflows:startFreshHistory': take('workflows:startFreshHistory'),
   };
 }
 
@@ -805,8 +850,482 @@ describe('Workflows page: Start again', () => {
   });
 });
 
+const CLEAR_HISTORY = 'Delete history…';
+const START_HISTORY_AGAIN = 'Start the history again…';
+const HISTORY_HEADING = 'History of the runs';
+
+/** A history that is on and holds these runs (their numbers), newest first, as the page is told of it. */
+function keeping(...numbers: number[]): HistoryPage {
+  return historyOf({
+    enabled: true,
+    total: numbers.length,
+    runs: numbers.map((n) => runItem(n)),
+    stamp: `ready|0|${numbers.length}|run-00000${numbers[0] ?? ''}`,
+  });
+}
+
+// Phase 6, LE-14 and LE-16: the history of the runs on the page. The runs have no text of their own: the name is the one that the workflow has now, and the rest is words of closed lists and
+// numbers. Deleting the history and starting a damaged file again are asked for with the stamp that the page saw, and confirmed in a window of Windows that this page cannot press.
+describe('Workflows page: the history of the runs', () => {
+  it('lists the runs newest first, each with the name of its workflow, how it ended, how many steps went well, how long it took and when, and says how many are kept', async () => {
+    const h = await mount({
+      main: view({
+        workflows: [workflow(1), workflow(2)],
+        history: historyOf({
+          enabled: true,
+          total: 2,
+          runs: [runItem(1, { ending: 'failed', stepsDone: 1, durationMs: 65_000 }), runItem(2)],
+        }),
+      }),
+    });
+    const list = await screen.findByRole('list', { name: 'Runs of your workflows' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(2);
+    expect(rows[0]).toHaveTextContent('Workflow 1');
+    expect(rows[0]).toHaveTextContent(
+      'A step did not work · 1 of 2 steps done · 1 min 5 s · 1 hour ago',
+    );
+    expect(rows[1]).toHaveTextContent('Workflow 2');
+    expect(rows[1]).toHaveTextContent('Done · 2 of 2 steps done · 3 seconds · 2 hours ago');
+    expect(screen.getByText('2 runs kept.')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: HISTORY_HEADING })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says that the workflow is not in the list for a run whose workflow was deleted, and shows a name as the text that it is', async () => {
+    const h = await mount({
+      main: view({
+        history: historyOf({
+          enabled: true,
+          total: 2,
+          runs: [
+            runItem(2, { name: null }),
+            runItem(1, { name: '<b>Tidy</b> <script>x</script>' }),
+          ],
+        }),
+      }),
+    });
+    await screen.findByText('A workflow that is not in the list');
+    expect(screen.getByText('<b>Tidy</b> <script>x</script>')).toBeInTheDocument();
+    expect(document.querySelector('script')).toBeNull();
+    expect(document.querySelector('b')).toBeNull();
+    h.stop();
+  });
+
+  it('says that the newest are listed when more runs are kept than are listed', async () => {
+    const h = await mount({
+      main: view({
+        history: historyOf({
+          enabled: true,
+          total: 120,
+          runs: Array.from({ length: 50 }, (_unused, at) => runItem(at + 1)),
+        }),
+      }),
+    });
+    expect(
+      await screen.findByText('120 runs kept, and the newest 50 are listed.'),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says for each workflow in which step, counted from 1, and in how many of its runs a step did not work', async () => {
+    const h = await mount({
+      main: view({
+        workflows: [workflow(1), workflow(2), workflow(3)],
+        history: historyOf({
+          enabled: true,
+          total: 1,
+          runs: [runItem(1)],
+          trouble: [
+            { id: 'wf-000001', name: 'Workflow 1', step: 3, notWorking: 2, runs: 5 },
+            { id: 'wf-000002', name: 'Workflow 2', step: 1, notWorking: 4, runs: 4 },
+            { id: 'wf-000003', name: 'Workflow 3', step: 2, notWorking: 1, runs: 1 },
+          ],
+        }),
+      }),
+    });
+    const list = await screen.findByRole('list', { name: 'Steps that did not work' });
+    const rows = within(list).getAllByRole('listitem');
+    expect(rows).toHaveLength(3);
+    expect(rows[0]).toHaveTextContent('Workflow 1');
+    expect(rows[0]).toHaveTextContent('Step 3 did not work in 2 of its 5 runs.');
+    expect(rows[1]).toHaveTextContent('Step 1 did not work in all 4 runs.');
+    expect(rows[2]).toHaveTextContent('Step 2 did not work in its only run.');
+    h.stop();
+  });
+
+  it('shows no list of steps that did not work when there is none', async () => {
+    const h = await mount({ main: view({ history: keeping(1) }) });
+    await screen.findByRole('list', { name: 'Runs of your workflows' });
+    expect(screen.queryByRole('list', { name: 'Steps that did not work' })).toBeNull();
+    h.stop();
+  });
+
+  it('says that no run is kept yet when the history is on and empty, and offers nothing to delete', async () => {
+    const h = await mount({ main: view({ history: historyOf({ enabled: true }) }) });
+    expect(await screen.findByText(/No run is kept yet/)).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: HISTORY_HEADING })).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: CLEAR_HISTORY })).toBeNull();
+    expect(screen.queryByRole('list', { name: 'Runs of your workflows' })).toBeNull();
+    h.stop();
+  });
+
+  it('says nothing of the history when it is off and holds nothing, and shows what it holds when it is off and keeps runs, so that they can be deleted', async () => {
+    const h = await mount({ main: view({ workflows: [workflow(1)] }) });
+    await screen.findByText('Workflow 1');
+    expect(screen.queryByRole('heading', { name: HISTORY_HEADING })).toBeNull();
+    h.emit(
+      'workflows:changed',
+      view({ workflows: [workflow(1)], history: { ...keeping(1), enabled: false } }),
+    );
+    expect(await screen.findByRole('list', { name: 'Runs of your workflows' })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeEnabled();
+    h.stop();
+  });
+
+  it('shows nothing of the history, and asks for nothing, while workflows are off', async () => {
+    const h = await mount({ enabled: false, main: view({ history: keeping(1) }) });
+    expect(screen.queryByRole('heading', { name: HISTORY_HEADING })).toBeNull();
+    expect(screen.queryByText('Workflow 1')).toBeNull();
+    expect(h.inputsOf('workflows:view')).toEqual([]);
+    h.stop();
+  });
+
+  it('takes the runs that come with the next view: a run that was recorded is listed as soon as the page is told', async () => {
+    const h = await mount({ main: view({ history: historyOf({ enabled: true }) }) });
+    await screen.findByText(/No run is kept yet/);
+    h.emit('workflows:changed', view({ history: keeping(2, 1) }));
+    const list = await screen.findByRole('list', { name: 'Runs of your workflows' });
+    expect(within(list).getAllByRole('listitem')).toHaveLength(2);
+    expect(screen.queryByText(/No run is kept yet/)).toBeNull();
+    h.stop();
+  });
+
+  it('says that the history is off, and why nothing is listed, when it is off and its file has records that could not be read', async () => {
+    const h = await mount({ main: view({ history: historyOf({ dropped: 2 }) }) });
+    expect(await screen.findByText(historyDroppedWords(2))).toBeInTheDocument();
+    expect(screen.getByText(/The history is off, so no run is kept/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it.each([
+    [1, '1 record in the file of the history could not be read and is left out.'],
+    [3, '3 records in the file of the history could not be read and are left out.'],
+  ] as const)(
+    'says that the records that could not be read are left out, and that the next run that is kept writes the file again without them (%i)',
+    async (count, start) => {
+      const h = await mount({
+        main: view({ history: { ...keeping(1), dropped: count } }),
+      });
+      const notice = await screen.findByText(historyDroppedWords(count));
+      expect(notice).toHaveTextContent(start);
+      expect(notice).toHaveTextContent('The next run that is kept writes the file again');
+      expect(screen.getByRole('list', { name: 'Runs of your workflows' })).toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  describe('Delete history', () => {
+    it('asks for the deletion with the stamp of the history that it shows, says that a window of Windows is waiting, keeps every control off meanwhile, and takes the history that comes after', async () => {
+      const user = userEvent.setup();
+      const held = gate();
+      const h = await mount({
+        main: view({ workflows: [workflow(1)], history: keeping(1) }),
+        handlers: changing(async () => {
+          await held.promise;
+          return { ok: true };
+        }),
+      });
+      await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+
+      expect(h.inputsOf('workflows:clearHistory')).toEqual([{ stamp: 'ready|0|1|run-000001' }]);
+      expect(await screen.findByRole('status')).toHaveTextContent(
+        'Waiting for you in the window of Windows that asks about it.',
+      );
+      expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeDisabled();
+      expect(screen.getByRole('button', { name: DELETE_ALL })).toBeDisabled();
+      expect(deleteButton('Workflow 1')).toBeDisabled();
+      expect(runButton('Workflow 1')).toBeDisabled();
+
+      const elsewhere = loseFocus();
+      held.open();
+      const after = view({ workflows: [workflow(1)], history: historyOf({ enabled: true }) });
+      h.view.view = after;
+      h.emit('workflows:changed', after);
+      const notice = await screen.findByText(/No run is kept yet/);
+      await waitFor(() => expect(notice.closest('[tabindex="-1"]')).toHaveFocus());
+      expect(screen.queryByRole('button', { name: CLEAR_HISTORY })).toBeNull();
+      expect(screen.getByRole('button', { name: DELETE_ALL })).toBeEnabled();
+      elsewhere();
+      h.stop();
+    });
+
+    it('puts the focus on the list of the workflows when the history is off and the deletion leaves the block with nothing to say, so that the focus goes with no button that is gone', async () => {
+      const user = userEvent.setup();
+      const off = (page: HistoryPage): HistoryPage => ({ ...page, enabled: false });
+      const h = await mount({
+        main: view({ workflows: [workflow(1)], history: off(keeping(1)) }),
+        handlers: changing(() => ({ ok: true })),
+      });
+      const button = await screen.findByRole('button', { name: CLEAR_HISTORY });
+      h.view.view = view({ workflows: [workflow(1)], history: historyOf() });
+      const elsewhere = loseFocus();
+      await user.click(button);
+      await waitFor(() => expect(screen.queryByRole('button', { name: CLEAR_HISTORY })).toBeNull());
+      expect(screen.queryByText('History of the runs')).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByRole('list', { name: 'Your workflows' })).toHaveFocus(),
+      );
+      elsewhere();
+      h.stop();
+    });
+
+    it('asks for nothing about the workflows: the history is the only thing that is asked to be deleted', async () => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ workflows: [workflow(1)], history: keeping(1) }),
+        handlers: changing(() => ({ ok: false, reason: 'declined' })),
+      });
+      await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+      await waitFor(() => expect(h.inputsOf('workflows:clearHistory')).toHaveLength(1));
+      for (const channel of ['delete', 'clear', 'repair', 'startFresh', 'startFreshHistory']) {
+        expect(h.inputsOf(`workflows:${channel}` as never), channel).toEqual([]);
+      }
+      await waitFor(() => expect(deleteButton('Workflow 1')).toBeEnabled());
+      h.stop();
+    });
+
+    it('says nothing when the user did not confirm, and puts the focus back on the button', async () => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ history: keeping(1) }),
+        handlers: changing(() => ({ ok: false, reason: 'declined' })),
+      });
+      const button = await screen.findByRole('button', { name: CLEAR_HISTORY });
+      const elsewhere = loseFocus();
+      await user.click(button);
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeEnabled(),
+      );
+      expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toHaveFocus();
+      expect(screen.queryByRole('status')).toBeNull();
+      expect(screen.queryByRole('alert')).toBeNull();
+      expect(screen.getByRole('list', { name: 'Runs of your workflows' })).toBeInTheDocument();
+      elsewhere();
+      h.stop();
+    });
+
+    it.each(WORKFLOW_CHANGE_REFUSALS.filter((reason) => reason !== 'declined'))(
+      'says in words, in the history and under none of the runs, why nothing was deleted when the answer is %s',
+      async (reason) => {
+        const user = userEvent.setup();
+        const h = await mount({
+          main: view({ workflows: [workflow(1)], history: keeping(1) }),
+          handlers: changing(() => ({ ok: false, reason })),
+        });
+        await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+        const found = await screen.findByText(changeRefusalWords('clearHistory', reason) as string);
+        expect(found.closest('li')).toBeNull();
+        const section = screen.getByRole('heading', { name: HISTORY_HEADING }).closest('section');
+        expect(found.closest('section')).toBe(section);
+        expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeEnabled();
+        h.stop();
+      },
+    );
+
+    it('says that something went wrong when the request fails, and is ready for another press', async () => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ history: keeping(1) }),
+        handlers: changing(() => {
+          throw new Error('The history could not do that.');
+        }),
+      });
+      await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+      expect(
+        await screen.findByText(changeRefusalWords('clearHistory', 'unavailable') as string),
+      ).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeEnabled();
+      h.stop();
+    });
+
+    it('cannot be pressed in a private session', async () => {
+      const h = await mount({ main: view({ private: true, history: keeping(1) }) });
+      await screen.findByRole('list', { name: 'Runs of your workflows' });
+      expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeDisabled();
+      h.stop();
+    });
+
+    it('cannot be pressed while a window of the workflows is open', async () => {
+      const h = await mount({ main: view({ confirming: true, history: keeping(1) }) });
+      await screen.findByRole('list', { name: 'Runs of your workflows' });
+      expect(screen.getByRole('button', { name: CLEAR_HISTORY })).toBeDisabled();
+      h.stop();
+    });
+  });
+
+  describe('Start the history again', () => {
+    it('is offered for a history whose file is damaged, and asks for it with the stamp that the page shows', async () => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ history: historyOf({ state: 'damaged', stamp: 'damaged|0|0|' }) }),
+      });
+      expect(await screen.findByText(HISTORY_STATE_WORDS.damaged)).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: CLEAR_HISTORY })).toBeNull();
+      await user.click(screen.getByRole('button', { name: START_HISTORY_AGAIN }));
+      expect(h.inputsOf('workflows:startFreshHistory')).toEqual([{ stamp: 'damaged|0|0|' }]);
+      expect(h.inputsOf('workflows:startFresh')).toEqual([]);
+      h.stop();
+    });
+
+    it.each(['locked', 'unavailable'] as const)(
+      'is not offered for a file that is %s: it may be fine at the next look, and nothing is put aside for that',
+      async (state) => {
+        const h = await mount({ main: view({ history: historyOf({ state }) }) });
+        await screen.findByText(HISTORY_STATE_WORDS[state]);
+        expect(screen.queryByRole('button', { name: START_HISTORY_AGAIN })).toBeNull();
+        expect(screen.queryByRole('button', { name: CLEAR_HISTORY })).toBeNull();
+        h.stop();
+      },
+    );
+
+    it('is a different button from the one that starts the list of workflows again, when both files are damaged, and presses only its own', async () => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({
+          state: 'damaged',
+          revision: 4,
+          history: historyOf({ state: 'damaged', stamp: 'damaged|0|0|' }),
+        }),
+      });
+      await screen.findByText(HISTORY_STATE_WORDS.damaged);
+      expect(screen.getByRole('button', { name: 'Start again…' })).toBeInTheDocument();
+      await user.click(screen.getByRole('button', { name: START_HISTORY_AGAIN }));
+      expect(h.inputsOf('workflows:startFreshHistory')).toHaveLength(1);
+      expect(h.inputsOf('workflows:startFresh')).toEqual([]);
+      h.stop();
+    });
+
+    it('puts the focus back on the button when the user did not confirm, and is ready again when it was made', async () => {
+      const user = userEvent.setup();
+      const answers: WorkflowChangeAnswer[] = [{ ok: false, reason: 'declined' }, { ok: true }];
+      const h = await mount({
+        main: view({ history: historyOf({ enabled: true, state: 'damaged' }) }),
+        handlers: changing(() => answers.shift() as WorkflowChangeAnswer),
+      });
+      await screen.findByText(HISTORY_STATE_WORDS.damaged);
+      const elsewhere = loseFocus();
+      await user.click(screen.getByRole('button', { name: START_HISTORY_AGAIN }));
+      await waitFor(() =>
+        expect(screen.getByRole('button', { name: START_HISTORY_AGAIN })).toBeEnabled(),
+      );
+      expect(screen.getByRole('button', { name: START_HISTORY_AGAIN })).toHaveFocus();
+
+      h.view.view = view({ history: historyOf({ enabled: true }) });
+      await user.click(screen.getByRole('button', { name: START_HISTORY_AGAIN }));
+      await screen.findByText(/No run is kept yet/);
+      expect(screen.queryByText(HISTORY_STATE_WORDS.damaged)).toBeNull();
+      expect(screen.queryByRole('button', { name: START_HISTORY_AGAIN })).toBeNull();
+      elsewhere();
+      h.stop();
+    });
+
+    it('puts the focus on the list of the workflows when the history is off and what is begun again has nothing to say, so that it does not go with the button that is gone', async () => {
+      const user = userEvent.setup();
+      const h = await mount({
+        main: view({ workflows: [workflow(1)], history: historyOf({ state: 'damaged' }) }),
+        handlers: changing(() => ({ ok: true })),
+      });
+      await screen.findByText(HISTORY_STATE_WORDS.damaged);
+      h.view.view = view({ workflows: [workflow(1)], history: historyOf() });
+      const elsewhere = loseFocus();
+      await user.click(screen.getByRole('button', { name: START_HISTORY_AGAIN }));
+      await waitFor(() => expect(screen.queryByText(HISTORY_STATE_WORDS.damaged)).toBeNull());
+      expect(screen.queryByText('History of the runs')).toBeNull();
+      await waitFor(() =>
+        expect(screen.getByRole('list', { name: 'Your workflows' })).toHaveFocus(),
+      );
+      elsewhere();
+      h.stop();
+    });
+
+    it('cannot be pressed in a private session', async () => {
+      const h = await mount({
+        main: view({ private: true, history: historyOf({ state: 'damaged' }) }),
+      });
+      await screen.findByText(HISTORY_STATE_WORDS.damaged);
+      expect(screen.getByRole('button', { name: START_HISTORY_AGAIN })).toBeDisabled();
+      h.stop();
+    });
+  });
+});
+
+describe('Workflows page: the words of the history', () => {
+  it.each([
+    [0, 'under a second'],
+    [999, 'under a second'],
+    [1_000, '1 second'],
+    [1_499, '1 second'],
+    [1_500, '2 seconds'],
+    [59_400, '59 seconds'],
+    [59_600, '1 min'],
+    [60_000, '1 min'],
+    [65_000, '1 min 5 s'],
+    [3_599_000, '59 min 59 s'],
+    [3_600_000, '1 h 0 min'],
+    [3_660_000, '1 h 1 min'],
+    [7_325_000, '2 h 2 min'],
+  ])('says how long a run took: %i ms is %s', (ms, words) => {
+    expect(durationWords(ms)).toBe(words);
+  });
+
+  it('says how many of the steps went well, in the singular for one step', () => {
+    expect(stepsWords(2, 4)).toBe('2 of 4 steps done');
+    expect(stepsWords(0, 1)).toBe('0 of 1 step done');
+    expect(stepsWords(1, 1)).toBe('1 of 1 step done');
+  });
+
+  it('says in which step, and in how many runs, a step did not work', () => {
+    const one = { id: 'wf-000001', name: 'x' };
+    expect(troubleWords({ ...one, step: 2, notWorking: 1, runs: 1 })).toBe(
+      'Step 2 did not work in its only run.',
+    );
+    expect(troubleWords({ ...one, step: 3, notWorking: 2, runs: 2 })).toBe(
+      'Step 3 did not work in all 2 runs.',
+    );
+    expect(troubleWords({ ...one, step: 1, notWorking: 2, runs: 5 })).toBe(
+      'Step 1 did not work in 2 of its 5 runs.',
+    );
+  });
+
+  it('has words of its own for each way that a run ends, and each is different', () => {
+    const words = Object.values(ENDING_WORDS);
+    expect(words).toHaveLength(9);
+    expect(new Set(words).size).toBe(9);
+    expect(ENDING_WORDS.done).toBe('Done');
+  });
+
+  it('says in the singular and the plural how many records were left out', () => {
+    expect(historyDroppedWords(1)).toContain(
+      '1 record in the file of the history could not be read and is left out',
+    );
+    expect(historyDroppedWords(2)).toContain(
+      '2 records in the file of the history could not be read and are left out',
+    );
+    expect(historyDroppedWords(1)).toContain('without it.');
+    expect(historyDroppedWords(2)).toContain('without them.');
+  });
+});
+
 describe('Workflows page: the words of a change that was not made', () => {
-  const CHANGES: readonly WorkflowChange[] = ['delete', 'clear', 'repair', 'startFresh'];
+  const CHANGES: readonly WorkflowChange[] = [
+    'delete',
+    'clear',
+    'repair',
+    'startFresh',
+    'clearHistory',
+    'startFreshHistory',
+  ];
 
   it.each(CHANGES)(
     'has words for every reason of the closed list for %s, and none for the user’s own Cancel',
@@ -835,7 +1354,392 @@ describe('Workflows page: the words of a change that was not made', () => {
     expect(changeRefusalWords('startFresh', 'not-needed')).toContain('not damaged');
   });
 
+  it('says what was not done, and of what, in the words of the history for its two changes, and in the words of the list for the four of the workflows', () => {
+    expect(changeRefusalWords('clearHistory', 'failed')).toBe(
+      'The change could not be written to your disk, so nothing was deleted.',
+    );
+    expect(changeRefusalWords('clearHistory', 'private')).toBe(
+      'A private session is on, so nothing was deleted. End it to change the history.',
+    );
+    expect(changeRefusalWords('delete', 'private')).toBe(
+      'A private session is on, so nothing was deleted. End it to change your workflows.',
+    );
+    expect(changeRefusalWords('clearHistory', 'unreadable')).toBe(
+      'The file of the history cannot be read right now, so nothing was deleted.',
+    );
+    expect(changeRefusalWords('clear', 'unreadable')).toBe(
+      'The file of your workflows cannot be read right now, so nothing was deleted.',
+    );
+    expect(changeRefusalWords('startFreshHistory', 'unreadable')).toBe(
+      'The file of the history cannot be read right now, so the file was not put aside.',
+    );
+    const changed = changeRefusalWords('clearHistory', 'changed') as string;
+    expect(changed).toContain('(the history changed, or a stop,');
+    expect(changed).toContain('so nothing was deleted. The history below is as it is now.');
+    expect(changeRefusalWords('delete', 'changed')).toContain('(the list changed, or a stop,');
+    expect(changeRefusalWords('clearHistory', 'unknown')).toContain(
+      'The history below is what the file holds now.',
+    );
+    expect(changeRefusalWords('repair', 'unknown')).toContain(
+      'The list below is what the file holds now.',
+    );
+    expect(changeRefusalWords('clearHistory', 'not-needed')).toBe('There is no run to delete.');
+    expect(changeRefusalWords('startFreshHistory', 'busy')).toContain('the file was not put aside');
+    expect(changeRefusalWords('startFreshHistory', 'not-needed')).toBe(
+      'The file of the history is not damaged, so it was not put aside.',
+    );
+  });
+
   it('says that a delete would lose the records that could not be read, and where to begin', () => {
     expect(changeRefusalWords('delete', 'needs-repair')).toContain('Repair the list first');
+  });
+});
+
+describe('Workflows page: Export', () => {
+  const exporting = (
+    answer: (id: string) => WorkflowExportAnswer | Promise<WorkflowExportAnswer>,
+  ) =>
+    ({
+      'workflows:export': ((input: { id: string }) => answer(input.id)) as never,
+    }) satisfies Handlers;
+
+  it('asks the main process to export the workflow, says that a window of Windows is waiting while the user names the file, and says nothing when they closed it', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1), workflow(2)] }),
+      handlers: exporting(async () => {
+        await held.promise;
+        return { ok: false, reason: 'declined' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(exportButton('Workflow 1'));
+    expect(h.inputsOf('workflows:export')).toEqual([{ id: 'wf-000001' }]);
+    expect(await screen.findByRole('status')).toHaveTextContent('in which you name the file');
+    expect(exportButton('Workflow 1')).toHaveAccessibleDescription(
+      'Waiting for you in the window of Windows in which you name the file.',
+    );
+    for (const name of ['Workflow 1', 'Workflow 2']) {
+      expect(exportButton(name)).toBeDisabled();
+      expect(runButton(name)).toBeDisabled();
+      expect(deleteButton(name)).toBeDisabled();
+    }
+    const elsewhere = loseFocus();
+    expect(exportButton('Workflow 1')).not.toHaveFocus();
+    held.open();
+    await waitFor(() => expect(exportButton('Workflow 1')).toBeEnabled());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/nothing was exported/i)).toBeNull();
+    expect(exportButton('Workflow 1')).toHaveFocus();
+    elsewhere();
+    h.stop();
+  });
+
+  it('says that the file was written, under the workflow that was exported and no other, and never says where', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1), workflow(2)] }),
+      handlers: exporting(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 2');
+    await user.click(exportButton('Workflow 2'));
+    const words = await screen.findByText('Exported to the file that you chose.');
+    expect(words.closest('li')).toHaveTextContent('Workflow 2');
+    expect(screen.getAllByText('Exported to the file that you chose.')).toHaveLength(1);
+    expect(words.closest('[role="status"]')?.querySelector('.text-success')).not.toBeNull();
+    h.stop();
+  });
+
+  it.each(
+    (
+      Object.entries(EXPORT_REFUSAL_WORDS) as Array<
+        [keyof typeof EXPORT_REFUSAL_WORDS, string | null]
+      >
+    ).filter(([, words]) => words !== null),
+  )('says in words why nothing was exported when the answer is %s', async (reason, words) => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: exporting(() => ({ ok: false, reason })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(exportButton('Workflow 1'));
+    const found = await screen.findByText(words as string);
+    expect(found).toBeInTheDocument();
+    expect(found.closest('[role="status"]')?.querySelector('.text-success')).toBeNull();
+    h.stop();
+  });
+
+  it('says that something went wrong when the request fails, and is ready for another press', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: exporting(() => {
+        throw new Error('The workflows could not do that.');
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(exportButton('Workflow 1'));
+    expect(await screen.findByText(EXPORT_REFUSAL_WORDS.unavailable as string)).toBeInTheDocument();
+    expect(exportButton('Workflow 1')).toBeEnabled();
+    h.stop();
+  });
+
+  it('is allowed in a private session, which keeps nothing, and not while a window of the workflows is open', async () => {
+    const h = await mount({ main: view({ private: true, workflows: [workflow(1)] }) });
+    await screen.findByText('Workflow 1');
+    expect(exportButton('Workflow 1')).toBeEnabled();
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(deleteButton('Workflow 1')).toBeDisabled();
+    h.emit(
+      'workflows:changed',
+      view({ private: true, workflows: [workflow(1)], confirming: true }),
+    );
+    await waitFor(() => expect(exportButton('Workflow 1')).toBeDisabled());
+    h.stop();
+  });
+
+  it('says nothing of an import that was refused once something is exported', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        ...exporting(() => ({ ok: true })),
+        'workflows:import': (() => ({ ok: false, reason: 'unreadable' })) as never,
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string);
+    await user.click(exportButton('Workflow 1'));
+    await screen.findByText('Exported to the file that you chose.');
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
+  });
+
+  it('is not a run: the words of a run are not left under the workflow once it is exported', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      run: () => ({ ok: false, reason: 'missing' }),
+      handlers: exporting(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(runButton('Workflow 1'));
+    await screen.findByText(RUN_REFUSAL_WORDS.missing as string);
+    await user.click(exportButton('Workflow 1'));
+    await screen.findByText('Exported to the file that you chose.');
+    expect(screen.queryByText(RUN_REFUSAL_WORDS.missing as string)).toBeNull();
+    h.stop();
+  });
+});
+
+describe('Workflows page: the words of a transfer', () => {
+  it('say, for each answer, what was not done, and nothing is said when the user closed the window', () => {
+    expect(EXPORT_REFUSAL_WORDS.declined).toBeNull();
+    expect(IMPORT_REFUSAL_WORDS.declined).toBeNull();
+    for (const [reason, words] of Object.entries(EXPORT_REFUSAL_WORDS)) {
+      if (reason !== 'declined') expect(words, reason).toMatch(/nothing was exported/);
+    }
+    for (const [reason, words] of Object.entries(IMPORT_REFUSAL_WORDS)) {
+      if (reason === 'declined' || reason === 'unknown') continue;
+      expect(words, reason).toMatch(/nothing was imported|Delete one, then import this again/);
+    }
+    expect(Object.values(IMPORT_REFUSAL_WORDS).filter((words) => words !== null)).toEqual([
+      ...new Set(Object.values(IMPORT_REFUSAL_WORDS).filter((words) => words !== null)),
+    ]);
+    expect(IMPORT_KEPT_WORDS.saved).not.toBe(IMPORT_KEPT_WORDS.unchanged);
+  });
+});
+
+describe('Workflows page: Import', () => {
+  const importing = (answer: () => WorkflowImportAnswer | Promise<WorkflowImportAnswer>) =>
+    ({ 'workflows:import': answer as never }) satisfies Handlers;
+
+  it('asks the main process to import, sends nothing of a file, says that windows of Windows are waiting, and says nothing when the user did not go on', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: importing(async () => {
+        await held.promise;
+        return { ok: false, reason: 'declined' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    expect(h.inputsOf('workflows:import')).toEqual([undefined]);
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Waiting for you in the windows of Windows.',
+    );
+    expect(importButton()).toBeDisabled();
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(exportButton('Workflow 1')).toBeDisabled();
+    expect(deleteButton('Workflow 1')).toBeDisabled();
+    const elsewhere = loseFocus();
+    expect(importButton()).not.toHaveFocus();
+    held.open();
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    expect(screen.queryByRole('status')).toBeNull();
+    expect(screen.queryByText(/nothing was imported/i)).toBeNull();
+    expect(importButton()).toHaveFocus();
+    elsewhere();
+    h.stop();
+  });
+
+  it.each([
+    ['saved', IMPORT_KEPT_WORDS.saved],
+    ['unchanged', IMPORT_KEPT_WORDS.unchanged],
+  ] as const)('says, when the workflow was kept as %s, what that means', async (kept, words) => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: importing(() => ({ ok: true, id: 'wf-000009', kept })) });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    const found = await screen.findByText(words);
+    expect(found).toBeInTheDocument();
+    expect(found.closest('[role="status"]')).not.toBeNull();
+    expect(found.closest('[role="status"]')?.querySelector('.text-success')).not.toBeNull();
+    h.stop();
+  });
+
+  it.each(
+    (
+      Object.entries(IMPORT_REFUSAL_WORDS) as Array<
+        [keyof typeof IMPORT_REFUSAL_WORDS, string | null]
+      >
+    ).filter(([, words]) => words !== null),
+  )('says in words why nothing was imported when the answer is %s', async (reason, words) => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: importing(() => ({ ok: false, reason })) });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    const found = await screen.findByText(words as string);
+    expect(found).toBeInTheDocument();
+    expect(found.closest('[role="status"]')?.querySelector('.text-success')).toBeNull();
+    h.stop();
+  });
+
+  it('says that something went wrong when the request fails, and is ready for another press', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      handlers: importing(() => {
+        throw new Error('The workflows could not do that.');
+      }),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    expect(await screen.findByText(IMPORT_REFUSAL_WORDS.unavailable as string)).toBeInTheDocument();
+    expect(importButton()).toBeEnabled();
+    h.stop();
+  });
+
+  it('takes away what was said of the last import as soon as another is asked for', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    let asked = 0;
+    const h = await mount({
+      handlers: importing(async () => {
+        asked += 1;
+        if (asked === 1) return { ok: false, reason: 'unreadable' };
+        await held.promise;
+        return { ok: false, reason: 'declined' };
+      }),
+    });
+    await screen.findByText(/No workflow is kept yet/);
+    await user.click(importButton());
+    expect(await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeInTheDocument();
+
+    await user.click(importButton());
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Waiting for you in the windows of Windows.',
+    );
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    held.open();
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    // It does not come back when the second import ends with nothing to say of it.
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
+  });
+
+  it('takes away what was said under a workflow as soon as an import is asked for', async () => {
+    const user = userEvent.setup();
+    const held = gate();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        'workflows:run': (() => ({ ok: false, reason: 'busy' })) as never,
+        ...importing(async () => {
+          await held.promise;
+          return { ok: false, reason: 'declined' };
+        }),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(runButton('Workflow 1'));
+    expect(await screen.findByText(RUN_REFUSAL_WORDS.busy as string)).toBeInTheDocument();
+
+    await user.click(importButton());
+    expect(await screen.findByRole('status')).toHaveTextContent(
+      'Waiting for you in the windows of Windows.',
+    );
+    expect(screen.queryByText(RUN_REFUSAL_WORDS.busy as string)).toBeNull();
+    held.open();
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    h.stop();
+  });
+
+  it('is not allowed in a private session or while a window of the workflows is open, and is not there when the file of the workflows cannot be used', async () => {
+    const h = await mount({ main: view({ private: true }) });
+    await screen.findByText(/No workflow is kept yet/);
+    expect(importButton()).toBeDisabled();
+    h.emit('workflows:changed', view({ confirming: true }));
+    await waitFor(() => expect(importButton()).toBeDisabled());
+    h.emit('workflows:changed', view());
+    await waitFor(() => expect(importButton()).toBeEnabled());
+    h.emit('workflows:changed', view({ state: 'damaged' }));
+    await waitFor(() =>
+      expect(screen.queryByRole('button', { name: 'Import a workflow…' })).toBeNull(),
+    );
+    h.stop();
+  });
+
+  it('says that a file is not trusted, and what the user sees before it is kept', async () => {
+    const h = await mount();
+    expect(await screen.findByText(/A file that you bring in is not trusted/)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('clears what was said of the last import when something else is asked', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: importing(() => ({ ok: false, reason: 'unreadable' })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string);
+    await user.click(runButton('Workflow 1'));
+    await waitFor(() => expect(runButton('Workflow 1')).toBeEnabled());
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
+  });
+
+  it('clears what was said of the last import when a change that cannot be taken back is asked', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1)] }),
+      handlers: {
+        ...importing(() => ({ ok: false, reason: 'unreadable' })),
+        ...changing(() => ({ ok: false, reason: 'declined' })),
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(importButton());
+    await screen.findByText(IMPORT_REFUSAL_WORDS.unreadable as string);
+    await user.click(deleteButton('Workflow 1'));
+    await waitFor(() => expect(deleteButton('Workflow 1')).toBeEnabled());
+    expect(screen.queryByText(IMPORT_REFUSAL_WORDS.unreadable as string)).toBeNull();
+    h.stop();
   });
 });

@@ -1,4 +1,4 @@
-import { fireEvent, screen, waitFor } from '@testing-library/react';
+import { fireEvent, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { GeneralSection } from '@renderer/settings/sections/GeneralSection';
@@ -122,6 +122,103 @@ describe('General section', () => {
 
     await user.click(screen.getByRole('button', { name: 'Replay' }));
     expect(h.inputsOf('window:openOnboarding')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('chooses an accent color from the palette, each by its name, and sends one patch for it', async () => {
+    const user = userEvent.setup();
+    const h = await startController();
+    renderWithController(<GeneralSection />, h.controller);
+
+    const group = screen.getByRole('radiogroup', { name: 'Accent color' });
+    expect(group).toHaveAccessibleDescription(
+      'Colors the buttons, switches and highlights. Warnings stay amber.',
+    );
+    const names = within(group)
+      .getAllByRole('radio')
+      .map((radio) => (radio.closest('label') as HTMLElement).textContent);
+    expect(names).toEqual([
+      'Honey',
+      'Coral',
+      'Violet',
+      'Cyan',
+      'Blue',
+      'Green',
+      'Pink',
+      'Graphite',
+      'Custom',
+    ]);
+    expect(within(group).getByRole('radio', { name: 'Honey' })).toBeChecked();
+    expect(screen.queryByRole('textbox', { name: 'Custom accent color' })).toBeNull();
+
+    await user.click(within(group).getByRole('radio', { name: 'Green' }));
+
+    expect(h.inputsOf('settings:update')).toEqual([{ general: { accent: 'green' } }]);
+    await waitFor(() => expect(within(group).getByRole('radio', { name: 'Green' })).toBeChecked());
+    expect(h.main.view.general.accent).toBe('green');
+    h.stop();
+  });
+
+  it('marks the chosen accent with a check as well as its color', async () => {
+    const h = await startController({
+      view: makeView((view) => {
+        view.general.accent = 'coral';
+      }),
+    });
+    renderWithController(<GeneralSection />, h.controller);
+    const swatch = (id: string): HTMLElement => screen.getByTestId(`swatch-${id}`);
+    expect(swatch('coral').querySelector('svg')).not.toBeNull();
+    expect(swatch('honey').querySelector('svg')).toBeNull();
+    expect(swatch('coral')).toHaveStyle({ backgroundColor: '#ff5a5f' });
+    h.stop();
+  });
+
+  it('takes a typed accent color when the field is left, writes it in the form that is kept, and refuses what is no color', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      view: makeView((view) => {
+        view.general.accent = 'custom';
+      }),
+    });
+    renderWithController(<GeneralSection />, h.controller);
+
+    const field = screen.getByRole('textbox', { name: 'Custom accent color' });
+    expect(field).toHaveValue('#3b82f6');
+    await user.clear(field);
+    await user.type(field, '#12A');
+    // Nothing is sent while the digits are being typed.
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    await user.type(field, 'B34');
+    await user.tab();
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ general: { accentCustom: '#12ab34' } }]),
+    );
+
+    await user.clear(field);
+    await user.type(field, 'blue');
+    await user.tab();
+    expect(await screen.findByRole('alert')).toHaveTextContent('for example #3b82f6');
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(h.inputsOf('settings:update')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('paints the accent that app:info says when the window starts', async () => {
+    const h = await startController({ info: makeInfo({ accent: '#ff5a5f' }) });
+    await waitFor(() =>
+      expect(document.documentElement.style.getPropertyValue('--bk-accent')).toBe('#ff5a5f'),
+    );
+    h.stop();
+    document.documentElement.removeAttribute('style');
+  });
+
+  it('paints the accent that the main process says when the choice is made, over the colors of the theme', async () => {
+    const h = await startController();
+    renderWithController(<GeneralSection />, h.controller);
+    h.emit('theme:changed', { theme: 'dark', accent: '#2ea96b', seq: 2 });
+    expect(document.documentElement.style.getPropertyValue('--bk-accent')).toBe('#2ea96b');
+    h.emit('theme:changed', { theme: 'dark', accent: '#ffb300', seq: 3 });
+    expect(document.documentElement.style.getPropertyValue('--bk-accent')).toBe('');
     h.stop();
   });
 

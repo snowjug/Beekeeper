@@ -2,7 +2,7 @@
  * The words that ask for a workspace (TO-11): "start my writing workspace", "what is in my writing workspace", "list my workspaces", "save my windows as writing", "delete the writing workspace".
  * Read by rules, with no model. Pure: the text is the words of the user, already in lower case, and what comes out is what is asked of which workspace.
  */
-import { MAX_NAME } from './model';
+import { MAX_NAME } from './names';
 
 export type ParsedWorkspace =
   | { action: 'list' }

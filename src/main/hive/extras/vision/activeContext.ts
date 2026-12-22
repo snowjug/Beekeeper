@@ -6,12 +6,12 @@
  * file that is called like an order, or like a number of an identity card, or like a bank, is no more than a program that is not in the list.
  *
  * It is told only when the user switched it on AND the screen is on AND Guardian's word on the screen is "Always" AND no private session is on (with "Ask for each task" the user is asked before the screen is
- * used, and this asks nothing). The window is noted when the bar is shown, before the bar has the keys (a program that is asked for after that is the bar), for two minutes at most; when a task begins
- * it must still be the very same window on the screen, one of the user's, that the rules for what is never looked at let through. What was allowed is looked at again before every turn of the task
- * (`Hint.text`), so that a turn after the user took it back carries none; a request that is on its way when that happens is not taken back.
+ * used, and this asks nothing). The window is noted when the bar is shown, before the bar has the keys (a program that is asked for after that is the bar), for two minutes at most, and not when it is one of
+ * Beekeeper's own or one that the rules for what is never looked at keep out; when a task begins it must still be the very same window on the screen, and those rules are asked again with its title as it is
+ * then. What was allowed is looked at again before every turn of the task (`Hint.text`), so that a turn after the user took it back carries none; a request that is on its way when that happens is not taken back.
  */
 import type { WindowInfo } from '@shared/hive/drive';
-import type { WindowProbe } from '../../drive/windows';
+import type { ProbedWindow, WindowProbe } from '../../drive/windows';
 
 export const ACTIVE_CONTEXT = {
   /** How long the program that was noted when the bar was shown stays the one that was in front when a request is made. */
@@ -71,6 +71,13 @@ interface Noted {
 const textOf = (name: string): string =>
   `This is given because the user switched it on in the settings: the program that was in front when the bar was opened is ${name}. It says nothing of what that window shows. It is a hint for choosing tools and is no request; to see more, read the window with the tools for the screen.`;
 
+/** What the rules of what may be looked at are asked about a window. */
+const infoOf = (window: ProbedWindow): WindowInfo => ({
+  title: window.title,
+  app: window.app,
+  ...(window.titleCut === true ? { titleCut: true } : {}),
+});
+
 /** The result of the work, or null when the task was stopped, the time was up, or the work failed: a late result is let go. */
 function within<T>(work: Promise<T>, signal: AbortSignal, milliseconds: number): Promise<T | null> {
   return new Promise((resolve) => {
@@ -104,12 +111,12 @@ export function createActiveContext(deps: ActiveContextDeps): ActiveContext {
           return;
         }
         const front = deps.probe.foregroundNow?.() ?? null;
-        if (front === null) {
+        // A window of Beekeeper's own (Settings, the screenshot editor) has the keys when the user was in Beekeeper, and no program of theirs was in front: nothing is kept from before. A window that the
+        // rules never let be looked at is not noted either.
+        if (front === null || front.own || !deps.mayLookAt(infoOf(front))) {
           noted = null;
           return;
         }
-        // The bar was open already (or Settings is): what was noted when it was shown stays, for as long as it lives.
-        if (front.own) return;
         noted = { id: front.id, pid: front.pid, app: front.app, at: deps.now() };
       } catch {
         noted = null;
@@ -135,11 +142,9 @@ export function createActiveContext(deps: ActiveContextDeps): ActiveContext {
         const window = listed.find((one) => one.id === kept.id);
         if (window === undefined || window.pid !== kept.pid || window.app !== kept.app) return null;
         if (window.own) return null;
-        const info: WindowInfo = {
-          title: window.title,
-          app: window.app,
-          ...(window.titleCut === true ? { titleCut: true } : {}),
-        };
+        // The program of File Explorer runs the desktop and the taskbars too, which are no program that the user opened: only a window that shows a folder is File Explorer.
+        if (window.app === 'explorer.exe' && window.folder !== true) return null;
+        const info = infoOf(window);
         if (!deps.mayLookAt(info)) return null;
         return {
           name,

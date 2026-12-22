@@ -58,6 +58,8 @@ const TASKS = [
   'walk me through changing the font size in Notepad',
   'walk me through saving this file as a PDF',
   'highlight the Save button',
+  // VI-12: the check of the program that was in front.
+  'check which program I was just in and say it in one word, without looking at the screen',
 ] as const;
 
 describe('the requests of the Windows checks that are tasks', () => {

@@ -19,6 +19,7 @@ import { makeOrganizePlan, type PlanEnv } from './plan';
 import type { FileOpsPort } from './ports';
 import { makeRenamePlan } from './renamePlan';
 import type { PlanStore } from './store';
+import { surveyFolder, type FolderSurvey } from './survey';
 import type { FilePlan, PlanKind, UndoBatch } from './types';
 
 export const MAX_MOVES = 500;
@@ -84,6 +85,7 @@ export type PlanRefusal =
   | 'session-ended'
   | 'stopped';
 export type PlanOutcome = { ok: true; plan: FilePlan } | Refused<PlanRefusal>;
+export type SurveyOutcome = { ok: true; survey: FolderSurvey } | Refused<PlanRefusal>;
 
 export type ApplyRefusal =
   | 'missing'
@@ -95,6 +97,7 @@ export type ApplyRefusal =
   | 'moved'
   | 'not-local'
   | 'no-record'
+  | 'session-ended'
   | 'stopped'
   | 'failed';
 export type ApplyOutcome = ({ ok: true } & Applied) | Refused<ApplyRefusal>;
@@ -124,20 +127,40 @@ export interface LastChange {
   files: number;
 }
 
+/** What is known of whoever asks for a plan or for it to be done. */
+export interface Asker {
+  /**
+   * It is private for good (a task that began in a private session, or was told something in one): what it changes is not kept on the disk, and once no private session is on it may begin
+   * nothing, since whatever it changed then would be written down as the change of no session.
+   */
+  privateTask?: boolean;
+}
+
 export interface FileChanges {
   /** Looks at the folder and says what would be moved where. Changes nothing; a plan that moves something is kept for `owner`. */
   plan(
     request: { folder: string; strategy: Strategy },
     owner: string,
     signal: AbortSignal,
+    asker?: Asker,
   ): Promise<PlanOutcome>;
   /**
    * Looks at the folder and says what the names of its files would come to. Changes nothing; a plan that renames something is kept for `owner`. The request is checked again here, whoever made
    * it: what is not a request that the schema takes is `bad-request`.
    */
-  planRename(request: RenameRequest, owner: string, signal: AbortSignal): Promise<PlanOutcome>;
+  planRename(
+    request: RenameRequest,
+    owner: string,
+    signal: AbortSignal,
+    asker?: Asker,
+  ): Promise<PlanOutcome>;
+  /**
+   * Looks at the folder once and says what each way of sorting would do with it. Changes nothing and keeps nothing, so that read-only mode is no reason to refuse it (the switch and the
+   * permission to use files are).
+   */
+  survey(folder: string, signal: AbortSignal): Promise<SurveyOutcome>;
   /** Does what the plan says, once, if its owner claims it. */
-  apply(planId: string, owner: string, signal: AbortSignal): Promise<ApplyOutcome>;
+  apply(planId: string, owner: string, signal: AbortSignal, asker?: Asker): Promise<ApplyOutcome>;
   /**
    * Puts back what the change `batchId` moved, and only while it is still the last one: a yes is for the change that the user was asked about, and when another change was made
    * since (or this one was put back by another question) it is for no other, whatever it would have put back.
@@ -183,6 +206,15 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
     newId: deps.newId,
     hold: deps.hold,
     saveEvery: deps.limits?.saveEvery ?? SAVE_EVERY,
+  };
+
+  /**
+   * Where a request is made, as the session is now. A private task whose private session is over is of no session that there is, and nothing may be begun for it (null); one that asks while a
+   * private session is on (its own, or a later one) is kept in memory only, as that session keeps it.
+   */
+  const originOf = (asker: Asker | undefined): JournalOrigin | null => {
+    const origin = deps.journal.origin();
+    return asker?.privateTask === true && !origin.private ? null : origin;
   };
 
   /** The folder of the user that has the name, or undefined. */
@@ -250,9 +282,10 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
           };
     },
 
-    async plan(request, owner, signal) {
+    async plan(request, owner, signal, asker) {
       // Where the request is made, taken before anything is awaited (see `planIn`).
-      const origin = deps.journal.origin();
+      const origin = originOf(asker);
+      if (origin === null) return { ok: false, reason: 'session-ended' };
       const held = deps.hold();
       if (held !== null) return { ok: false, reason: 'held', held };
       const root = rootNamed(request.folder);
@@ -270,8 +303,41 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       );
     },
 
-    async planRename(request, owner, signal) {
-      const origin = deps.journal.origin();
+    async survey(folder, signal) {
+      // A look changes nothing: read-only mode is no reason to refuse it.
+      const held = deps.hold();
+      if (held !== null && held !== 'read-only') return { ok: false, reason: 'held', held };
+      const root = rootNamed(folder);
+      if (root === undefined) return { ok: false, reason: 'no-such-folder' };
+      try {
+        const checked = await checkRoot(ops, deps, root, null);
+        if (!checked.ok) {
+          return {
+            ok: false,
+            reason: checked.refusal === 'moved' ? 'unreadable' : checked.refusal,
+          };
+        }
+        const survey = await surveyFolder(
+          {
+            ops,
+            now: deps.now,
+            maxMoves: deps.limits?.moves ?? MAX_MOVES,
+            maxLooked: deps.limits?.looked ?? MAX_LOOKED,
+          },
+          root,
+          deps.rules?.() ?? [],
+          signal,
+        );
+        if (survey === 'stopped' || survey === 'unreadable') return { ok: false, reason: survey };
+        return { ok: true, survey };
+      } catch (error) {
+        return { ok: false, reason: 'unreadable', message: message(error) };
+      }
+    },
+
+    async planRename(request, owner, signal, asker) {
+      const origin = originOf(asker);
+      if (origin === null) return { ok: false, reason: 'session-ended' };
       const held = deps.hold();
       if (held !== null) return { ok: false, reason: 'held', held };
       // Whoever made the request (the words of the bar, the arguments of a task), it is held to the schema here.
@@ -284,11 +350,12 @@ export function createFileChanges(deps: FileChangesDeps): FileChanges {
       );
     },
 
-    apply(planId, owner, signal) {
+    apply(planId, owner, signal, asker) {
       // Where the change comes from, taken as it is asked for and before anything is awaited: a private session that ends during the looks that come first does not leave its files in a record
       // that is written.
-      const origin = deps.journal.origin();
+      const origin = originOf(asker);
       return alone(async (): Promise<ApplyOutcome> => {
+        if (origin === null) return { ok: false, reason: 'session-ended' };
         // Asked before the plan is claimed, so that a plan is not lost to a reason that goes away (read-only mode that is turned off, a stop that was a moment ago).
         const held = deps.hold();
         if (held !== null) return { ok: false, reason: 'held', held };
