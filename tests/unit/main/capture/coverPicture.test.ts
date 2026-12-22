@@ -86,7 +86,9 @@ describe('app.ts', () => {
     expect(app).toContain('microphoneAllowed: () => settings.get().voice.microphoneAllowed,');
     expect(app).toContain('microphoneGranted: (contentsId) => microphoneGrants.add(contentsId),');
     expect(app).toContain(
-      "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); windows.send('assistant', 'assistant:stopListening', { submit: false }); revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers }); }",
+      "if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) { features?.dictation.cancel('mic-off'); revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers }); }",
     );
+    // No stop of the bar is sent for it: that would end an answer being read, which the bar's own settings listener leaves.
+    expect(app).not.toMatch(/microphoneAllowed\) \{[^}]*assistant:stopListening/);
   });
 });
