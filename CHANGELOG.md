@@ -480,7 +480,7 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   fixes it carried out, to a new file in `Documents\Beekeeper\Reports`, after Guardian has asked (it is a file that is written, so read-only mode and "Suggest only" refuse it). The report has the
   findings and the evidence in the same plain words as the answer, in blocks that nothing in them is read as Markdown, and says that it is a record and no proof. It holds names of programs and services
   of your PC, so look at it before you send it to anyone; Beekeeper never sends or deletes it. Nothing is saved in a private session, and a request that has nothing checked (or whose findings were forgotten)
-  says so. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
+  says so. It is not written either when Stop, read-only mode, "Suggest only", the doctor's switch or a private session comes between the question and the file. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it

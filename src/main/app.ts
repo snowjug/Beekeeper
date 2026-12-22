@@ -19,7 +19,7 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
-import { isOffLimits } from '@shared/guardian/policy';
+import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import { changedBees } from '@shared/hive/agents/custom';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
@@ -902,6 +902,8 @@ export function bootstrap(mainDir: string): AppContext {
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
     documents: () => app.getPath('documents'),
+    privateNow: () => privateSession.isOn(),
+    mayChange: () => !isGuideOnly(settings.get().guardian),
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.

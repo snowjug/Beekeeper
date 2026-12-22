@@ -2,9 +2,15 @@
  * The saved report (DO-15) as the Queen has it: asked for, the checks are made, Guardian asks before the file is written, and what is written is what was checked; nothing is saved in a
  * private session, after a "no", before a check, or once what was found is forgotten.
  */
+import { mkdtemp, rm } from 'node:fs/promises';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
+import { isGuideOnly } from '@shared/guardian/policy';
 import { QUEEN_ONLY_TOOLS } from '@shared/hive/agents/kits';
 import { wantsDoctor } from '@shared/hive/doctor/intent';
+import type { Settings } from '@shared/settings';
+import { createReportStore, DISK_REPORT_FILES } from '@main/doctor/reportStore';
 import { createDoctorTools } from '@main/hive/doctor/tools';
 import type { ReportStore } from '@main/hive/doctor/ports';
 import { queenWorld } from '../agents/support/queen';
@@ -15,11 +21,11 @@ const FOLDER = 'C:\\Users\\me\\Documents\\Beekeeper\\Reports';
 
 function world(
   turns: readonly Turn[],
-  extra: { folder?: string; isPrivate?: boolean; fail?: boolean } = {},
+  extra: { folder?: string; isPrivate?: boolean; fail?: boolean; store?: ReportStore } = {},
 ) {
   const s = setup();
   const saved: Array<{ name: string; text: string }> = [];
-  const reports: ReportStore = {
+  const reports: ReportStore = extra.store ?? {
     folder: () => extra.folder ?? FOLDER,
     save: (name, text_) => {
       if (extra.fail === true) return Promise.reject(new Error('the disk is full'));
@@ -27,12 +33,24 @@ function world(
       return Promise.resolve(`${extra.folder ?? FOLDER}\\${name}`);
     },
   };
+  /** A private session that begins after the request, which its own privacy does not know of. */
+  const session = { private: false };
+  const late: { settings?: Settings } = {};
   const built = queenWorld({
     turns,
     ...(extra.isPrivate === undefined ? {} : { isPrivate: extra.isPrivate }),
-    families: [createDoctorTools({ service: s.service, enabled: () => s.state.enabled, reports })],
+    families: [
+      createDoctorTools({
+        service: s.service,
+        enabled: () => s.state.enabled,
+        reports,
+        privateNow: () => session.private,
+        mayChange: () => late.settings === undefined || !isGuideOnly(late.settings.guardian),
+      }),
+    ],
   });
-  return { ...built, s, saved };
+  late.settings = built.settings;
+  return { ...built, s, saved, session };
 }
 
 const REQUEST = 'why is my pc slow, and save a report of what you found';
@@ -107,6 +125,69 @@ describe('a report of what the doctor found', () => {
     await late.say(REQUEST);
     expect(late.saved).toEqual([]);
     expect(late.requests.at(-1)?.messages.map(textOf).join('\n')).toContain('is forgotten now');
+  });
+
+  // c-sec 075047 F1: what may be written is asked again right before the file is made, not only when the question was answered.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['Stop is pressed', (w) => w.stop.trigger('ui')],
+    ['read-only mode is switched on', (w) => (w.settings.guardian.readOnly = true)],
+    ['“Suggest only” is switched on', (w) => (w.settings.guardian.autonomy = 'suggest')],
+    ['the doctor is switched off', (w) => (w.s.state.enabled = false)],
+    ['a private session begins', (w) => (w.session.private = true)],
+  ])('makes no file when %s while the folder is looked at', async (_, happens) => {
+    const documents = await mkdtemp(join(tmpdir(), 'beekeeper-report-'));
+    try {
+      const made: string[] = [];
+      const settled: Array<Promise<unknown>> = [];
+      let looked = false;
+      const late: { w?: ReturnType<typeof world> } = {};
+      const disk = createReportStore({
+        documents: () => documents,
+        files: {
+          ...DISK_REPORT_FILES,
+          lstat: (path) => {
+            if (!looked && late.w !== undefined) {
+              looked = true;
+              happens(late.w);
+            }
+            return DISK_REPORT_FILES.lstat(path);
+          },
+          create: (path) => {
+            made.push(path);
+            return DISK_REPORT_FILES.create(path);
+          },
+        },
+      });
+      const store: ReportStore = {
+        folder: () => disk.folder(),
+        save: (name, text_, guard) => {
+          const saving = disk.save(name, text_, guard);
+          // A stop ends the task before the write is over: it is waited for here.
+          settled.push(saving.catch(() => undefined));
+          return saving;
+        },
+      };
+      late.w = world([asks('check_pc', {}), asks('save_report', {}), says('No.')], { store });
+      await late.w.say(REQUEST);
+      await Promise.all(settled);
+      expect(looked).toBe(true);
+      expect(made).toEqual([]);
+    } finally {
+      await rm(documents, { recursive: true, force: true });
+    }
+  });
+
+  // c-sec 075047 F2: a private session that begins while the question is up.
+  it('is not written when a private session begins while the user is asked', async () => {
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('No.')]);
+    w.approvals.autoAnswer = null;
+    w.approvals.onAsk = (asked) => {
+      if (asked.prompt.title.startsWith('Save')) w.session.private = true;
+      asked.answer('approved');
+    };
+    await w.say(REQUEST);
+    expect(w.saved).toEqual([]);
+    expect(last(w)).toContain('In a private session nothing is saved');
   });
 
   it('says when the folder is one that OneDrive syncs', async () => {
