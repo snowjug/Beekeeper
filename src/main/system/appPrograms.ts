@@ -51,7 +51,7 @@ export function programOfShortcutTarget(target: string): string | null {
  * Programs that start whatever their arguments say: File Explorer opens a program as it opens a folder, `rundll32` runs
  * a function of a library, a script host a script, `msiexec` an installer. A shortcut to one of them starts what is in
  * the arguments of the shortcut, which are not read, so what it starts is not told by where it leads. The shells are not
- * here: the list of programs that are never touched holds them as they are.
+ * here: the list of programs that are never touched holds them as they are (see `hidesWhatItRuns`).
  */
 const STARTS_WHAT_IT_IS_TOLD: ReadonlySet<string> = new Set([
   'explorer',
@@ -75,6 +75,20 @@ const STARTS_WHAT_IT_IS_TOLD: ReadonlySet<string> = new Set([
 /** Whether a program, named as `programOfShortcutTarget` names it, starts whatever its arguments say. */
 export function startsWhatItIsTold(program: string): boolean {
   return STARTS_WHAT_IT_IS_TOLD.has(program);
+}
+
+/** The shells of Windows: they run the commands of their arguments, and the scripts that they are given. */
+const SHELLS: ReadonlySet<string> = new Set(['cmd', 'powershell', 'pwsh']);
+
+/**
+ * Whether what a shortcut runs is not told by where it leads, so that the shortcut is not taken for the program: a program that starts what it is told; a shell with arguments of its own, which are not read ("Developer
+ * Command Prompt" is not "cmd"); and a file that a shell runs (a batch file), whose words are what is done. A shortcut to PowerShell 7 itself is the exception: Windows has no built-in app for it, and its own shortcut
+ * is how it is started (the workspaces take it only when its name says so).
+ */
+export function hidesWhatItRuns(program: string, target: string): boolean {
+  if (startsWhatItIsTold(program)) return true;
+  if (!SHELLS.has(program)) return false;
+  return program !== 'pwsh' || !/\.exe$/i.test(target.trim());
 }
 
 export function programsOf(app: string): string[] {

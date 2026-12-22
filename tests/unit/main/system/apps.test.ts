@@ -654,10 +654,43 @@ describe('findAppsByProgram', () => {
     expect(matches[2]?.score).toBe(0.5);
   });
 
-  it('goes by where a shortcut leads and not by what it is called: a shortcut called Word that leads to the command interpreter starts that', async () => {
-    const { api } = startMenu({ files: [`${MENU}\\Word.lnk`, CMD], readShortcut: () => CMD });
+  it('goes by where a shortcut leads and not by what it is called: a shortcut called Word that leads to the browser starts that', async () => {
+    const { api } = startMenu({ files: [`${MENU}\\Word.lnk`, CHROME], readShortcut: () => CHROME });
     expect(await api.findAppsByProgram('winword')).toEqual([]);
-    expect(namesOf(await api.findAppsByProgram('cmd'))).toEqual(['Word']);
+    expect(namesOf(await api.findAppsByProgram('chrome'))).toEqual(['Word']);
+  });
+
+  const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+  it.each([
+    ['a batch file', 'C:\\scripts\\deploy.bat', 'cmd'],
+    ['the command interpreter, with arguments that are not read', CMD, 'cmd'],
+    ['Windows PowerShell, with arguments that are not read', POWERSHELL, 'powershell'],
+    ['a script that Windows opens in PowerShell', 'C:\\scripts\\backup.ps1', 'powershell'],
+  ])(
+    'leaves out a shortcut to %s when the apps that start a shell are asked for, and still opens it by its name',
+    async (_what, target, program) => {
+      const link = `${MENU}\\Shell Tool.lnk`;
+      const { api, spawnDetached } = startMenu({
+        files: [link, target],
+        readShortcut: () => target,
+        programForFile: () => Promise.resolve('powershell'),
+      });
+      expect(await api.findAppsByProgram(program)).toEqual([]);
+      const [match] = await api.findApps('shell tool');
+      expect(match?.app).toMatchObject({ program, opaque: true });
+      await api.launchApp(match?.app as InstalledApp);
+      expect(spawnDetached).toHaveBeenCalledWith(PATHS.explorer, [link]);
+    },
+  );
+
+  it('finds PowerShell 7 by its program: Windows has no built-in app for it, and its own shortcut is how it starts', async () => {
+    const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+    const { api } = startMenu({
+      files: [`${MENU}\\PowerShell 7 (x64).lnk`, pwsh],
+      readShortcut: () => pwsh,
+    });
+    expect(namesOf(await api.findAppsByProgram('pwsh'))).toEqual(['PowerShell 7 (x64)']);
   });
 
   it('leaves out a shortcut that starts what its arguments say (Explorer itself, a script host): what it starts is not known, and it takes no place of one that does', async () => {
@@ -708,14 +741,14 @@ describe('findAppsByProgram', () => {
   it('reads the Start menu again when the list of apps is scanned again: a shortcut that was changed is not taken for what it was', async () => {
     const where = { target: WORD };
     const { api } = startMenu({
-      files: [`${MENU}\\Word.lnk`, WORD, CMD],
+      files: [`${MENU}\\Word.lnk`, WORD, CHROME],
       readShortcut: () => where.target,
     });
     expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
-    where.target = CMD;
+    where.target = CHROME;
     await api.refreshApps();
     expect(await api.findAppsByProgram('winword')).toEqual([]);
-    expect(namesOf(await api.findAppsByProgram('cmd'))).toEqual(['Word']);
+    expect(namesOf(await api.findAppsByProgram('chrome'))).toEqual(['Word']);
   });
 
   it('waits for the packaged apps only when nothing else starts the program, and gives up on a list that never comes', async () => {

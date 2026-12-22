@@ -208,18 +208,25 @@ const KEYS = new Set(['id', 'name', 'items']);
 type Resolved = { kind: 'launch'; match: AppMatchRef } | { kind: 'unclear' } | { kind: 'none' };
 
 /**
- * The app among those that start a program that is the one to open: the only one, or the one whose name also fits the program clearly (the apps that a program is started by are often more than one: a browser has a shortcut for
- * each web app that it made). `unclear` when it cannot be told, and `none` when no app starts it.
+ * The app among those that start a program that is the one to open: the one whose name also fits the program clearly (the apps that a program is started by are often more than one: a browser has a shortcut for
+ * each web app that it made), and the only one too, as a shortcut may start the program with arguments of its own. `unclear` when several start it and none is clearly the one, and `none` when no app starts it, or the
+ * only one that does is not called for it: what is called so is then looked for.
  */
 function startedBy(program: string, starting: readonly AppMatchRef[]): Resolved {
-  const [first] = starting;
-  if (first === undefined) return { kind: 'none' };
-  if (new Set(starting.map(({ app }) => app.key)).size === 1)
-    return { kind: 'launch', match: first };
+  if (starting.length === 0) return { kind: 'none' };
   const decision = decideLaunch(program, starting);
-  return decision.kind === 'launch'
-    ? { kind: 'launch', match: decision.match }
-    : { kind: 'unclear' };
+  if (decision.kind === 'launch') return { kind: 'launch', match: decision.match };
+  return starting.length === 1 ? { kind: 'none' } : { kind: 'unclear' };
+}
+
+/**
+ * The app that a program that was seen in a window is kept by the name of: the one that would be opened for it, else the only one that starts it, however little its name says of the program (the window was seen, and
+ * the person reads the name that is kept).
+ */
+function seenAs(program: string, starting: readonly AppMatchRef[]): AppMatchRef | undefined {
+  const chosen = startedBy(program, starting);
+  if (chosen.kind === 'launch') return chosen.match;
+  return chosen.kind === 'none' ? starting[0] : undefined;
 }
 
 /**
@@ -370,15 +377,13 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
   ): Promise<WorkspaceItem> {
     if (item.kind !== 'app') return item;
     try {
-      const chosen = startedBy(item.app, await ports.findAppsByProgram(item.app, APP_LOOKUP_LIMIT));
-      if (chosen.kind !== 'launch' || !tellsProgram(chosen.match.app)) return item;
-      const { name } = chosen.match.app;
+      const match = seenAs(item.app, await ports.findAppsByProgram(item.app, APP_LOOKUP_LIMIT));
+      if (match === undefined || !tellsProgram(match.app)) return item;
+      const { name } = match.app;
       const renamed = WorkspaceItemSchema.safeParse({ ...item, app: name });
       if (!renamed.success) return item;
       const again = await appNamed(name, ports);
-      return again.kind === 'launch' && sameApp(again.match.app, chosen.match.app)
-        ? renamed.data
-        : item;
+      return again.kind === 'launch' && sameApp(again.match.app, match.app) ? renamed.data : item;
     } catch {
       return item;
     }

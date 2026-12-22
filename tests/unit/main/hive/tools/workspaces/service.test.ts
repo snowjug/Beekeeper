@@ -320,31 +320,61 @@ describe('starting a workspace', () => {
     expect(named.open.launched).toEqual(['Word']);
   });
 
-  it('opens the app that is the only one to start the program, however little its name says of it, and the one whose name also fits when several do', async () => {
+  it('opens the app that starts the program whose name also fits when several do', async () => {
     const world = workspacesWorld({
-      workspaces: [
-        workspace(
-          'Work',
-          [
-            { kind: 'app', app: 'devenv' },
-            { kind: 'app', app: 'chrome' },
-          ],
-          1,
-        ),
-      ],
+      workspaces: [workspace('Work', [{ kind: 'app', app: 'chrome' }], 1)],
     });
-    world.open.programs.set('devenv', [found(shortcut('Visual Studio 2022', 'devenv'), 0.5)]);
     world.open.programs.set('chrome', [
       found(shortcut('Google Chrome', 'chrome'), 0.98),
       found(shortcut('Gmail', 'chrome'), 0.5),
       found(shortcut('YouTube', 'chrome'), 0.5),
     ]);
     const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+    expect(world.open.launched).toEqual(['Google Chrome']);
+  });
+
+  it('does not take the only app that starts a program for it when its name does not say so: what is called so is opened, and nothing when there is none', async () => {
+    const world = workspacesWorld({
+      workspaces: [
+        workspace(
+          'Work',
+          [
+            { kind: 'app', app: 'cmd' },
+            { kind: 'app', app: 'devenv' },
+          ],
+          1,
+        ),
+      ],
+    });
+    world.open.programs.set('cmd', [found(shortcut('Deploy', 'cmd'), 0.5)]);
+    world.open.apps.set('cmd', [found(shortcut('Command Prompt', 'cmd'), 0.98)]);
+    world.open.programs.set('devenv', [found(shortcut('Visual Studio 2022', 'devenv'), 0.5)]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
     expect(outcome).toMatchObject({
       ok: true,
-      items: [{ result: 'opened' }, { result: 'opened' }],
+      items: [{ result: 'opened' }, { result: 'not-found' }],
     });
-    expect(world.open.launched).toEqual(['Visual Studio 2022', 'Google Chrome']);
+    expect(world.open.queries).toEqual(['cmd', 'devenv']);
+    expect(world.open.launched).toEqual(['Command Prompt']);
+  });
+
+  it('keeps a window by the name of the only app that starts its program, however little the name says of it, and opens that app by that name', async () => {
+    const world = workspacesWorld({
+      windows: [listed('1', 'devenv.exe', snapRect(FULL.work, 'left'))],
+    });
+    const studio = shortcut('Visual Studio 2022', 'devenv');
+    world.open.programs.set('devenv', [found(studio, 0.5)]);
+    world.open.apps.set('visual studio 2022', [found(studio, 1)]);
+    const made = await world.service.capture('Work', world.open, world.signal);
+    expect(made).toMatchObject({
+      ok: true,
+      workspace: { items: [{ kind: 'app', app: 'Visual Studio 2022', slot: 'left' }] },
+    });
+    if (!made.ok) throw new Error('The workspace was not made.');
+    const outcome = await world.service.start(made.workspace.id, world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+    expect(world.open.launched).toEqual(['Visual Studio 2022']);
   });
 
   it('says that more than one app comes to a program that two apps start alike, and opens none of them, whatever the names say of it', async () => {

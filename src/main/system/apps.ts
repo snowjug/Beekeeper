@@ -3,7 +3,7 @@ import type { Logger } from '@shared/logger';
 import { aliasesRunningAs, displayNameFor, type AppAlias } from './appAliases';
 import { AppIndex } from './appIndex';
 import { MIN_APP_SCORE, compareMatches, rankApps, scoreForProgram } from './appRanking';
-import { programOfShortcutTarget, startsWhatItIsTold } from './appPrograms';
+import { hidesWhatItRuns, programOfShortcutTarget } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
@@ -146,9 +146,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * it with. Null when that is not known: the shortcut cannot be read, or leads to something that is not looked at (a
    * share, a link, which may lead to a share, a path that leads nowhere, an address: nothing is looked at through them
    * before anyone was asked) or to something that Windows cannot say a program for. A program that is not known is asked
-   * about, never allowed on the word of a name. A program that starts whatever its arguments say (Explorer itself, a script
-   * host) is the program that it is, and is told apart as `opaque`: the arguments of a shortcut are not read, so what it
-   * starts is not known either.
+   * about, never allowed on the word of a name. A shortcut that does not tell what it runs (see `hidesWhatItRuns`: Explorer
+   * itself, a script host, a shell, a batch file) is the program that it is, and is told apart as `opaque`: the arguments
+   * of a shortcut are not read, so what it starts is not known either.
    */
   async function leadOfShortcut(path: string): Promise<Lead> {
     const notKnown = { program: null, opaque: false };
@@ -164,11 +164,11 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     if (kind === 'folder') return { program: 'explorer', opaque: false };
     if (kind !== 'file') return notKnown;
     const program = programOfShortcutTarget(target);
-    if (program !== null) return { program, opaque: startsWhatItIsTold(program) };
-    // A file that opens in a script host is started by the host, which does what the file says, as it does for a shortcut to the host
+    if (program !== null) return { program, opaque: hidesWhatItRuns(program, target) };
+    // A file that opens in a script host or a shell is started by it, which does what the file says, as it does for a shortcut to the host
     // itself: the program that Windows names is held to the same.
     const opens = await programOfFile(target);
-    return { program: opens, opaque: opens !== null && startsWhatItIsTold(opens) };
+    return { program: opens, opaque: opens !== null && hidesWhatItRuns(opens, target) };
   }
 
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
@@ -194,7 +194,7 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
   }
 
   /**
-   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads (one that starts whatever its arguments say tells nothing), a built-in app by the
+   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads (one that does not tell what it runs is left out), a built-in app by the
    * program that its entry says shows its windows, and a packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program).
    */
   async function starts(

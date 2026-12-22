@@ -68,6 +68,59 @@ function installed() {
 const startedWith = (spawned: ReturnType<typeof installed>['spawned']) =>
   spawned.mock.calls.map(([file, args]) => ({ file, args }));
 
+describe('a shell that a workspace names, over the real list of apps', () => {
+  const SYSTEM32 = 'C:\\Windows\\System32';
+  const POWERSHELL = `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`;
+
+  /** A PC whose Start menu has one shortcut, which leads to `target`. */
+  function withShortcut(name: string, target: string) {
+    const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
+    const link = `${MENU}\\${name}.lnk`;
+    const api = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached: spawned,
+      fs: createMemoryFs([link, target, `${SYSTEM32}\\cmd.exe`, POWERSHELL]),
+      env: ENV,
+      paths: PATHS,
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 4242,
+      readShortcut: (path) => (path === link ? target : null),
+      programForFile: () => Promise.resolve('powershell'),
+    });
+    const ports: OpenPorts = {
+      findApps: (query, limit) => api.findApps(query, limit),
+      findAppsByProgram: (program, limit) => api.findAppsByProgram(program, limit),
+      launchApp: (app, signal, lastLook) => api.launchApp(app, signal, lastLook),
+      openFile: () => Promise.resolve({ ok: true, value: true }),
+      openUrl: () => Promise.resolve(true),
+    };
+    return { ports, spawned };
+  }
+
+  it.each([
+    ['cmd', 'Deploy', 'C:\\scripts\\deploy.bat', `${SYSTEM32}\\cmd.exe`],
+    ['cmd', 'VS Command Prompt', `${SYSTEM32}\\cmd.exe`, `${SYSTEM32}\\cmd.exe`],
+    ['powershell', 'My PowerShell', POWERSHELL, POWERSHELL],
+    ['powershell', 'Backup', 'C:\\scripts\\backup.ps1', POWERSHELL],
+  ])(
+    'opens the shell of Windows for "%s", and not the shortcut "%s" that runs what it was given in it',
+    async (app, name, target, shell) => {
+      const pc = withShortcut(name, target);
+      const world = workspacesWorld({
+        workspaces: [workspace('Writing', [{ kind: 'app', app }], 1)],
+      });
+      const started = await world.service.start(idOf(1), pc.ports, world.signal);
+      expect(started).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
+      expect(startedWith(pc.spawned)).toEqual([
+        { file: PATHS.cmd, args: ['/d', '/s', '/c', `"start "" "${shell}""`] },
+      ]);
+    },
+  );
+});
+
 describe('the workspace that the windows on the screen make, over the real list of apps', () => {
   const left = snapRect(FULL.work, 'left');
   const right = snapRect(FULL.work, 'right');

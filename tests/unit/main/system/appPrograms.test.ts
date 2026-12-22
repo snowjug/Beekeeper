@@ -1,6 +1,11 @@
 import { describe, expect, it } from 'vitest';
 import { BUILTIN_BLOCKED_APPS, isBuiltinBlockedApp } from '@shared/guardian/policy';
-import { programOfShortcutTarget, programsOf, startsWhatItIsTold } from '@main/system/appPrograms';
+import {
+  hidesWhatItRuns,
+  programOfShortcutTarget,
+  programsOf,
+  startsWhatItIsTold,
+} from '@main/system/appPrograms';
 
 describe('a program that starts what it is told', () => {
   it.each(['explorer', 'rundll32', 'wscript', 'msiexec'])(
@@ -16,6 +21,33 @@ describe('a program that starts what it is told', () => {
       expect(startsWhatItIsTold(program)).toBe(false);
     },
   );
+});
+
+describe('a shortcut that does not tell what it runs', () => {
+  const POWERSHELL = 'C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe';
+
+  it.each([
+    ['cmd', 'C:\\Windows\\System32\\cmd.exe'],
+    ['cmd', 'C:\\scripts\\deploy.bat'],
+    ['cmd', 'C:\\scripts\\DEPLOY.CMD'],
+    ['powershell', POWERSHELL],
+    ['powershell', 'C:\\scripts\\backup.ps1'],
+    ['pwsh', 'C:\\scripts\\backup.ps1'],
+    ['wscript', 'C:\\scripts\\clean.vbs'],
+    ['explorer', 'C:\\Windows\\explorer.exe'],
+  ])('is one that leads to %s by %s', (program, target) => {
+    expect(hidesWhatItRuns(program, target)).toBe(true);
+  });
+
+  it.each([
+    // Windows has no built-in app for PowerShell 7: its own shortcut is how it is started.
+    ['pwsh', 'C:\\Program Files\\PowerShell\\7\\pwsh.exe'],
+    ['pwsh', ' C:\\Program Files\\PowerShell\\7\\PWSH.EXE '],
+    ['notepad', 'C:\\Windows\\notepad.exe'],
+    ['code', 'C:\\notes\\todo.md'],
+  ])('is not one that leads to %s by %s', (program, target) => {
+    expect(hidesWhatItRuns(program, target)).toBe(false);
+  });
 });
 
 describe('the program that a shortcut starts', () => {
