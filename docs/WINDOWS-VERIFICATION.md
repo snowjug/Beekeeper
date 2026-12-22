@@ -962,12 +962,17 @@ numbers matter: write down what you hear, not only whether it passes. Do every s
     its end. Ask something else: that answer is not listened over either, and the conversation goes on and listens for the next
     request when the answer has been said.
 13. Say `no` or `stop` over an answer, short and loud, and stop talking at once (what you say is over before the answer is
-    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence. Write down
-    whether it was.
+    cut): it is heard as the next request all the same, and the conversation does not wait eight seconds in silence (not while
+    a sound of the page plays: step 15). Write down whether it was.
 14. Say a request of a few words (`what time is it`) over a loud answer, with the speakers, and look at the words that the bar
     shows for it: they are what you said, from the first word, and not words of the answer that came just before it (the
     recogniser is given up to 0.3 s of what the microphone heard before the voice was told, which is the echo of the answer). Write
     down every word of the answer that came in, and whether a headset changes it.
+15. Set a timer of ten seconds, then ask something with a long answer, so that the timer ends while the answer is spoken and listened
+    over: the chime does not cut the answer. While the chime plays and for a moment after (about three and a half seconds, then half a
+    second more while the detector warms up) nothing is listened for, so what you say over the answer then is not heard: that is
+    intended, and Esc and the button stop the answer at any time. After that, talking over the answer cuts it again. Write down how
+    long it was before your words were taken.
 
 ### LV-03: A conversation that listens again after every answer
 
@@ -1468,7 +1473,8 @@ Beekeeper opens, and only Windows shows how it looks, how large it is and what i
 1. Turn on **Keep tasks as workflows, and run them**. Ask for a task that goes well and has two steps that a workflow can have (`open Notepad and set the volume to 30`). When it is done, its card has the button
    **Keep as a workflow**. (A task that began while the switch was off, one that failed and one that was stopped have no button.)
 2. Press it. A window of Windows opens over the bar, headed with a question mark and **Save this workflow?**, and it says what is kept, the name that it will have after `Name:` on a line that begins with `| `, and each
-   step after `Step 1 of 2:` on lines that begin with `| `. Nothing is cut and no line runs off the window. The button that is lit, that Enter presses, is **Cancel**.
+   step after `Step 1 of 2:` on lines that begin with `| `. A line that was too wide goes on with lines that begin with `|+`, which keep the blank that they were broken at. Nothing is cut and no line runs off the
+   window. The button that is lit, that Enter presses, is **Cancel**.
 3. Press Enter: nothing is kept (Settings > Workflows lists none). Do it again and press Esc: nothing is kept. Again, and close the window by its box: nothing is kept. In all three the card says nothing.
 4. Again, and press **Save workflow**: the card says that it was kept (and has no button any more), and Settings > Workflows lists it, with its name, `2 steps`, `kept from a task` and how long ago. Ask for the
    same task again and keep it: the card says that it was kept, and the list still has one workflow, not two.
@@ -1482,7 +1488,8 @@ workflow, and was left out.`
 1. In Settings > Workflows press **Run: <name>**. A window of Windows opens over the Settings window and blocks it: you cannot press anything in Settings until it is closed. It is headed **Run this workflow?**, says
    that Guardian checks each step and that Esc stops it, names the workflow after `Workflow:`, and lists every step. **Cancel** is the lit button; Enter, Esc and the close box all cancel, and the page says nothing.
 2. Press **Run workflow**: the bar shows the task (the name of the workflow, the steps as they run) and the steps are done in order. If Guardian asks for a step (a volume change under **ask for risky steps**), the question
-   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then).
+   is the usual one. Nothing of the workflow is run before the button is pressed (watch Notepad: it does not open until then). Do it again with the bar away (not opened since the start of the app, and closed with Esc):
+   the bar comes up with the task, **Pause** and **Cancel**, does not listen, and stays when you click elsewhere; Esc still closes it and stops the run.
 3. While the window is open, ask the bar for another task, and press **Keep as a workflow** on a card: the bar says that a window is open already, and no second window opens. Say `stop`: the window closes by itself and
    nothing runs.
 4. The size: ask for a task of about ten steps (open ten different apps, and add a note of about 900 characters) and keep it, then press Run. The window comes in pages (**Run this workflow? (page 1 of 2)** and so
@@ -1490,7 +1497,7 @@ workflow, and was left out.`
    visible, at 100%, 150% and 200% scaling of Windows and with the text of Windows at its largest. A page that is taller than the screen is a failure of this check: write down the scaling and how many lines were cut
    off (the pages are sixteen lines of at most 64 characters, which a window of Windows is expected to hold: if it does not, the limits are in `src/main/workflows/confirmation.ts`). Only the last page has
    **Run workflow**. A task that would take more than twelve pages is not kept, and the card says that it is too long to confirm.
-5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| `: it is never a line without them.
+5. A name, a note or an address that holds a line break and words that look like a heading (`Step 9 of 9:` or `Run workflow`) is shown on lines that begin with `| ` or `|+`: it is never a line without them.
 6. Begin a private session while the window is open (the lock button in the bar): the window closes and nothing runs. Press **Run** in a private session: the page says that a private session is on and shows no window.
 7. Turn on **Keep a history of the runs**, run a workflow and open `%APPDATA%\Beekeeper\workflows\workflow-history.json`: one run, with the id of the workflow, its digest, times, `"ending":"done"` and a step for each
    step of it with `"result":"done"`. No name, note, address or answer is in it. Run it again and stop it in the middle: the run is there with `"ending":"stopped"` and the steps after the one that was stopped are `"not-reached"`.
@@ -1515,7 +1522,8 @@ workflow, and was left out.`
    **Start the workflows again?** and **Cancel** is lit. Press **Start again**: the list is empty and a workflow can be kept again; the file as it was is in the folder as `workflows.json.<time>-<n>.old` (it is moved there and never deleted).
 9. Quit Beekeeper, hold `workflows.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflows.json",'Open','Read','None')` in PowerShell), start Beekeeper and open the page: it says
    that another program has the file open, lists nothing and has no **Repair…** and no **Start again…** (a file that was read once is not read again until Beekeeper starts, so the lock is only seen from a start). Let go
-   (`$h.Close()`) and open the page again: the list is there.
+   (`$h.Close()`) and open the page again: the list is there. Turn **Keep tasks as workflows** off with a workflow kept: the list stays, with **Delete**, **Delete all…** (and **Undo…** after a run) and without **Run**, **Export…** and
+   **Import a workflow…**; delete it: the page says that no workflow is kept.
 10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
     rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 

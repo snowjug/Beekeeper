@@ -305,13 +305,14 @@ All notable changes to Beekeeper are documented here. The format follows
   page has a **Run** button for each workflow (with fields for what its parameters ask), and pressing it opens a window of Windows that shows every step as
   its tool says it, in as many pages as it takes and without cutting any of it (a workflow that would take more than twelve pages is not run), with
   **Cancel** as the button that Enter, Esc and the close box press: only the button that does the thing, in the last page, starts it. What the workflow
-  wrote (its name, a note, an address) is shown on lines that begin with `| `, so that it cannot be mistaken for what Beekeeper says. One such window is
+  wrote (its name, a note, an address) is shown on lines that begin with `| ` (`|+` where a line goes on), so that it cannot be mistaken for what Beekeeper says. One such window is
   open at a time for the whole app; Esc, `stop`, a private session or turning the workflows off closes it, and a workflow that was changed or deleted
   meanwhile is not run: what was shown is compared with what is there in the same instant in which the run begins. Every step then goes through Guardian
   as any other step does, under the ceiling of the workflow, and the audit log says only the id of the workflow and "Workflow step 3: set_volume". A
   history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
   is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
-  `docs/WINDOWS-VERIFICATION.md`.
+  `docs/WINDOWS-VERIFICATION.md`. A run that is started from the page brings the bar up with its card, **Pause** and **Cancel**, without listening, also
+  when the bar was away.
 - **Settings > Workflows lists what the runs came to, and the step that does not work (LE-14, LE-16).** With **Keep a history of the runs** on, a block **History of the runs** lists the newest 50 runs, each with the
   name that its workflow has now ("A workflow that is not in the list" when it was deleted), how it ended ("Done", "Stopped by you", "A step was refused"), how many of its steps went well, how long it took and when,
   and how many runs are kept in all; and a list, **Steps that did not work**, says for each workflow in which step (counted from 1) and in how many of its runs a step was refused, denied or failed. The page is told
@@ -988,7 +989,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   it holds: the name of the workflow on a line of data, how many workflows, how many records. The page asks with the revision of the list that it shows, and nothing is changed if the list is another by the time that
   the user says yes (a workflow kept, one deleted, a stop, a private session, the switch). A repair keeps a copy of the file as it is first (`workflows.json.<time>-<n>.bak`), a damaged file is put aside as
   `.old` and never deleted, and while records could not be read no workflow can be kept or deleted (the card says so). Every control is off while a window is open or in a private session, so that a press is
-  never dropped without a word, and what came of a press is told under the workflow that was pressed. This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
+  never dropped without a word, and what came of a press is told under the workflow that was pressed. With the workflows off the page still lists what was
+  kept, to delete (nothing of it can be run, exported or imported). This replaces the advice that a full list gave, to quit Beekeeper and delete the folder.
 - **A window can no longer put a PIN, an account number or a passphrase into the log as the text of a failure.** `app:log` takes any text from every window, and a line that had the shape
   of what the program writes for a failure (a name that ends in `Error` or `Exception`, then a code, a status, a kind or a reason in brackets) was written to the log as it came: `Pin4937Exception`,
   `Error (1234567890)`, `Error (kind pin4937)`, `Error (HUNTER22HUNTER22)` and `Error (correct-horse-battery-staple)` all had that shape, and no rule of shape can tell them from a name, a code and a kind.
@@ -1706,8 +1708,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   microphone went on feeding Azure. The capture is given up, as in any stop, as soon as the engine is not Azure or the switch is off.
 - **The text of a reply is sent to Azure only if its voice and its switch are still wanted when its token arrives.** Turning Use Azure
   Speech off, choosing another voice or turning speaking off while the token was being fetched still sent the text of the reply to
-  Azure; the voice of Windows says it now (or nothing, when speaking was turned off), and the system voice no longer says a reply that
-  was stopped, or replaced by a newer one, between the failure of the natural voice and the fall back to it.
+  Azure; it is not sent now and no voice says it (the voice of Windows takes over only when Azure does not answer: no token, or the
+  speech library fails), and the system voice no longer says a reply that was stopped, or replaced by a newer one, between the failure of
+  the natural voice and the fall back to it.
 - **A spoken "stop" that is answered late does not close the bar over a capture that you began after it** and whose microphone had not
   opened yet.
 - **Code is not read aloud, and only a bare fence ends a block of it.** A line with words after a fence, or with an info string, inside a
