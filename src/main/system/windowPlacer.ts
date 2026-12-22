@@ -198,6 +198,13 @@ class Stopped extends Error {
   }
 }
 
+/** What a window that is no longer the one that was asked about unwinds with: it was closed, or its handle was given to a window of another program. It never leaves this module. */
+class Changed extends Error {
+  constructor(readonly reason: 'gone' | 'not-the-same') {
+    super('The window is not the one that was asked about.');
+  }
+}
+
 /** The same calls, each of which looks first whether a stop has come: nothing is asked of Windows after it. */
 function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
   const gate =
@@ -391,6 +398,27 @@ function identify(api: Win32Placer, window: WindowKey): Identified {
     : { ok: false, reason: 'not-the-same' };
 }
 
+/**
+ * The same calls, of which the ones that begin a look at a window and the ones that change it first ask who the window is again: there are waits between the calls (for a window to settle, for a program to answer), and a window
+ * that is closed during one may have its handle given to a window of another program. Nothing is looked at or done to a window that is not the one that was asked about.
+ */
+function ofWindow(api: Win32Placer, window: WindowKey): Win32Placer {
+  const gate =
+    <Args extends unknown[], Result>(call: (...args: Args) => Result) =>
+    (...args: Args): Result => {
+      const found = identify(api, window);
+      if (!found.ok) throw new Changed(found.reason);
+      return call(...args);
+    };
+  return {
+    ...api,
+    getWindowPlacement: gate(api.getWindowPlacement),
+    setWindowPlacement: gate(api.setWindowPlacement),
+    setWindowPos: gate(api.setWindowPos),
+    showWindowAsync: gate(api.showWindowAsync),
+  };
+}
+
 /** How a wait ended: the last look at the window, and whether it stood as it was asked to by then. */
 interface Settled {
   look: Look;
@@ -561,14 +589,16 @@ export function createWindowPlacer(
     }
   }
 
-  /** Does what `work` does with the calls to Windows that a stop can come between; a stop, or a call that fails, is an outcome and never a throw. */
+  /** Does what `work` does with the calls to Windows that a stop can come between, and that a change of the window cannot; a stop, a window that is not the one that was asked about, or a call that fails, is an outcome and never a throw. */
   async function operate(
+    window: WindowKey,
     signal: AbortSignal,
     work: (api: Win32Placer) => Promise<PlaceOutcome>,
   ): Promise<PlaceOutcome> {
     try {
-      return await work(stoppable(native, signal));
+      return await work(ofWindow(stoppable(native, signal), window));
     } catch (error) {
+      if (error instanceof Changed) return fail(error.reason);
       return fail(error instanceof Stopped ? 'stopped' : 'failed');
     }
   }
@@ -597,7 +627,7 @@ export function createWindowPlacer(
     },
 
     place(window, target, signal) {
-      return operate(signal, async (api) => {
+      return operate(window, signal, async (api) => {
         const found = identify(api, window);
         if (!found.ok) return found;
         return 'rect' in target
@@ -607,7 +637,7 @@ export function createWindowPlacer(
     },
 
     restore(window, token, signal) {
-      return operate(signal, async (api) => {
+      return operate(window, signal, async (api) => {
         const found = identify(api, window);
         if (!found.ok) return found;
         const saved = placementOfToken(token);
