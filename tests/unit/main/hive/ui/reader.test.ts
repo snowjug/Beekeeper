@@ -734,20 +734,26 @@ describe('what an app chose to call things', () => {
     expect(window.texts[0]?.text).not.toContain('4111');
   });
 
-  // c-adv 205104 F4: what hiding takes away can bring the helper's own cut, and half a number at it, into what is shown.
-  it('leaves off the end of words that the helper cut, where hiding made them short enough to show it', async () => {
-    const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
-    const key = `${header('BEGIN')}\n${'M'.repeat(2 * MAX_UI_TEXT_CHARS - 80)}\n${header('END')}`;
-    const words = `${key}${' '.repeat(2 * MAX_UI_TEXT_CHARS - key.length - 9)}4111 1111 1111 1111`;
-    const run = vi.fn((args: UiReadArgs, _signal: AbortSignal) =>
-      Promise.resolve(
-        reply({ texts: [{ control: 'Notes', text: words.slice(0, args.MaxTextChars), ...BOX }] }),
-      ),
-    );
-    const reader = createWindowReader({ run, logger: createFakeLogger(), hide: hideJoined });
-    const window = await reader.read(TARGET, SIGNAL);
-    expect(describeWindow(window, 1, { text: true }).text).not.toContain('4111');
-  });
+  // c-adv 205104 F4: what hiding takes away can bring the helper's own cut, and half a number at it, into what is shown; c-wire 222109 F2: also where characters are two UTF-16 units.
+  it.each([
+    ['plain', ''],
+    ['beyond the first plane', '\u{1F600}'.repeat(150)],
+  ])(
+    'leaves off the end of words that the helper cut, where hiding made them short enough to show it: %s',
+    async (_what, lead) => {
+      const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
+      const key = `${header('BEGIN')}\n${'M'.repeat(2 * MAX_UI_TEXT_CHARS - 80 - lead.length)}\n${header('END')}`;
+      const words = `${lead}${key}${' '.repeat(2 * MAX_UI_TEXT_CHARS - lead.length - key.length - 9)}4111 1111 1111 1111`;
+      const run = vi.fn((args: UiReadArgs, _signal: AbortSignal) =>
+        Promise.resolve(
+          reply({ texts: [{ control: 'Notes', text: words.slice(0, args.MaxTextChars), ...BOX }] }),
+        ),
+      );
+      const reader = createWindowReader({ run, logger: createFakeLogger(), hide: hideJoined });
+      const window = await reader.read(TARGET, SIGNAL);
+      expect(describeWindow(window, 1, { text: true }).text).not.toContain('4111');
+    },
+  );
 
   // c-sec 203810 F1, c-cor 203347 F2: the name was looked at for orders only after what was hidden in it, and its unseen characters, had gone.
   it.each([
