@@ -1433,6 +1433,26 @@ describe('putting back what the last run of a workflow changed', () => {
       reason: 'missing',
     });
   });
+
+  it('counts a workflow that is run again as the newest, so that another one is forgotten in its place', async () => {
+    const w = world();
+    const ids: string[] = [];
+    for (let n = 1; n <= 100; n += 1) {
+      ids.push(await w.keep(n));
+      w.undo.entries.push(changeOf(n, `task-${n}`));
+    }
+    for (const [at, id] of ids.entries()) await ran(w, id, `task-${at + 1}`);
+    await ran(w, ids[0] as string, 'task-1');
+
+    await w.store.delete(ids[99] as string);
+    const extra = await w.keep(101);
+    w.undo.entries.push(changeOf(101, 'task-101'));
+    await ran(w, extra, 'task-101');
+
+    const counts = undoables(w);
+    expect(counts[ids[0] as string]).toBe(1);
+    expect(counts[ids[1] as string]).toBe(0);
+  });
 });
 
 describe('keeping a task as a workflow', () => {
