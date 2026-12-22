@@ -469,6 +469,9 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
+  account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
+  findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
   Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
   offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when

@@ -48,6 +48,7 @@ import type {
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
 import type { CheckRecord, FixRecord, ReportContent } from './report';
 import { ReportLog } from './reportLog';
+import { Recurrence, type HistoryStore } from './recurrence';
 import { analyzeServices, withCutLog } from './services';
 import { analyzeCrashes, withCutCrashes } from './crashes';
 import { analyzeStartup } from './startup';
@@ -71,6 +72,8 @@ export interface DoctorServiceDeps {
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   newId: () => string;
   logger: Logger;
+  /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. Its own switch and the private session are asked by it. */
+  history?: HistoryStore;
 }
 
 /** Why a check was not made or was not done: the doctor is off, the internet checks are off, or something stopped it. */
@@ -151,7 +154,7 @@ export interface DoctorService {
   offered(scope: Scope): ProposalView[];
   /** Takes the offer up, carries it out under the signal and measures again. One fix at a time, in the whole program. */
   apply(scope: Scope, id: string, context: ApplyContext): Promise<ApplyResult>;
-  /** The scope is over (a task ended): what it offered is let go. */
+  /** The scope is over (a task ended): what its checks found is remembered (DO-16, unless it was private) and what it offered is let go. */
   forget(scope: Scope): void;
   /** Keeps the newest of a check of the request, for a report that the user may save: as long as what is found is kept, and not at all while the doctor is off. */
   noteCheck(scope: Scope, record: CheckRecord): void;
@@ -159,6 +162,10 @@ export interface DoctorService {
   noteFix(scope: Scope, record: FixRecord): void;
   /** What is kept of the request for a report: nothing when the doctor is off. */
   reportOf(scope: Scope): ReportContent;
+  /** The diagnosis with what earlier checks found said in it (DO-16): as it is in private, or while nothing is remembered. */
+  recall(diagnosis: Diagnosis, secret: boolean): Diagnosis;
+  /** What a check of the request found, for what is remembered when the request is over. */
+  noteSeen(scope: Scope, diagnosis: Diagnosis, isPrivate: () => boolean): void;
   /** What the doctor is doing ends: reads, waits, the work of a fix. What was offered stays, and is asked about again when it is taken up. Returns how many things were ended. */
   cancelAll(): number;
   /** The doctor was switched off: all of that, and every offer is voided, so that nothing that was offered before can be taken up after. */
@@ -183,6 +190,8 @@ interface Activity {
 export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const book = new ProposalBook({ now: deps.now, lifetimeMs: THRESHOLDS.offerMs });
   const report = new ReportLog({ now: deps.now, lifetimeMs: THRESHOLDS.offerMs });
+  const recurrence =
+    deps.history === undefined ? undefined : new Recurrence({ store: deps.history, now: deps.now });
   const activities = new Set<Activity>();
   // A switch off, or a stop, ends what is under way; what an activity of an earlier generation brings back after that is dropped.
   let generation = 0;
@@ -288,7 +297,13 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const diagnose = (scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> =>
     checkPc(signal, (outputs) => withOffers(scope, 'pc', outputs));
 
-  const look = (signal: AbortSignal): Promise<DiagnoseResult> => checkPc(signal, withoutOffers);
+  /** A look for the health view: nothing is offered, and what earlier checks found is said as it is to a task (the store says nothing in a private session). */
+  async function look(signal: AbortSignal): Promise<DiagnoseResult> {
+    const found = await checkPc(signal, withoutOffers);
+    return found.ok && recurrence !== undefined
+      ? { ...found, diagnosis: recurrence.recall(found.diagnosis, false) }
+      : found;
+  }
 
   async function checkPc(
     signal: AbortSignal,
@@ -799,7 +814,14 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       scheduleSweep();
     },
     reportOf: (scope) => (deps.enabled() ? report.read(scope) : { checks: [], fixes: [] }),
+    recall: (diagnosis, secret) =>
+      deps.enabled() && recurrence !== undefined ? recurrence.recall(diagnosis, secret) : diagnosis,
+    noteSeen: (scope, diagnosis, isPrivate) => {
+      if (deps.enabled()) recurrence?.note(scope, diagnosis, isPrivate);
+    },
     forget: (scope) => {
+      // The task is over: what its checks found is written first (the store holds it to the switch, the private session and what was forgotten meanwhile).
+      if (deps.enabled()) void recurrence?.settle(scope);
       book.forget(scope);
       report.forget(scope);
     },
@@ -813,6 +835,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       generation += 1;
       book.voidAll();
       report.clear();
+      recurrence?.drop();
       // Nothing that stands is left to wait for.
       sweeping?.();
       sweeping = undefined;

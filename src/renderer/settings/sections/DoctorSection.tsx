@@ -8,6 +8,7 @@ import { InlineNotice } from '../ui/InlineNotice';
 import { LinkButton } from '../ui/LinkButton';
 import { SectionPage } from '../ui/SectionPage';
 import { HealthGroup } from './doctor/HealthGroup';
+import { RememberedGroup } from './doctor/RememberedGroup';
 
 const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
@@ -116,9 +117,19 @@ export function DoctorSection() {
             onChange={(on) => setDoctor('internetChecks', on)}
           />
         ) : null}
+        {doctor.enabled ? (
+          <ToggleRow
+            label="Remember what the doctor finds"
+            description="On this PC, sealed for your Windows account, Beekeeper notes which kinds of problem your checks found and on what day (never a program’s name or a figure), and says when one comes back. What is said of it goes with the rest of what a check found to the model that plans the task, a model in the cloud too. Nothing is noted or said in a private session."
+            checked={doctor.remember}
+            onChange={(on) => setDoctor('remember', on)}
+          />
+        ) : null}
       </SettingsGroup>
 
       {doctor.enabled ? <HealthGroup /> : null}
+
+      <RememberedGroup on={doctor.enabled && doctor.remember} />
 
       <SettingsGroup title="What it does and does not do">
         <FeatureList items={WHAT_IT_DOES} />

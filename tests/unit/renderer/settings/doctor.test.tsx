@@ -43,7 +43,11 @@ async function mount(configure: (view: View) => void = () => undefined, extra: S
     ...extra,
     view: makeView(configure),
     section: 'doctor',
-    handlers: { 'doctor:live': () => LIVE, ...extra.handlers },
+    handlers: {
+      'doctor:live': () => LIVE,
+      'doctor:memory': () => ({ state: 'off', problems: [] }),
+      ...extra.handlers,
+    },
   });
   const ui = renderWithController(<DoctorSection />, h.controller);
   return { h, ...ui };
@@ -253,6 +257,49 @@ describe('PC doctor page', () => {
       expect(screen.queryByText(text)).toBeNull();
     }
     h.stop();
+  });
+
+  describe('what the doctor remembers', () => {
+    const on = (view: View) => {
+      view.doctor.enabled = true;
+      view.doctor.remember = true;
+    };
+
+    it('turns on with one key, and nothing is shown while it is off and nothing is kept', async () => {
+      const { h } = await mount(
+        (view) => {
+          view.doctor.enabled = true;
+        },
+        { handlers: { 'doctor:memory': () => ({ state: 'off', problems: [] }) } },
+      );
+      expect(screen.queryByText('What the doctor remembers')).toBeNull();
+      await userEvent
+        .setup()
+        .click(screen.getByRole('switch', { name: 'Remember what the doctor finds' }));
+      expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { remember: true } }]);
+      h.stop();
+    });
+
+    it('lists the kinds of problem with their days, and forgets them only after a second click', async () => {
+      let kept = [{ label: 'Memory almost full', days: 3, lastDay: '2026-12-21' }];
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:memory': () => ({ state: 'ready', problems: kept }),
+          'doctor:forgetMemory': () => {
+            kept = [];
+            return { ok: true };
+          },
+        },
+      });
+      expect(await screen.findByText('Memory almost full')).toBeInTheDocument();
+      expect(screen.getByText('Found on 3 days, last on 2026-12-21.')).toBeInTheDocument();
+      const user = userEvent.setup();
+      await user.click(screen.getByRole('button', { name: 'Forget' }));
+      expect(h.inputsOf('doctor:forgetMemory')).toEqual([]);
+      await user.click(screen.getByRole('button', { name: 'Yes, forget it' }));
+      expect(await screen.findByText('Nothing yet')).toBeInTheDocument();
+      h.stop();
+    });
   });
 
   describe('the health of this PC', () => {

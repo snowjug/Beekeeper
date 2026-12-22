@@ -24,6 +24,13 @@ export interface HealthCheckFinding {
 /** Why the view cannot be shown, or a check was not made. */
 export type HealthRefusal = 'off' | 'not-allowed' | 'busy' | 'stopped' | 'failed';
 
+/** What the page of the settings is shown of what the doctor remembers (DO-16). */
+export interface DoctorMemoryView {
+  /** Off (the switch or the doctor), private (nothing is shown in a private session), unreadable (the file cannot be had), or ready. */
+  state: 'off' | 'private' | 'unreadable' | 'ready';
+  problems: Array<{ label: string; days: number; lastDay: string }>;
+}
+
 /** What a look at the figures answers. */
 export type LiveAnswer = { ok: true; health: LiveHealth } | { ok: false; reason: HealthRefusal };
 

@@ -2187,6 +2187,18 @@ Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no
 4. Settings > Guardian > What runs on this PC: **Never**. The view says that nothing is read and a result shown before is gone. Set it back to Ask: the figures return.
 5. Turn the doctor off: the Health now group is gone.
 
+### DO-16: What the doctor remembers
+
+Set-up: Settings > Doctor on and **Remember what the doctor finds** on. A problem that a check finds with a warning or worse is what is noted; to make one, fill a test drive until less than 10% is free, or start enough
+programs to use most of the memory.
+
+1. Ask `my pc is slow, check it`. When the task has ended, Settings > Doctor > **What the doctor remembers** lists the kind of problem with "Found on 1 day". The folder `%APPDATA%\Beekeeper\doctor-history` holds a
+   `memory.bin` and a `memory.key`, and neither can be read as text (no program names, no words of the findings).
+2. Ask again the next day (or set the clock forward a day on a test PC): the answer says "An earlier check on another day of the last month found this too", and **Check now** on the page says it as well.
+3. Turn on a private session, ask again: nothing is said of earlier days, the page says that nothing is shown, and after the session the count has not moved.
+4. Press **Forget**, then **Yes, forget it**: "Nothing yet". Ask again: nothing is said of earlier days.
+5. Turn the switch off: the list stays until forgotten, nothing new is noted and nothing is said.
+
 ## HiveGuardian
 
 ### GU-02: Visible microphone and screen activity indicators
