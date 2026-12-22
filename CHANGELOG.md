@@ -577,8 +577,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
   button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
   refused in read-only mode (and stopped there when the mode comes on while it is under way, which it says), written to the audit log before it is done, ended by
-  the emergency stop (also while it waits behind another undo), done once and one at a time; a volume that was put back only part of the way (the level and not yet the mute) is
-  finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
+  the emergency stop (also while it waits behind another undo), done once and one at a time; the volume and the mute are put back in one call (muted first and unmuted
+  last, so nothing is heard in between), only on the playback device that they were changed on, and an undo that a stop cut off is finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
   wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends, also what a private task does after
