@@ -359,6 +359,86 @@ describe('switching it off', () => {
   });
 });
 
+describe('clearing it while something is under way', () => {
+  /** A copy that is being read: the read waits until the test lets it go. */
+  function beingRead(world: ReturnType<typeof historyWorld>, text: string) {
+    let release: () => void = () => undefined;
+    world.clipboard.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.clipboard.copy(text);
+    const look = world.history.poll();
+    return {
+      look,
+      release: () => {
+        release();
+        world.clipboard.gate = null;
+      },
+    };
+  }
+
+  it('drops a copy that was being read when the history was cleared, and does not record the clipboard that it was read from at the next look either', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    const pending = beingRead(world, 'being read when the history is cleared');
+    await vi.waitFor(() => expect(world.clipboard.reads).toBe(1));
+    await world.history.clear();
+    pending.release();
+    await pending.look;
+    expect(world.texts()).toEqual([]);
+    // Where the clipboard stands is where the history begins again: what is on it is the copy that was cleared.
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    // What is copied after that is kept as ever.
+    await world.copyAndPoll('copied after the clear');
+    expect(world.texts()).toEqual(['copied after the clear']);
+  });
+
+  it('writes nothing to the disk for a copy that was being read when the history was cleared', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true } });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    await world.baseline();
+    const pending = beingRead(world, 'being read when the history is cleared');
+    await vi.waitFor(() => expect(world.clipboard.reads).toBe(1));
+    await world.history.clear();
+    const written = world.storage.saved.length;
+    pending.release();
+    await pending.look;
+    expect(world.storage.saved).toHaveLength(written);
+  });
+
+  it('drops what was being read from the disk when the history was cleared', async () => {
+    const world = historyWorld({ storage: true, policy: { keepOnDisk: true }, start: false });
+    if (world.storage === undefined) throw new Error('A world with a storage was asked for.');
+    world.storage.loadResult = {
+      state: 'ready',
+      items: [
+        {
+          id: 'old',
+          text: 'kept on the disk',
+          at: world.clock.now,
+          app: 'notepad.exe',
+          pinned: false,
+          kind: 'text',
+        },
+      ],
+    };
+    let release: () => void = () => undefined;
+    world.storage.gate = new Promise((resolve) => {
+      release = resolve;
+    });
+    world.history.refresh();
+    await world.history.clear();
+    // The history does not wait for what was being read to be done with: what is copied now is kept.
+    await world.history.poll();
+    await world.copyAndPoll('copied while the file was still being read');
+    expect(world.texts()).toEqual(['copied while the file was still being read']);
+    release();
+    await world.history.poll();
+    expect(world.texts()).toEqual(['copied while the file was still being read']);
+  });
+});
+
 describe('what is kept is kept for a short time', () => {
   it('drops what was copied more than a day ago, at every look, and a pinned item after a week', async () => {
     const world = historyWorld();

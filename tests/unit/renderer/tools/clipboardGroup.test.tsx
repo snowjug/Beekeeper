@@ -65,7 +65,30 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
     h.stop();
   });
 
-  it('says that what it keeps is sealed on the disk, and that it could not be kept there', async () => {
+  it('says that what it keeps is sealed on the disk when it is, and says nothing of a failure then', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.tools.clipboardHistory = true;
+        view.tools.clipboardKeepOnDisk = true;
+      }),
+      handlers: {
+        'clipboard:status': () => ({
+          ...OFF,
+          enabled: true,
+          recording: true,
+          keepOnDisk: true,
+          count: 2,
+        }),
+      },
+    });
+    expect(
+      await screen.findByText('2 items kept on this PC, sealed on its disk.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/could not keep the list on your disk/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says that the list is in memory only, and not that it is sealed on the disk, when it could not be kept there', async () => {
     const { h } = await mount({
       view: makeView((view) => {
         view.tools.clipboardHistory = true;
@@ -83,8 +106,9 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
       },
     });
     expect(
-      await screen.findByText('2 items kept on this PC, sealed on its disk.'),
+      await screen.findByText('2 items kept in memory on this PC, not on its disk yet.'),
     ).toBeInTheDocument();
+    expect(screen.queryByText(/sealed on its disk/)).not.toBeInTheDocument();
     expect(
       screen.getByText(
         'Beekeeper could not keep the list on your disk, so it is in memory only for now.',
@@ -162,6 +186,14 @@ describe('Settings > Tools > Clipboard history', () => {
     });
     expect(await screen.findByText('3 items kept in memory on this PC.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
+    h.stop();
+  });
+
+  it('says in the words of the consent how long it keeps what it keeps: a day, and a week for what is pinned', async () => {
+    const { h } = await mount();
+    const consent = screen.getByText(/Keeps the text you copied lately/);
+    expect(consent).toHaveTextContent('up to 50 items for a day');
+    expect(consent).toHaveTextContent('up to 5 pinned items for a week');
     h.stop();
   });
 

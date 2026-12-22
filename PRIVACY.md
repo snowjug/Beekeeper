@@ -208,6 +208,8 @@ The clipboard history (Settings > Tools > Remember what I copy, off until you tu
 words in the bar ("show my clipboard history", "copy number 2 again"). It is kept in memory, up to 50 items for a day (five pinned items for a week), and is gone when
 you switch it off, press Clear now or quit Beekeeper. If you also turn on "Keep it when Beekeeper closes" it is written to a file of the folder of Beekeeper's data, sealed (AES-256-GCM) with a key
 that Windows seals for your account, so that it is still there when Beekeeper starts again; the files are removed when you turn either switch off or press Clear now, and a new key is made after that.
+A file that could not be removed (a program may have it open) is tried again each time that Beekeeper starts while "Keep it when Beekeeper closes" is off, and Settings says so until it is gone. "Delete clipboard item 2"
+writes the file again without that item, and the card says when that could not be done (the item may then be there again at the next start); an item that is being put back, or a copy that is being read, when you press Clear now is not kept.
 It keeps nothing that looks like a password, a key or a card number, nothing that a password manager or another program
 marks as not to be recorded, nothing from a program that Guardian's list of what is never touched or your own rules for apps keep it away from, and nothing while a private
 session is on or from before you switched it on. The page of the settings says how many items there are and never what they are; the words of an item are shown only in the
