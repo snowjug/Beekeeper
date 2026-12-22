@@ -27,11 +27,13 @@ import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { INTERNET_CHECK_HOST, MAX_ADAPTERS, STARTUP_SOURCES } from '@shared/hive/doctor/readings';
 import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import { WATCHED_PROVIDERS } from '@shared/hive/doctor/events';
+import { CRASH_SOURCES } from '@shared/hive/doctor/crashes';
 import { SERVICES, SERVICE_FAILURES } from '@shared/hive/doctor/services';
 import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
 import { programName } from '@shared/hive/doctor/text';
 import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
+  parseCrashes,
   parseEvents,
   parseHealth,
   parseNetwork,
@@ -55,6 +57,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-close.ps1',
   'doctor-events.ps1',
   'doctor-services.ps1',
+  'doctor-crashes.ps1',
   'doctor-startup.ps1',
   'doctor-startup-off.ps1',
 ];
@@ -88,6 +91,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-close.ps1',
       'doctor-events.ps1',
       'doctor-services.ps1',
+      'doctor-crashes.ps1',
       'doctor-startup.ps1',
       'doctor-startup-off.ps1',
     ]) {
@@ -176,11 +180,38 @@ describe('the scripts of the doctor, as text', () => {
     ).toEqual(SERVICE_FAILURES.map((one) => [one.id, one.at]));
   });
 
+  // DO-05: of a crash, the name of the program and the code of the exception; the rows of the script are held to the table.
+  it('read of a crash only the name of the program and the code of the exception, from the Application log, by the two rows of the table, and nothing else of any record', () => {
+    const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    const script = readFileSync(join(SCRIPTS, 'doctor-crashes.ps1'), 'utf8');
+    const section = doctor.slice(
+      doctor.indexOf('# ---- The programs that crashed or froze (doctor-crashes)'),
+    );
+    const code = [section, script]
+      .join('\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    expect(section.length).toBeGreaterThan(500);
+    expect(code).not.toMatch(
+      /Get-WinEvent|Get-EventLog|wevtutil|EventLogReader|Security|\.Message\b|FormatDescription|ToXml|-ExpandProperty|Format-List|Out-String|Set-Content|Out-File|Invoke-Expression|Start-Process/,
+    );
+    expect([...code.matchAll(/Properties\[(\d+)\]/g)].map((found) => found[1])).toEqual(['0', '6']);
+    expect(
+      [...script.matchAll(/Log = 'Application'; Provider = '([^']+)'; Ids = @\((\d+)\)/g)].map(
+        (found) => [found[1], Number(found[2])],
+      ),
+    ).toEqual(CRASH_SOURCES.map((one) => [one.provider, one.id]));
+  });
+
   // DO-09 (review of the design, P0): asking WMI starts the WMI service, so no part of the services is read through it; the state is the Service Control Manager's and the rest is registry, for
   // reading only; nothing starts, stops or changes a service; and nothing of any other service is asked for.
   it('read the services of the table through the Service Control Manager and the registry only: no WMI, nothing that starts, stops or changes a service, no write, and one place that asks', () => {
     const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
-    const section = doctor.slice(doctor.indexOf('# ---- The services (doctor-services)'));
+    const section = doctor.slice(
+      doctor.indexOf('# ---- The services (doctor-services)'),
+      doctor.indexOf('# ---- The programs that crashed or froze (doctor-crashes)'),
+    );
     const code = [section, readFileSync(join(SCRIPTS, 'doctor-services.ps1'), 'utf8')]
       .join('\n')
       .split('\n')
@@ -1360,6 +1391,91 @@ function Read-WatchedEvents {
         expect(ran.status, args.join(' ')).not.toBe(0);
         expect(ran.stdout, args.join(' ')).not.toContain('"groups"');
       }
+    }, 120_000);
+  });
+
+  // DO-05: the programs that crashed or froze. The seams are whether this is Windows and the records of the log; the rest is the script's own text.
+  describe('doctor-crashes.ps1', () => {
+    const crashesRun = (copy: string): Ran => pwsh(['-File', join(copy, 'doctor-crashes.ps1')]);
+    const readingOf = (ran: Ran) => parseCrashes(dataOf(ran), Date.now(), { windowDays: 7 });
+
+    /** Windows as the cases say it: the records of the Application log, with all the values that they hold (a path among them). */
+    const WINDOWS = `
+function Test-WindowsHere { return $true }
+function Rec($id, $level, $hoursAgo, $values) {
+  [pscustomobject]@{ Id = $id; Level = $level; TimeCreated = (Get-Date).AddHours(-$hoursAgo); Properties = @($values | ForEach-Object { [pscustomobject]@{ Value = $_ } }) }
+}
+`;
+    const withLog = (body: string) =>
+      withRows(
+        `${WINDOWS}\nfunction Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents)\n${body}\n}`,
+      );
+
+    it('says that the log is a part that this PC does not offer, when this is not Windows: it is no quiet log', () => {
+      expect(readingOf(crashesRun(folder))).toMatchObject({
+        status: 'ok',
+        data: {
+          groups: [],
+          others: 0,
+          unread: true,
+          gaps: [{ part: 'application-log', code: 'unsupported' }],
+        },
+      });
+    }, 120_000);
+
+    it('counts the crashes and the freezes of each program by name and code, and prints no path and nothing but the name and the code of a record', () => {
+      const ran = crashesRun(
+        withLog(`
+  if ($FilterHashtable.LogName -ne 'Application') { throw [System.InvalidOperationException]::new('x') }
+  if ($FilterHashtable.Id -eq 1000) {
+    Rec 1000 2 1 @('chrome.exe', '1.0', 'x', 'ntdll.dll', '1.0', 'x', 'c0000005', '0001', '1', 'x', 'C:\\Users\\secret\\chrome.exe')
+    Rec 1000 2 2 @('CHROME.EXE', '1.0', 'x', 'ntdll.dll', '1.0', 'x', 'C0000005')
+    Rec 1000 2 3 @('C:\\Users\\secret\\evil.exe', '1.0', 'x', 'm', '1', 'x', 'zzzz')
+    return
+  }
+  Rec 1002 2 4 @('WINWORD.EXE', '16.0', '0x1')`),
+      );
+      expect(ran.stdout).not.toMatch(/secret|ntdll|Users|16\.0/);
+      const reading = readingOf(ran);
+      expect(reading).toMatchObject({
+        status: 'ok',
+        data: {
+          unread: false,
+          cut: false,
+          others: 0,
+          gaps: [],
+          groups: [
+            { kind: 'crash', program: 'chrome', code: '0xc0000005', count: 2 },
+            { kind: 'crash', program: null, code: null, count: 1 },
+            { kind: 'hang', program: 'WINWORD', code: null, count: 1 },
+          ],
+        },
+      });
+    }, 120_000);
+
+    it('tells forty programs one by one and counts the rest, says when a query reached its limit, and keeps what was read when the other query fails', () => {
+      const many = crashesRun(
+        withLog(`
+  if ($FilterHashtable.Id -eq 1000) { foreach ($n in 1..45) { Rec 1000 2 1 @("p$n.exe") }; return }
+  throw [System.UnauthorizedAccessException]::new('x')`),
+      );
+      const reading = readingOf(many);
+      expect(reading.status === 'ok' && reading.data.groups).toHaveLength(40);
+      expect(reading).toMatchObject({
+        data: { others: 5, unread: true, gaps: [{ part: 'application-log', code: 'denied' }] },
+      });
+      const cut = pwsh([
+        '-File',
+        join(
+          withLog(
+            `if ($FilterHashtable.Id -eq 1000) { foreach ($n in 1..10) { Rec 1000 2 1 @('a.exe') } }`,
+          ),
+          'doctor-crashes.ps1',
+        ),
+        '-MaxPerId',
+        '10',
+      ]);
+      expect(readingOf(cut)).toMatchObject({ data: { cut: true, unread: false } });
     }, 120_000);
   });
 

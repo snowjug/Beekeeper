@@ -32,6 +32,7 @@ export const GAP_PARTS = [
   'proxy',
   'probes',
   'system-log',
+  'application-log',
   'startup',
   'services',
 ] as const;
@@ -241,6 +242,38 @@ export interface EventsReading {
   groups: EventGroup[];
   /** The providers of the table whose records could not be read (a gap says why): what they would say is not known, and is never taken for nothing. */
   unread: string[];
+  gaps: Gap[];
+}
+
+/** The most groups of crashes and hangs that a reading holds: the records of the programs that do not fit are counted in `others`. */
+export const MAX_CRASH_GROUPS = 40;
+
+/** What the Application log holds of one program that crashed or stopped responding (DO-05), for one exception code. */
+export interface CrashGroup {
+  kind: 'crash' | 'hang';
+  /** The plain name of the program's file, without ".exe", or null when what the record holds is no plain name of a file. */
+  program: string | null;
+  /** The code of the exception of a crash ("0xc0000005"), or null. */
+  code: string | null;
+  count: number;
+  /** The days on which there is at least one record, as numbers like 20261222 (of this PC), so that two groups of one program can be put together. */
+  days: number[];
+  /** Epoch milliseconds when the newest record was written. */
+  lastAt: number;
+}
+
+export interface CrashesReading {
+  /** Epoch milliseconds when the reading ended. */
+  at: number;
+  /** How many days back the log was read. */
+  windowDays: number;
+  groups: CrashGroup[];
+  /** How many records there are of the programs that are not told one by one. */
+  others: number;
+  /** A query reached its limit: there may be more records than were counted. */
+  cut: boolean;
+  /** Some records could not be read (a gap says why): what they would say is not known, and is never taken for nothing. */
+  unread: boolean;
   gaps: Gap[];
 }
 
