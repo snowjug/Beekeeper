@@ -11,7 +11,7 @@ import { safeBaseUrl } from './ai/providers';
 import { aiStyleShape } from './ai/style';
 import { TRANSLATE_CODES } from './circle/translate';
 import { recoverBees } from './hive/agents/custom';
-import { aiAgentShape } from './hive/settings';
+import { aiAgentShape, TestCommandSchema } from './hive/settings';
 import { DoctorSchema } from './hive/doctor/settings';
 import { ToolsSchema } from './hive/tools/settings';
 import { DEFAULT_HOTKEYS } from './constants';
@@ -265,11 +265,18 @@ export const SETTINGS_SECTIONS = [
 
 export const DEFAULT_SETTINGS: Settings = SettingsSchema.parse({});
 
-/** Section validators without defaults: a patch must never re-apply defaults to untouched fields. */
-function patchOf(schema: z.ZodObject<z.ZodRawShape>): z.ZodType {
+/**
+ * Section validators without defaults: a patch must never re-apply defaults to untouched fields. A field of `strict` is refused in a patch for a value that the stored settings read as its
+ * default, so that a change that cannot be kept does not take the saved value away.
+ */
+function patchOf(
+  schema: z.ZodObject<z.ZodRawShape>,
+  strict: Readonly<Record<string, z.ZodType>> = {},
+): z.ZodType {
   const shape: Record<string, z.ZodType> = {};
   for (const [key, field] of Object.entries(schema.shape)) {
-    const inner = field instanceof z.ZodDefault ? (field.unwrap() as z.ZodType) : field;
+    const inner =
+      strict[key] ?? (field instanceof z.ZodDefault ? (field.unwrap() as z.ZodType) : field);
     shape[key] = z.optional(inner);
   }
   return z.object(shape);
@@ -288,7 +295,7 @@ export const SettingsPatchSchema = z
     capture: patchOf(CaptureSchema).optional(),
     dictation: patchOf(DictationSchema).optional(),
     tools: patchOf(ToolsSchema).optional(),
-    ai: patchOf(AiSchema).optional(),
+    ai: patchOf(AiSchema, { developerTestCommand: TestCommandSchema }).optional(),
     privacy: patchOf(PrivacySchema).optional(),
     guardian: patchOf(GuardianSchema).optional(),
     updates: patchOf(UpdatesSchema).optional(),
