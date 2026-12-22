@@ -255,6 +255,31 @@ describe('Settings > Tools > Clipboard history', () => {
     h.stop();
   });
 
+  it('can clear what is on the disk though it counts nothing, when the list could not be kept there as it is', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.tools.clipboardHistory = true;
+        view.tools.clipboardKeepOnDisk = true;
+      }),
+      handlers: {
+        'clipboard:status': () => ({
+          ...OFF,
+          enabled: true,
+          recording: true,
+          keepOnDisk: true,
+          saveProblem: true,
+        }),
+        'clipboard:clear': () => ({ cleared: 0, diskCleared: true }),
+      },
+    });
+    await screen.findByText(/could not keep the list on your disk/);
+    await user.click(screen.getByRole('button', { name: 'Clear now' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
+    expect(h.inputsOf('clipboard:clear')).toEqual([{ confirm: true }]);
+    h.stop();
+  });
+
   it('keeps the words of a clear that failed in a toast, and keeps what it shows', async () => {
     const user = userEvent.setup();
     const { h } = await mount({
@@ -338,11 +363,13 @@ describe('Settings > Tools > Clipboard history', () => {
 
   it('says that what it could not remove is still on the disk, although it cannot ask what it holds before or after', async () => {
     const user = userEvent.setup();
+    let broken = true;
     const { h } = await mount({
       view: makeView((view) => (view.tools.clipboardHistory = true)),
       handlers: {
         'clipboard:status': () => {
-          throw new Error('The history could not be reached.');
+          if (broken) throw new Error('The history could not be reached.');
+          return { ...OFF, enabled: true, recording: true };
         },
         'clipboard:clear': () => ({ cleared: 2, diskCleared: false }),
       },
@@ -351,7 +378,17 @@ describe('Settings > Tools > Clipboard history', () => {
     await user.click(screen.getByRole('button', { name: 'Clear now' }));
     await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
     expect(await screen.findByText(/could not remove everything that it kept/)).toBeInTheDocument();
+    // The files are still there, so it is not said to be done: a warning, and the notice is told to a screen reader.
+    expect(toastTitles()).toEqual(['Cleared, but a file is still there']);
+    expect(
+      screen.getByText(/could not remove everything that it kept/).closest('[role="status"]'),
+    ).not.toBeNull();
     expect(screen.getByRole('button', { name: 'Clear now' })).toBeEnabled();
+    // Once main can be asked again, what it says of the disk is the word that counts: the files are gone by now.
+    broken = false;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    expect(await screen.findByText(/Nothing is kept yet/)).toBeInTheDocument();
+    expect(screen.queryByText(/could not remove everything that it kept/)).not.toBeInTheDocument();
     h.stop();
   });
 

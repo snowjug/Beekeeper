@@ -27,6 +27,7 @@ import type {
   Workspaces,
 } from '../../hive/tools/workspaces/service';
 import { defineCommand, type RunContext } from '../types';
+import { hasDevanagari } from '../hindi/script';
 import { handOn } from './handOn';
 
 /**
@@ -248,6 +249,8 @@ export const workspaceCommand = defineCommand<Slots>({
     "What's in my writing workspace",
     'Delete the writing workspace',
   ],
+
+  readsAsSaid: (slots) => 'name' in slots && hasDevanagari(slots.name),
 
   match(input) {
     const parsed = parseWorkspace(input.text);

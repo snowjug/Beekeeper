@@ -193,7 +193,8 @@ export const clipboardHistoryCommand = defineCommand<Slots>({
 /** The history is cleared after a click: what was kept is forgotten for good, so it is asked first. */
 function clear(ctx: RunContext, history: ClipboardHistory): CommandResult {
   const status = history.status();
-  if (status.count === 0 && !status.diskProblem) {
+  // An empty list is not an empty disk: a file that could not be removed, read or written may still hold what was copied.
+  if (status.count === 0 && !status.diskProblem && !status.saveProblem) {
     return {
       cards: [
         status.enabled

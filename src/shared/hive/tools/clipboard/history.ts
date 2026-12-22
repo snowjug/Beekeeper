@@ -48,27 +48,45 @@ export function addItem(
 
 /**
  * What was kept on the disk, put under what is in memory (the file was read after copies were already kept): a text that is in both is kept once, as the item in memory with the id that it has and the
- * pin of either, and no more are kept than the limit allows, the oldest that is not pinned going first. Neither list is changed.
+ * pin of either; what has expired is left out; and no more are kept than the limit allows, the oldest that is not pinned going first. Each list may have as many pins as may be, so together they may have too
+ * many: the pins of the file were made first and stay, then the newest of memory, and a pin over the limit goes and its text does not (one that would expire at once without it is kept for a day from now).
+ * Neither list is changed.
  */
 export function mergeKept(
   memory: readonly ClipboardItem[],
   disk: readonly ClipboardItem[],
+  now: number,
   limits: Limits = CLIPBOARD_LIMITS,
 ): ClipboardItem[] {
-  const pinnedOnDisk = new Set(disk.filter((entry) => entry.pinned).map((entry) => entry.text));
+  const pinnedOnDisk = new Set(
+    expireItems(disk, now, limits)
+      .filter((entry) => entry.pinned)
+      .map((entry) => entry.text),
+  );
   const inMemory = new Set(memory.map((entry) => entry.text));
-  const kept = [
+  const both = [
     ...memory.map((entry) =>
       !entry.pinned && pinnedOnDisk.has(entry.text) ? { ...entry, pinned: true } : entry,
     ),
     ...disk.filter((entry) => !inMemory.has(entry.text)),
   ];
+  const kept = [...expireItems(both, now, limits)];
   while (kept.length > limits.items) {
     const oldest = kept.findLastIndex((entry) => !entry.pinned);
     if (oldest < 0) break;
     kept.splice(oldest, 1);
   }
-  return kept;
+  const overBudget = new Set(
+    kept
+      .filter((entry) => entry.pinned)
+      .sort((a, b) => Number(pinnedOnDisk.has(b.text)) - Number(pinnedOnDisk.has(a.text)))
+      .slice(limits.pinned),
+  );
+  return kept.map((entry) =>
+    overBudget.has(entry)
+      ? { ...entry, pinned: false, at: now - entry.at > limits.ttlMs ? now : entry.at }
+      : entry,
+  );
 }
 
 /** What was copied more than a day ago is dropped, and a pinned item after a week. The very same list when nothing is. */
