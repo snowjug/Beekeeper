@@ -1,6 +1,6 @@
 import type { MutableRefObject } from 'react';
 import type { Card } from '@shared/cards';
-import { MAX_ANSWER_CHARS } from '@shared/hive/task';
+import { isTaskFinished, MAX_ANSWER_CHARS } from '@shared/hive/task';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   AssistantShowEvent,
@@ -154,6 +154,13 @@ function questionClosed(cards: readonly Card[], shown: boolean, question: Questi
   return (
     !questionOpen(cards, question) &&
     (shown || cards.some((card) => card.kind === 'task' && card.task.id === question.taskId))
+  );
+}
+
+/** Whether the bar shows the task as one that is not over: running, or paused. */
+function taskGoesOn(cards: readonly Card[], taskId: string): boolean {
+  return cards.some(
+    (card) => card.kind === 'task' && card.task.id === taskId && !isTaskFinished(card.task.state),
   );
 }
 
@@ -701,9 +708,9 @@ export function createVoiceSystem({
     // A stop, or a capture of its own, that came while the words were being classified withdrew them: what was said to a capture that is over is no one's, and is neither sent nor given to the question (an old
     // answer would advance a task, and an old stop would cancel newer work).
     if (loop.epoch !== epoch) return;
-    // So did the question if it closed meanwhile, which `offCards` does not see: the route was let go of when the words were handed here.
+    // So did the question if it closed meanwhile, which `offCards` does not see: the route was let go of when the words were handed here. A stop is not only for the question: while its task goes on, it is still sent.
     const { cards, visible } = store.getState();
-    if (questionClosed(cards, visible, to)) {
+    if (questionClosed(cards, visible, to) && !(stop === true && taskGoesOn(cards, to.taskId))) {
       quiet();
       dispatch({ type: 'answered', epoch, spoken: false, now: Date.now() });
       return;
