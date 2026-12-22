@@ -105,7 +105,8 @@ describe('an answer about the circled region', () => {
       </ControllerContext.Provider>,
     );
     expect(screen.getByText('The first half of')).toBeInTheDocument();
-    expect(screen.getByText(/The answer was cut off/)).toBeInTheDocument();
+    // A provider's name in it can be long with nothing to break at, and the sheet is narrow (c-ui 012015 F1).
+    expect(screen.getByText(/The answer was cut off/)).toHaveClass('[overflow-wrap:anywhere]');
     stop();
   });
 

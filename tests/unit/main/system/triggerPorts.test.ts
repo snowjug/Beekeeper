@@ -1,6 +1,6 @@
 import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { createTriggerPorts } from '@main/system/triggerPorts';
@@ -55,7 +55,50 @@ describe('the folder of a trigger', () => {
   });
 });
 
+describe('the files of the folder of a trigger', () => {
+  it('counts a file that Node calls a link, as a file of OneDrive is, and no folder and no real link (c-win 181814 F1)', async () => {
+    const entry = (name: string, kind: 'file' | 'link' | 'folder') => ({
+      name,
+      isFile: () => kind === 'file',
+      isSymbolicLink: () => kind === 'link',
+    });
+    const asked: string[] = [];
+    const ports = createTriggerPorts(
+      { visible: () => Promise.resolve([]) },
+      {
+        readdir: () =>
+          Promise.resolve([
+            entry('a.txt', 'file'),
+            entry('cloud.docx', 'link'),
+            entry('junction', 'link'),
+            entry('gone', 'link'),
+            entry('sub', 'folder'),
+          ]),
+        lstat: (path) => {
+          asked.push(basename(path));
+          if (path.endsWith('gone')) return Promise.reject(new Error('ENOENT'));
+          return Promise.resolve({ isFile: () => path.endsWith('cloud.docx') });
+        },
+      },
+    );
+    await expect(ports.filesIn('/d')).resolves.toEqual(['a.txt', 'cloud.docx']);
+    expect(asked.sort()).toEqual(['cloud.docx', 'gone', 'junction']);
+  });
+});
+
 describe('the windows of a trigger', () => {
+  it('say which shows a folder, and are not told when those out of sight cannot be (c-win 181814 F2, F4)', async () => {
+    const folderWindow = { ...window('3', 'explorer.exe'), folder: true as const };
+    const ports = createTriggerPorts({
+      visible: () => Promise.resolve([folderWindow]),
+      notShown: () => Promise.resolve(null),
+    });
+    await expect(ports.windows(new Set())).resolves.toEqual([
+      { id: '3', app: 'explorer.exe', folder: true },
+    ]);
+    await expect(ports.windows(new Set(['winword.exe']))).resolves.toBeNull();
+  });
+
   it('are those on the screen, without Beekeeper’s own, and those of the programs asked for that are out of sight', async () => {
     const notShown = vi.fn((_signal: AbortSignal, wanted: (app: string) => boolean) =>
       Promise.resolve(wanted('winword.exe') ? [window('9', 'winword.exe')] : []),

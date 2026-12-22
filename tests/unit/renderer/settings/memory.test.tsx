@@ -1170,6 +1170,19 @@ describe('Memory page: forgetting all of it', () => {
     empty.stop();
   });
 
+  it('puts the focus on the heading when a private session takes the open question away from under it (c-ui 204212 F1)', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ handlers: holding([CAT, TEA]).handlers });
+    await user.click(await screen.findByRole('button', { name: 'Forget all' }));
+    expect(screen.getByRole('button', { name: 'Cancel' })).toHaveFocus();
+
+    h.emit('guardian:state', { privateSession: true });
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Cancel' })).toBeNull());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper remembers' })).toHaveFocus();
+    h.stop();
+  });
+
   it('is disabled in a private session, like the Forget buttons, and says that nothing is forgotten meanwhile', async () => {
     const h = await mount({ handlers: holding([CAT, TEA], { private: true }).handlers });
 

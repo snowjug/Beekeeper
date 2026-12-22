@@ -21,10 +21,34 @@ test.describe('meetings and the routine of a day', () => {
       await expect(page.getByText('Meeting note noted').first()).toBeVisible();
       await say('action item: send the report');
       await expect(page.getByText('Action item noted').first()).toBeVisible();
+      // Wide letters: this item's button is wider than a narrow card.
+      await say('action item: メール全部を今週中にチーム全員へ転送してもらうことにしました');
+      await expect(page.getByText(/メール全部を/).first()).toBeVisible();
 
       await say('end the meeting');
       await expect(page.getByText('Meeting summary').first()).toBeVisible();
       await expect(page.getByText('we ship on Friday').first()).toBeVisible();
+
+      // In a narrow layout (a zoomed page, or a very small screen) a long reminder button takes more lines and stays within its card.
+      const zoom = (factor: number) =>
+        launched.app.evaluate(({ BrowserWindow }, value) => {
+          BrowserWindow.getAllWindows()
+            .find((win) => win.webContents.getURL().includes('/assistant/'))
+            ?.webContents.setZoomFactor(value);
+        }, factor);
+      await zoom(1.25);
+      await expect.poll(() => page.evaluate(() => window.innerWidth)).toBeLessThanOrEqual(640);
+      const summary = page.getByRole('region', { name: 'Meeting summary' });
+      const long = summary.getByRole('button', { name: /\(item 2\): メール/ });
+      await expect
+        .poll(async () => {
+          const [card, button] = await Promise.all([summary.boundingBox(), long.boundingBox()]);
+          const cardEnd = card === null ? Number.NaN : card.x + card.width;
+          return cardEnd - (button === null ? Number.NaN : button.x + button.width);
+        })
+        .toBeGreaterThanOrEqual(0);
+      await zoom(1);
+
       await page
         .getByRole('button', { name: 'Remind me tomorrow (item 1): send the report' })
         .click();

@@ -244,6 +244,26 @@ describe('a report of what the doctor found', () => {
     expect(w.approvals.asked.at(-1)?.prompt.detail).toContain('synced with OneDrive');
   });
 
+  // c-win 143230 F3: what kind of drive Documents is on is found out with the check, so it is known when the report is asked about, even right after Documents moved.
+  it('says when the folder is on a mapped drive that Documents moved to since Beekeeper started', async () => {
+    let documents = 'C:\\Users\\me\\Documents';
+    const disk = createReportStore({
+      documents: () => documents,
+      drives: { kindOf: (root) => Promise.resolve(root === 'Z:\\' ? 'remote' : 'local') },
+    });
+    documents = 'Z:\\Documents';
+    const w = world([asks('check_pc', {}), asks('save_report', {}), says('Saved.')], {
+      store: {
+        folder: () => FOLDER,
+        look: () => disk.look?.(),
+        remote: () => disk.remote?.() === true,
+        save: (name) => Promise.resolve(`${FOLDER}\\${name}`),
+      },
+    });
+    await w.say(REQUEST);
+    expect(w.approvals.asked.at(-1)?.prompt.detail).toContain('is on a network drive');
+  });
+
   it('is the Queen’s alone, and there is no such tool without a folder to save to', () => {
     expect(QUEEN_ONLY_TOOLS).toContain('save_report');
     const s = setup();

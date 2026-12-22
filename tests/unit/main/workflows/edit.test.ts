@@ -70,6 +70,22 @@ describe('the steps of a workflow as they are edited', () => {
     ]);
   });
 
+  it('marks a text that the tool takes as a few lines, or that holds them, so that the page keeps its line breaks (c-cor 175930 F4)', () => {
+    const workflow = workflowOf(1, (draft) => {
+      draft['steps'] = [
+        step('s1', 'add_note', { text: 'one line' }),
+        step('s2', 'open_app', { name: 'x\ny' }),
+        step('s3', 'open_app', { name: 'x' }),
+      ];
+    });
+    const [note, broken, plain] = editStepsOf(workflow, deps);
+    expect(note?.fields).toEqual([
+      { key: 'text', type: 'text', value: 'one line', multiline: true },
+    ]);
+    expect(broken?.fields).toEqual([{ key: 'name', type: 'text', value: 'x\ny', multiline: true }]);
+    expect(plain?.fields).toEqual([{ key: 'name', type: 'text', value: 'x' }]);
+  });
+
   it('gives a switch for a value that is yes or no, and no words for a step that its tool cannot say', () => {
     const workflow = workflowOf(1, (draft) => {
       draft['steps'] = [

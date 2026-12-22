@@ -21,8 +21,14 @@ export interface WorkflowItem extends WorkflowSummary {
   readonly phrase?: string;
   /** When it is offered (LE-07), as the page gives it and in words, when it has a time. */
   readonly schedule?: { readonly rule: ScheduleRule; readonly words: string };
-  /** What on the PC it is offered at (LE-08), in words, when it has a trigger. */
-  readonly trigger?: { readonly kind: 'folder' | 'program'; readonly words: string };
+  /** What on the PC it is offered at (LE-08), in words, when it has a trigger; for a program, the program, so that the form that changes it shows it. */
+  readonly trigger?: {
+    readonly kind: 'folder' | 'program';
+    readonly words: string;
+    readonly program?: string;
+    /** Its folder cannot be watched just now, so nothing is offered at it until it can be again. */
+    readonly unwatched?: true;
+  };
   /** A time or a trigger may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
   readonly schedulable: boolean;
   /** A step that did not work in two or more of its newest runs as it stands now (LE-16): its place from 1, in how many it did not, and how many were looked at. */
@@ -197,6 +203,8 @@ export interface WorkflowsView extends Omit<WorkflowStoreView, 'workflows'> {
   readonly confirming: boolean;
   /** A model is being asked for a workflow from what the user wrote (LE-05): a second request is not made until it has answered. */
   readonly drafting: boolean;
+  /** What a run changed is being put back now (LE-15): the question is answered, and only Stop ends it. */
+  readonly puttingBack: boolean;
   /** An emergency stop holds back the offers of the workflows that have a time, until the offers are turned on again (LE-07). */
   readonly offersPaused: boolean;
   /** What is being watched, or waits to be reviewed (LE-01, LE-02); null when there is no recording. */
@@ -276,6 +284,7 @@ export const WORKFLOW_CHANGE_REFUSALS = [
   'unknown',
   'unavailable',
   'phrase-kept',
+  'trigger-kept',
 ] as const;
 export type WorkflowChangeRefusal = (typeof WORKFLOW_CHANGE_REFUSALS)[number];
 

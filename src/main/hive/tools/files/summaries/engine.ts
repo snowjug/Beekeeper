@@ -117,6 +117,8 @@ export interface PreparedSummary {
   session: number;
   /** How many changes had found a permission taken back when its preparing began: one more, and nothing is done with it. */
   since: number;
+  /** The same of what only a model in the cloud needs: the cloud switch and read-only mode. */
+  cloudSince: number;
 }
 
 export interface Summary {
@@ -195,6 +197,13 @@ export function createSummaries(deps: SummariesDeps): Summaries {
   let withdrawnAs: SummaryRefusal | null = null;
   const withdrawnSince = (since: number): SummaryRefusal | null =>
     withdrawals === since ? null : withdrawnAs;
+  /** The same of the cloud switch and read-only mode, which only a model in the cloud needs. */
+  let cloudWithdrawals = 0;
+  let cloudWithdrawnAs: SummaryRefusal | null = null;
+  const cloudBar = (): SummaryRefusal | null => {
+    if (!deps.cloudAllowed()) return 'cloud-off';
+    return deps.readOnly() ? 'read-only' : null;
+  };
 
   const whereOf = (path: string): string => {
     const root = deps.roots().find((candidate) => inside(candidate, path));
@@ -218,8 +227,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       return 'session-ended';
     }
     if (prepared.model.local) return null;
-    if (!deps.cloudAllowed()) return 'cloud-off';
-    return deps.readOnly() ? 'read-only' : null;
+    return cloudBar() ?? (cloudWithdrawals === prepared.cloudSince ? null : cloudWithdrawnAs);
   };
 
   /** One for each summary that a model is writing: it looks again at whether that may go on. */
@@ -278,6 +286,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       const privately = deps.isPrivate();
       const began = session;
       const since = withdrawals;
+      const cloudSince = cloudWithdrawals;
       const name = win32.basename(path);
       const kind: DocumentKind | null = documentKind(name);
       if (kind === null) return refused('unsupported');
@@ -336,6 +345,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
           private: privately,
           session: began,
           since,
+          cloudSince,
         },
       };
     },
@@ -416,6 +426,11 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (reason !== null) {
         withdrawals += 1;
         withdrawnAs = reason;
+      }
+      const cloud = cloudBar();
+      if (cloud !== null) {
+        cloudWithdrawals += 1;
+        cloudWithdrawnAs = cloud;
       }
       lookAgain();
     },

@@ -8,6 +8,7 @@ import { RECORDING_LIMITS, type RecordingView } from '@shared/hive/workflowRecor
 import type { Logger } from '@shared/logger';
 import type { RecordedCall } from '../hive/workflows/collect';
 import type { ClearTimer, SetTimer } from '../services/timers';
+import { opensProgram, type SeenWindow } from './triggerWatch';
 
 export interface SeenSettings {
   readonly volume: { readonly percent: number; readonly muted: boolean } | null;
@@ -18,9 +19,9 @@ export interface SeenSettings {
 
 export interface RecorderPorts {
   /** The windows on screen now, or null when they cannot be told. */
-  windows: () => Promise<readonly { readonly id: string; readonly app: string | null }[] | null>;
-  /** The windows that are minimised, hidden (one in the tray) or on another desktop now; none when they cannot be told. */
-  putAway: () => Promise<readonly { readonly id: string }[]>;
+  windows: () => Promise<readonly SeenWindow[] | null>;
+  /** The windows that are minimised, hidden (one in the tray) or on another desktop now, or null when they cannot be told. */
+  putAway: () => Promise<readonly { readonly id: string }[] | null>;
   settings: () => Promise<SeenSettings>;
   /** The name of the installed app that starts this program, or null when none does. */
   appName: (program: string) => Promise<string | null>;
@@ -88,13 +89,14 @@ export class WorkflowRecorder {
       if (windows === null) return false;
       // A window that was put away is not one that is opened when it comes back.
       const away = await this.deps.ports.putAway();
+      if (away === null) return false;
       const before = await this.deps.ports.settings();
       if (turn !== this.turn) return false;
       const session: Session = {
         since: this.deps.now(),
         state: 'recording',
         seen: new Set([...windows, ...away].map((window) => window.id)),
-        open: new Set(windows.flatMap((window) => (window.app === null ? [] : [window.app]))),
+        open: new Set(windows.flatMap((window) => (opensProgram(window) ? [window.app] : []))),
         programs: [],
         before,
         after: null,
@@ -121,7 +123,12 @@ export class WorkflowRecorder {
   /**
    * Stops watching and says what was done, as calls of tools. The recording stays until it is discarded, so that it can be reviewed again. Null when there is none, or it was discarded meanwhile.
    */
-  async finish(): Promise<{ since: number; calls: readonly RecordedCall[] } | null> {
+  async finish(): Promise<{
+    since: number;
+    calls: readonly RecordedCall[];
+    /** The programs that were opened for which no installed app could be found now. */
+    unresolved: number;
+  } | null> {
     const { session } = this;
     if (session === null) return null;
     await this.end(session);
@@ -130,6 +137,7 @@ export class WorkflowRecorder {
     const call = (tool: string, args: Record<string, unknown>): void => {
       calls.push({ tool, arguments: JSON.stringify(args), status: 'done' });
     };
+    let unresolved = 0;
     for (const program of session.programs) {
       let name: string | null = null;
       try {
@@ -137,10 +145,11 @@ export class WorkflowRecorder {
       } catch (error) {
         this.deps.logger.warn('The app of a program could not be found', failureForLog(error));
       }
-      if (name !== null) call('open_app', { name });
+      if (name === null) unresolved += 1;
+      else call('open_app', { name });
     }
     changesOf(session.before, session.after, call);
-    return this.session === session ? { since: session.since, calls } : null;
+    return this.session === session ? { since: session.since, calls, unresolved } : null;
   }
 
   /** Stops watching; what was noticed waits to be reviewed. */
@@ -204,8 +213,9 @@ export class WorkflowRecorder {
     for (const window of windows) {
       if (session.seen.has(window.id)) continue;
       session.seen.add(window.id);
+      if (!opensProgram(window)) continue;
       const { app } = window;
-      if (app === null || session.open.has(app) || NOT_APPS.has(app)) continue;
+      if (session.open.has(app) || NOT_APPS.has(app)) continue;
       if (session.programs.includes(app) || session.programs.length >= RECORDING_LIMITS.apps) {
         continue;
       }
@@ -224,11 +234,13 @@ function changesOf(
 ): void {
   if (before.volume !== null && after.volume !== null) {
     const muted = after.volume.muted !== before.volume.muted;
+    const level = after.volume.percent !== before.volume.percent;
     if (muted && !after.volume.muted) call('set_volume', { action: 'unmute' });
-    if (after.volume.percent !== before.volume.percent) {
+    if (level) {
       call('set_volume', { action: 'set', percent: Math.round(after.volume.percent) });
     }
-    if (muted && after.volume.muted) call('set_volume', { action: 'mute' });
+    // A level above zero unmutes, as the volume keys do: what was left muted is muted again.
+    if (after.volume.muted && (muted || level)) call('set_volume', { action: 'mute' });
   }
   if (
     before.brightness !== null &&

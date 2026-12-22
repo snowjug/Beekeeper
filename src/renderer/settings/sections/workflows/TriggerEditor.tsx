@@ -17,7 +17,7 @@ export interface TriggerEditorProps {
 }
 
 const SELECT =
-  'h-8 rounded-control border border-line bg-sunken px-2 text-[13px] text-fg disabled:opacity-50';
+  'h-8 min-w-0 max-w-full rounded-control border border-line bg-sunken px-2 text-[13px] text-fg disabled:opacity-50';
 
 /** What on the PC a workflow is offered at (LE-08): what it is, and a small form to give it one, change it or take it away. A trigger runs nothing: it brings a notice. */
 export function TriggerEditor({
@@ -41,6 +41,7 @@ export function TriggerEditor({
   const first = useRef<HTMLSelectElement>(null);
   const chooser = useRef<HTMLButtonElement>(null);
   const id = useId();
+  const saved = item.trigger?.program;
 
   useEffect(() => {
     if (editing) first.current?.focus();
@@ -63,13 +64,14 @@ export function TriggerEditor({
     let wanted = true;
     void onPrograms().then((names) => {
       if (!wanted) return;
-      setPrograms(names);
-      setProgram(names[0] ?? '');
+      // The saved program stays to be chosen while it has no window, and is the one chosen: saving unchanged keeps it.
+      setPrograms(saved === undefined || names.includes(saved) ? names : [saved, ...names]);
+      setProgram(saved ?? names[0] ?? '');
     });
     return () => {
       wanted = false;
     };
-  }, [editing, kind, onPrograms]);
+  }, [editing, kind, onPrograms, saved]);
 
   const close = (): void => {
     setEditing(false);
@@ -119,9 +121,11 @@ export function TriggerEditor({
             dir="auto"
             className="min-w-0 text-[12px] leading-[18px] text-fg-muted [overflow-wrap:anywhere]"
           >
-            {offering
-              ? `Offered ${item.trigger.words}.`
-              : `It would be offered ${item.trigger.words}. Turn the offers on above to be told.`}
+            {!offering
+              ? `It would be offered ${item.trigger.words}. Turn the offers on above to be told.`
+              : item.trigger.unwatched === true
+                ? `It is to be offered ${item.trigger.words}, but that folder cannot be watched just now. Beekeeper keeps trying.`
+                : `Offered ${item.trigger.words}.`}
           </p>
         )}
         <Button

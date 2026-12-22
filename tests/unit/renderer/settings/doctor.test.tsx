@@ -574,8 +574,14 @@ describe('PC doctor page', () => {
       await user.click(check());
       await user.click(toggle());
       await user.click(toggle());
+      // The main process runs one check at a time: the button stays busy until that one ends, and asks for no second one (c-cor 200833 F1).
+      expect(check()).toBeDisabled();
+      expect(check()).toHaveTextContent('Checking…');
+      await user.click(check());
+      expect(h.inputsOf('doctor:check')).toHaveLength(2);
       answers.shift()?.(found);
       await waitFor(() => expect(check()).toHaveTextContent('Check now'));
+      expect(check()).toBeEnabled();
       expect(screen.queryByText(/Often full, watched/)).toBeNull();
       h.stop();
     });

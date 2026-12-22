@@ -578,6 +578,66 @@ describe('a renaming of more files than one change takes', () => {
     expect(toNames(await planFor(world))).toEqual([['b.txt', 'x-b.txt']]);
   });
 
+  // c-wire 195342 F1 (P1): the record of the first part is pushed out by the twenty that are kept, and the renaming still goes on after it.
+  it('goes on to the last file though it takes more parts than the record keeps', async () => {
+    const world = changesWorld({ limits: { moves: 1 } });
+    for (let n = 1; n <= 22; n += 1) file(world.ops, `f${String(n).padStart(2, '0')}.txt`);
+    const zero: RenameRequest['steps'] = [{ op: 'prefix', text: '0-' }];
+    for (let part = 1; part <= 21; part += 1) {
+      await apply(world, (await planFor(world, zero)).id);
+      world.clock.now += 1000;
+    }
+    const last = await planFor(world, zero);
+    expect(toNames(last)).toEqual([['f22.txt', '0-f22.txt']]);
+    expect(last).toMatchObject({ capped: false, skippedCount: { done: 21 } });
+  });
+
+  // c-adv 193933: a new file under a name that an earlier part gave is not the file that was renamed.
+  it('renames a new file that has a name that an earlier part gave', async () => {
+    const world = changesWorld({ limits: { moves: 1 } });
+    for (const name of ['a.txt', 'b.txt']) file(world.ops, name);
+    await apply(world, (await planFor(world)).id);
+    world.ops.remove(`${DOWNLOADS}\\x-a.txt`);
+    file(world.ops, 'x-a.txt');
+    const second = await planFor(world);
+    expect(second).toMatchObject({ capped: true });
+    await apply(world, second.id);
+    expect(toNames(await planFor(world))).toEqual([['x-a.txt', 'x-x-a.txt']]);
+  });
+
+  // c-adv 193933 F6 (P1): the numbering goes on after the files that were renamed, not after those that were only planned.
+  const NUMBERING: RenameRequest['steps'] = [
+    { op: 'number', start: 1, digits: 1, name: null, order: 'name' },
+  ];
+
+  it('numbers on after the last file that a stopped numbering renamed', async () => {
+    const world = changesWorld();
+    for (const name of ['a.txt', 'b.txt']) file(world.ops, name);
+    const stop = new AbortController();
+    world.ops.afterMove = () => {
+      stop.abort();
+    };
+    await apply(world, (await planFor(world, NUMBERING)).id, stop.signal);
+    world.ops.afterMove = null;
+    expect(toNames(await planFor(world, NUMBERING))).toEqual([['b.txt', 'b 2.txt']]);
+  });
+
+  it('numbers on after a renaming that was cut off, with the files that it did rename', async () => {
+    const world = changesWorld();
+    for (const name of ['a.txt', 'b.txt']) file(world.ops, name);
+    await apply(world, (await planFor(world, NUMBERING)).id);
+    // The record as it is when the power is lost between the two moves: both only planned, and the second not made.
+    const record = structuredClone(world.storage.state.file);
+    const [cut] = record.batches;
+    if (cut?.asked === undefined) throw new Error('no record');
+    cut.state = 'applying';
+    cut.asked.more = true;
+    for (const move of cut.moves) move.state = 'planned';
+    world.storage.state.file = record;
+    await world.ops.move(`${DOWNLOADS}\\b 2.txt`, `${DOWNLOADS}\\b.txt`);
+    expect(toNames(await planFor(world, NUMBERING))).toEqual([['b.txt', 'b 2.txt']]);
+  });
+
   it('spends no look on a file that was renamed already', async () => {
     const world = changesWorld({ limits: { looked: 1 } });
     for (const name of ['a.txt', 'b.txt']) file(world.ops, name);

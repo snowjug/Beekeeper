@@ -141,6 +141,8 @@ describe('what is kept from the model', () => {
     ],
     ['a value that ends with a mark, written with another', 'Winter2024!', 'Is it Winter2024?'],
     ['a part of two characters broken at the end of a line', 'ab-', 'This word is abcd'],
+    ['a part of two characters broken at a line end, read with quotes', '"ab-"', 'It is abcd'],
+    ['a part of two characters broken at a line end, joined between quotes', 'ab-', 'Say "abcd".'],
     ['a value of two characters between marks', '42', 'Room (42)'],
     ['a value of three characters inside a longer word', '123', 'CVV123'],
   ])('is %s (c-adv 190728, c-sec 192018, c-cor 192358)', (_what, secret, piece) => {

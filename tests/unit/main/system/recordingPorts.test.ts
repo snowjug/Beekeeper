@@ -1,6 +1,11 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
-import { createRecordingPorts, parseAppTheme } from '@main/system/recordingPorts';
+import {
+  createRecordingPorts,
+  parseAppTheme,
+  readAppTheme,
+  type RunProgram,
+} from '@main/system/recordingPorts';
 import type { AppMatch } from '@main/system/types';
 
 // LE-02: what a recording watches, over fake windows and a fake system.
@@ -60,7 +65,15 @@ describe('what a recording watches', () => {
       brightness: null,
       theme: null,
     });
-    await expect(ports.putAway()).resolves.toEqual([]);
+    await expect(ports.putAway()).resolves.toBeNull();
+  });
+
+  it('runs reg.exe by its full path, and reads its answer (c-win 181814 F5)', async () => {
+    const run = vi.fn<RunProgram>((_file, _args, _options, done) =>
+      done(null, '    AppsUseLightTheme    REG_DWORD    0x0'),
+    );
+    await expect(readAppTheme(run, { SystemRoot: 'D:\\Win' })).resolves.toBe('dark');
+    expect(run.mock.calls[0]?.[0]).toBe('D:\\Win\\System32\\reg.exe');
   });
 
   it('reads dark mode of the apps from the answer of the registry', () => {

@@ -63,6 +63,8 @@ export interface PlanMove {
   /** The folder that it goes to, by its name, for the words of the preview. Empty when files are renamed: they stay in the folder. */
   folder: string;
   was: Identity;
+  /** For a numbering, where it goes on after this file. */
+  after?: number;
 }
 
 export type PlanKind = 'organize' | 'rename';
@@ -109,6 +111,8 @@ export interface RecordedMove {
   to: string;
   was: Identity;
   state: MoveState;
+  /** For a numbering, where it goes on after this file. */
+  after?: number;
 }
 
 export type BatchState = 'applying' | 'done' | 'undone' | 'partly-undone';
@@ -130,8 +134,21 @@ export interface UndoBatch {
   state: BatchState;
 }
 
+/**
+ * What is left of a renaming record that the most that is kept pushed out: what asking for the same again needs to go on after it. Each file is its new name, its identity and, when its move
+ * was only planned, where its numbering goes on after it (null when it was made).
+ */
+export interface CarriedPart {
+  at: number;
+  rootReal: string;
+  request: string;
+  next: number;
+  files: [name: string, id: string, pending: number | null][];
+}
+
 /** What the document of the journal holds. */
 export interface JournalFile {
   version: 1;
   batches: UndoBatch[];
+  carried?: CarriedPart[];
 }

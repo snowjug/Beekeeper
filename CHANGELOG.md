@@ -14,10 +14,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
   each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
 - **A Vision Bee that looks at your screen (AG-04).** With **Let bees help** and **Let tasks use the screen** on, and a model that can be shown pictures, the Queen can hand it a question such as
-  `what does this dialog say`: it asks for the screen, reads a window or looks at it, and says what it shows. It cannot click or type. Unit-tested with fakes, never run on Windows.
+  `what does this dialog say`: it asks for the screen, reads a window or looks at it, and says what it shows. It cannot click or type. Unit-tested with fakes; never run with the real screen engine or a model.
 - **Keep the last conversation after a restart (LV-14, off by default).** Settings > Privacy: after a restart, your last few requests of the past 30 minutes are given to your AI model again with your next question
   or task (also a cloud one, as before the restart), and the weather follow-up ("and tomorrow?") and "undo" of a sorting or renaming work again. Kept sealed, without the words (they are read from the History), and
-  erased by a private session, a clear and the switch. Never run on Windows.
+  erased by a private session, a clear and the switch. Its unit and end-to-end tests pass on a Windows runner of GitHub; no person has tried it.
 - **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
   each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
@@ -25,7 +25,8 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Translate a selection in place (VI-01).** In the results of Circle to Search, **Translate here** translates the English text that the offline reading found, with your language model (Settings > AI; the results say which, and
   whether it is on this PC or in the cloud), and draws each translation over its original on the frozen screen. **Show original** puts it aside, and the results list the translations. 18 languages, Hindi to start with; the one
   picked is remembered (not in a private session). Only the text of the selection is sent, as data: no history, memory or instructions of yours, and pieces that look like a password, key or card number are held back. At
-  most 60 pieces and 4,000 characters at once. A click on the selection that moves nothing no longer reads it again. Unit-tested with fakes, never run against a model nor on Windows.
+  most 60 pieces and 4,000 characters at once. A click on the selection that moves nothing no longer reads it again. Its unit tests and an end-to-end test with a model of the test pass on a Windows runner of GitHub; never
+  run against a real model.
 - **A live conversation, both ways at once (LV-02, off by default).** Settings > Voice > **Live conversation**: with a service that speaks the OpenAI Realtime protocol (Azure OpenAI with a realtime deployment, or one
   of the models of Settings > AI, or a server on this PC), the speaker button of the bar talks while it listens: your voice streams to the service, its speech streams back, and talking over an answer stops it. While
   an answer plays, silence is sent unless a detector on this PC hears you over it. It has no tools and is given no history or memory; nothing is kept by Beekeeper. It ends after a minute of silence, after ten minutes at
@@ -75,7 +76,7 @@ All notable changes to Beekeeper are documented here. The format follows
 - **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
   had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
   the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
-  rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
+  rule says never are not named. The card of the task says what was told. Its unit tests and a check of the program in front on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **A voice command for a workflow (Settings > Workflows, LE-06).** **Add a voice command…** on the row of a workflow gives it words of your own, such as `begin the morning routine`. Said or typed to the bar, they open
   the window of its steps, exactly as **Run** does, and only **Run workflow** in it starts it: the words run nothing by themselves. They are two words or more, not a command, a stop or a request to the memory of
   Beekeeper's own, and no other workflow's; they are read only when no command matches what was said, never from the text of a screen, and not while workflows are off. They are kept apart from the workflows, so
@@ -113,7 +114,7 @@ All notable changes to Beekeeper are documented here. The format follows
   be deleted, and the page says "Deleted" only when the file holds it. Deleting or clearing also makes Beekeeper forget those requests in the last five exchanges that it keeps in memory (what a model is given as the earlier
   requests, and what "copy that" copies, also when the answer is still being written), and a request that began before a clear, or while the history was switched off, is not saved after it. A clear is told as made only when the
   file holds it, and a History that is open in the bar is emptied at once when the history is cleared in Settings. The rows ME-03 and ME-09 are built on this narrow reading: the saved requests, as conversations and as a timeline
-  (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15).
+  (restoring a conversation after a restart is LV-14; tasks in the same list are UX-15). Its unit tests, an end-to-end test and checks on real files pass on a Windows runner of GitHub; no person has tried it.
 - **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
@@ -121,32 +122,35 @@ All notable changes to Beekeeper are documented here. The format follows
   begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
   since the card may come back. What is kept (the times that it was shown, a
   count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
-  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page.
+  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page. Its unit tests and checks of its files on real Windows pass on a Windows runner of GitHub; no person has seen the
+  card there.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
   did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
   screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
   the key sealed by Windows) in `%APPDATA%\Beekeeper\learned`, 300 at most, kept in no private session (nor for a task that one overlapped), sent nowhere, given to no model,
-  and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router, never run on Windows.
+  and listed in Settings > Memory, where it is forgotten at any time, also while the switch is off. Unit-tested end to end with the real Queen and the real router; its unit tests, an end-to-end test and checks on real
+  files pass on a Windows runner of GitHub, and no person has tried it.
 - **Beekeeper counts the apps and the folders that you use (ME-05, with the same switch).** With "Learn from how I use Beekeeper" on, it counts the apps that you ask the bar to open, the words that you said
   when it asked which one you meant with the app that you pressed (only words that begin a word of the name of the app that you pressed, or of another app that the question offered), and the folders of your Documents, Desktop, Downloads and Pictures that hold the files that it opened or showed (by their names below the place,
   never a path). The next time it asks which app you meant, the app that you open most is first; nothing else is chosen or opened for you, and a task of the Queen neither counts an app nor gets its choices in another
-  order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Unit-tested, never run on Windows.
+  order. Settings > Memory lists the counts, and each app, each folder or all of them can be forgotten. They are in the same sealed file, never kept in a private session and sent nowhere. Its unit tests and checks of its
+  files on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **Beekeeper tells you what it noticed, and uses it when you say so (ME-07, with the same switch).** Settings > Memory lists, with the evidence, an app that you picked at least three times, and in at least four of every five of
   the times that it asked which one you meant for the same words, and the browser that you open most when none is remembered. Nothing is used until you press **Use it**: then Beekeeper opens that app without asking when you
   say those words (the card says why, and your history list does not; a task of the Queen is never given it), and you can change it, stop it or forget it. What you kept is looked at again as the last thing before the app
   is started, so that a preference that you forget, say no to or switch off, or a private session that begins, while Windows looks at the app, makes Beekeeper ask which one you meant instead of starting it. A decision that
   you make while a private session is on is refused when it is made, and one that you made just before a private session that began and ended while it waited is not kept (the page says that something changed).
-  **Remember it as my browser** makes the memory keep the browser as if you had said it. Unit-tested,
-  never run on Windows.
+  **Remember it as my browser** makes the memory keep the browser as if you had said it. Its unit tests
+  and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **Beekeeper points out memories that use nearly the same words (ME-13).** Under the list in Settings > Memory, two memories that use the same words, or three of every four of all their words, are listed side by
   side with when each was kept, and the page says that they may say the same thing twice or the opposite of one another. Nothing is merged, edited or forgotten by Beekeeper: you forget the one that you do not need. It is made
-  by the Settings window from the list that it already shows, and nothing of it is kept or sent. Unit-tested, never run on Windows.
+  by the Settings window from the list that it already shows, and nothing of it is kept or sent. Its unit tests and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **What Beekeeper learned is tidied once a day, and the page says what was done (ME-13, with the same switch).** While "Learn from how I use Beekeeper" is on, once a day (and when you press **Tidy up now** under
   **Tidying up** in Settings > Memory, which asks first), tasks that ended more than 30 days before the newest thing that Beekeeper kept are folded into the totals of their month (kept for 24 months), and apps, folders and
   picks that were last used more than 90 days before it are forgotten; what you decided is never aged. A list says what each tidying did, in fixed words with a date and a count and no name, and can be cleared; forgetting a
   part takes its lines with it. It is the newest thing kept that sets the age and not the clock of the PC, there is no timer while learning is off, nothing is tidied in a private session, no model is used, and no memory that
-  you asked Beekeeper to keep is read, changed or forgotten. The page is also told of a change without a view being made (it asks again), so that nothing of the memory is read for a page that did not ask. Unit-tested,
-  never run on Windows.
+  you asked Beekeeper to keep is read, changed or forgotten. The page is also told of a change without a view being made (it asks again), so that nothing of the memory is read for a page that did not ask. Its unit tests
+  and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **One emergency stop (Guardian).** Everything that runs on your behalf now registers with a single stop: a
   pending confirmation, a streamed answer and speech today, and the agent tasks the next versions add. Esc in the
   assistant bar and the `stop` command both trigger it, it never asks a model and never waits for anything to
@@ -780,7 +784,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   shown as a stand-in, and the window says so), and you have pressed **Keep workflow**. A file is read strictly: one that is not JSON, has a field that it should
   not have or has a hash that does not fit what it holds is refused, and Beekeeper says that it is not a workflow that it can read; a file that is larger than a
   workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
-  that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
+  that comes from a file runs only when you press **Run** and confirm it again, like any other. Beekeeper sends a file nowhere of its own: a file on a network share or a mapped drive that you choose is carried there by Windows. The format is described in
   `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
 - **What the last run of a workflow changed can be put back (Settings > Workflows: Undo…, LE-15).** When the last run of a workflow (since Beekeeper started) changed the volume,
   the brightness, a note or a timer, and Guardian's register of changes that can be undone still holds them, its row says `2 changes of its last run can be put back` and has **Undo…**. A window of
@@ -852,6 +856,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
+- **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.
+- **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time whose hour has already passed in the new zone is still offered as it was due, once.
+- **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
+- **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
+- **A long button under an answer takes more lines instead of running past its card.** In a narrow or zoomed assistant window, a long label (such as a meeting's reminder) lost its right end.
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
@@ -874,6 +884,16 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **An answer read aloud keeps the paragraph of a list item that follows a quoted or indented block of code in it.**
 - **Green status lines of the light theme are darker, so that their small text can be read.**
 - **A `subst` drive letter that stands for a network share is treated as one,** so that nothing on the server is looked at or contacted through it.
+- **A recording of the volume changed while muted stays muted when it is replayed.**
+- **A stop, or closing Settings, also ends the saving of a recording and the choice of a folder to watch:** no window opens and nothing is kept after it.
+- **Editing a note of a workflow keeps its line breaks,** and Esc stops the saving of any edit.
+- **A workflow with long letters is not handed to Beekeeper cut short.**
+- **Triggers of workflows are written when Beekeeper or Windows ends;** a deletion that could not take a trigger off the disk says so, and it is taken off later.
+- **A watched folder that was unavailable is watched again by itself,** changing a program trigger keeps its program, and no longer offers the workflow for a window that was already open.
+- **A new file of OneDrive counts for a folder trigger, and opening a folder in File Explorer is recorded** (and offers its trigger); a recording does not begin when the windows that are put away cannot be told.
+- **A long provider name wraps** in the warning and notice of a task and in the answer about a selection, **a note that was not deleted is said aloud to be in use,** a confirmation that goes on with your words says so, and
+  the Workflows page says when changes are being put back rather than that a window waits.
+- **The focus stays on the Memory page when a private session takes an open "Forget all" question away,** and an answer read aloud leaves out code that goes on with a list item.
 - **An answer that is read aloud is no longer stopped by its own echo after the app was busy for a moment:** what the microphone hears is judged against what sounded when it was heard.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.
