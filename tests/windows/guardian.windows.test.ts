@@ -8,6 +8,7 @@ import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { GuardianSchema, isOffLimits } from '@shared/guardian/policy';
 import { hideJoined } from '@main/guardian/mask';
+import { describeWindow } from '@main/hive/ui/describe';
 import { createWindowReader, UiReadError } from '@main/hive/ui/reader';
 import { createSystemApi } from '@main/system';
 import { programsOf } from '@main/system/appPrograms';
@@ -148,7 +149,12 @@ describe.skipIf(!enabled)('Guardian, on the real windows of Windows', () => {
       throw error;
     });
 
-    const told = JSON.stringify([ui.title, ui.controls, ui.texts]);
+    // What a model is told: the description, names and words. The unmasked `identity` beside them is only for comparing.
+    const told = [
+      describeWindow(ui, 1, { text: true }).text,
+      ...ui.controls.map((control) => control.name),
+      ...ui.texts.map((block) => block.text),
+    ].join('\n');
     expect(told).toContain('[card number hidden]');
     expect(told).not.toContain('4111 1111');
     expect(told).not.toContain('5500 0000');
