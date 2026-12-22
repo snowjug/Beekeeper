@@ -3,6 +3,7 @@
  * `src/main/doctor`). Nothing in `src/main/hive` imports an adapter. Every call takes the signal of the work that asked: a stop ends it wherever it is.
  */
 import type {
+  BackgroundReading,
   CrashesReading,
   EventsReading,
   HealthReading,
@@ -12,6 +13,7 @@ import type {
   ServicesReading,
   StartupReading,
 } from '@shared/hive/doctor/readings';
+import type { TrendHistory } from '@shared/hive/doctor/trends';
 
 export interface DoctorCollectors {
   /** How the PC is doing: the processors, the memory, the disks, how long it has been on. A part that cannot be read is null in the reading, and a reading that cannot be made is a gap. It never throws what the PC said. */
@@ -47,6 +49,16 @@ export interface DoctorCollectors {
    * for a crash the code of the exception; never a path, a version or a word of a record. The same promise as above.
    */
   crashes(signal: AbortSignal): Promise<Reading<CrashesReading>>;
+  /**
+   * The processes without a window that run from a Temp or Downloads folder: each by its name and which of the two it is, and whether the file has a signature inside it (no chain,
+   * revocation or network); never a path. The processes whose file Windows does not name are counted. The same promise as above.
+   */
+  background(signal: AbortSignal): Promise<Reading<BackgroundReading>>;
+}
+
+/** The history of how busy this PC is (DO-11), or null when nothing of it may be read now. */
+export interface TrendReader {
+  read(): TrendHistory | null;
 }
 
 /** Whether a report may still be written, asked while it is being written. */

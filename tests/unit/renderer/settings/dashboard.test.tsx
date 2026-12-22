@@ -187,6 +187,26 @@ describe('the dashboard', () => {
     h.stop();
   });
 
+  it('says that focus could not be asked about, and asks again from the card', async () => {
+    let asks = 0;
+    const { h } = await mount(ON, {
+      handlers: {
+        'focus:status': () => {
+          asks += 1;
+          return asks === 1 ? Promise.reject(new Error('no')) : { active: false };
+        },
+      },
+    });
+    expect(await within(card('Focus')).findByRole('alert')).toHaveTextContent(
+      'Beekeeper could not say whether focus is on.',
+    );
+    await userEvent.setup().click(within(card('Focus')).getByRole('button', { name: 'Try again' }));
+    // The button went with the failure: the focus is on the answer, and not lost.
+    await waitFor(() => expect(within(card('Focus')).getByText('Focus is not on.')).toHaveFocus());
+    expect(within(card('Focus')).queryByRole('alert')).toBeNull();
+    h.stop();
+  });
+
   it('follows the tasks and focus as they change, and reads the requests again when the window is looked at again', async () => {
     const { h, setRecent } = await mount();
     await waitFor(() => expect(card('Focus')).toHaveTextContent('Focus is on'));
@@ -199,6 +219,10 @@ describe('the dashboard', () => {
       window.dispatchEvent(new Event('focus'));
     });
     await waitFor(() => expect(card('Recent requests')).toHaveTextContent('No saved requests.'));
+    // A task that is over is told while the dashboard is looked at (c-wire 104955 F2).
+    setRecent(entries);
+    act(() => h.emit('assistant:historyChanged', null));
+    await waitFor(() => expect(card('Recent requests')).toHaveTextContent('sort out my desk'));
     h.stop();
   });
 

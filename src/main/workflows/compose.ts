@@ -12,20 +12,35 @@
 import { createHash } from 'node:crypto';
 import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { workflowDigest, type Sha256 } from '@shared/hive/workflow';
-import type { WorkflowsView } from '@shared/hive/workflowPage';
+import type { WorkflowRunRefusal, WorkflowsView } from '@shared/hive/workflowPage';
+import { isWorkflowTool, WORKFLOW_TOOLS } from '@shared/hive/workflowReview';
 import type { Logger } from '@shared/logger';
 import type { Queen, QueenDeps } from '../hive/queen/queen';
+import { ONE_TIME_TOOLS } from '../hive/workflows/collect';
 import { toolboxDescriber } from '../hive/workflows/describe';
 import { WorkflowApprovals } from '../hive/workflows/approvals';
 import type { IpcRouter } from '../ipc/router';
+import { Backoff } from '../services/backoff';
+import type { StopContext, StopSource } from '../guardian/stop';
+import type { Notice } from '../notifier';
+import {
+  defaultClearTimer,
+  defaultSetTimer,
+  type ClearTimer,
+  type SetTimer,
+} from '../services/timers';
 import { Confirmer, type ConfirmPort } from './confirmer';
 import { createDiskWorkflowFiles, pauseSync } from './diskFiles';
+import type { DraftModel } from './draft';
 import { WorkflowFile } from './file';
 import { registerWorkflowHandlers } from './handlers';
 import { WorkflowHistory } from './history';
 import { HistoryFile } from './historyFile';
+import { mayBeOffered, WorkflowOffers } from './offers';
+import { WorkflowPhrases, type PhraseDocument } from './phrases';
 import type { WorkflowFiles } from './ports';
-import { WorkflowService } from './service';
+import { WorkflowSchedules, type ScheduleDocument } from './schedules';
+import { WorkflowService, type WorkflowAsk } from './service';
 import { WorkflowStore } from './store';
 import { WorkflowTransfer, type TransferPorts } from './transfer';
 
@@ -38,6 +53,22 @@ export interface WorkflowsDeps {
   history: () => boolean;
   /** A private session is on. */
   isPrivate: () => boolean;
+  /** The file of the phrases that the user gave to workflows (LE-06): a `JsonStore<PhraseFile>` is one. */
+  phrases: PhraseDocument;
+  /** Whether Beekeeper reads these words as something of its own, so that they cannot be the phrase of a workflow. */
+  reads: (words: string) => boolean;
+  /** The model that drafts a workflow from what the user wrote (LE-05): the chat runner, or a fake. */
+  model: DraftModel;
+  /** A run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
+  notice: (reason: WorkflowRunRefusal) => void;
+  /** The file of the times at which workflows are offered (LE-07): a `JsonStore<ScheduleFile>` is one. */
+  schedules: ScheduleDocument;
+  /** The switch of the offers of the workflows that have a time. */
+  offersEnabled: () => boolean;
+  /** A notice of the PC that a workflow is due, or that an offer of it has passed. */
+  notify: (notice: Notice) => void;
+  /** The clock of the times (`PC_CLOCK`), where a test puts its own. */
+  clock?: { setTimer: SetTimer; clearTimer: ClearTimer; timeZone: () => string };
   /** The page of the settings is told that the workflows changed, with the view as it stands. What this does or throws is of no concern to the change. */
   changed: (view: WorkflowsView) => void;
   /** The native window in which the user confirms (Electron's message box, or a fake). */
@@ -87,19 +118,36 @@ export interface Workflows {
    * is in what it shows. It needs no `attach`.
    */
   undoChanged: () => void;
-  /** A stop was made: the window is closed. How many windows that was, for the report of the stop. */
-  stopped: () => number;
+  /** A stop was made: the window is closed, the offers that were shown pass (a stop of the user's) and are held back (an emergency stop). How many windows that was, for the report of the stop. */
+  stopped: (source?: StopSource, context?: StopContext) => number;
+  /** The switch of the offers changed: what an emergency stop held back is let go when it is turned on. */
+  offersChanged: () => void;
+  /** The PC woke: the times are worked out again, for the timer of a PC that slept runs late. */
+  woke: () => void;
+  /** The end of the program: no more offers are made, and the file of the times is not looked at again. */
+  dispose: () => void;
   /** Whether a window of the workflows is open now, or what a run changed is being put back, which a stop would end: the assistant does not give "forget that" to the memory while one is. It needs no `attach`. */
   stoppable: () => boolean;
+  /** What was said or typed is the phrase of a workflow (LE-06): its window is opened, and what that came to is told. Null when the words are no phrase, and until `attach`. */
+  askByPhrase: (said: string) => WorkflowAsk | null;
 }
 
 const sha256Of: Sha256 = (text) => createHash('sha256').update(text, 'utf8').digest('hex');
+
+/** The clock of the times of the workflows: the timers of Node, which keep no process alive, and the zone of the PC as it is when it is asked. */
+const PC_CLOCK: NonNullable<WorkflowsDeps['clock']> = {
+  setTimer: defaultSetTimer,
+  clearTimer: defaultClearTimer,
+  timeZone: () => Intl.DateTimeFormat().resolvedOptions().timeZone,
+};
 
 export function createWorkflows(deps: WorkflowsDeps): Workflows {
   const sha256 = deps.sha256 ?? sha256Of;
   const files = deps.files ?? createDiskWorkflowFiles(deps.dir);
   let service: WorkflowService | null = null;
   let transfer: WorkflowTransfer | null = null;
+  let offers: WorkflowOffers | null = null;
+  let looks: Backoff | null = null;
 
   const publish = (): void => {
     if (service === null) return;
@@ -154,6 +202,28 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         toolbox: queen.toolbox,
         now: () => new Date(deps.now()),
       });
+      const schedules = new WorkflowSchedules(deps.schedules);
+      const clock = deps.clock ?? PC_CLOCK;
+      offers = new WorkflowOffers({
+        now: deps.now,
+        ...clock,
+        enabled: () => deps.enabled() && deps.offersEnabled(),
+        isPrivate: deps.isPrivate,
+        nameOf: (id) => {
+          const workflow = store.get(id)?.workflow;
+          return workflow !== undefined && mayBeOffered(workflow) ? workflow.name : null;
+        },
+        notify: deps.notify,
+        open: (id) => {
+          // The window of the steps is over the bar, which is put in front first.
+          deps.reveal?.();
+          const ask = service?.askToRun(id) ?? null;
+          if (ask === null) deps.notice(deps.enabled() ? 'missing' : 'off');
+          else if (ask.refusal !== null) deps.notice(ask.refusal);
+        },
+        holds: schedules,
+        logger: deps.logger,
+      });
       service = new WorkflowService({
         store,
         history,
@@ -165,13 +235,41 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         },
         describe,
         schemaOf: (tool) => queen.toolbox.get(tool)?.args,
+        model: deps.model,
+        // The tools that a workflow may hold, and that are on: a draft is offered no other. An alarm or a reminder is for one moment, and what a step only looks up (a sum, the time) a run does not show.
+        draftTools: () =>
+          queen.toolbox
+            .definitions()
+            .filter(
+              (tool) =>
+                isWorkflowTool(tool.name) &&
+                WORKFLOW_TOOLS[tool.name] !== 'observe' &&
+                !ONE_TIME_TOOLS.has(tool.name),
+            ),
         confirmer,
         changed: publish,
         reveal: deps.reveal,
         enabled: deps.enabled,
         isPrivate: deps.isPrivate,
+        phrases: new WorkflowPhrases(deps.phrases),
+        schedules,
+        offers,
+        reads: deps.reads,
+        notice: deps.notice,
         logger: deps.logger,
       });
+      offers.set(schedules.all());
+      // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times are armed then.
+      deps.schedules.onRecovered?.(() => {
+        offers?.set(schedules.all());
+        publish();
+      });
+      looks = new Backoff({
+        look: () => deps.schedules.isReady?.() !== false,
+        setTimer: clock.setTimer,
+        clearTimer: clock.clearTimer,
+      });
+      if (deps.schedules.isReady?.() === false) looks.arm();
       transfer = new WorkflowTransfer({
         store,
         describe,
@@ -193,6 +291,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       history.modeChanged();
       if (service === null) store.modeChanged();
       else service.modeChanged();
+      offers?.rearm();
       publish();
     },
     historyChanged: () => {
@@ -200,7 +299,24 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       publish();
     },
     undoChanged: publish,
-    stopped: () => service?.stopped() ?? 0,
-    stoppable: () => confirmer.busy || (service?.puttingBack() ?? false),
+    offersChanged: () => {
+      if (deps.offersEnabled()) offers?.resume();
+      else offers?.rearm();
+      publish();
+    },
+    woke: () => offers?.rearm(),
+    dispose: () => {
+      looks?.cancel();
+      offers?.dispose();
+    },
+    stopped: (source, context) => {
+      if (source !== undefined) offers?.stopped(source, context);
+      const closed = service?.stopped() ?? 0;
+      if (source === 'takeover') publish();
+      return closed;
+    },
+    stoppable: () =>
+      confirmer.busy || (service?.puttingBack() ?? false) || (service?.isDrafting() ?? false),
+    askByPhrase: (said) => service?.askByPhrase(said) ?? null,
   };
 }

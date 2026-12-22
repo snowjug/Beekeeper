@@ -88,7 +88,15 @@ export type ArrangeFailure =
   | 'stopped';
 
 export type WindowResult =
-  'moved' | 'unchanged' | 'refused' | 'not-where-put' | 'gone' | 'failed' | 'stopped';
+  | 'moved'
+  | 'unchanged'
+  | 'refused'
+  | 'not-where-put'
+  | 'gone'
+  | 'failed'
+  | 'stopped'
+  /** A task's request, and the rules for apps keep a task from the program now. */
+  | 'blocked';
 
 export interface ArrangedWindow {
   /** The program, as it is named to the user. Never the title of a window: it may hold the name of a document. */
@@ -130,6 +138,19 @@ export type SnapshotOutcome =
     }
   | { ok: false; reason: ArrangeRefusal | 'cannot-look' | 'no-windows' | 'stopped' };
 
+/** A window as the rules for apps of Guardian are asked about it. */
+export interface RuledWindow {
+  app: string;
+  title: string;
+  titleCut?: boolean | undefined;
+}
+
+/**
+ * Whether a task may still change a window: Guardian's rules for apps as they stand now. What a task asks for carries it, so that a program that is set to Never touch after the question was asked is left alone
+ * from then on. A command of the person's own is not held to those rules, and carries none.
+ */
+export type MayTouch = (window: RuledWindow) => boolean;
+
 /** What a request may say of itself besides what it asks for. */
 export interface ArrangeOptions {
   /**
@@ -137,6 +158,8 @@ export interface ArrangeOptions {
    * program. A request of another group, or of none, that came between them starts a batch of its own.
    */
   group?: symbol;
+  /** Asked right before each window is changed. */
+  mayTouch?: MayTouch;
 }
 
 /** What one look of a keeper came to. `ok: false`: it was ended (the switch, read-only mode, a stop) or could not look; what it had done before that stands. */
@@ -170,8 +193,10 @@ export interface WindowArranger {
     signal: AbortSignal,
     options?: ArrangeOptions,
   ): Promise<ArrangeOutcome>;
-  /** A keeper of the windows of these programs, with nothing remembered yet. */
-  keeper(programs: readonly string[]): WindowKeeper;
+  /** A keeper of the windows of these programs, with nothing remembered yet. A task's keeper carries what the rules for apps let it touch. */
+  keeper(programs: readonly string[], mayTouch?: MayTouch): WindowKeeper;
+  /** The ids of the windows that are on the screen now, so that one that comes later can be told from them; null when they cannot be told. */
+  onScreen(signal: AbortSignal): Promise<ReadonlySet<string> | null>;
   /**
    * The windows that can be arranged as they stand, the one on top first, with the monitors that they are on: what a workspace is made of ("save my windows as writing"). It changes nothing, and tells
    * the program and the frame of each window and nothing else: a title is not carried out of the service.
@@ -241,6 +266,13 @@ const squashed = (text: string): string => text.toLowerCase().replace(/[^\p{L}\p
 
 /** The program as it is said to the user: the name of its file, without ".exe". */
 const programName = (app: string): string => app.replace(/\.exe$/i, '');
+
+/** Whether the rules that a request carries keep it from this window. */
+const keptFrom = (mayTouch: MayTouch | undefined, window: ProbedWindow | undefined): boolean =>
+  mayTouch !== undefined &&
+  window !== undefined &&
+  window.app !== null &&
+  !mayTouch({ app: window.app, title: window.title, titleCut: window.titleCut });
 
 /**
  * Whether a word that a person said is the name of a program, by the looser words: it is its name (without ".exe"), or, from three letters on, begins or ends it ("word" for winword.exe, "edge" for msedge.exe) or
@@ -395,7 +427,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       const missing: string[] = [];
       for (const name of subject.names) {
         const untaken = candidates.filter(
-          (window) => !windows.some((taken) => taken.id === window.id),
+          (window) =>
+            subject.notAmong?.has(window.id) !== true &&
+            !windows.some((taken) => taken.id === window.id),
         );
         const found = findNamed(
           name,
@@ -440,7 +474,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       /** The keys that were marked for this request, and are let go when it ends, but for those that a batch holds. */
       const marked = new Set<WindowKey>();
       try {
-        return await arrangeNow(request, signal, haltedBy, began, options.group, marked);
+        return await arrangeNow(request, signal, haltedBy, began, options, marked);
       } finally {
         for (const key of marked) deps.placer.unmark(key);
       }
@@ -452,7 +486,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     signal: AbortSignal,
     haltedBy: () => ArrangeRefusal | null,
     began: number,
-    group: symbol | undefined,
+    { group, mayTouch }: ArrangeOptions,
     marked: Set<WindowKey>,
   ): Promise<ArrangeOutcome> {
     const listed = await deps.probe.visible(signal);
@@ -468,7 +502,18 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     const standings = new Map<string, { key: WindowKey; before: Standing }>();
     const windows: ArrangeableWindow[] = [];
     const probed = new Map<string, ProbedWindow>();
+    const results: ArrangedWindow[] = [];
     for (const window of chosen.windows) {
+      // A program that the rules keep a task from now is not even marked.
+      if (keptFrom(mayTouch, window)) {
+        results.push({ app: programName(window.app ?? 'a program'), result: 'blocked' });
+        continue;
+      }
+      // "This window" that could not be marked when it was noted (Windows refuses a mark, as it refuses a move, to a window of a program that runs as administrator) cannot be told from a new one with its handle.
+      if (request.subject.kind === 'this' && noted?.key.mark === undefined) {
+        results.push({ app: programName(window.app ?? 'a program'), result: 'refused' });
+        continue;
+      }
       // Marked before it is looked at, so that what is planned, moved and written down is this window, and not a new one that is given its handle meanwhile.
       const key = deps.placer.mark({ id: window.id, pid: window.pid });
       marked.add(key);
@@ -488,10 +533,19 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     }
     const turned = refusal();
     if (turned !== null) return { ok: false, reason: turned };
+    // Every window is one that the task may not change: that is said, and not that there is no window.
+    if (windows.length === 0 && results.length > 0) {
+      return {
+        ok: true,
+        operation: request.operation,
+        windows: results,
+        missing: chosen.missing,
+        undoable: false,
+      };
+    }
     const plan = planLayout({ operation: request.operation, windows, monitors });
     if (!plan.ok) return { ok: false, reason: plan.reason };
 
-    const results: ArrangedWindow[] = [];
     const held: Held[] = [];
     let stopped = false;
     for (const move of plan.moves) {
@@ -513,10 +567,23 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app, result: 'stopped' });
         continue;
       }
-      const outcome = await deps.placer.place(key, move.target, signal);
+      // And the rules for apps, which may have changed while the windows before this one were moved, and which the placer asks again after every wait of its own.
+      const shown = probed.get(move.window.id);
+      const mayChange = (): boolean => !keptFrom(mayTouch, shown);
+      if (!mayChange()) {
+        results.push({ app, result: 'blocked' });
+        continue;
+      }
+      const outcome = await deps.placer.place(key, move.target, signal, mayChange);
       if (outcome.ok) {
         held.push({ key, app, before, after: outcome.standing });
         results.push({ app, result: 'moved' });
+      } else if (outcome.reason === 'blocked') {
+        // A rule came while Windows was waited for: what had been done by then (a window that was restored first) is written down, so that it can be put back.
+        const left = await deps.placer.read(key);
+        if (left !== null && !stillThere(left, before))
+          held.push({ key, app, before, after: left });
+        results.push({ app, result: 'blocked' });
       } else if (outcome.reason === 'not-where-put') {
         // It went somewhere, though not where it was asked to: that can be put back too.
         if (outcome.standing !== undefined)
@@ -584,11 +651,18 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       : { ok: true, windows, monitors: deps.monitors() };
   }
 
+  async function onScreen(signal: AbortSignal): Promise<ReadonlySet<string> | null> {
+    if (refusal() !== null || signal.aborted) return null;
+    const listed = await deps.probe.visible(signal);
+    // The switch or read-only mode may have turned while the windows were being looked at: nothing is told then.
+    return listed === null || refusal() !== null ? null : new Set(listed.map(({ id }) => id));
+  }
+
   /**
    * A keeper of the windows of some programs (focus mode). It remembers which windows it has minimized and which it leaves alone by their handles, with a mark on each, so that a new window that is given
    * the handle of one that was closed (of the same program too) is not taken for it, and forgets a window that is gone.
    */
-  function keeper(programs: readonly string[]): WindowKeeper {
+  function keeper(programs: readonly string[], mayTouch?: MayTouch): WindowKeeper {
     const names = [...programs];
     const handled = new Map<string, WindowKey>();
     const released = new Map<string, WindowKey>();
@@ -636,7 +710,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       const mine = listed
         .filter(
           (window) =>
-            arrangeable(window, deps.selfPid) && names.some((name) => isProgram(name, window)),
+            arrangeable(window, deps.selfPid) &&
+            names.some((name) => isProgram(name, window)) &&
+            !keptFrom(mayTouch, window),
         )
         .slice(0, MAX_WINDOWS);
       const awayIds = new Set<string>();
@@ -644,7 +720,12 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         if (!names.some((name) => isProgram(name, window))) continue;
         awayIds.add(window.id);
         // What was put away when focus began, by the person or by its program, is theirs, and is left alone when it comes back. A window that is not shown at a later look is one that its program has not shown yet: it is new when it is.
-        if (!toldAway && !handled.has(window.id) && !released.has(window.id)) {
+        if (
+          !toldAway &&
+          !handled.has(window.id) &&
+          !released.has(window.id) &&
+          !keptFrom(mayTouch, window)
+        ) {
           released.set(window.id, deps.placer.mark({ id: window.id, pid: window.pid }));
         }
       }
@@ -692,12 +773,16 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
           // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again.
           const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
           if (stopped !== null) return { ok: false, reason: stopped };
+          // And the rules for apps, which may have changed while the windows before this one were minimized.
+          const mayChange = (): boolean => !keptFrom(mayTouch, window);
+          if (!mayChange()) continue;
           tried += 1;
           // Quietly: what focus does on its own takes the keys from nobody.
           const outcome = await deps.placer.place(
             key,
             { state: 'minimize', quietly: true },
             signal,
+            mayChange,
           );
           if (outcome.ok) {
             remember(handled);
@@ -708,7 +793,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
           } else if (outcome.reason === 'refused') {
             // A program with more rights than Beekeeper: it is not tried again.
             remember(released);
-          } else if (outcome.reason !== 'gone' && outcome.reason !== 'not-the-same') {
+          } else if (!['gone', 'not-the-same', 'blocked'].includes(outcome.reason)) {
             const failures = (tries.get(window.id) ?? 0) + 1;
             tries.set(window.id, failures);
             if (failures >= MAX_KEEP_TRIES) remember(released);
@@ -826,6 +911,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
 
     arrange: (request, signal, options) => inTurn(() => arrange(request, signal, options)),
     keeper,
+    onScreen,
     snapshot,
     undo: (signal) => inTurn(() => undo(signal)),
     hasUndo: () => {

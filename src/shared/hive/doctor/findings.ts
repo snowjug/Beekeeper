@@ -45,6 +45,12 @@ export const RULES = [
   'ap-crashes',
   'ap-hangs',
   'ap-many',
+  'bg-unusual',
+  'bg-heavy',
+  'bg-running',
+  'trend-memory',
+  'trend-cpu',
+  'trend-disk',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

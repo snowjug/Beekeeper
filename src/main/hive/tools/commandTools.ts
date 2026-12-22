@@ -680,6 +680,10 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It looks at a folder of the user and puts the ways to sort it on buttons of the bar for the user to press: a task compares the ways itself by planning each with plan_organize_files, which changes nothing, and the phrases of the bar are for the user.',
   'find-duplicates':
     'It looks for files that hold the same bytes, lists every copy that it would remove and moves them to the Recycle Bin after a click of the user on a card of the bar: no tool of a model removes a file.',
+  'summarize-document':
+    'It gives the words of one document of the user to the model that the settings and a click of the user choose, and shows the summary to the user only: a task is not given what a document says this way.',
+  'search-everything':
+    'It shows the user what their own notes, history and files hold, all at once: a task looks with the tools that ask Guardian for each step.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
   'arrange-windows':

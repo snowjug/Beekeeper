@@ -10,6 +10,7 @@ import { emptyWorkspaces } from '@main/hive/tools/workspaces/store';
 import { createHiveTools } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import { createNotifier } from '@main/notifier';
+import { programsOf } from '@main/system/appPrograms';
 import { allCommands } from '@main/commands';
 import type { RunContext } from '@main/commands/types';
 import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
@@ -56,6 +57,7 @@ function pc(
       placer,
       monitors: () => [FULL],
       selfPid: 4242,
+      programsOf,
     },
     workspaces: {
       store: {
@@ -87,6 +89,17 @@ function pc(
     settings = { ...settings, tools: { ...settings.tools, ...change } };
     hive.refresh();
   };
+  /** A rule that keeps a task from a program, added while something is under way. */
+  const block = (app: string, title?: string): void => {
+    const rule = { app, access: 'never' as const, ...(title === undefined ? {} : { title }) };
+    const { guardian } = settings;
+    settings = { ...settings, guardian: { ...guardian, appRules: [...guardian.appRules, rule] } };
+    hive.refresh();
+  };
+  const open = (window: ReturnType<typeof listed>): void => {
+    windows.push(window);
+    placer.add(window.id, window.bounds);
+  };
   const ask = async (words = 'sort out my desk'): Promise<void> => {
     built.queen.port.start(words);
     await built.queen.manager.idle();
@@ -102,6 +115,8 @@ function pc(
     placer,
     clock,
     set,
+    block,
+    open,
     ask,
     told,
     keep: (name: string, items: unknown[]) => {
@@ -132,7 +147,10 @@ describe('PRIVACY.md and the tools of the Queen for windows, focus mode and work
     arrange_windows: 'Arranged windows (TO-10)',
   };
 
-  it.each(createPcTools({ focusActive: () => false, focusPrograms: () => [] }).tools)(
+  it.each(
+    createPcTools({ focusActive: () => false, focusPrograms: () => [], mayTouch: () => true })
+      .tools,
+  )(
     'says in the row of its feature that the planning model is given what $name reads, and promises nothing else',
     ({ name }) => {
       const row = rowOf(ROWS[name] ?? '');
@@ -304,6 +322,20 @@ describe('the tools of focus mode, the workspaces and the windows', () => {
     expect(world.placer.placed).toEqual([]);
   });
 
+  it.each(['CHROME', 'chrome.exe'])(
+    'arrange one window of a program that is named twice, as "chrome" and as "%s"',
+    async (again) => {
+      const world = pc({ windows: true }, [
+        [call('arrange_windows', { action: 'maximize', programs: ['chrome', again] }, 'a'), done],
+        [text('Done.'), done],
+      ]);
+      world.open(listed('4', 'chrome.exe'));
+      await world.ask();
+      expect(world.placer.placed.map(({ id }) => id)).toEqual(['1']);
+      expect(world.approvals.asked[0]?.prompt.title).toBe('Maximize chrome');
+    },
+  );
+
   it('say that a step did not work when Windows moves no window', async () => {
     const world = pc({ windows: true }, [
       [call('arrange_windows', snapChrome, 'a'), done],
@@ -395,9 +427,97 @@ describe('the tools of focus mode, the workspaces and the windows', () => {
   });
 });
 
+describe('a rule for apps that is added after a task was allowed', () => {
+  // c-adv 105900 F1 (P0): Guardian held the programs to the rules when it asked, and what came after went on whatever the rules said by then.
+  it('holds the focus that the task started: a window of a program set to Never touch since is left alone', async () => {
+    const world = pc(ALL, [
+      [call('focus_start', {}, 'a'), done],
+      [text('On.'), done],
+    ]);
+    await world.ask('start focus');
+    await world.clock.advance(2_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['2']);
+    world.block('slack', 'payroll');
+    const marked: string[] = [];
+    const mark = world.placer.mark.bind(world.placer);
+    world.placer.mark = (window) => {
+      marked.push(window.id);
+      return mark(window);
+    };
+    world.open(listed('4', 'slack.exe', undefined, { title: 'Slack - payroll' }));
+    world.open(listed('5', 'slack.exe', undefined, { title: 'Slack - lunch' }));
+    await world.clock.advance(4_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['2', '5']);
+    // Not even marked: a mark is a property written on the window.
+    expect(marked).toEqual(['5']);
+  });
+
+  it('looks at a window again right before it is minimized: a rule added while the one before it was', async () => {
+    const world = pc(ALL, [
+      [call('focus_start', {}, 'a'), done],
+      [text('On.'), done],
+    ]);
+    world.open(listed('4', 'slack.exe'));
+    world.placer.during = () => world.block('slack');
+    await world.ask('start focus');
+    await world.clock.advance(2_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['2']);
+  });
+
+  it('holds the move of windows that the task asked for: a window that was not moved yet is left, and the task is told why', async () => {
+    const world = pc({ windows: true }, [
+      [call('arrange_windows', { action: 'minimize', programs: ['slack', 'chrome'] }, 'a'), done],
+      [text('Done.'), done],
+    ]);
+    world.placer.during = () => world.block('Google Chrome');
+    await world.ask();
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['2']);
+    expect(world.told()[0]).toContain('chrome: your rules for apps keep a task from touching it');
+  });
+
+  it('says why, and does not even look at the window, when the rule keeps the task from every window that it named', async () => {
+    const world = pc({ windows: true }, [
+      [call('arrange_windows', snapChrome, 'a'), done],
+      [text('I may not.'), done],
+    ]);
+    world.approvals.onAsk = () => world.block('chrome');
+    await world.ask();
+    expect(world.placer.placed).toEqual([]);
+    expect(world.placer.readCalls).toBe(0);
+    expect(world.told()[0]).toContain('chrome: your rules for apps keep a task from touching it');
+  });
+
+  // c-sec 122618 F1 (P0): a rule may call an app as Windows shows it, and its windows are told by the file of their program.
+  it('holds a rule that names the app as Windows shows it: "Google Chrome" is chrome.exe', async () => {
+    const world = pc({ ...ALL, focusApps: ['chrome'] }, [
+      [call('focus_start', {}, 'a'), done],
+      [text('On.'), done],
+    ]);
+    await world.ask('start focus');
+    await world.clock.advance(2_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['1']);
+    world.block('Google Chrome');
+    world.open(listed('4', 'chrome.exe'));
+    await world.clock.advance(4_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['1']);
+  });
+
+  it('is not held against a focus that the person started: their own command is not a task', async () => {
+    const world = pc(ALL, []);
+    world.block('slack');
+    expect(world.hive.services.focus?.start({})).toMatchObject({ ok: true });
+    await world.clock.advance(2_000);
+    expect(world.placer.placed.map(({ id }) => id)).toEqual(['2']);
+  });
+});
+
 describe('a move of windows by a task', () => {
   it('is held, so that read-only mode ends it and a stop finds that something may have moved', async () => {
-    const tools = createPcTools({ focusActive: () => false, focusPrograms: () => [] });
+    const tools = createPcTools({
+      focusActive: () => false,
+      focusPrograms: () => [],
+      mayTouch: () => true,
+    });
     const arrange = tools.modules.find((module) => module.id === 'tools-arrange-windows');
     const events: string[] = [];
     const heldSignal = new AbortController().signal;

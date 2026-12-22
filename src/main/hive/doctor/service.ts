@@ -27,6 +27,7 @@ import {
 } from '@shared/hive/doctor/readings';
 import type { ServiceTopic } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
+import { trendsOf } from '@shared/hive/doctor/trends';
 import {
   judge,
   type AppliedFix,
@@ -44,14 +45,17 @@ import type {
   ProgramPolicy,
   StartupOffRequest,
   StartupOutcome,
+  TrendReader,
 } from './ports';
 import { ProposalBook, viewOf, type OfferGroup, type Proposal, type Scope } from './proposals';
 import type { CheckRecord, FixRecord, ReportContent } from './report';
 import { ReportLog } from './reportLog';
 import { Recurrence, type HistoryStore } from './recurrence';
 import { analyzeServices, withCutLog } from './services';
+import { analyzeBackground } from './background';
 import { analyzeCrashes, withCutCrashes } from './crashes';
 import { analyzeStartup } from './startup';
+import { trendRules } from './trends';
 
 export interface DoctorServiceDeps {
   collectors: DoctorCollectors;
@@ -74,6 +78,8 @@ export interface DoctorServiceDeps {
   logger: Logger;
   /** Where what the doctor remembers of the tasks is kept (DO-16); without it nothing is remembered. Its own switch and the private session are asked by it. */
   history?: HistoryStore;
+  /** The history of how busy this PC is (DO-11), read when a check of the PC is told; without it no trend is told. */
+  trends?: TrendReader;
 }
 
 /** Why a check was not made or was not done: the doctor is off, the internet checks are off, or something stopped it. */
@@ -140,6 +146,8 @@ export interface DoctorService {
    * offered, because the doctor changes no program, and the offers of any scope are left as they are. Nothing is sent to anyone.
    */
   diagnoseCrashes(signal: AbortSignal): Promise<DiagnoseResult>;
+  /** The programs without a window that load the PC or run from a Temp or Downloads folder (DO-07): no offers. */
+  diagnoseBackground(signal: AbortSignal): Promise<DiagnoseResult>;
   /**
    * Reads what starts when the user signs in (the startup lists and the Startup folders) and judges that. For an entry of the user's own list that is on and starts a program of the
    * closed table of programs that are optional, an offer is made to turn it off (the one fix of this kind, for the identity that the reading made of the entry), in a group of its own:
@@ -164,6 +172,8 @@ export interface DoctorService {
   noteFix(scope: Scope, record: FixRecord): void;
   /** What is kept of the request for a report: nothing when the doctor is off. */
   reportOf(scope: Scope): ReportContent;
+  /** The diagnosis of a check of the PC with what kept happening over time (DO-11), read only when the request is not private. */
+  withTrends(diagnosis: Diagnosis, secret: boolean): Diagnosis;
   /** The diagnosis with what earlier checks found said in it (DO-16): as it is in private, or while nothing is remembered. */
   recall(diagnosis: Diagnosis, secret: boolean): Diagnosis;
   /** What a check of the request found, for what is remembered when the request is over. */
@@ -299,12 +309,29 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
   const diagnose = (scope: Scope, signal: AbortSignal): Promise<DiagnoseResult> =>
     checkPc(signal, (outputs) => withOffers(scope, 'pc', outputs));
 
-  /** A look for the health view: nothing is offered, and what earlier checks found is said as it is to a task (the store says nothing in a private session). */
+  /** A look for the health view: nothing is offered, and what kept happening and what earlier checks found is said as it is to a task (the stores say nothing in a private session). */
   async function look(signal: AbortSignal): Promise<DiagnoseResult> {
     const found = await checkPc(signal, withoutOffers);
-    return found.ok && recurrence !== undefined
-      ? { ...found, diagnosis: recurrence.recall(found.diagnosis, false) }
-      : found;
+    if (!found.ok) return found;
+    const diagnosis = withTrends(found.diagnosis, false);
+    return {
+      ...found,
+      diagnosis: recurrence === undefined ? diagnosis : recurrence.recall(diagnosis, false),
+    };
+  }
+
+  /** The diagnosis of a check of the PC with what kept happening over time (DO-11), or as it is when nothing of the history may be read. */
+  function withTrends(diagnosis: Diagnosis, secret: boolean): Diagnosis {
+    // The privacy of the request is asked before the history is read at all.
+    if (secret || !deps.enabled()) return diagnosis;
+    const history = deps.trends?.read() ?? null;
+    if (history === null) return diagnosis;
+    const book = new EvidenceBook();
+    const outputs = trendRules(trendsOf(history, deps.now()), deps.now(), book);
+    if (outputs.length === 0) return diagnosis;
+    const findings = [...diagnosis.findings, ...withoutOffers(outputs).findings];
+    findings.sort((a, b) => severityRank(b.severity) - severityRank(a.severity));
+    return { ...diagnosis, findings, evidence: [...diagnosis.evidence, ...book.records()] };
   }
 
   async function checkPc(
@@ -523,6 +550,45 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
           reading.status === 'ok' ? { ...reading, data: withCutCrashes(reading.data) } : reading,
           (crashes, book) => analyzeCrashes({ crashes, book }),
         ),
+      };
+    } finally {
+      activity.release();
+    }
+  }
+
+  async function diagnoseBackground(signal: AbortSignal): Promise<DiagnoseResult> {
+    if (!deps.enabled()) return { ok: false, reason: 'off' };
+    const activity = begin(signal);
+    try {
+      const forReaders = activity.controller.signal;
+      const [programs, background] = await Promise.all([
+        read('programs', (s) => deps.collectors.programs(s), forReaders),
+        read('background', (s) => deps.collectors.background(s), forReaders),
+      ]);
+      if (over(activity) || !deps.enabled()) {
+        return { ok: false, reason: deps.enabled() ? 'stopped' : 'off' };
+      }
+      // A part that could not be read is told, and never taken for a background with nothing in it.
+      const gaps: Gap[] = [programs, background].flatMap((reading) =>
+        reading.status === 'gap' ? [reading.gap] : [...reading.data.gaps],
+      );
+      const evidence = new EvidenceBook();
+      const outputs = analyzeBackground({
+        programs: programs.status === 'ok' ? programs.data : null,
+        background: background.status === 'ok' ? background.data : null,
+        policy: deps.policy,
+        book: evidence,
+      });
+      return {
+        ok: true,
+        diagnosis: {
+          id: deps.newId(),
+          takenAt: deps.now(),
+          findings: withoutOffers(outputs).findings,
+          evidence: evidence.records(),
+          proposals: [],
+          gaps,
+        },
       };
     } finally {
       activity.release();
@@ -809,6 +875,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
     diagnoseEvents,
     diagnoseServices,
     diagnoseCrashes,
+    diagnoseBackground,
     diagnoseStartup,
     stopInternet: () => {
       const running = [...activities].filter((activity) => activity.kind === 'internet');
@@ -834,6 +901,7 @@ export function createDoctorService(deps: DoctorServiceDeps): DoctorService {
       scheduleSweep();
     },
     reportOf: (scope) => (deps.enabled() ? report.read(scope) : { checks: [], fixes: [] }),
+    withTrends,
     recall: (diagnosis, secret) =>
       deps.enabled() && recurrence !== undefined ? recurrence.recall(diagnosis, secret) : diagnosis,
     noteSeen: (scope, diagnosis, isPrivate) => {

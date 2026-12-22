@@ -33,6 +33,7 @@ import { KNOWN_STARTUP } from '@shared/hive/doctor/startup';
 import { programName } from '@shared/hive/doctor/text';
 import { analyzeEvents } from '@main/hive/doctor/eventlog';
 import {
+  parseBackground,
   parseCrashes,
   parseEvents,
   parseHealth,
@@ -60,6 +61,7 @@ const DOCTOR_SCRIPTS = [
   'doctor-crashes.ps1',
   'doctor-startup.ps1',
   'doctor-startup-off.ps1',
+  'doctor-background.ps1',
 ];
 
 describe('the scripts of the doctor, as text', () => {
@@ -94,6 +96,7 @@ describe('the scripts of the doctor, as text', () => {
       'doctor-crashes.ps1',
       'doctor-startup.ps1',
       'doctor-startup-off.ps1',
+      'doctor-background.ps1',
     ]) {
       const code = readFileSync(join(SCRIPTS, file), 'utf8');
       expect(code, file).not.toMatch(/\$_\.Exception\.Message|\$_\.ToString\(\)|\$Error\[/);
@@ -111,6 +114,8 @@ describe('the scripts of the doctor, as text', () => {
     };
     expect(paramsOf('doctor-health.ps1')).toEqual(['SampleMs']);
     expect(paramsOf('doctor-programs.ps1')).toEqual(['SampleMs', 'SkipPid']);
+    // What runs in the background is told only which process to leave out: the folders and the signature are its own business.
+    expect(paramsOf('doctor-background.ps1')).toEqual(['SkipPid']);
     // The runner adds the folder of what is compiled by itself, to the scripts that compile a helper.
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
     // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
@@ -186,6 +191,7 @@ describe('the scripts of the doctor, as text', () => {
     const script = readFileSync(join(SCRIPTS, 'doctor-crashes.ps1'), 'utf8');
     const section = doctor.slice(
       doctor.indexOf('# ---- The programs that crashed or froze (doctor-crashes)'),
+      doctor.indexOf('# ---- The programs that run in the background (doctor-background)'),
     );
     const code = [section, script]
       .join('\n')
@@ -229,6 +235,27 @@ describe('the scripts of the doctor, as text', () => {
     expect(code.match(/Open-StartupKey 'LocalMachine'/g)).toHaveLength(1);
     expect(code).toMatch(/\('SYSTEM\\CurrentControlSet\\Services\\' \+ \$Name\)/);
     expect(code).not.toMatch(/OpenSubKey\([^)]*\$true/);
+  });
+
+  // DO-07: what runs in the background is looked at, and nothing is done to it: no network, no write, no start or end of a process, and no chain or revocation check (which asks the network).
+  it('look at the background programs without doing anything to them or asking the network', () => {
+    const doctor = readFileSync(join(SCRIPTS, '_doctor.ps1'), 'utf8');
+    const section = doctor.slice(
+      doctor.indexOf('# ---- The programs that run in the background (doctor-background)'),
+    );
+    const code = [section, readFileSync(join(SCRIPTS, 'doctor-background.ps1'), 'utf8')]
+      .join('\n')
+      .split('\n')
+      .filter((line) => !line.trim().startsWith('#'))
+      .join('\n');
+    expect(section.length).toBeGreaterThan(500);
+    expect(code).not.toMatch(
+      /Invoke-WebRequest|Invoke-RestMethod|System\.Net\.|Get-AuthenticodeSignature|X509Chain|\.Verify\(|Stop-Process|\.Kill\(|CloseMainWindow|Start-Process|\.Start\(|Invoke-Expression|Add-Type|SetValue|DeleteValue|Set-ItemProperty|New-ItemProperty|Set-Content|Out-File|\[System\.IO\.File\]::(?:Write|Delete|Move|Copy|Create|Open|Read)/,
+    );
+    // The signature is looked at only for a path that is plain and on the drive of Windows.
+    expect(code).toMatch(
+      /if \(Test-LocalFolder \$path\) \{ \$signature = Get-SignatureState \$path \}/,
+    );
   });
 
   it('ask the System log of Windows and nothing else, and never read, render or print the text of a record', () => {
@@ -2879,6 +2906,101 @@ function Write-StartupApproval {
       for (const name of ['authorization', 'cookie', 'proxy-authorization', 'referer']) {
         expect(headers[name], name).toBeUndefined();
       }
+    }, 120_000);
+  });
+
+  describe('doctor-background.ps1', () => {
+    const run = (copy: string): Ran => pwsh(['-File', join(copy, 'doctor-background.ps1')]);
+    const AT = 'C:\\Users\\ana\\AppData\\Local';
+    /** A Windows whose processes, folders and signatures a case says. */
+    const windows = (processes: string, more = ''): string =>
+      withRows(`
+function Test-WindowsHere { return $true }
+function Get-WindowsDriveLetter { return 'C' }
+function Get-UnusualRoots { return @{ temp = @('${AT}\\Temp'); downloads = @('C:\\Users\\ana\\Downloads') } }
+function Get-PathAttributes { param([string]$Path) if ($Path -like '*linked*') { return [System.IO.FileAttributes]::ReparsePoint }; return [System.IO.FileAttributes]::Normal }
+function Get-SignatureState { param([string]$Path) [Console]::Error.WriteLine('asked ' + $Path); if ($Path -like '*unsigned*') { return 'absent' }; return 'present' }
+function Read-WindowlessProcesses { param([int]$SkipPid) return , @(${processes}) }
+${more}`);
+    const running = (name: string, path: string | null): string =>
+      `@{ Name = '${name}'; Path = ${path === null ? '$null' : `'${path}'`} }`;
+
+    it('tells the programs that run from Temp or Downloads by name, place and signature, the worst of each, and counts those whose file is not named; no path is written', () => {
+      const copy = windows(
+        [
+          running('setup', `${AT}\\Temp\\a\\setup.exe`),
+          running('Setup', `${AT}\\Temp\\unsigned\\setup.exe`),
+          running('tool', 'c:\\users\\ANA\\downloads\\tool.exe'),
+          running('near', `${AT}\\Temporary\\near.exe`),
+          running('other', 'C:\\Program Files\\Other\\other.exe'),
+          running('hidden', null),
+          running('far', 'D:\\Temp\\far.exe'),
+        ].join(','),
+      );
+      const ran = run(copy);
+      const data = dataOf(ran);
+      expect(data).toMatchObject({
+        programs: [
+          { name: 'setup', where: 'temp', signature: 'absent' },
+          { name: 'tool', where: 'downloads', signature: 'present' },
+        ],
+        unread: 1,
+        cut: false,
+        gaps: [],
+      });
+      expect(ran.stdout).not.toMatch(/Users|AppData|\\\\/);
+      expect(parseBackground(data, Date.now())).toMatchObject({ status: 'ok' });
+    }, 120_000);
+
+    it('does not look at the signature of a file that is reached through a link or is on another drive', () => {
+      const copy = windows(
+        [
+          running('linked', `${AT}\\Temp\\linked\\linked.exe`),
+          running('share', `${AT}\\Temp\\x\\..\\share.exe`),
+        ].join(','),
+      );
+      const ran = run(copy);
+      expect(dataOf(ran)).toMatchObject({
+        programs: [
+          { name: 'linked', where: 'temp', signature: 'unknown' },
+          { name: 'share', where: 'temp', signature: 'unknown' },
+        ],
+      });
+      expect(ran.stderr).not.toContain('asked');
+    }, 120_000);
+
+    it('says by one word that it could not look, and says that a PC that is not Windows offers it not', () => {
+      const failing = windows(
+        '',
+        "function Read-WindowlessProcesses { param([int]$SkipPid) throw [System.UnauthorizedAccessException]::new('C:\\Users\\ana\\secret') }",
+      );
+      const ran = run(failing);
+      expect(dataOf(ran)).toMatchObject({
+        programs: [],
+        gaps: [{ part: 'background', code: 'denied' }],
+      });
+      expect(ran.stdout).not.toContain('secret');
+      expect(dataOf(run(folder))).toMatchObject({
+        programs: [],
+        gaps: [{ part: 'background', code: 'unsupported' }],
+      });
+    }, 120_000);
+
+    it('names a folder of Temp or Downloads as a whole folder, and never one that holds the own folder of the user', () => {
+      const ran = command(
+        [
+          `$env:USERPROFILE = 'C:\\Users\\ana'`,
+          `$env:TEMP = 'C:\\Users\\ana'`,
+          `$env:TMP = 'D:\\'`,
+          `$env:LOCALAPPDATA = 'C:\\Users\\ana\\AppData\\Local'`,
+          `$env:SystemRoot = 'C:\\Windows'`,
+          '$roots = Get-UnusualRoots',
+          "[Console]::Out.Write(($roots.temp -join ';') + '|' + ($roots.downloads -join ';'))",
+        ].join('; '),
+      );
+      expect(ran.stdout.trim()).toBe(
+        'C:\\Users\\ana\\AppData\\Local\\Temp;C:\\Windows\\Temp|C:\\Users\\ana\\Downloads',
+      );
     }, 120_000);
   });
 });

@@ -6,8 +6,8 @@ export interface ReadErrorProps {
   title: string;
   /** What that means for the page, as a sentence: "Nothing here can be added or changed until it can." */
   description?: string;
-  /** Asks again. The page stays where it is; the group moves the focus when the answer comes, as the button that was pressed is gone by then. */
-  onRetry: () => void;
+  /** Asks again, and is given the button. The page stays where it is; the group moves the focus when the answer comes, as the button is gone by then (`useStillThere`). */
+  onRetry: (button: HTMLElement) => void;
   /** An answer is awaited: the button says so, keeps the focus and does not ask twice. */
   retrying?: boolean;
 }
@@ -27,8 +27,8 @@ export function ReadError({ title, description, onRetry, retrying = false }: Rea
           size="sm"
           icon="refresh"
           aria-disabled={retrying ? true : undefined}
-          onClick={() => {
-            if (!retrying) onRetry();
+          onClick={(event) => {
+            if (!retrying) onRetry(event.currentTarget);
           }}
         >
           {retrying ? 'Trying again...' : 'Try again'}

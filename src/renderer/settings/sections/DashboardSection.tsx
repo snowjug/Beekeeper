@@ -2,7 +2,7 @@
  * The dashboard (UX-10): what the bees are doing, how the PC is and what Beekeeper keeps, at a glance, each card with a button that opens its page. It reads what the pages read, through the same channels and
  * behind the same switches, and no more: nothing of the memory while the memory is off (nor the words of it while it is on, only how many there are), nothing of the PC while the PC doctor is off.
  */
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import type { HistoryEntry } from '@shared/cards';
 import { isTaskFinished } from '@shared/hive/task';
 import type { FocusView } from '@shared/hive/tools/focus/ipc';
@@ -11,10 +11,12 @@ import { ACCENT_PRESETS } from '@shared/appearance/accent';
 import { clockOf, detailOf } from '@renderer/assistant/history/words';
 import { Button } from '@renderer/components/Button';
 import { SettingsGroup } from '@renderer/components/forms';
+import { useStillThere } from '@renderer/tools/useStillThere';
 import { useController, useView } from '../context';
 import { useHiveActivity } from '../hooks/useHiveActivity';
 import { useWorkflowsView } from '../hooks/useWorkflowsView';
 import { tabId, type SettingsPage } from '../lib/nav';
+import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { REFUSALS, tilesOf, useLiveHealth } from './doctor/HealthGroup';
 
@@ -170,7 +172,12 @@ function WorkflowsCard() {
 
 function FocusLine() {
   const controller = useController();
-  const [focus, setFocus] = useState<FocusView | null>(null);
+  const [focus, setFocus] = useState<FocusView | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
+  const [retrying, setRetrying] = useState(false);
+  const { watch, stillThere } = useStillThere();
+  const answer = useRef<HTMLParagraphElement>(null);
+  const pressed = useRef(false);
   useEffect(() => {
     let live = true;
     let told = false;
@@ -183,14 +190,56 @@ function FocusLine() {
       .then((next) => {
         if (live && !told) setFocus(next);
       })
-      .catch((error: unknown) => controller.report('focus:status', error));
+      .catch((error: unknown) => {
+        controller.report('focus:status', error);
+        if (live && !told) setFocus('failed');
+      })
+      .finally(() => {
+        if (live) setRetrying(false);
+      });
     return () => {
       live = false;
       off();
     };
-  }, [controller]);
+  }, [controller, attempt]);
+  // "Try again" goes with the failure: the focus goes to the answer, when the person is still at the button.
+  useEffect(() => {
+    if (!pressed.current || focus === null || focus === 'failed') return;
+    pressed.current = false;
+    if (stillThere()) answer.current?.focus();
+  }, [focus, stillThere]);
+
   if (focus === null) return <Muted>Asking…</Muted>;
-  return <p>{focus.active ? `Focus is on until ${clockOf(focus.endsAt)}.` : 'Focus is not on.'}</p>;
+  if (focus === 'failed') {
+    return (
+      <InlineNotice
+        tone="danger"
+        action={
+          <Button
+            size="sm"
+            icon="refresh"
+            aria-disabled={retrying ? true : undefined}
+            onClick={(event) => {
+              if (retrying) return;
+              watch(event.currentTarget);
+              pressed.current = true;
+              setRetrying(true);
+              setAttempt((n) => n + 1);
+            }}
+          >
+            {retrying ? 'Trying again...' : 'Try again'}
+          </Button>
+        }
+      >
+        Beekeeper could not say whether focus is on.
+      </InlineNotice>
+    );
+  }
+  return (
+    <p ref={answer} tabIndex={-1}>
+      {focus.active ? `Focus is on until ${clockOf(focus.endsAt)}.` : 'Focus is not on.'}
+    </p>
+  );
 }
 
 function FocusCard() {
@@ -202,7 +251,7 @@ function FocusCard() {
   );
 }
 
-/** The newest saved requests, read again when the window is looked at again (Settings is told of no change of the history). */
+/** The newest saved requests, read again when they change (a clear, a delete, a task that is over) and when the window is looked at again (a new request is not told). */
 function useRecent(): { entries: HistoryEntry[]; total: number } | 'failed' | null {
   const controller = useController();
   const [recent, setRecent] = useState<
@@ -210,21 +259,26 @@ function useRecent(): { entries: HistoryEntry[]; total: number } | 'failed' | nu
   >(null);
   useEffect(() => {
     let live = true;
+    let asks = 0;
     const read = (): void => {
+      const ask = (asks += 1);
       controller.bridge
         .invoke('assistant:history', { limit: RECENT })
         .then((list) => {
-          if (live) setRecent(list);
+          // An answer that a newer question overtook is of what was.
+          if (live && ask === asks) setRecent(list);
         })
         .catch((error: unknown) => {
           controller.report('assistant:history', error);
-          if (live) setRecent('failed');
+          if (live && ask === asks) setRecent('failed');
         });
     };
+    const off = controller.bridge.on('assistant:historyChanged', read);
     read();
     window.addEventListener('focus', read);
     return () => {
       live = false;
+      off();
       window.removeEventListener('focus', read);
     };
   }, [controller]);

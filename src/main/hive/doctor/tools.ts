@@ -59,6 +59,7 @@ export const STARTUP_TOOL = 'check_startup';
 export const EXPLAIN_TOOL = 'explain_error';
 export const SERVICES_TOOL = 'check_services';
 export const CRASHES_TOOL = 'check_crashes';
+export const BACKGROUND_TOOL = 'check_background';
 export const REPORT_TOOL = 'save_report';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
@@ -146,8 +147,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     return () => isPrivate?.() === true || privateNow();
   };
   /**
-   * What a check found, as it is told: with what earlier checks found said in it (DO-16). It is kept for a report that the user may save and, for when the request ends, for
-   * what the doctor remembers.
+   * What a check found, as it is told: with what kept happening over time (DO-11, a check of the PC only) and what earlier checks found (DO-16) said in it. It is kept for a
+   * report that the user may save and, for when the request ends, for what the doctor remembers (what kept happening is not remembered again: it is a memory already).
    */
   const told = (
     scope: string | undefined,
@@ -156,7 +157,11 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
     found: Diagnosis,
   ): Diagnosis => {
     const secret = secretOf(scope);
-    const diagnosis = service.recall(found, secret());
+    const hidden = secret();
+    const diagnosis = service.recall(
+      subject === 'pc' ? service.withTrends(found, hidden) : found,
+      hidden,
+    );
     if (scope !== undefined) {
       service.noteCheck(scope, { subject, topic, at: diagnosis.takenAt, diagnosis });
       service.noteSeen(scope, found, secret);
@@ -323,6 +328,30 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         gate: {
           kind: 'system.inspect',
           summary: 'Check which programs crashed or froze on this PC',
+        },
+        observationChars: 6000,
+      };
+    },
+  });
+
+  const checkBackground = defineTool({
+    name: BACKGROUND_TOOL,
+    description:
+      'Look at the programs that run without a window: which ones use much of the processors or the memory, and whether any runs from a Temp folder or the Downloads folder, and then whether its file has a signature inside it. For when the user asks what is running in the background or whether something odd is running. It reads names, figures and, for those two folders only, whether there is a signature; never a path. It does not look for viruses and says nothing is harmful: tell the user what it says and no more. It changes nothing and offers no fix. The user is asked before it looks.',
+    args: z.object({}).strict(),
+    plan: (_args, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-background',
+        forgetting: service.forgetting,
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
+        gate: {
+          kind: 'system.inspect',
+          summary: 'Check which programs run in the background on this PC',
         },
         observationChars: 6000,
       };
@@ -555,6 +584,21 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
+    hidden(
+      'doctor-background',
+      711,
+      'Check what runs in the background',
+      async (slots, ctx): Promise<CommandResult> => {
+        const { scope } = CheckSlots.parse(slots);
+        const result = await service.diagnoseBackground(ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(
+          told(scope, 'background', '', result.diagnosis),
+          'background',
+        );
+        return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
     hidden('doctor-apply', 702, 'Apply a fix', async (slots, ctx): Promise<CommandResult> => {
       const asked = ApplySlots.parse(slots);
       // What was put to the user is the offer that is carried out: the same kind, done to the same program.
@@ -654,6 +698,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       checkStartup,
       checkServices,
       checkCrashes,
+      checkBackground,
       explain,
       ...(saveReport === undefined ? [] : [saveReport]),
     ] as HiveTool[],

@@ -91,6 +91,10 @@ export interface TextCard extends CardBase {
   title?: string;
   /** Rendered as Markdown (no raw HTML). */
   markdown: string;
+  /** Links are shown as words and cannot be opened: a model wrote the text from words of a file, which may have told it what to write. */
+  inertLinks?: boolean;
+  /** Small words under the text that Beekeeper wrote itself, never a model: who made it and what was left out. */
+  footnote?: string;
 }
 
 /** Streaming answer from a language model. `markdown` grows through assistant:stream events. */
@@ -257,6 +261,8 @@ export type ConfirmAction =
   | 'file-changes'
   /** Copies of files are moved to the Recycle Bin; the card says how many. */
   | 'remove-copies'
+  /** The words of a document are given to a model in the cloud; the card says which model, which document and how much. */
+  | 'send-to-cloud'
   /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
   | 'clipboard-history'
   /** A workspace is started, or one that is kept is replaced by the windows that are open; the card says which, and what it opens or holds. */

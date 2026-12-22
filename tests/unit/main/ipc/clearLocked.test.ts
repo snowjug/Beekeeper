@@ -344,6 +344,29 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('open notepad');
   });
 
+  it('takes the requests out of the list, says that the file does not hold it yet, and writes it later, when another program lets the history be read but not replaced, and says of a refused delete that it could not delete (c-win 025413 F3)', async () => {
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['rename']);
+    const world = core();
+    await expect(world.call('assistant:deleteHistory', { ids: ['h1'] })).resolves.toEqual({
+      removed: 1,
+      saved: false,
+    });
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).toContain('open notepad');
+    unlock();
+    await expect(world.call('assistant:deleteHistory', { ids: ['h1'] })).resolves.toEqual({
+      removed: 0,
+      saved: true,
+    });
+    expect(readFileSync(join(dir, 'history.json'), 'utf8')).not.toContain('open notepad');
+
+    keep('history.json', HISTORY);
+    locks.hold('history.json', ['read']);
+    await expect(core().call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(
+      /could not delete that.*nothing was deleted/,
+    );
+  });
+
   it('tells the bar that the saved requests changed, when they were cleared or deleted, whatever came of the disk afterwards, and not when nothing was changed', async () => {
     keep('history.json', HISTORY);
     locks.hold('history.json', ['read']);
@@ -356,11 +379,14 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     unlock();
 
     const world = core();
+    // The bar, which lists the requests, and the dashboard of Settings, which lists the newest (c-wire 104955 F2).
+    const told = () => world.windows.send.mock.calls.map(([role, channel]) => `${role} ${channel}`);
+    const both = ['assistant assistant:historyChanged', 'settings assistant:historyChanged'];
     await world.call('assistant:deleteHistory', { ids: ['h1'] });
-    expect(world.windows.send).toHaveBeenCalledWith('assistant', 'assistant:historyChanged', null);
+    expect(told()).toEqual(both);
     world.windows.send.mockClear();
     await world.call('assistant:clearHistory');
-    expect(world.windows.send).toHaveBeenCalledWith('assistant', 'assistant:historyChanged', null);
+    expect(told()).toEqual(both);
 
     // A clear or a delete that says that a copy of the file is left was made, and the bar is told.
     keep('history.json', HISTORY);
@@ -368,9 +394,9 @@ describe('Clear history and delete requests from it, in the bar: what the progra
     locks.hold('history.json.exit.tmp', ['remove']);
     const left = core();
     await expect(left.call('assistant:deleteHistory', { ids: ['h1'] })).rejects.toThrow(/are gone/);
-    expect(left.windows.send).toHaveBeenCalledTimes(1);
-    await expect(left.call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
     expect(left.windows.send).toHaveBeenCalledTimes(2);
+    await expect(left.call('assistant:clearHistory')).rejects.toThrow(/still on your disk/);
+    expect(left.windows.send).toHaveBeenCalledTimes(4);
   });
 
   it('a clear that says that a copy is left was made, and forgets how the tasks went and the tasks that ended as well: the rows are gone, and so are the words of the tasks', async () => {

@@ -7,6 +7,7 @@ import type { FixTarget, ProgramTarget, ProposalDraft } from '@shared/hive/docto
 import type { EventLevel } from '@shared/hive/doctor/events';
 import type {
   AdapterReading,
+  BackgroundReading,
   CrashGroup,
   CrashesReading,
   EventGroup,
@@ -38,6 +39,7 @@ import type {
 } from '@main/hive/doctor/ports';
 import type { HistoryStore } from '@main/hive/doctor/recurrence';
 import { createDoctorService, type DoctorService } from '@main/hive/doctor/service';
+import type { TrendReader } from '@main/hive/doctor/ports';
 import { createFakeLogger } from '../../commands/helpers';
 
 export const GIB = 1024 ** 3;
@@ -234,6 +236,7 @@ export interface FakeWorld {
     startup?: Reading<StartupReading>;
     services?: Reading<ServicesReading>;
     crashes?: Reading<CrashesReading>;
+    background?: Reading<BackgroundReading>;
   };
   /** What the next close does, instead of closing: its outcome, or a function that runs (and may change the machine, or wait). */
   closeBehaviour: ((request: CloseRequest, signal: AbortSignal) => Promise<CloseOutcome>) | null;
@@ -496,6 +499,17 @@ export function fakeWorld(clock: FakeClock, initial: Machine = machine()): FakeW
           },
         );
       },
+      background: (signal) => {
+        state.reads.push('background');
+        state.onRead?.('background');
+        if (signal.aborted) return Promise.resolve(gap('background', 'stopped'));
+        return Promise.resolve(
+          state.override.background ?? {
+            status: 'ok',
+            data: { at: clock.now, programs: [], unread: 0, cut: false, gaps: [] },
+          },
+        );
+      },
     },
     fixes: {
       closePrograms: (request, signal) => {
@@ -561,6 +575,8 @@ export function setup(
     timers?: boolean;
     /** Where the doctor remembers its checks; none is given unless a test is about that. */
     history?: HistoryStore;
+    /** The history of how busy the PC is (DO-11); none is given unless a test is about that. */
+    trends?: TrendReader;
   } = {},
 ): Setup {
   const clock = new FakeClock();
@@ -587,6 +603,7 @@ export function setup(
       }),
     ...(timers === undefined ? {} : { later: timers.later }),
     ...(options.history === undefined ? {} : { history: options.history }),
+    ...(options.trends === undefined ? {} : { trends: options.trends }),
     newId: () => `d${(counter += 1).toString()}`,
     logger,
   });

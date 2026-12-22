@@ -63,7 +63,7 @@ const processes = (count: number): string =>
   `${count.toString()} ${count === 1 ? 'process' : 'processes'}`;
 
 /** Records a program, under an id that is its own. */
-function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): string {
+export function citeProgram(book: EvidenceBook, use: ProgramUse, at: number): string {
   const memory = finite(use.workingSetBytes)
     ? formatBytes(use.workingSetBytes)
     : 'memory not known';

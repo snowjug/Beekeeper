@@ -53,6 +53,8 @@ interface Options {
   logger?: Logger;
   /** Where a shortcut leads, as Windows says it: the path of its target, or null for one that cannot be read. */
   readShortcut?: (path: string) => string | null;
+  /** The arguments of a shortcut, as Windows says them; none when left out. */
+  shortcutArgs?: (path: string) => string;
   /** The program that Windows opens a file in, as it says for that kind of file; null when that cannot be told. */
   programForFile?: (path: string) => Promise<string | null>;
   /** Paths on the disk that are links (a symbolic link or a junction), which can lead anywhere. */
@@ -94,6 +96,7 @@ function setup(options: Options = {}) {
     ...(options.links === undefined ? {} : { links: options.links }),
     ...(options.drives === undefined ? {} : { drives: options.drives }),
   });
+  const read = options.readShortcut;
   const api = createAppsApi({
     runner,
     exec,
@@ -105,7 +108,14 @@ function setup(options: Options = {}) {
     now: options.now ?? (() => 0),
     sleep: options.sleep ?? (() => Promise.resolve()),
     selfPid: SELF,
-    ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
+    ...(read === undefined
+      ? {}
+      : {
+          readShortcut: (path: string) => {
+            const target = read(path);
+            return target === null ? null : { target, args: options.shortcutArgs?.(path) ?? '' };
+          },
+        }),
     ...(options.programForFile === undefined ? {} : { programForFile: options.programForFile }),
   });
   return { api, calls, execCalls, spawnDetached, fs };
@@ -716,14 +726,24 @@ describe('findAppsByProgram', () => {
     },
   );
 
-  it('finds PowerShell 7 by its program: Windows has no built-in app for it, and its own shortcut is how it starts', async () => {
-    const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
-    const { api } = startMenu({
-      files: [`${MENU}\\PowerShell 7 (x64).lnk`, pwsh],
-      readShortcut: () => pwsh,
-    });
-    expect(namesOf(await api.findAppsByProgram('pwsh'))).toEqual(['PowerShell 7 (x64)']);
-  });
+  it.each([
+    ['', ['PowerShell 7 (x64)']],
+    // What the Start menu shortcut of its installer says: only the folder that it starts in.
+    ['-WorkingDirectory ~', ['PowerShell 7 (x64)']],
+    ['-File C:\\setup.ps1', []],
+    ['-NoExit -Command Get-Date', []],
+  ])(
+    'finds PowerShell 7 by its program (Windows has no built-in app for it), with the arguments "%s" of its shortcut: %j',
+    async (args, expected) => {
+      const pwsh = 'C:\\Program Files\\PowerShell\\7\\pwsh.exe';
+      const { api } = startMenu({
+        files: [`${MENU}\\PowerShell 7 (x64).lnk`, pwsh],
+        readShortcut: () => pwsh,
+        shortcutArgs: () => args,
+      });
+      expect(namesOf(await api.findAppsByProgram('pwsh'))).toEqual(expected);
+    },
+  );
 
   it('leaves out a shortcut that starts what its arguments say (Explorer itself, a script host): what it starts is not known, and it takes no place of one that does', async () => {
     const opaque = 'C:\\Windows\\explorer.exe';
@@ -745,6 +765,60 @@ describe('findAppsByProgram', () => {
     expect(namesOf(await api.findAppsByProgram('winword'))).toEqual(['Word']);
     where.target = CMD;
     expect(await api.findAppsByProgram('winword')).toEqual([]);
+  });
+
+  it('leaves out a shortcut that has become a document of its program by the time that it is handed out, and does not open one that was handed out before', async () => {
+    const document = 'C:\\Users\\me\\Documents\\budget.docx';
+    const where = { target: WORD };
+    const { api, spawnDetached } = startMenu({
+      files: [`${MENU}\\Word.lnk`, WORD, document],
+      readShortcut: () => where.target,
+      programForFile: () => Promise.resolve('winword'),
+    });
+    const [word] = await api.findAppsByProgram('winword');
+    expect(word?.app).not.toHaveProperty('opensContent');
+    where.target = document;
+    expect(await api.findAppsByProgram('winword')).toEqual([]);
+    await expect(api.launchApp(word?.app as InstalledApp)).rejects.toMatchObject({
+      code: 'failed',
+    });
+    expect(spawnDetached).not.toHaveBeenCalled();
+    // As it is now, it is not the app of "word", and it is opened as what it is.
+    const [now] = await api.findApps('word');
+    expect(now).toMatchObject({ substitute: true, app: { opensContent: true } });
+    await api.launchApp(now?.app as InstalledApp);
+    expect(spawnDetached).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    ['Word 2016', 'winword', true],
+    ['Microsoft Office Word 2007', 'winword', true],
+    ['Outlook (classic)', 'outlook', true],
+    ['Outlook (klassisch)', 'outlook', true],
+    ['Google Chrome (64-bit)', 'chrome', true],
+    ['Google Chrome Beta', 'chrome', false],
+    ['Chrome Remote Desktop', 'chrome', false],
+    ['Word Viewer', 'winword', false],
+  ])(
+    'takes "%s" for the app of %s only when it is called exactly so, with no more than a version or a build: %s',
+    async (name, program, is) => {
+      const target = `C:\\Programs\\${program}.exe`;
+      const { api } = startMenu({
+        files: [`${MENU}\\${name}.lnk`, target],
+        readShortcut: () => target,
+      });
+      expect(namesOf(await api.findAppsByProgram(program))).toEqual(is ? [name] : []);
+    },
+  );
+
+  it('takes no web app of a browser for the browser, whatever it is called: its arguments open a page in it', async () => {
+    const { api } = startMenu({ shortcutArgs: () => '--profile-directory=Default --app-id=abc' });
+    expect(await api.findAppsByProgram('chrome')).toEqual([]);
+    const [match] = await api.findApps('google chrome');
+    expect(match).toMatchObject({
+      substitute: true,
+      app: { name: 'Google Chrome', program: 'chrome', opensContent: true },
+    });
   });
 
   it('does not take a shortcut to a folder for File Explorer, which opens it: the folder is what is opened', async () => {
@@ -871,6 +945,25 @@ describe('launchApp', () => {
     await api.launchApp(settings?.app as InstalledApp);
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
   });
+
+  it.each([
+    ['%USERPROFILE%', { USERPROFILE: 'C:\\Users\\me' }, 'C:\\Users\\me'],
+    ['%HOMEDRIVE%%HOMEPATH%', { HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\me' }, 'C:\\Users\\me'],
+    ['none, as it is not there', { USERPROFILE: 'C:\\Users\\gone' }, undefined],
+  ])(
+    'starts a shell in the folder of the user, not in that of Beekeeper (%s)',
+    async (_what, home, cwd) => {
+      const { api, spawnDetached } = setup({
+        env: { ...ENV, ...home },
+        programs: [`${SYSTEM32}\\cmd.exe`, `${SYSTEM32}\\WindowsPowerShell\\v1.0\\powershell.exe`],
+      });
+      for (const name of ['cmd', 'powershell']) {
+        const [shell] = await api.findApps(name);
+        await api.launchApp(shell?.app as InstalledApp);
+        expect(spawnDetached.mock.lastCall?.[2]?.cwd, name).toBe(cwd);
+      }
+    },
+  );
 
   describe('a built-in program, which is started by the file that was found where Windows keeps it', () => {
     const ALIASES = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps';

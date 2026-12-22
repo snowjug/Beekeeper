@@ -146,6 +146,39 @@ describe('app.ts puts the PC doctor in', () => {
     expect(statements).toContain('doctorMonitor.stop();');
   });
 
+  it('keeps the history of the figures only while its switch is on: removed when it is turned, and told of every change of what may be looked at', () => {
+    expect(givenTo('createTrendStore')).toEqual([
+      expect.objectContaining({
+        enabled: '() => doctorSwitches(settings.get().doctor).history',
+        isPrivate: '() => privateSession.isOn()',
+        days: '() => settings.get().doctor.historyDays',
+      }),
+    ]);
+    expect(givenTo('createDoctorMonitor')[0]?.['history']).toBe(
+      '{ on: () => doctorSwitches(settings.get().doctor).history, store: doctorTrends }',
+    );
+    expect(givenTo('createDoctor')[0]?.['trends']).toBe('doctorTrends');
+    const statements = everyNode(app)
+      .filter(ts.isExpressionStatement)
+      .map((statement) => statement.getText(app));
+    expect(statements).toContain('privateSession.onChange(() => doctorTrends.modeChanged());');
+    for (const event of ['lock-screen', 'unlock-screen', 'suspend', 'resume']) {
+      expect(statements).toContain(`powerMonitor.on('${event}', () => doctorMonitor.refresh());`);
+    }
+    expect(conditions(app)).toContainEqual([
+      '!doctorSwitches(settings.get().doctor).history',
+      'void doctorTrends.forget();',
+    ]);
+    const [change] = callbacksOf('settings.onChange');
+    if (change === undefined) throw new Error('nothing is told of a change of the settings');
+    expect(conditions(change)).toContainEqual([
+      'trendsWere !== trendsAre',
+      'void doctorTrends.forget();',
+    ]);
+    const [refreshes] = conditions(change).filter(([, then]) => then.includes('doctorMonitor'));
+    expect(refreshes?.[0]).toContain('trendsWere !== trendsAre');
+  });
+
   it('lets go of what it offered to a task when the task is over, whichever way it ends, and of no other scope', () => {
     const ends = callbacksOf('queen.manager.onChange');
     expect(ends).toHaveLength(1);

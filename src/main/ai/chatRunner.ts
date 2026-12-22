@@ -22,6 +22,8 @@ export interface RunOptions {
   mode?: ReasoningMode;
   /** Only a model on this PC, though the settings would let one in the cloud take over. */
   localOnly?: boolean;
+  /** The one provider that is asked, by its id: no other takes over when it fails. */
+  only?: string;
 }
 
 /** What a run may be asked to tell on the way. */
@@ -72,7 +74,7 @@ const onThisPc = (info: ProviderInfo): boolean => info.local === true;
 export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
   const route = (options: RunOptions = {}): RouteResult => {
     const { ai } = deps.settings();
-    return routeModels(deps.registry.list(), {
+    const routed = routeModels(deps.registry.list(), {
       mode: options.mode ?? ai.answerMode,
       needs: options.needs ?? [],
       localOnly: ai.localOnly || options.localOnly === true,
@@ -81,6 +83,11 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
         ...(ai.preferredDeliberate === '' ? {} : { deliberate: ai.preferredDeliberate }),
       },
     });
+    if (!routed.ok || options.only === undefined) return routed;
+    const chosen = routed.providers.filter((info) => info.id === options.only);
+    return chosen.length > 0
+      ? { ok: true, providers: chosen }
+      : { ok: false, reason: 'none-configured', message: 'That model is not set up any more.' };
   };
 
   const first = (options?: RunOptions): ProviderInfo | null => {
@@ -104,7 +111,7 @@ export function createChatRunner(deps: ChatRunnerDeps): ChatRunner {
           allow: (info) => {
             // The route was made from the settings of that moment, and a run can take a while (a model on this PC
             // that is slow to fail): turning "keep questions on this PC" on holds for the very next provider too.
-            if (deps.settings().ai.localOnly && !info.local) {
+            if ((deps.settings().ai.localOnly || options?.localOnly === true) && !info.local) {
               throw new AiError('local-only', failureMessage('local-only', info.label));
             }
             tally.admit(info);

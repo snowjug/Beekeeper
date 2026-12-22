@@ -42,9 +42,12 @@ describe('app.ts tells the assistant service', () => {
     const told = deps.properties
       .filter(ts.isPropertyAssignment)
       .find((property) => property.name.getText(app) === 'historyChanged');
-    expect(told?.initializer.getText(app)).toBe(
-      "() => windows.send('assistant', 'assistant:historyChanged', null)",
-    );
+    // The bar, which lists the requests, and the dashboard of Settings, which lists the newest.
+    for (const role of ['assistant', 'settings']) {
+      expect(told?.initializer.getText(app)).toContain(
+        `windows.send('${role}', 'assistant:historyChanged', null)`,
+      );
+    }
   });
 
   // c-sec 024705 F1 (P1): a request that is under way is not saved to the history across a switch that was turned off and on again; the service cannot see that by itself (it reads the settings at its start and at its end).

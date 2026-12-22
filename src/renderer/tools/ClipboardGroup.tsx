@@ -8,6 +8,7 @@ import { pluralize } from '@renderer/settings/lib/format';
 import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
 import { ReadError } from './ReadError';
+import { useStillThere } from './useStillThere';
 import { useToolsSwitch } from './useToolsSwitch';
 
 /** How often the count is asked again while the history is on and the page is open (what is copied meanwhile is counted). */
@@ -85,13 +86,15 @@ export function ClipboardGroup() {
   const keep = useToolsSwitch('clipboardKeepOnDisk');
   const { status, unread, retrying, retry, change } = useClipboardStatus(tools.clipboardHistory);
   const holding = useRef<HTMLDivElement>(null);
+  const { watch, stillThere } = useStillThere();
   // Whether the last clear could not remove the files: kept by itself, so that it is said even while the state of the history cannot be asked. Once the state is known, main says it.
   const [clearFailed, setClearFailed] = useState(false);
 
-  // The button of "Try again" is gone when the answer comes: the focus goes to the row that it brought back.
-  const tryAgain = (): void => {
+  // The button of "Try again" is gone when the answer comes: the focus goes to the row that it brought back, unless the person has gone on to something else.
+  const tryAgain = (button: HTMLElement): void => {
+    watch(button);
     void retry().then((read) => {
-      if (read) holding.current?.focus();
+      if (read && stillThere()) holding.current?.focus();
     });
   };
 

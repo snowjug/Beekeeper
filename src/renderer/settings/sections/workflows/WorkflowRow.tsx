@@ -1,11 +1,14 @@
 import { useCallback, useEffect, useId, useRef, useState } from 'react';
 import type { WorkflowItem } from '@shared/hive/workflowPage';
+import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
 import { SelectField } from '@renderer/components/forms';
 import { isoOf, howLongAgo } from '../../lib/memory';
 import { pluralize } from '../../lib/format';
 import { initialField, SOURCE_WORDS, type FieldState, valuesOf } from '../../lib/workflows';
 import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
+import { PhraseEditor } from './PhraseEditor';
+import { ScheduleEditor } from './ScheduleEditor';
 
 /** What a press of a button of this row came to, in words, and how much it matters. */
 export interface Said {
@@ -35,6 +38,12 @@ export interface WorkflowRowProps {
   onStop: () => void;
   /** Asks for this workflow to be deleted; resolves when the user has decided in the window of Windows. */
   onDelete: (item: WorkflowItem) => Promise<void>;
+  /** Gives the workflow a phrase (a voice command), or takes it away; resolves to whether it was done. */
+  onPhrase: (item: WorkflowItem, phrase: string | null) => Promise<boolean>;
+  /** Gives the workflow the time at which it is offered (LE-07), or takes it away; resolves to whether it was done. */
+  onSchedule: (item: WorkflowItem, rule: ScheduleRule | null) => Promise<boolean>;
+  /** The switch of the offers is on. */
+  offering: boolean;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
   deleteRef: (node: HTMLButtonElement | null) => void;
 }
@@ -59,6 +68,9 @@ export function WorkflowRow({
   onUndo,
   onStop,
   onDelete,
+  onPhrase,
+  onSchedule,
+  offering,
   deleteRef,
 }: WorkflowRowProps) {
   const [asking, setAsking] = useState(false);
@@ -242,6 +254,23 @@ export function WorkflowRow({
           </Button>
         </div>
       </div>
+
+      {runnable ? (
+        <ScheduleEditor
+          item={item}
+          offering={offering}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          onSave={onSchedule}
+        />
+      ) : null}
+
+      {runnable ? (
+        <PhraseEditor
+          item={item}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          onSave={onPhrase}
+        />
+      ) : null}
 
       {runnable && asking ? (
         <div className="flex flex-col gap-2 rounded-control border border-line bg-sunken px-3 py-2.5">
