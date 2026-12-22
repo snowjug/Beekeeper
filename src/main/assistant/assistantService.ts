@@ -9,7 +9,7 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
-import { asksThisPc, keepsWords } from '../commands/lib/thisPc';
+import { asksThisPc, handsOnWhatIsFound, keepsWords } from '../commands/lib/thisPc';
 import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -125,12 +125,12 @@ function readings(text: string): string[] {
 }
 
 /**
- * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they are a task of several steps ("… and email it"), words about the
- * user's own things, since she plans with a model that is given the words.
+ * Words that are not the Queen's: a search of this PC (her tools could look for the same words on the web), and, unless they go on to hand on what is found ("… and send it to sam"), words
+ * about the user's own things, since she plans with a model that is given the words.
  */
 function keptFromTheQueen(text: string): boolean {
   return readings(text).some(
-    (read) => asksThisPc(read) || (keepsWords(read) && !inSeveralSteps(text)),
+    (read) => asksThisPc(read) || (keepsWords(read) && !handsOnWhatIsFound(read)),
   );
 }
 

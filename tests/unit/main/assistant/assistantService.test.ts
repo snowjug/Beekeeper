@@ -7,6 +7,7 @@ import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@share
 import type { StreamEvent } from '@shared/ipc/types';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
+import { earlierRequests } from '@main/ai/prompt';
 import {
   answerTextOf,
   AssistantService,
@@ -1451,6 +1452,51 @@ describe('a request for the Queen', () => {
       expect(stream).not.toHaveBeenCalled();
     },
   );
+
+  // c-adv 175302 F1 (P0): a source of the user's own that is named is looked in, though what is looked for reads as a question.
+  it.each([
+    'search for why we rejected Acme in my browser history',
+    'search for how we priced Acme in my browser history',
+    'search for what we agreed with Acme in my browser history',
+    'search for why we rejected acme on my pc',
+  ])('keeps "%s" from the web', async (text) => {
+    const built = setup();
+    await built.service.submit(text, 'text');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  // c-adv 175302 F3 (P0): words of the query that read as a second step, in quotes or not, make no task of a lookup.
+  it.each([
+    'look through my notes for "copy and send"',
+    'look through my documents for "then and now"',
+    'look through my documents for the then and now report',
+  ])('keeps the single lookup "%s" from the Queen', async (text) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  // c-adv 175302 F2 (P0): a lookup that was kept from the models is not given to them with the next question.
+  it('gives no model the words of an earlier lookup of the user’s own things', async () => {
+    const sent: string[] = [];
+    const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
+      sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+      return Promise.resolve();
+    });
+    const built = setup({
+      streamer: { isConfigured: () => true, modelName: () => 'cloud-model', stream },
+    });
+    await built.service.submit(
+      'look through my documents for confidential-acquisition-917',
+      'text',
+    );
+    expect(stream).not.toHaveBeenCalled();
+    await built.service.submit('explain rainbows', 'text');
+    await built.service.submit('and the colours', 'text');
+    expect(sent.join('\n')).toContain('- explain rainbows');
+    expect(sent.join('\n')).not.toContain('confidential');
+  });
 
   it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
     const { stream, streamer } = modelOnThisPc();

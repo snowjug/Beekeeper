@@ -165,6 +165,8 @@ describe('the words that search everything', () => {
   it.each([
     'search everything for salt and pepper on youtube',
     'search everything for cats, dogs on youtube',
+    // c-adv 175302 F4: "play" after an "and" is a word of the query, not something done with what is found.
+    'search everything for plug and play on youtube',
   ])('leave "%s" to the web: its words say where', (text) => {
     expect(engine.parse(text, parseContext())?.command.sendsWords).toBe(true);
   });
