@@ -1668,8 +1668,12 @@ describe('Workflows page: the words of a transfer', () => {
     expect(EXPORT_REFUSAL_WORDS.declined).toBeNull();
     expect(IMPORT_REFUSAL_WORDS.declined).toBeNull();
     for (const [reason, words] of Object.entries(EXPORT_REFUSAL_WORDS)) {
-      if (reason !== 'declined') expect(words, reason).toMatch(/nothing was exported/);
+      // A file that was put in place and that the disk did not confirm is `failed` as well: it is not said that nothing was exported (c-win 074035 F1).
+      if (reason !== 'declined' && reason !== 'failed') {
+        expect(words, reason).toMatch(/nothing was exported/);
+      }
     }
+    expect(EXPORT_REFUSAL_WORDS.failed).toMatch(/not known that it was kept\. Check the file/);
     for (const [reason, words] of Object.entries(IMPORT_REFUSAL_WORDS)) {
       if (reason === 'declined' || reason === 'unknown') continue;
       expect(words, reason).toMatch(/nothing was imported|Delete one, then import this again/);

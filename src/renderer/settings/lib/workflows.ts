@@ -46,7 +46,7 @@ export const EXPORT_REFUSAL_WORDS: Readonly<Record<WorkflowExportRefusal, string
   changed:
     'The switch of the workflows was turned off while the window was open, so nothing was exported.',
   failed:
-    'The file could not be written there, so nothing was exported. Choose another place and try again.',
+    'The file could not be written there, or it is not known that it was kept. Check the file that you chose, or choose another place and try again.',
   unavailable: 'Something went wrong, so nothing was exported.',
 };
 

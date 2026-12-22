@@ -708,7 +708,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   in `docs/WINDOWS-VERIFICATION.md`).
 - **Workflows can be taken out to a file and brought in from one (Settings > Workflows: Export… and Import a workflow…).** **Export…** writes a workflow as a
   text file (JSON, with its version and a hash of what it holds) to the place that you choose in the save window of Windows, which asks before it replaces a
-  file (the text goes to a file of its own beside it and is put in place by a rename, so that a write that fails leaves the file that was there as it was); the
+  file (the text goes to a file of its own in the same folder, is flushed and then put in place over the old one by the move of Windows that is on the disk when it returns, so that a write that fails leaves the file that was there as it was); the
   page is told only whether it was written, never where. It works in a private session as well, and writes only what you name. **Import a workflow…** reads the
   file that you choose in the open window of Windows (at most 256 KB), and keeps it only after a window of Windows has shown you every step and every text and
   number that a step is given, marked as coming from the file and not from your words (a value that the file leaves to be asked for when the workflow runs is
@@ -797,6 +797,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **Esc on the Settings window stops what is put back or drafted after you move to another page,** and a stop from there that could not end everything says so. The draft field keeps what you typed while a draft
   was being saved, a refusal of **Delete all** is said at the button that asked, and the focus that returns to **Run** no longer scrolls a refusal out of view.
 - **What a request cost while another program holds the usage file is counted after a restart,** the request just made included.
+- **An exported workflow file is on the disk before Beekeeper says it was written,** replaces a read-only file that you agreed to replace, and can have a long name.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

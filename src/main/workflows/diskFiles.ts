@@ -11,7 +11,7 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { mkdir, open, rename, unlink } from 'node:fs/promises';
-import { join, resolve } from 'node:path';
+import { dirname, join, resolve } from 'node:path';
 import { createDurableMove, MovedButNotFlushed, type DurableMove } from '../system/win32Move';
 import { WorkflowWriteError, type WorkflowFileName, type WorkflowFiles } from './ports';
 
@@ -193,6 +193,41 @@ export function pauseSync(ms: number): void {
   Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 }
 
+/** Does `operation`, and does it again while Windows says that a program has the file open, with the waits that grow; any other failure is the end. */
+export async function whileBusy<T>(
+  operation: () => Promise<T>,
+  sleep: (ms: number) => Promise<void>,
+): Promise<T> {
+  for (let attempt = 0; ; attempt += 1) {
+    try {
+      return await operation();
+    } catch (error) {
+      const wait = RETRY_DELAYS_MS[attempt];
+      // A move that was made is not made again, whatever its folder said.
+      const again = !(error instanceof MovedButNotFlushed) && RETRYABLE.has(codeOf(error));
+      if (wait === undefined || !again) throw error;
+      await sleep(wait);
+    }
+  }
+}
+
+/**
+ * Flushes the name of a file that was put in place, as far as Node alone can: the folder is flushed, so that the name is kept; Windows cannot open a folder, and there the file is flushed, which
+ * makes the volume write its log up to the rename and is no promise that the rename itself is on the disk.
+ */
+export async function flushName(
+  path: string,
+  platform: NodeJS.Platform,
+  sleep: (ms: number) => Promise<void>,
+  fs: Pick<DiskFs, 'syncFile' | 'syncFolder'> = realFs,
+): Promise<void> {
+  if (platform === 'win32') {
+    await whileBusy(() => fs.syncFile(path), sleep);
+  } else {
+    await fs.syncFolder(dirname(path));
+  }
+}
+
 /**
  * The files of the workflows in a folder of the user-data folder. A write is made so that a reader sees the old file or the new one and never a part: the bytes go to a temporary
  * file of the same folder (which is flushed), and that file is renamed over the old one, which is never deleted first. Windows refuses a rename while a program holds either file
@@ -312,7 +347,7 @@ class DiskWorkflowFiles implements WorkflowFiles {
         if (codeOf(error) === 'EEXIST') continue;
         throw error;
       }
-      await this.flushed(copy);
+      await flushName(copy, this.deps.platform, this.deps.sleep, this.deps.fs);
       return;
     }
     throw new Error(`no name was free for a copy of ${name}`);
@@ -369,26 +404,14 @@ class DiskWorkflowFiles implements WorkflowFiles {
       );
     }
     try {
-      // A move that is on the disk when it returns leaves nothing to flush. Otherwise the name of the file is kept by a flush too (see `flushed`); what could not be flushed is not known to be kept.
+      // A move that is on the disk when it returns leaves nothing to flush. Otherwise the name of the file is kept by a flush too (see `flushName`); what could not be flushed is not known to be kept.
       if (move !== undefined) return;
-      await this.flushed(target);
+      await flushName(target, this.deps.platform, this.deps.sleep, this.deps.fs);
     } catch (error) {
       throw new WorkflowWriteError(
         'unknown-outcome',
         `${name} was put in place, and it is not known that it is kept (${codeOf(error) || 'no code'})`,
       );
-    }
-  }
-
-  /**
-   * Flushes the name of a file that was put in place, as far as Node alone can: the folder is flushed, so that the name is kept; Windows cannot open a folder, and there the file is flushed, which
-   * makes the volume write its log up to the rename and is no promise that the rename itself is on the disk.
-   */
-  private async flushed(path: string): Promise<void> {
-    if (this.deps.platform === 'win32') {
-      await this.whileBusy(() => this.deps.fs.syncFile(path));
-    } else {
-      await this.deps.fs.syncFolder(this.folder);
     }
   }
 
@@ -416,21 +439,6 @@ class DiskWorkflowFiles implements WorkflowFiles {
     }
   }
 
-  /** Does `operation`, and does it again while Windows says that a program has the file open, with the waits that grow; any other failure is the end. */
-  private async whileBusy<T>(operation: () => Promise<T>): Promise<T> {
-    for (let attempt = 0; ; attempt += 1) {
-      try {
-        return await operation();
-      } catch (error) {
-        const wait = RETRY_DELAYS_MS[attempt];
-        // A move that was made is not made again, whatever its folder said.
-        const again = !(error instanceof MovedButNotFlushed) && RETRYABLE.has(codeOf(error));
-        if (wait === undefined || !again) throw error;
-        await this.deps.sleep(wait);
-      }
-    }
-  }
-
   /**
    * Puts the file in place over the old one, by the move that is on the disk when it returns when there is one and by the rename when there is not, trying again while Windows says that a program has it
    * open. The one who writes is asked right before each try, the first included: a private session can begin during the waits (they come to 1.26 s), and nothing is put in place after it. A no ends the
@@ -442,14 +450,14 @@ class DiskWorkflowFiles implements WorkflowFiles {
     move: DurableMove | undefined,
     mayReplace?: () => boolean,
   ): Promise<void> {
-    const { fs } = this.deps;
+    const { fs, sleep } = this.deps;
     try {
-      await this.whileBusy(() => {
+      await whileBusy(() => {
         if (mayReplace?.() === false) throw new NotReplaced();
         if (move === undefined) return fs.rename(temp, target);
         move(temp, target);
         return Promise.resolve();
-      });
+      }, sleep);
     } catch (error) {
       await fs.unlink(temp).catch(noop);
       throw error;
