@@ -8,6 +8,12 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Suggestions in the bar (ME-14, off by default).** A second switch in Settings > Memory, **Suggest things based on what Beekeeper learned**, which works only while "Learn from how I use Beekeeper" is on: now and then,
+  when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
+  (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
+  that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. What is kept (the times that it was shown, a
+  count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
+  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
   did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
   screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,

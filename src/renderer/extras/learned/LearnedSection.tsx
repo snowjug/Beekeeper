@@ -8,12 +8,15 @@ import { LearnedBody } from './LearnedBody';
 import { EXPIRE_DAYS } from './words';
 
 /** One switch of what is learned: it shows what the app has, and says next to the switch when the change could not be saved to the disk. */
-function useLearnSwitch(): { change: (on: boolean) => void; notice: ReactNode } {
+function useLearnSwitch(field: 'learn' | 'suggestions'): {
+  change: (on: boolean) => void;
+  notice: ReactNode;
+} {
   const controller = useController();
-  const problem = useSettingsStore((state) => state.saveFailures['memory.learn']);
+  const problem = useSettingsStore((state) => state.saveFailures[`memory.${field}`]);
   return {
     change: (on) => {
-      void controller.save(patchOf('memory', 'learn', on));
+      void controller.save(patchOf('memory', field, on));
     },
     notice:
       problem === undefined ? undefined : <InlineNotice tone="danger">{problem}</InlineNotice>,
@@ -48,7 +51,8 @@ function LearnedList() {
  */
 export function LearnedSection() {
   const { memory } = useView();
-  const learn = useLearnSwitch();
+  const learn = useLearnSwitch('learn');
+  const suggest = useLearnSwitch('suggestions');
   return (
     <>
       <SettingsGroup>
@@ -58,6 +62,13 @@ export function LearnedSection() {
           checked={memory.learn}
           onChange={learn.change}
           below={learn.notice}
+        />
+        <ToggleRow
+          label="Suggest things based on what Beekeeper learned"
+          description="Now and then, when the bar is open and you are not doing anything, Beekeeper says that it noticed something about how you open apps, and where you decide what to do with it. It says nothing of what it noticed (no app, no word, no number), keeps no word of it and changes nothing by itself. It comes at most once a day, never while a task runs, in a private session or in read-only mode, and not at all while learning is off."
+          checked={memory.suggestions}
+          onChange={suggest.change}
+          below={suggest.notice}
         />
       </SettingsGroup>
       <LearnedList key={memory.learn ? 'on' : 'off'} />

@@ -32,14 +32,14 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **77** built, **25** with a foundation, **36** planned.
+**179 requirements** in 11 pillars: **41** shipped, **78** built, **25** with a foundation, **35** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        7 |             2 |          0 |      13 |
 | HiveLive                     |          9 |        3 |             2 |          0 |      14 |
-| HiveMemory                   |          0 |       10 |             2 |          2 |      14 |
+| HiveMemory                   |          0 |       11 |             2 |          1 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
 | HiveTools                    |          4 |        6 |             3 |          6 |      19 |
@@ -47,7 +47,7 @@ The IDs (`DR-01`, `VI-04` ...) are stable: use them in issues, commits and pull 
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |        4 |             2 |          4 |      25 |
-| **All pillars**              |     **41** |   **77** |        **25** |     **36** | **179** |
+| **All pillars**              |     **41** |   **78** |        **25** |     **35** | **179** |
 
 <!-- snapshot:end -->
 
@@ -131,7 +131,7 @@ Real-time AI-powered desktop control, built on the open-source [DeskDive](https:
 | ME-11 | Delete or forget specific information                       |   🧪   | Built: "forget number 2", "forget that" (with one memory shown; asks which when there are several), the Forget button of a card and, in Settings > Memory, Forget one and Forget all (asking first) replace the file at once and tell the outcome in words; "forget everything" by voice is refused and sent to Settings. Settings > Privacy still clears history and notes. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-11-delete-or-forget-specific-information)).                                                                                     |
 | ME-12 | Temporary conversations without memory retention            |   🧪   | Built: in a private session nothing is remembered or forgotten (the page and the assistant say so) and what was kept before can still be read; the history switch is unchanged. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-12-temporary-conversations-without-memory-retention)).                                                                                                                                                                                                                                                                       |
 | ME-13 | Automatic memory consolidation                              |   🧪   | Built, on a narrower reading than "memories": what Beekeeper learned is tidied once a day while learning is on, and when you press Tidy up now. Old tasks are folded into totals per month, apps, folders and picks used more than 90 days before the latest thing counted go, and the page lists what was done. A memory that you asked it to keep is never expired, merged or edited by Beekeeper; memories with nearly the same words are pointed out. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-13-automatic-memory-consolidation)).               |
-| ME-14 | Personalized recommendations based on previous interactions |   🔜   | Depends on ME-01 to ME-08.                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                                         |
+| ME-14 | Personalized recommendations based on previous interactions |   🧪   | Built, on a narrow reading: Beekeeper does not recommend anything by itself; with its own switch (off by default, and it needs learning) the bar now and then says that it noticed something about how you open apps and that you decide in Settings > Memory, where the suggestions of ME-07 are listed. The card names nothing, at most once a day, never in a private session, and changes nothing. Unit-tested, never run on Windows ([check](WINDOWS-VERIFICATION.md#me-14-personalized-recommendations-based-on-previous-interactions)).                                     |
 
 ### 5. HiveLearn: self-learning automation
 

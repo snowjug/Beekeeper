@@ -1260,6 +1260,28 @@ one check that a document with an old task and an old app is tidied and read aga
 7. Search `%APPDATA%\Beekeeper\logs` and `%APPDATA%\Beekeeper\audit`, and open `%APPDATA%\Beekeeper\learned\memory.bin` in Notepad: no name of an app, of a folder or of a memory, and none of the words of the list ("Folded", "Forgot"), is in them.
 8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-13 (the daily tidying runs by itself after a restart): do it as its text says.
 
+### ME-14: Personalized recommendations based on previous interactions
+
+What is built (on a narrow reading of the row: Beekeeper points out that it noticed something; it does not recommend anything by itself): with **Learn from how I use Beekeeper** and, below it, **Suggest things based on what
+Beekeeper learned** on (both off until you turn them on), the bar now and then shows a card that says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory.
+It names no app, no word that you said and no number. It comes only when something that Settings > Memory suggests (an app for some words) is not decided, the bar is open and idle, no task runs, no private session or
+read-only mode is on; at most once a day and three times in a week. **Look at it** opens Settings > Memory, **Not now** makes it wait a week (then a month, then for ever) and **Not again** is for ever; none of them changes
+anything that was learned or decided. **Show suggestions again** (Settings > Memory, **Suggestions in the bar**) forgets what is kept of it. `npm run verify:windows` runs one check that what is kept is written to the two files
+and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 7 under "Manual checks".
+
+1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
+   letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
+2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
+   how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
+3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
+   input: the card goes. Close the bar and open it again: the card is back only if you did not press a button (it is the same offer; it does not count as a new one).
+4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
+   on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
+5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
+6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
+   runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
+7. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
+
 ### ME-08: Contextual memory retrieval during execution
 
 Needs what typing in a window needs (see "HiveDrive: working the screen" and DR-02), because the task types a greeting in Notepad: a model that can use tools **and** see pictures, **Plan tasks**
