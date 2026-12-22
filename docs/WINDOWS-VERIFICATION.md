@@ -2634,7 +2634,9 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
    `center this window`: each lands where the words say on the monitor that the window is on, the halves and the thirds fill the screen without a gap between them, and none goes under the taskbar.
 4. State. `maximize this window` (the window is maximized: its title bar shows the button that restores it), `minimize this window` (it goes to the taskbar), and then `restore this window`: the bar says that the window is
    not on the screen any more, since a window that is minimized is not in the list of what can be seen. Bring Notepad back by hand, open the bar and say `minimize everything`: every window of the programs goes to the
-   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were.
+   taskbar (the taskbar, the desktop and Beekeeper's own windows do not), and `put my windows back` brings them back as they were. Maximizing, minimizing and restoring make Windows give the window the focus, and the
+   bar hides when it loses it: the bar stays up all the same (it holds its hiding back while the window settles and for 400 ms after), the card can be read and **Put them back** can be clicked; write down whether the bar
+   had the focus back a moment after (it takes it back when it lost it, so that a click on another window hides it as it always did), and that a click elsewhere hides it as before when no window was changed.
 5. Which window is "this". Click the empty desktop and open the bar: `snap this window left` moves nothing and says that it cannot arrange that window (or that the window is not on the screen). With Beekeeper's Settings window in
    front, open the bar and say the same: it moves nothing and says that it does not know which window you mean. Open Notepad, click it, open the bar, then click on the bar itself and say it again: the bar does not take itself for "this window".
 6. Tiles. With Notepad, File Explorer and the browser open: `tile my windows` puts them in a grid (two on the top row and one under them across the whole width), `put notepad and file explorer side by side` gives each
@@ -2643,11 +2645,15 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 7. Programs by name. `maximize notepad`, `put chrome and notepad side by side` (use the program names that you have), and `put notepad and excel side by side` with no Excel open: the card says that it found no window of excel to
    arrange, and the others are arranged. Two windows of the same program: the one on top moves and the other does not.
 8. Monitors (two monitors). `move this window to my other monitor`: the window lands on the other monitor at the same relative place and size (a window that is half of one monitor is half of the other), at both scalings; again: it
-   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one.
+   goes back. A window that is maximized comes to fill the work area of the other monitor. With one monitor the bar says that there is no other one. `move this window to the left monitor` and `to the right monitor`: the window goes to
+   the monitor that lies on that side (by where the monitors are in Settings > System > Display, not by their number), and when the window is on the monitor that is furthest that way the card says "There is no monitor that way" and
+   nothing moves (it does not go round to the other end: `next monitor` does). `to my second monitor` and `to my last monitor` go to the second and the last of the monitors from the left, whichever monitor the window is on.
+   With a monitor above the other (not beside it) `to the right monitor` says that there is none that way.
 9. Putting back. After any arrangement press **Put them back** (or say `put my windows back`): every window is back where it was and as it was (a maximized window maximized again). Do it again: "There is no arrangement to put back". Arrange
    two windows, move one of them by hand, and put back: the one that was not moved goes back, the other stays, and the card says so. A bare `undo` right after an arrangement does the same; after a question about something else it does not.
-10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The other
-    windows of a `tile my windows` are arranged all the same.
+10. A program that runs as administrator. Start Notepad as administrator and `snap this window left`: the card says that Windows refused (a program that runs as administrator cannot be moved), and the window has not moved. The bar
+    does not say "Done." and does not close by itself (it stays up for the card to be read; it says the same words aloud). The other windows of a `tile my windows` are arranged all the same, and then it says "Done." as it does when
+    a window moved.
 11. A window that keeps its own size. Open Calculator (a program of the Store, which Windows shows in a frame of its own: it is told by the window inside the frame, as the screen tools tell it) and `snap this window to the left third`: write down whether it stayed where it was put; if it did not the card says that it did not stay where it was put, and `put my windows back` puts it
     where it was. The Settings app, which has a minimum size and is a program of the Store too, is the other window to try.
 12. A window that cannot be sized. In the Calculator (it has no frame to drag), `snap this window right`: it moves to the right and keeps its size, inside the screen.
@@ -2660,7 +2666,9 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 15. Read-only mode (GU-10) on: `snap this window left` and `put my windows back` say that Read-only mode is on and nothing moves. A private session (GU-14): arrange, end the session, `put my windows back` says that there is nothing to put back.
     Switch **Arrange my windows** off after an arrangement and on again: the same.
 16. Scaling. On a monitor at 150%, `snap this window to the left half` and measure (a screenshot, or Snipping Tool's ruler) where the visible frame ends: on the middle line of the monitor to the pixel, and on the left edge. Move a window by
-    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now.
+    hand from a monitor at 100% to one at 150% and `snap this window left`: it lands in the left half of the monitor that it is on now. Monitors of two scalings (a laptop at 150% and an external monitor at 100%, and the other way
+    round, by making the other one the main monitor in Settings > System > Display): each monitor's place and size are its own in pixels (the size of its resolution, and its place as Windows shows it), `snap this window left`
+    on each lands on the half of the work area of that monitor to the pixel, and `move this window to my other monitor` keeps the relative place and size. Write down any window that lands off the work area or at the wrong size.
 17. A window on its own desktop or full screen. Put a video full screen (F11) and `snap this window left`: it is not arranged (a window that fills the screen with no title is not one that can be told) or it is arranged and
     comes back; write down what the bar said, and whether the video went on playing.
 
@@ -2713,7 +2721,8 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
    two seconds, and when you bring that one back it stays too. A window that was put away before the focus began is the person's: minimize a Notepad window yourself, start a focus, and bring it back: it is not minimized
    again (the same for a window that a program hides in the tray and shows again, if you have one in the list, such as Slack or Teams).
 5. Whole names. Replace `notepad` in the list by `note` and start a focus: Notepad is NOT minimized (a part of a name is not a name). Type `Notepad.exe` instead: it is (the ending and the capitals do not count). With Word
-   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not.
+   open, name `word`: Word is not minimized; name `winword`: it is. Name `explorer`: the windows of File Explorer go to the taskbar, and the taskbar and the desktop do not. A name is the whole name of the program, with its
+   punctuation: with Notepad++ open as well (if you have it), `notepad` minimizes Notepad and leaves Notepad++ alone, and `notepad++` the other way round; the same for `code` and `Code - Insiders`.
 6. A window that has no button in the taskbar. With `notepad` in the list, open Notepad, choose File > Open (a dialog that Notepad owns, with no button of its own in the taskbar) and leave it open, and say `focus for 5 minutes`
    in the bar: the dialog is not minimized, and Notepad is not left blocked behind a window that cannot be found. Close the dialog and wait ten seconds: write down whether Notepad goes to the taskbar then.
 7. A program that runs as administrator. Start Notepad as administrator, name `notepad`, and start a focus: the window is not minimized (Windows does not let a program with less rights do it; it is tried at three

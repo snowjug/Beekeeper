@@ -635,6 +635,19 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 
 ### Fixed
 
+- **Windows go to the monitor that the words name, on monitors of any scaling (TO-10).** "Move this window to the left monitor", "the right monitor", "my second monitor" and "my last monitor" all went to the next or
+  the previous one, which wrap round: from the right-hand monitor "right" went to the left-hand one. Left and right now go to the monitor that lies on that side (by where the monitors are, so one above or below is not a
+  side) and say "There is no monitor that way" when there is none, and nothing moves; second and last are the second and the last of the monitors from the left, whichever monitor the window is on; "next" and "other" still
+  go round. On a laptop at 150% with a monitor at 100% beside it the monitors were all taken at the scaling of the main one, so that a window could land off the work area or at the wrong size: each monitor is taken at its own scaling now.
+- **A program that a workspace or focus mode picks is the program of exactly that name, and the names that people know apps by find their windows (TO-10, TO-11, TO-16).** A workspace placing the windows of what it started took
+  "code" for "Code - Insiders" and "vscode" and "word" for "1password"; focus mode took "notepad" for "notepad++" and "msteams" for "ms-teams", with every mark taken out of both names. The name of a program is the whole
+  name of its file now (case, a ".exe" after it and spaces around it aside), and a name with no letter or digit is the name of none. What you say in the bar keeps the looser words (a beginning, an end, a word of the title),
+  and "put notepad and file explorer side by side" now arranges File Explorer too: a window of Explorer is titled by its folder, so the name that people know it by ("file explorer", "files", "explorer") is looked for among
+  the programs of the table of known apps first.
+- **Arranging windows says "Done." only when a window moved, and the bar stays up while a window takes the focus (TO-10).** The commands said "Done." and closed the bar by themselves even when every window was refused (a
+  program that runs as administrator) or could not be moved, though the card said "I could not arrange the windows"; they now say what the card says and the bar stays for it to be read. Maximizing, minimizing, restoring and
+  putting a window back make Windows give that window the focus, and the bar, which hides when it loses it, was gone before its answer could be read or **Put them back** used: it holds its hiding back while the
+  window settles (and for 0.4 s after), and takes the focus back when it lost it.
 - **What the clipboard history kept on the disk is read before anything is written over it (TO-04).** A private session that began while the file was being read, and a file that could not be opened when Beekeeper started,
   left the history in memory without what was kept, and the next copy wrote that over the file: what you had kept (pinned items too) was gone for good. Nothing is written now until the file has been read, found not to
   be there, or removed; a read that a private session dropped is made again when the session ends, and one that could not be made after half a minute, and what was copied meanwhile is put above what the file holds. Settings
