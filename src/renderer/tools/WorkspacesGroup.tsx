@@ -15,7 +15,13 @@ import type { WorkspaceSaveResult, WorkspacesListing } from '@shared/hive/tools/
 import { SNAPS, type Snap } from '@shared/hive/tools/windows/types';
 import { PLACE_WORDS, WINDOWS_SWITCH_LABEL } from '@shared/hive/tools/windows/words';
 import { Button, IconButton } from '@renderer/components/Button';
-import { SelectField, SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import {
+  SelectField,
+  SettingRow,
+  SettingsGroup,
+  StatusPill,
+  ToggleRow,
+} from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
 import { useController, useView } from '@renderer/settings/context';
 import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
@@ -69,6 +75,10 @@ const REASONS: Readonly<Record<Extract<WorkspaceSaveResult, { ok: false }>['reas
   unknown: 'That workspace is not there any more.',
   locked: 'The file that holds the workspaces is in use by another program. Try again in a moment.',
 };
+
+/** What is said of a change that the file does not have yet: it is tried again by itself, and until it is written it is gone if Beekeeper closes. */
+const NOT_ON_DISK =
+  'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper keeps trying.';
 
 let nextKey = 0;
 const blankItem = (kind: Kind = 'app'): DraftItem => ({
@@ -280,7 +290,16 @@ export function WorkspacesGroup() {
       setProblem(result.message ?? REASONS[result.reason]);
       return;
     }
-    showToast({ title: `Kept the ${result.workspace.name} workspace`, tone: 'success' });
+    showToast(
+      result.onDisk
+        ? { title: `Kept the ${result.workspace.name} workspace`, tone: 'success' }
+        : {
+            title: `Kept the ${result.workspace.name} workspace, but only in memory`,
+            message: NOT_ON_DISK,
+            tone: 'warning',
+            durationMs: 8000,
+          },
+    );
     setDraft(null);
     reload();
   };
@@ -317,6 +336,17 @@ export function WorkspacesGroup() {
         onChange={start.change}
         below={start.notice}
       />
+      {listing?.ready === true && !listing.onDisk ? (
+        <SettingRow
+          label="Your latest change is only in memory"
+          status={<StatusPill tone="warning">Not on the disk</StatusPill>}
+          description="The file that holds your workspaces could not be written yet. A workspace that you kept may be gone, and one that you deleted may come back, if Beekeeper closes before it can. It tries again by itself."
+        >
+          <Button size="sm" variant="secondary" icon="refresh" onClick={() => reload()}>
+            Try again
+          </Button>
+        </SettingRow>
+      ) : null}
       {listing === null ? (
         <SettingRow label="Looking at your workspaces..." />
       ) : !listing.ready ? (

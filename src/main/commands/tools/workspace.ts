@@ -154,7 +154,7 @@ const CAPTURE_REFUSALS = new Set<string>(['off', 'read-only', 'windows-off', 'pr
 /** What a capture came to, as a card. */
 function capturedCard(ctx: RunContext, result: CaptureOutcome, name: string): Card {
   return result.ok
-    ? savedCard(ctx, result.workspace, result.replaced, result.left)
+    ? savedCard(ctx, result.workspace, result.replaced, result.left, result.onDisk)
     : captureFailureCard(ctx, result.reason, name);
 }
 
@@ -199,7 +199,12 @@ async function capture(
 
   const result = await workspaces.capture(name, ports, ctx.signal);
   const card = capturedCard(ctx, result, name);
-  if (result.ok) return { cards: [card], speech: 'Saved.', autoCloseMs: 4000 };
+  if (result.ok) {
+    // A workspace that the file does not have yet is not said to be saved and is not taken off the screen: the person is to read what is the case.
+    return result.onDisk
+      ? { cards: [card], speech: 'Saved.', autoCloseMs: 4000 }
+      : { cards: [card], speech: 'Saved, but only in memory for now.' };
+  }
   return { cards: [card], ...(CAPTURE_REFUSALS.has(result.reason) ? {} : { failed: true }) };
 }
 

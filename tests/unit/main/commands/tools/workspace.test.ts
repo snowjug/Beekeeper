@@ -484,10 +484,37 @@ describe('making a workspace of the windows on the screen', () => {
     });
     expect(status(result.cards[0]).detail).toContain('Word');
     expect(result.speech).toBe('Saved.');
+    expect(result.autoCloseMs).toBe(4000);
     expect(w.service.list().map((one) => one.name)).toEqual(['Writing Desk']);
     expect(w.questions()).toBe(0);
     // The program that the window has is looked for among the apps that start it, as many as a name is looked for among.
     expect(w.findAppsByProgram).toHaveBeenCalledWith('winword', 8);
+  });
+
+  it('says in a warning, and leaves the card on the screen, when the file does not have the workspace yet', async () => {
+    const w = world({ workspaces: [] });
+    w.store.onDisk = false;
+    const result = await w.say('save my windows as writing');
+    expect(status(result.cards[0])).toMatchObject({
+      tone: 'warning',
+      title: 'Saved the writing workspace, but only in memory',
+    });
+    expect(result.speech).toBe('Saved, but only in memory for now.');
+    expect(result.autoCloseMs).toBeUndefined();
+    expect(result.failed).toBeUndefined();
+    // It is kept in memory all the same, and the file was asked for.
+    expect(w.service.list().map((one) => one.name)).toEqual(['writing']);
+    expect(w.store.flushes).toBe(1);
+  });
+
+  it('says the same of a workspace that is replaced while the file does not have it yet', async () => {
+    const w = world();
+    await w.say('save my windows as writing');
+    w.store.onDisk = false;
+    expect(status(await w.yes())).toMatchObject({
+      tone: 'warning',
+      title: 'Replaced the Writing workspace, but only in memory',
+    });
   });
 
   it('asks before it replaces a workspace that is kept, and replaces it only after the yes', async () => {

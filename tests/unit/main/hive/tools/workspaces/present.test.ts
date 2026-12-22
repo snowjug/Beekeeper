@@ -417,6 +417,22 @@ describe('what is said of a workspace that was kept, replaced or deleted', () =>
     expect(status(savedCard(ctx, writing, false, 0)).detail).not.toContain('did not fit');
   });
 
+  it('says that a workspace is kept in memory only when the file does not have it yet, in a warning, and what is kept is still told', () => {
+    const card = status(savedCard(ctx, writing, false, 0, false));
+    expect(card.tone).toBe('warning');
+    expect(card.icon).toBe('warning');
+    expect(card.title).toBe('Saved the writing workspace, but only in memory');
+    expect(card.detail).toBe(
+      'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper tries again until it can. 3 things: Word, on the left half; the file plan.docx; the page docs.example.com. Minimized windows, and windows on other desktops, are not kept. Say "start my writing workspace" to open it.',
+    );
+    expect(status(savedCard(ctx, writing, true, 0, false)).title).toBe(
+      'Replaced the writing workspace, but only in memory',
+    );
+    const written = status(savedCard(ctx, writing, false, 0));
+    expect(written.tone).toBe('success');
+    expect(written.detail).not.toContain('only in memory');
+  });
+
   it('says that a deletion leaves what the workspace opened alone, and tells the truth when the file does not have it yet', () => {
     const card = status(deletedCard(ctx, writing));
     expect(card.title).toBe('Deleted the writing workspace');

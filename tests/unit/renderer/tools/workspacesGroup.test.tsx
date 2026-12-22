@@ -8,6 +8,7 @@ import type {
   WorkspacesListing,
 } from '@shared/hive/tools/workspaces/ipc';
 import { ToolsSection } from '@renderer/tools/ToolsSection';
+import { useToastStore } from '@renderer/components/Toast';
 import {
   clearToasts,
   renderWithController,
@@ -36,8 +37,12 @@ async function mount(options: StartOptions = {}) {
 }
 
 /** The list that the page asks for, as a person with these workspaces has it. */
-function listing(workspaces: Workspace[] = [], ready = true): () => WorkspacesListing {
-  return () => ({ ready, workspaces });
+function listing(
+  workspaces: Workspace[] = [],
+  ready = true,
+  onDisk = true,
+): () => WorkspacesListing {
+  return () => ({ ready, workspaces, onDisk });
 }
 
 afterEach(() => {
@@ -75,10 +80,12 @@ describe('Settings > Tools > Workspaces', () => {
     h.stop();
   });
 
-  it('says that the file cannot be read, and does not offer to add a workspace to it', async () => {
-    const { h } = await mount({ handlers: { 'workspaces:list': listing([], false) } });
+  it('says that the file cannot be read, and does not offer to add a workspace to it, nor say that a change is only in memory', async () => {
+    // The file has nothing of what is listed while it cannot be read (`onDisk` is false then, as main says it).
+    const { h } = await mount({ handlers: { 'workspaces:list': listing([], false, false) } });
     expect(await screen.findByText('Your workspaces cannot be read now')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'New workspace' })).toBeDisabled();
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
     h.stop();
   });
 
@@ -87,12 +94,12 @@ describe('Settings > Tools > Workspaces', () => {
     let kept: Workspace[] = [];
     const { h } = await mount({
       handlers: {
-        'workspaces:list': () => ({ ready: true, workspaces: kept }),
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
         'workspaces:save': (input): WorkspaceSaveResult => {
           const sent = input as { name: string; items: Workspace['items'] };
           const workspace: Workspace = { id: ID, name: sent.name, items: sent.items };
           kept = [workspace];
-          return { ok: true, workspace, replaced: false };
+          return { ok: true, workspace, replaced: false, onDisk: true };
         },
       },
     });
@@ -116,6 +123,46 @@ describe('Settings > Tools > Workspaces', () => {
     expect(await screen.findByText('Reading')).toBeInTheDocument();
     expect(screen.queryByRole('textbox', { name: 'Workspace name' })).not.toBeInTheDocument();
     expect(toastTitles()).toContain('Kept the Reading workspace');
+    expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says in a warning that a workspace is kept in memory only when the file does not have it yet, goes on saying it, and lets it be tried again', async () => {
+    const user = userEvent.setup();
+    let kept: Workspace[] = [];
+    let onDisk = false;
+    const { h } = await mount({
+      handlers: {
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk }),
+        'workspaces:save': (input): WorkspaceSaveResult => {
+          const sent = input as { name: string; items: Workspace['items'] };
+          const workspace: Workspace = { id: ID, name: sent.name, items: sent.items };
+          kept = [workspace];
+          return { ok: true, workspace, replaced: false, onDisk };
+        },
+      },
+    });
+    await user.click(await screen.findByRole('button', { name: 'New workspace' }));
+    await user.type(screen.getByRole('textbox', { name: 'Workspace name' }), 'Reading');
+    await user.type(screen.getByRole('textbox', { name: 'Item 1' }), 'kindle');
+    await user.click(screen.getByRole('button', { name: 'Save workspace' }));
+    expect(await screen.findByText('Reading')).toBeInTheDocument();
+
+    // The toast does not say that it was kept as it would of a workspace that is on the disk: it is a warning, and says what is the case.
+    expect(toastTitles()).toEqual(['Kept the Reading workspace, but only in memory']);
+    expect(useToastStore.getState().toasts[0]).toMatchObject({
+      tone: 'warning',
+      message:
+        'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper keeps trying.',
+    });
+    // The page goes on saying it, with a way to try again.
+    expect(await screen.findByText('Your latest change is only in memory')).toBeInTheDocument();
+    onDisk = true;
+    await user.click(screen.getByRole('button', { name: 'Try again' }));
+    await waitFor(() =>
+      expect(screen.queryByText('Your latest change is only in memory')).not.toBeInTheDocument(),
+    );
+    expect(h.inputsOf('workspaces:list').length).toBeGreaterThanOrEqual(3);
     h.stop();
   });
 
@@ -171,6 +218,7 @@ describe('Settings > Tools > Workspaces', () => {
             ok: true,
             workspace: { id: sent.id, name: sent.name, items: sent.items },
             replaced: true,
+            onDisk: true,
           };
         },
       },
@@ -223,7 +271,7 @@ describe('Settings > Tools > Workspaces', () => {
     let kept = [writing];
     const { h } = await mount({
       handlers: {
-        'workspaces:list': () => ({ ready: true, workspaces: kept }),
+        'workspaces:list': () => ({ ready: true, workspaces: kept, onDisk: true }),
         'workspaces:delete': (): WorkspaceDeleteResult => {
           kept = [];
           return { ok: true, onDisk: false };

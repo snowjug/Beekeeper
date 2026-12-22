@@ -1051,8 +1051,34 @@ describe('the workspace that the windows on the screen make', () => {
       },
       replaced: false,
       left: 0,
+      onDisk: true,
     });
     expect(world.store.file.workspaces).toHaveLength(1);
+  });
+
+  it('says whether the file has what was kept, and asks it only when something was kept', async () => {
+    const world = capturing();
+    world.store.onDisk = false;
+    expect(await world.service.capture('Writing', world.open, world.signal)).toMatchObject({
+      ok: true,
+      onDisk: false,
+    });
+    // It is kept all the same, and the file was asked once.
+    expect(world.service.list()).toHaveLength(1);
+    expect(world.store.flushes).toBe(1);
+
+    world.policy.readOnly = true;
+    expect(await world.service.capture('Other', world.open, world.signal)).toEqual({
+      ok: false,
+      reason: 'read-only',
+    });
+    world.policy.readOnly = false;
+    if (world.windows !== undefined) world.windows.screen.windows = [];
+    expect(await world.service.capture('Other', world.open, world.signal)).toEqual({
+      ok: false,
+      reason: 'no-windows',
+    });
+    expect(world.store.flushes).toBe(1);
   });
 
   it('keeps the name of the program when no installed app leads to it, and never a title', async () => {

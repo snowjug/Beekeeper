@@ -41,6 +41,10 @@ const nameOf = (workspace: Pick<Workspace, 'name'>): string => shownText(workspa
 /** The longest that a path or an address is shown in a line. */
 const MAX_SHOWN = 120;
 
+/** What is said of a workspace that was kept and that the file does not have yet. */
+const NOT_ON_DISK =
+  'The file that holds your workspaces could not be written yet, so it will be gone if Beekeeper closes before it can. Beekeeper tries again until it can.';
+
 const clip = (text: string): string =>
   text.length <= MAX_SHOWN ? text : `${text.slice(0, MAX_SHOWN - 1)}\u2026`;
 
@@ -367,19 +371,35 @@ export function deleteWords(workspace: Workspace): { title: string; detail: stri
   };
 }
 
-export function savedCard(ctx: Ctx, workspace: Workspace, replaced: boolean, left: number): Card {
+export function savedCard(
+  ctx: Ctx,
+  workspace: Workspace,
+  replaced: boolean,
+  left: number,
+  onDisk = true,
+): Card {
   const name = nameOf(workspace);
+  const done = replaced ? 'Replaced' : 'Saved';
+  const held =
+    `${plural(workspace.items.length, 'thing')}: ${workspace.items.map(itemWords).join('; ')}.` +
+    (left > 0
+      ? ` ${plural(left, 'more program')} did not fit, as a workspace holds up to ${String(MAX_ITEMS)}.`
+      : '') +
+    ' Minimized windows, and windows on other desktops, are not kept.' +
+    (sayable(workspace.name) ? ` Say "start my ${name} workspace" to open it.` : '');
+  if (!onDisk) {
+    return statusCard(ctx, {
+      tone: 'warning',
+      icon: 'warning',
+      title: `${done} the ${name} workspace, but only in memory`,
+      detail: `${NOT_ON_DISK} ${held}`,
+    });
+  }
   return statusCard(ctx, {
     tone: 'success',
     icon: 'check',
-    title: `${replaced ? 'Replaced' : 'Saved'} the ${name} workspace`,
-    detail:
-      `${plural(workspace.items.length, 'thing')}: ${workspace.items.map(itemWords).join('; ')}.` +
-      (left > 0
-        ? ` ${plural(left, 'more program')} did not fit, as a workspace holds up to ${String(MAX_ITEMS)}.`
-        : '') +
-      ' Minimized windows, and windows on other desktops, are not kept.' +
-      (sayable(workspace.name) ? ` Say "start my ${name} workspace" to open it.` : ''),
+    title: `${done} the ${name} workspace`,
+    detail: held,
   });
 }
 

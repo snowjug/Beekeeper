@@ -73,20 +73,27 @@ export type CaptureOutcome =
       replaced: boolean;
       /** How many programs with a window did not fit: a workspace holds at most as many as `MAX_ITEMS`. */
       left: number;
+      /** Whether the file has it yet: it is written within a moment, and again later when it could not be. False: it is kept in memory only, and is gone when Beekeeper closes before the file can be written. */
+      onDisk: boolean;
     }
-  | {
-      ok: false;
-      reason:
-        | WorkspaceRefusal
-        | SaveFailure
-        /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
-        | 'windows-off'
-        /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
-        | 'private'
-        | 'cannot-look'
-        | 'no-windows'
-        | 'stopped';
-    };
+  | CaptureFailure;
+
+/** What was kept of the windows that are open, before the file was asked whether it has it. */
+type Kept = Omit<Extract<CaptureOutcome, { ok: true }>, 'onDisk'>;
+
+export type CaptureFailure = {
+  ok: false;
+  reason:
+    | WorkspaceRefusal
+    | SaveFailure
+    /** The arranging of windows, which looks at the windows, is off (it has its own switch). */
+    | 'windows-off'
+    /** A private session is on, or began or ended while the windows were looked at: nothing is kept of what is open. */
+    | 'private'
+    | 'cannot-look'
+    | 'no-windows'
+    | 'stopped';
+};
 
 export type ItemResultKind =
   | 'opened'
@@ -399,12 +406,12 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
      * Nothing is kept when the switch or the mode forbids workspaces, or when a private session is on, or began or ended, since the capture began. (A switch that went off and on is no case of its own: every
      * look that sees it off ends the request that is under way, which is stopped then.)
      */
-    const unchanged = (): CaptureOutcome | null => {
+    const unchanged = (): CaptureFailure | null => {
       const turned = refusal();
       if (turned !== null) return { ok: false, reason: turned };
       return privateNow() || privateEpoch !== began ? { ok: false, reason: 'private' } : null;
     };
-    return supervisor.run(caller, async (signal): Promise<CaptureOutcome> => {
+    const outcome = await supervisor.run(caller, async (signal): Promise<Kept | CaptureFailure> => {
       const looked = await windows.snapshot(signal);
       const changed = unchanged();
       if (changed !== null) return changed;
@@ -430,6 +437,8 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
         ? { ...saved, left: programsLeftOut(looked.windows, captured) }
         : { ok: false, reason: saved.reason };
     });
+    // What was kept is told to be on the disk only when the file has it: the write follows a change within a moment, and this waits for it (a stop does not undo what was kept).
+    return outcome.ok ? { ...outcome, onDisk: await deps.store.flush() } : outcome;
   }
 
   /**
