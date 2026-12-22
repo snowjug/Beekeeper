@@ -8,6 +8,9 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
+  notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each action item, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, never run on Windows.
 - **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
   each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
