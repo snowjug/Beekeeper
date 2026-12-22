@@ -1,6 +1,12 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { NativeMoveResult } from '@main/system/noReplaceMove';
-import { createLazyPlaceFile, replaceOver, type Win32Replace } from '@main/system/placeFile';
+import {
+  createLazyPlaceFile,
+  removeHeld,
+  replaceOver,
+  type Win32Remove,
+  type Win32Replace,
+} from '@main/system/placeFile';
 
 const FROM = 'C:\\app\\src\\.bk-write-1.tmp';
 const TO = 'C:\\app\\src\\main.ts';
@@ -94,6 +100,7 @@ describe('a file that is put in the place of another', () => {
     const proceed = () => true;
 
     await expect(place.replace(FROM, TO, KEPT, proceed)).resolves.toBe('failed');
+    await expect(place.removeSame(KEPT, Buffer.from('a'))).resolves.toBe('busy');
     const said = [];
     for (let index = 0; index < results.length; index += 1) {
       said.push(await place.createOnly(FROM, TO, proceed));
@@ -101,5 +108,56 @@ describe('a file that is put in the place of another', () => {
 
     expect(said).toEqual(['moved', 'exists', 'held', 'failed', 'failed']);
     expect(move).toHaveBeenCalledWith(FROM, TO, proceed);
+  });
+});
+
+// c-win 195749 F1: the file of before was removed by name after it was read, and what a program that had it open saved into it in between was lost.
+describe('a file that is taken away only while it holds what is expected', () => {
+  const HELD = 5;
+  const remover = (content: string, gone = 1, handle = HELD) => {
+    const made = {
+      createFileW: vi.fn<Win32Remove['createFileW']>(() => handle),
+      getFileSizeEx: vi.fn<Win32Remove['getFileSizeEx']>((_handle, size) => {
+        size.writeBigInt64LE(BigInt(content.length));
+        return 1;
+      }),
+      readFile: vi.fn<Win32Remove['readFile']>((_handle, buffer, most, read) => {
+        const piece = Buffer.from(content).subarray(0, most);
+        buffer.set(piece);
+        read.writeUInt32LE(piece.length);
+        return 1;
+      }),
+      setFileInformationByHandle: vi.fn<Win32Remove['setFileInformationByHandle']>(() => gone),
+      closeHandle: vi.fn<Win32Remove['closeHandle']>(() => 1),
+    };
+    return { ...made, remove: removeHeld(made) };
+  };
+
+  it('is read and removed through one handle that shares reading only', async () => {
+    const w = remover('before');
+
+    await expect(w.remove(KEPT, Buffer.from('before'))).resolves.toBe('removed');
+
+    expect(w.createFileW).toHaveBeenCalledWith(
+      `\\\\?\\${KEPT}`,
+      0x80010000,
+      1,
+      null,
+      3,
+      0x00200000,
+      0,
+    );
+    expect(w.setFileInformationByHandle).toHaveBeenCalledWith(HELD, 4, Buffer.from([1]), 1);
+    expect(w.closeHandle).toHaveBeenCalledWith(HELD);
+  });
+
+  it.each([
+    ['another program has it open to write', remover('before', 1, -1), 'busy'],
+    ['it holds something else', remover('saved!'), 'changed'],
+    ['it is longer', remover('before and more'), 'changed'],
+    ['Windows does not remove it', remover('before', 0), 'busy'],
+  ])('is kept where %s', async (_what, w, result) => {
+    await expect(w.remove(KEPT, Buffer.from('before'))).resolves.toBe(result);
+    if (result === 'changed') expect(w.setFileInformationByHandle).not.toHaveBeenCalled();
   });
 });

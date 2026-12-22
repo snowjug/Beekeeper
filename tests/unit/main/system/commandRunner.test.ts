@@ -49,7 +49,9 @@ const gone = async (pid: number): Promise<boolean> => {
 
 describe('the line of a command', () => {
   it('waits for a line before it runs, and on Windows gives the exit status of the last command', () => {
-    expect(gated('npm test', 'win32')).toBe('set /p BK_GO=& npm test & call exit %^errorlevel%');
+    expect(gated('npm test', 'win32')).toBe(
+      'set /p BK_GO=& %SystemRoot%\\System32\\chcp.com 65001 >nul& npm test & call exit %^errorlevel%',
+    );
     expect(gated('npm test', 'linux')).toBe('read -r BK_GO; npm test');
   });
 });
@@ -68,8 +70,16 @@ describe('the variables a command is given', () => {
       DB_PASSWORD: 'p',
       SOME_API_KEY: 'k',
       AWS_ACCESS_KEY: 'k',
-      // c-cor 192853 F4: a name that says key in its middle holds one too.
+      // c-cor 192853 F4, c-sec 192605 F1: names that say key, token or password in other ways, and values that carry one.
       AWS_ACCESS_KEY_ID: 'k',
+      GITHUB_PAT: 't',
+      GH_PAT: 't',
+      MYSQL_PWD: 'p',
+      npm_config__auth: 'dXNlcjpwYXNz',
+      AZURE_STORAGE_CONNECTION_STRING: 'x',
+      DATABASE_URL: 'postgres://ann:hunter2@db/shop',
+      SHOP_DB: 'Server=db;User=ann;Password=hunter2;',
+      PATHEXT: '.EXE',
       ELECTRON_RENDERER_URL: 'u',
       BEEKEEPER_E2E: '1',
       Ci: '0',
@@ -78,6 +88,7 @@ describe('the variables a command is given', () => {
     expect(env).toEqual({
       PATH: '/bin',
       HOME: '/home/a',
+      PATHEXT: '.EXE',
       CI: '1',
       NO_COLOR: '1',
       FORCE_COLOR: '0',

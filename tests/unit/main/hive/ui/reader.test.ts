@@ -14,6 +14,7 @@ import {
   MAX_UI_VISITS,
   UI_STATES,
 } from '@shared/hive/ui';
+import { hideJoined } from '@main/guardian/mask';
 import { changesBetween, describeWindow } from '@main/hive/ui/describe';
 import {
   UiReadError,
@@ -699,6 +700,21 @@ describe('what an app chose to call things', () => {
     const window = await reader.read(TARGET, SIGNAL);
     expect(window.texts.map((text) => text.control)).toEqual(['Spinning notes', 'Pinned items']);
     expect(window.textCut).toBe(false);
+  });
+
+  // GU-07: a number at the cut of a name or of words was cut in two before it was looked for, and its first digits went to the model.
+  it('hides a card number that runs over the cut of a name or of the words', async () => {
+    const card = '4111 1111 1111 1111';
+    const atTheCut = (max: number) => `${'w'.repeat(max - 10)} ${card}`;
+    const { run, logger } = setup(
+      reply({
+        controls: [control(atTheCut(MAX_UI_NAME_CHARS), 'Button', { x: 110, y: 90 })],
+        texts: [{ control: 'Notes', text: atTheCut(MAX_UI_TEXT_CHARS), ...BOX }],
+      }),
+    );
+    const reader = createWindowReader({ run, logger, hide: hideJoined });
+    const window = await reader.read(TARGET, SIGNAL);
+    expect(JSON.stringify([window.controls, window.texts])).not.toContain('4111');
   });
 
   it('does not pass on the words of a box named recovery key, or by an api key with a non-breaking hyphen, in its name or in the names that the helper judged it by', async () => {

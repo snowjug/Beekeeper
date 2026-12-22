@@ -1231,11 +1231,7 @@ describe('what is changed in the folder', () => {
   // c-docs 183358 F1: a backup that could not be removed stays on the disk with the old text, which the user is told of, and which no task reads.
   it('says which file holds the text of before when it cannot be removed, and reads it no more', async () => {
     const disk = project();
-    const unlink = disk.unlink.bind(disk);
-    disk.unlink = (path) =>
-      path.includes('.bk-old-')
-        ? Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }))
-        : unlink(path);
+    disk.removeSame = () => Promise.resolve('busy');
 
     const result = await edit(disk);
 
@@ -1249,6 +1245,21 @@ describe('what is changed in the folder', () => {
       ok: false,
       reason: 'scratch',
     });
+  });
+
+  // c-win 195749 F1: a program that had the file open writes into the file of before, also after it was looked at, and that was removed with the save in it.
+  it('keeps a save that another program makes into the file of before after it was looked at', async () => {
+    const disk = project();
+    disk.before = (op, path) => {
+      if (op === 'removeSame' && path.includes('.bk-old-')) {
+        disk.before = () => undefined;
+        disk.grow(path, 'saved late\n');
+      }
+    };
+
+    expect(await edit(disk)).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nhello();\nsaved late\n");
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
   });
 
   // c-win 155019 F2: what was taken away after a failure was found by name, and an editor's file of that name could be taken with it.
