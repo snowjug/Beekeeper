@@ -74,6 +74,8 @@ export class FakePlacer implements WindowPlacerPort {
   readonly signals: AbortSignal[] = [];
   /** How many times Windows was asked how a window stands. */
   readCalls = 0;
+  /** The title that each window has now, as a test says it; null when it cannot be read. */
+  titleSource: (id: string) => { title: string; titleCut?: boolean } | null = () => null;
   private active = 0;
   /** The marks on the windows, by id: the value of each and how many hold it. A mark goes with its window (see `reuse`). */
   readonly marks = new Map<string, { value: number; holders: number }>();
@@ -109,6 +111,11 @@ export class FakePlacer implements WindowPlacerPort {
       this.standings.has(window.id) &&
       (window.mark === undefined || this.marks.get(window.id)?.value === window.mark)
     );
+  }
+
+  titleOf(window: WindowKey): { title: string; titleCut: boolean } | null {
+    const caption = this.isThere(window) ? this.titleSource(window.id) : null;
+    return caption === null ? null : { title: caption.title, titleCut: caption.titleCut === true };
   }
 
   foregroundNow(): WindowKey | null {
@@ -226,6 +233,8 @@ export function windowsWorld(
     lastWanted: undefined as ((app: string) => boolean) | undefined,
   };
   for (const window of windows) placer.add(window.id, window.bounds);
+  placer.titleSource = (id) =>
+    [...(screen.windows ?? []), ...screen.hidden].find((window) => window.id === id) ?? null;
   const policy: WindowsPolicy = { enabled: true, readOnly: false, ...options.policy };
   const clock = { now: NOW };
   const monitors = { list: options.monitors ?? [FULL] };

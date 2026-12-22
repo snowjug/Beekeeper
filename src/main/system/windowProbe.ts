@@ -126,7 +126,7 @@ const WS_EX_TOPMOST = 0x8;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 const DWMWA_CLOAKED = 14;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
-const MAX_TITLE_CHARS = 300;
+export const MAX_TITLE_CHARS = 300;
 const MAX_PATH_CHARS = 1024;
 /** The number of a process is a 32-bit number that is not zero. */
 const MAX_PID = 0xffff_ffff;
