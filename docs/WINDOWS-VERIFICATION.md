@@ -2532,10 +2532,10 @@ you take yourself.
    program.
 8. In Settings > Guardian, group **Pictures you take**, switch **Black out sensitive programs** on. Open the password
    manager beside Notepad and type `take a screenshot`: in the saved picture the password manager is black and Notepad
-   is not. Move Notepad over half of the password manager: only the other half is black. Cover it completely: nothing is
-   black. Capture with the Capture Studio hotkey and with Circle to Search: the same. On a display at 150 % scaling the
-   black area lines up with the window (note any pixels of the window that show at its edges or corners), and on a
-   second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the screen is.
+   is not. Move Notepad over half of the password manager, or over all of it: the whole of the password manager's place is black, what Notepad shows of it too (a window above may be see-through). Capture with
+   the Capture Studio hotkey and with Circle to Search: the same. Set a rule "never" for `beekeeper.exe` and take a screenshot with Settings open: it is black too. On a display at 150 % scaling the black area
+   lines up with the window (note any pixels of the window that show at its edges or corners), and on a second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the
+   screen is.
 
 ### GU-07: Password and sensitive information protection
 

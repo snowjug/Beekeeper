@@ -1126,7 +1126,7 @@ describe('the probe of this PC', () => {
 
 // GU-06: what of a picture that the user takes is blacked out, from the windows as this probe tells them and the rules of Guardian.
 describe('a picture of the screen that the user takes', () => {
-  it('has what is seen of a password manager blacked out, and not what covers it', async () => {
+  it('has a password manager blacked out whole, also what another window covers of it', async () => {
     const { probe } = probeOf({
       stack: [
         {
@@ -1157,6 +1157,6 @@ describe('a picture of the screen that the user takes', () => {
         }),
     );
 
-    expect(parts).toEqual([{ x: 50, y: 0, width: 50, height: 100 }]);
+    expect(parts).toEqual([{ x: 0, y: 0, width: 100, height: 100 }]);
   });
 });
