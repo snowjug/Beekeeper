@@ -93,18 +93,32 @@ export function sensitivePieces(
   return found;
 }
 
-const THOUGHT = /<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/giu;
+/** A thought that stands before the reply, as some models write it. */
+const LEADING_THOUGHT = /^\s*<think(?:ing)?>[\s\S]*?<\/think(?:ing)?>/iu;
 const END_OF_THOUGHT = /<\/think(?:ing)?>/iu;
-const FENCE = /```[\w-]*[^\S\n]*\n?([\s\S]*?)```/gu;
+// A fence on lines of its own. A string of a JSON reply holds no line break, so nothing inside one is taken for it.
+const FENCED_BLOCK = /^[^\S\n]*```[\w-]*[^\S\n]*\n([\s\S]*?)\n[^\S\n]*```[^\S\n]*$/gmu;
+const WHOLLY_FENCED = /^```[\w-]*\s*([\s\S]*?)```$/u;
 
-/** The reply without what some models wrap around it: their thoughts, and a code fence. */
-function unwrapped(reply: string): string {
-  let text = reply.replace(THOUGHT, '');
-  // A thought that was only closed: the model was given the start of it.
-  text = text.split(END_OF_THOUGHT).at(-1) ?? '';
-  const fenced = [...text.matchAll(FENCE)];
-  if (fenced.length === 1) text = fenced[0]?.[1] ?? '';
-  return text.trim();
+/** What is inside the one code fence of a text, or the text itself. */
+function insideFence(text: string): string {
+  const blocks = [...text.matchAll(FENCED_BLOCK)];
+  if (blocks.length === 1) return blocks[0]?.[1] ?? '';
+  return WHOLLY_FENCED.exec(text)?.[1] ?? text;
+}
+
+/**
+ * What of a reply may be its JSON, the likeliest first: all of it; what is in a code fence after its thoughts; and what
+ * follows a thought that was only closed (the model was given its start). Nothing inside the JSON is changed.
+ */
+function candidatesOf(reply: string): string[] {
+  let said = reply.trim();
+  while (LEADING_THOUGHT.test(said)) said = said.replace(LEADING_THOUGHT, '').trim();
+  return [
+    reply.trim(),
+    insideFence(said),
+    insideFence((said.split(END_OF_THOUGHT).at(-1) ?? '').trim()),
+  ];
 }
 
 /** Controls, and the marks that can put text in another order than it is written, are not drawn. */
@@ -121,13 +135,16 @@ function shown(value: unknown): string | null {
   return text === '' ? null : text;
 }
 
-/** The reply as it is when it is JSON, else without what is around it. */
 function jsonOf(reply: string): unknown {
-  try {
-    return JSON.parse(reply.trim()) as unknown;
-  } catch {
-    return JSON.parse(unwrapped(reply)) as unknown;
+  let failure: unknown;
+  for (const candidate of candidatesOf(reply)) {
+    try {
+      return JSON.parse(candidate) as unknown;
+    } catch (error) {
+      failure = error;
+    }
   }
+  throw failure;
 }
 
 /**

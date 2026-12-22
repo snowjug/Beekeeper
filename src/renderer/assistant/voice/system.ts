@@ -1443,8 +1443,10 @@ export function createVoiceSystem({
     store.getState().setNotice(null);
     const epoch = loop.epoch;
     const outcome = await live.start(voice.micDeviceId);
-    // What took the loop on meanwhile (the hotkey, a typed request) has the floor.
-    if (outcome.ok || outcome.reason === 'stopped' || loop.epoch !== epoch) return;
+    // What took the loop on meanwhile (the hotkey, a typed request) has the floor. A bar that is gone, or a locked
+    // screen, opens no microphone either: not the ordinary one in place of this one.
+    if (outcome.ok || loop.epoch !== epoch) return;
+    if (outcome.reason === 'stopped' || outcome.reason === 'hidden') return;
     if (outcome.reason === 'mic') {
       if (outcome.error instanceof MicError) setNoticeForMicError(outcome.error);
       else store.getState().setNotice({ text: MIC_ERROR_HELP.unknown, tone: 'error' });
