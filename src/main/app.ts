@@ -1070,6 +1070,8 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
     if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
+    if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
     // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
     // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
     if (next.workflows.enabled !== previous.workflows.enabled) {

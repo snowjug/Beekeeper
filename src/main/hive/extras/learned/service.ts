@@ -360,26 +360,35 @@ export class LearnedService {
 
   /**
    * The card was shown: the time is kept, so that it does not come too often. It is the program's own bookkeeping, as recording is (refused while learning is off and in a private session, and
-   * when the ticket is stale), and it is made only when pointing out is still due in the turn of the change: what the user decided in the meantime is not pointed out.
+   * when the ticket is stale, or `also` says no: the switch of the pointing out, which this knows nothing of), and it is made only when pointing out is still due in the turn of the change: what
+   * the user decided in the meantime is not pointed out.
    */
-  async recordShown(ticket: number): Promise<LearnedResult> {
+  async recordShown(ticket: number, also?: () => boolean): Promise<LearnedResult> {
     return resultOf(
-      await this.store.record((file) => {
-        const now = this.now();
-        if (dueNow(usageOf(file), file.prefs, file.suggestions, now) !== true) {
-          return { kind: 'refuse', reason: 'stale' };
-        }
-        return {
-          kind: 'write',
-          next: { ...file, suggestions: withShown(file.suggestions, now) },
-          result: undefined,
-        };
-      }, ticket),
+      await this.store.record(
+        (file) => {
+          const now = this.now();
+          if (dueNow(usageOf(file), file.prefs, file.suggestions, now) !== true) {
+            return { kind: 'refuse', reason: 'stale' };
+          }
+          return {
+            kind: 'write',
+            next: { ...file, suggestions: withShown(file.suggestions, now) },
+            result: undefined,
+          };
+        },
+        ticket,
+        also,
+      ),
     );
   }
 
   /** What the user answered to the card (ME-14): the program's own bookkeeping as `recordShown` is, bound to the same ticket. It changes nothing that was learned or decided. */
-  async recordAnswer(answer: SuggestionAnswer, ticket: number): Promise<LearnedResult> {
+  async recordAnswer(
+    answer: SuggestionAnswer,
+    ticket: number,
+    also?: () => boolean,
+  ): Promise<LearnedResult> {
     return resultOf(
       await this.store.record(
         (file) => ({
@@ -388,6 +397,7 @@ export class LearnedService {
           result: undefined,
         }),
         ticket,
+        also,
       ),
     );
   }

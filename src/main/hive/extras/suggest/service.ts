@@ -34,6 +34,7 @@ interface Held {
 }
 
 const NOT_FOUND: LearnedResult = { ok: false, reason: 'not-found' };
+const NOT_WANTED: LearnedResult = { ok: false, reason: 'off' };
 
 export class SuggestService {
   private held: Held | null = null;
@@ -62,17 +63,34 @@ export class SuggestService {
     return { id: offer.id, kind: 'preferences' };
   }
 
+  /** The switch of the user was turned on or off: what was offered is not what they turned on, and nothing that waits for the disk is kept for it. */
+  switched(): void {
+    this.held = null;
+  }
+
+  /** Whether the user still wants it: the switch is on and Guardian is not in read-only mode. What was offered before it stopped being so is not kept. */
+  private wanted(): boolean {
+    return this.deps.enabled() && !this.deps.readOnly();
+  }
+
   /** The bar drew the card of this offer: the time is kept (once, whatever the number of times that it is said). An offer that cannot be kept is let go, and the bar draws nothing. */
   shown(id: string): Promise<LearnedResult> {
     const held = this.held;
     if (held === null || held.id !== id) return Promise.resolve(NOT_FOUND);
+    if (!this.wanted()) {
+      this.held = null;
+      return Promise.resolve(NOT_WANTED);
+    }
     held.recording ??= this.keep(held);
     return held.recording;
   }
 
   private async keep(held: Held): Promise<LearnedResult> {
     held.stage = 'showing';
-    const result = await this.deps.learned.recordShown(held.ticket);
+    const result = await this.deps.learned.recordShown(
+      held.ticket,
+      () => this.held === held && this.wanted(),
+    );
     if (result.ok) held.stage = 'shown';
     else if (this.held === held) this.held = null;
     return result;
@@ -83,7 +101,9 @@ export class SuggestService {
     const held = this.held;
     if (held === null || held.id !== id || held.stage !== 'shown') return NOT_FOUND;
     this.held = null;
+    // The user turned it off since the card was drawn: the card is not theirs any more, and nothing is done for it.
+    if (!this.wanted()) return NOT_WANTED;
     if (answer === 'accept') this.deps.openSettings();
-    return this.deps.learned.recordAnswer(answer, held.ticket);
+    return this.deps.learned.recordAnswer(answer, held.ticket, () => this.wanted());
   }
 }
