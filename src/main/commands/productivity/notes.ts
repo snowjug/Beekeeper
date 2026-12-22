@@ -237,6 +237,8 @@ function parseDelete(text: string): CommandMatch<NotesSlots> | null {
 function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesSlots> | null {
   const nounAt = tokens.findIndex((token) => isNoteWord(token));
   if (nounAt < 0) return null;
+  // "read the file, then save a note": the note is what a later step makes, not what is listed.
+  if (tokens.slice(0, nounAt).some((token) => bare(token) === 'then')) return null;
 
   const inNotes = FIND_IN_NOTES.exec(text);
   if (inNotes !== null && !isNoteWord(inNotes[1])) {

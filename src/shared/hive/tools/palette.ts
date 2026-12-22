@@ -6,8 +6,11 @@ import type { SETTINGS_PAGES } from '../../ipc/schemas';
 
 export type PaletteSettingsPage = (typeof SETTINGS_PAGES)[number];
 
-/** The quick rows (commands, pages of Settings, workspaces) and the slow ones (apps, files) are asked for apart, so that nothing waits for a disk. */
-export type PalettePart = 'quick' | 'slow';
+/**
+ * The quick rows (commands, pages of Settings, workspaces) and the slow ones (apps, files) are asked for apart, so that nothing waits for a disk. `apps` alone is asked once more when
+ * the slow rows came before every app was listed.
+ */
+export type PalettePart = 'quick' | 'slow' | 'apps';
 
 export type PaletteItem =
   /** A command: its example is put in the field for the person to finish, and is never run by itself. */
@@ -27,6 +30,8 @@ export type PaletteItem =
 
 export interface PaletteAnswer {
   items: PaletteItem[];
+  /** Some apps were not listed yet when the slow rows were made: the bar asks for the `apps` once more a little later. */
+  again?: true;
 }
 
 export type PaletteOpenResult =

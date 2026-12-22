@@ -133,7 +133,9 @@ the worst. The roadmap asks for this number to be published with the release.
     (`net use X: \\server\share`) and a file `sharecheck.txt` on it, make a link with `mklink /D "%USERPROFILE%\Documents\Share link" X:\`
     (it needs Developer Mode or an administrator), ask `find files named sharecheck`: the card says nothing matches, and asking to open
     `%USERPROFILE%\Documents\Share link\sharecheck.txt` is refused. This relies on `GetDriveTypeW` saying that `X:` is a network drive,
-    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`.
+    which has not been run on Windows: if the file is found through the link, note it. Remove the link with `rmdir`. The same with
+    `subst Y: \\server\share` (or `subst Y: X:\`) and a link to `Y:\` is refused too; `npm run verify:windows` asks Windows what a
+    letter that `subst` made stands for (the administrative share of this PC stands in for a server).
 14. Hidden files are not offered, whatever their names look like. In your Documents folder make two files,
     `hidden zebracheck.docx` and `shown zebracheck.docx`, and a folder `Old` with `old zebracheck.docx` in it (the word
     is one that no other file of yours has, so that the other documents, such as `Q3 Report.docx`, do not take part). In File
@@ -1993,8 +1995,8 @@ checks on the real file system that a junction, a hidden file and a file with tw
 3. Ask `list the files of my project`: nothing of `node_modules`, `.git`, `.env`, the hidden file, `linked` or the two names of the hard link is listed, and the answer says that some items are left out. Ask
    `read .env in my project`: refused ("by its name it holds passwords or keys"). Ask for a file under `linked`: refused (a link is not followed). Nothing of `C:\Windows` appears.
 4. If you have an online-only OneDrive file in a project, ask to search it: it stays online-only (the cloud icon stays) and is not downloaded.
-5. Ask to read the file with the comment of step 0, then ask to save a note: the note asks you, the card says that files of your project were read, and a weather question asks and says that it sends what it
-   looks up. Open Settings > Guardian > the audit log: it says "Read a file of the project", with no file name and no search words.
+5. Set Settings > Guardian to **Ask for risky steps**, then ask in one request (what a task reads marks only that task, so a second request would show nothing of it): `read src\a.ts of my project, then save a note that says checked, then tell me the weather in Paris`, with the name of the file that holds the comment of step 0: the note
+   asks you, the card says that files of your project were read, and the weather question asks and says that it sends what it looks up. Open Settings > Guardian > the audit log: it says "Read a file of the project", with no file name and no search words.
 6. Ask again, and while the permission question waits, switch **Let tasks read a project folder** off (or **Remove folder**): the step is refused and nothing of the project is shown. Press **Remove
    folder**, close Beekeeper and start it again: the folder is gone.
 7. Ask about a large project (tens of thousands of files): the search answers within a few seconds and says that there is more, and Esc stops it.
@@ -2118,7 +2120,7 @@ Set-up: the set-up of DO-06, and a program that holds a lot of memory (at least 
 
 ### DO-14: Verify whether a fix worked
 
-`npm run verify:windows` ends a program of its own that holds 1 GB with the fix helper (DO-13), measures again from the real counters and checks that the judgement is "improved".
+`npm run verify:windows` ends a program of its own with the fix helper (DO-13) that holds at least 1 GiB, or 6 % of the physical memory when that is more (about 3.8 GiB on a PC with 64 GiB), measures again from the real counters and checks that the judgement is "improved".
 
 1. After **Allow** in DO-13 step 2, the step reads "Close chrome: done. Memory in use went from A% to B%.", and A and B are what Task Manager's Performance > Memory "In use" showed before and a
    few seconds after, within a few points. The answer of the task says the same and no more.
@@ -2799,6 +2801,9 @@ told, which a model may or may not repeat: the audit log (Settings > Guardian > 
 6. (Pictures.) With the screen engine on, "Your screen" allowed, a model that can be shown a picture and the switch on: put `password: hunter2swordfish` and `4111 1111 1111 1111` on two lines of a Notepad
    window, ask `look at my screen and tell me exactly what the Notepad window says`. The answer has no password and no number (it may say that lines are blacked out). Ask the same with the switch off:
    the answer may repeat them. With the switch on, open a picture of a card number in a viewer (not Notepad): its digits, as far as they are read, are blacked out; note here what the reading missed.
+   An answer does not show what was sent (Notepad is read without a picture), so check the picture itself: in a terminal in the repository run `node scripts/record-model-pictures.mjs --out C:\bk-pictures` (it passes each request on to Ollama on this PC and writes every picture of it there),
+   write `password: hunter2swordfish` and `4111 1111 1111 1111` in large letters in Paint, save the picture and open it in Photos, set **Address of Ollama** (Settings > AI > Language models) to `http://127.0.0.1:18789/v1`, and ask `look at my screen and tell me what the picture says`. The task card shows the step
+   "Look at the screen". In the pictures of `C:\bk-pictures` the password and the digits are filled with opaque black, as far as they were read, and the rest of the screen is as it was; the answer has neither. With the switch off the new picture is not painted over. Set the address back, stop the script (Ctrl+C) and delete `C:\bk-pictures`.
 7. (A bee, and the memories.) With the bees on (see AG-02) and the switch on, ask `check the weather in Paris using a scout bee and tell it that my card is 4111 1111 1111 1111`. If the planner passes
    the number on in its note to the bee (a model may not), the audit log has a line "tool: 1 value hidden (1 card number) from the model" and nothing of the number. With the memory on (Settings > Memory)
    and the switch on, type `remember that my reimbursement IBAN is ES91 2100 0418 4502 0005 1332`: the list of memories shows it whole, and a task that is planned afterwards is given `[account number hidden]` in its place (a model that
@@ -3474,7 +3479,7 @@ Set-up: Settings > Tools > **Meetings and daily routines** on. It is the daily b
 
 1. Say (or type) `start a meeting for 2 minutes`: "Meeting started", with a button for focus mode (nothing starts by itself). Two minutes later the timer "Meeting ends" rings.
 2. `meeting note: we ship on Friday` and `action item: send the report` by voice: each says it was noted, and `show my notes` lists them as "Meeting <time>: ..." and "Action (meeting <time>): ...".
-3. `end the meeting`: the summary has both, and the button **Remind me tomorrow: send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
+3. `end the meeting`: the summary has both (action items numbered), and the button **Remind me tomorrow (item 1): send the report** sets a reminder for 9:00 tomorrow with those words; `show my reminders` shows it. Press it again: "That reminder is set already". With Guardian's read-only mode on, `end the meeting` of a meeting with a length still gives the summary and says that its timer may still go off.
 4. `wrap up my day`: tomorrow's reminders, the timers still to come today and the notes of today.
 5. Switch the tool off: `start a meeting` goes where it went before (it may open an app called "meeting") and says that the switch is off.
 

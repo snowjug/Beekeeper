@@ -237,6 +237,26 @@ describe('the palette', () => {
     expect(ids((await palette.query('notep', 'slow')).items)).not.toContain('app:Notion');
   });
 
+  it('lists what is listed by now while the packaged apps are being listed, and asks to be asked again', async () => {
+    const w = world();
+    const notepad = [{ app: { name: 'Notepad' }, score: 0.75 }];
+    let listed = false;
+    const late = new Promise<typeof notepad>(() => undefined);
+    const palette = createPalette({
+      ...w.deps,
+      apps: {
+        findApps: (_query, _limit, options) =>
+          listed || options?.indexedOnly === true ? Promise.resolve(notepad) : late,
+      },
+    });
+    const first = await palette.query('notep', 'slow');
+    expect(first.again).toBe(true);
+    expect(ids(first.items)).toContain('app:Notepad');
+    listed = true;
+    const again = await palette.query('notep', 'apps');
+    expect(again).toEqual({ items: [expect.objectContaining({ id: 'app:Notepad' })] });
+  });
+
   it('looks for no app or file for a sentence, and for no file while its switch is off, in a private session or without permission', async () => {
     const w = world();
     const palette = createPalette(w.deps);

@@ -99,6 +99,11 @@ export function isSecretName(name: string): boolean {
   return SECRET_NAMES.some((pattern) => pattern.test(lower));
 }
 
+/** The files that Beekeeper makes while it changes a file of the project. One that is left behind holds text as it was before, so it is not listed, searched or read. */
+export function isScratchName(name: string): boolean {
+  return /^\.bk-(?:write|old)-[\w-]+\.tmp$/i.test(name);
+}
+
 /** The folders that are not listed, searched or read: what a version control keeps (it may keep tokens), what is installed or built, and where tools keep keys. */
 const SKIPPED_FOLDERS: ReadonlySet<string> = new Set([
   '.git',

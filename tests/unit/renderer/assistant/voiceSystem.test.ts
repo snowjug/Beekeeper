@@ -18,6 +18,7 @@ import {
   type VoiceSystem,
 } from '@renderer/assistant/voice/system';
 import {
+  BargeMonitor,
   OWN_SOUND_TAIL_MS,
   type BargeDetectorLike,
   type BargeVerdict,
@@ -3863,6 +3864,15 @@ describe('the voice system: talking over an answer', () => {
     expect(hoisted.openMic).toHaveBeenCalledTimes(microphones);
     expect(bed.createDetector).not.toHaveBeenCalled();
     expect(ui().listening).toBe(false);
+  });
+
+  it('gives the judge how long ago each frame was heard, as the microphone tells it', async () => {
+    const bed = await talk();
+    const mic = await listeningOver(bed);
+    const judged = vi.spyOn(BargeMonitor.prototype, 'feed');
+    mic.feed(frame(0.1), 750);
+    expect(judged).toHaveBeenCalledExactlyOnceWith(frame(0.1), 750);
+    judged.mockRestore();
   });
 
   it('cuts the answer when the judge hears a voice over it, and the same microphone goes on as the capture of what is said, with the start of the voice given to the recognizer first', async () => {

@@ -30,7 +30,21 @@ const bucket = (at: number): TrendBucket => ({
 /** A marker of a removal that two stores can share, as two runs of the program share the one on the disk. */
 const fakeMarker = () => {
   let set = false;
-  return { exists: () => set, set: () => (set = true), clear: () => (set = false) };
+  const fails = { set: false, clear: false };
+  return {
+    fails,
+    exists: () => set,
+    set: () => {
+      if (fails.set) return false;
+      set = true;
+      return true;
+    },
+    clear: () => {
+      if (fails.clear) return false;
+      set = false;
+      return true;
+    },
+  };
 };
 
 function world(files = new FakeFiles(), marker = fakeMarker()) {
@@ -141,6 +155,36 @@ describe('the sealed history of this PC', () => {
     expect(w.files.stored.size).toBe(0);
     expect(again.store.read()).toBeNull();
     expect(w.marker.exists()).toBe(false);
+  });
+
+  // c-cor 173309 F1, c-wire 174850 F1: a mark that stays after the folder is gone keeps the store closed, or the next start would remove what was noted since.
+  it('notes nothing while the mark of a removal cannot be taken away', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.marker.fails.clear = true;
+    expect(await w.store.forget()).toBe(false);
+    expect(w.store.failed()).toBe(true);
+    await w.add(NOW);
+    expect(w.files.stored.size).toBe(0);
+
+    w.marker.fails.clear = false;
+    await w.store.expire();
+    expect(w.store.failed()).toBe(false);
+    await w.add(NOW);
+    const again = world(w.files, w.marker);
+    await again.store.expire();
+    expect(again.store.read()?.buckets.map((one) => one.at)).toEqual([NOW]);
+  });
+
+  // c-sec 173159 F1: with neither the mark nor the removal, what stays holds no figures.
+  it('leaves no figures to read when neither the mark nor the removal can be made', async () => {
+    const w = world();
+    await w.add(NOW - HOUR);
+    w.marker.fails.set = true;
+    w.state.removeFails = true;
+    expect(await w.store.forget()).toBe(false);
+    const again = world(w.files, w.marker);
+    expect(again.store.read()?.buckets).toEqual([]);
   });
 
   // What the file holds, read by a store whose clock is that of the last look, so that nothing is left out of what it reads.

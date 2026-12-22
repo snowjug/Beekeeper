@@ -44,8 +44,11 @@ export interface TransferPorts {
     path: string,
     maxBytes: number,
   ): Promise<{ ok: true; text: string } | { ok: false; reason: 'too-large' | 'unreadable' }>;
-  /** Writes the text to the file, in one piece. False when it could not be. */
-  write(path: string, text: string): Promise<boolean>;
+  /**
+   * Writes the text to the file, in one piece. False when it could not be, and when `stopped` said so before it was put in place: it is asked right before every try to replace the file, so a stop
+   * while the text is written or while a held file is waited for leaves the old file as it was.
+   */
+  write(path: string, text: string, stopped?: () => boolean): Promise<boolean>;
 }
 
 /** What the open window and the read of the file give under the one slot: nothing (the window was closed, or a stop, a private session or the switch came), or what was read. */
@@ -150,9 +153,11 @@ export class WorkflowTransfer {
         return { ok: false, reason: this.deps.enabled() ? 'declined' : 'changed' };
       if (!this.deps.enabled()) return { ok: false, reason: 'changed' };
       if (this.stops !== stops) return { ok: false, reason: 'declined' };
-      return (await this.deps.ports.write(chosen, text))
-        ? { ok: true }
-        : { ok: false, reason: 'failed' };
+      const stopped = (): boolean => this.stops !== stops || !this.deps.enabled();
+      if (await this.deps.ports.write(chosen, text, stopped)) return { ok: true };
+      // Nothing was replaced when the write gave up because of a stop or the switch.
+      if (this.stops !== stops) return { ok: false, reason: 'declined' };
+      return { ok: false, reason: this.deps.enabled() ? 'failed' : 'changed' };
     } catch (error) {
       this.deps.logger.error('A workflow could not be exported', failureForLog(error));
       return { ok: false, reason: 'unavailable' };

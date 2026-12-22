@@ -98,7 +98,9 @@ class FakeGain extends FakeNode {
 }
 
 export class FakeWorklet extends FakeNode {
-  readonly port: { onmessage: ((event: { data: Float32Array }) => void) | null } = {
+  readonly port: {
+    onmessage: ((event: { data: { samples: Float32Array; end: number } }) => void) | null;
+  } = {
     onmessage: null,
   };
   /** What the node was made with. */
@@ -111,9 +113,9 @@ export class FakeWorklet extends FakeNode {
     super('worklet', fails);
   }
 
-  /** What the capture worklet does every 100 ms. */
-  post(samples: Float32Array): void {
-    this.port.onmessage?.({ data: samples });
+  /** What the capture worklet does every 100 ms; `end` is where the chunk ends on the clock of the context, in seconds. */
+  post(samples: Float32Array, end = 0): void {
+    this.port.onmessage?.({ data: { samples, end } });
   }
 }
 
@@ -122,6 +124,8 @@ export interface FakeContext {
   readonly sampleRate: number;
   state: 'suspended' | 'running' | 'closed';
   closes: number;
+  /** The clock of the audio, in seconds. */
+  currentTime: number;
 }
 
 export interface MicWorld {
@@ -170,6 +174,7 @@ export function microphoneWorld(
     readonly sampleRate: number;
     state: 'suspended' | 'running' | 'closed';
     closes = 0;
+    currentTime = 0;
     readonly destination = {};
     readonly audioWorklet = {
       addModule: (_url: string): Promise<void> =>

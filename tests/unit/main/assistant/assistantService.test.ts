@@ -7,6 +7,7 @@ import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@share
 import type { StreamEvent } from '@shared/ipc/types';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
+import { earlierRequests } from '@main/ai/prompt';
 import {
   answerTextOf,
   AssistantService,
@@ -32,12 +33,15 @@ import {
   sampleForecast,
 } from '../commands/helpers';
 import { createMemoryFs } from '../system/support';
-import { buildQueen, done, text } from '../hive/tools/support/queenHarness';
+import { buildQueen, call, done, text } from '../hive/tools/support/queenHarness';
 import { queenFor } from '../hive/doctor/queenSupport';
 import { setup as doctorWorld } from '../hive/doctor/support';
 import { FakeDisk, fakeDrives } from '../hive/developer/support/fakeDisk';
 import { createProjectReader } from '@main/hive/developer/project';
 import { createDeveloperTools } from '@main/hive/developer/tools';
+import { createPluginTools } from '@main/hive/plugins/tools';
+import { ManifestSchema } from '@shared/hive/plugins/manifest';
+import { NETWORK_LOOKUP_WARNING } from '@shared/guardian/policy';
 
 /** The same object, with every function of it writing its name in `calls` before it does what it did. */
 function recording<T extends object>(target: T, name: string, calls: string[]): T {
@@ -1452,6 +1456,51 @@ describe('a request for the Queen', () => {
     },
   );
 
+  // c-adv 175302 F1 (P0): a source of the user's own that is named is looked in, though what is looked for reads as a question.
+  it.each([
+    'search for why we rejected Acme in my browser history',
+    'search for how we priced Acme in my browser history',
+    'search for what we agreed with Acme in my browser history',
+    'search for why we rejected acme on my pc',
+  ])('keeps "%s" from the web', async (text) => {
+    const built = setup();
+    await built.service.submit(text, 'text');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  // c-adv 175302 F3 (P0): words of the query that read as a second step, in quotes or not, make no task of a lookup.
+  it.each([
+    'look through my notes for "copy and send"',
+    'look through my documents for "then and now"',
+    'look through my documents for the then and now report',
+  ])('keeps the single lookup "%s" from the Queen', async (text) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  // c-adv 175302 F2 (P0): a lookup that was kept from the models is not given to them with the next question.
+  it('gives no model the words of an earlier lookup of the user’s own things', async () => {
+    const sent: string[] = [];
+    const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
+      sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+      return Promise.resolve();
+    });
+    const built = setup({
+      streamer: { isConfigured: () => true, modelName: () => 'cloud-model', stream },
+    });
+    await built.service.submit(
+      'look through my documents for confidential-acquisition-917',
+      'text',
+    );
+    expect(stream).not.toHaveBeenCalled();
+    await built.service.submit('explain rainbows', 'text');
+    await built.service.submit('and the colours', 'text');
+    expect(sent.join('\n')).toContain('- explain rainbows');
+    expect(sent.join('\n')).not.toContain('confidential');
+  });
+
   it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1534,7 +1583,11 @@ describe('a request for the Queen', () => {
 
   describe('a file search that names the project', () => {
     const ROOT = 'D:\\code\\app';
-    const asked = async (request: string, developer = true) => {
+    const projectQueen = (
+      developer: boolean,
+      turns: NonNullable<Parameters<typeof buildQueen>[0]>['turns'],
+      guardian: Record<string, unknown> = {},
+    ) => {
       const disk = new FakeDisk();
       disk.file(`${ROOT}\\src\\main.ts`, 'hello();\n');
       const built: ReturnType<typeof buildQueen> = buildQueen({
@@ -1554,14 +1607,47 @@ describe('a request for the Queen', () => {
             permitted: () => true,
           }),
         ],
-        settings: { ai: { agentDeveloper: developer, developerFolder: ROOT } },
-        turns: [[text('It is in src.'), done]],
+        settings: { ai: { agentDeveloper: developer, developerFolder: ROOT }, guardian },
+        turns,
       });
+      return built;
+    };
+    const asked = async (request: string, developer = true) => {
+      const built = projectQueen(developer, [[text('It is in src.'), done]]);
       const { service } = setup({ queen: built.queen.port });
       const result = await service.submit(request, 'text');
       await built.queen.manager.idle();
       return { result, built };
     };
+
+    // c-docs 073146 F2: what a task reads marks only that task, so the checklist asks for the file, the note and the weather in one request.
+    it('asks about the note and the weather of one request once a file of the project was read', async () => {
+      const built = projectQueen(
+        true,
+        [
+          [call('project_read', { path: 'src\\main.ts' }, 'c1'), done],
+          [call('add_note', { text: 'checked' }, 'c2'), done],
+          [call('get_weather', { place: 'Paris' }, 'c3'), done],
+          [text('Done.'), done],
+        ],
+        { autonomy: 'ask-risky' },
+      );
+      const { service } = setup({ queen: built.queen.port });
+      const result = await service.submit(
+        'read src\\main.ts of my project, then save a note that says checked, then tell me the weather in Paris',
+        'text',
+      );
+      await built.queen.manager.idle();
+      expect(result.speech).toBe('On it.');
+      const questions = built.approvals.asked.map((one) => JSON.stringify(one.prompt));
+      const note = questions.findIndex((question) => question.includes('Save a note'));
+      const weather = questions.findIndex((question) =>
+        question.includes('Look up the weather in Paris'),
+      );
+      expect(note).toBeGreaterThanOrEqual(0);
+      expect(weather).toBeGreaterThan(note);
+      expect(questions[weather]).toContain(NETWORK_LOOKUP_WARNING);
+    });
 
     // c-wire F1: the command that finds files is sure of these words, and it searches the folders of the user (or says that file search is off), so the project folder was never looked at.
     it.each([
@@ -1569,6 +1655,10 @@ describe('a request for the Queen', () => {
       'find my project files',
       'search for files named main in this repo',
       "find my project's readme file",
+      // c-cor 074803 F3: the web search is sure of these words, and sent what was looked for in the project to Bing.
+      'search the repo for TODO',
+      'search my project for hello',
+      'search the repo for the google key',
     ])('"%s" is a task of the Queen while the project folder is read', async (request) => {
       const { result, built } = await asked(request);
       expect(result.speech).toBe('On it.');
@@ -1576,16 +1666,72 @@ describe('a request for the Queen', () => {
       expect(built.requests[0]?.tools?.map((tool) => tool.name)).toContain('project_search');
     });
 
-    it('is left to the command while the project folder is not read, and so is a file about a project that is not code', async () => {
+    it('is left to the command while the project folder is not read, or when the search is said to be online, and so is a file about a project that is not code', async () => {
       for (const [request, developer] of [
         ['find files in my project', false],
         ['find my project report files', true],
         ['find files in my project management folder', true],
+        ['search the web for my project idea', true],
+        ['search for my project files online', true],
       ] as const) {
         const { result, built } = await asked(request, developer);
         expect(built.queen.manager.list(), request).toHaveLength(0);
         expect(result.speech, request).not.toBe('On it.');
       }
+    });
+  });
+
+  describe('a request to use a plug-in (c-wire 145740 F2)', () => {
+    const manifest = ManifestSchema.parse({
+      format: 1,
+      id: 'weather',
+      name: 'Weather',
+      description: 'The weather of a place.',
+      hosts: ['api.example.org'],
+      tools: [
+        {
+          name: 'now',
+          description: 'The weather of a place now.',
+          params: { city: { type: 'string', description: 'The city.' } },
+          url: 'https://api.example.org/v1/{city}',
+        },
+      ],
+    });
+    const asked = async (request: string, enabled = true) => {
+      const built = buildQueen({
+        families: [
+          createPluginTools({
+            store: {
+              approved: () => [manifest],
+              current: () => Promise.resolve(manifest),
+              calling: () => ({ signal: new AbortController().signal, done: () => {} }),
+            },
+            fetcher: { fetch: vi.fn() },
+            enabled: () => enabled,
+          }),
+        ],
+        turns: [[text('It rains.'), done]],
+      });
+      const { service } = setup({ queen: built.queen.port });
+      const result = await service.submit(request, 'text');
+      await built.queen.manager.idle();
+      return { result, built };
+    };
+
+    // The checklist's own words: they begin with "use", which is no verb that the Queen knows as something to get done, so they never reached her.
+    it.each([
+      'use the weather plug-in for London',
+      'ask the weather plugin about Paris',
+      'what is the forecast for Rome, using the weather plug-in?',
+    ])('"%s" is a task of the Queen while plug-ins are on', async (request) => {
+      const { built } = await asked(request);
+      expect(built.queen.manager.list()).toHaveLength(1);
+      expect(built.requests[0]?.tools?.map((tool) => tool.name)).toContain('use_plugin');
+    });
+
+    it('is nothing of hers while plug-ins are off', async () => {
+      const { built } = await asked('use the weather plug-in for London', false);
+      expect(built.queen.manager.list()).toHaveLength(0);
     });
   });
 

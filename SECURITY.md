@@ -298,7 +298,7 @@ architecture is built around "renderers cannot do anything the main process has 
   not come from a file, holds no value that was not in the user's words and takes no value without a default. At its time (the clock of the PC; a time missed by more than two minutes, as by a PC that slept, is
   skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
   still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
-  switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+  switch is turned off and on (a file of the times that another program holds locked keeps the hold once it lets go). No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow is handed to Beekeeper to work out only with a yes to the words of the task (LE-04, LE-09).** **Work it out…** (`workflows:adapt`: an id) is offered for a workflow that may be given a time (nothing
   in it chosen by a model or read from elsewhere, no value without a default, not from a file). The main process writes the task from the kept workflow (its name, what it is for, and each step as its tool says
   it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task.
@@ -758,7 +758,8 @@ architecture is built around "renderers cannot do anything the main process has 
   program that the shortcut names still hold, so never stays never. What was asked about is that app: another shortcut or
   packaged app of the same name is not opened in its place. Nothing
   is looked at on a share (a target that begins with two backslashes), nothing on a drive that is mapped to a share (a
-  letter that Windows says is a network drive, which it says without contacting the server, or that it cannot say
+  letter that Windows says is a network drive, or that `subst` made to stand for a share or for a folder of such a drive,
+  both of which it says without contacting the server, or that it cannot say
   anything of), and nothing through a link (a symbolic link or a junction can lead to a share, so looking through one is
   the same as looking at the share): reaching a share would make Windows contact that server, and send what it knows of
   you, before you were asked, so a shortcut whose target is on a share or on a mapped drive, is a link or has a link on
@@ -840,7 +841,8 @@ architecture is built around "renderers cannot do anything the main process has 
   taken out or put in (a page cannot press it), and refused when a line has a character that is not seen, holds a label of a hidden value or is too long to show. Only a file that a read would give, without the
   read-only attribute, is changed, only when those lines are there exactly once and the file did not change meanwhile. The new content goes to a file of its own beside it, checked to be inside the folder, and
   is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
-  the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was. The question says when the file can run as
+  the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
+  and what that name is like). A file that Beekeeper keeps for this (`.bk-write-…`, `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
   A file that another program saves in the instant between the last look and the call is written over.
@@ -972,8 +974,8 @@ architecture is built around "renderers cannot do anything the main process has 
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
   that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the entries that a policy sets or the entries of other accounts, and says so at
-  the end of what it tells. Of the apps from the Microsoft Store it reads only the name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
-  nothing is changed or offered for them. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
+  the end of what it tells. Of the apps from the Microsoft Store it reads only the family name of each package and the state of its startup tasks (`HKCU\...\AppModel\SystemAppData`), read only:
+  nothing is changed or offered for them, and only the exact family name of a publisher's own package is taken for one of the programs of the table, since any key of the account can be named. **It never makes this PC contact another computer to list a Startup folder:** the text of the folder is asked of Windows without verifying it (`Environment.GetFolderPath` with
   `DoNotVerify`: by default it looks for the folder, which for one that is redirected to a share is a call to the server), and the folder is listed only when it is written in full with a drive letter, is on the drive that
   Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its path (a symbolic link may lead to a share). The parts of the path are asked about one by
   one from the drive down and never below a link; a folder that does not pass is not listed and is told as `declined` ("it is kept on another computer or drive, or reached through a link, so it was not looked at"),
@@ -1062,8 +1064,9 @@ architecture is built around "renderers cannot do anything the main process has 
   notice just made.
 - **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
   a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
-  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder. While a removal is under way or has failed (a mark beside the folder keeps that across a
-  restart) nothing of the history is read or added to; the Doctor page says so and offers to try again, as does every hour and every start. What is older than it is kept is taken out of the file at the start and every
+  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off empties the history and removes the folder. While a removal is under way or has failed (a mark beside the
+  folder keeps that across a restart; a mark that cannot be taken away counts as a failure) nothing of the history is read or added to; the Doctor page says so and offers to try again, as does every hour and every
+  start. What is older than it is kept is taken out of the file at the start and every
   hour, in a private session too (taking out is all that is done then), also while no look is made; a file that cannot be opened is removed when the history begins again, never put aside (the same for the other
   folders of the doctor). A check asks for the privacy of the
   task before the file is read, and the findings it makes are fixed words around those numbers.

@@ -88,7 +88,8 @@ export class WorkflowSchedules {
   /** Takes the time of the workflow `id` away, if it has one, and says whether that is on the disk. Throws `StoreLockedError` while the file cannot be read, for what it holds is not known. */
   async remove(id: string): Promise<boolean> {
     if (this.document.isReady?.() === false) throw new StoreLockedError();
-    if (this.of(id) === null) return true;
+    // Nothing to take away: an earlier removal that could not be written may still not be on the disk, so it is written again.
+    if (this.of(id) === null) return this.written();
     this.document.update((file) => {
       const schedules = { ...file.schedules };
       delete schedules[id];
@@ -110,7 +111,8 @@ export class WorkflowSchedules {
 
   /** Keeps that the offers are held back, or lets that go, and says whether it is on the disk. Throws `StoreLockedError` while the file cannot be read. */
   async hold(held: boolean): Promise<boolean> {
-    if (this.document.isReady?.() !== false && this.held() === held) return true;
+    // The same: what is kept in memory is written again until it is on the disk.
+    if (this.document.isReady?.() !== false && this.held() === held) return this.written();
     this.document.update((file) => fileOf(file.schedules, held));
     return this.written();
   }

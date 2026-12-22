@@ -17,7 +17,7 @@ export const paletteInvokeSchemas = {
     input: z
       .object({
         text: z.string().min(1).max(PALETTE_MAX_CHARS),
-        part: z.enum(['quick', 'slow']),
+        part: z.enum(['quick', 'slow', 'apps']),
       })
       .strict(),
     output: out<PaletteAnswer>(),

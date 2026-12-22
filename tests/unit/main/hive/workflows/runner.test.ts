@@ -776,11 +776,9 @@ describe('the record that a run hands on when it is over', () => {
 });
 
 describe('a step that did not work and can be done twice without doing anything twice (LE-10)', () => {
+  const volume = { action: 'set', percent: 30 };
   const two = () =>
-    workflowOf([
-      step('a', 'set_volume', { action: 'set', percent: 30 }),
-      step('b', 'add_note', { text: 'x' }),
-    ]);
+    workflowOf([step('a', 'set_volume', volume), step('b', 'add_note', { text: 'x' })]);
 
   it('is tried once more after a wait, the run goes on, and the answer, the timeline and the record say what went on', async () => {
     const waits: number[] = [];
@@ -821,6 +819,40 @@ describe('a step that did not work and can be done twice without doing anything 
     expect(calls).toHaveLength(2);
     expect(summaries[0]?.steps.map((one) => one.result)).toEqual(['failed', 'not-reached']);
   });
+
+  it.each([
+    [1_000, 1, 'failed'],
+    [900, 2, 'succeeded'],
+  ] as const)(
+    'is not tried again when the time of the task ran out while it waited, %i ms (c-adv 153753 F2, c-cor 142657 F2, c-wire 143523 F2)',
+    async (wait, expectedCalls, state) => {
+      let now = 0;
+      const { run, calls, summaries } = setup({
+        maxMillis: 1_000,
+        elapsed: () => now,
+        runTool: (call, _task, index) => {
+          if (index === 0) now = 100;
+          return Promise.resolve(
+            outcome({ tool: call.name, status: index === 0 ? 'failed' : 'done' }),
+          );
+        },
+        sleep: () => {
+          now += wait;
+          return Promise.resolve();
+        },
+      });
+      const result = await run(approved(workflowOf([step('a', 'set_volume', volume)])));
+      expect(calls).toHaveLength(expectedCalls);
+      expect(result.state).toBe(state);
+      if (state === 'failed') {
+        expect(result.answer).toBe(WORKFLOW_ANSWERS.tooLong);
+        expect(summaries[0]).toMatchObject({
+          ending: 'too-long',
+          steps: [{ stepId: 'a', result: 'failed' }],
+        });
+      }
+    },
+  );
 
   it('is not tried again when doing it twice could do something twice', async () => {
     const sleep = vi.fn(() => Promise.resolve());

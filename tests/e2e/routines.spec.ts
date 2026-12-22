@@ -25,7 +25,9 @@ test.describe('meetings and the routine of a day', () => {
       await say('end the meeting');
       await expect(page.getByText('Meeting summary').first()).toBeVisible();
       await expect(page.getByText('we ship on Friday').first()).toBeVisible();
-      await page.getByRole('button', { name: 'Remind me tomorrow: send the report' }).click();
+      await page
+        .getByRole('button', { name: 'Remind me tomorrow (item 1): send the report' })
+        .click();
       await expect(page.getByText(/I'll remind you tomorrow at 9:00/).first()).toBeVisible();
 
       await say('wrap up my day');

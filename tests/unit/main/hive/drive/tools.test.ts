@@ -5594,6 +5594,8 @@ describe('the window a step lands in', () => {
     const detail = world.approvals.asked[0]?.prompt.detail ?? '';
     expect(detail).toContain('(aaaa');
     expect(detail).not.toContain('4111');
+    // c-cor 123647 F3: and the log on the disk, which names the program of each step.
+    expect(JSON.stringify(world.audit.recent(100))).not.toContain('4111');
   });
 
   // c-cor 114521 F1: Windows gives 300 characters of a caption: what is left of a number that goes on past them is not one that is recognized.
