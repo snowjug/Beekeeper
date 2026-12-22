@@ -131,6 +131,20 @@ describe('the health view of Settings > Doctor', () => {
     await expect(ask('doctor:checkUnderWay')).resolves.toBe(false);
   });
 
+  // c-cor 225536 F1: the last check is kept for half an hour, for a page that is opened again after it ended, and let go with what it may hold.
+  it('gives the last check to a page that asks after it ended, for half an hour and until it is let go', async () => {
+    let now = 1_700_000_000_000;
+    const { ask, page } = world(undefined, { now: () => now });
+    const result = await ask('doctor:check');
+    now += 30 * 60_000 - 1;
+    await expect(ask('doctor:pendingCheck')).resolves.toEqual(result);
+    now += 1;
+    await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
+    await ask('doctor:check');
+    page.letGo();
+    await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
+  });
+
   // c-cor 192159 F1: what was found with something that was deleted or hidden while the check ran is told to no one who asks later.
   it.each<[string, (w: ReturnType<typeof world>) => unknown]>([
     ['what it may hold is let go', (w) => w.page.letGo()],

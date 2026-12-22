@@ -10,6 +10,7 @@ import type {
   LiveHealth,
 } from '@shared/hive/doctor/health';
 import { helpedFixes, remembered, type DoctorHistory } from '@shared/hive/doctor/history';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type { Logger } from '@shared/logger';
 import { failureForLog } from '@shared/failure';
 import { pruneExpired } from '../hive/doctor/recurrence';
@@ -43,9 +44,13 @@ export interface DoctorHandlers {
 
 export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers {
   const { router, enabled, allowed, sample, look, logger } = deps;
+  const clock = deps.now ?? Date.now;
   let running: { result: Promise<HealthCheck>; letGo: boolean } | null = null;
+  // The last check, for a page that is opened again after it ended: kept no longer than a task keeps what it found.
+  let last: { result: HealthCheck; until: number } | null = null;
   const letGo = (): void => {
     if (running !== null) running.letGo = true;
+    last = null;
   };
 
   const refusal = (): HealthRefusal | null => {
@@ -90,7 +95,9 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
     const mine = { result: check(), letGo: false };
     running = mine;
     try {
-      return await mine.result;
+      const result = await mine.result;
+      if (!mine.letGo) last = { result, until: clock() + THRESHOLDS.offerMs };
+      return result;
     } finally {
       running = null;
     }
@@ -100,10 +107,13 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
 
   router.handle('doctor:pendingCheck', async () => {
     const mine = running;
-    if (mine === null) return null;
-    const result = await mine.result;
     // c-cor 192159 F1: what was found with something that is deleted or hidden now is not told to one who asks later.
-    return mine.letGo || refusal() !== null ? null : result;
+    if (mine !== null) {
+      const result = await mine.result;
+      return mine.letGo || refusal() !== null ? null : result;
+    }
+    if (last !== null && clock() >= last.until) last = null;
+    return last === null || refusal() !== null ? null : last.result;
   });
 
   router.handle('doctor:memory', async () => {
