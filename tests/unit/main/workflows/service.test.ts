@@ -3663,8 +3663,8 @@ describe('the voice command of a workflow (LE-06)', () => {
     expect(loggedText(w.logger)).toContain('could not be taken away');
   });
 
-  it.each(['locked', 'unsaved'] as const)(
-    'still deletes the workflow when the file of the triggers is %s, and says that what it was offered at is left (c-cor 175930 F7)',
+  it.each(['locked', 'unsaved', 'exitCopy'] as const)(
+    'still deletes the workflow when the file of the triggers is %s, and says that what it was offered at is left (c-cor 175930 F7, c-cor 201503 F1)',
     async (how) => {
       const w = world();
       const id = await w.keep(1);
