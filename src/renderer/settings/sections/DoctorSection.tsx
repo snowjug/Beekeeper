@@ -32,7 +32,7 @@ const WHAT_IT_DOES: readonly FeatureItem[] = [
   {
     icon: 'sparkle',
     title: 'Where what it finds goes',
-    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. What it finds is forgotten when the task ends, when you switch the doctor off, and half an hour after it was found. What the answer of the task says of it stays with the finished task, in memory only (the last ten tasks, and none in a private session), until Beekeeper ends.',
+    text: 'To the language model that plans the task: with a model in the cloud it leaves this PC, with one on this PC it does not. What it finds is forgotten when the task ends, when you switch the doctor off, and half an hour after it was found, and a task that goes on after that does not give it to a model again. What the answer of the task says of it stays with the finished task, in memory only (the last ten tasks, and none in a private session), until Beekeeper ends.',
   },
   {
     icon: 'wifi',

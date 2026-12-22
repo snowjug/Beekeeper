@@ -123,7 +123,8 @@ task reads: to a model on this PC it stays here, and to a model in the cloud it 
 service (the question says so before you answer it). The name of a program reaches the model only when it is a plain name, and a model can take up a fix
 only by the number that the check gave it: it cannot name a program or a process, so nothing that a model writes decides what is closed or turned off. Closing a program or turning off a startup entry
 always asks for your click. Turning off an entry changes one value of your own account (the switch that Task Manager keeps for it) and nothing else, and nothing is deleted. What was found is kept for the task, and forgotten when it ends, when you switch the doctor off, and half an hour after it was found (the name of
-a program and its process ids are let go with it). What the answer of the task says of it is a part of the answer, which stays in memory with the finished task as any answer does
+a program and its process ids are let go with it). A task that goes on after that (one that waited for you, or was paused) does not give it to a model again: what the step found is taken out of what the model
+is sent, with what the model said or asked after it. What the answer of the task says of it is a part of the answer, which stays in memory with the finished task as any answer does
 (the last ten tasks, none in a private session, until Beekeeper ends). When you ask what an error code means (`what does error 0x80070005 mean`), the code is looked up in a table that is part of
 Beekeeper (about a hundred and forty codes, and the events of the log that the doctor counts): nothing of your PC is read for it, nothing is sent by the look-up and nothing of it is kept, and the answer
 is made of the words of the table and none of yours. The words that you wrote to ask reach the model as any words of yours do (to a model on this PC they stay here, and to a model in the cloud they go with the task,

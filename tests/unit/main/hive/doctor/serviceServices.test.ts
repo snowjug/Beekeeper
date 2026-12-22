@@ -3,6 +3,7 @@
  * check of the PC offered, that what it could not read is told and never taken for services that are fine, and the ways that it must end (the doctor switched off, a stop, a reader that fails).
  */
 import { describe, expect, it, vi } from 'vitest';
+import { describeDiagnosis } from '@shared/hive/doctor/describe';
 import type { Diagnosis } from '@shared/hive/doctor/findings';
 import type { ServiceTopic } from '@shared/hive/doctor/services';
 import { taskScope } from '@main/hive/doctor/proposals';
@@ -71,6 +72,34 @@ describe('a check of the services', () => {
       id: 'sv.log',
       value: 'none in the last 7 days',
     });
+  });
+
+  it('does not say that all is well when a part of the log was cut off: the records of another service may have filled the limit, so it could not read everything', async () => {
+    const s = setup();
+    const full = servicesReading({});
+    s.world.override = {
+      services: {
+        status: 'ok',
+        data: {
+          ...full,
+          // A thousand reports of the print spooler took the limit of the id, and none of the audio services is among what came back.
+          failures: [{ service: 'Spooler', id: 7031, count: 1000, days: [0], lastAt: START }],
+          ids: full.ids.map((one) =>
+            one.id === 7031 ? { ...one, returned: 1000, cut: true } : one,
+          ),
+        },
+      },
+    };
+    const diagnosis = await checked(s, 'sound');
+    expect(diagnosis.findings).toEqual([]);
+    expect(diagnosis.gaps).toEqual([{ part: 'system-log', code: 'partial' }]);
+    const spoken = describeDiagnosis(diagnosis, 'services');
+    expect(spoken.speech).toBe('I could not read everything about the services of Windows.');
+    expect(spoken.note).toBe('could not read everything');
+    expect(spoken.text).toContain(
+      'Could not read: the system log (only part of it could be read).',
+    );
+    expect(spoken.text).not.toContain('nothing wrong');
   });
 
   it('leaves the offers of a check of the PC as they are, so that a fix can still be taken up after it', async () => {

@@ -765,7 +765,10 @@ architecture is built around "renderers cannot do anything the main process has 
   are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
-  when Beekeeper ends.
+  when Beekeeper ends. **A task that goes on does not give it to a model again** (c-sec 211358 F1): what a check or a fix told the planner is not kept for longer than its offers (half an hour, and until the
+  doctor is switched off), and before every request to a model the conversation is cleared of what is over, with what the model said or asked after it and the arguments of the calls it made after it (the words
+  of the user, and how each step ended, stay, so that a "no" is still a "no" and nothing is done twice). A bee's report that was made from it carries the same limit: it is cleared where it was given, and is
+  not passed to another bee after it. What this does not reach: what the model of a cloud provider was already sent is with that provider, and the answer and the cards of the task stay with the finished task as above.
 - **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
   .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
   user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a

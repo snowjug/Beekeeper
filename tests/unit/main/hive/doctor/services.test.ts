@@ -155,11 +155,39 @@ describe('a part of Windows that should always run', () => {
     expect(found?.summary).toMatch(/set to Disabled/);
     expect(found?.summary).toMatch(/still running now/);
     expect(found?.summary).not.toMatch(/is stopped/);
+    // c-cor 041003 F3: nothing that is running is said not to be running, in the title, the summary or the words for a voice.
+    expect(found?.title).toBe('A part of Windows that should always be running is set to Disabled');
+    expect(
+      found?.summary.startsWith(
+        'A part of Windows that should always be running is set to Disabled: Task Scheduler.',
+      ),
+    ).toBe(true);
+    expect(found?.spoken).toMatch(/is set to Disabled: Task Scheduler/);
+    for (const words of [found?.title, found?.summary, found?.spoken]) {
+      expect(words).not.toMatch(/should always be running (?:is|are) not/);
+    }
     // A service that is set to Disabled does not start a little after the rest: nothing is said of waiting, and what is said is how to change the start.
     expect(found?.summary).not.toMatch(/wait a few minutes/);
     expect(found?.summary).toMatch(/you need an administrator/);
     expect(found?.spoken).not.toMatch(/wait a few minutes/);
     expect(found?.spoken).toMatch(/administrator/);
+  });
+
+  it('says both of parts that are down and of parts that are set to Disabled and still running', () => {
+    const { findings } = run(
+      reading({ Winmgmt: { state: 'stopped' }, Schedule: { start: 'disabled' } }),
+    );
+    const found = rule(findings, 'sv-core');
+    expect(found?.title).toBe(
+      'Parts of Windows that should always be running are not running or are set to Disabled',
+    );
+    expect(found?.spoken).toContain('are not running or are set to Disabled');
+    // And a part that is set to Disabled and stopped is one that is not running.
+    const both = rule(
+      run(reading({ Schedule: { start: 'disabled', state: 'stopped' } })).findings,
+      'sv-core',
+    );
+    expect(both?.title).toBe('A part of Windows that should always be running is not');
   });
 
   it('is told for a voice without the short name or the abbreviation in brackets of what it is called', () => {
