@@ -1011,7 +1011,8 @@ shown, and both the button and the bar going away end the conversation. Sound, a
 below.
 
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
-   shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
+   shows the host that the sound would go to, or what is missing (no key; for a service in the cloud also keep questions
+   on this PC or a monthly limit).
 2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
    the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
    words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
@@ -1024,11 +1025,14 @@ below.
 5. While one is on, try each of these, one by one: Esc; a click outside the bar; the hotkey of the bar; Win+L; sleep the
    PC; the emergency stop; starting a private session; typing a request; the microphone button; turning the switch off in
    Settings. Each ends the conversation and the tray's microphone icon goes out. After unlocking or waking, nothing listens.
-6. Enter a wrong key, then an unreachable address, and start: a notice says which (a refused key may read as
-   "could not be reached": write it down), with **Talk turn by turn**, which then starts the ordinary conversation.
-7. Set a monthly spending limit, or "Keep questions on this PC", and press the speaker button: a notice says why, and the
-   ordinary conversation starts instead.
-8. With the switch on, change the address of the chosen provider in Settings > AI to another host: the switch turns off.
+6. Enter a wrong key and start: a notice says why (a refused key may read as "could not be reached": write it down), with
+   **Talk turn by turn**, which then starts the ordinary conversation.
+7. With the switch on, change the address of the chosen model in Settings > AI to a host that does not exist: the live
+   switch turns off and the key is removed. Enter any key for the new address, turn **Live conversation** on again and
+   start: a notice says that it could not be reached, with **Talk turn by turn**.
+8. With a service in the cloud, set a monthly spending limit (and, on its own, **Keep questions on this PC**) and press
+   the speaker button: a notice says why, and the ordinary conversation starts instead. With a service on this PC, neither
+   stops it: the live conversation starts.
 9. Behind a proxy, write down whether it connects at all (it does not use the system proxy), and check the service's usage
    page: the audio is billed there and not counted by Beekeeper.
 
