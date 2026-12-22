@@ -17,18 +17,18 @@ const MOVED: RollbackDataByKind['file-moved'] = {
 };
 
 type Verdict = 'as-left' | 'changed' | 'gone';
-type VerifyFn = (
-  data: unknown,
-  signal: AbortSignal,
-  attempt?: { interrupted: boolean },
-) => Promise<Verdict>;
+type VerifyFn = (data: unknown, signal: AbortSignal, own?: unknown) => Promise<Verdict>;
 type UndoFn = (data: unknown, signal: AbortSignal) => Promise<void>;
 
 interface Harness {
   registry: RollbackRegistry;
   records: AuditRecord[];
   clock: { now: number };
-  volume: { verify: Mock<VerifyFn>; undo: Mock<UndoFn> };
+  volume: {
+    verify: Mock<VerifyFn>;
+    undo: Mock<UndoFn>;
+    left: Mock<() => Promise<unknown>>;
+  };
   state: { readOnly: boolean; isPrivate: boolean; protectedPaths: string[]; auditFails: boolean };
   stop: EmergencyStop;
   changes: number[];
@@ -48,6 +48,7 @@ function harness(
   const volume = {
     verify: vi.fn<VerifyFn>(() => Promise.resolve('as-left')),
     undo: vi.fn<UndoFn>(() => Promise.resolve()),
+    left: vi.fn(() => Promise.resolve<unknown>(undefined)),
   };
   const files = {
     verify: vi.fn<VerifyFn>(() => Promise.resolve('as-left')),
@@ -231,9 +232,7 @@ describe('putting a change back', () => {
       said: 'The volume was put back to 65%',
       entry: { id: 'r1', state: 'undone' },
     });
-    expect(volume.verify).toHaveBeenCalledWith(VOLUME, expect.any(AbortSignal), {
-      interrupted: false,
-    });
+    expect(volume.verify).toHaveBeenCalledWith(VOLUME, expect.any(AbortSignal), undefined);
     expect(volume.undo).toHaveBeenCalledWith(VOLUME, expect.any(AbortSignal));
     expect(volume.verify.mock.invocationCallOrder[0]).toBeLessThan(
       volume.undo.mock.invocationCallOrder[0] ?? 0,
@@ -419,6 +418,7 @@ describe('putting a change back', () => {
     const { registry, volume, records } = harness();
     registry.record({ kind: 'volume', data: VOLUME });
     volume.undo.mockRejectedValueOnce(new Error('EPERM: C:\\secret\\path'));
+    volume.left.mockResolvedValueOnce('half way');
     const result = await registry.undo('r1');
     expect(result).toMatchObject({
       ok: false,
@@ -428,11 +428,9 @@ describe('putting a change back', () => {
     });
     expect(JSON.stringify([result, records])).not.toContain('secret');
     expect(await registry.undo('r1')).toMatchObject({ ok: true, entry: { state: 'undone' } });
-    // The second try is told that the first began to change things.
-    expect(volume.verify.mock.calls.map((call) => call[2])).toEqual([
-      { interrupted: false },
-      { interrupted: true },
-    ]);
+    // The second try is given what the first was found to have left; nothing was read back before it.
+    expect(volume.verify.mock.calls.map((call) => call[2])).toEqual([undefined, 'half way']);
+    expect(volume.left).toHaveBeenCalledTimes(1);
   });
 
   it('does nothing without a record in the log: no audit, no action', async () => {

@@ -549,9 +549,10 @@ function keyWords(text: string): string {
  */
 function auditWords(kind: ActionKind, target: ActionTarget | undefined): string {
   const words = specOf(kind).label;
+  // A number in the name of a program is hidden before the name is cut, as in the question (c-cor 123647 F3): the log stays on the disk.
   return target?.app === undefined
     ? words
-    : `${words} in ${shorten(target.app, MAX_APP_SHOWN_CHARS)}`;
+    : `${words} in ${shorten(hideSensitive(stripHidden(target.app).replace(/\s+/g, ' ')).text, MAX_APP_SHOWN_CHARS)}`;
 }
 
 function request(

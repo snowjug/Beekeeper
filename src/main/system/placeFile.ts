@@ -5,13 +5,13 @@
  * loaded) nothing is put anywhere.
  */
 import { randomBytes } from 'node:crypto';
-import { unlink } from 'node:fs/promises';
+import { stat, unlink } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { createLazyNoReplaceMove, type NoReplaceMove } from './noReplaceMove';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
 
-/** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. */
-export type PlaceResult = 'moved' | 'exists' | 'held' | 'failed';
+/** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. `stranded`: it was not done, and the file that was there is left under the other name. */
+export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
 
 export interface PlaceFile {
   /** Never rejects. `proceed` is asked right before the call of Windows, with nothing awaited in between. */
@@ -45,28 +45,43 @@ export function bindWin32Replace(koffi: KoffiLike): Win32Replace {
 }
 
 export type RemoveFile = (path: string) => Promise<void>;
+export type FileIsThere = (path: string) => Promise<boolean>;
+
+const isThere: FileIsThere = (path) =>
+  stat(path).then(
+    () => true,
+    () => false,
+  );
 
 export function replaceOver(
   native: Win32Replace,
   remove: RemoveFile = unlink,
   nonce: () => string = () => randomBytes(12).toString('hex'),
+  exists: FileIsThere = isThere,
 ): PlaceFile['replace'] {
   return async (from, to, proceed) => {
     if (from.includes('\0') || to.includes('\0')) return 'failed';
     const long = (path: string): string => win32.toNamespacedPath(path);
     const backup = win32.join(win32.dirname(to), `.bk-old-${nonce()}.tmp`);
+    // Windows can leave the file that was there under the other name: it is moved back, and where that cannot be done the caller is told so.
+    const restore = async (): Promise<PlaceResult> => {
+      try {
+        if (native.moveFileExW(long(backup), long(to), 0) !== 0) return 'failed';
+      } catch {
+        // Asked below whether it is there all the same.
+      }
+      return (await exists(long(backup))) ? 'stranded' : 'failed';
+    };
     try {
       // The last word, and the call right after it.
       if (!proceed()) return 'held';
       if (native.replaceFileW(long(to), long(from), long(backup), 0, null, null) === 0) {
-        // Windows can leave the file that was there under the other name; where it did not, there is nothing to move and this does nothing.
-        native.moveFileExW(long(backup), long(to), 0);
-        return 'failed';
+        return await restore();
       }
     } catch {
-      return 'failed';
+      return restore();
     }
-    // The file as it was before; its name is one that nothing else uses.
+    // The file as it was before; its name is one that nothing else uses, and that is not read if it cannot be removed.
     await remove(long(backup)).catch(() => undefined);
     return 'moved';
   };
