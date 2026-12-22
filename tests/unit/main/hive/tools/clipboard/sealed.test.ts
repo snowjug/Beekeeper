@@ -531,6 +531,19 @@ describe('a write that failed and left its copy behind (c-sec 201421 F1, c-win 2
     expect(files.leftovers).toEqual([]);
   });
 
+  it('is found at the next start also when the list itself was never written (c-cor 210317 F2)', async () => {
+    const { files, cipher } = world();
+    // The first write of a list failed, and the file that it was making would not go: there is no clipboard.bin.
+    files.leftovers.push('clipboard.bin.0123456789ab.tmp');
+    files.leftoversRemovable = false;
+    const later = createSealedStorage({ files, cipher, random: (bytes) => randomBytes(bytes) });
+    expect(await later.load()).toEqual({ state: 'absent' });
+    expect(later.lingering?.()).toBe(true);
+    files.leftoversRemovable = true;
+    expect(await later.erase()).toBe(true);
+    expect(later.lingering?.()).toBe(false);
+  });
+
   it('is told to the page as something that could not be removed, after a restart too (c-cor 200540 F2)', async () => {
     const { files, cipher, storage } = world();
     storage.save(ITEMS);

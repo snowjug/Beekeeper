@@ -35,6 +35,7 @@ import { createHistoryStore } from '@main/doctor/historyStore';
 import { createLiveSampler } from '@main/doctor/live';
 import { createSampler } from '@main/doctor/monitor';
 import { createProgramPolicy } from '@main/doctor/policy';
+import { parseDocuments } from '@main/doctor/replies';
 import { createReportStore } from '@main/doctor/reportStore';
 import { createTrendStore } from '@main/doctor/trendStore';
 import { taskScope } from '@main/hive/doctor/proposals';
@@ -847,6 +848,12 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       rmSync(documents, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
     }
   });
+
+  // DO-15: Electron keeps the Documents folder it was first told, so each check asks Windows for it again (c-win 204845 F1).
+  it('[DO-15] asks Windows for the Documents folder as it is now', async () => {
+    const path = parseDocuments(await runner.run('doctor-documents'));
+    expect(path).toBe(shell("[Environment]::GetFolderPath('MyDocuments')"));
+  }, 60_000);
 
   // DO-16 and ME-06: what the doctor remembers, in a folder of the test's own on a real drive of Windows. The key is not sealed by Windows here (there is no Electron in this run).
   it('[DO-16] keeps what was found and what helped sealed on the disk, reads it back, and forgets it', async () => {

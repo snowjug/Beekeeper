@@ -44,6 +44,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Plug-ins for tasks (optional)': 'Plug-ins for tasks (optional)',
   'Documents on a file server': 'Documents on a file server',
   'Exporting or importing a workflow': 'Exporting or importing a workflow',
+  'Folder of a trigger on a share': 'Folder of a trigger on a share',
   'Internet checks of the PC doctor (optional)': 'Internet checks of the PC doctor (optional)',
 };
 

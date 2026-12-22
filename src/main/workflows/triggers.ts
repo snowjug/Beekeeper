@@ -27,6 +27,8 @@ export interface TriggerDocument {
   isReady?(): boolean;
   /** Writes what was changed, and says whether it is on the disk. */
   flush?(): Promise<boolean>;
+  /** Takes away the copy that the end of the program may have left, and throws when it cannot be taken away. */
+  assertNoExitSnapshot?(what: string, change?: 'clear' | 'delete'): void;
   /** Tells when a file that could not be read has been read. */
   onRecovered?(listener: () => void): () => void;
 }
@@ -68,19 +70,19 @@ export class WorkflowTriggers {
     return this.written();
   }
 
-  /** Takes the trigger of the workflow `id` away, if it has one, and says whether that is on the disk. Throws `StoreLockedError` while the file cannot be read, for what it holds is not known. */
+  /** Takes the trigger of the workflow `id` away, if it has one, and says whether that is done: it is on the disk and no copy that holds it is left. Throws `StoreLockedError` while the file cannot be read, for what it holds is not known. */
   async remove(id: string): Promise<boolean> {
     if (this.document.isReady?.() === false) throw new StoreLockedError();
     // Nothing to take away: an earlier removal that could not be written may still not be on the disk, so it is written again.
-    if (this.of(id) === null) return this.written();
+    if (this.of(id) === null) return this.gone();
     this.document.update((file) => ({
       version: 1,
       triggers: Object.fromEntries(Object.entries(file.triggers).filter(([other]) => other !== id)),
     }));
-    return this.written();
+    return this.gone();
   }
 
-  /** Takes away the triggers of the workflows that `kept` says are not kept, and says whether that is on the disk; nothing while the file cannot be read. */
+  /** Takes away the triggers of the workflows that `kept` says are not kept, and says whether that is done; nothing while the file cannot be read. */
   async prune(kept: (id: string) => boolean): Promise<boolean> {
     if (this.document.isReady?.() === false) return false;
     if (!Object.keys(this.document.get().triggers).every((id) => kept(id))) {
@@ -89,13 +91,23 @@ export class WorkflowTriggers {
         triggers: Object.fromEntries(Object.entries(file.triggers).filter(([id]) => kept(id))),
       }));
     }
-    return this.written();
+    return this.gone();
   }
 
   /** Takes every trigger away. */
   async clear(): Promise<boolean> {
     this.document.update(() => emptyTriggerFile());
-    return this.written();
+    return this.gone();
+  }
+
+  private async gone(): Promise<boolean> {
+    if (!(await this.written())) return false;
+    try {
+      this.document.assertNoExitSnapshot?.('triggers', 'delete');
+      return true;
+    } catch {
+      return false;
+    }
   }
 
   private async written(): Promise<boolean> {

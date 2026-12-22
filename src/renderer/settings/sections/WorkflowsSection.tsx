@@ -144,6 +144,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       setBusy(true);
       setSaid(null);
       setImported(null);
+      // A write that waits for another program to let go of the file is ended by Esc on this page.
+      const release = controller.stopWithEscape();
       try {
         const answer = await controller.bridge.invoke('workflows:export', { id: item.id });
         if (answer.ok) {
@@ -160,6 +162,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           tone: 'warning',
         });
       } finally {
+        release();
         setBusy(false);
       }
     },

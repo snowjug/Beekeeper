@@ -5,7 +5,14 @@
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
-import { copyFileSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdtempSync,
+  readFileSync,
+  rmSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
@@ -33,6 +40,19 @@ const SOURCE = [
   '        TextBox box = new TextBox();',
   '        box.Multiline = true;',
   '        box.Dock = DockStyle.Fill;',
+  '        // What happened to the window, for a check that fails.',
+  '        Action<string> note = delegate(string what)',
+  '        {',
+  '            try { File.AppendAllText(file + ".log", DateTime.Now.ToString("HH:mm:ss.fff") + " " + what + "\\r\\n"); } catch (IOException) { }',
+  '        };',
+  '        form.KeyPreview = true;',
+  '        form.KeyDown += delegate(object sender, KeyEventArgs e) { note("key " + e.KeyData); };',
+  '        form.Activated += delegate { note("activated"); box.Focus(); };',
+  '        form.Deactivate += delegate { note("deactivated"); };',
+  '        form.MenuStart += delegate { note("menu"); };',
+  '        box.GotFocus += delegate { note("the box has the keys"); };',
+  '        box.LostFocus += delegate { note("the box lost the keys"); };',
+  '        box.TextChanged += delegate { note("text of " + box.TextLength); };',
   '        if (role == "paste")',
   '        {',
   '            box.TextChanged += delegate { File.WriteAllText(file, box.Text, new UTF8Encoding(false)); };',
@@ -70,6 +90,8 @@ const SOURCE = [
 export interface BoxApps {
   /** A file in the folder of the apps: what one reads its text from, or writes what was pasted into it to. */
   file(name: string): string;
+  /** What happened to the app that has this file, line by line. */
+  said(file: string): string;
   /** Starts the app of this program name (without ".exe") with a window of this title. */
   start(program: string, title: string, role: BoxRole, file: string): ChildProcess;
   /** Ends the apps that were started, and no other process. */
@@ -119,6 +141,8 @@ export function buildBoxApps(programs: readonly [string, ...string[]]): BoxApps 
   };
   return {
     file: (name) => join(folder, name),
+    said: (file) =>
+      existsSync(`${file}.log`) ? readFileSync(`${file}.log`, 'utf8') : 'It noted nothing.',
     start(program, title, role, file) {
       const child = spawn(join(folder, `${program}.exe`), [title, role, file], { stdio: 'ignore' });
       running.push(child);

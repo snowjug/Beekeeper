@@ -322,7 +322,7 @@ architecture is built around "renderers cannot do anything the main process has 
   of a file, the title of a window) is given to the workflow, shown or kept: the notice names the workflow and what you chose, and a click on it opens the same window of the steps, under the same rules as the
   notice of a time. The folder is watched by the file system (nothing is polled), and a file that is not done yet (a download in progress, a lock file of Office, a hidden name) is not counted; the windows are
   looked at every three seconds only while a trigger names a program; a workflow is offered at most once in ten minutes for its trigger; and nothing is watched with workflows or offers off, in a private session,
-  or after an emergency stop. Whoever can put a file in the folder (a download, a synchronisation, another program) can bring a notice, and no more. A page of the settings that was taken over could give and take
+  or after an emergency stop. A folder on a network share or a mapped network drive is watched and listed over the network, with the sign-in that Windows adds, for as long as it is watched (PRIVACY.md and Settings > Privacy say so). Whoever can put a file in the folder (a download, a synchronisation, another program) can bring a notice, and no more. A page of the settings that was taken over could give and take
   away program triggers, open the window of the folders, and read which programs have a window, and send that out as it could any text that it shows.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
@@ -854,7 +854,7 @@ architecture is built around "renderers cannot do anything the main process has 
   `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
   folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked, or if the folder
   has become a link since. It is run as
-  you would type it (`cmd /d /s /c`), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray) or passes 5 minutes; if it
+  you would type it (`cmd /d /s /c`, in UTF-8), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray, read-only mode switched on) or passes 5 minutes; if it
   cannot be held, it is not run. Windows is told not to look for a program in the folder (`NoDefaultCurrentDirectoryInExePath`, so that a planted `npm.cmd` is not run), the variables whose names say that they
   hold keys, tokens or passwords, and those whose values carry a password (an address with one, a connection string), are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
   the code it runs have your rights, files that it loads may have been changed by others, and a program that asks Windows to start it outside the job (a service, a scheduled task) is not ended.

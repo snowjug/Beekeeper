@@ -89,6 +89,12 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
     },
   );
 
+  // The command reaches the second cmd by delayed expansion, which must change nothing of it.
+  it('[AG-07] runs a command as it was typed, special characters and all', async () => {
+    const result = await runner.run(request('node -e "console.log(\'a & b | c > d ^ !PATH! e\')"'));
+    expect(result.ok && result.output).toContain('a & b | c > d ^ !PATH! e');
+  });
+
   it('[AG-07] does not find a program of the folder by its bare name, so that a planted one cannot take the place of the real one', async () => {
     const result = await runner.run(request('planted'));
     expect(result).toMatchObject({ ok: true });

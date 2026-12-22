@@ -353,6 +353,23 @@ describe('a private session', () => {
     expect(world.texts()).toEqual(['copied after']);
   });
 
+  it('takes the first look after the quiet time as a new beginning too (c-cor 210317 F1)', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    world.history.hush(5_000);
+    world.clock.now += 4_500;
+    await world.history.poll();
+    // The copy lands in the quiet time, after its last look, and is seen only once it is over.
+    world.clock.now += 400;
+    world.clipboard.copy('asked for in the private session');
+    world.clock.now += 350;
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+    await world.copyAndPoll('copied after');
+    expect(world.texts()).toEqual(['copied after']);
+  });
+
   it('drops a read that was begun before it', async () => {
     const world = historyWorld();
     await world.baseline();
