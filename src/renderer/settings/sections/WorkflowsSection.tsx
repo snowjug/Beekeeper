@@ -9,15 +9,18 @@ import { patchOf } from '../lib/patch';
 import {
   changeRefusalWords,
   droppedWords,
+  EXPORT_REFUSAL_WORDS,
+  IMPORT_KEPT_WORDS,
+  IMPORT_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   type valuesOf,
   type WorkflowChange,
 } from '../lib/workflows';
-import { InlineNotice } from '../ui/InlineNotice';
+import { InlineNotice, type NoticeTone } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
-import { WorkflowRow } from './workflows/WorkflowRow';
+import { WorkflowRow, type Said } from './workflows/WorkflowRow';
 
 /**
  * One switch of the workflows. It shows what the app has; when the change could not be saved to the disk it is still what the app has (until Beekeeper is started again), and the page says so
@@ -49,21 +52,26 @@ function useNow(everyMs: number): number {
 }
 
 /**
- * The workflows that are kept, Run, the changes that cannot be taken back (delete one, delete all, repair the list, start it again), and the history of the runs with its own two (delete it, start it
- * again): asked for when the page is shown, and not before. What the page presses asks for a change, with the revision of the list (or the stamp of the history) that it is showing, and the user confirms
- * it in a window of Windows that this page cannot press; every control is disabled while one is asked about, so that a press is never dropped without a word, and what came of a press is told next to
- * the control that was pressed, where it can be seen.
+ * The workflows that are kept, Run, Export and Import, the changes that cannot be taken back (delete one, delete all, repair the list, start it again), and the history of the runs with its own two (delete it,
+ * start it again): asked for when the page is shown, and not before. What the page presses asks for a change, with the revision of the list (or the stamp of the history) that it is showing, and the user confirms
+ * it in a window of Windows that this page cannot press, as the user names a file in one; every control is disabled while one is asked about, so that a press is never dropped without a word, and what came of
+ * a press is told next to the control that was pressed, where it can be seen.
  */
 function WorkflowsBody() {
   const controller = useController();
   const { view, failed, refresh } = useWorkflowsView();
   const now = useNow(60_000);
   const [busy, setBusy] = useState(false);
-  const [said, setSaid] = useState<{ key: string; text: string } | null>(null);
+  const [said, setSaid] = useState<({ key: string } & Said) | null>(null);
   /** The change of the whole list, or of the history, that is waiting for the user in the window of Windows. */
   const [waitingFor, setWaitingFor] = useState<WorkflowChange | null>(null);
+  /** The windows of Windows of an import are open (the one in which the file is named, and the one that confirms it). */
+  const [importing, setImporting] = useState(false);
+  /** What the last import came to, beside the button that imports: a file that was refused is no workflow's, so it is not told under one. */
+  const [imported, setImported] = useState<{ tone: NoticeTone; text: string } | null>(null);
   const deletes = useRef(new Map<string, HTMLButtonElement>());
   const deleteAll = useRef<HTMLButtonElement | null>(null);
+  const importButton = useRef<HTMLButtonElement | null>(null);
   const repairButton = useRef<HTMLButtonElement | null>(null);
   const freshButton = useRef<HTMLButtonElement | null>(null);
   const historyClear = useRef<HTMLButtonElement | null>(null);
@@ -87,15 +95,16 @@ function WorkflowsBody() {
     async (item: WorkflowItem, values: ReturnType<typeof valuesOf>): Promise<void> => {
       setBusy(true);
       setSaid(null);
+      setImported(null);
       try {
         const answer = await controller.bridge.invoke('workflows:run', { id: item.id, values });
         if (!answer.ok) {
           const words = RUN_REFUSAL_WORDS[answer.reason];
-          if (words !== null) setSaid({ key: item.id, text: words });
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
         }
       } catch (error) {
         controller.report('workflows:run', error);
-        setSaid({ key: item.id, text: RUN_REFUSAL_WORDS.unavailable ?? '' });
+        setSaid({ key: item.id, text: RUN_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
       } finally {
         setBusy(false);
       }
@@ -103,8 +112,60 @@ function WorkflowsBody() {
     [controller],
   );
 
+  /** Takes a workflow out to a file that the user names in a window of Windows: the page chooses no file, and is told only whether it was written. */
+  const exportOne = useCallback(
+    async (item: WorkflowItem): Promise<void> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:export', { id: item.id });
+        if (answer.ok) {
+          setSaid({ key: item.id, text: 'Exported to the file that you chose.', tone: 'success' });
+        } else {
+          const words = EXPORT_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+        }
+      } catch (error) {
+        controller.report('workflows:export', error);
+        setSaid({
+          key: item.id,
+          text: EXPORT_REFUSAL_WORDS.unavailable ?? '',
+          tone: 'warning',
+        });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller],
+  );
+
+  /** Brings in a file that the user names in a window of Windows, and keeps it as a workflow when the user confirms every step in another: the page sends and learns nothing of the file. */
+  const importOne = useCallback(async (): Promise<void> => {
+    focusAfter.current = () => importButton.current;
+    setBusy(true);
+    setImporting(true);
+    setSaid(null);
+    setImported(null);
+    try {
+      const answer = await controller.bridge.invoke('workflows:import');
+      if (answer.ok) {
+        setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
+      } else {
+        const words = IMPORT_REFUSAL_WORDS[answer.reason];
+        if (words !== null) setImported({ tone: 'warning', text: words });
+      }
+    } catch (error) {
+      controller.report('workflows:import', error);
+      setImported({ tone: 'warning', text: IMPORT_REFUSAL_WORDS.unavailable ?? '' });
+    } finally {
+      setImporting(false);
+      setBusy(false);
+    }
+  }, [controller]);
+
   /**
-   * One of the four changes: asked, answered by the user in the window of Windows, and told in words when it was not made (nothing is said of the user's own Cancel). The list is asked for again after
+   * One of the changes that cannot be taken back: asked, answered by the user in the window of Windows, and told in words when it was not made (nothing is said of the user's own Cancel). The list is asked for again after
    * a change that was made, and after one whose outcome is not what the page showed (`changed`) or not known (`unknown`), so that what is drawn is what is there.
    */
   const change = useCallback(
@@ -115,6 +176,7 @@ function WorkflowsBody() {
     ): Promise<void> => {
       setBusy(true);
       setSaid(null);
+      setImported(null);
       if (key === 'list' || key === 'history') setWaitingFor(what);
       try {
         const answer = await ask();
@@ -122,12 +184,12 @@ function WorkflowsBody() {
           await refresh();
         } else {
           const words = changeRefusalWords(what, answer.reason);
-          if (words !== null) setSaid({ key, text: words });
+          if (words !== null) setSaid({ key, text: words, tone: 'warning' });
           if (answer.reason === 'changed' || answer.reason === 'unknown') await refresh();
         }
       } catch (error) {
         controller.report(`workflows:${what}`, error);
-        setSaid({ key, text: changeRefusalWords(what, 'unavailable') ?? '' });
+        setSaid({ key, text: changeRefusalWords(what, 'unavailable') ?? '', tone: 'warning' });
       } finally {
         setWaitingFor(null);
         setBusy(false);
@@ -263,6 +325,33 @@ function WorkflowsBody() {
           {droppedWords(view.dropped)}
         </InlineNotice>
       ) : null}
+      {view.state === 'ready' ? (
+        <div className="flex items-center gap-3">
+          <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
+            A workflow can be taken to another PC as a file. A file that you bring in is not
+            trusted: you see every step, and every text and number that a step is given, in a window
+            of Windows before it is kept.
+          </p>
+          <Button
+            ref={importButton}
+            size="sm"
+            icon="plus"
+            disabled={blocked}
+            onClick={() => void importOne()}
+          >
+            Import a workflow…
+          </Button>
+        </div>
+      ) : null}
+      {importing ? (
+        <p role="status" className="text-[12px] leading-[18px] text-fg-muted">
+          Waiting for you in the windows of Windows.
+        </p>
+      ) : imported === null ? null : (
+        <InlineNotice tone={imported.tone} live>
+          {imported.text}
+        </InlineNotice>
+      )}
       {waitingFor === null ? null : (
         <p role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the window of Windows that asks about it.
@@ -294,9 +383,11 @@ function WorkflowsBody() {
                 key={item.id}
                 item={item}
                 now={now}
-                busy={blocked}
-                said={said?.key === item.id ? said.text : null}
+                busy={busy || view.confirming}
+                private={view.private}
+                said={said?.key === item.id ? said : null}
                 onRun={run}
+                onExport={exportOne}
                 onDelete={deleteOne}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);

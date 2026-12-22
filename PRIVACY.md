@@ -129,6 +129,9 @@ a program and its process ids are let go with it). What the answer of the task s
 Beekeeper (about a hundred and forty codes, and the events of the log that the doctor counts): nothing of your PC is read for it, nothing is sent by the look-up and nothing of it is kept, and the answer
 is made of the words of the table and none of yours. The words that you wrote to ask reach the model as any words of yours do (to a model on this PC they stay here, and to a model in the cloud they go with the task,
 to the provider that you chose under AI and to no other service).
+A workflow can be exported to a file that you name in a window of Windows, and a file can be imported: Beekeeper writes to the place that you chose and reads only the file that you
+chose, and neither goes anywhere else. An exported file holds the steps of the workflow and what they were given, as plain text, so it is yours to look after as the workflows are; an
+imported one is kept only after you have seen every step in a window of Windows. Exporting works in a private session as well (it writes only the file that you name and keeps nothing in the folders of Beekeeper); importing does not.
 
 Your voice is processed **on this PC** by the on-device Whisper recognizer (or the small Vosk model if you chose it), and
 replies are spoken by the on-device voice. Audio is not recorded to disk, and neither recognised text from dictation nor

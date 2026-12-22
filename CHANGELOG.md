@@ -599,6 +599,17 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   look like a key or a password are not taken in a bee. The words stay in your settings file on this PC and go to the language model that you chose, as the words of a task do, and a model may repeat them in an
   answer: nothing is shared or exported. A bee in the settings file that is not well formed is left out, and the others stay. Unit-tested with the real Queen, runtime and Guardian, never run on Windows (see AG-14
   in `docs/WINDOWS-VERIFICATION.md`).
+- **Workflows can be taken out to a file and brought in from one (Settings > Workflows: Export… and Import a workflow…).** **Export…** writes a workflow as a
+  text file (JSON, with its version and a hash of what it holds) to the place that you choose in the save window of Windows, which asks before it replaces a
+  file (the text goes to a file of its own beside it and is put in place by a rename, so that a write that fails leaves the file that was there as it was); the
+  page is told only whether it was written, never where. It works in a private session as well, and writes only what you name. **Import a workflow…** reads the
+  file that you choose in the open window of Windows (at most 256 KB), and keeps it only after a window of Windows has shown you every step and every text and
+  number that a step is given, marked as coming from the file and not from your words (a value that the file leaves to be asked for when the workflow runs is
+  shown as a stand-in, and the window says so), and you have pressed **Keep workflow**. A file is read strictly: one that is not JSON, has a field that it should
+  not have or has a hash that does not fit what it holds is refused, and Beekeeper says that it is not a workflow that it can read; a file that is larger than a
+  workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
+  that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
+  `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
