@@ -4,6 +4,7 @@
  */
 import { z } from 'zod';
 import { DownloadRuleSchema, MAX_DOWNLOAD_RULES } from './downloadRules';
+import { FocusAppsSchema } from './focus/model';
 
 export const ToolsSchema = z.object({
   /** Look for files and folders, and show or open what was found: what reads the names of the files of the user. */
@@ -16,10 +17,20 @@ export const ToolsSchema = z.object({
   clipboardKeepOnDisk: z.boolean().default(false),
   /** Rewrite, summarize and translate what is on the clipboard. */
   clipboardAi: z.boolean().default(false),
-  /** Arrange the windows on the screen, and open the apps and files of a workspace together. */
+  /** Arrange the windows on the screen. */
   windows: z.boolean().default(false),
+  /**
+   * Workspaces: a name for a few apps, files and web pages that are opened together, each app with the place of the screen that its window goes to. Its own switch, and not the one of
+   * `windows`: turning on the arranging of windows is no leave to open programs, files and pages. A workspace puts windows in their places only while `windows` is on as well.
+   */
+  workspaces: z.boolean().default(false),
   /** Focus mode: a timer, quiet notifications and the windows of the apps that were named kept out of the way. */
   focus: z.boolean().default(false),
+  /**
+   * The programs whose windows focus mode keeps minimized while it is on (at most ten, by the name of the program as a workspace names one, none twice). Not a switch: they are used only when
+   * "Focus mode" is on and the person asks for focus, and only when arranging windows is on as well.
+   */
+  focusApps: FocusAppsSchema.default([]),
   /** Meetings and the routines of a day, made of what Beekeeper already does. */
   routines: z.boolean().default(false),
   /**

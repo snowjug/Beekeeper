@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { join, resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import {
   canInvoke,
@@ -6,6 +8,7 @@ import {
   INVOKE_CHANNELS,
   isEventChannel,
   isInvokeChannel,
+  keepsBacklog,
 } from '@shared/ipc/channels';
 import { contractIsConsistent, invokeSchemas } from '@shared/ipc/schemas';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '@shared/settingsViews';
@@ -54,6 +57,26 @@ describe('IPC contract', () => {
       expect(canInvoke(role, 'settings:get'), `${role} may ask`).toBe(reads);
       expect(canReceive(role, 'settings:changed'), `${role} is told`).toBe(reads);
     }
+  });
+
+  // The preload keeps what comes before a page listens and gives it to the first one that does, so that a hotkey pressed while a page starts is not lost. An event that tells a whole picture is not kept:
+  // the page asks for the picture when it opens, and an older one that was kept may hold what has been made private or cleared since.
+  it('keeps what comes before a page listens for every event, except one that tells a whole picture, which the page asks for when it opens', () => {
+    expect(keepsBacklog('hive:activityChanged')).toBe(false);
+    for (const channel of Object.keys(EVENT_CHANNELS)) {
+      expect(keepsBacklog(channel), channel).toBe(channel !== 'hive:activityChanged');
+    }
+    expect(keepsBacklog('assistant:show')).toBe(true);
+  });
+
+  it('is asked by the preload before it keeps an event', () => {
+    const bridge = readFileSync(
+      join(resolve(__dirname, '..', '..', '..'), 'src/preload/_bridge.ts'),
+      'utf8',
+    );
+    const asked = bridge.indexOf('keepsBacklog(channel)');
+    expect(asked).toBeGreaterThan(-1);
+    expect(asked).toBeLessThan(bridge.indexOf('queue.push(payload)'));
   });
 
   it('rejects unknown channels', () => {

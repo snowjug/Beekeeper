@@ -155,7 +155,7 @@ describe('chrome and navigation', () => {
     const { container } = renderApp({ fake });
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('light'));
     expect(container.firstElementChild).toHaveClass('bg-surface-solid');
-    act(() => fake.emit('theme:changed', { theme: 'dark' }));
+    act(() => fake.emit('theme:changed', { theme: 'dark', accent: '#ffb300', seq: 2 }));
     await waitFor(() => expect(document.documentElement.dataset['theme']).toBe('dark'));
   });
 

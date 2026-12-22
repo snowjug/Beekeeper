@@ -1,6 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
-import { asksWhatUses, wantsDoctor, wantsEvents, wantsStartup } from '@shared/hive/doctor/intent';
+import {
+  asksWhatUses,
+  wantsDoctor,
+  wantsErrorExplained,
+  wantsEvents,
+  wantsServices,
+  wantsStartup,
+} from '@shared/hive/doctor/intent';
 import { property, TROUBLE } from '../../../support/property';
 
 // c-wire F2: the questions of which program uses the PC, which the command that knows the figure of the whole PC cannot answer.
@@ -257,6 +264,12 @@ describe('a request about a restart that nobody asked for, a blue screen or the 
     'what errors does my computer have',
     'any errors in windows',
     'check the system log',
+    // c-adv F2 (P1): what the PC does is a complaint whatever it was doing at the time: a game, a video or music in the sentence does not make it a title.
+    'my pc crashes when I play a game',
+    'my computer blue screens during a video call',
+    'my pc restarts while playing music',
+    'my laptop shuts down whenever i watch a movie',
+    'why did my pc restart while i was in a game',
   ])('is one for the doctor: %j', (text) => {
     expect(wantsEvents(text), text).toBe(true);
     expect(wantsDoctor(text), text).toBe(true);
@@ -281,6 +294,18 @@ describe('a request about a restart that nobody asked for, a blue screen or the 
     'a crash course in python',
     'my pc has a virus and keeps restarting',
     'set a timer for ten minutes',
+    // An order to play, watch or listen to something: what is in the title is no fault of this PC, even when it reads like one.
+    'play the song my computer crashes',
+    'can you play a song called my pc keeps restarting',
+    'please watch the video my laptop blue screens',
+    'listen to the album my computer restarted by itself',
+    // A game or a video that crashes is not the PC (the machine has to be the one that does it).
+    'the game crashed',
+    'my game keeps crashing',
+    // The words of a title or a subject, with no fault of this PC in them.
+    'i love the song blue screen',
+    'a movie with a blue screen of death in it',
+    'a computer crash course for beginners',
     '',
   ])('is not one for the doctor: %j', (text) => {
     expect(wantsEvents(text), text).toBe(false);
@@ -385,5 +410,165 @@ describe('a request about what starts with Windows or a PC that is slow to start
     const text = random.text(0, 60, TROUBLE);
     expect(() => wantsStartup(text)).not.toThrow();
     expect(typeof wantsStartup(text)).toBe('boolean');
+  });
+});
+
+// DO-10: a code that Windows showed, and the user asks what it means.
+describe('a request to be told what an error code means', () => {
+  it.each([
+    'what does error 0x80070005 mean',
+    'what is 0x80070005',
+    'explain error code 0xc0000005',
+    'windows update failed with 0x8024402c',
+    'i got 0x800f0922 how do i fix it',
+    'what does error 1603 mean',
+    'what is ERROR_ACCESS_DENIED',
+    'what does DPC_WATCHDOG_VIOLATION mean',
+    'what is stop code 0x133',
+    'what does event 41 kernel-power mean',
+    'help with error -2147024891',
+    'the installer says error code 1618',
+    'what does the status c000007b mean',
+    'what does status 5 mean',
+  ])('is one for the doctor: %j', (text) => {
+    expect(wantsErrorExplained(text), text).toBe(true);
+  });
+
+  it.each([
+    // A sum or a conversion, and a number that nothing says is an error.
+    'what is 0x1000 plus 0x20',
+    'convert 0x80070005 to decimal',
+    'what is 0x80070005 plus 1',
+    'what is 0x80070005 in decimal',
+    'what is 0xff',
+    'what is 0x10000',
+    'what does 0x12345 mean',
+    'what is 0x7fff in binary',
+    'what is 1603',
+    'what is 0x80',
+    // No code in it, or a code with no question.
+    'my pc is slow',
+    'what is the error in my code',
+    'what does event 41 mean',
+    'event 41 kernel-power',
+    'error code',
+    '0x80070005',
+    // What is not the doctor's.
+    'my phone shows error 0x80070005',
+    'my pc has a virus and shows error 0x80070005',
+    '',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsErrorExplained(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a code in it', () => {
+    const long =
+      'what does error 0x80070005 mean and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsErrorExplained(long)).toBe(false);
+    expect(wantsErrorExplained('what does error 0x80070005 mean')).toBe(true);
+  });
+
+  it('is its own request: it does not make a complaint about the PC of one, and a complaint is not one for it', () => {
+    expect(wantsDoctor('what does error 0x80070005 mean')).toBe(false);
+    expect(wantsErrorExplained('my computer is slow')).toBe(false);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsErrorExplained(text)).not.toThrow();
+    expect(typeof wantsErrorExplained(text)).toBe('boolean');
+  });
+});
+
+// DO-09: the services of Windows, asked about outright or through what runs on them.
+describe('a request about the services of Windows', () => {
+  it.each([
+    'which services failed',
+    'which services are not running',
+    'what services are stopped',
+    'check my services',
+    'list the stopped services',
+    'show me the windows services that failed',
+    'a service stopped unexpectedly',
+    'is the print spooler running',
+    'the print spooler keeps stopping',
+    'a stopped print spooler',
+    'a stuck print queue',
+    'dns client service is stopped',
+    'windows search is not working',
+    'wlan autoconfig service is missing',
+    // Printing, updates, sound and Bluetooth: what runs on a service of this PC.
+    "why won't my printer print",
+    'my printer is not printing',
+    "i can't print anything",
+    'the print queue is stuck',
+    'my printer is offline',
+    'windows update is stuck',
+    'windows update keeps failing',
+    "windows update won't install",
+    'why is windows update not working',
+    'why is there no sound',
+    'my sound is not working',
+    'the audio stopped working on my pc',
+    "i can't hear anything",
+    'bluetooth is not working',
+    "my bluetooth won't connect",
+    'bluetooth keeps disconnecting',
+    'my pc clock is wrong',
+  ])('is for the doctor: %j', (text) => {
+    expect(wantsServices(text), text).toBe(true);
+    expect(wantsDoctor(text), text).toBe(true);
+  });
+
+  it.each([
+    // An order, a plain question, and a look-up.
+    'open services',
+    'restart the print spooler',
+    'restart the print spooler service that stopped',
+    'start the windows update service',
+    'start the windows update service that is not running',
+    'please stop the print spooler it keeps failing',
+    'turn on bluetooth',
+    'run windows update',
+    'check windows for updates',
+    'install windows updates',
+    'print this document',
+    'what is a service',
+    'what is the print spooler',
+    'play some music',
+    // Another device than this PC.
+    'my phone bluetooth is not working',
+    'the tv has no sound',
+    'my iphone will not update',
+    // Words that have nothing to do with it.
+    'customer reviews are good',
+    'the printer is out of ink',
+    'i do not need to print this',
+    'turn the sound up',
+    'my printer is on the desk',
+    // A trouble that is said far from the part of Windows that it could be about is about something else.
+    'the printer is next to the window in the long hall and it is stuck',
+    'a long service at the church',
+    '',
+    '   ',
+  ])('is not one for the doctor: %j', (text) => {
+    expect(wantsServices(text), text).toBe(false);
+  });
+
+  it('is not taken for a request by a long text that has a word of it, or by a request that is about a virus', () => {
+    const long =
+      'my printer is not printing and I wrote a long email to my boss about the report that I have to finish by tomorrow morning at nine';
+    expect(long.split(/\s+/).length).toBeGreaterThan(24);
+    expect(wantsServices(long)).toBe(false);
+    expect(wantsServices('my printer is not printing')).toBe(true);
+    expect(wantsServices('a virus stopped my services')).toBe(false);
+    expect(wantsServices('which services stopped')).toBe(true);
+  });
+
+  property('never throws, whatever is said', (random) => {
+    const text = random.text(0, 60, TROUBLE);
+    expect(() => wantsServices(text)).not.toThrow();
+    expect(typeof wantsServices(text)).toBe('boolean');
   });
 });

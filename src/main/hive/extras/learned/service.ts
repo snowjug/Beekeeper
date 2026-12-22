@@ -13,6 +13,7 @@ import {
   type LearnedResult,
   type LearnedView,
   type Outcome,
+  type TidyResult,
 } from '@shared/hive/extras/learned';
 import {
   browserSuggestion,
@@ -21,6 +22,21 @@ import {
   withBrowserDeclined,
   withoutPref,
 } from '@shared/hive/extras/prefs';
+import {
+  consolidate,
+  logWithout,
+  NOTHING_DONE,
+  tidyDue,
+  type TidyDone,
+} from '@shared/hive/extras/tidy';
+import {
+  dueNow,
+  noSuggestions,
+  withAnswer,
+  withShown,
+  type NotDue,
+  type SuggestionAnswer,
+} from '@shared/hive/extras/suggest';
 import { noUsage, withoutApp, withoutFolder } from '@shared/hive/extras/usage';
 import type { SealedRefusal, SealedResult, SealedStore } from '../sealed/store';
 
@@ -28,6 +44,8 @@ import type { SealedRefusal, SealedResult, SealedStore } from '../sealed/store';
 function refusalOf(reason: SealedRefusal): LearnedRefusal {
   switch (reason) {
     case 'private':
+    case 'off':
+    case 'stale':
     case 'not-found':
     case 'full':
     case 'locked':
@@ -44,6 +62,34 @@ function refusalOf(reason: SealedRefusal): LearnedRefusal {
 function resultOf<R>(result: SealedResult<R>): LearnedResult {
   if (!result.ok) return { ok: false, reason: refusalOf(result.reason) };
   return result.leftover === true ? { ok: true, leftover: true } : { ok: true };
+}
+
+/** What the page asks to forget: a part of what was learned, or all of it. */
+export type ForgottenPart = 'outcomes' | 'usage' | 'prefs' | 'log' | 'suggestions' | 'all';
+
+/** The document without this part of it. */
+function withoutPart(file: LearnedFile, what: Exclude<ForgottenPart, 'all'>): LearnedFile {
+  switch (what) {
+    case 'outcomes':
+      return {
+        ...file,
+        outcomes: [],
+        rollups: [],
+        log: logWithout(file.log, ['folded', 'expired-months']),
+      };
+    case 'usage':
+      return {
+        ...file,
+        ...noUsage(),
+        log: logWithout(file.log, ['expired-apps', 'expired-picks', 'expired-folders']),
+      };
+    case 'prefs':
+      return { ...file, prefs: [] };
+    case 'log':
+      return { ...file, log: [] };
+    case 'suggestions':
+      return { ...file, suggestions: noSuggestions() };
+  }
 }
 
 /** What the page asks to forget one of: an app, by its kind and key, or a folder, by its place and the names on its path. */
@@ -81,12 +127,24 @@ function refusalOfMemory(reason: string): LearnedRefusal {
       return 'read-only';
     case 'private':
       return 'private';
+    // A write that may or may not have been made is not told as one that was not, and a write that was not made says so.
+    case 'unknown-outcome':
+      return 'unknown-outcome';
+    case 'write-failed':
+      return 'write-failed';
     default:
       return 'memory-refused';
   }
 }
 
+/** What a look at whether Beekeeper may point out that it noticed something comes to: it may, with the ticket that what follows is bound to, or why it may not. */
+export type SuggestionCheck =
+  { ok: true; ticket: number } | { ok: false; why: NotDue | 'off' | 'private' | 'unavailable' };
+
 export class LearnedService {
+  /** The tidying that is under way: whoever asks for another meanwhile is given this one. */
+  private tidying: Promise<TidyResult> | null = null;
+
   constructor(
     private readonly store: SealedStore<LearnedFile>,
     private readonly deps: LearnedServiceDeps = {},
@@ -116,7 +174,14 @@ export class LearnedService {
     const view = this.store.view();
     const browser = this.deps.browser;
     return learnedViewOf(
-      { state: view.state, enabled: view.enabled, private: view.private, problem: view.problem },
+      {
+        state: view.state,
+        enabled: view.enabled,
+        private: view.private,
+        problem: view.problem,
+        // After the look above, which tries again to remove an older copy.
+        leftover: this.store.leftover(),
+      },
       view.value,
       {
         browserOf: (name) => browser?.browserOf(name) ?? null,
@@ -124,23 +189,20 @@ export class LearnedService {
         browserKnown: browser === undefined || !['unknown', 'off'].includes(browser.state()),
         suggest: view.enabled,
       },
+      this.now(),
     );
   }
 
   /**
-   * Forgets the outcomes of tasks, the counters of use, what the user decided of the preferences, or everything. What was begun before it (a task that has not ended, an app that is being
-   * started) is not recorded after it.
+   * Forgets the outcomes of tasks (the totals of the months that were folded with them), the counters of use, what the user decided of the preferences, the log of the tidying, what is kept of
+   * the pointing out in the bar, or everything. What was begun before it (a task that has not ended, an app that is being started, an offer in the bar) is not recorded after it. What is
+   * forgotten leaves no line of the log that says how much of it there was: the lines of a part go with the part.
    */
-  async forget(what: 'outcomes' | 'usage' | 'prefs' | 'all'): Promise<LearnedResult> {
+  async forget(what: ForgottenPart): Promise<LearnedResult> {
     if (what === 'all') return resultOf(await this.store.forgetAll());
     return resultOf(
       await this.store.forgetSome((file) => {
-        const next: LearnedFile =
-          what === 'outcomes'
-            ? { ...file, outcomes: [] }
-            : what === 'prefs'
-              ? { ...file, prefs: [] }
-              : { ...file, ...noUsage() };
+        const next = withoutPart(file, what);
         return JSON.stringify(next) === JSON.stringify(file)
           ? { kind: 'same', result: undefined }
           : { kind: 'write', next, result: undefined };
@@ -234,9 +296,110 @@ export class LearnedService {
     try {
       kept = await browser.remember(found.value);
     } catch {
-      return { ok: false, reason: 'memory-refused' };
+      // A memory that fails while it keeps something does not say whether it did.
+      return { ok: false, reason: 'unknown-outcome' };
     }
     return kept.ok ? { ok: true } : { ok: false, reason: refusalOfMemory(kept.reason) };
+  }
+
+  /**
+   * Whether a day has passed since what was learned was tidied, for the daily look. Nothing is read while learning is off or in a private session, and nothing but the document of what was
+   * learned is read at all: the memory that the user asked Beekeeper to keep is not asked.
+   */
+  tidyDue(): boolean {
+    const mode = this.store.mode();
+    if (!mode.enabled || mode.private) return false;
+    const view = this.store.view();
+    return view.state === 'ready' && tidyDue(view.value, this.now());
+  }
+
+  /**
+   * Tidies what was learned: tasks that ended long ago are folded into the totals of their months, and counters that were not used for a long time are forgotten (`consolidate`). It is the
+   * program's own bookkeeping, as recording is: refused while learning is off and in a private session, and not made when something was forgotten, or the switch or a private session changed,
+   * after it was asked for (it takes the ticket then). The daily one (`scheduled`) asks again whether it is due when its turn comes. Whoever asks while one is under way is given that one.
+   */
+  tidy(options: { scheduled?: boolean } = {}): Promise<TidyResult> {
+    if (this.tidying !== null) return this.tidying;
+    const run = this.tidyNow(options.scheduled === true).finally(() => {
+      this.tidying = null;
+    });
+    this.tidying = run;
+    return run;
+  }
+
+  private async tidyNow(scheduled: boolean): Promise<TidyResult> {
+    const ticket = this.store.epoch;
+    const result = await this.store.record<TidyDone>((file) => {
+      const now = this.now();
+      if (scheduled && !tidyDue(file, now)) return { kind: 'same', result: { ...NOTHING_DONE } };
+      const tidied = consolidate(file, now);
+      return tidied.changed
+        ? { kind: 'write', next: tidied.file, result: tidied.did }
+        : { kind: 'same', result: tidied.did };
+    }, ticket);
+    if (!result.ok) return { ok: false, reason: refusalOf(result.reason) };
+    return result.leftover === true
+      ? { ok: true, did: result.result, leftover: true }
+      : { ok: true, did: result.result };
+  }
+
+  /**
+   * Whether Beekeeper may point out now that it noticed something about apps (ME-14), and the ticket that the offer is bound to. Nothing is read while learning is off or in a private session, and
+   * nothing but the document of what was learned is read at all: not the memory that the user asked Beekeeper to keep, and not the browser. Nothing is written.
+   */
+  suggestionDue(): SuggestionCheck {
+    const mode = this.store.mode();
+    if (!mode.enabled) return { ok: false, why: 'off' };
+    if (mode.private) return { ok: false, why: 'private' };
+    const view = this.store.view();
+    if (view.state !== 'ready' && view.state !== 'absent') return { ok: false, why: 'unavailable' };
+    const file = view.value;
+    const due = dueNow(usageOf(file), file.prefs, file.suggestions, this.now());
+    return due === true ? { ok: true, ticket: this.store.epoch } : { ok: false, why: due };
+  }
+
+  /**
+   * The card was shown: the time is kept, so that it does not come too often. It is the program's own bookkeeping, as recording is (refused while learning is off and in a private session, and
+   * when the ticket is stale, or `also` says no: the switch of the pointing out, which this knows nothing of), and it is made only when pointing out is still due in the turn of the change: what
+   * the user decided in the meantime is not pointed out.
+   */
+  async recordShown(ticket: number, also?: () => boolean): Promise<LearnedResult> {
+    return resultOf(
+      await this.store.record(
+        (file) => {
+          const now = this.now();
+          if (dueNow(usageOf(file), file.prefs, file.suggestions, now) !== true) {
+            return { kind: 'refuse', reason: 'stale' };
+          }
+          return {
+            kind: 'write',
+            next: { ...file, suggestions: withShown(file.suggestions, now) },
+            result: undefined,
+          };
+        },
+        ticket,
+        also,
+      ),
+    );
+  }
+
+  /** What the user answered to the card (ME-14): the program's own bookkeeping as `recordShown` is, bound to the same ticket. It changes nothing that was learned or decided. */
+  async recordAnswer(
+    answer: SuggestionAnswer,
+    ticket: number,
+    also?: () => boolean,
+  ): Promise<LearnedResult> {
+    return resultOf(
+      await this.store.record(
+        (file) => ({
+          kind: 'write',
+          next: { ...file, suggestions: withAnswer(file.suggestions, answer, this.now()) },
+          result: undefined,
+        }),
+        ticket,
+        also,
+      ),
+    );
   }
 
   /** Forgets one app or one folder that is counted, and, as `forget` does, voids what was begun before it. A thing that is not counted any more (it was forgotten somewhere else) is told as `not-found`. */

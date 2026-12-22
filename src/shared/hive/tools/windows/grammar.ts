@@ -2,7 +2,7 @@
  * The words that ask for windows to be arranged (TO-10): "snap this window left", "maximize this window", "move this window to my other monitor", "tile my windows", "put chrome and
  * notepad side by side", "put my windows back". Read by rules, with no model. Pure: the text is the words of the user, already in lower case, and what comes out is what is asked of which windows.
  */
-import type { ArrangeRequest, Operation, Snap, Subject, Tile } from './types';
+import type { ArrangeRequest, MonitorTarget, Operation, Snap, Subject, Tile } from './types';
 
 export type ParsedArrange = { kind: 'arrange'; request: ArrangeRequest } | { kind: 'undo' };
 
@@ -127,6 +127,16 @@ const MINIMIZE_ALL =
 const MONITOR = new RegExp(
   String.raw`^(?:move|send|put|throw|push|take)\s+${THIS_WINDOW}\s+to\s+(?:my\s+|the\s+)?(?:(other|next|previous|last|second|left|right)\s+)?(?:monitor|screen|display)$`,
 );
+/** The monitor that a word names: "other" is the next one, as is no word at all ("to my monitor"). */
+const MONITOR_NAMED: Readonly<Record<string, MonitorTarget>> = {
+  other: 'next',
+  next: 'next',
+  previous: 'previous',
+  left: 'left',
+  right: 'right',
+  second: 'second',
+  last: 'last',
+};
 const TILE_ALL = new RegExp(
   String.raw`^(?:tile|arrange|organi[sz]e|line\s+up|lay\s+out)\s+(?:all\s+(?:of\s+)?)?(?:my\s+|the\s+)?(?:open\s+)?(?:windows|apps|programs)(?:\s+${TILE_PHRASE})?$`,
 );
@@ -144,7 +154,7 @@ export function parseArrange(text: string): ParsedArrange | null {
   const monitor = MONITOR.exec(words);
   if (monitor !== null) {
     const which = monitor[1];
-    const to = which === 'previous' || which === 'last' || which === 'left' ? 'previous' : 'next';
+    const to = (which === undefined ? undefined : MONITOR_NAMED[which]) ?? 'next';
     return arrange({ kind: 'monitor', to }, { kind: 'this' });
   }
 

@@ -4,6 +4,7 @@ import {
   changeCard,
   clearedCard,
   clearWords,
+  deletedNotFromDiskCard,
   failureCard,
   listCards,
   refusalCard,
@@ -40,6 +41,8 @@ const LIST = [
 const SEARCH = [
   /^(?:find|search\s+for|look\s+for|look\s+up)\s+(.+?)\s+in\s+(?:my\s+|the\s+)?clipboard(?:\s+history)?$/,
   /^search\s+(?:my\s+|the\s+)?clipboard(?:\s+history)?\s+for\s+(.+)$/,
+  // "clipboard history search for invoice": the form that the docs and the checklist of Windows give.
+  /^(?:my\s+|the\s+)?clipboard(?:\s+history)?\s+(?:search\s+for|find)\s+(.+)$/,
 ] as const;
 const RECOPY = [
   new RegExp(String.raw`^copy\s+${ITEM}(?:\s+(?:again|back))?${FROM_HISTORY}$`),
@@ -156,12 +159,27 @@ export const clipboardHistoryCommand = defineCommand<Slots>({
       };
     }
 
+    if (slots.action === 'delete') {
+      const removed = await history.remove(refOf(slots.number));
+      if (!removed.ok) return { cards: [failureCard(ctx, removed.reason)], failed: true };
+      // An item that could not be taken off the disk is said not to be gone for good, and the bar stays for the person to read it.
+      if (!removed.onDisk) {
+        return {
+          cards: [deletedNotFromDiskCard(ctx, removed.value)],
+          speech: 'Deleted, but the file on the disk could not be updated.',
+        };
+      }
+      return {
+        cards: [changeCard(ctx, 'deleted', removed.value)],
+        speech: CHANGES.delete[1],
+        autoCloseMs: 2500,
+      };
+    }
+
     const outcome =
       slots.action === 'recopy'
         ? await history.recopy(refOf(slots.number), ctx.signal)
-        : slots.action === 'delete'
-          ? history.remove(refOf(slots.number))
-          : history.pin(refOf(slots.number), slots.action === 'pin');
+        : history.pin(refOf(slots.number), slots.action === 'pin');
     if (!outcome.ok) return { cards: [failureCard(ctx, outcome.reason)], failed: true };
     const [change, said] = CHANGES[slots.action];
     return {

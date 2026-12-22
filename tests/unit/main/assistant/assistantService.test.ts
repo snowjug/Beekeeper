@@ -4,6 +4,7 @@ import { resolve } from 'node:path';
 import type { HistoryEntry } from '@shared/cards';
 import { wantsAction } from '@shared/hive/intent';
 import { taskCardOf, taskStatusOf, type TaskStatus, type TaskView } from '@shared/hive/task';
+import type { StreamEvent } from '@shared/ipc/types';
 import { DEFAULT_SETTINGS, SettingsSchema } from '@shared/settings';
 import { allCommands, createCommandEngine } from '@main/commands';
 import {
@@ -90,7 +91,7 @@ function setup(
   };
   const logger = createFakeLogger();
   const emitStream = vi.fn();
-  const settings = SettingsSchema.parse({
+  const first = SettingsSchema.parse({
     ai: {
       useAzureOpenAi: options.ai ?? false,
       ...(options.localOnly === undefined ? {} : { localOnly: options.localOnly }),
@@ -98,6 +99,8 @@ function setup(
     privacy: { saveHistory: options.history ?? true },
     guardian: { readOnly: options.readOnly ?? false },
   });
+  // The program replaces the settings with a new object when they change (a patch is applied to a copy), so a test that changes them does it by `replaceSettings`.
+  let settings = first;
   let counter = 0;
   const service = new AssistantService({
     engine: createCommandEngine({ modules: allCommands, logger }),
@@ -120,7 +123,18 @@ function setup(
   }));
   // "copy that" and "say that again" ask for the last answer: the real UI bridge gives them the service's.
   services.ui.getLastAnswerText.mockImplementation(() => service.getLastAnswerText());
-  return { service, services, historyAdd, emitStream, logger, effects, settings };
+  return {
+    service,
+    services,
+    historyAdd,
+    emitStream,
+    logger,
+    effects,
+    settings: first,
+    replaceSettings: (next: typeof first): void => {
+      settings = next;
+    },
+  };
 }
 
 describe('AssistantService.submit', () => {
@@ -240,6 +254,249 @@ describe('AssistantService.submit', () => {
       await submitting;
       expect(historyAdd).toHaveBeenCalledOnce();
       expect(service.getTurns()).toHaveLength(1);
+    });
+
+    it('is not saved to the history when what was said so far was forgotten while it ran (a Clear of the history), though no session is private', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd } = setup({ forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      service.forgetConversation();
+      release();
+      const result = await submitting;
+      expect(result.cards.length).toBeGreaterThan(0);
+      expect(historyAdd).not.toHaveBeenCalled();
+      expect(service.getTurns()).toEqual([]);
+      expect(service.getLastAnswerText()).toBeNull();
+    });
+
+    it('is not saved to the history when the user switched the history off while it ran (c-sec 010246 F1)', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd, replaceSettings } = setup({ forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: false } }));
+      release();
+      await submitting;
+      expect(historyAdd).not.toHaveBeenCalled();
+      expect(service.getTurns()).toHaveLength(1);
+      expect(service.getTurns()[0]).not.toHaveProperty('historyId');
+    });
+
+    it('is not saved to the history when it was asked while the history was off and the user switched it on while it ran: what was asked with the history off was asked for that', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd, replaceSettings } = setup({ forecast, history: false });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: true } }));
+      release();
+      await submitting;
+      expect(historyAdd).not.toHaveBeenCalled();
+      expect(service.getTurns()[0]).not.toHaveProperty('historyId');
+    });
+
+    it('is not saved to the history when the user switched the history off and on again while it ran, and the requests after it are saved as they were (c-sec 024705 F1)', async () => {
+      const { forecast, release } = slowWeather();
+      const { service, historyAdd, replaceSettings } = setup({ forecast });
+      const submitting = service.submit('what is the weather in Paris', 'text');
+      await flush();
+      // Told by whoever changes the settings, at each turn of the switch.
+      replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: false } }));
+      service.historySwitched();
+      replaceSettings(SettingsSchema.parse({ privacy: { saveHistory: true } }));
+      service.historySwitched();
+      release();
+      await submitting;
+      expect(historyAdd).not.toHaveBeenCalled();
+      // What was said stays in the short context of the conversation: only the saving is withdrawn.
+      expect(service.getTurns()).toHaveLength(1);
+      expect(service.getTurns()[0]).not.toHaveProperty('historyId');
+
+      await service.submit('calculate 2 + 2', 'text');
+      expect(historyAdd).toHaveBeenCalledOnce();
+      expect(historyAdd).toHaveBeenCalledWith(expect.objectContaining({ text: 'calculate 2 + 2' }));
+    });
+  });
+
+  describe('the answer that is being written, and the rows of the history that are deleted', () => {
+    /** An answer of a model that the test writes, a piece at a time, after the request has been answered with its card. */
+    function writing() {
+      let emit: (event: StreamEvent) => void = () => undefined;
+      let finish: () => void = () => undefined;
+      const finished = new Promise<void>((resolve) => {
+        finish = resolve;
+      });
+      const streamer: AnswerStreamer = {
+        isConfigured: () => true,
+        modelName: () => 'fake',
+        stream: (_request, _signal, observed) => {
+          emit = observed;
+          return finished;
+        },
+      };
+      return {
+        streamer,
+        emit: (event: StreamEvent) => emit(event),
+        finish: () => finish(),
+        finished,
+      };
+    }
+    const flush = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
+
+    it('is not written back into "copy that" by the next piece, when the row of its request is deleted while it is being written (c-adv 005826 F1)', async () => {
+      const model = writing();
+      const { service, historyAdd } = setup({ streamer: model.streamer });
+      let next = 0;
+      historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      const result = await service.submit('explain the northern lights', 'text');
+      const cardId = result.cards[0]?.id ?? '';
+      model.emit({ cardId, delta: 'The answer that is deleted' });
+      expect(service.getLastAnswerText()).toBe('The answer that is deleted');
+
+      expect(service.forgetHistory(['row-1'])).toBe(1);
+      expect(service.getLastAnswerText()).toBeNull();
+      model.emit({ cardId, delta: ' is still being written.' });
+
+      expect(service.getLastAnswerText()).toBeNull();
+      model.finish();
+      await model.finished;
+    });
+
+    it('goes on writing into "copy that" when the row that is deleted is another request: only the answer of a deleted row is withdrawn', async () => {
+      const model = writing();
+      const { service, historyAdd } = setup({ streamer: model.streamer });
+      let next = 0;
+      historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      const result = await service.submit('explain the northern lights', 'text');
+      const cardId = result.cards[0]?.id ?? '';
+      model.emit({ cardId, delta: 'Light from the sun' });
+      expect(service.forgetHistory(['row-9', 'nobody'])).toBe(0);
+      model.emit({ cardId, delta: ' meets the air.' });
+      expect(service.getLastAnswerText()).toBe('Light from the sun meets the air.');
+      model.finish();
+      await model.finished;
+    });
+
+    it('is not made the last answer by a request that began before what was said was forgotten, though the memory let it go on after that (the generation is the one that the request took first)', async () => {
+      const model = writing();
+      let release: (answer: MemoryAnswer | null) => void = () => undefined;
+      const pending = new Promise<MemoryAnswer | null>((resolve) => {
+        release = resolve;
+      });
+      const { service, historyAdd } = setup({
+        streamer: model.streamer,
+        memory: { answer: () => pending },
+      });
+      const submitting = service.submit('remember that my cat is Mo', 'text');
+      await flush();
+      service.forgetConversation();
+      release(null);
+      const result = await submitting;
+      const cardId = result.cards[0]?.id ?? '';
+      model.emit({ cardId, delta: 'An answer of a request from before the clear' });
+
+      expect(service.getLastAnswerText()).toBeNull();
+      expect(historyAdd).not.toHaveBeenCalled();
+      model.finish();
+      await model.finished;
+    });
+  });
+
+  describe('the turns and the rows of the history (ME-03: a request that is deleted is forgotten whole)', () => {
+    /** A history that gives each row a name of its own, as the real one does. */
+    function numbered() {
+      const world = setup();
+      let next = 0;
+      world.historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      return world;
+    }
+
+    it('ties the turn of a request to the row that the history made for it, and to none when no row was made', async () => {
+      const world = numbered();
+      await world.service.submit('calculate 1 + 1', 'text');
+      expect(world.service.getTurns()[0]).toMatchObject({ historyId: 'row-1' });
+
+      const off = setup({ history: false });
+      await off.service.submit('calculate 1 + 1', 'text');
+      expect(off.service.getTurns()).toHaveLength(1);
+      expect(off.service.getTurns()[0]).not.toHaveProperty('historyId');
+
+      const inPrivate = setup({ isPrivate: () => true });
+      await inPrivate.service.submit('calculate 1 + 1', 'text');
+      expect(inPrivate.service.getTurns()).toHaveLength(1);
+      expect(inPrivate.service.getTurns()[0]).not.toHaveProperty('historyId');
+    });
+
+    it('drops the turns of the rows that were deleted and says how many, and drops the last answer only when it is the answer of a row that was deleted', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 1 + 1', 'text');
+      await service.submit('calculate 2 + 2', 'text');
+      await service.submit('calculate 3 + 3', 'text');
+      // The middle request is deleted: its turn goes, and the answer that "copy that" holds is the last request's, which stays.
+      expect(service.forgetHistory(['row-2'])).toBe(1);
+      expect(service.getTurns().map((turn) => turn.text)).toEqual([
+        'calculate 1 + 1',
+        'calculate 3 + 3',
+      ]);
+      expect(service.getLastAnswerText()).toContain('6');
+      // The last request is deleted: its answer goes with it.
+      expect(service.forgetHistory(['row-3'])).toBe(1);
+      expect(service.getLastAnswerText()).toBeNull();
+      // What is asked after that is as it always was.
+      await service.submit('calculate 4 + 4', 'text');
+      expect(service.getTurns()).toHaveLength(2);
+      expect(service.getLastAnswerText()).toContain('8');
+    });
+
+    it('forgets the answer of a request that is deleted after its turn has left the five that are kept: the answer is of the row, and not of the turn (c-adv 005826 F1, c-cor 013234 F1)', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 15% of 2400', 'text');
+      const row = service.getTurns()[0]?.historyId ?? '';
+      expect(row).not.toBe('');
+      // Requests that have no answer text leave the answer that is held where it was, while the turns move on.
+      for (let n = 0; n < 5; n += 1) await service.submit('open notepad', 'text');
+      expect(service.getTurns().some((turn) => turn.historyId === row)).toBe(false);
+      expect(service.getLastAnswerText()).toContain('360');
+
+      expect(service.forgetHistory([row])).toBe(0);
+
+      expect(service.getLastAnswerText()).toBeNull();
+    });
+
+    it('keeps the answer of another request when the one that is deleted has no answer, and keeps the answer of a request that was not saved', async () => {
+      let privateOn = true;
+      const { service, historyAdd } = setup({ isPrivate: () => privateOn });
+      let next = 0;
+      historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      // Asked in a private session: no row, so nothing in the history can name its answer.
+      await service.submit('calculate 15% of 2400', 'text');
+      privateOn = false;
+      await service.submit('open notepad', 'text');
+      expect(service.forgetHistory(['row-1'])).toBe(1);
+      expect(service.getLastAnswerText()).toContain('360');
+    });
+
+    it('leaves the turns and the last answer alone when none of them is of a row that was deleted (a row that is no turn, or is not there)', async () => {
+      const { service } = numbered();
+      await service.submit('calculate 1 + 1', 'text');
+      const before = service.getLastAnswerText();
+      expect(before).not.toBeNull();
+      expect(service.forgetHistory(['row-9', 'nothing'])).toBe(0);
+      expect(service.forgetHistory([])).toBe(0);
+      expect(service.getTurns()).toHaveLength(1);
+      expect(service.getLastAnswerText()).toBe(before);
+    });
+
+    it('never takes a turn that has no row (made while the history was off or the session was private), and counts a row that is named twice once', async () => {
+      let privateOn = true;
+      const { service, historyAdd } = setup({ isPrivate: () => privateOn });
+      let next = 0;
+      historyAdd.mockImplementation((entry) => ({ id: `row-${(next += 1)}`, ...entry }));
+      await service.submit('calculate 1 + 1', 'text');
+      privateOn = false;
+      await service.submit('calculate 2 + 2', 'text');
+      expect(service.forgetHistory(['row-1', 'row-1', 'undefined', ''])).toBe(1);
+      expect(service.getTurns().map((turn) => turn.text)).toEqual(['calculate 1 + 1']);
     });
   });
 
@@ -1381,6 +1638,22 @@ describe('requests to the memory', () => {
     expect(historyAdd).not.toHaveBeenCalled();
   });
 
+  it('does not save a request that goes on to the commands when what was said so far was forgotten while the memory looked at it (a Clear of the history)', async () => {
+    let release: (answer: MemoryAnswer | null) => void = () => undefined;
+    const pending = new Promise<MemoryAnswer | null>((resolve) => {
+      release = resolve;
+    });
+    const { service, historyAdd } = withMemory(() => pending);
+    const submitting = service.submit('remember that my cat is Mo', 'text');
+    await flush();
+    service.forgetConversation();
+    // It is not for the memory after all, and goes on: it began before the clear, so what it comes to is no part of what follows.
+    release(null);
+    await submitting;
+    expect(historyAdd).not.toHaveBeenCalled();
+    expect(service.getTurns()).toEqual([]);
+  });
+
   it('asks the memory about what is said to it, and about nothing else', async () => {
     const { service, asked } = withMemory();
     for (const words of ['calculate 15% of 2400', 'what time is it', 'open notepad', 'stop']) {
@@ -1568,6 +1841,21 @@ describe('helpers', () => {
         },
       ]),
     ).toBe('Done. Opened');
+    // A card that says why it did what it did keeps the why out of the list: it says what the card names it to say.
+    expect(
+      summarizeCards([
+        {
+          kind: 'status',
+          id: '1',
+          createdAt: 0,
+          tone: 'success',
+          icon: 'app',
+          title: 'Opening Notes',
+          detail: 'You chose it for \u201Cnote\u201D.',
+          summary: 'Opening Notes',
+        },
+      ]),
+    ).toBe('Opening Notes');
     const long = 'word '.repeat(60);
     const summary = summarizeCards([{ kind: 'text', id: '1', createdAt: 0, markdown: long }]);
     expect(summary.length).toBeLessThanOrEqual(120);

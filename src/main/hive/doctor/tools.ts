@@ -6,7 +6,10 @@
  * decided by code when the offer was made, and the question that the user answers is made from that offer and not from anything that a model said. `check_network`
  * reads what Windows knows of the connection and sends nothing; `test_internet` asks a Microsoft address and is there only while the user has the internet checks on;
  * `check_events` reads the counts and times of a fixed list of events of the System log of Windows, and nothing that a record says; `check_startup` reads which programs start when the user signs
- * in (the names, never a command) and whether Windows has them on, and advises only.
+ * in (the names, never a command) and whether Windows has them on, advises, and offers to turn off the entries of the user's own list that start a program of a closed table (a fix that
+ * `apply_fix` takes up by its id, like any other: the user is asked, and what is told after is what was verified). `check_services` reads whether each of a closed table of the services of
+ * Windows runs and how it is set to start, and how often the Service Control Manager recorded trouble with one of them: it names no service that is not in the table, starts, stops and
+ * changes nothing, and its one argument is a part of Windows from a closed list.
  */
 import { z } from 'zod';
 import type { CommandResult, TextCard } from '@shared/cards';
@@ -15,14 +18,22 @@ import {
   describeDiagnosis,
   describeNoCheck,
   describeNotRead,
+  describeNotReadServices,
   describeNotReadStartup,
   describeNotTested,
   describeRefusal,
 } from '@shared/hive/doctor/describe';
-import { FIX_KINDS, FIX_SPECS } from '@shared/hive/doctor/fixes';
-import { asksWhatUses, wantsDoctor } from '@shared/hive/doctor/intent';
+import { FIX_KINDS, FIX_SPECS, guardedProgram } from '@shared/hive/doctor/fixes';
+import {
+  asksWhatUses,
+  wantsDoctor,
+  wantsErrorExplained,
+  wantsNetwork,
+} from '@shared/hive/doctor/intent';
+import { explainError } from '@shared/hive/doctor/errors';
 import type { ApplyRefusal, ProposalStatus } from '@shared/hive/doctor/fixes';
 import { INTERNET_CHECK_HOST } from '@shared/hive/doctor/readings';
+import { SERVICE_TOPICS } from '@shared/hive/doctor/services';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
@@ -36,6 +47,8 @@ export const NETWORK_TOOL = 'check_network';
 export const INTERNET_TOOL = 'test_internet';
 export const EVENTS_TOOL = 'check_events';
 export const STARTUP_TOOL = 'check_startup';
+export const EXPLAIN_TOOL = 'explain_error';
+export const SERVICES_TOOL = 'check_services';
 
 /** The ids that an offer is given: "f" and a number. What a model may send is no more than that. */
 const FIX_ID = /^f\d{1,4}$/;
@@ -50,10 +63,15 @@ export interface DoctorToolsDeps {
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
 const CheckSlots = z.object({ scope: z.string().min(1) }).strict();
-/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The checks of the system log and of the startup entries are given nothing either: the places, the days and what is read are fixed. */
+/** The check of the network is given nothing to look at: it looks at this PC's own connection and at nothing else. The check of the system log is given nothing either: the places, the days and what is read are fixed. */
 const NetworkSlots = z.object({}).strict();
 const EventsSlots = z.object({}).strict();
-const StartupSlots = z.object({}).strict();
+/** The code that the user wrote, as a short text: what is made of it (a code of the table or nothing) is decided by code, and no word of it is told again. */
+const ErrorCode = z.string().min(1).max(160);
+const ExplainSlots = z.object({ code: ErrorCode }).strict();
+/** The part of Windows that a check of the services is about: a word of a closed list, and never the name of a service. */
+const SERVICE_PARTS = ['all', ...SERVICE_TOPICS] as const;
+const ServicesSlots = z.object({ topic: z.enum(SERVICE_PARTS) }).strict();
 const ApplySlots = z
   .object({
     scope: z.string().min(1),
@@ -133,7 +151,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   const testInternet = defineTool({
     name: INTERNET_TOOL,
-    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on.`,
+    description: `Test whether this PC reaches the internet, and where it stops. It asks the router to answer, looks up the name of a Microsoft test address (${INTERNET_CHECK_HOST}, the one that Windows itself uses to tell whether it is online) and fetches a small page of it, and says what looks wrong (a router that does not answer, names that cannot be looked up, a sign-in page in the way, an internet that cannot be reached, a connection that is slow) with the evidence under each finding, together with what check_network says. Nothing of the user is sent, and nothing is changed. Use it after check_network when the user says that the internet is slow or does not work and nothing there explains it. It is there only while the user has the internet checks switched on, and only for a request about the connection.`,
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {
@@ -182,7 +200,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const checkStartup = defineTool({
     name: STARTUP_TOOL,
     description:
-      'Look at which programs start when the user signs in to Windows, and say which of them the user may turn off if they do not need them. It reads the startup lists of this account and of all accounts and the two Startup folders: only the name of each entry, which program it starts when that is certain, and whether Windows has it turned on, never the command that it runs. Use it when the user says that the PC takes long to start or to boot, asks what starts with Windows, or asks about the startup programs or apps. It reads nothing else that starts with Windows (not scheduled tasks, services or Store apps). It sends nothing over the network and changes nothing, and it cannot turn an entry off: tell the user what it says, including that Task Manager (the Startup apps tab) and Settings > Apps > Startup have the switch. The user is asked before it looks.',
+      'Look at which programs start when the user signs in to Windows, and say which of them the user may turn off if they do not need them. It reads the startup lists of this account and of all accounts and the two Startup folders: only the name of each entry, which program it starts when that is certain, and whether Windows has it turned on, never the command that it runs. Use it when the user says that the PC takes long to start or to boot, asks what starts with Windows, or asks about the startup programs or apps. It reads nothing else that starts with Windows (not scheduled tasks, services or Store apps). The check itself sends nothing over the network and changes nothing. For a program of a short list of ones that are only a convenience (a music player, a game launcher, a chat or video-call app) that starts from the startup list of this account, it offers a fix that apply_fix carries out by its id (f1, f2 and so on): it turns that startup entry off, the way Task Manager does, deletes nothing, and the user can turn it back on. For everything else it cannot turn anything off: tell the user what it says, including that Task Manager (the Startup apps tab) and Settings > Apps > Startup have the switch. The user is asked before it looks.',
     args: z.object({}).strict(),
     plan: (_args, ctx) => {
       if (ctx.taskId === undefined) {
@@ -192,9 +210,50 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-startup',
-        slots: {},
+        slots: { scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
-        observationChars: 3500,
+        // The findings and the evidence, and up to eight fixes with what each will do: more than the usual short stretch, and all of it (a test holds the longest answer to this), so that what
+        // was not read is said at the end.
+        observationChars: 9000,
+      };
+    },
+  });
+
+  const checkServices = defineTool({
+    name: SERVICES_TOOL,
+    description:
+      'Look at the services of Windows, for when something that runs in the background does not work: Windows Update is stuck or keeps failing, there is no sound, a printer does not print, Wi-Fi or Bluetooth does not connect, the firewall or Defender seems off, or a service stopped or failed. Choose with "topic" the part of Windows that the complaint is about: updates, network, sound, printing, security (the firewall and Defender), system (the parts of Windows that should always run, the clock, search) or devices (Bluetooth, plug and play); leave it out, or say all, when that is not clear. For a fixed list of about thirty services of Windows (never any other) it reads whether each one runs and how it is set to start (by itself, when it is needed, or Disabled), which of the others it needs directly, and how many times in the last 7 days Windows recorded that a service did not start or ended unexpectedly. It tells what looks wrong, with the evidence under each finding (ids such as sv.wuauserv), and it names no service that is not in its list. It does not read what a service runs or the account that it runs as, sends nothing over the network and changes nothing: it cannot start, stop or enable a service, so tell the user what it says to do (the Services app, or restarting the PC). Most services start when they are needed, so a service that is stopped is no fault by itself, and a record of the log is the past: evidence, not proof of what is wrong now. The user is asked before it looks.',
+    args: z.object({ topic: z.enum(SERVICE_PARTS).optional() }).strict(),
+    plan: ({ topic }, ctx) => {
+      if (ctx.taskId === undefined) {
+        return { ok: false, message: 'The PC doctor can only be used inside a task.' };
+      }
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-services',
+        slots: { topic: topic ?? 'all' },
+        gate: { kind: 'system.inspect', summary: 'Check the services of Windows on this PC' },
+        // The findings and the states of the services that were asked about, and what was not read at the end (a test holds the longest answer to this).
+        observationChars: 11_000,
+      };
+    },
+  });
+
+  const explain = defineTool({
+    name: EXPLAIN_TOOL,
+    description:
+      'Say in plain words what an error code that Windows showed means, and what to try first. Give it the code as the user wrote it: a code in hex such as 0x80070005 or 0xC0000005, an error number such as 1603, the name of an error such as ERROR_ACCESS_DENIED or the name of a blue screen such as DPC_WATCHDOG_VIOLATION, or an event of the system log such as "event 41 Kernel-Power". Use it when the user pastes or reads out a code and asks what it means, or when a check of the doctor tells a code. It looks the code up in a fixed table of the codes that people meet most (the codes of failed updates and installs, of programs that stop, of drives that do not answer, of blue screens) and tells what it means; a code that is not in the table is told by what kind of code it is, and you may explain it from what you know of it if you say that it is from general knowledge and a guess for this PC. A code says what Windows could not do, and not why it happened on this PC: say so, and do not name a cause that the code does not give. It reads nothing of this PC, sends nothing over the network and changes nothing.',
+    args: z.object({ code: ErrorCode }).strict(),
+    plan: ({ code }) => {
+      if (!enabled()) return { ok: false, message: describeNoCheck('off') };
+      return {
+        ok: true,
+        command: 'doctor-explain',
+        slots: { code },
+        // A look-up in a table of the program: no permission of the PC is asked, and what the audit log says is fixed (the code that the user wrote is in no word of it).
+        gate: { kind: 'info.query', summary: 'Explain a Windows error code' },
+        observationChars: 2500,
       };
     },
   });
@@ -202,9 +261,9 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const applyFix = defineTool({
     name: APPLY_TOOL,
     description:
-      'Carry out one fix that check_pc offered, by its id (f1, f2 and so on). Only ids from the last check_pc work: never make one up, and never name a program. The user is always asked first. It then measures the PC again and says whether it helped. Tell the user what it says and nothing more: if it says that it did not help, or did not work, say so. If the user says no, do not try again.',
+      'Carry out one fix that check_pc or check_startup offered, by its id (f1, f2 and so on). Only ids from the last check work: never make one up, and never name a program or a startup entry. The user is always asked first. A fix from check_pc then measures the PC again and says whether it helped. Turning off a startup entry cannot be measured now (what it changes is the next sign-in), so it says only that the entry is turned off, and that another way of starting may still start the program. Tell the user what it says and nothing more: if it says that it did not help, or did not work, say so. If the user says no, do not try again.',
     args: z
-      .object({ fix: z.string().regex(FIX_ID, 'Use an id that check_pc gave, such as f1.') })
+      .object({ fix: z.string().regex(FIX_ID, 'Use an id that a check gave, such as f1.') })
       .strict(),
     plan: ({ fix }, ctx) => {
       if (ctx.taskId === undefined) {
@@ -231,7 +290,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
           summary: proposal.title,
           audit: spec.audit,
           detail: proposal.preview.join(' '),
-          target: { programs: [proposal.target.name.toLowerCase()] },
+          // The program as the rules for apps name it: a rule of the user for it ("never touch it") holds for the change of its startup entry as for closing it.
+          target: { programs: [guardedProgram(proposal.target)] },
         },
       };
     },
@@ -306,12 +366,36 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       706,
       'Check what starts with Windows',
       async (slots, ctx): Promise<CommandResult> => {
-        StartupSlots.parse(slots);
-        const result = await service.diagnoseStartup(ctx.signal);
+        const { scope } = CheckSlots.parse(slots);
+        const result = await service.diagnoseStartup(scope, ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
         const said = describeDiagnosis(result.diagnosis, 'startup');
         // What it did not read is said at its end, so that nobody tells the user that nothing else starts with Windows on a part of the places that Windows has.
         const text = `${said.text}\n\n${describeNotReadStartup()}`;
+        return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
+      },
+    ),
+    hidden('doctor-explain', 707, 'Explain an error code', (slots, ctx): Promise<CommandResult> => {
+      const { code } = ExplainSlots.parse(slots);
+      // A look-up in a table: nothing of the PC is read, and no word of what the user wrote comes back (a code of the table, or the shape of a number, is all that is told).
+      const said = explainError(code);
+      return Promise.resolve({
+        cards: [words(ctx, said.text)],
+        speech: said.speech,
+        stepNote: said.note,
+      });
+    }),
+    hidden(
+      'doctor-services',
+      708,
+      'Check the services of Windows',
+      async (slots, ctx): Promise<CommandResult> => {
+        const { topic } = ServicesSlots.parse(slots);
+        const result = await service.diagnoseServices(topic, ctx.signal);
+        if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
+        const said = describeDiagnosis(result.diagnosis, 'services');
+        // What it did not read, and what a stopped service means, are said at its end, so that nobody tells the user that a service that is not in the list is fine, or that a service that is stopped is broken.
+        const text = `${said.text}\n\n${describeNotReadServices(topic)}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
     ),
@@ -349,16 +433,29 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
 
   return {
     id: 'doctor',
-    tools: [checkPc, applyFix, checkNetwork, testInternet, checkEvents, checkStartup] as HiveTool[],
+    tools: [
+      checkPc,
+      applyFix,
+      checkNetwork,
+      testInternet,
+      checkEvents,
+      checkStartup,
+      checkServices,
+      explain,
+    ] as HiveTool[],
     modules,
-    // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools.
-    takes: (text) => enabled() && wantsDoctor(text),
+    // A complaint about the PC is no order, and the router of the Queen would not take it as one: with the doctor on, it is a request for these tools. So is a code that Windows showed,
+    // with a question about it.
+    takes: (text) => enabled() && (wantsDoctor(text) || wantsErrorExplained(text)),
     // "What is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it: with the doctor on, that question is for these tools.
     claims: (text, commandId) => enabled() && commandId === 'system-info' && asksWhatUses(text),
     visible: (tool, scope) => {
       if (!enabled()) return false;
-      // The tool that asks the internet is there only while the user has the internet checks on: a switch in Settings takes effect on the very next look-up.
-      if (tool.name === INTERNET_TOOL) return internetOn();
+      // The tool that asks the internet is there only while the user has the internet checks on (a switch in Settings takes effect on the very next look-up), and only for a request that is
+      // about the connection: the user was told that it runs when they say that the internet does not work. A workflow that they approved as a whole may run it too.
+      if (tool.name === INTERNET_TOOL) {
+        return internetOn() && (scope.replay === true || (scope.said ?? []).some(wantsNetwork));
+      }
       if (tool.name !== APPLY_TOOL) return true;
       // The way to take a fix up is shown once a check has offered one, and not before: an id is no one's to guess.
       return scope.taskId !== undefined && service.offered(taskScope(scope.taskId)).length > 0;

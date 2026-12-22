@@ -20,7 +20,8 @@ describe('sections', () => {
     const ids = SECTIONS.map((section) => section.id);
     expect(ids.indexOf('memory')).toBe(ids.indexOf('ai') + 1);
     expect(ids.indexOf('workflows')).toBe(ids.indexOf('memory') + 1);
-    expect(ids.indexOf('privacy')).toBe(ids.indexOf('workflows') + 1);
+    expect(ids.indexOf('hive')).toBe(ids.indexOf('workflows') + 1);
+    expect(ids.indexOf('privacy')).toBe(ids.indexOf('hive') + 1);
     expect(sectionMeta('memory')).toEqual({
       id: 'memory',
       label: 'Memory',
@@ -44,6 +45,18 @@ describe('sections', () => {
     });
     expect(isSettingsPage('workflows')).toBe(true);
     expect(parseSection('?section=workflows')).toBe('workflows');
+  });
+
+  it('has the Hive page after Workflows, with the heading, the sentence and the icon that it is given', () => {
+    expect(sectionMeta('hive')).toEqual({
+      id: 'hive',
+      label: 'Hive',
+      title: 'Hive',
+      description: 'What your bees are doing right now, and how the tasks of this session went.',
+      icon: 'history',
+    });
+    expect(isSettingsPage('hive')).toBe(true);
+    expect(parseSection('?section=hive')).toBe('hive');
   });
 
   it.each([

@@ -6,12 +6,16 @@ import { describe, expect, it } from 'vitest';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { AssistantService } from '@main/assistant/assistantService';
 import { allCommands, createCommandEngine } from '@main/commands';
-import { createHiveTools } from '@main/hive/tools/compose';
+import { createHiveTools, type HiveToolsDeps } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import { createFakeLogger, createFakeServices, NOW } from '../../../commands/helpers';
 import { FakePlacer, FULL, listed } from './support';
 
-function composed(initial: Partial<Settings['tools']> = {}, readOnly = false) {
+function composed(
+  initial: Partial<Settings['tools']> = {},
+  readOnly = false,
+  more: Partial<NonNullable<HiveToolsDeps['windows']>> = {},
+) {
   let settings: Settings = SettingsSchema.parse({
     tools: initial,
     guardian: { readOnly },
@@ -41,6 +45,7 @@ function composed(initial: Partial<Settings['tools']> = {}, readOnly = false) {
         return [FULL];
       },
       selfPid: 4242,
+      ...more,
     },
   });
   const set = (next: Settings): void => {
@@ -84,6 +89,32 @@ describe('arranging windows, as the app composes it', () => {
     expect(() => without.noteForeground()).not.toThrow();
     expect(() => without.refresh()).not.toThrow();
     expect(() => without.endPrivateSession()).not.toThrow();
+  });
+
+  it('hands the names that people know apps by, which the PC has, on to the service: a name that the table knows finds the windows of that app', async () => {
+    const world = composed({ windows: true }, false, {
+      knownPrograms: (name) => (name === 'the editor' ? ['notepad'] : []),
+    });
+    const outcome = await world.tools.services.windows?.arrange(
+      {
+        operation: { kind: 'snap', where: 'left' },
+        subject: { kind: 'apps', names: ['the editor'] },
+      },
+      new AbortController().signal,
+    );
+    expect(outcome).toMatchObject({ ok: true, windows: [{ app: 'notepad', result: 'moved' }] });
+    expect(world.placer.placed.map((move) => move.id)).toEqual(['2']);
+    // And without the table the same name is no app that has a window.
+    const without = composed({ windows: true });
+    expect(
+      await without.tools.services.windows?.arrange(
+        {
+          operation: { kind: 'snap', where: 'left' },
+          subject: { kind: 'apps', names: ['the editor'] },
+        },
+        new AbortController().signal,
+      ),
+    ).toEqual({ ok: false, reason: 'no-windows' });
   });
 
   it('is off in a fresh install: the words are understood, and nothing is asked of the PC, not even which window is in front', async () => {

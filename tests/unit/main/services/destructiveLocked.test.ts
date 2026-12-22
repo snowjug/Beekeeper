@@ -135,10 +135,13 @@ describe('a clear or a delete, on a file that cannot be read', () => {
     const history = new HistoryServiceImpl({ store: track(openHistoryStore(filePath, quiet())) });
 
     expect(() => history.clear()).toThrow(StoreLockedError);
+    // Taking a request or a conversation out is no different: no request is there to remove while the file cannot be read, and "none removed" would be a lie.
+    expect(() => history.remove(['h1'])).toThrow(StoreLockedError);
     unlock();
 
     expect(history.list().map((entry) => entry.text)).toEqual(['what time is it', 'open notepad']);
-    expect(history.clear()).toBe(2);
+    expect(history.remove(['h1'])).toBe(1);
+    expect(history.clear()).toBe(1);
   });
 
   it('is an error for the timers, whether one is cancelled or all of them, and cancels nothing', () => {

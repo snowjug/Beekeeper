@@ -151,6 +151,70 @@ describe('recording what can be put back', () => {
     registry.forgetPrivate();
     expect(registry.list()).toEqual([]);
   });
+
+  it('knows where a change that is being admitted comes from: whether a private session is on, and how many have ended', () => {
+    const { registry, state } = harness();
+    expect(registry.origin()).toEqual({ private: false, ended: 0 });
+    state.isPrivate = true;
+    expect(registry.origin()).toEqual({ private: true, ended: 0 });
+    state.isPrivate = false;
+    registry.forgetPrivate();
+    expect(registry.origin()).toEqual({ private: false, ended: 1 });
+    // Only the end of a private session counts: clearing the list does not.
+    registry.clear();
+    expect(registry.origin().ended).toBe(1);
+  });
+
+  it('keeps nothing of a change that began in a private session that has ended, though another private session is on by the time that it is recorded', () => {
+    const { registry, state } = harness();
+    state.isPrivate = true;
+    const first = registry.origin();
+    // Session A ends and session B begins while the step is under way.
+    state.isPrivate = false;
+    registry.forgetPrivate();
+    state.isPrivate = true;
+
+    expect(
+      registry.record({
+        kind: 'note-added',
+        data: { noteId: 'of-a' },
+        taskId: 'a',
+        private: true,
+        origin: first,
+      }),
+    ).toBeNull();
+    expect(registry.list()).toEqual([]);
+
+    // What began in B is kept, and forgotten with B.
+    expect(
+      registry.record({
+        kind: 'note-added',
+        data: { noteId: 'of-b' },
+        taskId: 'b',
+        private: true,
+        origin: registry.origin(),
+      }),
+    ).toMatchObject({ state: 'ready' });
+    state.isPrivate = false;
+    registry.forgetPrivate();
+    expect(registry.list()).toEqual([]);
+  });
+
+  it('keeps a change that began where no private session was, whatever sessions came and went after', () => {
+    const { registry, state } = harness();
+    const first = registry.origin();
+    state.isPrivate = true;
+    registry.forgetPrivate();
+    state.isPrivate = false;
+    expect(
+      registry.record({
+        kind: 'note-added',
+        data: { noteId: 'public' },
+        taskId: 'a',
+        origin: first,
+      }),
+    ).toMatchObject({ state: 'ready' });
+  });
 });
 
 describe('putting a change back', () => {

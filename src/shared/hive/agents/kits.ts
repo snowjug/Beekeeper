@@ -151,7 +151,11 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
     kinds: ['screen.read', 'screen.annotate', 'task.wait', 'window.list'],
     words: 'reading a window and pointing at its controls',
   },
-  web: { tools: [], kinds: [], words: 'reading web pages' },
+  web: {
+    tools: ['fetch_page'],
+    kinds: ['net.fetch'],
+    words: 'reading the words of a web page at an address that the user is shown whole',
+  },
   memory: { tools: [], kinds: [], words: 'what Beekeeper remembers' },
   doctor: {
     tools: ['check_pc'],
@@ -171,7 +175,9 @@ export const PLANNER_TOOLS: readonly string[] = ['ask_user', 'delegate', 'delega
  * page from a Microsoft address (only when the user has the internet checks on), a look on the internet, and a bee that may not use the internet is not given it (the Doctor Bee looks
  * at the PC, and the Queen at the network). The check of the System log (DO-05) is the Queen's too, for now: it reads what the PC recorded of itself, which is more of the PC than the Doctor
  * Bee was given a look at. So is the check of what starts with Windows (DO-08): it reads the startup lists of the registry and the Startup folders, and the fix that goes with it (a later
- * slice) changes a setting that Guardian rates high.
+ * slice) changes a setting that Guardian rates high. And so is the explanation of an error code (DO-10): it reads nothing and changes nothing, a look-up in a table of the program, but the
+ * Doctor Bee keeps to the one look at the PC that it was given. The check of the services of Windows (DO-09) is the Queen's as well: it reads the state of a closed table of services and what
+ * the Service Control Manager wrote of them in the System log, which is more of the PC than the Doctor Bee was given a look at.
  */
 export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'apply_fix',
@@ -179,11 +185,19 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'test_internet',
   'check_events',
   'check_startup',
+  'check_services',
+  'explain_error',
   // The tools that change the files of the user (sorting a folder, giving many files other names): a plan, and the doing of it after the user was asked.
   'plan_organize_files',
   'plan_rename_files',
   'apply_file_plan',
 ];
+
+/**
+ * The tools that the Queen has only while no bee is asked for that has them: what is read from the internet (a page of the web) is read by the bee for it, which knows nothing of the
+ * user, and not by the planner, which has the user's request, the notes and the memories. With the bees off the planner has them, as she has every other tool.
+ */
+export const BEE_FIRST_TOOLS: readonly string[] = ['fetch_page'];
 
 const KIT_OF_TOOL: ReadonlyMap<string, ToolKit> = new Map(
   TOOL_KITS.flatMap((kit) => KITS[kit].tools.map((tool): [string, ToolKit] => [tool, kit])),

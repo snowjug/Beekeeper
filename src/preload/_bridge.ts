@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron';
-import { canInvoke, canReceive, EVENT_CHANNELS } from '@shared/ipc/channels';
+import { canInvoke, canReceive, EVENT_CHANNELS, keepsBacklog } from '@shared/ipc/channels';
 import type { WindowRole } from '@shared/windows';
 
 type Listener = (payload: unknown) => void;
@@ -37,7 +37,7 @@ export function exposeBridge(role: WindowRole): void {
         deliver(channel, payload);
         return;
       }
-      if (everSubscribed.has(channel)) return;
+      if (everSubscribed.has(channel) || !keepsBacklog(channel)) return;
       const queue = backlog.get(channel) ?? [];
       queue.push(payload);
       if (queue.length > BACKLOG_LIMIT) queue.shift();

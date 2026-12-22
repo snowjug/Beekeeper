@@ -8,17 +8,18 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import type { Picture } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import type { AgentId } from '@shared/hive/agents/roles';
-import type { AgentState } from '@shared/hive/task';
+import { addUsage, emptyUsage } from '@shared/hive/monitor';
+import type { AgentState, AgentUsage } from '@shared/hive/task';
 import type { Logger } from '@shared/logger';
 import type { ChatMessage, ChatPart, ChatRequest, FinishReason, ToolCall } from '../../ai/chat';
 import { describeFailure } from '../../ai/errors';
 import { AiError } from '../../ai/errors';
 import { describeFallback, type RunEvent } from '../../ai/fallback';
-import type { RunOptions } from '../../ai/chatRunner';
+import type { RunHooks, RunOptions } from '../../ai/chatRunner';
 import type { GuardTask } from '../../guardian/gate';
 import { forTheName } from '../../guardian/record';
 import type { StepOutcome, ToolRunner } from '../tools/executor';
-import type { Toolbox } from '../tools/toolbox';
+import { scopeOf, type Toolbox } from '../tools/toolbox';
 import {
   CHECK_REQUEST,
   CHECK_REQUEST_AFTER_UNSEEN_STEP,
@@ -28,7 +29,12 @@ import {
 } from './check';
 
 export interface PlannerModel {
-  run(request: ChatRequest, signal: AbortSignal, options?: RunOptions): AsyncGenerator<RunEvent>;
+  run(
+    request: ChatRequest,
+    signal: AbortSignal,
+    options?: RunOptions,
+    hooks?: RunHooks,
+  ): AsyncGenerator<RunEvent>;
 }
 
 export interface PlanBudget {
@@ -77,9 +83,17 @@ export type PlanEvent =
    */
   | { type: 'memories'; label: string; local: boolean }
   | { type: 'message'; text: string }
-  /** `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. */
-  | { type: 'step-started'; id: string; tool: string; agent?: string }
+  /**
+   * `agent` is the bee that took the step (`AgentView.id`): the planner of the Queen says none, and the runtime of the bees says which when it passes a bee's steps on. `check` is set for the
+   * check of the result, which is no call of a tool and is not counted against the cap of the task; a call that a model makes is one whatever name it gives it (one named "check" too).
+   */
+  | { type: 'step-started'; id: string; tool: string; agent?: string; check?: true }
   | { type: 'step-finished'; id: string; tool: string; outcome: StepOutcome; agent?: string }
+  /**
+   * What a request to a model came to (AG-16), as numbers: told when the request is over, whichever way it ended, and only when the meter counted something for it. The runtime of the bees says
+   * which bee it was for when it passes it on (`agent`); the planner of the Queen says none.
+   */
+  | { type: 'usage'; usage: AgentUsage; agent?: string }
   /** A bee was handed a part of the task (told by the runtime of the bees, never by the planner). */
   | { type: 'agent-started'; id: string; role: AgentId; name: string }
   | { type: 'agent-finished'; id: string; state: AgentState }
@@ -121,9 +135,9 @@ export interface PlanInput {
   /** Which kind of model to ask. Default: one made for careful thinking. */
   options?: RunOptions;
   /**
-   * The task began with the quick models, and may turn to the careful ones once it goes badly (AI-05, the automatic mode): a step that failed, was refused or was denied, the same step
-   * asked for again after the user said no, a check that found something missing, a picture of the screen to look at. It stays with the careful ones from then on. Not for a task whose
-   * quick models were the user's own choice.
+   * The task began with the quick models, and may turn to the careful ones once it goes badly (AI-05, the automatic mode): a step that failed, was refused or was denied, or that the user
+   * said no to (the quick model asked for what was not wanted), a check that found something missing, a picture of the screen to look at. It stays with the careful ones from then on. Not for
+   * a task whose quick models were the user's own choice.
    */
   escalates?: boolean;
   /**
@@ -159,39 +173,56 @@ async function collectTurn(
   memoriesGiven: (info: ProviderInfo) => void,
 ): Promise<Turn> {
   const turn: Turn = { text: '', calls: [], finish: null, fromMemories: false };
-  for await (const event of deps.model.run(request, signal, options)) {
-    switch (event.type) {
-      case 'text':
-        turn.text += event.delta;
-        break;
-      case 'tool-call':
-        turn.calls.push(event.call);
-        break;
-      case 'provider':
-        // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
-        turn.fromMemories = false;
-        emit({ type: 'model', model: event.info.model });
-        break;
-      case 'memory':
-        // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
-        if (event.included) {
-          turn.fromMemories = true;
-          memoriesGiven(event.info);
-        }
-        break;
-      case 'fallback':
-        emit({ type: 'notice', text: describeFallback(event) });
-        break;
-      case 'done':
-        turn.finish = event.reason;
-        break;
-      case 'usage':
-      case 'withheld':
-      case 'attempt-failed':
-        break;
+  // What the meter counts for the request, provider by provider, is added up and told when the request is over: one that fails after it was counted still cost what it cost.
+  let used: AgentUsage = emptyUsage();
+  const hooks: RunHooks = {
+    counted: (counted) => {
+      used = addUsage(used, {
+        requests: 1,
+        inputTokens: counted.inputTokens,
+        outputTokens: counted.outputTokens,
+        costUsd: counted.costUsd ?? 0,
+        unpricedRequests: counted.costUsd === null ? 1 : 0,
+      });
+    },
+  };
+  try {
+    for await (const event of deps.model.run(request, signal, options, hooks)) {
+      switch (event.type) {
+        case 'text':
+          turn.text += event.delta;
+          break;
+        case 'tool-call':
+          turn.calls.push(event.call);
+          break;
+        case 'provider':
+          // A provider that is asked after another one failed answers alone: nothing that the one before it was given is in its answer.
+          turn.fromMemories = false;
+          emit({ type: 'model', model: event.info.model });
+          break;
+        case 'memory':
+          // At once, and not when the turn is over: a turn that fails after the provider was given them was still given them.
+          if (event.included) {
+            turn.fromMemories = true;
+            memoriesGiven(event.info);
+          }
+          break;
+        case 'fallback':
+          emit({ type: 'notice', text: describeFallback(event) });
+          break;
+        case 'done':
+          turn.finish = event.reason;
+          break;
+        case 'usage':
+        case 'withheld':
+        case 'attempt-failed':
+          break;
+      }
     }
+    return turn;
+  } finally {
+    if (used.requests > 0) emit({ type: 'usage', usage: used });
   }
-  return turn;
 }
 
 /** The same value with the properties of every object in order: the order that a model wrote them in is no difference. */
@@ -439,7 +470,7 @@ export async function runPlan(
         // asked for again every turn: what a task may use can change with what it has done.
         {
           messages: [...messages],
-          tools: deps.toolbox.definitions({ taskId: task.taskId }),
+          tools: deps.toolbox.definitions(scopeOf(task)),
           toolChoice: 'auto',
           ...(memories === undefined ? {} : { memory: memories }),
           ...(behind === undefined ? {} : { memoryDerived: behind }),
@@ -447,7 +478,12 @@ export async function runPlan(
         task.signal,
         options,
         emit,
-        memoriesGiven,
+        (info) => {
+          memoriesGiven(info);
+          // At once, as the provider is given them, and not when the turn is over: a provider that fails after it, a fallback that answers without them and a bee that is still being answered
+          // while another asks for a step were all given them, and no page is read for the request then.
+          task.tree.markMemoryGiven();
+        },
       );
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
@@ -545,7 +581,7 @@ export async function runPlan(
             checks += 1;
             acted = false;
             check = { draft, id: deps.newId() };
-            emit({ type: 'step-started', id: check.id, tool: 'check' });
+            emit({ type: 'step-started', id: check.id, tool: 'check', check: true });
             messages.push(
               { role: 'assistant', content: said },
               { role: 'user', content: checkRequest() },
@@ -580,7 +616,7 @@ export async function runPlan(
         missing = null;
         const draft = said === '' ? 'Done.' : said;
         check = { draft, id: deps.newId() };
-        emit({ type: 'step-started', id: check.id, tool: 'check' });
+        emit({ type: 'step-started', id: check.id, tool: 'check', check: true });
         messages.push(
           { role: 'assistant', content: draft },
           { role: 'user', content: checkRequest() },
@@ -681,7 +717,7 @@ export async function runPlan(
         }
       }
       emit({ type: 'step-finished', id: stepId, tool: call.name, outcome });
-      if (['failed', 'refused', 'denied'].includes(outcome.status)) growCareful();
+      if (['failed', 'refused', 'denied', 'declined'].includes(outcome.status)) growCareful();
       messages.push({ role: 'tool', toolCallId: call.id, content: outcome.observation });
       shown.push(...(outcome.pictures ?? []));
       // A picture of the screen that a step brings is of the screen as it is after the step.

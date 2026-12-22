@@ -6,8 +6,8 @@ export interface TaskPresenterDeps {
   /** Sends the whole view of a task to the bar. */
   send: (view: TaskView) => void;
   isBarVisible: () => boolean;
-  /** Tells the user something while the bar is away; clicking it brings the bar back. */
-  notify: (message: { title: string; body: string }) => void;
+  /** Tells the user something while the bar is away; clicking it brings the bar back. `question`: a task waits on an answer, which the person must know of. */
+  notify: (message: { title: string; body: string; question?: true }) => void;
 }
 
 const BODY_CHARS = 140;
@@ -53,6 +53,7 @@ export function presentTasks(deps: TaskPresenterDeps): () => void {
       deps.notify({
         title: 'Beekeeper has a question',
         body: info.isPrivate ? PRIVATE_QUESTION : brief(view.question),
+        question: true,
       });
       return;
     }

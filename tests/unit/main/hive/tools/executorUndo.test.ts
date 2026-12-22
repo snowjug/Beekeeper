@@ -390,6 +390,35 @@ describe('a step of a tool that can be put back', () => {
     expect(JSON.stringify(audit.recent(100))).not.toContain('private words');
   });
 
+  it('keeps no receipt of a step that began in a private session that has ended, though another private session is on when the question is answered', async () => {
+    const session = { on: true };
+    const { run, task, call, registry, world, approvals } = setup({
+      privateMode: () => session.on,
+    });
+    world.services.notes.add('words of session A');
+    // The user is asked in session A and answers in session B: A ends (what it kept is forgotten) and B begins while the question waits.
+    approvals.onAsk = (asked) => {
+      session.on = false;
+      registry.forgetPrivate();
+      session.on = true;
+      asked.answer('approved');
+    };
+
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+
+    expect(world.state.notes).toEqual([]);
+    expect(registry.list()).toEqual([]);
+
+    // A step that begins in session B and ends in it is kept, and is forgotten when B ends: the refusal above is the generation, and not the mode.
+    approvals.onAsk = (asked) => asked.answer('approved');
+    world.services.notes.add('words of session B');
+    expect((await run(call('delete_last_note', {}), task)).status).toBe('done');
+    expect(registry.list()).toMatchObject([{ kind: 'note-removed', state: 'ready' }]);
+    session.on = false;
+    registry.forgetPrivate();
+    expect(registry.list()).toEqual([]);
+  });
+
   it('never lets a tool that has no undo claim one: the sentence is the tool\u2019s word and the kind has to be one that something puts back', async () => {
     const before = vi.fn(() => Promise.resolve({ ok: true }));
     const receipt = vi.fn(() => Promise.resolve(null));

@@ -348,6 +348,44 @@ describe('hideSensitive: a value is hidden to its end', () => {
       `the password is ${'a1'.repeat(60)}SecretRemainder8`,
     ],
     ['a header with a long credential', `Authorization: Bearer ${'A'.repeat(700)}SecretRemainder8`],
+    [
+      'a quoted value with an escaped quote in it (JSON)',
+      '{"password":"FirstWord7\\"SecretRemainder8"}',
+    ],
+    [
+      'a quoted value with an escaped backslash and then an escaped quote',
+      'password: "FirstWord7\\\\\\"SecretRemainder8"',
+    ],
+    [
+      'a quoted value with an escaped quote of the other kind',
+      "password: 'FirstWord7\\'SecretRemainder8'",
+    ],
+    [
+      'a recovery phrase in quotes with an escaped quote in it',
+      '{"seed phrase": "FirstWord7 \\" SecretRemainder8"}',
+    ],
+    [
+      'a password that is said, in quotes, with an escaped quote in it',
+      'the password is "FirstWord7\\"SecretRemainder8"',
+    ],
+    ['a name and a space that does not break a line', 'password:\u00a0FirstWord7SecretRemainder8'],
+    [
+      'a name, an equals sign and spaces of other widths',
+      'api_key\u00a0=\u202fFirstWord7SecretRemainder8',
+    ],
+    ['a name in quotes and a wide space', '"password"\u3000:\u2009"FirstWord7 SecretRemainder8"'],
+    [
+      'a header with spaces that do not break a line',
+      'Authorization:\u00a0Bearer\u00a0FirstWord7SecretRemainder8',
+    ],
+    [
+      'a password that is said with spaces that do not break a line',
+      'the password\u00a0is\u00a0FirstWord7SecretRemainder8',
+    ],
+    [
+      'a recovery phrase after a space that does not break a line',
+      'seed phrase:\u00a0FirstWord7 SecretRemainder8',
+    ],
   ])('leaves nothing of %s', (_what, text) => {
     const hidden = hideSensitive(text);
     expect(hidden.count).toBe(1);
@@ -398,6 +436,126 @@ describe('hideSensitive: a value is hidden to its end', () => {
     ],
   ])('hides %s', (_what, text, expected) => {
     expect(hideSensitive(text).text).toBe(expected);
+  });
+});
+
+describe('hideSensitive: spaces that do not break a line', () => {
+  it.each([
+    [
+      'a short credential after a header, with spaces that do not break a line',
+      'Authorization:\u00a0Bearer\u00a0Short7Key',
+      'Authorization:\u00a0Bearer [key hidden]',
+    ],
+    [
+      'a short credential after a header and a space of another width',
+      'Authorization\u2009=\u3000Basic\u00a0Short7Key',
+      'Authorization\u2009=\u3000Basic [key hidden]',
+    ],
+    [
+      'the words of a recovery phrase after a space that does not break a line',
+      'seed phrase:\u00a0abandon ability able',
+      'seed phrase:\u00a0[key hidden]',
+    ],
+    [
+      'a password after a name and wide spaces',
+      'password\u2003:\u202fHunter2x',
+      'password\u2003:\u202f[password hidden]',
+    ],
+  ])('hides %s, and keeps the spaces as they were', (_what, text, expected) => {
+    expect(hideSensitive(text).text).toBe(expected);
+  });
+
+  it('does not take a line break for a space between a name and its value', () => {
+    expect(hideSensitive('password:\nHunter2x').text).toBe('password:\nHunter2x');
+  });
+});
+
+describe('hideSensitive: a value that an earlier pass hid in part, and a value that only looks hidden', () => {
+  // The key is made here and not written out, so that no secret-like literal is committed.
+  const key = `ghp_${'a1B2'.repeat(10)}`;
+
+  it('hides the whole password when a key inside it was hidden before: what is left of the value is not a label', () => {
+    expect(hideSensitive(`password: "${key} PrivatePasswordSuffix987"`).text).toBe(
+      'password: "[password hidden]"',
+    );
+    expect(hideSensitive(`password: ${key}.PrivatePasswordSuffix987`).text).toBe(
+      'password: [password hidden]',
+    );
+    expect(hideSensitive(`the password is ${key}.PrivatePasswordSuffix987`).text).toBe(
+      'the password is [password hidden]',
+    );
+  });
+
+  it('does not take a leading bracket for a value that was hidden', () => {
+    expect(hideSensitive('password: "[demo]PrivatePassword987"').text).toBe(
+      'password: "[password hidden]"',
+    );
+    expect(hideSensitive('password: [demo]PrivatePassword987').text).toBe(
+      'password: [password hidden]',
+    );
+    expect(hideSensitive('api_key = [x]PrivateSuffix9876').text).toBe('api_key = [key hidden]');
+    expect(hideSensitive('the password is [demo]PrivatePassword987').text).toBe(
+      'the password is [password hidden]',
+    );
+  });
+
+  it('leaves a number of one or two signs after "the password is" alone: it is a number in a sentence, not a password', () => {
+    for (const text of ['the password is 5 characters long', 'the PIN is 42 here']) {
+      expect(hideSensitive(text), text).toEqual({ text, hidden: {}, count: 0 });
+    }
+  });
+
+  it.each(['redacted', 'removed', 'filtered', '[REDACTED]', '[removed]', '[Required]'])(
+    'leaves the word that says that a value is not there as it is, bare or in brackets: %s',
+    (word) => {
+      for (const text of [`password: ${word}`, `api_key = ${word}`]) {
+        expect(hideSensitive(text), text).toEqual({ text, hidden: {}, count: 0 });
+      }
+    },
+  );
+
+  it.each([
+    'password: "[password hidden]"',
+    'password: [password hidden]',
+    "password = '[password hidden]'",
+    'api_key = [key hidden]',
+    'seed phrase: [key hidden]',
+    'the password is [password hidden]',
+    'pin: [card number hidden]',
+  ])('leaves a value that is a label as it is, and says nothing was hidden: %s', (text) => {
+    expect(hideSensitive(text)).toEqual({ text, hidden: {}, count: 0 });
+  });
+});
+
+describe('hideSensitive: the credential of a header of authorization in JSON', () => {
+  it.each(['Bearer demo123', 'Basic Zm9vOmJhcg==', 'Short7Key', 'token abc'])(
+    'hides the value of a JSON member that is quoted: %s',
+    (credential) => {
+      const text = JSON.stringify({ Authorization: credential });
+      const hidden = hideSensitive(text);
+      expect(hidden.text).not.toContain(credential.split(' ').pop() ?? credential);
+      expect(hidden.text).toMatch(/^\{"Authorization":"(?:\w+ )?\[key hidden\]"\}$/);
+      expect(hidden.hidden).toEqual({ key: 1 });
+    },
+  );
+
+  it('hides it in a header that is written as a line, with the value in quotes', () => {
+    expect(hideSensitive("Proxy-Authorization: 'Basic Zm9vOmJhcg=='").text).toBe(
+      "Proxy-Authorization: 'Basic [key hidden]'",
+    );
+    expect(hideSensitive('authorization="Bearer demo123"').text).toBe(
+      'authorization="Bearer [key hidden]"',
+    );
+  });
+
+  it('leaves a header that is already hidden as it is, quoted or not', () => {
+    for (const text of [
+      '{"Authorization":"Bearer [key hidden]"}',
+      '{"Authorization":"[key hidden]"}',
+      'Authorization: Bearer [key hidden]',
+    ]) {
+      expect(hideSensitive(text), text).toEqual({ text, hidden: {}, count: 0 });
+    }
   });
 });
 
@@ -503,6 +661,16 @@ describe('hideSensitive: text of every kind', () => {
     ['the name of a phrase again and again', 'seed phrase: '.repeat(14_000)],
     ['an opening quote after a name again and again', 'password:"'.repeat(19_000)],
     ['a header with a long credential', `Authorization: Bearer ${'A'.repeat(190_000)}`],
+    ['a long run of open brackets after a name', `password: ${'['.repeat(190_000)}`],
+    ['an open bracket after a name again and again', 'password: ['.repeat(19_000)],
+    [
+      'a long bracketed value with a tail',
+      `password: [${'a'.repeat(100_000)}]${'b'.repeat(90_000)}`,
+    ],
+    ['labels one after the other after a name', `password: ${'[key hidden]'.repeat(15_000)}`],
+    ['the said password and a label again and again', 'the password is [key hidden]'.repeat(6_000)],
+    ['a header and a label again and again', 'Authorization: "[key hidden]'.repeat(7_000)],
+    ['a header with a long quoted credential', `{"Authorization":"${'A'.repeat(190_000)}`],
   ])('finishes on %s', (_name, text) => {
     const started = Date.now();
     hideSensitive(text);

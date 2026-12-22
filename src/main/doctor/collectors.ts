@@ -13,7 +13,14 @@ import {
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type { PowerShellRunner, PowerShellScript, ScriptArgs } from '../system/powershell';
 import { SystemError } from '../system/types';
-import { parseEvents, parseHealth, parseNetwork, parsePrograms, parseStartup } from './replies';
+import {
+  parseEvents,
+  parseHealth,
+  parseNetwork,
+  parsePrograms,
+  parseServices,
+  parseStartup,
+} from './replies';
 
 /** How long the processors and the processes are watched: long enough that a percentage means something, short enough to be waited for. */
 export const SAMPLE_MS = 1000;
@@ -25,6 +32,8 @@ const NETWORK_TIMEOUT_MS = 25_000;
 const INTERNET_TIMEOUT_MS = 45_000;
 /** The system log is read one provider at a time, and a big log takes its time: the helper gives up on the providers that it has not come to after 40 seconds (and says so), so this is the time of PowerShell as well. */
 const EVENTS_TIMEOUT_MS = 55_000;
+/** The helper of the services reads about thirty services one by one and the log once for eight ids; it gives up on the ids that it has not come to after 25 seconds (and says so). */
+const SERVICES_TIMEOUT_MS = 40_000;
 
 /** The registry and two folders are read in well under a second; the helper gives up on the sources that it has not come to after 10 seconds, and PowerShell takes a while to start. */
 const STARTUP_TIMEOUT_MS = 25_000;
@@ -111,7 +120,7 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         'system-log',
         'doctor-events',
         // What is read and how far back are the doctor's own numbers, and are never asked of anyone else: the helper takes them as parameters so that its tests can ask for less.
-        { Days: THRESHOLDS.events.windowDays, MaxPerProvider: THRESHOLDS.events.maxPerProvider },
+        { Days: THRESHOLDS.events.windowDays, MaxPerId: THRESHOLDS.events.maxPerId },
         EVENTS_TIMEOUT_MS,
         (data, at) => parseEvents(data, at, { windowDays: THRESHOLDS.events.windowDays }),
         signal,
@@ -124,6 +133,17 @@ export function createCollectors(options: CollectorOptions): DoctorCollectors {
         { MaxPerSource: MAX_STARTUP_PER_SOURCE },
         STARTUP_TIMEOUT_MS,
         parseStartup,
+        signal,
+      ),
+    services: (signal) =>
+      read(
+        'services',
+        'doctor-services',
+        // How far back the log is read and how many records of each id are the doctor's own numbers: the helper takes them as parameters so that its tests can ask for less, and a reply for
+        // another window is no reading.
+        { Days: THRESHOLDS.services.windowDays, MaxPerId: THRESHOLDS.services.maxPerId },
+        SERVICES_TIMEOUT_MS,
+        (data, at) => parseServices(data, at, { windowDays: THRESHOLDS.services.windowDays }),
         signal,
       ),
   };

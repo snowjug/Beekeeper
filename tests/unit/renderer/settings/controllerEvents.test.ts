@@ -11,7 +11,7 @@ afterEach(() => {
 describe('events from the main process', () => {
   it('applies theme changes, navigation, update, model and wake-word reports', async () => {
     const h = await startController();
-    h.emit('theme:changed', { theme: 'light' });
+    h.emit('theme:changed', { theme: 'light', accent: '#ffb300', seq: 2 });
     expect(document.documentElement.dataset['theme']).toBe('light');
     h.emit('settings:navigate', { section: 'privacy' });
     h.emit('updates:state', { status: 'ready', version: '1.1.0' });

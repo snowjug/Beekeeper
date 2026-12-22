@@ -119,10 +119,11 @@ describe('the words that move a window to another monitor', () => {
     ['move this window to my other monitor', 'next'],
     ['move this window to the next screen', 'next'],
     ['send this window to the other display', 'next'],
-    ['move this to my second monitor', 'next'],
+    ['move this to my second monitor', 'second'],
     ['move this window to the previous monitor', 'previous'],
-    ['move this window to the left monitor', 'previous'],
-    ['move this window to the right screen', 'next'],
+    ['move this window to the left monitor', 'left'],
+    ['move this window to the right screen', 'right'],
+    ['send this window to my last display', 'last'],
     ['move this window to my monitor', 'next'],
     ['move this program to my other monitor', 'next'],
     ['send this app to the previous screen', 'previous'],
@@ -163,6 +164,7 @@ describe('the words that tile windows', () => {
       ['visual studio code', 'chrome'],
       'side-by-side',
     ],
+    ['put notepad and file explorer side by side', ['notepad', 'file explorer'], 'side-by-side'],
   ])('"%s" names the programs', (words, names, how) => {
     expect(request(parseArrange(words))).toEqual({
       operation: { kind: 'tile', how },

@@ -4,8 +4,17 @@ import {
   type LearnedRefusal,
   type Outcome,
 } from '@shared/hive/extras/learned';
+import { TIDY, type LogEntry, type TidyDone } from '@shared/hive/extras/tidy';
 import { ROOT_WORDS, type FolderRoot } from '@shared/hive/extras/usage';
 import { pluralize } from '@renderer/settings/lib/format';
+
+const DAY = 86_400_000;
+/** How many days before the newest thing that was kept a task is folded, and a counter forgotten, and how many years the totals of the months are kept: said as the rules have them. */
+export const FOLD_DAYS = TIDY.foldAfter / DAY;
+export const EXPIRE_DAYS = TIDY.expireAfter / DAY;
+/** How old something that is forgotten is, as the rule says it: before the latest thing that was counted, and not by the clock of the PC, which a wrong clock would move. */
+const EXPIRED_AFTER = `more than ${EXPIRE_DAYS} days before the latest thing that was counted`;
+const KEPT_YEARS = TIDY.months / 12;
 
 /** How a task ended, in the words of a person. */
 export const RESULT_WORDS: Readonly<Record<Outcome['result'], string>> = {
@@ -52,11 +61,71 @@ export function tallyInWords(succeeded: number, failed: number, cancelled: numbe
   return parts.join(', ');
 }
 
-/** What was refused when the page asked to forget, in words that never repeat anything that was kept. */
-export function forgetRefusal(reason: LearnedRefusal): string {
+/** What is said when the user decided something of a preference: by what they did, and what the preference was before they did it. */
+export function decidedInWords(
+  op: 'use' | 'decline' | 'forget' | 'rememberBrowser' | 'declineBrowser',
+  before: 'suggested' | 'on' | 'off',
+): string {
+  switch (op) {
+    case 'use':
+      return 'Kept. Beekeeper opens that app without asking when you say those words.';
+    case 'decline':
+      return before === 'on'
+        ? 'Stopped. Beekeeper asks which app you mean when you say those words, and does not suggest that app for them again.'
+        : 'Noted. It is not suggested again.';
+    case 'forget':
+      return 'Forgotten.';
+    case 'rememberBrowser':
+      return 'Remembered as your browser. It is in the list of memories above.';
+    case 'declineBrowser':
+      return 'Noted. It is not suggested again.';
+  }
+}
+
+/** What the page asked for, which the words of a refusal name: something forgotten, tidied up, kept (a decision of the user about a preference), or begun again. */
+export type Asked = 'forget' | 'tidy' | 'keep' | 'start';
+
+/** What was done (or not), for each thing that the page asks for. */
+const NOTHING: Readonly<Record<Asked, { is: string; was: string }>> = {
+  forget: { is: 'nothing is forgotten', was: 'nothing was forgotten' },
+  tidy: { is: 'nothing is tidied', was: 'nothing was tidied' },
+  keep: { is: 'nothing is kept', was: 'nothing was kept' },
+  start: { is: 'nothing is started afresh', was: 'nothing was started afresh' },
+};
+
+/** What is said of the pointing out in the bar (ME-14): whether it is on, whether learning is on (it needs it), whether the user said that it is not to come again, and when it may come again if it waits. */
+export function suggestionsInWords(
+  on: boolean,
+  state: { kept: boolean; never: boolean; until: number | null },
+  now: number,
+  learning: boolean,
+): string {
+  if (!on)
+    return 'Suggestions in the bar are off. Turn them on above to let Beekeeper point things out.';
+  if (state.never) {
+    return 'You said Not again, so Beekeeper does not point things out in the bar any more. Press the button to let it again.';
+  }
+  if (!learning) {
+    return 'Beekeeper does not point things out in the bar while it does not learn from how you use it. Turn on “Learn from how I use Beekeeper” to let it.';
+  }
+  if (state.until !== null) {
+    const days = Math.max(1, Math.ceil((state.until - now) / DAY));
+    return `Beekeeper may point something out again in ${pluralize(days, 'day')}.`;
+  }
+  return 'Beekeeper points something out in the bar now and then, at most once a day, when it noticed something about how you open apps.';
+}
+
+/** What was refused when the page asked for something, in words that name what was asked for and never repeat anything that was kept. */
+export function refusalInWords(reason: LearnedRefusal, asked: Asked): string {
   switch (reason) {
     case 'private':
-      return 'A private session is on, so nothing is forgotten now. End the private session first.';
+      return `A private session is on, so ${NOTHING[asked].is} now. End the private session first.`;
+    case 'off':
+      return asked === 'tidy'
+        ? 'Learning is off, so nothing is tidied now.'
+        : 'Learning is off, so that cannot be done now.';
+    case 'stale':
+      return `Something changed while Beekeeper was getting to it, so ${NOTHING[asked].was}. Try again.`;
     case 'locked':
       return 'What Beekeeper learned was made for another user of Windows, so it is left alone.';
     case 'damaged':
@@ -64,7 +133,7 @@ export function forgetRefusal(reason: LearnedRefusal): string {
     case 'unavailable':
       return 'Another program may be using the file of what Beekeeper learned. Try again in a moment.';
     case 'unknown-outcome':
-      return 'It is not known whether that was forgotten. Look at the list again.';
+      return 'It is not known whether that was done. Look at the list again.';
     case 'write-failed':
       return 'Beekeeper could not save that. Nothing was changed.';
     case 'not-found':
@@ -103,4 +172,44 @@ export function timesInWords(count: number): string {
 export function pathInWords(root: string, parts: readonly string[]): string {
   const place = Object.hasOwn(ROOT_WORDS, root) ? ROOT_WORDS[root as FolderRoot] : root;
   return [place, ...parts].join(' \u203A ');
+}
+
+/** A month as a person says it: "October 2026". The months are those of UTC, as the totals are kept. */
+export function monthInWords(month: string): string {
+  const [year, number] = month.split('-').map(Number);
+  return new Date(Date.UTC(year ?? 1970, (number ?? 1) - 1, 1)).toLocaleDateString(undefined, {
+    month: 'long',
+    year: 'numeric',
+    timeZone: 'UTC',
+  });
+}
+
+/** What a tidying did, in words: what went, without the parts that are none; or that nothing was to do. */
+export function tidyInWords(did: TidyDone): string {
+  const parts = [
+    did.folded > 0 ? `${pluralize(did.folded, 'task')} folded into monthly totals` : '',
+    did.apps > 0 ? `${pluralize(did.apps, 'app')} forgotten` : '',
+    did.picks > 0 ? `${pluralize(did.picks, 'pick')} forgotten` : '',
+    did.folders > 0 ? `${pluralize(did.folders, 'folder')} forgotten` : '',
+    did.months > 0 ? `the totals of ${pluralize(did.months, 'month')} dropped` : '',
+  ].filter((part) => part !== '');
+  return parts.length === 0 ? 'Nothing needed tidying.' : `Tidied: ${parts.join('; ')}.`;
+}
+
+const was = (count: number): string => (count === 1 ? 'was' : 'were');
+
+/** One line of the log in the words of Beekeeper: what was done and how many, and nothing of what it was. */
+export function logLineInWords(line: LogEntry): string {
+  switch (line.action) {
+    case 'folded':
+      return `Folded ${pluralize(line.count, 'task')} into the totals of their months.`;
+    case 'expired-apps':
+      return `Forgot ${pluralize(line.count, 'app')} that ${was(line.count)} used ${EXPIRED_AFTER}.`;
+    case 'expired-picks':
+      return `Forgot ${pluralize(line.count, 'pick')} of an app for some words that ${was(line.count)} made ${EXPIRED_AFTER}.`;
+    case 'expired-folders':
+      return `Forgot ${pluralize(line.count, 'folder')} that ${was(line.count)} used ${EXPIRED_AFTER}.`;
+    case 'expired-months':
+      return `Dropped the totals of ${pluralize(line.count, 'month')} that ${was(line.count)} more than ${KEPT_YEARS} years older than the latest.`;
+  }
 }

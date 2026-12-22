@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { emptyLearned, LearnedFileSchema } from '@shared/hive/extras/learned';
+import { STAMP_MAX } from '@shared/hive/extras/stamps';
 import {
   appIdOf,
   cleanName,
@@ -15,6 +16,7 @@ import {
   withFolderUsed,
   withoutApp,
   withoutFolder,
+  wordsOfName,
   type UsageParts,
 } from '@shared/hive/extras/usage';
 import { property, type Random } from '../../../support/property';
@@ -92,6 +94,47 @@ describe('cleanQuery: the words that the user said when they chose an app', () =
   });
 });
 
+describe('a clock that is wrong does not make what was used older (ME-13)', () => {
+  const BEFORE = NOW - 400 * 86_400_000;
+
+  it('keeps the time of the last use of an app, a pick and a folder when the clock went back, and counts the use all the same', () => {
+    const app = opened(opened(noUsage()), CODE, BEFORE);
+    expect(app.apps[0]).toMatchObject({ count: 2, first: NOW, last: NOW });
+    const said = withChoice(
+      withChoice(noUsage(), 'code', CODE, NOW) as UsageParts,
+      'code',
+      CODE,
+      BEFORE,
+    );
+    expect(said?.choices[0]).toMatchObject({ count: 2, last: NOW });
+    const place = { root: 'documents', parts: ['Clients'] };
+    const folder = withFolderUsed(
+      withFolderUsed(noUsage(), place, NOW) as UsageParts,
+      place,
+      BEFORE,
+    );
+    expect(folder?.folders[0]).toMatchObject({ count: 2, last: NOW });
+  });
+
+  it('holds a time that is later than the year 9999 to the last moment of it, so that what is kept is what the file can be read with', () => {
+    const late = NOW * 1_000_000;
+    const parts = withFolderUsed(
+      withChoice(
+        withAppOpened(noUsage(), CODE, late) as UsageParts,
+        'code',
+        CODE,
+        late,
+      ) as UsageParts,
+      { root: 'documents', parts: ['Clients'] },
+      late,
+    ) as UsageParts;
+    expect(parts.apps[0]?.last).toBe(STAMP_MAX);
+    expect(parts.choices[0]?.last).toBe(STAMP_MAX);
+    expect(parts.folders[0]?.last).toBe(STAMP_MAX);
+    expect(LearnedFileSchema.safeParse({ ...emptyLearned(), ...parts }).success).toBe(true);
+  });
+});
+
 describe('withAppOpened: an app that was opened', () => {
   it('counts it once, and again, with the first time kept and the last time moved', () => {
     const once = opened(noUsage());
@@ -163,8 +206,8 @@ describe('the words that an app was picked for go with the app', () => {
       parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
       parts = opened(parts, { key: `app ${n}`, name: `App ${n}`, kind: 'shortcut' }, NOW + n);
     }
-    parts = withChoice(parts, 'words', { key: 'app 0', kind: 'shortcut' }, NOW) as UsageParts;
-    parts = withChoice(parts, 'words', { key: 'app 5', kind: 'shortcut' }, NOW) as UsageParts;
+    parts = withChoice(parts, 'app', { key: 'app 0', kind: 'shortcut' }, NOW) as UsageParts;
+    parts = withChoice(parts, 'app', { key: 'app 5', kind: 'shortcut' }, NOW) as UsageParts;
     // A new app takes the place of the one that was used least and longest ago: app 0.
     parts = opened(parts, { key: 'new app', name: 'New app', kind: 'shortcut' }, NOW + 10_000);
     expect(parts.apps.some((app) => app.key === 'app 0')).toBe(false);
@@ -173,20 +216,106 @@ describe('the words that an app was picked for go with the app', () => {
 
   it('are shown with the apps that are shown, the most often picked first', () => {
     let parts = opened(noUsage());
-    parts = withChoice(parts, 'vs', CODE, NOW) as UsageParts;
+    parts = withChoice(parts, 'vis', CODE, NOW) as UsageParts;
     parts = withChoice(parts, 'code', CODE, NOW + 1) as UsageParts;
     parts = withChoice(parts, 'code', CODE, NOW + 2) as UsageParts;
-    parts = withChoice(
-      parts,
-      'orphan',
-      { key: 'not counted', kind: 'shortcut' },
-      NOW,
-    ) as UsageParts;
+    parts = withChoice(parts, 'not', { key: 'not counted', kind: 'shortcut' }, NOW) as UsageParts;
     expect(usageViewOf(parts).choices.map((choice) => [choice.query, choice.count])).toEqual([
       ['code', 2],
-      ['vs', 1],
+      ['vis', 1],
     ]);
   });
+});
+
+describe('withChoice: only words that the name of the app has are kept (R3)', () => {
+  it.each([
+    ['a word of the name', 'code'],
+    ['all the words of the name', 'visual studio code'],
+    ['the beginnings of words of the name', 'vis stu'],
+    ['some words of the name, not in its order', 'studio visual'],
+    ['one letter that a word of the name begins with', 'c'],
+  ])('keeps %s', (_why, said) => {
+    expect(withChoice(noUsage(), said, CODE, NOW)?.choices).toHaveLength(1);
+  });
+
+  it.each([
+    ['a word that the name has not', 'visual studio code therapy'],
+    ['only such a word', 'payroll'],
+    ['an abbreviation of the name', 'vs code'],
+    ['the middle of a word of the name', 'tudio'],
+    ['the name of another app', 'notepad'],
+    ['a word of the name and one that it has not', 'code payroll'],
+  ])('does not keep %s', (_why, said) => {
+    expect(withChoice(noUsage(), said, CODE, NOW)).toBeNull();
+  });
+
+  it.each([
+    ['notepad++', 'notepad plus plus', 'notepad++'],
+    ['notepad ++', 'notepad plus plus', 'notepad ++'],
+    ['c#', 'c sharp', 'c#'],
+    ['c# editor', 'c sharp editor', 'c# editor'],
+    ['node.js', 'node js', 'node.js'],
+    ['vs-code', 'vs code', 'vs-code'],
+    ['notepad', 'notepad plus plus', 'notepad'],
+    ['notepad+', 'notepad plus plus', 'notepad+'],
+    ['plus', 'notepad plus plus', 'plus'],
+  ])(
+    'keeps %s for an app whose key is %s, as the key was made of the name that the signs were said in (c-win F3)',
+    (said, key, words) => {
+      const kept = withChoice(noUsage(), said, { key, kind: 'shortcut' }, NOW);
+      expect(kept?.choices).toMatchObject([{ query: words, key }]);
+    },
+  );
+
+  it.each([
+    ['notepad++ pro', 'notepad plus plus'],
+    ['c#sharp++', 'c sharp'],
+    ['payroll++', 'notepad plus plus'],
+    // The signs are words of the name that the key was made of: "notepad++" is not "notepad", nor "c#" the first word of "code".
+    ['notepad++', 'notepad'],
+    ['c#', 'code'],
+    ['+', 'notepad plus plus'],
+    ['-', 'notepad'],
+  ])(
+    'does not keep %s for an app whose key is %s: the signs are no words, and a word that the key has not is still none',
+    (said, key) => {
+      expect(withChoice(noUsage(), said, { key, kind: 'shortcut' }, NOW)).toBeNull();
+    },
+  );
+
+  it('compares the words with the words of the name as the name is written: in any case, and apart by any blank', () => {
+    expect(wordsOfName('code', 'Visual Studio Code')).toBe(true);
+    expect(wordsOfName('Studio CODE', 'visual studio code')).toBe(true);
+    expect(wordsOfName('studio code', 'visual  studio\tcode')).toBe(true);
+    expect(wordsOfName('', 'visual studio code')).toBe(false);
+    expect(wordsOfName('code', '')).toBe(false);
+  });
+
+  property(
+    'keeps words only when each of them begins a word of the key, whatever was said',
+    (random: Random) => {
+      const names = ['visual studio code', 'microsoft edge', 'notes', 'code blocks'];
+      const key = random.pick(names);
+      const words = [
+        'visual',
+        'code',
+        'edge',
+        'micro',
+        'notes',
+        'therapy',
+        'payroll',
+        'vs',
+        'c',
+        'blocks',
+      ];
+      const said = random.list(1, 3, () => random.pick(words)).join(' ');
+      const kept = withChoice(noUsage(), said, { key, kind: 'shortcut' }, NOW);
+      const named = key.split(' ');
+      const fragment = said.split(' ').every((word) => named.some((part) => part.startsWith(word)));
+      expect(kept !== null).toBe(fragment);
+      if (kept !== null) expect(kept.choices[0]?.query).toBe(said);
+    },
+  );
 });
 
 describe('withChoice: an app that was chosen when Beekeeper asked which one was meant', () => {
@@ -196,11 +325,11 @@ describe('withChoice: an app that was chosen when Beekeeper asked which one was 
     parts = withChoice(
       parts,
       'code',
-      { key: 'visual studio', kind: 'shortcut' },
+      { key: 'code blocks', kind: 'shortcut' },
       NOW + 2,
     ) as UsageParts;
     expect(parts.choices.map((choice) => [choice.query, choice.key, choice.count])).toEqual([
-      ['code', 'visual studio', 1],
+      ['code', 'code blocks', 1],
       ['code', 'visual studio code', 2],
     ]);
   });
@@ -216,10 +345,53 @@ describe('withChoice: an app that was chosen when Beekeeper asked which one was 
   it('keeps only so many pairs', () => {
     let parts = noUsage();
     for (let n = 0; n < USAGE_LIMITS.choices + 10; n += 1) {
-      parts = withChoice(parts, `word${n}`, CODE, NOW + n) as UsageParts;
+      parts = withChoice(
+        parts,
+        'word',
+        { key: `word ${n}`, kind: 'shortcut' },
+        NOW + n,
+      ) as UsageParts;
     }
     expect(parts.choices).toHaveLength(USAGE_LIMITS.choices);
-    expect(parts.choices[0]?.query).toBe(`word${USAGE_LIMITS.choices + 9}`);
+    expect(parts.choices[0]?.key).toBe(`word ${USAGE_LIMITS.choices + 9}`);
+  });
+});
+
+describe('withChoice: the words are the words of an app that the question offered (c-cor 232417 F1)', () => {
+  const VS = { key: 'visual studio', kind: 'shortcut' };
+  const OFFERED = ['visual studio', 'visual studio code'];
+
+  it('keeps the pick whose name has not the words, when another app that was offered has them, so that the apps that were not picked do not win by being the only ones kept', () => {
+    // "code" are words of Visual Studio Code, the other app of the question: the user who said them chose Visual Studio.
+    expect(withChoice(noUsage(), 'code', VS, NOW)).toBeNull();
+    const kept = withChoice(noUsage(), 'code', VS, NOW, OFFERED);
+    expect(kept?.choices).toMatchObject([{ query: 'code', key: 'visual studio', count: 1 }]);
+    const again = withChoice(kept as UsageParts, 'code', VS, NOW + 1, OFFERED);
+    expect(again?.choices).toMatchObject([{ key: 'visual studio', count: 2 }]);
+  });
+
+  it.each([
+    ['words that no app of the question has', 'payroll'],
+    ['a word of an app and one that no app has', 'code payroll'],
+    ['the middle of a word of an app', 'tudio'],
+    ['an abbreviation of the name of an app', 'vs code'],
+  ])('does not keep %s, whatever was offered', (_why, said) => {
+    expect(withChoice(noUsage(), said, VS, NOW, OFFERED)).toBeNull();
+  });
+
+  it('keeps nothing of the apps that were offered, with no offer, as before', () => {
+    expect(withChoice(noUsage(), 'code', VS, NOW, [])).toBeNull();
+    expect(withChoice(noUsage(), 'visual', VS, NOW, [])?.choices).toHaveLength(1);
+  });
+
+  it('does not take an app that may not be kept, or a stamp that is no time, for the offer of one that may', () => {
+    expect(
+      withChoice(noUsage(), 'code', { key: 'x'.repeat(200), kind: 'shortcut' }, NOW, OFFERED),
+    ).toBeNull();
+    expect(
+      withChoice(noUsage(), 'code', { key: 'visual', kind: 'nothing' }, NOW, OFFERED),
+    ).toBeNull();
+    expect(withChoice(noUsage(), 'code', VS, Number.NaN, OFFERED)).toBeNull();
   });
 });
 

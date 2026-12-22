@@ -5,11 +5,13 @@
  */
 import { describe, expect, it } from 'vitest';
 import { MAX_MEMBERS, MAX_STARTUP_PER_SOURCE } from '@shared/hive/doctor/readings';
+import { SERVICES, SERVICE_FAILURES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { createCollectors, gapCodeOf, SAMPLE_MS } from '@main/doctor/collectors';
 import { createFixPorts, hexOf, targetsOf } from '@main/doctor/fixes';
 import { createDoctor } from '@main/doctor';
 import { createProgramPolicy } from '@main/doctor/policy';
+import { taskScope } from '@main/hive/doctor/proposals';
 import { SystemError } from '@main/system/types';
 import { createFakeLogger } from '../commands/helpers';
 import { childProcessError, fakeExec, fakeRunner, successReply } from '../system/support';
@@ -199,7 +201,7 @@ describe('the reader of the system log', () => {
     expect(calls.map((call) => [call.script, call.args])).toEqual([
       [
         'doctor-events',
-        { Days: THRESHOLDS.events.windowDays, MaxPerProvider: THRESHOLDS.events.maxPerProvider },
+        { Days: THRESHOLDS.events.windowDays, MaxPerId: THRESHOLDS.events.maxPerId },
       ],
     ]);
     // Reading a log takes a while on a PC with a big one, and the helper has its own budget inside this one.
@@ -258,8 +260,8 @@ describe('the reader of the system log', () => {
 const startupReply = {
   takenAt: NOW,
   items: [
-    { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' },
-    { source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'off' },
+    { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on', pin: null },
+    { source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'off', pin: null },
   ],
   cut: [],
   unread: [],
@@ -277,8 +279,20 @@ describe('the reader of what starts with Windows', () => {
       data: {
         at: NOW,
         items: [
-          { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' },
-          { source: 'folder-user', name: 'Dropbox.lnk', program: null, state: 'off' },
+          {
+            source: 'run-user',
+            name: 'Spotify',
+            program: 'Spotify',
+            state: 'on',
+            identity: null,
+          },
+          {
+            source: 'folder-user',
+            name: 'Dropbox.lnk',
+            program: null,
+            state: 'off',
+            identity: null,
+          },
         ],
         cut: [],
         unread: [],
@@ -330,6 +344,110 @@ describe('the reader of what starts with Windows', () => {
     expect(
       await createCollectors({ runner, now: () => NOW, selfPid: 1 }).startup(stopped.signal),
     ).toEqual({ status: 'gap', gap: { part: 'startup', code: 'stopped' } });
+    expect(calls).toEqual([]);
+  });
+});
+
+const servicesReply = {
+  takenAt: NOW,
+  windowDays: 7,
+  services: SERVICES.map((one) => ({
+    name: one.name,
+    state: 'running',
+    start: one.always ? 'auto' : 'manual',
+    needs: [],
+    needsOthers: false,
+  })).map((row) =>
+    row.name === 'Spooler' ? { ...row, state: 'stopped', start: 'disabled' } : row,
+  ),
+  absent: [],
+  failures: [],
+  ids: SERVICE_FAILURES.map((one) => ({ id: one.id, returned: 0, cut: false })),
+  unread: [],
+  gaps: [],
+};
+
+describe('the reader of the services', () => {
+  it('runs its helper for the days and the limit that the thresholds say, tells what it found, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => servicesReply);
+    const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).services(
+      signal(),
+    );
+    expect(reading).toMatchObject({
+      status: 'ok',
+      data: { windowDays: 7, absent: [], unread: [] },
+    });
+    const spooler =
+      reading.status === 'ok'
+        ? reading.data.services.find((one) => one.name === 'Spooler')
+        : undefined;
+    expect(spooler).toEqual({
+      name: 'Spooler',
+      state: 'stopped',
+      start: 'disabled',
+      needs: [],
+      needsOthers: false,
+    });
+    expect(calls.map((call) => [call.script, call.args])).toEqual([
+      [
+        'doctor-services',
+        { Days: THRESHOLDS.services.windowDays, MaxPerId: THRESHOLDS.services.maxPerId },
+      ],
+    ]);
+    // The helper has a budget of its own (it stops asking the log after 25 seconds), and PowerShell takes a while to start: this is the time of the helper as a whole.
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThanOrEqual(30_000);
+  });
+
+  it('does not believe a helper that answers for another window than the one that it was asked for, or that names what is not in the table', async () => {
+    const other = fakeRunner(() => ({ ...servicesReply, windowDays: 30 }));
+    expect(
+      await createCollectors({ runner: other.runner, now: () => NOW, selfPid: 1 }).services(
+        signal(),
+      ),
+    ).toEqual({ status: 'gap', gap: { part: 'services', code: 'invalid' } });
+
+    const named = fakeRunner(() => ({
+      ...servicesReply,
+      services: [
+        ...servicesReply.services.slice(1),
+        { name: 'AcmeBackupAgent', state: 'running', start: 'auto', needs: [], needsOthers: false },
+      ],
+    }));
+    const reading = await createCollectors({
+      runner: named.runner,
+      now: () => NOW,
+      selfPid: 1,
+    }).services(signal());
+    expect(reading).toEqual({ status: 'gap', gap: { part: 'services', code: 'invalid' } });
+    expect(JSON.stringify(reading)).not.toContain('Acme');
+  });
+
+  it.each([
+    ['unsupported', 'unsupported'],
+    ['timeout', 'timeout'],
+    ['not-found', 'unavailable'],
+    ['failed', 'failed'],
+  ] as const)(
+    'tells a helper that failed with %s as a gap of the services: %s',
+    async (code, gap) => {
+      const { runner } = fakeRunner(() => {
+        throw new SystemError(code, 'The "doctor-services" helper failed: \\\\PC\\share');
+      });
+      const reading = await createCollectors({ runner, now: () => NOW, selfPid: 1 }).services(
+        signal(),
+      );
+      expect(reading).toEqual({ status: 'gap', gap: { part: 'services', code: gap } });
+      expect(JSON.stringify(reading)).not.toContain('share');
+    },
+  );
+
+  it('is stopped before it begins when the work was stopped, and runs nothing', async () => {
+    const { runner, calls } = fakeRunner(() => servicesReply);
+    const stopped = new AbortController();
+    stopped.abort(new Error('stop'));
+    expect(
+      await createCollectors({ runner, now: () => NOW, selfPid: 1 }).services(stopped.signal),
+    ).toEqual({ status: 'gap', gap: { part: 'services', code: 'stopped' } });
     expect(calls).toEqual([]);
   });
 });
@@ -555,6 +673,103 @@ describe('the fix', () => {
   });
 });
 
+describe('the fix that turns off a startup entry', () => {
+  const policy = createProgramPolicy({ selfPids: () => [42], selfName: 'Beekeeper' });
+  const HASH = 'a'.repeat(64);
+  const request = (patch: Record<string, unknown> = {}) =>
+    ({
+      source: 'run-user',
+      hexName: hexOf('Spotify'),
+      valueKind: 'string',
+      fingerprint: HASH,
+      prior: 'none',
+      ...patch,
+    }) as const;
+
+  it('hands the helper the identity as one text and nothing else, and holds it to a time', async () => {
+    const { runner, calls } = fakeRunner(() => ({ outcome: 'turned-off' }));
+    const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
+    expect(await ports.disableStartup(request(), signal())).toEqual({ status: 'turned-off' });
+    expect(calls).toHaveLength(1);
+    expect(calls[0]?.script).toBe('doctor-startup-off');
+    expect(calls[0]?.args).toEqual({ Target: `run-user:${hexOf('Spotify')}:s:${HASH}:none` });
+    expect(calls[0]?.options.timeoutMs).toBeGreaterThanOrEqual(20_000);
+    expect(calls[0]?.options.timeoutMs).toBeLessThanOrEqual(60_000);
+    await ports.disableStartup(
+      request({ valueKind: 'expand', prior: '020000000000000000000000' }),
+      signal(),
+    );
+    expect(calls[1]?.args).toEqual({
+      Target: `run-user:${hexOf('Spotify')}:e:${HASH}:020000000000000000000000`,
+    });
+  });
+
+  it.each(['turned-off', 'already-off', 'changed', 'denied', 'not-confirmed', 'unknown'] as const)(
+    'tells %s as it was said',
+    async (outcome) => {
+      const { runner } = fakeRunner(() => ({ outcome }));
+      const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
+      expect(await ports.disableStartup(request(), signal())).toEqual({ status: outcome });
+    },
+  );
+
+  it.each([
+    ['another word', { outcome: 'deleted' }],
+    ['a word and more', { outcome: 'turned-off', note: 'C:\\Users\\ana' }],
+    ['no word', {}],
+    ['nothing', null],
+    ['a text', 'turned-off'],
+  ])('tells an answer that is %s as not known: nothing is taken for done', async (_what, reply) => {
+    const { runner } = fakeRunner(() => reply);
+    const ports = createFixPorts({ runner, policy, logger: createFakeLogger() });
+    expect(await ports.disableStartup(request(), signal())).toEqual({ status: 'unknown' });
+  });
+
+  it.each([
+    ['another source', request({ source: 'run-machine' })],
+    ['a name that is not hex', request({ hexName: 'Spotify' })],
+    ['a name in upper case', request({ hexName: 'ABCD' })],
+    ['a name of an odd number of digits', request({ hexName: 'abc' })],
+    ['no name', request({ hexName: '' })],
+    ['a name that is too long', request({ hexName: 'ab'.repeat(257) })],
+    ['a fingerprint that is short', request({ fingerprint: 'a'.repeat(63) })],
+    ['a fingerprint that is not hex', request({ fingerprint: 'g'.repeat(64) })],
+    ['a prior that is another word', request({ prior: 'on' })],
+    ['a prior of the wrong length', request({ prior: '02'.repeat(11) })],
+    ['a kind of value that is not one', request({ valueKind: 'binary' })],
+    ['a text that would be read as a switch', request({ hexName: '-rf' })],
+  ])('is not asked of the helper at all for %s: nothing is done', async (_what, refused) => {
+    const logger = createFakeLogger();
+    const { runner, calls } = fakeRunner(() => ({ outcome: 'turned-off' }));
+    const ports = createFixPorts({ runner, policy, logger });
+    expect(await ports.disableStartup(refused, signal())).toEqual({ status: 'denied' });
+    expect(calls).toEqual([]);
+    expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('is told as nothing done where PowerShell cannot run, and as not known for any other failure, so that the doctor says so', async () => {
+    const unsupported = fakeRunner(() => {
+      throw new SystemError('unsupported', 'x');
+    });
+    expect(
+      await createFixPorts({
+        runner: unsupported.runner,
+        policy,
+        logger: createFakeLogger(),
+      }).disableStartup(request(), signal()),
+    ).toEqual({ status: 'denied' });
+    const stuck = fakeRunner(() => {
+      throw new SystemError('timeout', 'x');
+    });
+    await expect(
+      createFixPorts({ runner: stuck.runner, policy, logger: createFakeLogger() }).disableStartup(
+        request(),
+        signal(),
+      ),
+    ).rejects.toThrow('x');
+  });
+});
+
 describe('the rules for what may be done to a program', () => {
   const live = [100];
   const policy = createProgramPolicy({ selfPids: () => live, selfName: 'Beekeeper' });
@@ -673,7 +888,10 @@ describe('the doctor, put together as the app does it', () => {
       reason: 'off',
     });
     expect(await doctor.service.diagnoseEvents(signal())).toEqual({ ok: false, reason: 'off' });
-    expect(await doctor.service.diagnoseStartup(signal())).toEqual({ ok: false, reason: 'off' });
+    expect(await doctor.service.diagnoseStartup(taskScope('t1'), signal())).toEqual({
+      ok: false,
+      reason: 'off',
+    });
     expect(exec.calls).toEqual([]);
     expect(doctor.family.visible?.(doctor.family.tools[0]!, { taskId: 't1' })).toBe(false);
   });
@@ -701,7 +919,7 @@ describe('the doctor, put together as the app does it', () => {
     ).toEqual([
       [
         'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-events.ps1',
-        ['-Days', '7', '-MaxPerProvider', '1000'],
+        ['-Days', '7', '-MaxPerId', '1000'],
       ],
     ]);
     // The tool is among the ones that the family hands to the Queen, and is a look at this PC.
@@ -717,10 +935,12 @@ describe('the doctor, put together as the app does it', () => {
       throw childProcessError({ code: 'ENOENT' });
     });
     const doctor = build({ ...exec, sleeps: [] });
-    const checked = await doctor.service.diagnoseStartup(signal());
+    const checked = await doctor.service.diagnoseStartup(taskScope('t1'), signal());
     if (!checked.ok) throw new Error('no diagnosis');
     expect(checked.diagnosis.findings.map((finding) => finding.rule)).toEqual(['startup-optional']);
     expect(checked.diagnosis.gaps).toEqual([]);
+    // The entry has no identity (the script told none), so nothing is offered for it.
+    expect(checked.diagnosis.proposals).toEqual([]);
     expect(
       exec.calls.map((call) => [
         call.args[call.args.indexOf('-File') + 1],
@@ -733,6 +953,85 @@ describe('the doctor, put together as the app does it', () => {
       ],
     ]);
     expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_startup');
+  });
+
+  it('reads the services with the helper of the app, told how far back to read the log and how many records of each id to take, and tells what it found: the check of the services is reachable through the real composition', async () => {
+    const exec = fakeExec(({ args }) => {
+      const script = args[args.indexOf('-File') + 1] ?? '';
+      if (script.endsWith('doctor-services.ps1')) {
+        return { stdout: successReply(servicesReply), stderr: '' };
+      }
+      throw childProcessError({ code: 'ENOENT' });
+    });
+    const doctor = build({ ...exec, sleeps: [] });
+    const checked = await doctor.service.diagnoseServices('printing', signal());
+    if (!checked.ok) throw new Error('no diagnosis');
+    expect(checked.diagnosis.findings.map((finding) => finding.rule)).toEqual(['sv-disabled']);
+    expect(checked.diagnosis.gaps).toEqual([]);
+    // Nothing is offered: no service is started, stopped or changed by the doctor.
+    expect(checked.diagnosis.proposals).toEqual([]);
+    expect(
+      exec.calls.map((call) => [
+        call.args[call.args.indexOf('-File') + 1],
+        call.args.slice(call.args.indexOf('-File') + 2),
+      ]),
+    ).toEqual([
+      [
+        'C:\\Program Files\\Beekeeper\\resources\\scripts\\doctor-services.ps1',
+        ['-Days', '7', '-MaxPerId', '1000'],
+      ],
+    ]);
+    expect(doctor.family.tools.map((tool) => tool.name)).toContain('check_services');
+  });
+
+  it('turns off a startup entry with the helper of the app, which is handed the identity that the reading made and nothing else: the fix is reachable through the real composition', async () => {
+    const hex = hexOf('Spotify');
+    const fingerprint = 'b'.repeat(64);
+    const exec = fakeExec(({ args }) => {
+      const script = args[args.indexOf('-File') + 1] ?? '';
+      if (script.endsWith('doctor-startup.ps1')) {
+        return {
+          stdout: successReply({
+            ...startupReply,
+            items: [
+              {
+                source: 'run-user',
+                name: 'Spotify',
+                program: 'Spotify',
+                state: 'on',
+                pin: { n: hex, k: 's', h: fingerprint, p: 'none' },
+              },
+            ],
+          }),
+          stderr: '',
+        };
+      }
+      if (script.endsWith('doctor-startup-off.ps1')) {
+        return { stdout: successReply({ outcome: 'turned-off' }), stderr: '' };
+      }
+      throw childProcessError({ code: 'ENOENT' });
+    });
+    const doctor = build({ ...exec, sleeps: [] });
+    const scope = taskScope('t1');
+    const checked = await doctor.service.diagnoseStartup(scope, signal());
+    if (!checked.ok) throw new Error('no diagnosis');
+    expect(checked.diagnosis.proposals.map((offer) => [offer.id, offer.title])).toEqual([
+      ['f1', 'Turn off Spotify when Windows starts'],
+    ]);
+    const applied = await doctor.service.apply(scope, 'f1', { signal: signal() });
+    expect(applied).toMatchObject({
+      ok: true,
+      fix: { completion: 'confirmed', verify: null, partly: false, followUp: null },
+    });
+    expect(
+      exec.calls.map((call) => [
+        call.args[call.args.indexOf('-File') + 1]?.split('\\').pop(),
+        call.args.slice(call.args.indexOf('-File') + 2),
+      ]),
+    ).toEqual([
+      ['doctor-startup.ps1', ['-MaxPerSource', '40']],
+      ['doctor-startup-off.ps1', ['-Target', `run-user:${hex}:s:${fingerprint}:none`]],
+    ]);
   });
 
   it('is told as a program that is not running when nothing was as measured, and never claims the fix helped', async () => {

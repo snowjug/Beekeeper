@@ -11,6 +11,7 @@
 import { z } from 'zod';
 import { holdsSecret } from '../../guardian/secret';
 import { asShown } from '../../guardian/text';
+import { stampOf, stampSchema } from './stamps';
 
 export const USAGE_LIMITS = {
   /** How many apps are counted: when there are more, the least used, and the least recent of those, goes. */
@@ -70,7 +71,7 @@ const part = (max: number) =>
   z.string().refine((value) => cleanPart(value, max) === value, {
     message: 'Not a name of a folder that may be kept',
   });
-const at = z.number().int().min(0);
+const at = stampSchema;
 const count = z.number().int().min(1).max(USAGE_LIMITS.count);
 
 /**
@@ -188,7 +189,7 @@ export function withAppOpened(
   const shown = cleanName(app.name, USAGE_LIMITS.name);
   const kind = APP_KINDS.find((one) => one === app.kind);
   if (key === null || shown === null || kind === undefined || !Number.isFinite(now)) return null;
-  const when = Math.max(0, Math.round(now));
+  const when = stampOf(now);
   const id = appIdOf({ kind, key });
   const apps = counted(parts.apps, USAGE_LIMITS.apps, id, appIdOf, (earlier) => ({
     key,
@@ -196,24 +197,54 @@ export function withAppOpened(
     kind,
     count: bump(earlier?.count),
     first: earlier?.first ?? when,
-    last: when,
+    // A clock that went back does not make an app older than it was.
+    last: Math.max(earlier?.last ?? 0, when),
   }));
   // The words that an app was picked for are listed with the app: when the least used app goes, so do they.
   const kept = new Set(apps.map(appIdOf));
   return { ...parts, apps, choices: parts.choices.filter((choice) => kept.has(appIdOf(choice))) };
 }
 
-/** The counters with this choice made once more, or null when the words or the app are not ones that may be kept. */
+/**
+ * Whether every word of some words begins a word of the name of an app. The words that are kept with an app are words of its name, which is public text, and never a word of the request
+ * that the name does not have ("open visual studio code therapy" keeps nothing): so that what a request happened to say besides the name of an app is not kept.
+ */
+export function wordsOfName(words: string, name: string): boolean {
+  const named = name.toLowerCase().split(/\s+/);
+  const said = inKeyWords(words)
+    .split(' ')
+    .filter((word) => word !== '');
+  return said.length > 0 && said.every((word) => named.some((part) => part.startsWith(word)));
+}
+
+/** The words as the key of an app is made of the name of the app (the apps are indexed so): "notepad++" is "notepad plus plus", "c#" is "c sharp", and any other sign between words is a blank ("node.js" is "node js"). */
+function inKeyWords(words: string): string {
+  return words
+    .toLowerCase()
+    .replace(/\+\+/g, ' plus plus ')
+    .replace(/#/g, ' sharp ')
+    .replace(/[^\p{L}\p{M}\p{N}]+/gu, ' ')
+    .trim();
+}
+
+/**
+ * The counters with this choice made once more, or null when the words or the app are not ones that may be kept, or the words are not words of the name of the app. When the user answered a question,
+ * the apps that it offered (`offered`, their keys) count too: the words that were said are public words if they are words of the name of any app that was offered with the one that was picked, and the
+ * answer is counted for the words with the app that was picked, so that the answers for an app whose own name has not the words (the user said "code" and picked "Visual Studio" of "Visual Studio Code"
+ * and "Visual Studio") are in the total that the evidence is told of.
+ */
 export function withChoice(
   parts: UsageParts,
   said: string,
   app: { key: string; kind: string },
   now: number,
+  offered: readonly string[] = [],
 ): UsageParts | null {
   const words = cleanQuery(said);
   const key = cleanName(app.key, USAGE_LIMITS.name);
   const kind = APP_KINDS.find((one) => one === app.kind);
   if (words === null || key === null || kind === undefined || !Number.isFinite(now)) return null;
+  if (!wordsOfName(words, key) && !offered.some((one) => wordsOfName(words, one))) return null;
   const id = choiceIdOf({ query: words, kind, key });
   return {
     ...parts,
@@ -222,7 +253,7 @@ export function withChoice(
       key,
       kind,
       count: bump(earlier?.count),
-      last: Math.max(0, Math.round(now)),
+      last: Math.max(earlier?.last ?? 0, stampOf(now)),
     })),
   };
 }
@@ -248,7 +279,7 @@ export function withFolderUsed(
       root,
       parts: names,
       count: bump(earlier?.count),
-      last: Math.max(0, Math.round(now)),
+      last: Math.max(earlier?.last ?? 0, stampOf(now)),
     })),
   };
 }

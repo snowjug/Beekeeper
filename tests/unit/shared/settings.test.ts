@@ -25,7 +25,12 @@ describe('defaults', () => {
     expect(DEFAULT_SETTINGS.ai.useAzureOpenAi).toBe(false);
     expect(DEFAULT_SETTINGS.ai.useAzureSpeech).toBe(false);
     // What Beekeeper keeps of what you tell it to remember is opt-in, and so is its use by a cloud model.
-    expect(DEFAULT_SETTINGS.memory).toEqual({ enabled: false, useWithCloud: false, learn: false });
+    expect(DEFAULT_SETTINGS.memory).toEqual({
+      enabled: false,
+      useWithCloud: false,
+      learn: false,
+      suggestions: false,
+    });
   });
 
   it('are a complete, valid settings object', () => {
@@ -43,6 +48,7 @@ describe('the switch of the memory', () => {
       enabled: false,
       useWithCloud: false,
       learn: false,
+      suggestions: false,
     });
   });
 
@@ -61,7 +67,7 @@ describe('the switch of the memory', () => {
 describe('the switch that lets a cloud model use the memories', () => {
   const allowed = {
     ...DEFAULT_SETTINGS,
-    memory: { enabled: false, useWithCloud: true, learn: false },
+    memory: { enabled: false, useWithCloud: true, learn: false, suggestions: false },
   };
 
   it('is off in a settings file that has the memory switch but not this one, and off when what was written is not a switch', () => {
@@ -69,6 +75,7 @@ describe('the switch that lets a cloud model use the memories', () => {
       enabled: true,
       useWithCloud: false,
       learn: false,
+      suggestions: false,
     });
     expect(parseStoredSettings({ memory: { useWithCloud: 'yes' } }).memory.useWithCloud).toBe(
       false,
@@ -80,11 +87,13 @@ describe('the switch that lets a cloud model use the memories', () => {
       enabled: false,
       useWithCloud: true,
       learn: false,
+      suggestions: false,
     });
     expect(parseStoredSettings({ memory: { enabled: true, useWithCloud: false } }).memory).toEqual({
       enabled: true,
       useWithCloud: false,
       learn: false,
+      suggestions: false,
     });
   });
 
@@ -95,6 +104,7 @@ describe('the switch that lets a cloud model use the memories', () => {
       enabled: false,
       useWithCloud: true,
       learn: false,
+      suggestions: false,
     });
     expect(SettingsPatchSchema.safeParse({ memory: { useWithCloud: 1 } }).success).toBe(false);
     expect(SettingsPatchSchema.safeParse({ memory: { useWithCloud: 'yes' } }).success).toBe(false);
@@ -111,12 +121,14 @@ describe('the switch that lets a cloud model use the memories', () => {
       enabled: true,
       useWithCloud: true,
       learn: false,
+      suggestions: false,
     });
     const other = SettingsPatchSchema.parse({ general: { theme: 'dark' } });
     expect(applySettingsPatch(allowed, other).memory).toEqual({
       enabled: false,
       useWithCloud: true,
       learn: false,
+      suggestions: false,
     });
   });
 });
@@ -326,6 +338,104 @@ describe('parseStoredSettings', () => {
         },
       });
       expect(restored.ai).toEqual(DEFAULT_SETTINGS.ai);
+    });
+  });
+});
+
+describe('the accent colour (UX-17)', () => {
+  it('is the honey of the brand until the user chooses another, and the colour that is typed begins as blue', () => {
+    expect(DEFAULT_SETTINGS.general.accent).toBe('honey');
+    expect(DEFAULT_SETTINGS.general.accentCustom).toBe('#3b82f6');
+  });
+
+  it('is filled in for a file of settings that an earlier version wrote, and the rest of the section stays', () => {
+    const restored = parseStoredSettings({
+      general: { theme: 'dark', startWithWindows: true, units: 'imperial' },
+    });
+    expect(restored.general).toMatchObject({
+      theme: 'dark',
+      startWithWindows: true,
+      units: 'imperial',
+      accent: 'honey',
+      accentCustom: '#3b82f6',
+    });
+  });
+
+  it('is kept as it was chosen', () => {
+    const restored = parseStoredSettings({
+      general: { theme: 'light', accent: 'custom', accentCustom: '#12ab34' },
+    });
+    expect(restored.general).toMatchObject({ accent: 'custom', accentCustom: '#12ab34' });
+    expect(parseStoredSettings({ general: { accent: 'violet' } }).general.accent).toBe('violet');
+  });
+
+  it.each(['purple', '', 'CORAL', 42, null, ['coral'], { id: 'coral' }])(
+    'is the honey of the brand when the file says %j (a colour of another version, or a file that was edited), and nothing else of the section is lost',
+    (accent) => {
+      const restored = parseStoredSettings({
+        general: { theme: 'dark', startWithWindows: true, accent },
+      });
+      expect(restored.general.accent).toBe('honey');
+      expect(restored.general.theme).toBe('dark');
+      expect(restored.general.startWithWindows).toBe(true);
+    },
+  );
+
+  it.each([
+    ['red', '#3b82f6'],
+    ['', '#3b82f6'],
+    ['#12', '#3b82f6'],
+    ['#ggg111', '#3b82f6'],
+    ['#12ab34; background: url(x)', '#3b82f6'],
+    [7, '#3b82f6'],
+    // What a person wrote by hand is repaired when it can be.
+    ['#ABCDEF', '#abcdef'],
+    ['12AB34', '#12ab34'],
+    ['#f0c', '#ff00cc'],
+  ])(
+    'is %j for the colour that was typed, and nothing else of the section is lost',
+    (typed, kept) => {
+      const restored = parseStoredSettings({
+        general: { theme: 'light', accent: 'custom', accentCustom: typed },
+      });
+      expect(restored.general.accentCustom).toBe(kept);
+      expect(restored.general.accent).toBe('custom');
+      expect(restored.general.theme).toBe('light');
+    },
+  );
+
+  it('is not repaired when a window asks for it: a change that is not a colour of the palette, or not six lower-case digits, is refused', () => {
+    expect(SettingsPatchSchema.safeParse({ general: { accent: 'coral' } }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ general: { accent: 'custom' } }).success).toBe(true);
+    expect(SettingsPatchSchema.safeParse({ general: { accentCustom: '#12ab34' } }).success).toBe(
+      true,
+    );
+    for (const patch of [
+      { accent: 'purple' },
+      { accent: '' },
+      { accent: 'Coral' },
+      { accentCustom: 'red' },
+      { accentCustom: '#ABCDEF' },
+      { accentCustom: '12ab34' },
+      { accentCustom: '#12ab34;' },
+      { accentCustom: '#12ab3' },
+      { accentCustom: ' #12ab34' },
+      { accentCustom: 'x#12ab34' },
+    ]) {
+      expect(SettingsPatchSchema.safeParse({ general: patch }).success, JSON.stringify(patch)).toBe(
+        false,
+      );
+    }
+  });
+
+  it('is applied by a patch, and leaves the rest of the section as it was', () => {
+    const next = applySettingsPatch(DEFAULT_SETTINGS, {
+      general: { accent: 'custom', accentCustom: '#12ab34' },
+    });
+    expect(next.general).toEqual({
+      ...DEFAULT_SETTINGS.general,
+      accent: 'custom',
+      accentCustom: '#12ab34',
     });
   });
 });

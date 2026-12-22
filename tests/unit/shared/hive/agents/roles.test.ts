@@ -126,6 +126,40 @@ describe('the bees', () => {
     });
   });
 
+  it('tell it by the kinds of step that the kits may ask for, and not by the ceiling: a page that is read changes nothing, a note does', () => {
+    expect(mayRunBeside({ kits: ['calc', 'web-lookup', 'web'] })).toBe(true);
+    expect(mayRunBeside({ kits: ['web'] })).toBe(true);
+    expect(mayRunBeside({ kits: ['web', 'timers'] })).toBe(false);
+    expect(mayRunBeside({ kits: ['notes'] })).toBe(false);
+    expect(mayRunBeside({ kits: ['web', 'screen'] })).toBe(false);
+    expect(mayRunBeside({ kits: ['window'] })).toBe(false);
+    for (const role of BUILTIN_ROLES.filter((one) => mayRunBeside(one))) {
+      for (const kind of limitsOf(role).kinds ?? []) {
+        const spec = ACTION_CATALOG[kind] as { risk: string; changesNothing?: boolean };
+        expect(spec.risk === 'observe' || spec.changesNothing === true, `${role.id}: ${kind}`).toBe(
+          true,
+        );
+      }
+    }
+  });
+
+  it('give the Scout Bee the reading of a page, which is the one step above a look that it may take, and the Worker Bee and the Doctor Bee none', () => {
+    const scout = roleOf('scout');
+    if (scout === undefined) throw new Error('no scout');
+    expect(scout.kits).toEqual(['calc', 'web-lookup', 'web']);
+    expect(scout.ceiling).toBe('medium');
+    expect(limitsOf(scout).kinds).toEqual(['info.query', 'info.lookup', 'net.fetch']);
+    expect(toolNamesOf(scout)).toContain('fetch_page');
+    for (const other of BUILTIN_ROLES.filter((role) => role.id !== 'scout')) {
+      expect(limitsOf(other).kinds, other.id).not.toContain('net.fetch');
+    }
+    // The only kind above a look that it may ask for is one that changes nothing on this PC.
+    const above = (limitsOf(scout).kinds ?? []).filter(
+      (kind) => riskRank(ACTION_CATALOG[kind].risk) > riskRank('observe'),
+    );
+    expect(above).toEqual(['net.fetch']);
+  });
+
   it('give the Doctor Bee the one tool that looks at the PC and the permission for it, and nothing that changes anything: the fix is the Queen’s', () => {
     const doctor = roleOf('doctor');
     if (doctor === undefined) throw new Error('no doctor');

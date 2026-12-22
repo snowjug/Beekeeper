@@ -45,6 +45,9 @@
   --bk-accent: #ffb300;
   --bk-accent-text: #ffc640;
   --bk-accent-contrast: #231a00;
+  /* The colour of a warning is amber in every accent: it says "careful", which no other colour of the interface says. The accent of the user never paints it. */
+  --bk-warning: #ffb300;
+  --bk-warning-text: #ffc640;
   --bk-danger: #ff7a7e;
   --bk-danger-contrast: #2a0507;
   --bk-success: #5ee0a0;
@@ -69,6 +72,8 @@
   --bk-accent: #ffb300;
   --bk-accent-text: #8a5a00;
   --bk-accent-contrast: #231a00;
+  --bk-warning: #ffb300;
+  --bk-warning-text: #8a5a00;
   --bk-danger: #c4262e;
   --bk-danger-contrast: #ffffff;
   --bk-success: #0f7a45;

@@ -3,6 +3,7 @@ import {
   emptyLearned,
   LEARNED_LIMITS,
   LearnedFileSchema,
+  learnedViewOf,
   OutcomeSchema,
   outcomesViewOf,
   withOutcome,
@@ -10,6 +11,9 @@ import {
   type LearnedFile,
   type Outcome,
 } from '@shared/hive/extras/learned';
+import { PREF_LIMITS } from '@shared/hive/extras/prefs';
+import { STAMP_MAX } from '@shared/hive/extras/stamps';
+import { LEARNED_KINDS, TIDY, TIDY_ACTIONS, type Rollup } from '@shared/hive/extras/tidy';
 import { USAGE_LIMITS } from '@shared/hive/extras/usage';
 import { property, type Random } from '../../../support/property';
 
@@ -58,6 +62,12 @@ describe('OutcomeSchema: what a record of a task may hold', () => {
   });
 });
 
+/** The month `n` months before 2099-12: twenty-four different ones. */
+const monthOfIndex = (n: number): string => {
+  const index = 2099 * 12 + 11 - n;
+  return `${Math.floor(index / 12)}-${String((index % 12) + 1).padStart(2, '0')}`;
+};
+
 describe('LearnedFileSchema: the document', () => {
   it('reads the empty document and refuses another version or a field of its own', () => {
     expect(LearnedFileSchema.safeParse(emptyLearned()).success).toBe(true);
@@ -72,6 +82,79 @@ describe('LearnedFileSchema: the document', () => {
     ).toBe(false);
     const many = Array.from({ length: LEARNED_LIMITS.outcomes + 1 }, (_, n) => outcome(n));
     expect(LearnedFileSchema.safeParse({ ...emptyLearned(), outcomes: many }).success).toBe(false);
+  });
+});
+
+describe('LearnedFileSchema: the totals and the log of the tidying (ME-13)', () => {
+  const parse = (changes: object) =>
+    LearnedFileSchema.safeParse({ ...emptyLearned(), ...changes }).success;
+  const kind: Rollup['kinds'][number] = { kind: 'launch', succeeded: 1, failed: 0, cancelled: 0 };
+  const month = (name: string, changes: Partial<Rollup> = {}): Rollup => ({
+    month: name,
+    succeeded: 1,
+    failed: 0,
+    cancelled: 0,
+    kinds: [{ kind: 'launch', succeeded: 1, failed: 0, cancelled: 0 }],
+    ...changes,
+  });
+
+  it('reads a document that was written before the tidying as one that was never tidied', () => {
+    const older = LearnedFileSchema.safeParse({ version: 1, outcomes: [outcome(1)] });
+    expect(
+      older.success && [older.data.rollups, older.data.log, older.data.consolidatedAt],
+    ).toEqual([[], [], null]);
+  });
+
+  it('reads the totals of months, a line of the log and the time of the last tidying, up to the last moment that can be kept', () => {
+    expect(
+      parse({
+        rollups: [month('2026-11'), month('2026-10')],
+        log: [{ at: 5, action: 'folded', count: 2 }],
+        consolidatedAt: 5,
+      }),
+    ).toBe(true);
+    expect(parse({ outcomes: [outcome(1, { at: STAMP_MAX })], consolidatedAt: STAMP_MAX })).toBe(
+      true,
+    );
+  });
+
+  it.each([
+    ['two totals of one month', { rollups: [month('2026-11'), month('2026-11')] }],
+    ['a month that is none', { rollups: [month('2026-13')] }],
+    ['a month before 1970', { rollups: [month('1969-12')] }],
+    ['a month of two digits of the year', { rollups: [month('26-11')] }],
+    ['a month that holds no task', { rollups: [month('2026-11', { succeeded: 0 })] }],
+    ['two totals of one kind in a month', { rollups: [month('2026-11', { kinds: [kind, kind] })] }],
+    [
+      'a kind that no kit has in a month',
+      { rollups: [month('2026-11', { kinds: [{ ...kind, kind: 'made-up' }] as never })] },
+    ],
+    [
+      'a total past the most that it holds',
+      { rollups: [month('2026-11', { succeeded: TIDY.count + 1 })] },
+    ],
+    ['a field of its own in a month', { rollups: [{ ...month('2026-11'), name: 'notes' }] }],
+    [
+      'more months than are kept',
+      { rollups: Array.from({ length: TIDY.months + 1 }, (_, n) => month(monthOfIndex(n))) },
+    ],
+    ['a line of the log that did nothing', { log: [{ at: 1, action: 'folded', count: 0 }] }],
+    [
+      'a line of the log of an action that is none',
+      { log: [{ at: 1, action: 'deleted', count: 1 }] },
+    ],
+    [
+      'a line of the log with a name in it',
+      { log: [{ at: 1, action: 'folded', count: 1, name: 'notes' }] },
+    ],
+    [
+      'more lines than the log keeps',
+      { log: Array.from({ length: TIDY.log + 1 }, () => ({ at: 1, action: 'folded', count: 1 })) },
+    ],
+    ['a tidying after the year 9999', { consolidatedAt: STAMP_MAX + 1 }],
+    ['a task that ended after the year 9999', { outcomes: [outcome(1, { at: STAMP_MAX + 1 })] }],
+  ])('refuses %s', (_why, changes) => {
+    expect(parse(changes)).toBe(false);
   });
 });
 
@@ -110,7 +193,7 @@ describe('LearnedFileSchema: counters of use (ME-05)', () => {
           (_k, k) => `${'a'.repeat(23)}${'abcd'[k] ?? 'a'}`,
         ),
         tools: Array.from({ length: LEARNED_LIMITS.tools }, (_t, t) => `${'a'.repeat(39)}${t}`),
-        at: Number.MAX_SAFE_INTEGER,
+        at: STAMP_MAX,
         steps: 99,
         problems: 99,
         seconds: 3600,
@@ -120,15 +203,15 @@ describe('LearnedFileSchema: counters of use (ME-05)', () => {
         name: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
         kind: 'builtin',
         count: USAGE_LIMITS.count,
-        first: Number.MAX_SAFE_INTEGER,
-        last: Number.MAX_SAFE_INTEGER,
+        first: STAMP_MAX,
+        last: STAMP_MAX,
       })),
       choices: Array.from({ length: USAGE_LIMITS.choices }, (_, n) => ({
         query: `${'a'.repeat(USAGE_LIMITS.query - 3)}${String(n).padStart(3, '0')}`,
         key: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
         kind: 'builtin',
         count: USAGE_LIMITS.count,
-        last: Number.MAX_SAFE_INTEGER,
+        last: STAMP_MAX,
       })),
       folders: Array.from({ length: USAGE_LIMITS.folders }, (_, n) => ({
         root: 'documents',
@@ -137,8 +220,37 @@ describe('LearnedFileSchema: counters of use (ME-05)', () => {
           (_p, p) => `${wide(USAGE_LIMITS.part - 4)}${String(n).padStart(3, '0')}${p}`,
         ),
         count: USAGE_LIMITS.count,
-        last: Number.MAX_SAFE_INTEGER,
+        last: STAMP_MAX,
       })),
+      prefs: Array.from({ length: PREF_LIMITS.decisions }, (_, n) => ({
+        kind: 'app',
+        subject: `${'a'.repeat(USAGE_LIMITS.query - 3)}${String(n).padStart(3, '0')}`,
+        state: 'on',
+        app: {
+          key: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
+          name: `${wide(USAGE_LIMITS.name - 4)}${String(n).padStart(4, '0')}`,
+          kind: 'builtin',
+        },
+        at: STAMP_MAX,
+      })),
+      rollups: Array.from({ length: TIDY.months }, (_, n) => ({
+        month: monthOfIndex(n),
+        succeeded: TIDY.count,
+        failed: TIDY.count,
+        cancelled: TIDY.count,
+        kinds: LEARNED_KINDS.map((kind) => ({
+          kind,
+          succeeded: TIDY.count,
+          failed: TIDY.count,
+          cancelled: TIDY.count,
+        })),
+      })),
+      log: Array.from({ length: TIDY.log }, (_, n) => ({
+        at: STAMP_MAX,
+        action: TIDY_ACTIONS[n % TIDY_ACTIONS.length],
+        count: TIDY.count,
+      })),
+      consolidatedAt: STAMP_MAX,
     };
     const read = LearnedFileSchema.safeParse(worst);
     expect(read.success, read.success ? '' : JSON.stringify(read.error.issues.slice(0, 3))).toBe(
@@ -175,6 +287,69 @@ describe('withOutcome: a task is kept once, the newest first, and only so many',
     expect(next.outcomes[0]?.id).toBe(outcome(LEARNED_LIMITS.outcomes).id);
     expect(next.outcomes.some((one) => one.id === outcome(0).id)).toBe(false);
     expect(JSON.stringify(file)).toBe(before);
+  });
+
+  it('folds the oldest task into the totals of its month when there are more than are kept, so that no task is lost', () => {
+    let file = emptyLearned();
+    for (let n = 0; n < LEARNED_LIMITS.outcomes + 2; n += 1) {
+      file = withOutcome(
+        file,
+        outcome(n, { result: n === 0 ? 'failed' : 'succeeded', kinds: ['mail'] }),
+      ) as LearnedFile;
+    }
+    expect(file.outcomes).toHaveLength(LEARNED_LIMITS.outcomes);
+    expect(file.rollups).toHaveLength(1);
+    const view = outcomesViewOf(file);
+    expect(view).toMatchObject({ total: LEARNED_LIMITS.outcomes + 2, failed: 1 });
+    expect(view.byKind).toEqual([
+      { kind: 'mail', succeeded: LEARNED_LIMITS.outcomes + 1, failed: 1, cancelled: 0 },
+    ]);
+    expect(LearnedFileSchema.safeParse(file).success).toBe(true);
+  });
+
+  it('lists the month whose totals are dropped when a task is folded into totals that are 24 months already, and says nothing when no month goes (c-cor F6)', () => {
+    const months = Array.from({ length: TIDY.months }, (_, n) => ({
+      month: `${2024 + Math.floor(n / 12)}-${String((n % 12) + 1).padStart(2, '0')}`,
+      succeeded: 1,
+      failed: 0,
+      cancelled: 0,
+      kinds: [],
+    })) satisfies Rollup[];
+    const recent = Date.UTC(2026, 11, 20);
+    const outcomes = Array.from({ length: LEARNED_LIMITS.outcomes }, (_, n) =>
+      outcome(n, { at: n === LEARNED_LIMITS.outcomes - 1 ? Date.UTC(2019, 2, 10) : recent - n }),
+    );
+    const full: LearnedFile = { ...emptyLearned(), rollups: months, outcomes };
+
+    const next = withOutcome(full, outcome(999, { at: recent + 5 })) as LearnedFile;
+    expect(next.outcomes).toHaveLength(LEARNED_LIMITS.outcomes);
+    expect(next.rollups).toHaveLength(TIDY.months);
+    expect(next.rollups.some((one) => one.month === '2019-03')).toBe(false);
+    expect(next.log).toEqual([{ at: recent + 5, action: 'expired-months', count: 1 }]);
+    expect(LearnedFileSchema.safeParse(next).success).toBe(true);
+
+    // The log keeps no more lines than it keeps: the newest line is first, and the oldest goes.
+    const logged = Array.from({ length: TIDY.log }, (_, n) => ({
+      at: n + 1,
+      action: 'folded' as const,
+      count: 1,
+    }));
+    const crowded = withOutcome(
+      { ...full, log: logged },
+      outcome(997, { at: recent + 7 }),
+    ) as LearnedFile;
+    expect(crowded.log).toHaveLength(TIDY.log);
+    expect(crowded.log[0]).toEqual({ at: recent + 7, action: 'expired-months', count: 1 });
+    expect(crowded.log.at(-1)).toEqual(logged[TIDY.log - 2]);
+
+    // A task that goes into a month that is kept already drops no month, and leaves the log as it was.
+    const recentOldest: LearnedFile = {
+      ...full,
+      outcomes: outcomes.map((one) => ({ ...one, at: Date.UTC(2025, 11, 15) })),
+    };
+    const kept = withOutcome(recentOldest, outcome(998, { at: recent })) as LearnedFile;
+    expect(kept.log).toEqual([]);
+    expect(kept.rollups).toHaveLength(TIDY.months);
   });
 
   property(
@@ -228,6 +403,7 @@ describe('outcomesViewOf: what the page is shown', () => {
       cancelled: 0,
       byKind: [],
       recent: [],
+      earlier: [],
     });
     const file: LearnedFile = {
       ...emptyLearned(),
@@ -237,6 +413,67 @@ describe('outcomesViewOf: what the page is shown', () => {
     expect(total).toBe(50);
     expect(recent).toHaveLength(LEARNED_LIMITS.recent);
     expect(recent[0]?.id).toBe(outcome(50).id);
+  });
+});
+
+describe('outcomesViewOf: the tasks that were folded into months (ME-13)', () => {
+  const total = (
+    name: string,
+    succeeded: number,
+    failed: number,
+    kinds: Rollup['kinds'],
+  ): Rollup => ({
+    month: name,
+    succeeded,
+    failed,
+    cancelled: 0,
+    kinds,
+  });
+
+  it('counts them with the tasks that are kept, under the kinds that they tried, and lists the months newest first', () => {
+    const file: LearnedFile = {
+      ...emptyLearned(),
+      outcomes: [outcome(1, { kinds: ['launch'], result: 'succeeded' })],
+      rollups: [
+        total('2026-09', 1, 0, [{ kind: 'notes', succeeded: 1, failed: 0, cancelled: 0 }]),
+        total('2026-10', 2, 1, [{ kind: 'launch', succeeded: 2, failed: 1, cancelled: 0 }]),
+      ],
+    };
+    const view = outcomesViewOf(file);
+    expect(view).toMatchObject({ total: 5, succeeded: 4, failed: 1, cancelled: 0 });
+    expect(view.byKind).toEqual([
+      { kind: 'launch', succeeded: 3, failed: 1, cancelled: 0 },
+      { kind: 'notes', succeeded: 1, failed: 0, cancelled: 0 },
+    ]);
+    expect(view.earlier).toEqual([
+      { month: '2026-10', total: 3, succeeded: 2, failed: 1, cancelled: 0 },
+      { month: '2026-09', total: 1, succeeded: 1, failed: 0, cancelled: 0 },
+    ]);
+    expect(view.recent).toHaveLength(1);
+  });
+
+  it('counts the kinds that no kit has as one, once for a task that names two of them', () => {
+    const view = outcomesViewOf({
+      ...emptyLearned(),
+      outcomes: [outcome(1, { kinds: ['made-up', 'another', 'mail'] })],
+    });
+    expect(view.byKind).toEqual([
+      { kind: 'mail', succeeded: 1, failed: 0, cancelled: 0 },
+      { kind: 'other', succeeded: 1, failed: 0, cancelled: 0 },
+    ]);
+  });
+
+  it('shows when it was tidied, the log and whether an older copy of the file stands', () => {
+    const log = [{ at: 9, action: 'folded' as const, count: 2 }];
+    const shown = learnedViewOf(
+      { state: 'ready', enabled: true, private: false, leftover: true },
+      { ...emptyLearned(), log, consolidatedAt: 9 },
+    );
+    expect(shown.tidy).toEqual({ at: 9, log });
+    expect(shown.leftover).toBe(true);
+    const plain = learnedViewOf({ state: 'ready', enabled: true, private: false }, emptyLearned());
+    expect(plain.tidy).toEqual({ at: null, log: [] });
+    expect(plain.leftover).toBe(false);
   });
 });
 

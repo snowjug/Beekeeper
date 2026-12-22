@@ -62,6 +62,21 @@ describe('PC doctor page', () => {
       screen.getByText(/which programs start when you sign in \(the name of each/),
     ).toBeInTheDocument();
     expect(screen.getByText(/never the command or the path/)).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /whether each of a short list of about thirty services of Windows is running/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /never what one runs, the account that it runs as or any service that is not on that list/,
+      ),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(
+        /says so in plain words from a table inside Beekeeper, and reads nothing of your PC for that/,
+      ),
+    ).toBeInTheDocument();
     expect(screen.getByText(/cloud it leaves this PC/)).toBeInTheDocument();
     // Nothing is said of a thing that is switched on while it is off.
     expect(screen.queryByText(/Tasks are off, so this does nothing yet/)).toBeNull();

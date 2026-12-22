@@ -389,7 +389,12 @@ describe('Memory page: the switch that lets a cloud model use the memories', () 
     expect(h.inputsOf('settings:update')).toEqual([{ memory: { useWithCloud: true } }]);
     await waitFor(() => expect(toggle).toHaveAttribute('aria-checked', 'true'));
     expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
-    expect(h.main.view.memory).toEqual({ enabled: false, useWithCloud: true, learn: false });
+    expect(h.main.view.memory).toEqual({
+      enabled: false,
+      useWithCloud: true,
+      learn: false,
+      suggestions: false,
+    });
 
     await user.click(toggle);
 
@@ -435,7 +440,8 @@ describe('Memory page: a switch that could not be saved to the disk', () => {
     expect(toastTitles()).toEqual([]);
     expect(screen.queryByText(/\bsaved\b/i)).toBeNull();
     // The switch of what Beekeeper learns (Settings > Memory, below the list) is the last of the page.
-    expect(switchesAndAlerts()).toEqual(['switch', 'alert', 'switch', 'switch']);
+    // The switch of the suggestions in the bar comes after the one of what is learned.
+    expect(switchesAndAlerts()).toEqual(['switch', 'alert', 'switch', 'switch', 'switch']);
     h.stop();
   });
 
@@ -470,7 +476,7 @@ describe('Memory page: a switch that could not be saved to the disk', () => {
 
     expect(await screen.findByRole('alert')).toHaveTextContent(NOT_SAVED);
     expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
-    expect(switchesAndAlerts()).toEqual(['switch', 'switch', 'alert', 'switch']);
+    expect(switchesAndAlerts()).toEqual(['switch', 'switch', 'alert', 'switch', 'switch']);
     h.stop();
   });
 
@@ -623,7 +629,7 @@ describe('Memory page: a switch that could not be saved while the user was on an
     await goTo(user, 'Memory');
 
     expect(await onThePage().findByRole('alert')).toHaveTextContent(NOT_SAVED);
-    expect(inThePage()).toEqual(['switch', 'switch', 'alert', 'switch']);
+    expect(inThePage()).toEqual(['switch', 'switch', 'alert', 'switch', 'switch']);
     expect(switchNamed(CLOUD)).toHaveAttribute('aria-checked', 'true');
     h.stop();
   });
@@ -1804,7 +1810,8 @@ function slowEdit(held: ReturnType<typeof holding>, wait: Promise<void>): Handle
 /** The row of the words, once the form is gone: while it is open its field holds them as text too, and a look that is too early finds the field. */
 async function rowSaying(text: string): Promise<HTMLElement> {
   await waitFor(() => expect(screen.queryByRole('textbox')).toBeNull());
-  return screen.getByText(text);
+  // In the list, and not where two memories that use nearly the same words are pointed out under it.
+  return within(screen.getByRole('list', { name: 'What Beekeeper remembers' })).getByText(text);
 }
 
 /** The page over a memory of three, with the form of the memory of `text` open. */

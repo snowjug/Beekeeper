@@ -19,7 +19,7 @@ import { CardShell } from './CardShell';
 const TONE_STYLES: Record<StatusCard['tone'], string> = {
   neutral: 'bg-raised text-accent-text',
   success: 'bg-success/15 text-success',
-  warning: 'bg-accent/15 text-accent-text',
+  warning: 'bg-warning/15 text-warning-text',
   error: 'bg-danger/15 text-danger',
 };
 

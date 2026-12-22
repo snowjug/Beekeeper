@@ -526,6 +526,32 @@ describe('SealedStore: the epoch, which says that what was begun is not recorded
     expect(file.stored).toBeNull();
   });
 
+  it('asks the extra word of the one who records, at its turn and right before the file is put in place, and refuses as stale when it says no (c-cor F2)', async () => {
+    const { store, file } = setup();
+    const word = { good: true };
+    // At its turn.
+    word.good = false;
+    expect(await store.record(bump, undefined, () => word.good)).toEqual({
+      ok: false,
+      reason: 'stale',
+    });
+    expect(file.stored).toBeNull();
+    // While the write waits.
+    word.good = true;
+    const hold = gate();
+    file.held = hold.promise;
+    const waiting = store.record(bump, undefined, () => word.good);
+    await flush();
+    word.good = false;
+    hold.open();
+    expect(await waiting).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored).toBeNull();
+    // And when it says yes, it is made as it always was.
+    file.held = null;
+    word.good = true;
+    expect(await store.record(bump, undefined, () => word.good)).toEqual({ ok: true, result: 1 });
+  });
+
   it('does not refuse a record that has no ticket for anything but the mode', async () => {
     const { store } = setup();
     store.modeChanged();
@@ -580,6 +606,169 @@ describe('SealedStore: forgetting a part, which voids what was begun before it a
     mode.enabled = false;
     expect(await store.forgetSome(forgetNames)).toEqual({ ok: true, result: 'forgotten' });
     expect(file.stored).toEqual({ n: 1, names: [] });
+  });
+});
+
+describe('SealedStore: a request of the user belongs to the moment that it is asked for (c-adv 230132 F1)', () => {
+  /** Holds the file, so that what is asked for next waits for a write that is not over. */
+  async function behindAWrite(earlierIs: 'record' | 'edit' = 'record') {
+    const world = setup();
+    const hold = gate();
+    world.file.held = hold.promise;
+    const earlier = earlierIs === 'record' ? world.store.record(bump) : world.store.edit(bump);
+    await flush();
+    return { ...world, hold, earlier };
+  }
+
+  it('refuses an edit that is asked for in a private session as it is asked for, and not when its turn comes, which may be after the session has ended', async () => {
+    const { store, file, mode, hold, earlier } = await behindAWrite();
+    mode.isPrivate = true;
+    store.modeChanged();
+    const asked = store.edit(bump);
+    mode.isPrivate = false;
+    store.modeChanged();
+    hold.open();
+    await earlier;
+    expect(await asked).toEqual({ ok: false, reason: 'private' });
+    // Only the write that was ahead of it is in the file.
+    expect(file.stored).toEqual({ n: 1, names: [] });
+    expect(file.commits).toHaveLength(1);
+  });
+
+  it('refuses a forget of a part that is asked for in a private session as it is asked for, and erases nothing later', async () => {
+    const { store, file, mode, hold, earlier } = await behindAWrite();
+    mode.isPrivate = true;
+    store.modeChanged();
+    const asked = store.forgetSome((current) => ({
+      kind: 'write',
+      next: { ...current, names: [] },
+      result: 'forgotten',
+    }));
+    mode.isPrivate = false;
+    store.modeChanged();
+    hold.open();
+    await earlier;
+    expect(await asked).toEqual({ ok: false, reason: 'private' });
+    expect(file.commits).toHaveLength(1);
+  });
+
+  it.each([
+    ['forgets everything', (store: SealedStore<Counts>) => store.forgetAll()],
+    ['starts afresh', (store: SealedStore<Counts>) => store.startFresh()],
+  ])(
+    'refuses a request that %s when it is asked for in a private session, as it is asked for',
+    async (_what, ask) => {
+      const { store, file, mode, hold, earlier } = await behindAWrite();
+      mode.isPrivate = true;
+      store.modeChanged();
+      const asked = ask(store);
+      mode.isPrivate = false;
+      store.modeChanged();
+      hold.open();
+      await earlier;
+      expect(await asked).toEqual({ ok: false, reason: 'private' });
+      expect(file.stored).toEqual({ n: 1, names: [] });
+      expect(file.freshened).toBe(0);
+    },
+  );
+
+  it('refuses as stale an edit that was asked for before a private session began and ended while it waited', async () => {
+    const { store, file, mode, hold, earlier } = await behindAWrite();
+    const asked = store.edit(bump);
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    hold.open();
+    await earlier;
+    expect(await asked).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored).toEqual({ n: 1, names: [] });
+  });
+
+  it('refuses an edit, right before the file is put in place, when a private session began while it was written', async () => {
+    const { store, file, mode } = setup();
+    const hold = gate();
+    file.held = hold.promise;
+    const asked = store.edit(bump);
+    await flush();
+    mode.isPrivate = true;
+    store.modeChanged();
+    hold.open();
+    expect(await asked).toEqual({ ok: false, reason: 'private' });
+    expect(file.stored).toBeNull();
+  });
+
+  it('says that an edit is stale, and not that learning is off, when a private session came and went while it was written with the switch off', async () => {
+    const { store, file, mode } = setup();
+    mode.enabled = false;
+    const hold = gate();
+    file.held = hold.promise;
+    const asked = store.edit(bump);
+    await flush();
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    hold.open();
+    expect(await asked).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored).toBeNull();
+  });
+
+  it('keeps an edit that waited while the switch was turned off and on, and an edit that is asked for with the switch off: the page may change what is no longer used', async () => {
+    const { store, file, mode, hold, earlier } = await behindAWrite('edit');
+    const waiting = store.edit(bump);
+    mode.enabled = false;
+    store.modeChanged();
+    hold.open();
+    await earlier;
+    expect(await waiting).toEqual({ ok: true, result: 2 });
+    // Asked with the switch off, and nothing changing while it waits.
+    expect(await store.edit(bump)).toEqual({ ok: true, result: 3 });
+    mode.enabled = true;
+    store.modeChanged();
+    expect(await store.edit(bump)).toEqual({ ok: true, result: 4 });
+    expect(file.stored).toEqual({ n: 4, names: [] });
+  });
+
+  it('sees a private session that was not told of when it is looked at, and refuses as stale an edit that was asked for before it and put in place after it', async () => {
+    const { store, file, mode, hold, earlier } = await behindAWrite();
+    const asked = store.edit(bump);
+    // Nobody says that the session began or ended: the document is looked at while it lasts, and again after it.
+    mode.isPrivate = true;
+    expect(store.view().private).toBe(true);
+    mode.isPrivate = false;
+    expect(store.view().private).toBe(false);
+    hold.open();
+    await earlier;
+    expect(await asked).toEqual({ ok: false, reason: 'stale' });
+    expect(file.stored).toEqual({ n: 1, names: [] });
+  });
+
+  it('does not call an edit stale for a private session that was over before it was asked for, though the end of it was not told of: the session was seen, and so was its end', async () => {
+    const { store, file, mode } = setup();
+    mode.isPrivate = true;
+    expect(store.view().private).toBe(true);
+    mode.isPrivate = false;
+    const hold = gate();
+    file.held = hold.promise;
+    const asked = store.edit(bump);
+    await flush();
+    hold.open();
+    expect(await asked).toEqual({ ok: true, result: 1 });
+  });
+
+  it('counts the changes of the switch alone as no private session: what was asked for under a switch that was turned is not refused for it', async () => {
+    const { store, file, mode } = setup();
+    const hold = gate();
+    file.held = hold.promise;
+    const asked = store.edit(bump);
+    await flush();
+    for (const enabled of [false, true, false, true]) {
+      mode.enabled = enabled;
+      store.modeChanged();
+    }
+    hold.open();
+    expect(await asked).toEqual({ ok: true, result: 1 });
   });
 });
 
@@ -695,6 +884,25 @@ describe('SealedStore over the sealed file and the folder', () => {
     hold.open();
     expect(await waiting).toEqual({ ok: false, reason: 'private' });
     expect(files.stored.size).toBe(0);
+  });
+
+  it('touches no file for an edit that was asked for before a private session that began and ended while an earlier write waited: it is stale at its turn, before anything is sealed or written', async () => {
+    const { store, files, mode } = whole();
+    const hold = gate();
+    files.plan('memory.key', { wait: hold.promise });
+    const earlier = store.record(bump);
+    await flush();
+    const asked = store.edit(bump);
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    hold.open();
+    expect(await earlier).toEqual({ ok: true, result: 1 });
+    const written = files.writes().length;
+    expect(await asked).toEqual({ ok: false, reason: 'stale' });
+    expect(files.writes()).toHaveLength(written);
+    expect(store.view().value.n).toBe(1);
   });
 
   it('refuses, as invalid, a change that makes a document that the kind does not read, and keeps what it had', async () => {

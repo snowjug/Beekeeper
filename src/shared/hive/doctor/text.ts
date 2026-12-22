@@ -35,6 +35,16 @@ export function programName(raw: unknown): string | null {
 }
 
 /**
+ * The name of the program that an entry of the startup list starts, as the script tells it: the file name WITH its ending already taken off (see `Get-StartupProgram`), so that nothing
+ * is taken off again and nothing is trimmed. A name that cleaning would change is another name than the one that it looks like ("Spotify.exe.exe", "Spotify .exe" and " Spotify.exe" are
+ * three programs that are not Spotify), and is none: no known program is taken for it, and nothing is offered for it.
+ */
+export function startupProgramName(raw: unknown): string | null {
+  const name = programName(raw);
+  return name === raw ? name : null;
+}
+
+/**
  * The name of an entry that starts with Windows (the name of a value of a Run key, the name of a file of a Startup folder) as the doctor keeps it, or null when it is not a plain
  * name. It is data that someone else wrote and may hold a path, a user name or worse, so it passes the same filter as the name of a program (a name that a reader would see otherwise
  * than it is written is refused, and never cleaned); unlike a program it keeps its ending (".lnk").

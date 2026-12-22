@@ -11,14 +11,31 @@ import type {
   Card,
   CardAction,
   ConfirmCard,
+  HistoryEntry,
   StatusCard,
   TimerCard,
 } from '@shared/cards';
+import type { SuggestionAnswer } from '@shared/hive/extras/suggest';
+import { SUGGESTION_WORDS } from '@shared/hive/extras/suggestWords';
 import { isTaskFinished, taskCardOf, type TaskControl, type TaskView } from '@shared/hive/task';
+import type { SuggestionOffer } from '@shared/ipc/areas/suggestions.contract';
 import type { WorkflowSaveTaskAnswer } from '@shared/hive/workflowPage';
 import { spokenAnswer } from '@shared/speech/text';
 import { showToast } from '@renderer/components/Toast';
-import { describeCard, useAssistantStore } from './store';
+import { friendlyError } from '@renderer/settings/lib/errors';
+import { CLEARED_WORDS, deletedWords } from './history/words';
+import { describeCard, useAssistantStore, type HistoryFilter } from './store';
+
+/** The history keeps this many requests, and the page asks for all of them. */
+const HISTORY_SHOWN = 200;
+
+/** Why the main process could not keep an answer to the card of the suggestions (the others only say that the offer or the switch had gone). */
+const NOT_SAVED: ReadonlySet<string> = new Set([
+  'write-failed',
+  'locked',
+  'damaged',
+  'unavailable',
+]);
 
 export type EarconKind = 'start' | 'stop' | 'error' | 'chime';
 
@@ -151,6 +168,14 @@ export class AssistantController {
   private errorTimer: number | null = null;
   private recallOffset = -1;
   private recallDraft = '';
+  /** Goes up each time that the list of the saved requests is asked for or let go of, or the requests are said to have changed: a list that was asked for before that, and comes after, is of what was and is not drawn. */
+  private historyAsks = 0;
+  /** Goes up each time that the saved requests are said to have changed. */
+  private historyChanges = 0;
+  /** Goes up each time that the page of the saved requests is let go of (it is closed, or the bar is reset): what was begun for the page before is not for what comes after. */
+  private historyLetGo = 0;
+  /** Goes up each time that the saved requests are cleared on the page: the words of a delete that was asked before are about requests that are not there any more. */
+  private historyCleared = 0;
   /** When the bar last went away: a task that ended after that is one the user has not seen. */
   private hiddenAt = Date.now();
   /** Counts the times the bar went away, for any reason: what a showing was to do when it was ready is not for a bar that left. */
@@ -163,6 +188,8 @@ export class AssistantController {
   private stopEpoch = 0;
   /** Counts the stops that the main process sent to the bar (Esc, "stop", the key that stops the speech): see `submit`. */
   private stopSignals = 0;
+  /** Counts the changes of focus mode that main told: an answer to a question that was asked before one is older than it, and is not put over it. */
+  private focusTold = 0;
   /** Where the voice loop stood once the latest of those stops had been put into it: see `endOlder`. */
   private loopAtStop = 0;
   /** How many requests wait for the main process to answer them: the words of an answer that is made can come before it. */
@@ -210,8 +237,13 @@ export class AssistantController {
       bridge.on('guardian:state', (state) =>
         this.store.getState().setPrivateSession(state.privateSession),
       ),
+      bridge.on('focus:changed', (view) => {
+        this.focusTold += 1;
+        this.store.getState().setFocus(view);
+      }),
       bridge.on('guardian:approval', ({ card }) => this.onApproval(card)),
       bridge.on('theme:changed', ({ theme }) => this.applyTheme(theme)),
+      bridge.on('assistant:historyChanged', () => this.onHistoryChanged()),
       bridge.on('toast:show', (toast) =>
         showToast({
           title: toast.title,
@@ -236,14 +268,18 @@ export class AssistantController {
       ),
     ];
 
-    const [settings, info, guardian] = await Promise.all([
+    const focusAsked = this.focusTold;
+    const [settings, info, guardian, focus] = await Promise.all([
       bridge.invoke('settings:get'),
       bridge.invoke('app:info'),
       // The bar works without it: a private session just shows as off.
       bridge.invoke('guardian:status').catch(() => null),
+      // And without this: the chip of focus mode is just not there.
+      bridge.invoke('focus:status').catch(() => null),
     ]);
     this.store.getState().setSettings(settings);
     if (guardian !== null) this.store.getState().setPrivateSession(guardian.privateSession);
+    if (focus !== null && focusAsked === this.focusTold) this.store.getState().setFocus(focus);
     this.applyTheme(info.theme);
     // The main process counts what a stop interrupts: it is told when the bar starts speaking and when it ends.
     const offSpeaking = this.store.subscribe((state, previous) => {
@@ -272,16 +308,20 @@ export class AssistantController {
     this.releaseWaiters();
     this.stoppedAnswers.clear();
     const state = this.store.getState();
-    state.reset();
+    this.resetStore();
     state.noteShown(event);
     this.recallOffset = -1;
     const epoch = this.hideEpoch;
+    // This showing's own: a newer showing, or the bar going away, takes the page of the saved requests from it (`resetStore`), and what it was to open is not for what shows then.
+    const showing = this.historyLetGo;
+    // A change of focus mode may have been told while the window was away and lost: the chip is right when the bar is shown.
+    void this.refreshFocus();
 
     // The bar was away while a task went on: it comes back to the task, not to an empty bar.
     await this.restoreTask(epoch);
-    // Hidden or closed again before it was ready (Esc, the key pressed twice, a click away): what this showing was to do is
-    // not wanted any more.
-    if (epoch !== this.hideEpoch) return;
+    // Hidden or closed again before it was ready (Esc, the key pressed twice, a click away), or shown again: what this showing was to do
+    // is not wanted any more.
+    if (epoch !== this.hideEpoch || showing !== this.historyLetGo) return;
     if (event.view === 'history') {
       await this.openHistory();
     } else if (event.view === 'notes') {
@@ -326,8 +366,15 @@ export class AssistantController {
   async acknowledgeHidden(): Promise<void> {
     // The bar may have been shown again before a slow exit animation finished: keep it.
     if (this.store.getState().visible) return;
-    this.store.getState().reset();
+    this.resetStore();
     await this.bridge.invoke('assistant:hidden');
+  }
+
+  /** What the bar holds is let go of, and with it a list of the saved requests that is on its way: it comes when nobody looks, or into the next showing, and is not drawn. */
+  private resetStore(): void {
+    this.historyAsks += 1;
+    this.historyLetGo += 1;
+    this.store.getState().reset();
   }
 
   // ---- submitting ---------------------------------------------------------------------------
@@ -751,31 +798,174 @@ export class AssistantController {
     void this.bridge.invoke('window:openSettings', section ? { section } : {});
   }
 
+  // ---- what Beekeeper noticed about how apps are opened (ME-14) ------------------------------
+
+  /** Whether Beekeeper has something to point out now: the offer, or none (also when the main process cannot be asked). */
+  async suggestionOffer(): Promise<SuggestionOffer | null> {
+    const offer = await this.bridge.invoke('suggestions:next').catch(() => null);
+    // What is not an offer (a bridge that answers nothing) is none.
+    return typeof offer?.id === 'string' ? offer : null;
+  }
+
+  /** Says that the card of the offer is on the bar: true when the main process kept it, and the card may stay. */
+  async suggestionShown(id: string): Promise<boolean> {
+    const result = await this.bridge.invoke('suggestions:shown', { id }).catch(() => null);
+    return result?.ok === true;
+  }
+
+  /**
+   * What the user answered to the card. The card is gone at once. When Not now or Not again could not be kept (the disk refused, what came of it is not known, or the main process could not be asked) the user is told, since what they chose was not done
+   * and the card may come back; a refusal that only says that the offer or the switch had gone is nothing to tell. Look at it opens Settings whatever came of the bookkeeping: the click is the user's own, and nothing is said of it.
+   */
+  async suggestionAnswer(id: string, answer: SuggestionAnswer): Promise<void> {
+    const result = await this.bridge.invoke('suggestions:answer', { id, answer }).catch(() => null);
+    if (answer === 'accept' || result?.ok === true) return;
+    const reason = result?.ok === false ? result.reason : undefined;
+    const unsaved = reason !== undefined && NOT_SAVED.has(reason);
+    if (!unsaved && reason !== undefined && reason !== 'unknown-outcome') return;
+    showToast({
+      title: SUGGESTION_WORDS.notKept.title,
+      message: unsaved ? SUGGESTION_WORDS.notKept.unsaved : SUGGESTION_WORDS.notKept.unknown,
+      tone: 'warning',
+      durationMs: 0,
+      action: { label: SUGGESTION_WORDS.notKept.action, onClick: () => this.openSettings() },
+    });
+  }
+
   // ---- history ------------------------------------------------------------------------------
 
   async openHistory(): Promise<void> {
-    await this.loadHistory('');
+    const state = this.store.getState();
+    state.setHistoryQuery('');
+    state.setHistoryFilter('all');
+    const letGo = this.historyLetGo;
+    // The requests may change while the list is on its way (a clear in Settings): the list that comes is then dropped, and is asked for again, so that the page does not open on an empty list that is
+    // empty for want of that. It is the change that is waited for, and a few times at most.
+    for (
+      let tries = 0, seen = -1;
+      seen !== this.historyChanges && letGo === this.historyLetGo && tries < 3;
+      tries += 1
+    ) {
+      seen = this.historyChanges;
+      await this.loadHistory();
+    }
+    // The bar was hidden or shown again, or the page was closed, while the list was on its way: that opening is over, and what shows now is not its to put on the page.
+    if (letGo !== this.historyLetGo) return;
     this.store.getState().setView('history');
   }
 
-  async loadHistory(query: string): Promise<void> {
-    const state = this.store.getState();
-    state.setHistoryQuery(query);
-    const list = await this.bridge.invoke(
-      'assistant:history',
-      query ? { query, limit: 100 } : { limit: 100 },
-    );
+  /**
+   * The whole list of the saved requests (the history keeps 200). The page makes the conversations of all of it, and only then searches and filters what it has made, so that a search never
+   * splits a conversation; the main process is never given the words of a search (ME-03, ME-09).
+   */
+  async loadHistory(): Promise<void> {
+    const ask = (this.historyAsks += 1);
+    const list = await this.bridge.invoke('assistant:history', { limit: HISTORY_SHOWN });
+    // A list that was asked for before the requests changed, or before the page let go of them, and comes after, is of what was: it is not drawn.
+    if (ask !== this.historyAsks) return;
     this.store.getState().setHistory(list.entries);
   }
 
+  setHistoryQuery(query: string): void {
+    this.store.getState().setHistoryQuery(query);
+  }
+
+  setHistoryFilter(filter: HistoryFilter): void {
+    this.store.getState().setHistoryFilter(filter);
+  }
+
+  /**
+   * Deletes requests from the history by the names that the page drew them with (a request that came into a conversation since is not one of them), and tells what came of it in the words of the page, with the
+   * count of what is shown. Says whether it was done. The list is asked for again whatever came of it, so that what is drawn is what the history holds; a delete that could not be made says why in a notice
+   * (the words are the main process's: they say that nothing was deleted, or that a copy is left).
+   */
+  async deleteHistory(ids: readonly string[]): Promise<boolean> {
+    const letGo = this.historyLetGo;
+    const cleared = this.historyCleared;
+    let said: string | null = null;
+    try {
+      const result = await this.bridge.invoke('assistant:deleteHistory', { ids: [...ids] });
+      said = deletedWords(result.removed, result.saved);
+    } catch (error) {
+      showToast({
+        title: 'Could not finish deleting',
+        message: friendlyError(error, 'Beekeeper could not delete that. Try again in a moment.'),
+        tone: 'warning',
+      });
+    }
+    // The page was let go of while the delete was made (it was closed, the bar was hidden or shown again): there is no page to draw the list or the words on, and the bar holds none of the requests.
+    if (letGo !== this.historyLetGo) return said !== null;
+    const ask = (this.historyAsks += 1);
+    let entries: HistoryEntry[] | null = null;
+    try {
+      entries = (await this.bridge.invoke('assistant:history', { limit: HISTORY_SHOWN })).entries;
+    } catch {
+      // The history could not be asked: what was deleted is not drawn again, whatever the history says of it.
+    }
+    if (letGo !== this.historyLetGo) return said !== null;
+    // A clear that was made after this delete was asked took what it was about: what is told on the page is then the clear, and not this.
+    const words = cleared === this.historyCleared ? said : this.store.getState().historySaid;
+    if (ask !== this.historyAsks) {
+      // The requests changed again meanwhile, and the list that that asked for is the one that is drawn: what is told of this delete is told all the same.
+      this.store.getState().setHistorySaid(words);
+    } else if (entries !== null) {
+      this.store.getState().setHistoryDeleted(entries, words);
+    } else {
+      const left =
+        said === null
+          ? this.store.getState().history
+          : this.store.getState().history.filter((entry) => !ids.includes(entry.id));
+      this.store.getState().setHistoryDeleted(left, words);
+    }
+    return said !== null;
+  }
+
   async clearHistory(): Promise<void> {
-    await this.bridge.invoke('assistant:clearHistory');
-    this.store.getState().setHistory([]);
+    const letGo = this.historyLetGo;
+    try {
+      await this.bridge.invoke('assistant:clearHistory');
+    } catch (error) {
+      showToast({
+        title: 'Could not finish clearing',
+        message: friendlyError(
+          error,
+          'Beekeeper could not clear the history. Try again in a moment.',
+        ),
+        tone: 'warning',
+      });
+      // It may have been cleared all the same (a copy of the file that could not be taken away is what the words may say): what is drawn is what the history holds, unless the page was let go of.
+      if (letGo === this.historyLetGo) await this.loadHistory().catch(() => undefined);
+      return;
+    }
+    if (letGo === this.historyLetGo) {
+      this.historyCleared += 1;
+      this.store.getState().setHistoryDeleted([], CLEARED_WORDS);
+    }
     showToast({ title: 'History cleared', tone: 'success', durationMs: 1800 });
   }
 
+  /** The page is closed: the requests are let go of, so that their words are not held by the bar when nobody looks at them, and a list that was asked for and has not come is not drawn when it does. */
   closeHistory(): void {
-    this.store.getState().setView('home');
+    this.historyAsks += 1;
+    this.historyLetGo += 1;
+    const state = this.store.getState();
+    state.setView('home');
+    state.setHistory([]);
+  }
+
+  /**
+   * The saved requests changed (they were cleared in Settings, or deleted, while the bar is open on its History, pinned perhaps): what the bar holds of them is out of date, and what was asked for before
+   * is of what was. The page that is open asks again; when it is not open, or the history cannot be asked, the bar holds nothing of them.
+   */
+  private onHistoryChanged(): void {
+    this.historyAsks += 1;
+    this.historyChanges += 1;
+    const state = this.store.getState();
+    if (state.view !== 'history') {
+      state.setHistory([]);
+      return;
+    }
+    void this.loadHistory().catch(() => this.store.getState().setHistory([]));
   }
 
   /** Up-arrow recall of earlier inputs (Down walks back to the draft). */
@@ -884,6 +1074,29 @@ export class AssistantController {
   /** Whether a task ended after the bar last went away: an end that the user has not seen. */
   private endedAfterBarLeft(task: TaskView): boolean {
     return task.endedAt !== undefined && task.endedAt >= this.hiddenAt;
+  }
+
+  /** Where focus mode stands, asked of main: a change may have been told while the window was away and lost. The bar goes on without it. */
+  private async refreshFocus(): Promise<void> {
+    const asked = this.focusTold;
+    try {
+      const view = await this.bridge.invoke('focus:status');
+      // A change that main told while the question was on its way is newer than the answer.
+      if (asked === this.focusTold) this.store.getState().setFocus(view);
+    } catch {
+      // The chip keeps what it showed.
+    }
+  }
+
+  /** The person pressed the button of the chip: main ends focus mode (whatever the switch and read-only mode say) and tells where it stands. */
+  async endFocus(): Promise<void> {
+    const asked = this.focusTold;
+    try {
+      const view = await this.bridge.invoke('focus:end');
+      if (asked === this.focusTold) this.store.getState().setFocus(view);
+    } catch {
+      this.store.getState().setNotice({ text: 'Could not end focus mode.', tone: 'error' });
+    }
   }
 
   /** A task that still goes on, or that ended while the bar was away, is shown again, and keeps the bar open. */

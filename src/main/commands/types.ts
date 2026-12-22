@@ -254,8 +254,11 @@ export interface UiBridge {
   startDictation(): void;
   /** Stops TTS playback. */
   stopSpeaking(): void;
-  /** Cancels pending confirmations/countdowns and any streaming answer. Returns what was cancelled. */
-  cancelPending(): { confirmations: number; streams: number };
+  /**
+   * Cancels pending confirmations/countdowns and any streaming answer, and everything else that is under way. Returns what was cancelled. `dismissal`: the words were only to close the bar or to quiet it, so what
+   * works in the background for the person's own purpose (focus mode keeping windows out of the way) goes on.
+   */
+  cancelPending(options?: { dismissal?: boolean }): { confirmations: number; streams: number };
   copyToClipboard(text: string): void;
   /** Plain text of the most recent answer card, or null. */
   getLastAnswerText(): string | null;

@@ -51,6 +51,8 @@ export interface Win32Placer {
   /** Asks the thread of the window to show it so, and does not wait for it. What it returns is whether the window was visible before, and not whether the request was taken: only the window says that. */
   showWindowAsync: (handle: number, command: number) => number;
   getWindowLongPtrW: (handle: number, index: number) => number;
+  /** The window that is related to a window as the command says (GW_OWNER: the one that owns it); 0 when there is none. */
+  getWindow: (handle: number, command: number) => number;
   /** An attribute of a window by DWM; 0 is success. */
   dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
 }
@@ -136,6 +138,9 @@ export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
     getWindowLongPtrW: user32.func(
       'intptr_t GetWindowLongPtrW(intptr_t hWnd, int nIndex)',
     ) as Win32Placer['getWindowLongPtrW'],
+    getWindow: user32.func(
+      'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)',
+    ) as Win32Placer['getWindow'],
     dwmGetWindowAttribute: dwmapi.func(
       'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
     ) as Win32Placer['dwmGetWindowAttribute'],
@@ -144,8 +149,14 @@ export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
 
 const GA_ROOT = 2;
 const GWL_STYLE = -16;
+const GWL_EXSTYLE = -20;
 /** The style of a window that has a frame that can be dragged to give it another size. */
 const WS_THICKFRAME = 0x40000;
+/** A tool window (a floating bar, a palette) has no button in the taskbar, unless it asks for one. */
+const WS_EX_TOOLWINDOW = 0x80;
+const WS_EX_APPWINDOW = 0x40000;
+/** GetWindow: the window that owns this one. */
+const GW_OWNER = 4;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 /** The class of the window inside the frame that Windows shows a program of the Store in. */
 const UWP_CORE_CLASS = 'Windows.UI.Core.CoreWindow';
@@ -187,6 +198,13 @@ class Stopped extends Error {
   }
 }
 
+/** What a window that is no longer the one that was asked about unwinds with: it was closed, or its handle was given to a window of another program. It never leaves this module. */
+class Changed extends Error {
+  constructor(readonly reason: 'gone' | 'not-the-same') {
+    super('The window is not the one that was asked about.');
+  }
+}
+
 /** The same calls, each of which looks first whether a stop has come: nothing is asked of Windows after it. */
 function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
   const gate =
@@ -207,6 +225,7 @@ function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
     setWindowPos: gate(native.setWindowPos),
     showWindowAsync: gate(native.showWindowAsync),
     getWindowLongPtrW: gate(native.getWindowLongPtrW),
+    getWindow: gate(native.getWindow),
     dwmGetWindowAttribute: gate(native.dwmGetWindowAttribute),
   };
 }
@@ -347,8 +366,19 @@ function look(api: Win32Placer, handle: number): Look | null {
   const frame = drawnFrameOf(api, handle) ?? windowRectOf(api, handle);
   if (frame === null) return null;
   const resizable = (api.getWindowLongPtrW(handle, GWL_STYLE) & WS_THICKFRAME) !== 0;
+  // A window has a button in the taskbar when it is a tool window that asks for one, or when nothing owns it and it is no tool window: the rule that Windows keeps.
+  const extended = api.getWindowLongPtrW(handle, GWL_EXSTYLE);
+  const recoverable =
+    (extended & WS_EX_APPWINDOW) !== 0 ||
+    (api.getWindow(handle, GW_OWNER) === 0 && (extended & WS_EX_TOOLWINDOW) === 0);
   return {
-    standing: { state: stateOf(placement), frame, resizable, token: placement.toString('base64') },
+    standing: {
+      state: stateOf(placement),
+      frame,
+      resizable,
+      recoverable,
+      token: placement.toString('base64'),
+    },
     placement,
   };
 }
@@ -368,6 +398,27 @@ function identify(api: Win32Placer, window: WindowKey): Identified {
     : { ok: false, reason: 'not-the-same' };
 }
 
+/**
+ * The same calls, of which the ones that begin a look at a window and the ones that change it first ask who the window is again: there are waits between the calls (for a window to settle, for a program to answer), and a window
+ * that is closed during one may have its handle given to a window of another program. Nothing is looked at or done to a window that is not the one that was asked about.
+ */
+function ofWindow(api: Win32Placer, window: WindowKey): Win32Placer {
+  const gate =
+    <Args extends unknown[], Result>(call: (...args: Args) => Result) =>
+    (...args: Args): Result => {
+      const found = identify(api, window);
+      if (!found.ok) throw new Changed(found.reason);
+      return call(...args);
+    };
+  return {
+    ...api,
+    getWindowPlacement: gate(api.getWindowPlacement),
+    setWindowPlacement: gate(api.setWindowPlacement),
+    setWindowPos: gate(api.setWindowPos),
+    showWindowAsync: gate(api.showWindowAsync),
+  };
+}
+
 /** How a wait ended: the last look at the window, and whether it stood as it was asked to by then. */
 interface Settled {
   look: Look;
@@ -383,6 +434,12 @@ const outcomeOf = (settled: Settled | null): PlaceOutcome => {
 export interface WindowPlacerOptions {
   /** What the waits between two looks at a window are made with. Default: a timer that does not keep the process alive. */
   sleep?: (ms: number) => Promise<void>;
+  /**
+   * Asked right before a call to Windows that gives the window that it is made on the focus (Windows activates a window that is maximized, minimized or restored, and the assistant bar, which hides when it loses
+   * the focus, would be gone before its answer could be read or its button used): the bar holds its hiding back until the function that is returned is called, which is when the window has settled. Putting a window
+   * in a place never activates it (SWP_NOACTIVATE), and is never held for. Default: nothing is held, as it was.
+   */
+  holdBar?: () => () => void;
 }
 
 export function createWindowPlacer(
@@ -390,6 +447,25 @@ export function createWindowPlacer(
   options: WindowPlacerOptions = {},
 ): WindowPlacerPort {
   const sleep = options.sleep ?? ((ms: number) => sleepFor(ms, undefined, { ref: false }));
+
+  /** Does `work`, which asks Windows to change a window in a way that gives it the focus, with the bar held back from hiding for as long as it takes, however it ends. A hold that cannot be had or let go is no reason to leave the window as it is. */
+  async function whileActivating<T>(work: () => Promise<T>): Promise<T> {
+    let release: (() => void) | undefined;
+    try {
+      release = options.holdBar?.();
+    } catch {
+      release = undefined;
+    }
+    try {
+      return await work();
+    } finally {
+      try {
+        release?.();
+      } catch {
+        // Letting the bar go is no concern of the window.
+      }
+    }
+  }
 
   /** Looks at a window until `reached` says that it stands as it was asked to, and again after each wait, until `waitMs` is spent. Null when the window cannot be looked at. */
   async function settle(
@@ -431,10 +507,14 @@ export function createWindowPlacer(
     handle: number,
     from: WindowState,
   ): Promise<Settled | null> {
-    const first = await restoreOnce(api, handle, from);
-    if (first === null || !first.reached || first.look.standing.state === 'normal') return first;
-    const second = await restoreOnce(api, handle, first.look.standing.state);
-    return second === null ? null : { ...second, reached: second.look.standing.state === 'normal' };
+    return await whileActivating(async () => {
+      const first = await restoreOnce(api, handle, from);
+      if (first === null || !first.reached || first.look.standing.state === 'normal') return first;
+      const second = await restoreOnce(api, handle, first.look.standing.state);
+      return second === null
+        ? null
+        : { ...second, reached: second.look.standing.state === 'normal' };
+    });
   }
 
   async function showAs(
@@ -447,11 +527,13 @@ export function createWindowPlacer(
       if (before === null) return fail('failed');
       return outcomeOf(await restoreToNormal(api, handle, before.standing.state));
     }
-    api.showWindowAsync(handle, asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE);
-    const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
-    return outcomeOf(
-      await settle(api, handle, ({ standing }) => standing.state === wanted, STATE_WAIT_MS),
-    );
+    return await whileActivating(async () => {
+      api.showWindowAsync(handle, asked === 'maximize' ? SW_MAXIMIZE : SW_MINIMIZE);
+      const wanted: WindowState = asked === 'maximize' ? 'maximized' : 'minimized';
+      return outcomeOf(
+        await settle(api, handle, ({ standing }) => standing.state === wanted, STATE_WAIT_MS),
+      );
+    });
   }
 
   async function putInRect(api: Win32Placer, handle: number, target: Rect): Promise<PlaceOutcome> {
@@ -538,14 +620,16 @@ export function createWindowPlacer(
     }
   }
 
-  /** Does what `work` does with the calls to Windows that a stop can come between; a stop, or a call that fails, is an outcome and never a throw. */
+  /** Does what `work` does with the calls to Windows that a stop can come between, and that a change of the window cannot; a stop, a window that is not the one that was asked about, or a call that fails, is an outcome and never a throw. */
   async function operate(
+    window: WindowKey,
     signal: AbortSignal,
     work: (api: Win32Placer) => Promise<PlaceOutcome>,
   ): Promise<PlaceOutcome> {
     try {
-      return await work(stoppable(native, signal));
+      return await work(ofWindow(stoppable(native, signal), window));
     } catch (error) {
+      if (error instanceof Changed) return fail(error.reason);
       return fail(error instanceof Stopped ? 'stopped' : 'failed');
     }
   }
@@ -574,7 +658,7 @@ export function createWindowPlacer(
     },
 
     place(window, target, signal) {
-      return operate(signal, async (api) => {
+      return operate(window, signal, async (api) => {
         const found = identify(api, window);
         if (!found.ok) return found;
         return 'rect' in target
@@ -584,26 +668,29 @@ export function createWindowPlacer(
     },
 
     restore(window, token, signal) {
-      return operate(signal, async (api) => {
+      return operate(window, signal, async (api) => {
         const found = identify(api, window);
         if (!found.ok) return found;
         const saved = placementOfToken(token);
         if (saved === null) return fail('failed');
-        const call = api.setWindowPlacement(found.handle, saved);
-        // The call goes on when it is given up, and nobody is left to hear of it if it fails then.
-        call.catch(() => undefined);
-        const said = await answered(call, signal);
-        if (said === 'stopped') return fail('stopped');
-        if (said === 'late') return fail('failed');
-        if (said === 0) return fail('refused');
-        return outcomeOf(
-          await settle(
-            api,
-            found.handle,
-            ({ placement }) => agrees(placement, saved),
-            PLACE_WAIT_MS,
-          ),
-        );
+        // A placement carries a show command (normal, minimized or maximized), which Windows may take as it takes a call to show the window: by activating it.
+        return await whileActivating(async () => {
+          const call = api.setWindowPlacement(found.handle, saved);
+          // The call goes on when it is given up, and nobody is left to hear of it if it fails then.
+          call.catch(() => undefined);
+          const said = await answered(call, signal);
+          if (said === 'stopped') return fail('stopped');
+          if (said === 'late') return fail('failed');
+          if (said === 0) return fail('refused');
+          return outcomeOf(
+            await settle(
+              api,
+              found.handle,
+              ({ placement }) => agrees(placement, saved),
+              PLACE_WAIT_MS,
+            ),
+          );
+        });
       });
     },
   };

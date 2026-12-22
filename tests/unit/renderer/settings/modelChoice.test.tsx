@@ -159,6 +159,22 @@ describe('what stays on the page when the last model is gone', () => {
 
   it.each([
     ['tasks that are switched on', withAi({ agentEnabled: true }), 'Tasks with several steps'],
+    ['bees that help', withAi({ agentTeamEnabled: true }), 'Tasks with several steps'],
+    [
+      'the reading of web pages that is switched on, with the tasks off',
+      withAi({ agentReadPages: true }),
+      'Tasks with several steps',
+    ],
+    [
+      'a way of thinking that is not the default',
+      withAi({ agentMode: 'auto' }),
+      'Tasks with several steps',
+    ],
+    [
+      'a Guardian Bee that is switched on',
+      withAi({ guardianReview: 'risky' }),
+      'Tasks with several steps',
+    ],
     ['the screen that is switched on', withAi({ driveEnabled: true }), 'Using the screen'],
     [
       'instructions that were written',

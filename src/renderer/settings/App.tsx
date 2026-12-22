@@ -14,6 +14,7 @@ import { DictationSection } from './sections/DictationSection';
 import { DoctorSection } from './sections/DoctorSection';
 import { GeneralSection } from './sections/GeneralSection';
 import { GuardianSection } from './sections/GuardianSection';
+import { HiveSection } from './sections/HiveSection';
 import { HotkeysSection } from './sections/HotkeysSection';
 import { MemorySection } from './sections/MemorySection';
 import { PrivacySection } from './sections/PrivacySection';
@@ -35,6 +36,7 @@ const SECTION_VIEWS: Record<SettingsPage, ComponentType> = {
   ai: AiSection,
   memory: MemorySection,
   workflows: WorkflowsSection,
+  hive: HiveSection,
   privacy: PrivacySection,
   doctor: DoctorSection,
   guardian: GuardianSection,

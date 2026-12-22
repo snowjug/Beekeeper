@@ -261,6 +261,25 @@ const PHRASES: Record<string, readonly string[]> = {
     'put chrome and notepad side by side',
     'put my windows back',
   ],
+  // Workspaces: a name for a few apps, files and pages that are opened together (tried in tests/unit/main/commands/tools/workspace.test.ts).
+  workspace: [
+    'start my writing workspace',
+    'open the reading workspace',
+    'switch to my work workspace',
+    'list my workspaces',
+    "what's in my writing workspace",
+    'save my windows as writing',
+    'delete the writing workspace',
+  ],
+  // Focus mode: a time that ends by itself, quiet notices and windows kept out of the way (tried in tests/unit/main/commands/tools/focus.test.ts).
+  focus: [
+    'focus for 25 minutes',
+    'start focus mode',
+    'do not disturb for an hour',
+    'extend focus by 10 minutes',
+    'how long is left in focus mode',
+    'end focus',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [

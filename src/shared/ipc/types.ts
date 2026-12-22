@@ -36,6 +36,16 @@ export interface Rect {
   height: number;
 }
 
+/**
+ * How the interface looks at one moment (UX-17): the colour scheme that was resolved, the base colour of the accent (`#rrggbb`; each window makes the colours that it uses of it), and a number that goes up at every
+ * change of either, so that of two snapshots that a window is told of (what it asks for when it starts, what is sent when it changes) the one with the greater number is the newer.
+ */
+export interface Appearance {
+  theme: 'light' | 'dark';
+  accent: string;
+  seq: number;
+}
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -50,6 +60,9 @@ export interface AppInfo {
   material: 'mica' | 'acrylic' | 'none';
   /** Resolved colour scheme right now. */
   theme: 'light' | 'dark';
+  /** The base colour of the accent right now, and the number of the look that this and `theme` are of (`Appearance`). */
+  accent: string;
+  appearanceSeq: number;
   role: WindowRole;
   /** Windows build number, 0 when unknown. */
   osBuild: number;

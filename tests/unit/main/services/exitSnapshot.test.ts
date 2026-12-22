@@ -228,6 +228,79 @@ describe.each(KINDS)('the copy of the $name that the end of the program left', (
   });
 });
 
+describe('the copy of the history that the end of the program left, and the delete of requests from it (ME-03)', () => {
+  const filePath = (): string => join(dir, 'history.json');
+  const copy = (): string => `${filePath()}.exit.tmp`;
+  const rows = [
+    { id: 'old', at: 1, text: 'old secret', source: 'text', commandId: null, summary: '' },
+    { id: 'keep', at: 2, text: 'kept words', source: 'text', commandId: null, summary: '' },
+  ];
+
+  /** The program ended with the copy kept out of its place and out of the way by a program that has it open: the plaintext of the history is in it. */
+  function copyLeft(): ReturnType<typeof openHistoryStore> {
+    writeFileSync(filePath(), JSON.stringify({ version: 1, entries: rows }));
+    locks.hold('history.json.exit.tmp', ['rename', 'remove']);
+    const first = openHistoryStore(filePath(), createFakeLogger());
+    opened.push(first);
+    first.update((file) => ({ ...file, entries: [...file.entries] }));
+    first.flushSync();
+    expect(readFileSync(copy(), 'utf8')).toContain('old secret');
+    return openHistoryStore(filePath(), createFakeLogger());
+  }
+
+  it('is told by the delete while a program still has it open, in words that say that the requests are gone and when the copy goes; the delete is made all the same', async () => {
+    const store = copyLeft();
+    opened.push(store);
+    const history = new HistoryServiceImpl({ store });
+
+    let said = '';
+    try {
+      history.remove(['old']);
+    } catch (error) {
+      said = (error as Error).message;
+    }
+
+    expect(said).toMatch(/^The requests that you deleted are gone/);
+    expect(said).toContain('history.json.exit.tmp');
+    expect(said).toMatch(/in use by another program/);
+    expect(said).toMatch(/the copy goes at the next save/);
+    expect(said.length).toBeLessThan(240);
+    expect(history.list().map((entry) => entry.id)).toEqual(['keep']);
+    await store.flush();
+    expect(readFileSync(filePath(), 'utf8')).not.toContain('old secret');
+    // The copy is still the plaintext that the delete was told to leave.
+    expect(readFileSync(copy(), 'utf8')).toContain('old secret');
+  });
+
+  it('is told again by a delete of nothing while it is there, and is gone at the next save once the program lets go of it, with no error', async () => {
+    const store = copyLeft();
+    opened.push(store);
+    const history = new HistoryServiceImpl({ store });
+    expect(() => history.remove(['old'])).toThrow(/the copy goes at the next save/);
+    // What was deleted is not in the list that a page draws after it, so the retry is of names that are not there: it is told all the same.
+    expect(() => history.remove(['old'])).toThrow(/still on your disk/);
+
+    locks.release();
+    history.add({ at: 3, text: 'written after', source: 'text', commandId: null, summary: '' });
+    await store.flush();
+
+    expect(existsSync(copy())).toBe(false);
+    expect(filesHolding('old secret')).toEqual([]);
+    expect(history.remove(['nobody'])).toBe(0);
+  });
+
+  it('is no error when none is left: the delete is made and says how many', async () => {
+    writeFileSync(filePath(), JSON.stringify({ version: 1, entries: rows }));
+    const store = openHistoryStore(filePath(), createFakeLogger());
+    opened.push(store);
+    const history = new HistoryServiceImpl({ store });
+
+    expect(history.remove(['old'])).toBe(1);
+    expect(await history.flush()).toBe(true);
+    expect(filesHolding('old secret')).toEqual([]);
+  });
+});
+
 describe('the copy that the end of the program made and a program that has the file open kept out', () => {
   it('is the same copy when the rename could not be made and the copy could be taken away: nothing is left, and the document is what it was', () => {
     writeFileSync(join(dir, 'a.json'), JSON.stringify({ words: ['kept'] }));

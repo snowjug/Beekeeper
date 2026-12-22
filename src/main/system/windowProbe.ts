@@ -256,6 +256,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     handle: number,
     known: Map<number, string | null>,
     ownImages: () => readonly (string | null)[],
+    wanted?: (app: string) => boolean,
   ): ProbedWindow | 'none' | null => {
     let pid = processOf(handle);
     if (pid === 0) return null;
@@ -268,6 +269,13 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
         pid = corePid;
         image = imageOf(pid, known);
       }
+    }
+    // A question that is only about some programs looks no further into a window of another: it holds no pixel that matters.
+    if (
+      wanted !== undefined &&
+      (image === null || !wanted(winPath.basename(image).toLowerCase()))
+    ) {
+      return 'none';
     }
     const bounds = boundsOf(handle);
     if (bounds === null || bounds === 'none') return bounds;
@@ -321,6 +329,16 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     return true;
   };
 
+  /** The window in front, as the keys have it now: null when none has them or when it cannot be told. The calls of Windows are made at once, with nothing awaited. */
+  const frontNow = (): ProbedWindow | null => {
+    try {
+      const handle = win32.getForegroundWindow();
+      return handle === 0 ? null : describe(topLevel(handle), new Map());
+    } catch {
+      return null;
+    }
+  };
+
   return {
     at(pixel) {
       try {
@@ -354,14 +372,32 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
       }
     },
 
-    foreground() {
+    notShown(_signal, wanted) {
       try {
-        const handle = win32.getForegroundWindow();
-        return Promise.resolve(handle === 0 ? null : describe(topLevel(handle), new Map()));
+        const known = new Map<number, string | null>();
+        const ownImages = ownOnce();
+        const found: ProbedWindow[] = [];
+        let handle = win32.getTopWindow(0);
+        for (let walked = 0; handle !== 0 && walked < MAX_WINDOWS; walked += 1) {
+          if (!shown(handle)) {
+            // One that cannot be told is left out: unlike a list of what is on the screen, this is no list to trust or to distrust, it only tells what a program put away.
+            const window = inspect(handle, known, ownImages, wanted);
+            if (window !== null && window !== 'none') found.push(window);
+          }
+          handle = win32.getWindow(handle, GW_HWNDNEXT);
+        }
+        // A walk that never reached the bottom of the stack has not seen every window.
+        return Promise.resolve(handle === 0 ? found : null);
       } catch {
         return Promise.resolve(null);
       }
     },
+
+    foreground() {
+      return Promise.resolve(frontNow());
+    },
+
+    foregroundNow: frontNow,
 
     activate(window, signal) {
       try {
@@ -422,22 +458,39 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
   const none: WindowProbe = {
     at: () => Promise.resolve(null),
     visible: () => Promise.resolve(null),
+    notShown: () => Promise.resolve(null),
     foreground: () => Promise.resolve(null),
+    foregroundNow: () => null,
     activate: () => Promise.resolve(false),
     program: () => Promise.resolve(null),
   };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let loading: Promise<WindowProbe> | null = null;
+  // The probe once it is loaded: what is asked for at once (`foregroundNow`) cannot wait for the load.
+  let loaded: WindowProbe | null = null;
   const probe = (): Promise<WindowProbe> => {
     loading ??= (options.load ?? loadKoffi)()
       .then((koffi) => createWindowProbe(bindWin32Probe(koffi), options))
-      .catch(() => none);
+      .catch(() => none)
+      .then((made) => {
+        loaded = made;
+        return made;
+      });
     return loading;
   };
   return {
     at: async (pixel, signal) => (await probe()).at(pixel, signal),
     visible: async (signal) => (await probe()).visible(signal),
+    notShown: async (signal, wanted) => (await probe()).notShown?.(signal, wanted) ?? null,
     foreground: async (signal) => (await probe()).foreground(signal),
+    foregroundNow: () => {
+      if (loaded === null) {
+        // The first read starts the load and tells nothing: the ones after it tell.
+        void probe();
+        return null;
+      }
+      return loaded.foregroundNow?.() ?? null;
+    },
     activate: async (window, signal) => (await probe()).activate(window, signal),
     program: async (pid, signal, since) => (await probe()).program?.(pid, signal, since) ?? null,
   };

@@ -185,6 +185,7 @@ describe('what each kind of step comes to', () => {
       'screen.annotate',
       'task.wait',
       'info.lookup',
+      'net.fetch',
       'file.read',
       'app.focus',
       'input.move',

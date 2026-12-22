@@ -177,6 +177,12 @@ describe('the words of a check', () => {
     }
   });
 
+  it('says of a folder that was left alone for where it is kept that it was not looked at, and not that Windows refused it', () => {
+    expect(describeGap({ part: 'startup', code: 'declined' })).toBe(
+      'the programs that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)',
+    );
+  });
+
   it('says why no check was made', () => {
     expect(describeNoCheck('off')).toMatch(/switched off.*Settings > Doctor/);
     expect(describeNoCheck('stopped')).toMatch(/stopped/);
@@ -335,7 +341,7 @@ describe('the words of a check of the network', () => {
 
   it('says what a check of the network did not look at: the internet itself, and how to have it looked at', () => {
     expect(describeNotTested(true)).toBe(
-      'Not tested by this check: the internet itself. The tool test_internet tests it.',
+      'Not tested by this check: the internet itself. The tool test_internet tests it, when what the user says is about the connection.',
     );
     expect(describeNotTested(false)).toMatch(
       /^Not tested: the internet itself\. The internet checks are switched off; the user can switch them on in Settings > Doctor/,
@@ -678,5 +684,81 @@ describe('the words of a fix that was applied', () => {
     expect(said.text).toBe('Close chrome: part of it closed, but it is still running.');
     expect(said.note).toBe('part of it closed, but it is still running');
     expect(said.text).not.toMatch(/did not work|nothing was changed/);
+  });
+});
+
+// DO-08: what is said of an entry that was turned off promises only what was verified. Not "it no longer starts" (another entry or another way of starting may start the same program),
+// not "it keeps running" (nothing measured it), and nothing about the speed of the next sign-in.
+describe('the words of a startup entry that was turned off', () => {
+  const turnOff: ProposalView = {
+    id: 'f1',
+    kind: 'disable-startup',
+    title: 'Turn off Spotify when Windows starts',
+    preview: ['Turns off the entry of Spotify in your startup list.'],
+    evidence: ['su.optional'],
+    status: 'applied',
+  };
+  const startupFix = (patch: Partial<AppliedFix>): AppliedFix => ({
+    proposal: turnOff,
+    completion: 'confirmed',
+    verify: null,
+    partly: false,
+    followUp: null,
+    ...patch,
+  });
+  const BACK = 'To turn it back on: Task Manager > Startup apps, or Settings > Apps > Startup.';
+
+  it('says that the entry is turned off, what that is not, and how to turn it back on, without a word of what was measured', () => {
+    const said = describeApplied(startupFix({}));
+    expect(said.text).toBe(
+      `Turn off Spotify when Windows starts: done. That entry of your startup list is turned off, so Windows will not start it from there when you sign in. It does not close the program if it is open now, and nothing was deleted. Another entry or another way of starting may still start it, and I cannot measure what this does to the next sign-in. ${BACK}`,
+    );
+    expect(said.note).toBe('the entry is turned off');
+    expect(said.text).not.toMatch(/no longer starts|will not start\.|keeps running|faster/i);
+  });
+
+  it('says that it was off already and that nothing was done', () => {
+    const said = describeApplied(startupFix({ completion: 'already' }));
+    expect(said.text).toBe(
+      'Turn off Spotify when Windows starts: that entry was already turned off, so there was nothing to do.',
+    );
+    expect(said.note).toBe('it was already turned off');
+  });
+
+  it('says that it did not work when the entry does not read as off, and where to turn it off by hand', () => {
+    const said = describeApplied(
+      startupFix({ completion: 'not-confirmed', proposal: { ...turnOff, status: 'failed' } }),
+    );
+    expect(said.text).toBe(
+      'Turn off Spotify when Windows starts: it did not work. I tried, but the entry still reads as on. Nothing was deleted. You can turn it off yourself: Task Manager > Startup apps, or Settings > Apps > Startup.',
+    );
+    expect(said.note).toBe('it did not work, the entry still reads as on');
+  });
+
+  it('says that it does not know whether the entry was turned off when it was cut off, and where to look', () => {
+    const said = describeApplied(
+      startupFix({
+        partly: true,
+        completion: 'unknown',
+        proposal: { ...turnOff, status: 'unknown' },
+      }),
+    );
+    expect(said.text).toBe(
+      'Turn off Spotify when Windows starts: it was cut off, or its end could not be read, so I do not know whether the entry was turned off. It was not tried again. Look in Task Manager > Startup apps, or in Settings > Apps > Startup, to see how it stands.',
+    );
+    expect(said.note).toBe('cut off, not known whether it was turned off');
+  });
+
+  it('never says what a program that was closed would say', () => {
+    for (const patch of [
+      {},
+      { completion: 'already' as const },
+      { completion: 'not-confirmed' as const },
+      { partly: true, completion: 'unknown' as const },
+    ]) {
+      expect(describeApplied(startupFix(patch)).text, JSON.stringify(patch)).not.toMatch(
+        /still running|is still running|closed|ended/,
+      );
+    }
   });
 });

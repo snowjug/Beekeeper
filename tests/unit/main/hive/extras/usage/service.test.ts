@@ -91,17 +91,20 @@ function setup(places: readonly NamedFolder[] = PLACES, existing?: FakeFiles) {
   });
   const logger = createFakeLogger();
   let clock = 1_800_000_000_000;
+  // Whether a private task is under way, as the listener of the tasks says it.
+  const held = { on: false };
   const counters = new UsageCounters({
     store,
     places: () => places,
     logger,
     now: () => (clock += 1_000),
+    privateTask: () => held.on,
   });
   const settle = async (): Promise<void> => {
     await store.idle();
     await flush();
   };
-  return { counters, store, files, mode, logger, settle };
+  return { counters, store, files, mode, logger, settle, held };
 }
 
 describe('UsageCounters: counting', () => {
@@ -129,6 +132,20 @@ describe('UsageCounters: counting', () => {
     await settle();
     expect(store.view().value.apps).toHaveLength(1);
     expect(store.view().value.choices).toEqual([]);
+  });
+
+  it('counts the app and not the choice when one of the words is not a word of the name of the app (R3)', async () => {
+    const { counters, store, settle } = setup();
+    counters.appOpened(
+      counters.begin(),
+      app('Visual Studio Code').app,
+      'visual studio code therapy',
+    );
+    counters.appOpened(counters.begin(), app('Visual Studio Code').app, 'vs code');
+    await settle();
+    expect(store.view().value.apps).toMatchObject([{ key: 'visual studio code', count: 2 }]);
+    expect(store.view().value.choices).toEqual([]);
+    expect(JSON.stringify(store.view().value)).not.toContain('therapy');
   });
 
   it('counts a folder below a place, by its place and the names on its path, and never by the path of the profile', async () => {
@@ -181,6 +198,33 @@ describe('UsageCounters: counting', () => {
     counters.appOpened(ticket, app('Notes').app);
     await settle();
     expect(store.view().value.apps).toEqual([]);
+  });
+
+  it('counts nothing while a private task is under way, whatever the session is now, and counts again when it is over (c-sec F1)', async () => {
+    const { counters, store, files, held, settle } = setup();
+    held.on = true;
+    counters.appOpened(counters.begin(), app('Notes').app);
+    counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\A');
+    await settle();
+    expect(files.stored.size).toBe(0);
+    held.on = false;
+    counters.folderUsed(counters.begin(), 'C:\\Users\\Me\\Documents\\A');
+    counters.appOpened(counters.begin(), app('Notes').app);
+    await settle();
+    expect(store.view().value.folders).toHaveLength(1);
+    expect(store.view().value.apps).toHaveLength(1);
+  });
+
+  it('counts nothing for a thing that was begun while a private task was under way, though the task is over when the count is asked for', async () => {
+    const { counters, store, files, held, settle } = setup();
+    held.on = true;
+    const ticket = counters.begin();
+    held.on = false;
+    counters.folderUsed(ticket, 'C:\\Users\\Me\\Documents\\A');
+    counters.appOpened(ticket, app('Notes').app);
+    await settle();
+    expect(files.stored.size).toBe(0);
+    expect(store.view().value.folders).toEqual([]);
   });
 
   it('does not count a name that may not be kept, and says nothing of it in the log', async () => {
@@ -285,16 +329,23 @@ describe('UsageCounters: the choices of a question in the order of use', () => {
     expect(store.view().state).toBe('ready');
   });
 
-  it('may be asked in a private session: it only puts what it is given in order, and writes nothing', async () => {
+  it('uses nothing that was learned in a private session: what it is given comes back as it was, and nothing is read or written', async () => {
     const { counters, mode, files, settle } = setup();
     await used(counters, settle, 'Notes', 3);
     const before = files.writes().length;
+    const reads = files.reads();
     mode.isPrivate = true;
+    expect(counters.arrange([app('Journal'), app('Notes')]).map((one) => one.app.name)).toEqual([
+      'Journal',
+      'Notes',
+    ]);
+    expect(files.writes().length).toBe(before);
+    expect(files.reads()).toBe(reads);
+    mode.isPrivate = false;
     expect(counters.arrange([app('Journal'), app('Notes')]).map((one) => one.app.name)).toEqual([
       'Notes',
       'Journal',
     ]);
-    expect(files.writes().length).toBe(before);
   });
 
   it('gives back what it was given when the store cannot be looked at', () => {
@@ -351,14 +402,32 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     expect(counters.preferred('code', [app('Visual Studio Code', 'uwp')])).toBeNull();
   });
 
-  it('gives none while learning is off, and when what was learned cannot be had; and may be asked in a private session, where it writes nothing', async () => {
+  it('gives none when two programs among the choices are the app that is kept (they share its key and kind): there is no telling which one was kept, and the question is asked (c-cor F2)', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    const twin: AppMatch = {
+      app: { ...app('Visual Studio Code').app, target: 'C:\\Other\\Visual Studio Code.lnk' },
+      score: 0.8,
+    };
+    expect(counters.preferred('code', [...offered, twin])).toBeNull();
+    expect(counters.preferred('code', [twin, ...offered])).toBeNull();
+    // The same name of another kind is another app, and does not make the one that is kept two.
+    expect(counters.preferred('code', [app('Visual Studio Code', 'uwp'), offered[2]!])).toBe(
+      offered[2],
+    );
+  });
+
+  it('gives none while learning is off or a private session is on (nothing that was learned is used there), and when what was learned cannot be had', async () => {
     const { counters, store, mode, files } = setup();
     await kept(store, [on()]);
     const before = files.writes().length;
+    const reads = files.reads();
     mode.isPrivate = true;
-    expect(counters.preferred('code', offered)).toBe(offered[2]);
+    expect(counters.preferred('code', offered)).toBeNull();
     expect(files.writes().length).toBe(before);
+    expect(files.reads()).toBe(reads);
     mode.isPrivate = false;
+    expect(counters.preferred('code', offered)).toBe(offered[2]);
     mode.enabled = false;
     expect(counters.preferred('code', offered)).toBeNull();
 
@@ -374,6 +443,44 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     };
     expect(counters.preferred('code', offered)).toBeNull();
     expect(logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives the choice while the ticket of the request is good, and none after a private session that began and ended, a switch that was turned, or a forget since it was taken (c-adv 230132 F2)', async () => {
+    const { counters, store, mode } = setup();
+    await kept(store, [on()]);
+    const ticket = counters.begin();
+    expect(counters.preferred('code', offered, ticket)).toBe(offered[2]);
+    // No ticket asks nothing of the epoch.
+    expect(counters.preferred('code', offered)).toBe(offered[2]);
+
+    // A private session that began and ended: nothing in the mode shows it any more, and whoever changes the mode says so.
+    mode.isPrivate = true;
+    store.modeChanged();
+    mode.isPrivate = false;
+    store.modeChanged();
+    expect(counters.preferred('code', offered, ticket)).toBeNull();
+    // A request that begins after it is given the choice.
+    const later = counters.begin();
+    expect(counters.preferred('code', offered, later)).toBe(offered[2]);
+
+    // The switch of learning turned off and on again.
+    mode.enabled = false;
+    store.modeChanged();
+    mode.enabled = true;
+    store.modeChanged();
+    expect(counters.preferred('code', offered, later)).toBeNull();
+
+    // A forget that is asked for.
+    const third = counters.begin();
+    expect(counters.preferred('code', offered, third)).toBe(offered[2]);
+    void store.forgetSome((file) => ({ kind: 'same', result: file }));
+    expect(counters.preferred('code', offered, third)).toBeNull();
+  });
+
+  it('gives none for the ticket of a request that was never admitted (a private task is no use of what was learned)', async () => {
+    const { counters, store } = setup();
+    await kept(store, [on()]);
+    expect(counters.preferred('code', offered, -1)).toBeNull();
   });
 });
 

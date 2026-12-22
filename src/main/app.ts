@@ -10,7 +10,6 @@ import {
   ClipboardItem,
   nativeTheme,
   net,
-  Notification,
   powerMonitor,
   safeStorage,
   screen,
@@ -19,6 +18,7 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
+import { changedBees } from '@shared/hive/agents/custom';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
@@ -32,6 +32,7 @@ import { createChatRunner } from './ai/chatRunner';
 import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
+import { wireAppearance } from './appearance';
 import { buildSettingsView } from './settingsView';
 import { AssistantService, toCommandSettings } from './assistant/assistantService';
 import { replacementForSettled } from './assistant/settledCards';
@@ -60,6 +61,7 @@ import { registerGuardianHandlers } from './guardian/handlers';
 import { createApprovalPresenter, declineWhenBarHides } from './guardian/approvalPresenter';
 import { createConfirmationApprovals } from './guardian/approvals';
 import { Guardian } from './guardian/gate';
+import { hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
@@ -82,18 +84,32 @@ import { kindThrough, withFolderCounting } from './hive/extras/usage/files';
 import { DeskDiveEngine } from './hive/drive/engine';
 import { holdQuitForEngine, screenEngineStop } from './hive/drive/stopping';
 import { registerHiveHandlers } from './hive/handlers';
+import { HiveActivity } from './hive/monitor/activity';
+import { HiveMonitor } from './hive/monitor/monitor';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
-import { createHiveTools } from './hive/tools/compose';
+import {
+  emptyWorkspaces,
+  parseWorkspacesFile,
+  workspaceStoreOver,
+} from './hive/tools/workspaces/store';
+import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
+import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
+import { createHiveTools } from './hive/tools/compose';
+import { focusView } from './hive/tools/focus/handlers';
+import { focusStop } from './hive/tools/focus/stop';
+import { createWebTools } from './hive/web/tools';
 import { createWindowReader } from './hive/ui/reader';
 import { registerAiHandlers, registerCircleHandlers } from './ipc/circleHandlers';
 import { registerCoreHandlers } from './ipc/handlers';
 import { IpcRouter } from './ipc/router';
 import { initLogging } from './logging';
+import { createElectronNotifier } from './notifier.electron';
 import { createMemory } from './memory/compose';
 import { createMemoryCipher } from './memory/cipher';
 import { memoryFilter } from './memory/consent';
+import { createPageFetcher } from './net/pageFetch';
 import { resolveAppPaths } from './paths';
 import { registerAppProtocol } from './protocol';
 import { installSecurity, isTrustedUrl } from './security';
@@ -110,6 +126,7 @@ import { createTimersService, openTimersStore } from './services/timers';
 import { createUndoHandlers } from './services/undoHandlers';
 import { createWeatherService } from './services/weather';
 import { createSystemApi } from './system';
+import { programsOfKnownApp } from './system/appAliases';
 import { programsOf } from './system/appPrograms';
 import { createLazyAttributesPort } from './system/attributes';
 import { createClipboardForeground } from './system/clipboardForeground';
@@ -218,6 +235,8 @@ export function bootstrap(mainDir: string): AppContext {
   const { stop } = guardianCore;
   // Off at every start: a private session lives in memory only.
   const privateSession = new PrivateSession();
+  // Every notice of the PC is made through this one (and holds back, while focus mode is on, the ones that arrive by themselves).
+  const notifier = createElectronNotifier(logger);
 
   // ---- configuration --------------------------------------------------------------------------
   const dotenv = loadDotEnvFiles([
@@ -255,12 +274,17 @@ export function bootstrap(mainDir: string): AppContext {
   });
   installSecurity({ dev, devOrigin, logger });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
+  // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
+  const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
   // A window opened after the worker reported must still learn the wake-word status.
   const openers = new WindowOpeners(windows, (role) => {
     windows.send(role, 'voice:wakeStatus', wake.status);
   });
   // The window in front is noted right before the bar is shown, for "this window" (the everyday tools set this once they are made, below).
   let noteForeground: () => void = () => undefined;
+  // Where focus mode stands and the way to end it, for the tray (the everyday tools set these once they are made, below).
+  let focusNow: () => FocusView = () => ({ active: false });
+  let endFocus: () => void = () => undefined;
   const assistant = new AssistantController({
     windows,
     logger,
@@ -389,11 +413,21 @@ export function bootstrap(mainDir: string): AppContext {
     secret: safeStorage,
     enabled: () => settings.get().memory.learn,
     isPrivate: () => privateSession.isOn(),
-    changed: (view) => windows.send('settings', 'learned:changed', view),
+    changed: () => windows.send('settings', 'learned:changed', null),
     // The Queen is made below: what her toolbox knows is asked when a task ends.
-    toolNames: () => queen?.toolbox.names() ?? [],
+    toolNames: () => queen?.toolbox.registered() ?? [],
     // The browser that the user opens most is suggested as a memory, which the memory keeps under its own rules when the user presses the button (ME-07).
     browser: browserMemoryOf({ memory, readOnly: () => settings.get().guardian.readOnly }),
+    // The pointing out in the bar that something was noticed about how apps are opened (ME-14): its own switch, off until the user turns it on; never in read-only mode nor while a task runs; and
+    // "Look at it" opens Settings > Memory, where the user decides.
+    suggestions: {
+      enabled: () => settings.get().memory.suggestions,
+      readOnly: () => settings.get().guardian.readOnly,
+      isPrivate: () => privateSession.isOn(),
+      busy: () => queen?.port.active() ?? false,
+      openSettings: () => openers.openSettings('memory'),
+      newId: randomUUID,
+    },
     // Where Windows keeps the documents of the user: a folder is counted only below one of these places, and is kept by the name of the place and never with the path of the profile.
     places: () =>
       FOLDER_ROOTS.flatMap((root) => {
@@ -405,7 +439,11 @@ export function bootstrap(mainDir: string): AppContext {
       }),
     logger,
   });
-  privateSession.onChange(() => learned.modeChanged());
+  privateSession.onChange(() => {
+    learned.modeChanged();
+    // A card that was drawn in the bar before a private session began is not the user's to answer in it, and one that was drawn in it is gone when it ends.
+    learned.suggest.switched();
+  });
 
   // The workflows (steps that the user kept from a task, which run only when they confirm every step in a window of Windows): off until the user turns them on, kept in a folder of their own. They are made in
   // stages, because the service needs the Queen: what she is given is made here, the service is made over her below, and the channels are answered last. A private session begins and ends, and a switch turns,
@@ -506,9 +544,8 @@ export function bootstrap(mainDir: string): AppContext {
       return hadBar || hadGlow;
     },
     notify: ({ title, message }) => {
-      if (Notification.isSupported()) {
-        new Notification({ title, body: message ?? '', silent: true }).show();
-      }
+      // What the person just did with Circle to Search answers itself.
+      notifier.notify({ title, body: message ?? '', kind: 'own' });
     },
     cancelOnBlur: !e2e,
   });
@@ -531,6 +568,8 @@ export function bootstrap(mainDir: string): AppContext {
     streamer: ai,
     queen: {
       takes: (text) => queen?.port.takes(text) ?? false,
+      // A command that is sure of a request (the figure of the whole PC for "what is using my memory") leaves it to the Queen when a family of her tools says that it is for it all the same.
+      claims: (text, commandId) => queen?.port.claims(text, commandId) ?? false,
       start: (text) =>
         queen?.port.start(text) ?? {
           ok: false,
@@ -546,7 +585,7 @@ export function bootstrap(mainDir: string): AppContext {
     memory: memory.assistant,
     // What a stop could not undo (a picture that is still on the disk) is told in a notice when Esc has closed the bar.
     notify: ({ title, body }) => {
-      if (Notification.isSupported()) new Notification({ title, body, silent: true }).show();
+      notifier.notify({ title, body, kind: 'essential' });
     },
     newId: randomUUID,
   });
@@ -604,9 +643,13 @@ export function bootstrap(mainDir: string): AppContext {
       : 'Updates are disabled in development builds.',
     autoUpdate: () => settings.get().updates.autoUpdate,
     logger,
-    onState: (state) => {
+    onState: (state, { requested }) => {
       windows.broadcast('updates:state', state);
-      if (state.status === 'ready') {
+      // The answer to "check for updates" is the person's own and is shown as always. A download that the schedule made arrives by itself, and focus mode holds it back (Settings still says that the update is ready).
+      if (
+        state.status === 'ready' &&
+        notifier.admit(requested ? 'own' : 'informational') === 'shown'
+      ) {
         windows.send('assistant', 'toast:show', {
           title: 'Update ready',
           message: `Beekeeper ${state.version ?? ''} is downloaded.`.replace('  ', ' '),
@@ -634,6 +677,7 @@ export function bootstrap(mainDir: string): AppContext {
     assistantHotkey: () => settings.get().hotkeys.assistant,
     startWithWindows: () => settings.get().general.startWithWindows,
     wakePhrase: () => settings.get().voice.wakePhrase,
+    focus: () => focusNow(),
     actions: {
       toggleAssistant: () => assistant.toggle('tray'),
       openCircle: () => startCircle('tray'),
@@ -643,11 +687,12 @@ export function bootstrap(mainDir: string): AppContext {
       openTimers: () => assistant.show({ listen: false, source: 'tray', view: 'timers' }),
       openSettings: () => openers.openSettings(),
       setStartWithWindows: (enabled) => settings.update({ general: { startWithWindows: enabled } }),
+      endFocus: () => endFocus(),
       checkForUpdates: () => {
         void updates.check(true).then((state) => {
           const message = updateNotification(state);
-          if (message && Notification.isSupported())
-            new Notification({ ...message, silent: true }).show();
+          // The answer to the click of the person.
+          if (message) notifier.notify({ ...message, kind: 'own' });
         });
       },
       quit,
@@ -675,6 +720,22 @@ export function bootstrap(mainDir: string): AppContext {
   });
   assistant.onVisibility((visible) => wake.setAssistantOpen(visible));
 
+  // How the tasks of the Queen went (Settings > Hive): numbers and the states of the tasks, with no word of any of them, kept for the session, and only while "Save conversation history" is on and no private
+  // session is. The page of Settings is told when it changes by the monitor that is made over the Queen's manager below. A private session that begins or ends is told to it as well as seen by it (a round
+  // trip between two looks would leave what was begun before it good), and so is the switch (in `settings.onChange`).
+  let hiveMonitor: HiveMonitor | null = null;
+  const hiveActivity = new HiveActivity({
+    enabled: () => settings.get().privacy.saveHistory,
+    isPrivate: () => privateSession.isOn(),
+    changed: () => hiveMonitor?.changed(),
+    // "Clear history" and "Clear the record" let go of the tasks that ended as well (the Queen is made below).
+    forget: () => queen?.manager.forgetFinished(),
+  });
+  privateSession.onChange(() => {
+    hiveActivity.modeChanged();
+    hiveMonitor?.changed();
+  });
+
   const ctx: AppContext = {
     paths,
     logger,
@@ -684,6 +745,7 @@ export function bootstrap(mainDir: string): AppContext {
     settings,
     keys,
     windows,
+    appearance,
     openers,
     assistant,
     assistantService,
@@ -695,6 +757,7 @@ export function bootstrap(mainDir: string): AppContext {
     trayState,
     hotkeys,
     history,
+    hiveActivity,
     notes,
     timers,
     confirmations,
@@ -781,6 +844,14 @@ export function bootstrap(mainDir: string): AppContext {
     newId: randomUUID,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
+  // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
+  // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
+  // under way: it is made with the signal of the task.
+  const pageReader = createWebTools({
+    fetcher: createPageFetcher(),
+    enabled: () => settings.get().ai.agentReadPages,
+    hide: (text) => (settings.get().guardian.hideSecrets ? hideSensitive(text).text : text),
+  });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
   const userFolders = (): string[] =>
@@ -838,13 +909,22 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parseJournalFile,
     logger,
   });
+  // The workspaces of the user (a name for a few apps, files and pages that are opened together): a document of the user data folder with what the user wrote or what was taken from the screen (names of
+  // programs, paths of files, addresses of pages), never the text of a document. A file that is not one is put aside by the store and not written over.
+  const workspacesFile = new JsonStore<WorkspacesFile>({
+    filePath: join(paths.userData, 'workspaces.json'),
+    defaults: emptyWorkspaces,
+    parse: parseWorkspacesFile,
+    logger,
+  });
   // The windows that can be seen, and where windows are put, for the everyday tools: the window in front when a copy is made, and the windows that are arranged. Loaded when asked, except the one
   // that is asked about the window in front right before the bar is shown, which is loaded at the start (the answer cannot wait for it).
   const toolsWindowProbe = createLazyWindowProbe({
     selfPid: process.pid,
     ownImages: () => [process.execPath, engines.imagePath()],
   });
-  const windowPlacer = createLazyWindowPlacer();
+  // Maximizing, minimizing or restoring a window (or putting one back) makes Windows give that window the focus, and the bar hides when it loses it: the placer asks the bar to hold its hiding back while it does that.
+  const windowPlacer = createLazyWindowPlacer({ holdBar: () => assistant.holdBlur() });
   void windowPlacer.warm();
   const hiveTools = createHiveTools({
     files: filePort,
@@ -902,11 +982,36 @@ export function bootstrap(mainDir: string): AppContext {
       placer: windowPlacer,
       monitors: createElectronMonitors(),
       selfPid: process.pid,
+      // The names that people know apps by ("file explorer" is explorer, "word" is winword) find the windows of those programs before a title is looked in.
+      knownPrograms: programsOfKnownApp,
       logger,
     },
+    // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows
+    // that it arranges are those of the arranging of windows above.
+    workspaces: {
+      store: workspaceStoreOver(workspacesFile),
+      isPrivate: () => privateSession.isOn(),
+      newId: randomUUID,
+      logger,
+    },
+    // Focus mode (Settings > Tools, off until the user turns it on): a time that ends by itself, during which the notices that arrive by themselves are held back by the notifier, and the windows of the programs
+    // that were named are kept minimized (through the arranging of windows above). It keeps nothing on the disk.
+    focus: { notifier, isPrivate: () => privateSession.isOn(), logger },
   });
   // "This window" is the window that was in front when the bar was opened.
   noteForeground = () => hiveTools.noteForeground();
+  const focus = hiveTools.services.focus;
+  if (focus !== undefined) {
+    focusNow = () => focusView(focus.status());
+    endFocus = () => void focus.end('user');
+    // Focus began, was extended, changed what it keeps out of the way or ended: the chip of the bar and the page of Settings are told (a window that is not there fetches it when it is shown), and the tray says when it ends.
+    focus.onChange((status) => {
+      windows.broadcast('focus:changed', focusView(status));
+      tray.refresh();
+    });
+    // A stop ends the keeping of the windows out of the way, and the rest of focus goes on; Esc, which closes the bar, is not a stop of it.
+    stop.register(focusStop(focus));
+  }
   privateSession.onChange((on) => {
     if (!on) hiveTools.endPrivateSession();
   });
@@ -924,7 +1029,7 @@ export function bootstrap(mainDir: string): AppContext {
     mail: createMailPort({ openExternal: (url) => shell.openExternal(url) }),
     // The families of tools that join the Queen's, each held to the same gate and the same stop: the everyday tools of this PC (Settings > Tools) and the
     // tools of the PC doctor. One list: a family is added to it, and not as another property of this object.
-    families: [hiveTools.family, doctor.family],
+    families: [hiveTools.family, doctor.family, pageReader],
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
@@ -961,13 +1066,26 @@ export function bootstrap(mainDir: string): AppContext {
     memory: (request) => memory.forPlanner(request),
     // What a task did is kept for a draft of a workflow only while workflows are on, and a run of a workflow starts through her one slot and is put in the history.
     workflows: workflows.forQueen,
+    // What each task that is over is recorded as (the numbers of how it went), when the history allows it.
+    activity: hiveActivity,
     isPrivate: () => privateSession.isOn(),
     logger,
     newId: randomUUID,
   });
   workflows.attach(queen);
   learned.watch(queen.manager);
-  registerHiveHandlers({ router, manager: queen.manager });
+  // The daily tidying of what was learned: a timer that exists only while learning is on.
+  learned.start();
+  // The page of the Hive in Settings: asked for when it opens, and told of every change after, while the window is there (a window that is not open is not queued for: its page asks when it opens).
+  hiveMonitor = new HiveMonitor({
+    manager: queen.manager,
+    activity: hiveActivity,
+    send: (snapshot) => {
+      if (windows.isLoaded('settings')) windows.send('settings', 'hive:activityChanged', snapshot);
+    },
+  });
+  hiveMonitor.start();
+  registerHiveHandlers({ router, manager: queen.manager, monitor: hiveMonitor });
   // What the doctor offered to a task is let go when the task ends, whichever way it ends.
   queen.manager.onChange((view) => {
     if (isTaskFinished(view.state)) doctor.service.forget(taskScope(view.id));
@@ -979,11 +1097,14 @@ export function bootstrap(mainDir: string): AppContext {
     manager: queen.manager,
     send: (view) => windows.send('assistant', 'hive:task', view),
     isBarVisible: () => assistant.isVisible(),
-    notify: ({ title, body }) => {
-      if (!Notification.isSupported()) return;
-      const notification = new Notification({ title, body, silent: true });
-      notification.on('click', () => assistant.show({ listen: false, source: 'api' }));
-      notification.show();
+    // A question that a task waits on is essential. The end of a task is what the person asked for, so it is never held back by focus mode: its answer would be lost.
+    notify: ({ title, body, question }) => {
+      notifier.notify({
+        title,
+        body,
+        kind: question === true ? 'essential' : 'own',
+        onClick: () => assistant.show({ listen: false, source: 'api' }),
+      });
     },
   });
   registerCircleHandlers(router, { service: circleService, controller: circle, windows });
@@ -1004,6 +1125,7 @@ export function bootstrap(mainDir: string): AppContext {
     ocr,
     netFetch,
     captureScreen: captureWithoutOverlays,
+    notifier,
   });
 
   // ---- tray first (spec 7: cold start to tray ready < 2.5 s) -----------------------------------------
@@ -1024,8 +1146,24 @@ export function bootstrap(mainDir: string): AppContext {
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
-    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
-    if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
+    if (next.memory.learn !== previous.memory.learn) {
+      learned.modeChanged();
+      learned.suggest.switched();
+    }
+    // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
+    if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
+      queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
+    }
+    // And for the record of how the tasks went (AG-16), which follows "Save conversation history".
+    if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
+      hiveActivity.modeChanged();
+      hiveMonitor?.changed();
+      // A request that is under way is not saved to the history across a switch that was turned off and on again (c-sec 024705 F1).
+      assistantService.historySwitched();
+    }
+    // The switch of the pointing out in the bar (ME-14): what was offered is not what the user turned on, or off.
+    if (next.memory.suggestions !== previous.memory.suggestions) learned.suggest.switched();
     // The same for the workflows. The switch that lets them run, or keep a task, closes the window that is open and takes back what waits; the switch of the history of the runs is told to the history alone, for it
     // changes nothing of what may be run or kept (a task that finished well stays to be kept, and a keep that is being asked about goes on).
     if (next.workflows.enabled !== previous.workflows.enabled) {
@@ -1073,9 +1211,6 @@ export function bootstrap(mainDir: string): AppContext {
   });
 
   nativeTheme.on('updated', () => {
-    windows.broadcast('theme:changed', {
-      theme: nativeTheme.shouldUseDarkColors ? 'dark' : 'light',
-    });
     windows.updateTitleBarOverlays();
     void readTaskbarTheme().then((theme) => tray.setTaskbarTheme(theme));
   });
@@ -1084,11 +1219,13 @@ export function bootstrap(mainDir: string): AppContext {
   timers.onFire((record, info) => {
     const title =
       record.type === 'timer' ? "Time's up" : record.type === 'alarm' ? 'Alarm' : 'Reminder';
-    if (Notification.isSupported()) {
-      const notification = new Notification({ title, body: record.label, silent: true });
-      notification.on('click', () => assistant.show({ listen: false, source: 'api' }));
-      notification.show();
-    }
+    // What the person set to be told: it is never held back.
+    notifier.notify({
+      title,
+      body: record.label,
+      kind: 'own',
+      onClick: () => assistant.show({ listen: false, source: 'api' }),
+    });
     assistant.show({ listen: false, source: 'api' });
     windows.send('assistant', 'assistant:timerFired', { timer: record, missed: info.missed });
   });
@@ -1131,6 +1268,7 @@ export function bootstrap(mainDir: string): AppContext {
     notesStore.flushSync();
     timersStore.flushSync();
     usageStore.flushSync();
+    workspacesFile.flushSync();
   };
   flushWhenTheSessionEnds({
     windows: () => BrowserWindow.getAllWindows(),
@@ -1166,12 +1304,14 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       event.preventDefault();
     }
+    learned.stop();
     engines.dispose();
     hotkeys.dispose();
     updates.stop();
     timers.dispose();
     wake.dispose();
     hiveTools.dispose();
+    hiveMonitor?.stop();
     circleService.end();
     void ocr.dispose();
     void features?.dispose();

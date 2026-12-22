@@ -1,8 +1,17 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { BUILTIN_ROLES, limitsOf, roleOf, toolNamesOf } from '@shared/hive/agents/roles';
 import { AiError } from '@main/ai/errors';
 import { MAX_ANSWER_CHARS, MAX_DELEGATIONS, MAX_REQUEST_CHARS } from '@main/hive/agents/runtime';
-import { agentWorld, asks, says, text, textOf, done, type WorldOptions } from './support/world';
+import {
+  agentWorld,
+  asks,
+  perBee,
+  says,
+  text,
+  textOf,
+  done,
+  type WorldOptions,
+} from './support/world';
 
 // What the Queen is told of a bee's part, what the bee is told, and what holds for every bee whatever a model does: the limits of its role, the request that it is part of, the stop,
 // the pause, the budget and the words that never reach the audit log.
@@ -537,6 +546,174 @@ describe('what a bee is told of the request', () => {
     const outcome = await w.delegate(w.ask('scout', 'Find the weather in Paris'), w.root.signal);
 
     expect(outcome.status).toBe('done');
+  });
+
+  // The memories are asked for between the check of a part and its beginning, and that takes time of the task: what is left is looked at again when the parts are handed over.
+  it('starts no bee when the time of the task ran out while the memories of the parts of a call were being asked for: the call is refused whole', async () => {
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 100 },
+      turns: perBee({ scout: [says('Paris is warm.')], memory: [says('The user likes tea.')] }),
+    });
+    w.run.memory = () => {
+      w.control.elapsed = 100;
+      return Promise.resolve('The user likes tea.');
+    };
+
+    const outcome = await w.many(
+      w.askMany([
+        { bee: 'scout', note: 'Find the weather in Paris' },
+        { bee: 'memory', note: 'Recall my drink' },
+      ]),
+      w.root.signal,
+    );
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    expect(outcome.observation).toContain('no time left');
+    expect(w.requests).toHaveLength(0);
+    expect(w.begun).toHaveLength(0);
+    expect(w.flags.delegated).toBe(0);
+  });
+
+  it('asks for no memories when the time of the task is spent already, and says so', async () => {
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 100 },
+      turns: [says('The user likes tea.')],
+    });
+    const asked = vi.fn(() => Promise.resolve('The user likes tea.'));
+    w.run.memory = asked;
+    w.control.elapsed = 100;
+
+    const outcome = await w.delegate(w.ask('memory', 'Recall my drink'), w.root.signal);
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    expect(outcome.observation).toContain('no time left');
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('starts no bee when the time of the task ran out while the memories for the one part were being asked for', async () => {
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 100 },
+      turns: [says('The user likes tea.')],
+    });
+    w.run.memory = () => {
+      w.control.elapsed = 100;
+      return Promise.resolve('The user likes tea.');
+    };
+
+    const outcome = await w.delegate(w.ask('memory', 'Recall my drink'), w.root.signal);
+
+    expect(outcome).toMatchObject({ status: 'refused' });
+    expect(w.requests).toHaveLength(0);
+    expect(w.begun).toHaveLength(0);
+  });
+
+  it('holds a bee to what is left of the time of the task when it begins, and not to what was left when its part was checked: the time that the memories of another part took is spent', async () => {
+    let release: () => void = () => undefined;
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    const w = agentWorld({
+      budget: { maxSteps: 12, maxToolCalls: 24, maxMillis: 1_000 },
+      turns: perBee({
+        scout: [{ after: gate, events: asks('calculate', { expression: '1+1' }) }, says('Two.')],
+        memory: [says('The user likes tea.')],
+      }),
+    });
+    // The Scout Bee is checked first, with the whole 1 000 left; the memories for the second part take 400 of them before it begins.
+    w.run.memory = () => {
+      w.control.elapsed = 400;
+      return Promise.resolve('The user likes tea.');
+    };
+
+    const running = w.many(
+      w.askMany([
+        { bee: 'scout', note: 'Calculate one and one' },
+        { bee: 'memory', note: 'Recall my drink' },
+      ]),
+      w.root.signal,
+    );
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    // The Scout Bee has been at work for 700, which is over the 600 that were left when it began, and under the 1 000 that were left when it was checked.
+    w.control.elapsed = 1_100;
+    release();
+    await running;
+
+    const scoutAsked = w.requests.filter((request) =>
+      textOf(request.messages[0]).includes('You are the Scout Bee.'),
+    );
+    expect(scoutAsked).toHaveLength(1);
+  });
+});
+
+// AG-16: what the requests of a bee to a model came to goes on to the task with the name of the bee, as numbers, so that the monitor can tell what each bee used.
+describe('what the requests of the bees to the models came to', () => {
+  const usageEvents = (events: readonly { type: string }[]) =>
+    events.filter((event) => event.type === 'usage');
+
+  it('is passed on with the name of the bee that asked, and the Queen is not told it as her own', async () => {
+    const w = agentWorld({
+      turns: [
+        {
+          counted: [{ inputTokens: 50, outputTokens: 5, costUsd: 0.01 }],
+          events: says('Paris is warm.'),
+        },
+      ],
+    });
+
+    await w.delegate(w.ask('scout', 'Find the weather in Paris'), w.root.signal);
+
+    expect(usageEvents(w.events)).toEqual([
+      {
+        type: 'usage',
+        agent: 'scout-1',
+        usage: {
+          requests: 1,
+          inputTokens: 50,
+          outputTokens: 5,
+          costUsd: 0.01,
+          unpricedRequests: 0,
+        },
+      },
+    ]);
+  });
+
+  it('is told for each bee that works at the same time, each with its own name', async () => {
+    const w = agentWorld({
+      turns: perBee({
+        scout: [
+          { counted: [{ inputTokens: 10, outputTokens: 1, costUsd: 0 }], events: says('Warm.') },
+        ],
+        memory: [
+          { counted: [{ inputTokens: 30, outputTokens: 3, costUsd: null }], events: says('Tea.') },
+        ],
+      }),
+      memory: 'The user likes tea.',
+    });
+
+    await w.many(
+      w.askMany([
+        { bee: 'scout', note: 'Find the weather in Paris' },
+        { bee: 'memory', note: 'Recall my drink' },
+      ]),
+      w.root.signal,
+    );
+
+    const told = usageEvents(w.events) as unknown as Array<{
+      agent: string;
+      usage: { inputTokens: number; unpricedRequests: number };
+    }>;
+    expect(
+      told.map((one) => [one.agent, one.usage.inputTokens, one.usage.unpricedRequests]).sort(),
+    ).toEqual([
+      ['memory-1', 30, 1],
+      ['scout-1', 10, 0],
+    ]);
+  });
+
+  it('is told nothing for a bee whose request failed before anything was counted', async () => {
+    const w = agentWorld({ turns: [new AiError('unconfigured', 'The model is not ready.')] });
+    await w.delegate(w.ask('scout', 'Find the weather in Paris'), w.root.signal);
+    expect(usageEvents(w.events)).toEqual([]);
   });
 });
 

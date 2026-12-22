@@ -12,17 +12,22 @@ import type { WindowRole } from '../windows';
 import { clipboardInvokeSchemas } from './areas/clipboard.contract';
 import { dictationEventSchemas, dictationInvokeSchemas } from './areas/dictation.contract';
 import { driveEventSchemas, driveInvokeSchemas } from './areas/drive.contract';
+import { focusEventSchemas, focusInvokeSchemas } from './areas/focus.contract';
 import { guardianEventSchemas, guardianInvokeSchemas } from './areas/guardian.contract';
 import { hiveEventSchemas, hiveInvokeSchemas } from './areas/hive.contract';
+import { historyEventSchemas, historyInvokeSchemas } from './areas/history.contract';
 import { learnedEventSchemas, learnedInvokeSchemas } from './areas/learned.contract';
 import { memoryEventSchemas, memoryInvokeSchemas } from './areas/memory.contract';
 import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract';
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
+import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
+import { workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
 import type {
   AiTestResult,
   AppInfo,
+  Appearance,
   AssistantShowEvent,
   CardUpdateEvent,
   CircleSession,
@@ -82,6 +87,7 @@ export const SETTINGS_PAGES = [
   'ai',
   'memory',
   'workflows',
+  'hive',
   'privacy',
   'doctor',
   'guardian',
@@ -110,8 +116,12 @@ export const invokeSchemas = {
   ...driveInvokeSchemas,
   ...memoryInvokeSchemas,
   ...learnedInvokeSchemas,
+  ...suggestionsInvokeSchemas,
+  ...historyInvokeSchemas,
   ...workflowsInvokeSchemas,
   ...clipboardInvokeSchemas,
+  ...workspacesInvokeSchemas,
+  ...focusInvokeSchemas,
   'app:info': { input: z.void(), output: out<AppInfo>() },
   'app:log': {
     input: z.object({
@@ -281,8 +291,10 @@ export const eventSchemas = {
   ...driveEventSchemas,
   ...memoryEventSchemas,
   ...learnedEventSchemas,
+  ...historyEventSchemas,
   ...workflowsEventSchemas,
-  'theme:changed': out<{ theme: 'light' | 'dark' }>(),
+  ...focusEventSchemas,
+  'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),
   'assistant:show': out<AssistantShowEvent>(),

@@ -4,7 +4,7 @@
  * browser of the user), under its rules (it is off, a private session, read-only mode, full, a browser held already), and never by anything else.
  */
 import type { Memory } from '../../../memory/compose';
-import { canonicalBrowser, typedMemoryOf } from '../../../memory/typed';
+import { browserCalled, typedMemoryOf } from '../../../memory/typed';
 import type { BrowserMemory } from './service';
 
 export interface BrowserMemoryDeps {
@@ -15,7 +15,8 @@ export interface BrowserMemoryDeps {
 
 export function browserMemoryOf({ memory, readOnly }: BrowserMemoryDeps): BrowserMemory {
   return {
-    browserOf: canonicalBrowser,
+    // The name of a program as Windows lists it, with the word "Browser" after it where the shortcut says so: the way that the launch of the browser of the user reads a name.
+    browserOf: browserCalled,
     state: () => memory.commands.browser().state,
     async remember(value) {
       const text = `my browser is ${value}`;

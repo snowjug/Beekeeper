@@ -28,6 +28,8 @@ import {
   MAX_STARTUP_ITEMS,
   MAX_STARTUP_PER_SOURCE,
   PROXY_KINDS,
+  SERVICE_STARTS,
+  SERVICE_STATES,
   STARTUP_SOURCES,
   STARTUP_STATES,
   type AdapterReading,
@@ -40,12 +42,17 @@ import {
   type ProgramReading,
   type ProgramUse,
   type Reading,
+  type ServiceFailure,
+  type ServiceIdRead,
+  type ServiceItem,
+  type ServicesReading,
   type StartupItem,
   type StartupReading,
 } from '@shared/hive/doctor/readings';
+import { SERVICES, SERVICE_FAILURES, failureOf, serviceNamed } from '@shared/hive/doctor/services';
 import { normalStopCode } from '@shared/hive/doctor/stopcodes';
-import { entryName, programName } from '@shared/hive/doctor/text';
-import type { CloseOutcome } from '../hive/doctor/ports';
+import { entryName, programName, startupProgramName } from '@shared/hive/doctor/text';
+import type { CloseOutcome, StartupOffRequest, StartupOutcome } from '../hive/doctor/ports';
 
 const percent = z.number().min(0).max(100);
 const wholeNumber = z.number().int().min(0).max(Number.MAX_SAFE_INTEGER);
@@ -455,6 +462,25 @@ export function parseEvents(
 }
 
 /**
+ * The shapes of the parts of the private identity that the script gives to an entry that may be turned off: the name as hex of its UTF-8 (a name of at most 64 characters is at most 192 bytes:
+ * 384 digits, and the shape allows 512), the SHA-256 of the command as it is written, and the approval as it was ("none", or its twelve bytes). The script that turns the entry off holds its
+ * argument to the same shapes, and so does the port that hands it over.
+ */
+const STARTUP_HEX_NAME = /^(?:[0-9a-f]{2}){1,256}$/;
+const STARTUP_FINGERPRINT = /^[0-9a-f]{64}$/;
+const STARTUP_PRIOR = /^(?:none|[0-9a-f]{24})$/;
+
+/** The identity as the script prints it: "n" the name in hex, "k" the kind of the value ("s" for text, "e" for text with variables), "h" the fingerprint and "p" the approval as it was. */
+const StartupPinSchema = z
+  .object({
+    n: z.string().regex(STARTUP_HEX_NAME),
+    k: z.enum(['s', 'e']),
+    h: z.string().regex(STARTUP_FINGERPRINT),
+    p: z.string().regex(STARTUP_PRIOR),
+  })
+  .strict();
+
+/**
  * One entry that starts with Windows, as the script tells it. The name and the program are text that someone else wrote and are held to a length here, and to what a plain name is when the
  * reading is made (see `parseStartup`); nothing else of an entry has a field, so a script that sent a command, a path or an argument would make the reply no reading.
  */
@@ -464,6 +490,7 @@ const StartupRowSchema = z
     name: z.string().max(256).nullable(),
     program: z.string().max(256).nullable(),
     state: z.enum(STARTUP_STATES),
+    pin: StartupPinSchema.nullable(),
   })
   .strict();
 
@@ -481,7 +508,8 @@ const StartupReplySchema = z
 
 /**
  * What starts when the user signs in, or why it could not be read. A name or a program that is not a plain name (one that a reader would see otherwise than it is written, a path, a quote) is
- * told as none, and never cleaned: the entry is kept, since it is there. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
+ * told as none, and never cleaned: the entry is kept, since it is there. The program is the file name that the script made (its ending already taken off): one that cleaning would
+ * change (a blank at its ends, a second ending) is none too, and an entry whose program is none has no identity. A reply that no script that is right could write makes it no reading: a source twice in the lists of those cut
  * or unread, a source that is both, a source that is unread and has entries, one that has more entries than a source may be read for, a name twice in a source (Windows does not tell
  * two names apart that differ in case), a program for the entry of a Startup folder (nothing is made of the command of a file), and a source that is unread or cut with no word that says
  * so among the gaps (a reading that is not whole is never told as one that is).
@@ -509,7 +537,21 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     if (taken > MAX_STARTUP_PER_SOURCE) return invalid('startup');
     count.set(row.source, taken);
     if (row.program !== null && row.source.startsWith('folder-')) return invalid('startup');
+    // An identity is for an entry of the user's own list that is on, whose program is told and whose name is the one that it is the identity of: anywhere else it is a script that is wrong.
+    if (
+      row.pin !== null &&
+      (row.source !== 'run-user' ||
+        row.state !== 'on' ||
+        row.program === null ||
+        row.name === null ||
+        row.pin.n !== Buffer.from(row.name, 'utf8').toString('hex'))
+    ) {
+      return invalid('startup');
+    }
     const name = entryName(row.name);
+    // The script has taken the ending off the program already: the name is held to what it is, as it is (see `startupProgramName`), and an entry whose program is none has no identity,
+    // since nothing is ever offered for it.
+    const program = row.program === null ? null : startupProgramName(row.program);
     if (row.name !== null) {
       // A name that is told is told once for a source: Windows has no two entries of a name that differs only in case.
       const seen = perSource.get(row.source) ?? new Set<string>();
@@ -521,8 +563,17 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
     items.push({
       source: row.source,
       name,
-      program: row.program === null ? null : programName(row.program),
+      program,
       state: row.state,
+      identity:
+        row.pin === null || name === null || program === null
+          ? null
+          : {
+              hexName: row.pin.n,
+              valueKind: row.pin.k === 'e' ? 'expand' : 'string',
+              fingerprint: row.pin.h,
+              prior: row.pin.p,
+            },
     });
   }
   return {
@@ -532,6 +583,172 @@ export function parseStartup(data: unknown, now: number): Reading<StartupReading
       items,
       cut: [...cut],
       unread: [...unread],
+      gaps: reply.gaps,
+    },
+  };
+}
+
+const ServiceRowSchema = z
+  .object({
+    name: z.string().min(1).max(40),
+    state: z.enum(SERVICE_STATES),
+    start: z.enum(SERVICE_STARTS),
+    needs: z.array(z.string().min(1).max(40)).max(SERVICES.length),
+    needsOthers: z.boolean(),
+  })
+  .strict();
+
+const ServiceFailureRowSchema = z
+  .object({
+    service: z.string().min(1).max(40).nullable(),
+    id: z.number().int(),
+    count: z.number().int().min(1).max(100_000),
+    days: z.array(z.number().int()).max(32),
+    lastAt: epochMs,
+  })
+  .strict();
+
+const ServiceIdReadSchema = z
+  .object({
+    id: z.number().int(),
+    returned: z.number().int().min(0).max(100_000),
+    cut: z.boolean(),
+  })
+  .strict();
+
+const ServicesReplySchema = z
+  .object({
+    takenAt: epochMs,
+    windowDays: z.number().int().min(1).max(31),
+    services: z.array(ServiceRowSchema).max(SERVICES.length),
+    absent: z.array(z.string().min(1).max(40)).max(SERVICES.length),
+    failures: z.array(ServiceFailureRowSchema).max((SERVICES.length + 1) * SERVICE_FAILURES.length),
+    ids: z.array(ServiceIdReadSchema).max(SERVICE_FAILURES.length),
+    unread: z.array(z.enum(['services', 'failures'])).max(2),
+    gaps: GapsSchema,
+  })
+  .strict();
+
+/** A day as a number like 20261222 (year, month, day of this PC): the shape of one, and no more (the script makes them from real dates). */
+function isDayNumber(day: number): boolean {
+  const month = Math.floor(day / 100) % 100;
+  return (
+    day >= 20_000_101 &&
+    day <= 99_991_231 &&
+    month >= 1 &&
+    month <= 12 &&
+    day % 100 >= 1 &&
+    day % 100 <= 31
+  );
+}
+
+export interface ServicesReplyOptions {
+  /** The number of days that the log was asked for: a reply for another number is not the answer to the question. */
+  windowDays: number;
+}
+
+/**
+ * The services of the table (and what the Service Control Manager wrote of them), or why they could not be read. A reply that no script that is right could write is no reading: a name that
+ * is not in the table, a service twice, a state that is not in the closed lists, an id that is not one of the eight, a day that is no day, more days than records, records of one id
+ * that are more than the log gave for it, and a reply that does not account for every service of the table (each is there, or is said to be absent) or for every id (each gave what it gave)
+ * without saying that the states or the log were not read in full.
+ */
+export function parseServices(
+  data: unknown,
+  now: number,
+  options: ServicesReplyOptions,
+): Reading<ServicesReading> {
+  const parsed = ServicesReplySchema.safeParse(data);
+  if (!parsed.success) return invalid('services');
+  const reply = parsed.data;
+  if (reply.windowDays !== options.windowDays) return invalid('services');
+  if (new Set(reply.unread).size !== reply.unread.length) return invalid('services');
+  const at = stamp(reply.takenAt, now);
+
+  const known = new Set<string>();
+  const services: ServiceItem[] = [];
+  for (const row of reply.services) {
+    const one = serviceNamed(row.name);
+    if (one === undefined || known.has(one.name)) return invalid('services');
+    known.add(one.name);
+    const needs: string[] = [];
+    for (const name of row.needs) {
+      const needed = serviceNamed(name);
+      if (needed === undefined) return invalid('services');
+      if (needed.name !== one.name && !needs.includes(needed.name)) needs.push(needed.name);
+    }
+    services.push({
+      name: one.name,
+      state: row.state,
+      start: row.start,
+      needs,
+      needsOthers: row.needsOthers,
+    });
+  }
+  const absent: string[] = [];
+  for (const name of reply.absent) {
+    const one = serviceNamed(name);
+    if (one === undefined || known.has(one.name)) return invalid('services');
+    known.add(one.name);
+    absent.push(one.name);
+  }
+  if (!reply.unread.includes('services') && known.size !== SERVICES.length) {
+    return invalid('services');
+  }
+
+  const read = new Map<number, ServiceIdRead>();
+  for (const row of reply.ids) {
+    if (failureOf(row.id) === undefined || read.has(row.id)) return invalid('services');
+    read.set(row.id, { id: row.id, returned: row.returned, cut: row.cut });
+  }
+  if (!reply.unread.includes('failures') && read.size !== SERVICE_FAILURES.length) {
+    return invalid('services');
+  }
+
+  const kept = new Set<string>();
+  const matched = new Map<number, number>();
+  const failures: ServiceFailure[] = [];
+  for (const row of reply.failures) {
+    if (!read.has(row.id)) return invalid('services');
+    let service: string | null = null;
+    if (row.service !== null) {
+      const one = serviceNamed(row.service);
+      if (one === undefined) return invalid('services');
+      service = one.name;
+    }
+    const key = `${service ?? ''}|${row.id.toString()}`;
+    if (kept.has(key)) return invalid('services');
+    kept.add(key);
+    const days = row.days;
+    const ordered = days.every(
+      (day, index) => isDayNumber(day) && (index === 0 || (days[index - 1] ?? 0) < day),
+    );
+    if (!ordered || days.length > row.count || days.length > reply.windowDays + 1) {
+      return invalid('services');
+    }
+    matched.set(row.id, (matched.get(row.id) ?? 0) + row.count);
+    failures.push({
+      service,
+      id: row.id,
+      count: row.count,
+      days,
+      lastAt: Math.min(row.lastAt, at),
+    });
+  }
+  for (const [id, count] of matched) {
+    if (count > (read.get(id)?.returned ?? 0)) return invalid('services');
+  }
+
+  return {
+    status: 'ok',
+    data: {
+      at,
+      windowDays: reply.windowDays,
+      services,
+      absent,
+      failures,
+      ids: [...read.values()],
+      unread: reply.unread,
       gaps: reply.gaps,
     },
   };
@@ -566,4 +783,39 @@ export function parseClose(data: unknown, mode: 'polite' | 'force'): CloseOutcom
     return { status: 'denied' };
   }
   return ended > 0 ? { status: 'still-running', ended } : { status: 'still-running' };
+}
+
+/** What the request to turn off a startup entry is held to before it is handed over: the one source that is changed, and the shapes of the identity (see `STARTUP_HEX_NAME`). */
+const StartupOffRequestSchema = z
+  .object({
+    source: z.literal('run-user'),
+    hexName: z.string().regex(STARTUP_HEX_NAME),
+    valueKind: z.enum(['string', 'expand']),
+    fingerprint: z.string().regex(STARTUP_FINGERPRINT),
+    prior: z.string().regex(STARTUP_PRIOR),
+  })
+  .strict();
+
+/**
+ * The one argument of the helper that turns a startup entry off: "run-user:<name in hex>:<s or e>:<fingerprint>:<none or the approval in hex>", or null for a request that is not an identity
+ * that a reading made (another source, a text that is not hex, a fingerprint or an approval of another shape): such a request is no business of the helper, and nothing is handed over.
+ */
+export function startupTargetOf(request: StartupOffRequest): string | null {
+  const parsed = StartupOffRequestSchema.safeParse(request);
+  if (!parsed.success) return null;
+  const { source, hexName, valueKind, fingerprint, prior } = parsed.data;
+  return `${source}:${hexName}:${valueKind === 'expand' ? 'e' : 's'}:${fingerprint}:${prior}`;
+}
+
+/** The words that the helper that turns a startup entry off ends with: what it found and did, and nothing else. */
+const StartupOffReplySchema = z
+  .object({
+    outcome: z.enum(['turned-off', 'already-off', 'changed', 'denied', 'not-confirmed', 'unknown']),
+  })
+  .strict();
+
+/** What came of a request to turn off a startup entry, from the one word that the helper said. A reply that is not that is an answer that cannot be told: what was done is not known. */
+export function parseStartupOff(data: unknown): StartupOutcome {
+  const parsed = StartupOffReplySchema.safeParse(data);
+  return parsed.success ? { status: parsed.data.outcome } : { status: 'unknown' };
 }

@@ -27,7 +27,12 @@ export interface UsageCountersDeps {
   places: () => readonly NamedFolder[];
   logger: Logger;
   now?: () => number;
+  /** A private task has not ended: nothing is counted until it has, whatever the private session is now (c-sec F1). */
+  privateTask?: () => boolean;
 }
+
+/** The ticket of a thing that is not counted: no epoch of what was learned is this one. */
+const NO_TICKET = -1;
 
 /** An app that was opened once is not put before another: it takes more than that to be what the user opens. */
 const MOST_USED_FROM = 2;
@@ -57,6 +62,8 @@ export class UsageCounters implements UsageService {
   constructor(private readonly deps: UsageCountersDeps) {}
 
   begin(): number {
+    // A private task stays private when the session is over, and its next step begins then: what it opens is no business of what was learned.
+    if (this.deps.privateTask?.() === true) return NO_TICKET;
     return this.deps.store.epoch;
   }
 
@@ -64,6 +71,7 @@ export class UsageCounters implements UsageService {
     ticket: number,
     app: { key: string; name: string; kind: string },
     chosenFrom?: string,
+    offered?: readonly string[],
   ): void {
     const now = this.deps.now?.() ?? Date.now();
     this.count(ticket, (file) => {
@@ -71,7 +79,9 @@ export class UsageCounters implements UsageService {
       const opened = withAppOpened(parts, app, now);
       if (opened === null) return null;
       parts = opened;
-      if (chosenFrom !== undefined) parts = withChoice(parts, chosenFrom, app, now) ?? parts;
+      if (chosenFrom !== undefined) {
+        parts = withChoice(parts, chosenFrom, app, now, offered) ?? parts;
+      }
       return parts;
     }).catch((error: unknown) => {
       this.deps.logger.warn('An app that was opened could not be counted', failureForLog(error));
@@ -97,8 +107,9 @@ export class UsageCounters implements UsageService {
 
   arrange<T extends { app: CountedApp }>(choices: readonly T[]): T[] {
     try {
-      // Nothing is read while learning is off: the files are not opened for a question that is asked.
-      if (!this.deps.store.mode().enabled) return [...choices];
+      // Nothing is read while learning is off or a private session is on: nothing that was learned is used there, and the files are not opened for a question that is asked.
+      const mode = this.deps.store.mode();
+      if (!mode.enabled || mode.private) return [...choices];
       const view = this.deps.store.view();
       if (view.state !== 'ready') return [...choices];
       const uses = usesOf(view.value);
@@ -120,14 +131,24 @@ export class UsageCounters implements UsageService {
     }
   }
 
-  preferred<T extends { app: CountedApp }>(query: string, choices: readonly T[]): T | null {
+  preferred<T extends { app: CountedApp }>(
+    query: string,
+    choices: readonly T[],
+    ticket?: number,
+  ): T | null {
     try {
-      if (!this.deps.store.mode().enabled) return null;
+      // The same: a private session is no session of what was learned.
+      const mode = this.deps.store.mode();
+      if (!mode.enabled || mode.private) return null;
+      // What was begun before a private session, a switch or a forget is not given what was kept after it.
+      if (ticket !== undefined && this.deps.store.epoch !== ticket) return null;
       const view = this.deps.store.view();
       if (view.state !== 'ready') return null;
       const kept = keptAppFor(view.value.prefs, query);
       if (kept === null) return null;
-      return choices.find(({ app }) => app.key === kept.key && app.kind === kept.kind) ?? null;
+      // Two programs that share the key and the kind of the app that was kept (two shortcuts of one name) are not told apart by what was kept: the user is asked which.
+      const named = choices.filter(({ app }) => app.key === kept.key && app.kind === kept.kind);
+      return named.length === 1 ? (named[0] ?? null) : null;
     } catch (error) {
       // What cannot be read opens nothing of its own accord: the question is asked.
       this.deps.logger.warn(

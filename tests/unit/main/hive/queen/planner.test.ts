@@ -5,7 +5,8 @@ import type { ProviderInfo } from '@shared/ai/providers';
 import { createFakeLogger } from '../../commands/helpers';
 import { AiError, failureMessage } from '@main/ai/errors';
 import type { ChatMessage, ChatRequest, ToolCall } from '@main/ai/chat';
-import type { RunOptions } from '@main/ai/chatRunner';
+import type { RunHooks, RunOptions } from '@main/ai/chatRunner';
+import type { CountedUsage } from '@main/ai/usageMeter';
 import type { RunEvent } from '@main/ai/fallback';
 import type { GuardTask } from '@main/guardian/gate';
 import { TaskTree } from '@main/guardian/tree';
@@ -40,7 +41,9 @@ const call = (name: string, args: unknown, id = `call-${name}`): RunEvent => ({
 });
 const done: RunEvent = { type: 'done', reason: 'stop' };
 
-type Turn = readonly RunEvent[] | Error;
+/** What the model says, or fails with, or says after the runner has told what it was counted for (`counted`, one for each provider that was asked), the way the real one does. */
+type Counted = { counted: readonly CountedUsage[]; events: readonly RunEvent[]; fails?: Error };
+type Turn = readonly RunEvent[] | Error | Counted;
 
 function scriptedModel(turns: readonly Turn[]) {
   const requests: ChatRequest[] = [];
@@ -51,6 +54,7 @@ function scriptedModel(turns: readonly Turn[]) {
       request: ChatRequest,
       _signal: AbortSignal,
       options?: RunOptions,
+      hooks?: RunHooks,
     ): AsyncGenerator<RunEvent> {
       requests.push(request);
       optionsSeen.push(options);
@@ -58,7 +62,14 @@ function scriptedModel(turns: readonly Turn[]) {
       if (turn === undefined)
         throw new Error('the model was asked more often than the script allows');
       if (turn instanceof Error) throw turn;
-      yield* turn;
+      if (!Array.isArray(turn)) {
+        const scripted = turn as Counted;
+        for (const counted of scripted.counted) hooks?.counted?.(counted);
+        if (scripted.fails !== undefined) throw scripted.fails;
+        yield* scripted.events;
+        return;
+      }
+      yield* turn as readonly RunEvent[];
     },
   };
   return { model, requests, optionsSeen };
@@ -1622,6 +1633,15 @@ describe('a task that worked the screen is checked before it ends', () => {
     expect(ended[0]).toMatchObject({ status: 'stopped' });
     expect(ended[0]?.summary).toContain('more was done');
     expect(ended[1]).toMatchObject({ status: 'done' });
+    // Both checks, the first and the one after the checker worked the screen, say that they are no call of a tool, and so are not counted against the cap of the task; a call is one and says nothing.
+    const started = events.flatMap((event) => (event.type === 'step-started' ? [event] : []));
+    expect(started.filter((event) => event.tool === 'check')).toEqual([
+      expect.objectContaining({ check: true }),
+      expect.objectContaining({ check: true }),
+    ]);
+    expect(
+      started.filter((event) => event.tool !== 'check').map((event) => 'check' in event),
+    ).toEqual([false, false]);
   });
 
   it('fails when the checker worked the screen during the last check that it was allowed: the result cannot be checked again', async () => {
@@ -2168,6 +2188,93 @@ describe('the words that tell a model what it is', () => {
   });
 });
 
+// AG-15, AG-16: what the models of a task came to is told, request by request, as numbers: the runner tells what each provider was counted for, and the planner adds it up for the request.
+describe('what the models that a task asks came to', () => {
+  const usageOf = (events: readonly PlanEvent[]) =>
+    events.flatMap((event) => (event.type === 'usage' ? [event.usage] : []));
+  const said = (counted: readonly CountedUsage[], word = 'Done.'): Counted => ({
+    counted,
+    events: [text(word), done],
+  });
+
+  it('is told for each request that a model answered, as the tokens and the cost that it was counted for', async () => {
+    const { start, events } = setup([
+      said([{ inputTokens: 100, outputTokens: 20, costUsd: 0.5 }], 'Hello.'),
+    ]);
+    await start();
+    expect(usageOf(events)).toEqual([
+      { requests: 1, inputTokens: 100, outputTokens: 20, costUsd: 0.5, unpricedRequests: 0 },
+    ]);
+  });
+
+  it('counts a model with no price apart: a request, its tokens, and no cost', async () => {
+    const { start, events } = setup([said([{ inputTokens: 10, outputTokens: 2, costUsd: null }])]);
+    await start();
+    expect(usageOf(events)).toEqual([
+      { requests: 1, inputTokens: 10, outputTokens: 2, costUsd: 0, unpricedRequests: 1 },
+    ]);
+  });
+
+  it('adds up the providers that a request went through, one after another, as one count of the request', async () => {
+    const { start, events } = setup([
+      said([
+        { inputTokens: 50, outputTokens: 0, costUsd: 0.25 },
+        { inputTokens: 60, outputTokens: 5, costUsd: 0 },
+      ]),
+    ]);
+    await start();
+    expect(usageOf(events)).toEqual([
+      { requests: 2, inputTokens: 110, outputTokens: 5, costUsd: 0.25, unpricedRequests: 0 },
+    ]);
+  });
+
+  it('is told once for every request of a task that takes several, in the order that they were asked', async () => {
+    const { start, events } = setup([
+      {
+        counted: [{ inputTokens: 10, outputTokens: 1, costUsd: 0 }],
+        events: [call('calculate', { value: '1' }), done],
+      },
+      said([{ inputTokens: 20, outputTokens: 2, costUsd: 0 }]),
+    ]);
+    await start();
+    expect(usageOf(events).map((one) => one.inputTokens)).toEqual([10, 20]);
+    // Each one is told before the step that its request led to begins.
+    const order = events.flatMap((event) =>
+      event.type === 'usage' ? ['usage'] : event.type === 'step-started' ? ['step'] : [],
+    );
+    expect(order).toEqual(['usage', 'step', 'usage']);
+  });
+
+  it('is not told for a request that counted nothing', async () => {
+    const { start, events } = setup([[text('Done.'), done]]);
+    await start();
+    expect(usageOf(events)).toEqual([]);
+  });
+
+  it('is told for a request that failed after it was counted, as the meter counted it', async () => {
+    const { start, events } = setup([
+      {
+        counted: [{ inputTokens: 40, outputTokens: 0, costUsd: 0.1 }],
+        events: [],
+        fails: new AiError('network', 'cut off'),
+      },
+    ]);
+    const result = await start();
+    expect(result.state).toBe('failed');
+    expect(usageOf(events)).toEqual([
+      { requests: 1, inputTokens: 40, outputTokens: 0, costUsd: 0.1, unpricedRequests: 0 },
+    ]);
+  });
+
+  it('holds only numbers: the event has no word of the request or of the answer', async () => {
+    const { start, events } = setup([
+      said([{ inputTokens: 1, outputTokens: 1, costUsd: 0 }], 'Zq7answer'),
+    ]);
+    await start({ instruction: 'Zq7instruction' });
+    expect(JSON.stringify(events.filter((event) => event.type === 'usage'))).not.toMatch(/Zq7/);
+  });
+});
+
 describe('a task that began with the quick models (AI-05)', () => {
   const QUICK: RunOptions = { needs: ['tools'], mode: 'fast' };
   const CAREFUL: RunOptions = { needs: ['tools'], mode: 'deliberate' };
@@ -2185,7 +2292,7 @@ describe('a task that began with the quick models (AI-05)', () => {
     expect(optionsSeen).toEqual([QUICK, QUICK, QUICK]);
   });
 
-  it.each(['failed', 'refused', 'denied'] as const)(
+  it.each(['failed', 'refused', 'denied', 'declined'] as const)(
     'turns to the careful models after a step that ended as %s, and stays with them',
     async (status) => {
       const { start, optionsSeen } = setup(
@@ -2201,7 +2308,7 @@ describe('a task that began with the quick models (AI-05)', () => {
     },
   );
 
-  it('does not turn to them for a step that the user said no to, and does when it asks for exactly that again', async () => {
+  it('turns to them at once when the user said no to a step, and asking for exactly that again changes nothing more', async () => {
     const { start, optionsSeen } = setup(
       [
         [call('calculate', { value: '1' }, 'a'), done],
@@ -2211,7 +2318,7 @@ describe('a task that began with the quick models (AI-05)', () => {
       failing('declined'),
     );
     await start(input);
-    expect(optionsSeen).toEqual([QUICK, QUICK, CAREFUL]);
+    expect(optionsSeen).toEqual([QUICK, CAREFUL, CAREFUL]);
   });
 
   it('turns to them after a check that found something missing', async () => {

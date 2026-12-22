@@ -8,6 +8,7 @@ import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
 import type { IpcRouter } from '../../ipc/router';
+import type { Notifier } from '../../notifier';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
 import { createUndoJournal, type JournalStorage } from './files/changes/journal';
 import type { FileOpsPort } from './files/changes/ports';
@@ -19,9 +20,14 @@ import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { registerClipboardHandlers } from './clipboard/handlers';
 import type { FileSearchPort } from './ports';
+import { createFocus } from './focus/service';
+import { registerFocusHandlers } from './focus/handlers';
 import type { FileChangesService, ToolsServices } from './services';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
+import { registerWorkspacesHandlers } from './workspaces/handlers';
+import type { WorkspaceStorePort } from './workspaces/ports';
+import { createWorkspaces } from './workspaces/service';
 
 /** What the engine that changes files needs from the PC: the disk, the places that are protected, where its record is kept, and whether a private session is on. */
 export interface ChangesDeps {
@@ -49,6 +55,36 @@ export interface HiveToolsDeps {
   clipboard?: ClipboardDeps;
   /** What arranging windows needs from the PC (TO-10). Without it no window is moved, and the commands that would say that arranging windows is off. */
   windows?: WindowsDeps;
+  /** What workspaces need from the PC (TO-11): where they are kept. Without it none is kept, and the commands that would say that workspaces are off. */
+  workspaces?: WorkspacesDeps;
+  /** What focus mode needs (TO-16): the notifier that holds back what arrives by itself. Without it there is no focus mode, and the commands that would say that it is off. */
+  focus?: FocusDeps;
+}
+
+/** What focus mode needs of the PC: the one way to tell the user of something (which can hold back the notices that arrive by themselves), whether a private session is on, the time, and a way to run something later. */
+export interface FocusDeps {
+  notifier: Pick<Notifier, 'notify' | 'hold'>;
+  /** Whether a private session is on: focus that was on while it was makes no notice of the PC. */
+  isPrivate?: () => boolean;
+  now?: () => number;
+  /** A clock that only goes forward. */
+  monotonic?: () => number;
+  schedule?: (run: () => void, ms: number) => () => void;
+  logger?: Logger;
+}
+
+/** Runs something after a time, with the way to take it back. */
+const realSchedule = (run: () => void, ms: number): (() => void) => {
+  const timer = setTimeout(run, ms);
+  return () => clearTimeout(timer);
+};
+
+/** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
+export interface WorkspacesDeps {
+  store: WorkspaceStorePort;
+  isPrivate: () => boolean;
+  newId: () => string;
+  logger?: Logger;
 }
 
 /** What arranging windows needs of the PC: the windows that can be seen, where they are put, the monitors, and Beekeeper's own process. */
@@ -57,6 +93,8 @@ export interface WindowsDeps {
   placer: WindowPlacerPort;
   monitors: MonitorsPort;
   selfPid: number;
+  /** The programs of the app that a word is the known name of ("file explorer" is explorer): the table of the PC. Without it a name is looked for by the looser words only. */
+  knownPrograms?: WindowArrangerDeps['knownPrograms'];
   now?: () => number;
   logger?: Logger;
 }
@@ -157,8 +195,47 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
             return { enabled: settings.tools.windows, readOnly: settings.guardian.readOnly };
           },
           selfPid: deps.windows.selfPid,
+          ...(deps.windows.knownPrograms === undefined
+            ? {}
+            : { knownPrograms: deps.windows.knownPrograms }),
           now: deps.windows.now ?? Date.now,
           ...(deps.windows.logger === undefined ? {} : { logger: deps.windows.logger }),
+        });
+  // Workspaces have their own switch. The windows that they give their places are those of the arranging of windows, which looks at its own switch.
+  const workspaces =
+    deps.workspaces === undefined
+      ? undefined
+      : createWorkspaces({
+          store: deps.workspaces.store,
+          ...(windows === undefined ? {} : { windows }),
+          policy: () => {
+            const settings = deps.settings();
+            return { enabled: settings.tools.workspaces, readOnly: settings.guardian.readOnly };
+          },
+          isPrivate: deps.workspaces.isPrivate,
+          newId: deps.workspaces.newId,
+          ...(deps.workspaces.logger === undefined ? {} : { logger: deps.workspaces.logger }),
+        });
+  // Focus mode has its own switch too, and keeps the windows of its programs minimized only while arranging windows is on as well.
+  const focus =
+    deps.focus === undefined
+      ? undefined
+      : createFocus({
+          policy: () => {
+            const settings = deps.settings();
+            return {
+              enabled: settings.tools.focus,
+              readOnly: settings.guardian.readOnly,
+              apps: settings.tools.focusApps,
+            };
+          },
+          now: deps.focus.now ?? Date.now,
+          ...(deps.focus.monotonic === undefined ? {} : { monotonic: deps.focus.monotonic }),
+          schedule: deps.focus.schedule ?? realSchedule,
+          notifier: deps.focus.notifier,
+          ...(deps.focus.isPrivate === undefined ? {} : { isPrivate: deps.focus.isPrivate }),
+          ...(windows === undefined ? {} : { windows }),
+          ...(deps.focus.logger === undefined ? {} : { logger: deps.focus.logger }),
         });
 
   // The tools that change the files of the user: always made (the kits of the bees name them, and a test names every tool that there is), offered only when the engine is there and the switch is on.
@@ -176,6 +253,8 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
+      ...(workspaces === undefined ? {} : { workspaces }),
+      ...(focus === undefined ? {} : { focus }),
     },
     family: {
       id: 'tools',
@@ -190,6 +269,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     endPrivateSession() {
       changes?.endPrivateSession();
       windows?.endPrivateSession();
+      workspaces?.endPrivateSession();
     },
     noteForeground() {
       windows?.noteForeground();
@@ -197,13 +277,18 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     refresh() {
       clipboard?.refresh();
       windows?.refresh();
+      workspaces?.refresh();
+      focus?.refresh();
     },
     handle(router) {
       if (clipboard !== undefined) registerClipboardHandlers({ router, history: clipboard });
+      if (workspaces !== undefined) registerWorkspacesHandlers({ router, workspaces });
+      if (focus !== undefined) registerFocusHandlers({ router, focus });
     },
     dispose() {
       clipboard?.dispose();
       changes?.dispose();
+      focus?.dispose();
     },
   };
 }

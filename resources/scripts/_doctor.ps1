@@ -42,14 +42,16 @@ function Get-WmiGapCode {
 }
 
 # Why something could not be read, as one word: denied (Windows did not allow it), unavailable (this PC does not have what is asked: a class of WMI that is
-# missing or broken), timeout, or failed. The exceptions are told by the name of their type, so that this runs where the types of Windows are not.
+# missing or broken), declined (a folder that was not looked at, because it is not a plain folder of this PC: see Test-LocalFolder), timeout, or failed. The exceptions are told by the name of
+# their type, so that this runs where the types of Windows are not.
 function Get-GapCode {
   param($Exception)
   $current = $Exception
   $depth = 0
   while ($null -ne $current -and $depth -lt 6) {
     $type = $current.GetType().FullName
-    if ($type -eq 'System.UnauthorizedAccessException') { return 'denied' }
+    if ($type -eq 'System.InvalidOperationException' -and $current.Message -ceq $script:DeclinedMessage) { return 'declined' }
+    if ($type -eq 'System.UnauthorizedAccessException' -or $type -eq 'System.Security.SecurityException') { return 'denied' }
     if ($type -eq 'System.ComponentModel.Win32Exception' -and $current.NativeErrorCode -eq 5) { return 'denied' }
     if ($type -eq 'System.TimeoutException') { return 'timeout' }
     # A PC that does not have what is asked (there is no registry or no COM where this runs) is not a PC that refused.
@@ -494,19 +496,25 @@ function Get-StopCodeOf {
   return '0x' + $found.Groups[1].Value.Substring(2).ToLowerInvariant().PadLeft(8, '0')
 }
 
-# The most groups that one provider may give: a provider that is made to write records of many ids or codes cannot make the reply long.
+# The most groups that one provider may give (apart from the group with no code that takes the rest of them, see Get-EventGroups): a provider that is made to write records of many ids or
+# codes cannot make the reply long.
 $script:MaxGroupsPerProvider = 32
 
 # What the records of ONE provider come to, as one line of JSON for each id, level and (for the provider that has one) stop code: how many records, on how many different days of
 # this PC, when the newest was written, and whether the query that made them reached its limit. `$Watch` is a row of the table of doctor-events.ps1: @{ Provider; Ids; StopCodeId }.
-# A record of an id that is not in the row, of a level that is no level, or with no time, is not counted. The lines are returned as a list (never unrolled), the largest group first.
+# The log is asked once for each id of a row (see Read-WatchedEvents), so the limit `$Max` is for each id: an id that has as many records as the limit has been cut (the older ones were
+# not given), and another id of the same row, that has fewer, has not. A record of an id that is not in the row, of a level that is no level, or with no time, is not counted. The lines
+# are returned as a list (never unrolled), the largest group first.
 function Get-EventGroups {
-  param($Watch, $Records, [bool]$Cut)
+  param($Watch, $Records, [int]$Max)
   $groups = @{}
+  $returned = @{}
   foreach ($record in $Records) {
     $id = 0
     try { $id = [int]$record.Id } catch { continue }
     if ($Watch.Ids -notcontains $id) { continue }
+    # What the log gave for this id, whatever the level and the time of the record: it is what the limit was asked of.
+    $returned[[string]$id] = [int]$returned[[string]$id] + 1
     $level = ConvertTo-LevelWord $record.Level
     if ($null -eq $level) { continue }
     $when = $null
@@ -527,27 +535,66 @@ function Get-EventGroups {
   }
   $lines = [System.Collections.Generic.List[string]]::new()
   $ordered = @($groups.Values | Sort-Object -Property @{ Expression = { $_.Total }; Descending = $true }, @{ Expression = { $_.Id } }, @{ Expression = { $_.Level } }, @{ Expression = { [string]$_.Code } })
-  foreach ($group in ($ordered | Select-Object -First $script:MaxGroupsPerProvider)) {
+  $kept = @($ordered | Select-Object -First $script:MaxGroupsPerProvider)
+  if ($ordered.Count -gt $kept.Count) {
+    # What the cap leaves out is not dropped (a crash history with many codes would be told as a smaller one, and as a whole): it is added to the group of the same id and level that has no
+    # code, which is made when there is none, so that the records are all counted and the codes of the smaller groups are not told.
+    $rest = @{}
+    foreach ($group in $kept) { if ($null -eq $group.Code) { $rest[[string]$group.Id + '|' + [string]$group.Level] = $group } }
+    foreach ($group in @($ordered | Select-Object -Skip $script:MaxGroupsPerProvider)) {
+      $key = [string]$group.Id + '|' + [string]$group.Level
+      if (-not $rest.ContainsKey($key)) {
+        $rest[$key] = [pscustomobject]@{ Id = $group.Id; Level = $group.Level; Code = $null; Total = 0; Seen = @{}; Newest = [long]0 }
+        $kept += $rest[$key]
+      }
+      $into = $rest[$key]
+      $into.Total = [int]$into.Total + [int]$group.Total
+      foreach ($day in $group.Seen.Keys) { $into.Seen[$day] = $true }
+      if ([long]$group.Newest -gt [long]$into.Newest) { $into.Newest = [long]$group.Newest }
+    }
+  }
+  foreach ($group in $kept) {
     $codeJson = 'null'
     if ($null -ne $group.Code) { $codeJson = '"' + $group.Code + '"' }
+    $cut = $Max -gt 0 -and [int]$returned[[string]$group.Id] -ge $Max
     $lines.Add('{"provider":"' + $Watch.Provider + '","id":' + [string]$group.Id + ',"level":"' + $group.Level + '","count":' + [string]$group.Total +
-      ',"days":' + [string]$group.Seen.Count + ',"lastAt":' + [string]$group.Newest + ',"code":' + $codeJson + ',"cut":' + (ConvertTo-JsonBool $Cut) + '}')
+      ',"days":' + [string]$group.Seen.Count + ',"lastAt":' + [string]$group.Newest + ',"code":' + $codeJson + ',"cut":' + (ConvertTo-JsonBool $cut) + '}')
   }
   return , $lines
 }
 
-# One query for one provider: the records of its ids in the last days, at the levels that are taken, the newest `$Max` of them at most. A provider that wrote none of them gives
-# none, and that is no failure (Windows says it as an error that is known by its id, never by its text). The one place that asks the log of Windows: the tests of this helper put
-# their own records in its place.
+# The records of ONE provider: the log is asked once for each id of its row, in the order of the row, each time for the records of that id in the last days, at the levels that are taken,
+# the newest `$Max` of them at most. (One query for the whole row gives the newest `$Max` of ALL its ids: a week of one noisy id fills it, and an older bad block or a predicted failure
+# of a quiet id never comes: that provider is told as read all the same.) The records of all the ids come back together, as a list that is not unrolled. An id that wrote none gives none, and
+# that is no failure (Windows says it as an error that is known by its id, never by its text). The time of the whole script (`$script:EventsDeadline`, set by doctor-events.ps1) is looked at
+# before each id: when it is spent nothing more is asked. What was read of the ids that were reached STANDS (a confirmed bad block is not lost because a later id could not be asked): the reader
+# keeps it and says why it did not read the rest in `$script:EventsStopped` (a time out, or the exception of the first query that failed: a query that fails costs only its own id), which is
+# $null when every id was read. The caller tells the provider as one that was not read in full, with the word for that reason, so that what was counted is a lower bound. The one place that asks
+# the log of Windows: the tests of this helper put their own records in its place.
+$script:EventsStopped = $null
+# The ids whose query was made and answered (with records or with none) in the last read of Read-WatchedEvents, in the order of the row: the ids that were reached. The log helper that tells the
+# state of each id (the services) needs them; the one that tells only counts does not.
+$script:EventsReached = $null
 function Read-WatchedEvents {
   param($Watch, [DateTime]$Since, [int]$Max)
-  $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int[]]$Watch.Ids; Level = [int[]]@(1, 2, 3); StartTime = $Since }
-  try {
-    return , @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)
-  } catch {
-    if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { return , @() }
-    throw
+  $script:EventsStopped = $null
+  $script:EventsReached = [System.Collections.Generic.List[int]]::new()
+  $all = [System.Collections.Generic.List[object]]::new()
+  foreach ($id in $Watch.Ids) {
+    if ($null -ne $script:EventsDeadline -and [DateTime]::UtcNow -gt $script:EventsDeadline) {
+      $script:EventsStopped = [System.TimeoutException]::new('The time for the system log is spent.')
+      break
+    }
+    $filter = @{ LogName = 'System'; ProviderName = [string]$Watch.Provider; Id = [int]$id; Level = [int[]]@(1, 2, 3); StartTime = $Since }
+    try {
+      foreach ($record in @(Get-WinEvent -FilterHashtable $filter -MaxEvents $Max -ErrorAction Stop)) { $all.Add($record) }
+      $script:EventsReached.Add([int]$id)
+    } catch {
+      if ([string]$_.FullyQualifiedErrorId -like 'NoMatchingEventsFound*') { $script:EventsReached.Add([int]$id); continue }
+      if ($null -eq $script:EventsStopped) { $script:EventsStopped = $_.Exception }
+    }
   }
+  return , $all
 }
 
 # ---- What starts with Windows (doctor-startup) ------------------------------------------------------------------------------------------------------------------------------
@@ -636,16 +683,89 @@ function Open-StartupKey {
   }
 }
 
-# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not there has none. At most `$Max` names, the
-# first of them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
+# The text of a Startup folder as Windows has it written, and nothing more: it is not looked for. The default of Environment.GetFolderPath is to look for the folder (and to give an empty text for
+# one that is not there), which for a folder that Windows has redirected to a share is a call to the server; DoNotVerify asks Windows for the text that it keeps. The tests put their own text in
+# its place.
+function Get-StartupFolderPath {
+  param([string]$Special)
+  return [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]$Special, [System.Environment+SpecialFolderOption]::DoNotVerify)
+}
+
+# The letter of the drive that Windows is on, from the text of its system folder (no drive is asked), or $null. That drive is on this PC whatever else is: Windows starts from it. The tests say a
+# letter of their own.
+function Get-WindowsDriveLetter {
+  $system = [System.Environment]::SystemDirectory
+  if ($system.Length -ge 3 -and $system[1] -eq [char]':' -and $system[2] -eq [char]'\') { return [string]$system[0] }
+  return $null
+}
+
+# The attributes of one part of a path: of a link, those of the link and not of what it leads to. The tests say what a Windows would.
+function Get-PathAttributes {
+  param([string]$Path)
+  return [System.IO.File]::GetAttributes($Path)
+}
+
+# The paths of the files of a folder. The one place that asks a folder what it holds: it is called only for a folder that Test-LocalFolder let through. The tests put their own files in its place.
+function Get-FolderFilePaths {
+  param([string]$Path)
+  $paths = [System.Collections.Generic.List[string]]::new()
+  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) { $paths.Add($file) }
+  return , $paths
+}
+
+# What says that a folder was not looked at, and why (see Get-GapCode): an error that holds this text and no other, so that no path is in it.
+$script:DeclinedMessage = 'BeekeeperDoctor: not a folder on the drive of Windows'
+function New-DeclinedError {
+  return [System.InvalidOperationException]::new($script:DeclinedMessage)
+}
+
+# Whether a folder may be asked what it holds. The doctor uses the network for the internet checks that the user turned on and for nothing else, and a Startup folder that Windows has redirected
+# to a share on another computer (a path that begins with two backslashes, or a drive that is a share) or that is reached through a link (a link may lead to a share) would make this PC contact
+# that computer, and sign in to it, only to list it. So only a folder that is written in full with a drive letter and with backslashes alone (a slash separates parts as well, and a part that held one would
+# be walked through before it was asked about), is on the drive that Windows is on (a drive of another letter may be a share, and asking a drive what it is can ask the server) and has no link in its
+# path is looked at. The parts of the path are asked about one by one from the drive down, so that nothing below a link is ever
+# asked; a part that is not there ends the walk (there is nothing to protect where there is nothing, and the listing says that the folder is not there). The check and the listing are two steps:
+# a link made between them is not caught.
+function Test-LocalFolder {
+  param([string]$Path)
+  if ($Path -notmatch '^[A-Za-z]:\\[^:/]*$') { return $false }
+  if ($Path -match '(^|\\)[. ]+(\\|$)') { return $false }
+  $letter = Get-WindowsDriveLetter
+  if ($null -eq $letter -or -not $Path.Substring(0, 1).Equals($letter, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $walked = $Path.Substring(0, 2)
+  foreach ($part in $Path.Substring(3).Split([char]'\')) {
+    if ($part.Length -eq 0) { continue }
+    $walked = $walked + '\' + $part
+    $attributes = $null
+    try {
+      $attributes = Get-PathAttributes $walked
+    } catch [System.IO.FileNotFoundException] {
+      return $true
+    } catch [System.IO.DirectoryNotFoundException] {
+      return $true
+    }
+    if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+  }
+  return $true
+}
+
+# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not a plain folder of this PC (see Test-LocalFolder) is
+# not looked at: that is an error (told as `declined`, see Get-GapCode), and the caller names the source as one that was not looked at. Only a folder that is not there has none: a folder that this
+# account may not look into, or that cannot be read, is an exception too (the caller names the source as one that was not read, and never as an empty one). At most `$Max` names, the first of
+# them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
 function Get-StartupFolderFiles {
   param([string]$Path, [int]$Max)
   $names = [System.Collections.Generic.List[string]]::new()
-  if ([string]::IsNullOrEmpty($Path) -or -not [System.IO.Directory]::Exists($Path)) { return , $names }
-  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) {
-    $name = [System.IO.Path]::GetFileName($file)
-    if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
-    $names.Add($name)
+  if ([string]::IsNullOrEmpty($Path)) { return , $names }
+  if (-not (Test-LocalFolder $Path)) { throw (New-DeclinedError) }
+  try {
+    foreach ($file in (Get-FolderFilePaths $Path)) {
+      $name = [System.IO.Path]::GetFileName($file)
+      if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
+      $names.Add($name)
+    }
+  } catch [System.IO.DirectoryNotFoundException] {
+    return , $names
   }
   $names.Sort([System.StringComparer]::OrdinalIgnoreCase)
   if ($names.Count -gt $Max) { $names.RemoveRange($Max, $names.Count - $Max) }
@@ -660,7 +780,7 @@ function Read-StartupSource {
   param($Source, [int]$Max)
   $found = [System.Collections.Generic.List[object]]::new()
   if ($Source.Kind -eq 'folder') {
-    $files = Get-StartupFolderFiles ([System.Environment]::GetFolderPath([string]$Source.Special)) $Max
+    $files = Get-StartupFolderFiles (Get-StartupFolderPath ([string]$Source.Special)) $Max
     foreach ($file in $files) { $found.Add([pscustomobject]@{ Name = [string]$file; Command = $null }) }
     return , $found
   }
@@ -672,8 +792,10 @@ function Read-StartupSource {
       if ($name.Length -eq 0) { continue }
       $kind = [string]$key.GetValueKind($name)
       if ($kind -ne 'String' -and $kind -ne 'ExpandString') { continue }
+      $valueKind = 'string'
+      if ($kind -eq 'ExpandString') { $valueKind = 'expand' }
       $text = $key.GetValue($name, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
-      $found.Add([pscustomobject]@{ Name = $name; Command = [string]$text })
+      $found.Add([pscustomobject]@{ Name = $name; Command = [string]$text; Kind = $valueKind })
     }
   } finally {
     $key.Dispose()
@@ -682,16 +804,294 @@ function Read-StartupSource {
 }
 
 # What Windows keeps of whether the entries of a source are on: a table of the name of each entry to the bytes of its approval (a table of PowerShell does not tell two names apart that differ in
-# case, as Windows does not). A key that is not there has no value: every entry is on. A key that Windows refuses is an exception. The tests put their own table in its place.
+# case, as Windows does not). A value that is there and is not bytes (Task Manager writes bytes) is kept as the word of its kind, so that it is told as not known and is never taken for an
+# entry that is on. A key that is not there has no value: every entry is on. A key that Windows refuses is an exception. The tests put their own table in its place.
 function Read-StartupApprovals {
   param($Source)
   $table = @{}
   $key = Open-StartupKey ([string]$Source.Hive) ([string]$Source.Approved)
   if ($null -eq $key) { return $table }
   try {
-    foreach ($name in $key.GetValueNames()) { $table[$name] = $key.GetValue($name) }
+    foreach ($name in $key.GetValueNames()) {
+      $kind = $key.GetValueKind($name)
+      if ($kind -eq [Microsoft.Win32.RegistryValueKind]::Binary) {
+        $table[$name] = $key.GetValue($name)
+      } else {
+        $table[$name] = [string]$kind
+      }
+    }
   } finally {
     $key.Dispose()
   }
   return $table
+}
+
+# ---- What identifies an entry of the user's own list (doctor-startup prints it, doctor-startup-off holds a change to it) --------------------------------------------------------------
+# An entry that may be turned off is told apart from every other by its literal name (the hex of its UTF-8: a name can hold what would be read as a part of a path or of a command line),
+# by the kind of its value, by the SHA-256 of its command as it is written (not expanded) and by the approval as it was. None of it is ever said to a person or a model: it only lets the change
+# find out that the entry that it is asked to turn off is the one that was looked at.
+
+# Two hexadecimal digits for each byte, in lower case.
+function ConvertTo-HexBytes {
+  param([byte[]]$Bytes)
+  return [System.BitConverter]::ToString($Bytes).Replace('-', '').ToLowerInvariant()
+}
+
+# The hex of the UTF-8 of a text, or $null when the text has no UTF-8 that reads back as it is (a lone surrogate is turned into another character by an encoder that is not strict: such a name
+# is no identity). The inverse is ConvertFrom-HexText.
+function ConvertTo-HexText {
+  param([string]$Text)
+  try {
+    return ConvertTo-HexBytes ([System.Text.UTF8Encoding]::new($false, $true).GetBytes($Text))
+  } catch {
+    return $null
+  }
+}
+
+# The SHA-256 of a command as it is written, as 64 digits of hex in lower case: of its STRICT UTF-8, or $null for a text that has none. A lone surrogate is written as the replacement
+# character by an encoder that is not strict, and a command with one would have the fingerprint of another command: such a command has no fingerprint, and so no identity.
+function Get-CommandFingerprint {
+  param([string]$Command)
+  $bytes = $null
+  try {
+    $bytes = [System.Text.UTF8Encoding]::new($false, $true).GetBytes($Command)
+  } catch {
+    return $null
+  }
+  $sha = [System.Security.Cryptography.SHA256]::Create()
+  try {
+    return ConvertTo-HexBytes ($sha.ComputeHash($bytes))
+  } finally {
+    $sha.Dispose()
+  }
+}
+
+# The approval of an entry as it was, for an entry that is on: "none" when Windows keeps no value for it, its twelve bytes as 24 digits of hex when it keeps one that is twelve bytes long and
+# says on, and $null for anything else (another length or shape, or an entry that is not on): such an entry has no identity and is never turned off.
+function Get-ApprovalPrior {
+  param($Approvals, [string]$Name)
+  if (-not $Approvals.ContainsKey($Name)) { return 'none' }
+  $bytes = $Approvals[$Name]
+  if ($bytes -isnot [byte[]] -or $bytes.Length -ne 12) { return $null }
+  if ((ConvertTo-ApprovalState $bytes) -ne 'on') { return $null }
+  return ConvertTo-HexBytes $bytes
+}
+
+# The identity of an entry as JSON ({"n": the name in hex, "k": "s" or "e" for the kind of the value, "h": the fingerprint of the command, "p": the approval as it was}), or $null when the entry
+# has none: a name that is no short plain-length name or has no UTF-8 that reads back, a command that has no strict UTF-8, a value that is not text, a state that is not on, or approvals that
+# could not be read. A name of at most $script:MaxStartupName characters is at most 192 bytes of UTF-8, which is at most 384 digits of hex: the shape that the change accepts is 512.
+function New-StartupPin {
+  param([string]$Name, [string]$Command, [string]$Kind, $Approvals)
+  if ($null -eq $Approvals) { return $null }
+  if ($Name.Length -eq 0 -or $Name.Length -gt $script:MaxStartupName) { return $null }
+  if ($Kind -ne 'string' -and $Kind -ne 'expand') { return $null }
+  $hex = ConvertTo-HexText $Name
+  if ($null -eq $hex) { return $null }
+  $fingerprint = Get-CommandFingerprint $Command
+  if ($null -eq $fingerprint) { return $null }
+  $prior = Get-ApprovalPrior $Approvals $Name
+  if ($null -eq $prior) { return $null }
+  $short = 's'
+  if ($Kind -eq 'expand') { $short = 'e' }
+  return '{"n":"' + $hex + '","k":"' + $short + '","h":"' + $fingerprint + '","p":"' + $prior + '"}'
+}
+
+# ---- Turning off an entry of the user's own list (doctor-startup-off) ----------------------------------------------------------------------------------------------------------
+# The one change that the doctor makes to what starts with Windows: the approval of ONE entry of the Run key of THIS account is set to "off", which is the switch that Task Manager (Startup apps)
+# and Settings (Apps > Startup) keep. The Run value itself is never touched, nothing is deleted, and nothing of the machine (HKLM) is written. Nothing that a script is given names a key: the
+# source is the word `run-user` of the table of the places, the name is only ever the name of a value, and both keys are the table's.
+
+# The row of the table for the own list of this account: the Run key that is read and the key of approvals that is written.
+function Get-OwnRunSource {
+  foreach ($source in $script:StartupSources) {
+    if ($source.Id -eq 'run-user') { return $source }
+  }
+  return $null
+}
+
+# The entry of the own Run key that is called exactly this, as { Name; Command; Kind } in the shape that Read-StartupSource gives (the command is not expanded), or $null when there is no value
+# that is called so or when it is not text. The name is held letter for letter: it must be the name that the registry has stored, and not another case of it. The tests put their own entry in its place.
+function Read-StartupValue {
+  param([string]$Name)
+  $source = Get-OwnRunSource
+  $key = Open-StartupKey ([string]$source.Hive) ([string]$source.Path)
+  if ($null -eq $key) { return $null }
+  try {
+    foreach ($stored in $key.GetValueNames()) {
+      if (-not ($stored -ceq $Name)) { continue }
+      $kind = [string]$key.GetValueKind($stored)
+      if ($kind -ne 'String' -and $kind -ne 'ExpandString') { return $null }
+      $valueKind = 'string'
+      if ($kind -eq 'ExpandString') { $valueKind = 'expand' }
+      $text = $key.GetValue($stored, $null, [Microsoft.Win32.RegistryValueOptions]::DoNotExpandEnvironmentNames)
+      return [pscustomobject]@{ Name = $stored; Command = [string]$text; Kind = $valueKind }
+    }
+  } finally {
+    $key.Dispose()
+  }
+  return $null
+}
+
+# The twelve bytes that Task Manager writes when it turns an entry off: the first is 03, the next three are the flags of the approval as it was (`$Prior` is "none" or its twelve bytes in hex),
+# and the last eight are the moment, as the time of Windows (FILETIME, as eight bytes). Returned as an array of bytes that is not unrolled.
+function New-ApprovalOff {
+  param([string]$Prior)
+  $bytes = New-Object 'byte[]' 12
+  if ($Prior -cmatch '^[0-9a-f]{24}$') {
+    for ($i = 1; $i -le 3; $i++) { $bytes[$i] = [System.Convert]::ToByte($Prior.Substring($i * 2, 2), 16) }
+  }
+  $bytes[0] = 3
+  [System.Array]::Copy([System.BitConverter]::GetBytes([DateTime]::UtcNow.ToFileTimeUtc()), 0, $bytes, 4, 8)
+  return , $bytes
+}
+
+# Writes the approval of an entry in the key of approvals of this account, the one value and nothing else. The key is opened for writing and made when it is not there (an account that never turned
+# an entry off in Task Manager has none); it is the key of the table and no other. A refusal is an exception (see Get-GapCode). The tests put their own place of writing in its place.
+function Write-StartupApproval {
+  param([string]$Name, [byte[]]$Bytes)
+  $source = Get-OwnRunSource
+  $base = [Microsoft.Win32.RegistryKey]::OpenBaseKey([Microsoft.Win32.RegistryHive]::CurrentUser, [Microsoft.Win32.RegistryView]::Default)
+  try {
+    $key = $base.OpenSubKey([string]$source.Approved, $true)
+    if ($null -eq $key) { $key = $base.CreateSubKey([string]$source.Approved) }
+    try {
+      $key.SetValue($Name, $Bytes, [Microsoft.Win32.RegistryValueKind]::Binary)
+    } finally {
+      $key.Dispose()
+    }
+  } finally {
+    $base.Dispose()
+  }
+}
+
+# ---- The services (doctor-services) -----------------------------------------------------------------------------------------------------------------------------------
+# What the doctor reads of a short, closed list of the services of Windows (the table of doctor-services.ps1, held to src/shared/hive/doctor/services.ts by a test): whether each is running (the
+# Service Control Manager, through Get-Service: WMI is NOT used, because a client that asks WMI starts the WMI service when it is stopped and enabled, and the doctor must not change what it
+# looks at), how it is set to start and what it needs directly (the key of the service in the registry, opened for reading only). Nothing is asked about a service that is not in the table, so no
+# name of another maker's software is read, and what is printed of one that is in it is a word of a closed list and a name of the table, never what the PC calls it.
+
+# How the Service Control Manager says that a service is, as one word of the closed list of the doctor: running, stopped, paused, pending (going from one to another) or not told.
+function ConvertTo-ServiceState {
+  param($Status)
+  $word = [string]$Status
+  if ($word -ceq 'Running') { return 'running' }
+  if ($word -ceq 'Stopped') { return 'stopped' }
+  if ($word -ceq 'Paused') { return 'paused' }
+  if ($word -ceq 'StartPending' -or $word -ceq 'StopPending' -or $word -ceq 'ContinuePending' -or $word -ceq 'PausePending') { return 'pending' }
+  return 'unknown'
+}
+
+# How a service is set to start, from the registry: `Start` 2 is automatic (and delayed when `DelayedAutostart` is 1), 3 is manual and 4 is disabled. Anything else (the boot or system start of a
+# driver, a value that is not a number, no value) is not told: it is `unknown`, never one of the others.
+function ConvertTo-ServiceStart {
+  param($Start, $Delayed)
+  if ($null -eq $Start) { return 'unknown' }
+  $number = -1
+  try { $number = [int]$Start } catch { return 'unknown' }
+  if ($number -eq 2) {
+    if ($Delayed -eq 1) { return 'delayed' }
+    return 'auto'
+  }
+  if ($number -eq 3) { return 'manual' }
+  if ($number -eq 4) { return 'disabled' }
+  return 'unknown'
+}
+
+# The facts about one service of the table, or $null when this PC has no service of that name (a PC with no Wi-Fi has no WLAN service: that is no fault). A service that Windows will not tell of
+# is an exception (see Get-GapCode). `Name` and `DisplayName` are what Windows calls it, used only to be matched to the name that a record of the log holds; `Needs` are the names that its key lists
+# as services that it needs (`DependOnService`), and `NeedsGroups` says that it also needs a group of services (one running member of a group is enough, which is not judged here). The one place
+# that asks Windows about a service: the tests of the helper put their own facts in its place.
+function Get-ServiceFacts {
+  param([string]$Name)
+  $found = $null
+  try {
+    $found = Get-Service -Name $Name -ErrorAction Stop
+  } catch {
+    if ([string]$_.FullyQualifiedErrorId -like 'NoServiceFoundForGivenName*') { return $null }
+    throw
+  }
+  $start = $null
+  $delayed = $null
+  $needs = @()
+  $groups = $false
+  $key = Open-StartupKey 'LocalMachine' ('SYSTEM\CurrentControlSet\Services\' + $Name)
+  if ($null -ne $key) {
+    try {
+      $start = $key.GetValue('Start', $null)
+      $delayed = $key.GetValue('DelayedAutostart', $null)
+      $depends = $key.GetValue('DependOnService', $null)
+      if ($depends -is [string[]]) { $needs = @($depends) }
+      $group = $key.GetValue('DependOnGroup', $null)
+      if ($group -is [string[]] -and @($group | Where-Object { $_ -ne '' }).Count -gt 0) { $groups = $true }
+    } finally {
+      $key.Dispose()
+    }
+  }
+  return [pscustomobject]@{
+    Name = [string]$found.ServiceName
+    DisplayName = [string]$found.DisplayName
+    State = (ConvertTo-ServiceState $found.Status)
+    Start = (ConvertTo-ServiceStart $start $delayed)
+    Needs = $needs
+    NeedsGroups = $groups
+  }
+}
+
+# The name that a record of the Service Control Manager holds of its service, as the text that is at `$At` among its values (the first, or the second where the first is a time), with the blanks
+# at its ends taken off; $null when there is none, when it is not text or when it is longer than a name can be. It is only ever matched: it is never printed.
+function Get-ServiceToken {
+  param($Record, [int]$At)
+  $value = $null
+  try { $value = $Record.Properties[$At].Value } catch { return $null }
+  if ($value -isnot [string]) { return $null }
+  $text = $value.Trim()
+  if ($text.Length -eq 0 -or $text.Length -gt 256) { return $null }
+  return $text
+}
+
+# What the records of the Service Control Manager come to, as one line of JSON for each service of the table (or for the records that name none: `service` null) and id: how many records, on
+# which days of this PC (as numbers like 20261222, so that the days of several ids can be put together without counting a day twice) and when the newest was written; and, apart, how many records
+# the log gave for each id whoever they were about (`$returned`, a table of id to number), which is what the limit `$Max` was asked of. `$Tokens` is a table of a name in lower case to the short
+# name of the one service of the table that has it (its short name or its display name: a name that two of them have is not in it, so that a record is never given to the wrong one); a record that
+# names nothing that is in it is told as no service, and never as the service of another maker. `$At` is a table of id to the place of the name in a record, and `$Ids` the ids that are counted. A
+# record of another id, of a level that is no critical, error or warning, or with no time is not counted. The lines are returned as a list (never unrolled), the services in the order of `$Order`.
+function Get-ServiceFailureGroups {
+  param($Records, $Tokens, $At, $Ids, $Order, [int]$Max)
+  $groups = @{}
+  $returned = @{}
+  foreach ($record in $Records) {
+    $id = 0
+    try { $id = [int]$record.Id } catch { continue }
+    if ($Ids -notcontains $id) { continue }
+    $returned[[string]$id] = [int]$returned[[string]$id] + 1
+    if ($null -eq (ConvertTo-LevelWord $record.Level)) { continue }
+    $when = $null
+    try { $when = $record.TimeCreated } catch { continue }
+    if ($when -isnot [DateTime]) { continue }
+    $service = $null
+    $token = Get-ServiceToken $record ([int]$At[$id])
+    if ($null -ne $token -and $Tokens.ContainsKey($token.ToLowerInvariant())) { $service = [string]$Tokens[$token.ToLowerInvariant()] }
+    $key = [string]$service + '|' + [string]$id
+    if (-not $groups.ContainsKey($key)) {
+      $groups[$key] = [pscustomobject]@{ Service = $service; Id = $id; Total = 0; Seen = @{}; Newest = [long]0 }
+    }
+    $group = $groups[$key]
+    $group.Total = [int]$group.Total + 1
+    $group.Seen[[int]$when.ToString('yyyyMMdd', [System.Globalization.CultureInfo]::InvariantCulture)] = $true
+    $ms = [long][math]::Floor(($when.ToUniversalTime() - $script:Epoch).TotalMilliseconds)
+    if ($ms -gt [long]$group.Newest) { $group.Newest = $ms }
+  }
+  $lines = [System.Collections.Generic.List[string]]::new()
+  $rank = @{}
+  for ($i = 0; $i -lt $Order.Count; $i++) { $rank[[string]$Order[$i]] = $i }
+  $ordered = @($groups.Values | Sort-Object -Property @{ Expression = { if ($null -eq $_.Service) { -1 } else { [int]$rank[[string]$_.Service] } } }, @{ Expression = { $_.Id } })
+  foreach ($group in $ordered) {
+    $serviceJson = 'null'
+    if ($null -ne $group.Service) { $serviceJson = '"' + [string]$group.Service + '"' }
+    $days = [System.Collections.Generic.List[string]]::new()
+    foreach ($day in @($group.Seen.Keys | Sort-Object)) { $days.Add([string][int]$day) }
+    $lines.Add('{"service":' + $serviceJson + ',"id":' + [string]$group.Id + ',"count":' + [string]$group.Total +
+      ',"days":[' + [string]::Join(',', $days) + '],"lastAt":' + [string]$group.Newest + '}')
+  }
+  return @{ Lines = $lines; Returned = $returned }
 }

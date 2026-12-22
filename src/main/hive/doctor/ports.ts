@@ -8,6 +8,7 @@ import type {
   NetworkReading,
   ProgramReading,
   Reading,
+  ServicesReading,
   StartupReading,
 } from '@shared/hive/doctor/readings';
 
@@ -34,6 +35,12 @@ export interface DoctorCollectors {
    * read is named in the reading, and what it holds is not known. The same promise as above.
    */
   startup(signal: AbortSignal): Promise<Reading<StartupReading>>;
+  /**
+   * The services of the closed table (`services.ts`): whether each is running, how it is set to start and which of the others it needs directly, and what the Service Control Manager
+   * wrote in the System log of trouble with them. Only the services of the table are asked about, one by one; nothing is started, stopped or changed, WMI is not used, and nothing of a
+   * service of another maker is read. A part that could not be read is named in the reading and is never taken for nothing. The same promise as above.
+   */
+  services(signal: AbortSignal): Promise<Reading<ServicesReading>>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
@@ -76,4 +83,36 @@ export type CloseOutcome =
 
 export interface FixPorts {
   closePrograms(request: CloseRequest, signal: AbortSignal): Promise<CloseOutcome>;
+  /** Turns off one entry of the user's own startup list: the one that the identity says, and no other. */
+  disableStartup(request: StartupOffRequest, signal: AbortSignal): Promise<StartupOutcome>;
 }
+
+/**
+ * What is asked of the change of a startup entry: the identity that the reading made of it (see `StartupTarget`), and nothing that the doctor said or a model or the page named. The entry
+ * is the one that is called this, of this kind, that says a command with this fingerprint and that was approved as this: any other is not the one that was looked at.
+ */
+export interface StartupOffRequest {
+  source: 'run-user';
+  hexName: string;
+  valueKind: 'string' | 'expand';
+  fingerprint: string;
+  prior: string;
+}
+
+/**
+ * What came of a request to turn off a startup entry. The registry is not transactional: the entry is looked at again and then changed, which are two steps, and what is told is what the
+ * second look found.
+ */
+export type StartupOutcome =
+  /** The entry was on as it was looked at, was turned off, and it reads as off now. */
+  | { status: 'turned-off' }
+  /** The entry was off already when it was looked at again. Nothing was done. */
+  | { status: 'already-off' }
+  /** The entry is not what was looked at any more (it is gone, or its command or kind or approval is not as they were). Nothing was done. */
+  | { status: 'changed' }
+  /** Windows did not let it. Nothing was done. */
+  | { status: 'denied' }
+  /** The change was made and the entry does not read as off. */
+  | { status: 'not-confirmed' }
+  /** The work was cut off, or its answer could not be read: what was done is not known. */
+  | { status: 'unknown' };

@@ -152,6 +152,15 @@ async function mount(options: { on?: boolean; handlers?: Handlers } = {}) {
 const switchNamed = () => screen.getByRole('switch', { name: SWITCH });
 
 describe('Settings > Memory: what Beekeeper learns', () => {
+  it('says in the words of the switch, before it is turned on, that what was learned is tidied once a day and that what was done is listed', async () => {
+    await mount({ on: false });
+    expect(
+      screen.getByText(
+        /Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you used more than 90 days before the latest thing that it counted, and it lists what it did\./,
+      ),
+    ).toBeInTheDocument();
+  });
+
   it('is off by default, does not read what was kept, and sends one minimal patch when it is turned on', async () => {
     const user = userEvent.setup();
     const held = holding([outcome(1)]);
@@ -248,7 +257,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     expect(
       await screen.findByText('No task has ended since Beekeeper began to learn.'),
     ).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Forgotten.');
+    expect(screen.getByRole('status', { name: 'What was done' })).toHaveTextContent('Forgotten.');
     h.stop();
   });
 
@@ -270,7 +279,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
       'A private session is on, so nothing is forgotten now. End the private session first.',
     ],
     ['write-failed', 'Beekeeper could not save that. Nothing was changed.'],
-    ['unknown-outcome', 'It is not known whether that was forgotten. Look at the list again.'],
+    ['unknown-outcome', 'It is not known whether that was done. Look at the list again.'],
   ] as const)(
     'says what was refused when it cannot forget (%s), in words that repeat nothing that was kept',
     async (reason, words) => {
@@ -315,11 +324,14 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     h.stop();
   });
 
-  it('takes the news that something changed from the main process', async () => {
-    const h = await mount();
+  it('asks again when the main process says that something changed, and shows what it is told then', async () => {
+    const held = holding([]);
+    const h = await mount({ handlers: held.handlers });
     await screen.findByText('No task has ended since Beekeeper began to learn.');
-    h.emit('learned:changed', viewOf([outcome(1)]));
+    held.main.view = viewOf([outcome(1)]);
+    h.emit('learned:changed', null);
     expect(await screen.findByText(/1 task: 1 worked/)).toBeInTheDocument();
+    expect(h.inputsOf('learned:view')).toHaveLength(2);
     h.stop();
   });
 
@@ -339,7 +351,7 @@ describe('Settings > Memory: what Beekeeper learns', () => {
       expect(h.inputsOf('learned:startFresh')).toEqual([]);
       await user.click(screen.getAllByRole('button', { name: 'Start fresh' })[0] as HTMLElement);
       await waitFor(() => expect(h.inputsOf('learned:startFresh')).toEqual([{ confirm: true }]));
-      expect(await screen.findByRole('status')).toHaveTextContent(
+      expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
         'Started fresh. The old file was put aside, not deleted.',
       );
       h.stop();
@@ -376,18 +388,21 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     h.stop();
   });
 
-  it('shows what the main process pushed, and not an older answer to a question that was asked before it and came after', async () => {
+  it('shows what it was told after the news, and not an older answer to a question that was asked before it and came after', async () => {
     const late = gate();
+    let asked = 0;
     const handlers: Handlers = {
       'learned:view': async () => {
+        asked += 1;
+        if (asked > 1) return viewOf([outcome(1), outcome(2)]);
         await late.promise;
         return viewOf([outcome(1)]);
       },
     };
     const h = await mount({ handlers });
     await waitFor(() => expect(h.inputsOf('learned:view')).toHaveLength(1));
-    // The main process pushes what is newer while the answer is still on its way.
-    h.emit('learned:changed', viewOf([outcome(1), outcome(2)]));
+    // The main process says that something changed while the answer is still on its way: the page asks again, and the answer to that is the newer.
+    h.emit('learned:changed', null);
     expect(await screen.findByText(/2 tasks: 2 worked/)).toBeInTheDocument();
 
     late.open();
@@ -439,12 +454,14 @@ describe('Settings > Memory: what Beekeeper learns', () => {
   ] as const)(
     'says that the last change could not be kept (%s), in words that say nothing of it, and not when it could (c-wire F2)',
     async (problem, words) => {
-      const h = await mount({ handlers: holding([outcome(1)], { problem }).handlers });
+      const held = holding([outcome(1)], { problem });
+      const h = await mount({ handlers: held.handlers });
       const notice = await screen.findByText(words);
       expect(notice).toBeInTheDocument();
       expect(screen.getByText(/1 task: 1 worked/)).toBeInTheDocument();
       // A view that comes after says that it is well again.
-      h.emit('learned:changed', viewOf([outcome(1)]));
+      held.main.view = viewOf([outcome(1)]);
+      h.emit('learned:changed', null);
       await waitFor(() => expect(screen.queryByText(words)).not.toBeInTheDocument());
       h.stop();
     },
@@ -620,6 +637,85 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     h.stop();
   });
 
+  it('puts the focus on a row that is left, and in view, when a count is forgotten: the next one, or the one before it when it was the last, and never the heading of a list that is far away (c-ui 235558 F2)', async () => {
+    const user = userEvent.setup();
+    const many = Array.from({ length: 40 }, (_, n) =>
+      app(`app ${String(n).padStart(2, '0')}`, 40 - n),
+    );
+    const held = holding([], {}, { apps: many });
+    const h = await mount({ handlers: held.handlers });
+    const apps = await screen.findByRole('list', { name: 'Apps that you open' });
+    await user.click(screen.getByRole('button', { name: 'Show all 40 apps' }));
+    const rowOf = (name: string): HTMLElement =>
+      within(apps)
+        .getByRole('button', { name: `Forget the count of ${name}` })
+        .closest('li') as HTMLElement;
+    const scroll = vi.fn();
+    Object.defineProperty(Element.prototype, 'scrollIntoView', {
+      value: scroll,
+      configurable: true,
+      writable: true,
+    });
+    try {
+      // One in the middle: the one that comes after it.
+      await user.click(screen.getByRole('button', { name: 'Forget the count of app 10' }));
+      await waitFor(() => expect(rowOf('app 11')).toHaveFocus());
+      expect(screen.getByRole('heading', { name: 'Apps that you open' })).not.toHaveFocus();
+      // It is brought into view when it is not (`nearest` moves the page by no more than that, and not at all when it is there).
+      expect(scroll).toHaveBeenCalledWith({ block: 'nearest' });
+
+      // The last of the list: the one before it.
+      await user.click(screen.getByRole('button', { name: 'Forget the count of app 39' }));
+      await waitFor(() => expect(rowOf('app 38')).toHaveFocus());
+      expect(screen.getByRole('heading', { name: 'Apps that you open' })).not.toHaveFocus();
+    } finally {
+      Reflect.deleteProperty(Element.prototype, 'scrollIntoView');
+    }
+    h.stop();
+  });
+
+  it('puts the focus on a row of the folders that is left when the count of a folder is forgotten: the next one, or the one before it when it was the last, and not the apps (c-ui 235558 F2)', async () => {
+    const user = userEvent.setup();
+    const held = holding(
+      [],
+      {},
+      {
+        apps: [app('notes', 5)],
+        folders: [folder(['Alpha'], 3), folder(['Beta'], 2), folder(['Gamma'], 1)],
+      },
+    );
+    const h = await mount({ handlers: held.handlers });
+    const places = await screen.findByRole('list', { name: 'Folders that you use' });
+    const rowOf = (name: string): HTMLElement =>
+      within(places)
+        .getByRole('button', { name: `Forget the count of Documents \u203A ${name}` })
+        .closest('li') as HTMLElement;
+    await user.click(
+      within(places).getByRole('button', { name: 'Forget the count of Documents \u203A Beta' }),
+    );
+    await waitFor(() => expect(rowOf('Gamma')).toHaveFocus());
+    expect(
+      screen.getByRole('heading', { name: 'Folders that hold the files that you open' }),
+    ).not.toHaveFocus();
+
+    await user.click(
+      within(places).getByRole('button', { name: 'Forget the count of Documents \u203A Gamma' }),
+    );
+    await waitFor(() => expect(rowOf('Alpha')).toHaveFocus());
+    h.stop();
+  });
+
+  it('puts the focus on the heading of the list when the last count of it is forgotten: there is no row left (c-ui 235558 F2)', async () => {
+    const user = userEvent.setup();
+    const held = holding([], {}, { apps: [app('notes', 3)] });
+    const h = await mount({ handlers: held.handlers });
+    await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
+    await waitFor(() =>
+      expect(screen.getByRole('heading', { name: 'Apps that you open' })).toHaveFocus(),
+    );
+    h.stop();
+  });
+
   it('forgets one app when the user asks, by the key and the kind that the list holds, and shows the list without it', async () => {
     const user = userEvent.setup();
     const held = holding(
@@ -633,7 +729,9 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     await waitFor(() =>
       expect(h.inputsOf('learned:forgetItem')).toEqual([{ part: 'app', key: 'edge', kind: 'uwp' }]),
     );
-    expect(await screen.findByRole('status')).toHaveTextContent('Forgotten.');
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Forgotten.',
+    );
     await waitFor(() =>
       expect(
         screen.queryByRole('button', { name: 'Forget the count of Edge' }),
@@ -690,7 +788,7 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     expect(await screen.findByText(/No app has been counted yet/)).toBeInTheDocument();
     expect(screen.getByText(/No folder has been counted yet/)).toBeInTheDocument();
     expect(screen.getByText(/1 task: 1 worked/)).toBeInTheDocument();
-    expect(screen.getByRole('status')).toHaveTextContent('Forgotten.');
+    expect(screen.getByRole('status', { name: 'What was done' })).toHaveTextContent('Forgotten.');
     h.stop();
   });
 
@@ -748,7 +846,14 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     held.main.answer = { ok: false, reason: 'not-found' };
     const h = await mount({ handlers: held.handlers });
     await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
-    expect(await screen.findByText('That is not there any more.')).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'That is not there any more.',
+    );
+    // It is said under the heading of the list that the user acted in, where the focus is put, and not only at the end of the page (c-ui F2).
+    const apps = screen.getByRole('heading', { name: 'Apps that you open' });
+    expect(apps.nextElementSibling).toHaveTextContent('That is not there any more.');
+    await waitFor(() => expect(apps).toHaveFocus());
+    expect(screen.getByRole('heading', { name: 'What Beekeeper learned' })).not.toHaveFocus();
     expect(h.inputsOf('learned:view').length).toBeGreaterThanOrEqual(2);
     h.stop();
   });
@@ -764,9 +869,9 @@ describe('Settings > Memory: what Beekeeper counts of the apps and the folders',
     };
     const h = await mount({ handlers });
     await user.click(await screen.findByRole('button', { name: 'Forget the count of notes' }));
-    expect(
-      await screen.findByText('Beekeeper could not ask for that just now. Nothing was changed.'),
-    ).toBeInTheDocument();
+    expect(await screen.findByRole('status', { name: 'What was done' })).toHaveTextContent(
+      'Beekeeper could not ask for that just now. Nothing was changed.',
+    );
     expect(screen.getByRole('button', { name: 'Forget the count of notes' })).toBeEnabled();
     h.stop();
   });
