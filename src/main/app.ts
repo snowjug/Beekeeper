@@ -112,6 +112,7 @@ import { HiveActivity } from './hive/monitor/activity';
 import { HiveMonitor } from './hive/monitor/monitor';
 import { presentTasks } from './hive/presenter';
 import { createQueen, type Queen } from './hive/queen/queen';
+import { PLAN_OPTIONS } from './hive/queen/planner';
 import {
   emptyWorkspaces,
   parseWorkspacesFile,
@@ -194,6 +195,9 @@ import { createElectronTransferPorts } from './workflows/electronFiles';
 import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
 import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
 import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
+import { emptyTriggerFile, TriggerFileSchema, type TriggerFile } from './workflows/triggers';
+import { createTriggerPorts } from './system/triggerPorts';
+import { createRecordingPorts } from './system/recordingPorts';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -553,6 +557,18 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => ScheduleFileSchema.parse(raw),
     logger,
   });
+  // And what on the PC they are offered at (LE-08), which the folders and the windows are watched for only while the offers are on.
+  const triggersStore = new JsonStore<TriggerFile>({
+    filePath: join(paths.userData, 'workflow-triggers.json'),
+    defaults: emptyTriggerFile,
+    parse: (raw) => TriggerFileSchema.parse(raw),
+    logger,
+  });
+  const triggerWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath],
+  });
+  const triggerPorts = createTriggerPorts(triggerWindows);
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
@@ -560,6 +576,29 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     phrases: phrasesStore,
     schedules: schedulesStore,
+    triggers: triggersStore,
+    watch: triggerPorts,
+    // What a recording watches (LE-01, LE-02), which the tray shows while it does.
+    recording: createRecordingPorts({
+      windows: triggerPorts.windows,
+      probe: triggerWindows,
+      system,
+    }),
+    recordingShown: (watching) => tray.setRecording(watching),
+    // The Queen, whom a workflow is handed to when it is to be worked out (LE-04, LE-09), is made further down.
+    planner: {
+      available: () => settings.get().ai.agentEnabled && chat.isAvailable(PLAN_OPTIONS),
+      start: (text) =>
+        queen?.port.start(text) ?? {
+          ok: false,
+          reason: 'busy',
+          message: 'Beekeeper is still starting. Try again in a moment.',
+        },
+    },
+    chooseFolder: createFolderPicker(() => windows.get('settings'), {
+      title: 'Choose the folder to watch',
+      buttonLabel: 'Watch this folder',
+    }),
     offersEnabled: () => settings.get().workflows.offers,
     // A due workflow is what the user set to be told: it is never held back.
     notify: (notice) => {
@@ -874,6 +913,10 @@ export function bootstrap(mainDir: string): AppContext {
       endFocus: () => endFocus(),
       stopScreen: () => {
         stop.trigger('ui');
+      },
+      stopRecording: () => {
+        workflows.stopRecording();
+        openers.openSettings('workflows');
       },
       checkForUpdates: () => {
         void updates.check(true).then((state) => {

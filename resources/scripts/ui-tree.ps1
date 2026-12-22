@@ -110,10 +110,41 @@ try {
   Exit-Failure 'unsupported' 'Windows UI Automation is not available.'
 }
 # Windows PowerShell does not always load the providers that make a classic control of Windows (a button, a box) what it is. Without them each is a pane whose name is the words that it holds, those of a
-# password box included, and nothing says that it is one. Their table is registered as it is. A PC that cannot register them is read all the same: the walk takes a pane of an edit box's class for a secret box.
+# password box included, and nothing says that it is one. Their table is registered by a compiled method on a thread of its own: what registers it looks at the methods that called it, and one of
+# PowerShell's belongs to no type, which makes it fail with a null reference. A PC that cannot register them is read all the same: the walk takes a pane of an edit box's class for a secret box.
+$proxySource = @'
+using System;
+using System.Threading;
+using System.Windows.Automation;
+
+namespace Beekeeper
+{
+    public static class UiProxies
+    {
+        // "registered", or what Windows answered when it could not be done.
+        public static string Register()
+        {
+            string answer = "registered";
+            Thread thread = new Thread(delegate()
+            {
+                try { ClientSettings.RegisterClientSideProviders(UIAutomationClientsideProviders.UIAutomationClientSideProviders.ClientSideProviderDescriptionTable); }
+                catch (Exception failed) { answer = failed.ToString(); }
+            });
+            thread.Start();
+            thread.Join();
+            return answer;
+        }
+    }
+}
+'@
 try {
   Add-Type -AssemblyName UIAutomationClientsideProviders
-  [System.Windows.Automation.ClientSettings]::RegisterClientSideProviders([UIAutomationClientsideProviders.UIAutomationClientSideProviders]::ClientSideProviderDescriptionTable)
+  Import-CachedType -Name 'UiProxies' -Source $proxySource -CacheDir $CacheDir -References @(
+    [System.Windows.Automation.AutomationElement].Assembly.Location,
+    [System.Windows.Automation.ControlType].Assembly.Location,
+    [UIAutomationClientsideProviders.UIAutomationClientSideProviders].Assembly.Location
+  )
+  [void][Beekeeper.UiProxies]::Register()
 } catch {
   $null = $_
 }

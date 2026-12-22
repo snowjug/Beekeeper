@@ -1,4 +1,9 @@
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type {
+  WorkflowEdit,
+  WorkflowEditableAnswer,
+  WorkflowEditAnswer,
+} from '@shared/hive/workflowEdit';
 import type { WorkflowChangeAnswer, WorkflowItem } from '@shared/hive/workflowPage';
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
@@ -8,16 +13,21 @@ import { useWorkflowsView } from '../hooks/useWorkflowsView';
 import { pluralize } from '../lib/format';
 import { patchOf } from '../lib/patch';
 import {
+  ADAPT_REFUSAL_WORDS,
   changeRefusalWords,
   DRAFT_REFUSAL_WORDS,
   droppedWords,
+  EDIT_REFUSAL_WORDS,
   EXPORT_REFUSAL_WORDS,
   IMPORT_KEPT_WORDS,
   IMPORT_REFUSAL_WORDS,
   PHRASE_REFUSAL_WORDS,
+  RECORD_REFUSAL_WORDS,
+  RECORD_START_WORDS,
   RUN_REFUSAL_WORDS,
   SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
+  TRIGGER_REFUSAL_WORDS,
   UNDO_REFUSAL_WORDS,
   undoneWords,
   type valuesOf,
@@ -26,6 +36,7 @@ import {
 import { InlineNotice, type NoticeTone } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { DraftForm } from './workflows/DraftForm';
+import { RecordingPanel } from './workflows/RecordingPanel';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
 import { WorkflowRow, type Said } from './workflows/WorkflowRow';
 
@@ -76,6 +87,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const [waitingFor, setWaitingFor] = useState<WorkflowChange | null>(null);
   /** The windows of Windows of an import are open (the one in which the file is named, and the one that confirms it). */
   const [importing, setImporting] = useState(false);
+  /** An edit asks a model for new steps (LE-11): the wait is said on that workflow, not beside the draft of a new one. */
+  const [adding, setAdding] = useState(false);
   /** What the last import or draft came to, beside the buttons that add a workflow: a file that was refused is no workflow's, so it is not told under one. */
   const [imported, setImported] = useState<{ tone: NoticeTone; text: string } | null>(null);
   const deletes = useRef(new Map<string, HTMLButtonElement>());
@@ -244,6 +257,129 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     [controller],
   );
 
+  /** Gives a workflow the program whose window it is offered at (LE-08), or takes its trigger away, and says why when it could not. */
+  const setTrigger = useCallback(
+    async (item: WorkflowItem, program: string | null): Promise<boolean> => {
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:setTrigger', {
+          id: item.id,
+          program,
+        });
+        if (!answer.ok) {
+          const words = TRIGGER_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+          return false;
+        }
+        setSaid({
+          key: item.id,
+          text: program === null ? 'The trigger was taken away.' : 'The trigger was saved.',
+          tone: 'success',
+        });
+        return true;
+      } catch (error) {
+        controller.report('workflows:setTrigger', error);
+        setSaid({
+          key: item.id,
+          text: TRIGGER_REFUSAL_WORDS.unavailable ?? '',
+          tone: 'warning',
+        });
+        return false;
+      }
+    },
+    [controller],
+  );
+
+  /** Opens the window in which the user chooses the folder whose new files a workflow is offered at (LE-08): the page names no folder and learns only its name. */
+  const chooseTriggerFolder = useCallback(
+    async (item: WorkflowItem): Promise<boolean> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:chooseFolder', { id: item.id });
+        if (!answer.ok) {
+          const words = TRIGGER_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+          return false;
+        }
+        setSaid({ key: item.id, text: 'The trigger was saved.', tone: 'success' });
+        return true;
+      } catch (error) {
+        controller.report('workflows:chooseFolder', error);
+        setSaid({
+          key: item.id,
+          text: TRIGGER_REFUSAL_WORDS.unavailable ?? '',
+          tone: 'warning',
+        });
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller],
+  );
+
+  const listPrograms = useCallback(async (): Promise<readonly string[]> => {
+    try {
+      return await controller.bridge.invoke('workflows:programs');
+    } catch (error) {
+      controller.report('workflows:programs', error);
+      return [];
+    }
+  }, [controller]);
+
+  /** Asks to watch what the user does (LE-01, LE-02), which they allow in a window of Windows. */
+  const startRecording = useCallback(async (): Promise<void> => {
+    setBusy(true);
+    setSaid(null);
+    setImported(null);
+    try {
+      const answer = await controller.bridge.invoke('workflows:record');
+      if (!answer.ok) {
+        const words = RECORD_START_WORDS[answer.reason];
+        if (words !== null) setImported({ tone: 'warning', text: words });
+      }
+    } catch (error) {
+      controller.report('workflows:record', error);
+      setImported({ tone: 'warning', text: RECORD_START_WORDS.unavailable ?? '' });
+    } finally {
+      setBusy(false);
+    }
+  }, [controller]);
+
+  /** Ends the watching and asks for what was noticed to be kept, which the user confirms in a window of Windows that shows every step. */
+  const reviewRecording = useCallback(async (): Promise<void> => {
+    setBusy(true);
+    setSaid(null);
+    setImported(null);
+    try {
+      const answer = await controller.bridge.invoke('workflows:reviewRecording');
+      if (answer.ok) {
+        setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
+      } else {
+        const words = RECORD_REFUSAL_WORDS[answer.reason];
+        if (words !== null) setImported({ tone: 'warning', text: words });
+      }
+    } catch (error) {
+      controller.report('workflows:reviewRecording', error);
+      setImported({ tone: 'warning', text: RECORD_REFUSAL_WORDS.unavailable ?? '' });
+    } finally {
+      setBusy(false);
+    }
+  }, [controller]);
+
+  const discardRecording = useCallback(async (): Promise<void> => {
+    setSaid(null);
+    setImported(null);
+    try {
+      await controller.bridge.invoke('workflows:discardRecording');
+    } catch (error) {
+      controller.report('workflows:discardRecording', error);
+    }
+  }, [controller]);
+
   /**
    * Asks a model for a workflow from what the user wrote (LE-05): its steps are shown to them in a window of Windows, which is what keeps it. Resolves to whether one was kept.
    */
@@ -272,6 +408,85 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         setBusy(false);
       }
       return false;
+    },
+    [controller],
+  );
+
+  /** Hands a workflow to Beekeeper to work out (LE-04, LE-09), which the user confirms in a window of Windows that shows the words of the task. */
+  const adaptOne = useCallback(
+    async (item: WorkflowItem): Promise<void> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:adapt', { id: item.id });
+        if (answer.ok) {
+          setSaid({
+            key: item.id,
+            text: 'The task started: its card is in the bar.',
+            tone: 'success',
+          });
+        } else {
+          const words = ADAPT_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+        }
+      } catch (error) {
+        controller.report('workflows:adapt', error);
+        setSaid({ key: item.id, text: ADAPT_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller],
+  );
+
+  /** The steps of a workflow, to be edited (LE-11). */
+  const readSteps = useCallback(
+    async (id: string): Promise<WorkflowEditableAnswer> => {
+      try {
+        return await controller.bridge.invoke('workflows:editable', { id });
+      } catch (error) {
+        controller.report('workflows:editable', error);
+        return { ok: false, reason: 'unavailable' };
+      }
+    },
+    [controller],
+  );
+
+  /** Asks for an edit of a workflow to be kept, which the user confirms in a window of Windows that shows every step; what came of it is said under the workflow. */
+  const editOne = useCallback(
+    async (item: WorkflowItem, edit: WorkflowEdit): Promise<WorkflowEditAnswer> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      // A model that is asked for new steps is stopped with Esc.
+      const release = edit.add === undefined ? undefined : controller.stopWithEscape();
+      setAdding(edit.add !== undefined);
+      try {
+        const answer = await controller.bridge.invoke('workflows:edit', edit);
+        if (answer.ok) {
+          setSaid({
+            key: item.id,
+            text: answer.kept === 'saved' ? 'The changes were saved.' : 'Nothing was changed.',
+            tone: 'success',
+          });
+        } else {
+          const words =
+            answer.message === undefined
+              ? EDIT_REFUSAL_WORDS[answer.reason]
+              : `${answer.message} Nothing was changed.`;
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+        }
+        return answer;
+      } catch (error) {
+        controller.report('workflows:edit', error);
+        setSaid({ key: item.id, text: EDIT_REFUSAL_WORDS.unavailable ?? '', tone: 'warning' });
+        return { ok: false, reason: 'unavailable' };
+      } finally {
+        release?.();
+        setAdding(false);
+        setBusy(false);
+      }
     },
     [controller],
   );
@@ -457,7 +672,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       {view.offersPaused && offering && enabled ? (
         <InlineNotice tone="warning">
           An emergency stop holds back the offers. Turn{' '}
-          <strong>Offer workflows at their times</strong> off and on again to be told again.
+          <strong>Offer workflows when they are due</strong> off and on again to be told again.
         </InlineNotice>
       ) : null}
       {view.private ? (
@@ -499,10 +714,19 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       ) : null}
       {view.state === 'ready' && enabled ? (
         <DraftForm
-          drafting={view.drafting}
+          drafting={view.drafting && !adding}
           disabled={blocked}
           onDraft={draftOne}
           onStop={stopEverything}
+        />
+      ) : null}
+      {view.state === 'ready' && enabled ? (
+        <RecordingPanel
+          recording={view.recording}
+          disabled={blocked}
+          onRecord={() => void startRecording()}
+          onReview={() => void reviewRecording()}
+          onDiscard={() => void discardRecording()}
         />
       ) : null}
       {view.state === 'ready' && enabled ? (
@@ -575,6 +799,13 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
                 onDelete={deleteOne}
                 onPhrase={setPhrase}
                 onSchedule={setSchedule}
+                onTrigger={setTrigger}
+                onTriggerFolder={chooseTriggerFolder}
+                onPrograms={listPrograms}
+                onEditable={readSteps}
+                onAdapt={adaptOne}
+                onEdit={editOne}
+                drafting={view.drafting}
                 offering={offering}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);
@@ -648,8 +879,8 @@ export function WorkflowsSection() {
           below={history.notice}
         />
         <ToggleRow
-          label="Offer workflows at their times"
-          description="At its time, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
+          label="Offer workflows when they are due"
+          description="At its time, or when its trigger happens, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
           checked={workflows.offers}
           disabled={!workflows.enabled}
           onChange={offers.change}
