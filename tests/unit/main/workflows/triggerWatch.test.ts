@@ -284,6 +284,19 @@ describe('a program of a trigger', () => {
     expect(w.told).toEqual(['wf-2']);
   });
 
+  it('takes File Explorer as opened only for a window that shows a folder, not for one of its desktop or taskbars (c-win 181814 F2)', async () => {
+    const w = world();
+    w.screen.windows = [];
+    w.watch.set([['wf-3', program('explorer.exe')]], true);
+    await w.pass(WINDOW_LOOK_MS);
+    w.screen.windows = [{ id: '1', app: 'explorer.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+    w.screen.windows = [...w.screen.windows, { id: '2', app: 'explorer.exe', folder: true }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual(['wf-3']);
+  });
+
   it('does not take for new a window that was out of sight and came back', async () => {
     const w = world();
     w.screen.windows = [{ id: '1', app: 'winword.exe' }];

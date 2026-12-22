@@ -8,6 +8,7 @@ import { RECORDING_LIMITS, type RecordingView } from '@shared/hive/workflowRecor
 import type { Logger } from '@shared/logger';
 import type { RecordedCall } from '../hive/workflows/collect';
 import type { ClearTimer, SetTimer } from '../services/timers';
+import { opensProgram, type SeenWindow } from './triggerWatch';
 
 export interface SeenSettings {
   readonly volume: { readonly percent: number; readonly muted: boolean } | null;
@@ -18,9 +19,9 @@ export interface SeenSettings {
 
 export interface RecorderPorts {
   /** The windows on screen now, or null when they cannot be told. */
-  windows: () => Promise<readonly { readonly id: string; readonly app: string | null }[] | null>;
-  /** The windows that are minimised, hidden (one in the tray) or on another desktop now; none when they cannot be told. */
-  putAway: () => Promise<readonly { readonly id: string }[]>;
+  windows: () => Promise<readonly SeenWindow[] | null>;
+  /** The windows that are minimised, hidden (one in the tray) or on another desktop now, or null when they cannot be told. */
+  putAway: () => Promise<readonly { readonly id: string }[] | null>;
   settings: () => Promise<SeenSettings>;
   /** The name of the installed app that starts this program, or null when none does. */
   appName: (program: string) => Promise<string | null>;
@@ -88,13 +89,14 @@ export class WorkflowRecorder {
       if (windows === null) return false;
       // A window that was put away is not one that is opened when it comes back.
       const away = await this.deps.ports.putAway();
+      if (away === null) return false;
       const before = await this.deps.ports.settings();
       if (turn !== this.turn) return false;
       const session: Session = {
         since: this.deps.now(),
         state: 'recording',
         seen: new Set([...windows, ...away].map((window) => window.id)),
-        open: new Set(windows.flatMap((window) => (window.app === null ? [] : [window.app]))),
+        open: new Set(windows.flatMap((window) => (opensProgram(window) ? [window.app] : []))),
         programs: [],
         before,
         after: null,
@@ -204,8 +206,9 @@ export class WorkflowRecorder {
     for (const window of windows) {
       if (session.seen.has(window.id)) continue;
       session.seen.add(window.id);
+      if (!opensProgram(window)) continue;
       const { app } = window;
-      if (app === null || session.open.has(app) || NOT_APPS.has(app)) continue;
+      if (session.open.has(app) || NOT_APPS.has(app)) continue;
       if (session.programs.includes(app) || session.programs.length >= RECORDING_LIMITS.apps) {
         continue;
       }

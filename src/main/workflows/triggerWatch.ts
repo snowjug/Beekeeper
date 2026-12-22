@@ -25,6 +25,13 @@ export interface SeenWindow {
   readonly id: string;
   /** The name of the file of its program, in lower case, or null when that cannot be told. */
   readonly app: string | null;
+  /** A window of File Explorer that shows a folder. */
+  readonly folder?: true;
+}
+
+/** The process of File Explorer runs the desktop and the taskbars as well: only a window that shows a folder is File Explorer opened. */
+export function opensProgram(window: SeenWindow): window is SeenWindow & { readonly app: string } {
+  return window.app !== null && (window.app !== 'explorer.exe' || window.folder === true);
 }
 
 export interface TriggerWatchDeps {
@@ -111,6 +118,7 @@ export class TriggerWatch {
         path,
         () => this.changed(path, folder),
         () => {
+          this.deps.logger.warn('The watch of a folder of a trigger failed');
           this.closeFolder(path, folder);
           this.tryLater();
         },
@@ -221,7 +229,7 @@ export class TriggerWatch {
       if (seen.has(window.id)) continue;
       seen.add(window.id);
       // What was out of sight of a program that was not asked for before is only seen now.
-      if (!first && window.app !== null && wanted.has(window.app) && this.listed.has(window.app)) {
+      if (!first && opensProgram(window) && wanted.has(window.app) && this.listed.has(window.app)) {
         opened.add(window.app);
       }
     }

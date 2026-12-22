@@ -18,8 +18,12 @@ function world() {
   const timers = new Map<number, { at: number; run: () => void }>();
   let ids = 0;
   const pc = {
-    windows: [{ id: '1', app: 'explorer.exe' }] as Array<{ id: string; app: string | null }> | null,
-    away: [] as Array<{ id: string }>,
+    windows: [{ id: '1', app: 'explorer.exe' }] as Array<{
+      id: string;
+      app: string | null;
+      folder?: true;
+    }> | null,
+    away: [] as Array<{ id: string }> | null,
     settings: QUIET,
     fails: false,
     apps: new Map([
@@ -35,7 +39,7 @@ function world() {
         pc.fails
           ? Promise.reject(new Error('no windows'))
           : Promise.resolve(pc.windows && [...pc.windows]),
-      putAway: () => Promise.resolve([...pc.away]),
+      putAway: () => Promise.resolve(pc.away && [...pc.away]),
       settings: () => Promise.resolve(pc.settings),
       appName: (program) => Promise.resolve(pc.apps.get(program) ?? null),
     },
@@ -90,6 +94,32 @@ describe('a recording', () => {
       ['open_app', { name: 'Word' }],
       ['open_app', { name: 'Notepad' }],
     ]);
+  });
+
+  it('notes File Explorer when a window of a folder opens, though its process runs the desktop already, and not when one was open (c-win 181814 F2)', async () => {
+    const w = world();
+    w.pc.apps.set('explorer.exe', 'File Explorer');
+    await w.recorder.start();
+    // Another taskbar, say: no folder.
+    w.open('2', 'explorer.exe');
+    await w.pass(RECORDING_LIMITS.lookMs);
+    expect(w.recorder.view()).toMatchObject({ apps: 0 });
+    w.pc.windows?.push({ id: '3', app: 'explorer.exe', folder: true });
+    await expect(w.steps()).resolves.toEqual([['open_app', { name: 'File Explorer' }]]);
+
+    const shown = world();
+    shown.pc.apps.set('explorer.exe', 'File Explorer');
+    shown.pc.windows?.push({ id: '2', app: 'explorer.exe', folder: true });
+    await shown.recorder.start();
+    shown.pc.windows?.push({ id: '3', app: 'explorer.exe', folder: true });
+    await expect(shown.steps()).resolves.toEqual([]);
+  });
+
+  it('does not begin when what is put away cannot be told, for a window that came back would be noted (c-win 181814 F4)', async () => {
+    const w = world();
+    w.pc.away = null;
+    await expect(w.recorder.start()).resolves.toBe(false);
+    expect(w.recorder.view()).toBeNull();
   });
 
   it('does not note a window that was minimised or in the tray when it began and comes back, but does note a new window of its program', async () => {
