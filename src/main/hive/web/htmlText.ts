@@ -347,7 +347,7 @@ interface Tag {
   name: string;
   closing: boolean;
   selfClosing: boolean;
-  attributes: Map<string, string>;
+  attributes: ReadonlyMap<string, string>;
   /** The index after the `>`. */
   end: number;
 }
@@ -363,6 +363,18 @@ const WANTED = new Set([
   'open',
 ]);
 const SPACE = /\s/;
+/** The characters of the name of a tag, of the name of an attribute and of a value without quotes, each read in one run: a page can be made of nothing but tags. */
+const NAME_RUN = /[A-Za-z0-9:_-]*/y;
+const ATTRIBUTE_RUN = /[^\s=>/]*/y;
+const VALUE_RUN = /[^\s>]*/y;
+const NO_ATTRIBUTES: ReadonlyMap<string, string> = new Map();
+
+/** The index after the run of characters of the pattern (a sticky one that can match nothing) that begins at `from`. */
+function runEnd(pattern: RegExp, text: string, from: number): number {
+  pattern.lastIndex = from;
+  pattern.test(text);
+  return pattern.lastIndex;
+}
 
 /** The tag that begins at `from` (a `<`), or null where the markup ends before it does. Read once, forwards, as far as its end (a tag has no length that is too long: a picture may be in it): the signs that are not part of a name or a value are passed over. */
 function readTag(html: string, from: number): Tag | null {
@@ -371,13 +383,15 @@ function readTag(html: string, from: number): Tag | null {
   const closing = html[at] === '/';
   if (closing) at += 1;
   const nameFrom = at;
-  while (at < limit && /[A-Za-z0-9:_-]/.test(html[at] ?? '')) at += 1;
+  at = runEnd(NAME_RUN, html, at);
   const name = html.slice(nameFrom, at).toLowerCase();
-  const attributes = new Map<string, string>();
+  let attributes: Map<string, string> | null = null;
   let selfClosing = false;
   while (at < limit) {
     const char = html[at] ?? '';
-    if (char === '>') return { name, closing, selfClosing, attributes, end: at + 1 };
+    if (char === '>') {
+      return { name, closing, selfClosing, attributes: attributes ?? NO_ATTRIBUTES, end: at + 1 };
+    }
     if (SPACE.test(char)) {
       at += 1;
       continue;
@@ -389,7 +403,7 @@ function readTag(html: string, from: number): Tag | null {
     }
     // An attribute: its name, and, after an equals sign, its value, which may be in quotes.
     const attributeFrom = at;
-    while (at < limit && !/[\s=>/]/.test(html[at] ?? '')) at += 1;
+    at = runEnd(ATTRIBUTE_RUN, html, at);
     if (at === attributeFrom) at += 1;
     const key = html.slice(attributeFrom, at).toLowerCase();
     while (at < limit && SPACE.test(html[at] ?? '')) at += 1;
@@ -405,11 +419,14 @@ function readTag(html: string, from: number): Tag | null {
         at = close + 1;
       } else {
         const valueFrom = at;
-        while (at < limit && !/[\s>]/.test(html[at] ?? '')) at += 1;
+        at = runEnd(VALUE_RUN, html, at);
         value = html.slice(valueFrom, at);
       }
     }
-    if (WANTED.has(key) && !attributes.has(key)) attributes.set(key, value);
+    if (WANTED.has(key) && attributes?.has(key) !== true) {
+      attributes ??= new Map<string, string>();
+      attributes.set(key, value);
+    }
   }
   return null;
 }
@@ -424,6 +441,7 @@ const NO_HEIGHT = new RegExp(`(?:^|;)(?:max-)?height:${ZERO}(?![\\d.])`);
 
 /** Whether a style hides what is in it from a reader: gone, invisible, of no size, clear, or put far off the page. The comments of a style are not part of it (a browser leaves them out). */
 function hidesBy(style: string): boolean {
+  if (style === '') return false;
   const css = style
     .replace(/\/\*[\s\S]*?(?:\*\/|$)/g, '')
     .toLowerCase()
