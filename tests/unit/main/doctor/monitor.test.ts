@@ -2,9 +2,10 @@
  * The notices of the doctor (DO-17): a look once a minute while they are on, and only then; a notice after the level has held, seldom, and never in a private session, under Guardian's
  * Never, on a locked screen, from a look that was under way when something changed, or when its time could not be written first.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createDoctorMonitor, createSampler } from '@main/doctor/monitor';
 import { createNoticeStore } from '@main/doctor/noticeStore';
+import { createTrendStore } from '@main/doctor/trendStore';
 import type { Look } from '@main/hive/doctor/notices';
 import type { Notice } from '@main/notifier';
 import { createFakeLogger } from '../commands/helpers';
@@ -39,8 +40,11 @@ function world() {
     gate: Promise.resolve(),
     sampled: 0,
     opened: 0,
+    history: false,
+    answer: 'shown' as 'shown' | 'held',
   };
   const files = new FakeFiles();
+  const trendFiles = new FakeFiles();
   const notices: Notice[] = [];
   const timers: Array<{ milliseconds: number; cancelled: boolean }> = [];
   const logger = createFakeLogger();
@@ -54,15 +58,26 @@ function world() {
       logger,
       files,
     });
+    const trends = createTrendStore({
+      dir: 'unused',
+      secret: SAFE,
+      enabled: () => state.history,
+      isPrivate: () => state.private,
+      days: () => 7,
+      now: () => state.wall,
+      logger,
+      files: () => trendFiles,
+    });
     const monitor = createDoctorMonitor({
       on: () => state.on,
+      history: { on: () => state.history, store: trends },
       allowed: () => state.allowed && !state.private,
       locked: () => state.locked,
       store,
       notifier: {
         notify: (notice) => {
           notices.push(notice);
-          return 'shown';
+          return state.answer;
         },
         holding: () => state.holding,
       },
@@ -83,7 +98,7 @@ function world() {
         };
       },
     });
-    return { store, monitor };
+    return { store, monitor, trends };
   };
   const first = start();
   /** So many looks, a minute apart. */
@@ -231,6 +246,33 @@ describe('the looks', () => {
     expect(w.notices).toHaveLength(1);
   });
 
+  // c-adv 120211 F3, c-cor 105851 F1: a notice that was never shown counted for the day and the week.
+  it('does not count a notice that a lock or focus mode keeps from being shown, while or after its time is written', async () => {
+    for (const block of ['locked', 'holding'] as const) {
+      const w = world();
+      let open = (): void => undefined;
+      w.files.plan('memory.bin', { wait: new Promise<void>((resolve) => (open = resolve)) });
+      await w.pass(2);
+      const third = w.pass(1);
+      await vi.waitFor(() => expect(w.files.log).toContain('write memory.bin'));
+      w.state[block] = true;
+      open();
+      await third;
+      expect(w.notices, block).toEqual([]);
+      w.state[block] = false;
+      await w.pass(3);
+      expect(w.notices, block).toHaveLength(1);
+    }
+
+    const held = world();
+    held.state.answer = 'held';
+    await held.pass(3);
+    expect(held.store.view().value).toEqual({ version: 1, last: null, kinds: {} });
+    held.state.answer = 'shown';
+    await held.pass(1);
+    expect(held.notices).toHaveLength(2);
+  });
+
   it('puts a damaged file aside, and waits as if a notice had just been made', async () => {
     const w = world();
     await w.pass(3);
@@ -247,6 +289,54 @@ describe('the looks', () => {
     w.state.figures = look(50, 99);
     await w.pass(3, again.monitor);
     expect(w.notices).toHaveLength(2);
+  });
+});
+
+describe('the history of the figures (DO-11)', () => {
+  /** The ten-minute marks of the buckets that are kept, in minutes after the start, and how many looks each holds. */
+  const kept = (w: ReturnType<typeof world>) =>
+    w.trends
+      .read()
+      ?.buckets.map((one) => [(one.at - Date.UTC(2026, 11, 22, 12)) / MINUTE, one.looks]) ?? [];
+
+  it('keeps ten minutes at a time while the history is on, and says nothing unless the notices are', async () => {
+    const w = world();
+    w.state.on = false;
+    w.state.history = true;
+    w.monitor.refresh();
+    expect(w.timers).toEqual([{ milliseconds: MINUTE, cancelled: false }]);
+
+    await w.pass(25);
+
+    expect(kept(w)).toEqual([
+      [0, 9],
+      [10, 10],
+    ]);
+    expect(w.trends.read()?.buckets[1]).toMatchObject({ memoryHigh: 10, cpuHigh: 0 });
+    expect(w.notices).toEqual([]);
+    expect(w.files.stored.size).toBe(0);
+    w.state.history = false;
+    w.monitor.refresh();
+    expect(w.timers.at(-1)?.cancelled).toBe(true);
+  });
+
+  it('drops what was being filled on a locked screen, under Never and in a private session', async () => {
+    for (const [pause, resume] of [
+      ['locked', false],
+      ['allowed', true],
+      ['private', false],
+    ] as const) {
+      const w = world();
+      w.state.history = true;
+      await w.pass(3);
+      w.state[pause] = !resume;
+      await w.pass(1);
+      w.state[pause] = resume;
+      await w.pass(6);
+
+      // Of 12:00 to 12:09 only the looks after the pause are kept.
+      expect(kept(w), pause).toEqual([[0, 5]]);
+    }
   });
 });
 

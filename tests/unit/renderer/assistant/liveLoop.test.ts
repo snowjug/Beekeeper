@@ -123,7 +123,11 @@ describe('starting a live conversation', () => {
     expect(w.loop.active()).toBe(true);
     w.start.resolve(OK);
     expect(await started).toEqual({ ok: true });
-    expect(w.openMic).toHaveBeenCalledWith('mic-2', { sampleRate: 24_000, chunkSamples: FRAME });
+    expect(w.openMic).toHaveBeenCalledWith('mic-2', {
+      sampleRate: 24_000,
+      chunkSamples: FRAME,
+      signal: expect.any(AbortSignal),
+    });
     expect(w.handlers.onState.mock.calls).toEqual([
       ['connecting', null],
       ['on', 'api.example.com'],
@@ -167,6 +171,16 @@ describe('starting a live conversation', () => {
     expect(await started).toEqual({ ok: false, reason: 'stopped', kind: null });
     expect(w.microphone.stop).toHaveBeenCalled();
     expect(w.fake.inputsOf('voice:micActive')).toEqual([]);
+  });
+
+  it('cancels the opening of the microphone that a stop finds still waiting, so that it is not held', async () => {
+    const w = setup({ result: OK, mic: () => new Promise<MicSession>(() => undefined) });
+    void w.loop.start('default');
+    await settle();
+    const signal = w.openMic.mock.calls[0]?.[1]?.signal;
+    expect(signal?.aborted).toBe(false);
+    w.loop.stop();
+    expect(signal?.aborted).toBe(true);
   });
 
   it('ends what main started when the microphone does not open, or opens at another rate', async () => {

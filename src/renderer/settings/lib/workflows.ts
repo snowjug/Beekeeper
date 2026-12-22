@@ -6,6 +6,7 @@ import type {
   WorkflowDraftRefusal,
   WorkflowPhraseRefusal,
   WorkflowRunRefusal,
+  WorkflowScheduleRefusal,
   WorkflowUndoRefusal,
 } from '@shared/hive/workflowPage';
 import type { WorkflowStoreState } from '@shared/hive/workflowStore';
@@ -107,6 +108,19 @@ export const DRAFT_REFUSAL_WORDS: Readonly<Record<WorkflowDraftRefusal, string |
   unavailable: 'Something went wrong, so nothing was kept.',
 };
 
+/** What the page says of a time that was not saved (LE-07). */
+export const SCHEDULE_REFUSAL_WORDS: Readonly<Record<WorkflowScheduleRefusal, string>> = {
+  private: 'A private session is on, so nothing was saved. End it to change a time.',
+  missing: 'That workflow is not there any more, so nothing was saved.',
+  'not-schedulable':
+    'This workflow cannot be offered at a time: it takes a value that has no default, it holds a value that was not in your words, or it came from a file. Nothing was saved.',
+  'too-many':
+    'As many workflows have a time as Beekeeper offers. Take the time of one away first. Nothing was saved.',
+  unsaved:
+    'The change is in use now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
+  unavailable: 'Something went wrong, so nothing was saved.',
+};
+
 /** What the page says of a voice command that was not saved. */
 export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string>> = {
   private: 'A private session is on, so nothing was saved. End it to change a voice command.',
@@ -117,7 +131,7 @@ export const PHRASE_REFUSAL_WORDS: Readonly<Record<WorkflowPhraseRefusal, string
     'Beekeeper already reads those words as something of its own, so nothing was saved. Choose other words.',
   taken: 'Another workflow has those words, so nothing was saved. Choose other words.',
   unsaved:
-    'It works now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
+    'The change is in use now, but it could not be written to this PC yet, because another program has the file: Beekeeper keeps trying.',
   unavailable: 'Something went wrong, so nothing was saved.',
 };
 

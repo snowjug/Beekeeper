@@ -57,7 +57,7 @@ describe.skipIf(!enabled)('summarizing a document, on the real file system of Wi
   }
 
   /** The engine as the app puts it together over this folder, with a model that keeps what it is given. */
-  function summariesOver(root: string) {
+  function summariesOver(root: string, protectedPaths: readonly string[] = []) {
     const given: string[] = [];
     const drives = createLazyDrivePort();
     const diskFs = createDiskFileSystem(createLazyAttributesPort(), undefined, undefined, drives);
@@ -70,8 +70,9 @@ describe.skipIf(!enabled)('summarizing a document, on the real file system of Wi
     const summaries = createSummaries({
       disk: createNodeProjectDisk(createLazyFileFlagsPort()),
       roots: () => [root],
-      protectedPaths: () => [],
+      protectedPaths: () => protectedPaths,
       isLocal: (path) => fileOps.isLocal(path),
+      resolve: (path) => fileOps.realpath(path),
       search: createFilePort({
         fs: diskFs,
         roots: () => [root],
@@ -144,6 +145,21 @@ describe.skipIf(!enabled)('summarizing a document, on the real file system of Wi
     expect(await summarize(join(root, 'Shortcut', 'plans.txt'))).toBe('linked');
     expect(await summarize(join(root, 'second name.txt'))).toBe('linked');
     expect(given).toEqual([]);
+  });
+
+  it('[TO-13] reads a folder of the user that was moved to another place of this PC, and none that is a junction into a protected place', async () => {
+    const top = scratch();
+    mkdirSync(join(top, 'Moved'));
+    writeFileSync(join(top, 'Moved', 'notes.txt'), 'moved notes');
+    mkdirSync(join(top, 'Kept'));
+    writeFileSync(join(top, 'Kept', 'notes.txt'), 'kept notes');
+    symlinkSync(join(top, 'Moved'), join(top, 'Documents'), 'junction');
+    symlinkSync(join(top, 'Kept'), join(top, 'Downloads'), 'junction');
+    const moved = summariesOver(join(top, 'Documents'), [join(top, 'Kept')]);
+    expect(await moved.summarize(join(top, 'Documents', 'notes.txt'))).toBe('A summary.');
+    const kept = summariesOver(join(top, 'Downloads'), [join(top, 'Kept')]);
+    expect(await kept.summarize(join(top, 'Downloads', 'notes.txt'))).toBe('outside');
+    expect(kept.given).toEqual([]);
   });
 
   manualCheck('[TO-13] a model on this PC and one in the cloud summarize a real document', {

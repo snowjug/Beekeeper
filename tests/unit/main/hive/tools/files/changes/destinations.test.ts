@@ -139,18 +139,21 @@ describe('a folder that files would be lost to sight in: hidden, or only in the 
     expect(listed).toEqual([DOWNLOADS]);
   });
 
-  it('takes no file when it was hidden after the plan was made', async () => {
+  it('takes no file when it was hidden after the plan was made, and says so, not that the file changed', async () => {
     const world = changesWorld();
     const id = world.ops.file(`${DOWNLOADS}\\report.pdf`, KB, NOW - DAY);
     world.ops.folder(`${DOWNLOADS}\\Documents`);
     const plan = await planFor(world);
     expect(plan.moves).toHaveLength(1);
     world.ops.hiddenFolders.add(world.ops.key(`${DOWNLOADS}\\Documents`));
-    expect(await world.changes.apply(plan.id, 'user', world.signal)).toMatchObject({
-      moved: 0,
-      skipped: 1,
-    });
+    const outcome = await world.changes.apply(plan.id, 'user', world.signal);
+    expect(outcome).toMatchObject({ moved: 0, skipped: 1, shut: 1 });
     expect(world.ops.pathOf(id)).toBe(`${DOWNLOADS}\\report.pdf`);
+    const card = appliedCard(runContext(), outcome, 1, 'organize') as StatusCard;
+    expect(card.detail).toContain(
+      '1 file stayed: its folder cannot take files now (hidden, only in the cloud, a link, protected or gone).',
+    );
+    expect(card.detail).not.toContain('changed since');
   });
 
   it.each([1, 2, 3, 4, 5, 6])(

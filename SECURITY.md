@@ -219,7 +219,8 @@ architecture is built around "renderers cannot do anything the main process has 
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
   `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
-  the settings window's and asks in a window before it keeps anything (it is told of below), and each of the fourteen
+  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` is the settings window's and asks nothing, since it runs nothing (it is told of below), and
+  each of the fifteen
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -258,8 +259,8 @@ architecture is built around "renderers cannot do anything the main process has 
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
-  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
-  step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
+  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps, the voice command and the time that you gave it, and what each parameter asks for, with its default and its choices), but never a step
+  or an argument that a step holds itself. A default and a choice are values of the workflow (one can be the text of a note or an address), and such a page reads them with no window in between: keep nothing secret in one. It could also turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
   that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
   said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card) or read a step; it can ask for a draft from words that it names, which is kept only after the window shows every step. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
@@ -283,6 +284,12 @@ architecture is built around "renderers cannot do anything the main process has 
   a native window (Cancel is the default). It is not asked in a private session, with workflows off, while a window of the workflows is open or while another draft is under way; a stop or a change of the mode
   ends the request, and what a model answers after that is not looked at. A model cannot do anything by it but put steps in that window. A page of the settings that was taken over could ask for drafts one after
   another, with words of its choosing (each held to the spending limit like any request), but could not keep one; what it could send out that way it could send out through `app:openExternal` as well.
+- **A time of a workflow brings a notice, and only a yes in the window of its steps runs it (LE-07).** The settings window gives a workflow a time (`workflows:setSchedule`: an id and a time of each day or of some
+  days, or nothing), kept in `%APPDATA%\Beekeeper\workflow-schedules.json` apart from the workflows, so that a file that is brought in cannot give itself one, at most twenty of them, and only for a workflow that did
+  not come from a file, holds no value that was not in the user's words and takes no value without a default. At its time (the clock of the PC; a time missed by more than two minutes, as by a PC that slept, is
+  skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
+  still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
+  switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it
@@ -393,7 +400,7 @@ architecture is built around "renderers cannot do anything the main process has 
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
   process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
-  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed or typed any more. The
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed, typed or pasted any more (a paste that was being prepared gives the clipboard back). The
   switch is written to the audit log. No page but those of these five windows is ever given the microphone.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
@@ -792,6 +799,12 @@ architecture is built around "renderers cannot do anything the main process has 
   for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
+- **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
+  approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
+  instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
+  it is approved again, the pins are a file that only the main process writes, and a page names a plug-in by its folder and nothing else. Every request is a `plugin.call` step: Guardian asks with the whole address
+  at every level and refuses it in read-only and suggest-only mode and for a task that was given your memories; the request is made with the checks of a web page that is read (below), and the answer is untrusted
+  data of the web. Removing the approval, or switching plug-ins off, stops what is under way. What it does not do: it cannot vouch for a site: a value of a request goes to it. See [docs/PLUGINS.md](docs/PLUGINS.md).
 - **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
   (Settings > AI, off until you switch it on), the tool `fetch_page` reads the words of one page: the Scout Bee has it while the
   bees help, the Queen herself when they are off (so the planner, which has the notes and the memories, does not read from the
@@ -844,8 +857,8 @@ architecture is built around "renderers cannot do anything the main process has 
   what is found is told to the AI model that plans the task) and is
   asked of the gate like any other look. The plain figures of "system info" and "battery" (`system.info`) need none. A change of the
   permission is written to the audit log with the others.
-- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors and the
-  processes from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
+- **The PC doctor reads numbers, and closes only what it measured.** Its helper scripts (`resources/scripts/doctor-*.ps1`) are ASCII, read the processors, the processes, the drives and the engines of the graphics
+  processor from WMI classes (which are called the same in every language of Windows), and print numbers and, for what they could not read, one word of a closed
   list (denied, unavailable, timeout, ...), never the text of an error, which can hold a path or a name. Each reply is held to a strict shape before anything is made
   of it (a field that is not named is refused), and the name of a program is used only when it is a plain name (letters, digits, blanks and a few marks, on one
   line, at most 60 characters, nothing that cannot be seen or that turns the text round). The doctor may do one thing to a program: ask it to close, or, as a second
@@ -881,9 +894,11 @@ architecture is built around "renderers cannot do anything the main process has 
   `www.msftconnecttest.com` through the resolver of the PC, and, only when the name was found, `GET http://www.msftconnecttest.com/connecttest.txt`: the address is written in the
   script and is no parameter (the functions that make the checks take it as a parameter of their own so that the tests can ask a server of the machine, and only the script calls them,
   with its constants, which a test holds to the one address). The request follows no redirect, sends no credentials, no cookie and no referrer, announces itself as "Beekeeper PC doctor
-  (connection check)", is held to five seconds, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
+  (connection check)", is held to five seconds for the whole page, reads at most 256 bytes and prints none of them: only whether they were the words that the page holds ("ok"), something else or a redirect
   ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
-  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
+  answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own. The router that is pinged is that of the way that Windows' routing table
+  names for the address that the name was found at (none when it cannot be told, or goes through a VPN). Without a proxy, a page that does not come by its name is asked for once more at the IPv4 address that
+  the name was found at, by the same name, so that a broken IPv6 route does not read as no internet.
 - **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
   (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each id of each provider of a closed table (`src/shared/hive/doctor/events.ts`,
   held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each id (an id that
@@ -974,9 +989,10 @@ architecture is built around "renderers cannot do anything the main process has 
   program name cannot become Markdown, and never a word of a model. The name is fixed (`Beekeeper report <date> <time>.md`), the folder is `Documents\Beekeeper\Reports`, the file is opened so that it never replaces
   one, and nothing is written when `Beekeeper` or `Reports` there is a link. It is a `file.write` for Guardian (asked, refused in read-only and "Suggest only" mode), is refused in a private session and when the
   doctor is off, is the Queen's alone, and the model is told the folder as Windows shows it and not its full path (which holds the account name). Whether it may still be written is asked again right before the
-  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now): a no, or a stop while it
-  is written, leaves no file, and only a file that this save made is ever removed. **What this does not promise:** the check for a link and the write are
-  two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
+  file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now, and whether what the text was
+  made of still stands: nothing of it over its time, the doctor not switched off meanwhile, no memory in it forgotten since): a no, or a stop while it is written, leaves no file, and only a file that this save made
+  is ever removed; a file that Windows holds is removed again for about a second, and one that still cannot be is named to the user as left behind. A Documents folder on a network drive (a mapped letter too) or
+  in OneDrive is said in the question. **What this does not promise:** the check for a link and the write are two steps, so software running as the same user that swaps the folder between them is not caught.
 - **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
   reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
@@ -985,15 +1001,21 @@ architecture is built around "renderers cannot do anything the main process has 
 - **What the doctor remembers is a sealed list of its own rule names, days and, for a fix that helped, a program's name (DO-16, ME-06).** `doctor.remember` (off) writes `%APPDATA%\Beekeeper\doctor-history` with the sealed store that the memory uses (AES-256-GCM, the key
   sealed for the Windows user): for each kind of problem that a task's check found with a warning or worse, the rule's name (a closed list, held by the schema) and the day; no figure, path or word of a model can
   be in it. The one name that can be is that of a program whose closing, approved by the user, was measured to help (the memory or processor figure fell by about what was expected): it is held to the same filter as a
-  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends, under the store's epoch of the task's
-  first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90
-  days go. A later check says "an earlier check on another day found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
+  name that is read, kept with the day, and said by a later check that finds the same problem as "it got better after" (never "because"). It is written only when the task ends (dated by when it was seen), under the store's
+  epoch of the task's first note, and not at all for a private task or session or once it was forgotten or switched off meanwhile; entries older than 90 days are taken out of the file at the start, every few hours,
+  when the page is read and when a check uses it. A check that said something out of it is forgotten, and a report loses it, once it is forgotten or switched off. A later check says "an earlier check on another day
+  found this too", which goes to the model with the check's findings (cloud models included: the switch says so). **What this does not promise:** software
   running as the same user can read or delete the file as it can the memory's.
 - **The notices of the doctor look only at figures, seldom speak, and keep only when they last did (DO-17).** With "Tell me when something needs attention" on (off by default) the main process reads, once a minute,
   how busy the processors are, the memory in use and the room on the drive of Windows from its own runtime: no helper, no program, no file, no model, nothing sent. Nothing is read in a private session, while Guardian's
   permission for what runs on this PC is Never or while the session is locked, and a look that was under way when a switch or the session changed is thrown away. A notice has fixed words, is silent and of the kind that
   focus mode holds back; it needs a level of a problem in three looks in a row and comes at most once a day and once a week of one kind. Its time is written, sealed (`doctor-notices`, emptied by turning the switch off),
-  before it is shown, and a notice whose time cannot be written is not shown; a damaged file is put aside and counts as a notice just made.
+  before it is shown, and a notice whose time cannot be written is not shown; one that was not shown after all (a lock or focus mode meanwhile) is taken back; a damaged file is put aside and counts as a notice just
+  made.
+- **The history of how busy the PC is holds numbers only, and is read only for a task that may be told (DO-11).** With "Keep a history of how busy this PC is" on (off by default), the same look once a minute is added to
+  a ten-minute bucket of means and counts (`doctor-trends`, the sealed store of the memory; no program, file or name; 7 days unless the settings file says otherwise). It is made and read only while the switch is on, no
+  private session is and the look was begun under them (an epoch), and turning the switch or the doctor off removes the folder, also at the next start when it could not be removed. A check asks for the privacy of the
+  task before the file is read, and the findings it makes are fixed words around those numbers.
 - **The check of the background looks and does nothing (DO-07).** `check_background` (the Queen's alone, the same `system.inspect` question as the other looks) reads the programs as `check_pc` does and, with
   `doctor-background.ps1`, for the processes without a window: whether the file is under a Temp folder or the Downloads folder (named from the variables of Windows and the registry, nothing asked of the folder) and
   whether it has a signature inside it, asked only for a plain path on the drive of Windows (no share, no link); no chain or revocation is checked, so nothing is sent. No path leaves the helper, nothing is
@@ -1390,7 +1412,7 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Everyday tools (HiveTools): finding and removing duplicate files.** It is off until you turn on its own switch (Settings > Tools > Find duplicate files), since it takes files away. It looks through one of the four folders
   (`src/main/hive/tools/files/duplicates/`): a file is a copy only when another of the same size has the same SHA-256, and a search reads at most 4 GiB and ends after 90 seconds, in the middle of a folder or of a file. It leaves links and junctions (never followed),
   protected places, hidden, system and cloud-only files and folders (never read or listed, but for the folder that you ask to have searched: it is listed even when it is marked hidden, since you named it, and what is hidden in it is left), files with a second name, shortcuts, partial downloads, a name that the shell would read as another (a dot or a space at its end) with all below it, and the folders
-  whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; of the folders that sorting makes, "Installers" and a month, only one that is under version control). By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
+  whose files are used where they lie (a program, also one that is a lone `.exe` beside other files, a project, saved games, saved web pages, PowerShell modules; in "Installers" and a month, the folders that sorting makes, a lone library or program is a download, a project or a program beside its libraries is still left). The searched folder itself may be a link (a moved folder): the folder that it was checked to lead to is listed, never through the link. By default it offers only copies that are named as copies or lie next to the file that stays; every removal is listed, at
   most 100 at once, and nothing happens without a click (read-only mode, the switch and the permission to use files refuse it). A search that loses the switch or the permission while it goes on ends at once, in the middle of a file too,
   and keeps nothing of what it found, also when they are turned back. A removal that is confirmed in a private session leaves no word of it in the log, whenever the session ends. A folder is listed, and a file in it looked at, only while it is still a plain folder of the searched
   one; a file is read only while that holds and it is still the file that was found, in the search and again before it goes, so that a folder replaced by a link is not read through. Before each file goes, both it and the one that stays are read again and must hold the bytes of the search,
@@ -1400,15 +1422,21 @@ architecture is built around "renderers cannot do anything the main process has 
   not cover:** a file may be swapped for another in the few milliseconds between the last look and the call (it then goes to the bin, from which it can be restored); that Windows never deletes for good what `trashItem` is given has
   not been seen on Windows and is a manual check.
 - **Everyday tools (HiveTools): summarizing a document.** It is off until you turn on its own switch (Settings > Tools > Summarize documents), since it reads what a file says. It is for the one document that the words of the bar name
-  (`src/main/hive/tools/files/summaries/`): a plain file with one name, in one of the four folders and on a drive of this PC, with no link on the way, not hidden, not cloud-only and not a file of secrets by its name; it is opened,
+  (`src/main/hive/tools/files/summaries/`): a plain file with one name, in one of the four folders and on a drive of this PC, with no link below the folder (a folder of yours that was moved by a link is followed only to a
+  place of this PC that Guardian does not protect, and a link that leads to a share is never followed), not hidden, not cloud-only and not a file of secrets by its name; it is opened,
   held against what was found, and read through what was opened, at most 400 KB of a text file (its first part) and 20 MB of a Word, PowerPoint or OpenDocument file. The packages are read by a reader of ZIP files of its own that
-  follows nothing, runs nothing and stops a part that inflates past 8 MB (a ZIP bomb). The words are masked (passwords, card numbers, keys and ID numbers that can be told) before they are cut to what is sent, wrapped as untrusted
-  data with no tool and no memory of yours, and asked of one model with no other taking over. **A model in the cloud** needs the second switch ("Let a cloud model read what you ask about") and "Keep questions on this PC" off, and a
+  follows nothing, runs nothing and stops a part that inflates past 8 MB (a ZIP bomb). The words and the file's name are masked (passwords, card numbers, keys and ID numbers that can be told), the words before they are cut to
+  what is sent, wrapped as untrusted data with no tool and no memory of yours, and asked of one model with no other taking over; turning the switch or the permission off ends the reading and the asking. **A model in the cloud** needs the second switch ("Let a cloud model read what you ask about") and "Keep questions on this PC" off, and a
   confirmation card that names the model, the document and the amount; everything is looked at again when it is pressed (the switches, read-only mode, the model, its address, the private session), and a document that looks like a
   list of passwords goes to a model on this PC or nowhere. The audit log gets the model and the number of characters before anything is sent (nothing is sent when it cannot be written) and no word at all in a private session. The
   summary is shown with links that cannot be opened (a document may tell a model to write one that carries its words out), is never what "copy that" or "repeat that" take, and is not kept. **What it does not cover:** the masking finds
   what has a known shape and no more; a model may still write what a document tells it to, so the summary of a file that holds orders to an AI says so and is to be checked. A model that answers at an address of this PC but runs in the
   cloud (an Ollama model with a `-cloud` name) is treated as a cloud model. Never run on Windows.
+- **Everyday tools (HiveTools): searching everything.** Each place that it looks in has its own switch (Settings > Tools > Search everything, all off), and the places of a feature that has a switch (files, workspaces,
+  the clipboard history) need that too; the policy is in one service (`src/main/hive/tools/search/`), so nothing that asks it can look further. It reads what is there at the moment and keeps nothing. The clipboard history is
+  never read by it (only offered as a button), a store that cannot be read is named and not reported as empty, and the history gives no request that was about notes or reminders while those places are off. Every name,
+  note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
+  Words that name this PC ("search my pc for ...", "... everywhere") are never taken by the web search or the answer that opens the browser, whatever they hold.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,

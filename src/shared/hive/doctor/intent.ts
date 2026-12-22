@@ -430,8 +430,10 @@ const CRASHING =
   "(?:crash(?:es|ed|ing)?|freez(?:es|ing)|froze|frozen|(?:stops?|stopped|not|isn't) responding|hangs|hanging|hung|(?:keeps?|kept) closing|clos(?:es|ing) (?:by itself|on its own|suddenly|randomly|unexpectedly))";
 /** What only a program does, for one that is named by no word of the list. */
 const HARD_CRASH = '(?:crash(?:es|ing)?|freez(?:es|ing)|(?:stops?|stopping|not) responding)';
-/** One word that may be a program's name: not the machine, a part of it, another device, or a thing that is no program. */
-const ANY_PROGRAM = `(?!(?:${MACHINES}|windows|system|screen|monitor|mouse|keyboard|display|audio|sound|camera|webcam|microphone|phone|iphone|android|tablet|ipad|tv|television|printer|car|bus|train|plane|bike|motorcycle|truck|drone|boat|ship|market|economy|server|website|site|page|internet|wifi|network|router|modem|connection|it|this|that|he|she|they|you|we|everything|something|anything|friend|brother|sister|dad|mom|mum|guest|roommate|flatmate|cousin|kid|kids|baby|dog|cat|weather|lake|river|ground|water)\\b)[a-z][a-z0-9]{2,30}(?: exe)?`;
+/** A word that may be a word of a program's name: not the machine, a part of it, another device, a possessive, or a thing that is no program. */
+const NOT_A_PROGRAM = `${MACHINES}|windows|system|screen|monitor|mouse|keyboard|display|audio|sound|camera|webcam|microphone|phone|iphone|android|tablet|ipad|tv|television|printer|car|bus|train|plane|bike|motorcycle|truck|drone|boat|ship|market|economy|server|website|site|page|internet|wifi|network|router|modem|connection|it|this|that|he|she|they|you|we|our|your|his|her|their|everything|something|anything|friend|brother|sister|dad|mom|mum|guest|roommate|flatmate|cousin|kid|kids|baby|dog|cat|weather|lake|river|ground|water|room|meeting`;
+/** The name of a program that no list holds: up to three words ("Adobe Acrobat Reader", "Paint.NET" heard as two), and ".exe". */
+const ANY_PROGRAM = `(?!(?:${NOT_A_PROGRAM})\\b)[a-z][a-z0-9]{2,30}(?: (?!(?:${NOT_A_PROGRAM})\\b)[a-z0-9]{1,30}){0,2}(?: exe)?`;
 const CRASH_ASKS: readonly RegExp[] = [
   // "chrome keeps crashing", "my games are freezing", "word is not responding".
   new RegExp(

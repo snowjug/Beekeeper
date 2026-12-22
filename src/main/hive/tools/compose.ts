@@ -22,6 +22,7 @@ import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import { createSummaries, type SummariesDeps } from './files/summaries/engine';
+import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
@@ -86,7 +87,7 @@ const cloudTextAllowed = (settings: Settings): boolean =>
 /** What summarizing a document needs of the PC; what may be read and sent is decided by the settings, here. */
 export type SummariesPorts = Pick<
   SummariesDeps,
-  'disk' | 'protectedPaths' | 'isLocal' | 'models' | 'isPrivate' | 'nonce' | 'audit'
+  'disk' | 'protectedPaths' | 'isLocal' | 'resolve' | 'models' | 'isPrivate' | 'nonce' | 'audit'
 >;
 
 /** Summarizing with its switch, Guardian's permission to read files, the cloud switch and "Keep questions on this PC", and read-only mode, looked at for every call. */
@@ -392,6 +393,12 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(changes?.duplicates === undefined ? {} : { duplicates: changes.duplicates }),
       ...(summaries === undefined ? {} : { summaries }),
+      search: createUniversalSearch({
+        settings: deps.settings,
+        files,
+        ...(workspaces === undefined ? {} : { workspaces }),
+        ...(clipboard === undefined ? {} : { clipboard }),
+      }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(writing === undefined ? {} : { writing }),
       ...(windows === undefined ? {} : { windows }),

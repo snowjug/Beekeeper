@@ -6,6 +6,7 @@ import type { FileChanges, HoldReason } from './files/changes/engine';
 import type { Duplicates } from './files/duplicates/engine';
 import type { FileToolsService } from './files/service';
 import type { Summaries } from './files/summaries/engine';
+import type { UniversalSearch } from './search/service';
 import type { ClipboardHistory } from './clipboard/history';
 import type { ClipboardWriting } from './clipboard/writing';
 import type { Focus } from './focus/service';
@@ -38,6 +39,8 @@ export interface ToolsServices {
   duplicates?: DuplicatesService;
   /** Summarizing one document (TO-13); absent in a build that gives no disk and no model: the command says that it is off. */
   summaries?: Summaries;
+  /** Searching the places that the user chose (TO-19); absent in a build without it: the command says where to choose. */
+  search?: UniversalSearch;
   /** The smart clipboard history (TO-04); absent where the PC cannot be asked about its clipboard: the commands then say that the history is off. */
   clipboard?: ClipboardHistory;
   /** Summarizing, rewriting and translating what was copied (TO-05); absent where the PC gives no clipboard or no model: the command says that it is off. */

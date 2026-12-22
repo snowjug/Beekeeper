@@ -249,6 +249,14 @@ const PHRASES: Record<string, readonly string[]> = {
     'summarise the file called meeting notes',
     'find the summary of plan.pptx',
   ],
+  // Every place that the user chose, searched at once: tried in tests/unit/main/commands/tools/searchEverything.test.ts.
+  'search-everything': [
+    'search everything for budget',
+    'find the lease everywhere',
+    'search my pc for taxes',
+    'look everywhere for the quarterly plan',
+    'search all my stuff for invoices',
+  ],
   'undo-file-changes': [
     'undo the file sorting',
     'undo the last file changes',

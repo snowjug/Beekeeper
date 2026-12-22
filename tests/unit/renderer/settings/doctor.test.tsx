@@ -1,4 +1,4 @@
-import { screen } from '@testing-library/react';
+import { screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
@@ -279,6 +279,25 @@ describe('PC doctor page', () => {
     h.stop();
   });
 
+  it('keeps a history only when it is turned on, with one key, and says for how long and that turning it off deletes it', async () => {
+    const off = await mount();
+    const name = 'Keep a history of how busy this PC is';
+    expect(screen.queryByRole('switch', { name })).toBeNull();
+    off.h.stop();
+    off.unmount();
+
+    const { h } = await mount((view) => {
+      view.doctor.enabled = true;
+      view.doctor.historyDays = 3;
+    });
+    const history = screen.getByRole('switch', { name });
+    expect(history).not.toBeChecked();
+    expect(screen.getByText(/for 3 days\. .*deletes the history/)).toBeInTheDocument();
+    await userEvent.setup().click(history);
+    expect(h.inputsOf('settings:update').map(asPatch)).toEqual([{ doctor: { history: true } }]);
+    h.stop();
+  });
+
   describe('what the doctor remembers', () => {
     const on = (view: View) => {
       view.doctor.enabled = true;
@@ -325,6 +344,43 @@ describe('PC doctor page', () => {
       expect(h.inputsOf('doctor:forgetMemory')).toEqual([]);
       await user.click(screen.getByRole('button', { name: 'Yes, forget it' }));
       expect(await screen.findByText('Nothing yet')).toBeInTheDocument();
+      h.stop();
+    });
+
+    // c-adv 100525 F5, c-cor 094732 F5, c-wire 095747 F1, c-ui 100918 F1: the page stayed as it was.
+    it('hides the list the moment a private session begins, and asks again when it ends or what is kept changes', async () => {
+      let secret = false;
+      let program = 'OldBrowser';
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:memory': () =>
+            secret
+              ? { state: 'private', problems: [], helped: [] }
+              : {
+                  state: 'ready',
+                  problems: [],
+                  helped: [
+                    { label: 'Memory almost full', program, forced: false, day: '2026-12-21' },
+                  ],
+                },
+        },
+      });
+      expect(await screen.findByText(/after OldBrowser was closed/)).toBeInTheDocument();
+
+      secret = true;
+      h.emit('guardian:state', { privateSession: true });
+      expect(
+        await screen.findByText(/Nothing is shown or noted in a private session/),
+      ).toBeVisible();
+      expect(screen.queryByText(/OldBrowser/)).toBeNull();
+
+      secret = false;
+      h.emit('guardian:state', { privateSession: false });
+      expect(await screen.findByText(/after OldBrowser was closed/)).toBeInTheDocument();
+
+      program = 'Chatter';
+      h.emit('doctor:memoryChanged', {});
+      expect(await screen.findByText(/after Chatter was closed/)).toBeInTheDocument();
       h.stop();
     });
   });
@@ -379,6 +435,20 @@ describe('PC doctor page', () => {
       expect(await screen.findByText(/so nothing is read/)).toBeInTheDocument();
       await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
       expect(screen.getAllByText(/so nothing is read/)).toHaveLength(1);
+      h.stop();
+    });
+
+    it('announces what came of a check, also when it failed', async () => {
+      const { h } = await mount(on, {
+        handlers: { 'doctor:check': () => ({ ok: false, reason: 'failed' }) },
+      });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+
+      await waitFor(() =>
+        expect(screen.getAllByRole('status').map((node) => node.textContent)).toContain(
+          'Your PC could not be read just now.',
+        ),
+      );
       h.stop();
     });
   });

@@ -14,9 +14,11 @@ import {
   type WorkflowItem,
   type WorkflowPhraseAnswer,
   type WorkflowRunAnswer,
+  type WorkflowScheduleAnswer,
   type WorkflowUndoAnswer,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
+import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '@shared/hive/workflowTransfer';
 import { WorkflowsSection } from '@renderer/settings/sections/WorkflowsSection';
 import { KEEP_WORDS } from '@renderer/assistant/cards/tasks';
@@ -33,6 +35,7 @@ import {
   IMPORT_REFUSAL_WORDS,
   PHRASE_REFUSAL_WORDS,
   RUN_REFUSAL_WORDS,
+  SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   stepsWords,
   troubleWords,
@@ -73,6 +76,7 @@ function workflow(n: number, over: Partial<WorkflowItem> = {}): WorkflowItem {
     updatedAt: ago(2 * HOUR),
     params: [],
     undoable: 0,
+    schedulable: false,
     ...over,
   };
 }
@@ -116,6 +120,7 @@ function view(over: Partial<WorkflowsView> = {}): WorkflowsView {
     history: historyOf(),
     confirming: false,
     drafting: false,
+    offersPaused: false,
     ...over,
   };
 }
@@ -126,6 +131,7 @@ const HISTORY = 'Keep a history of the runs';
 interface MountOptions {
   enabled?: boolean;
   history?: boolean;
+  offers?: boolean;
   main?: WorkflowsView;
   run?: (input: {
     id: string;
@@ -140,6 +146,7 @@ async function mount(options: MountOptions = {}) {
     view: makeView((draft) => {
       draft.workflows.enabled = options.enabled ?? true;
       draft.workflows.history = options.history ?? false;
+      draft.workflows.offers = options.offers ?? false;
     }),
     handlers: {
       'workflows:view': () => main.view,
@@ -2377,5 +2384,117 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     await user.type(field(), 'open notepad');
     expect(draftButton()).toBeDisabled();
     h.stop();
+  });
+});
+
+describe('Workflows page: the time of a workflow (LE-07)', () => {
+  type Input = { id: string; rule: ScheduleRule | null };
+  const timing = (answer: (input: Input) => WorkflowScheduleAnswer) =>
+    ({ 'workflows:setSchedule': ((input: Input) => answer(input)) as never }) satisfies Handlers;
+  const timeButton = (name: string) => screen.getByRole('button', { name: `Time: ${name}` });
+  const DAILY = { rule: { kind: 'daily', at: '08:00' } as const, words: 'every day at 8:00' };
+
+  it('says when a workflow is offered, or that it is not while the offers are off, and offers a time only where one may be given', async () => {
+    const main = view({
+      workflows: [
+        workflow(1, { schedulable: true, schedule: DAILY }),
+        workflow(2, { schedulable: true }),
+        workflow(3),
+      ],
+    });
+    const h = await mount({ offers: true, main });
+    await screen.findByText('Workflow 3');
+    expect(screen.getByText('Offered every day at 8:00.').closest('li')).toHaveTextContent(
+      'Workflow 1',
+    );
+    expect(timeButton('Workflow 1')).toHaveTextContent('Change time…');
+    expect(timeButton('Workflow 2')).toHaveTextContent('Offer it at a time…');
+    expect(screen.queryByRole('button', { name: 'Time: Workflow 3' })).toBeNull();
+    expect(switchNamed('Offer workflows at their times')).toBeChecked();
+    h.stop();
+    document.body.innerHTML = '';
+
+    const off = await mount({ main });
+    await screen.findByText('Workflow 3');
+    expect(
+      screen.getByText('Its time is every day at 8:00. Turn the offers on above to be told.'),
+    ).toBeInTheDocument();
+    off.stop();
+  });
+
+  it('saves a time of each day, then of some days, and takes it away, and says each under its workflow', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      offers: true,
+      main: view({ workflows: [workflow(1, { schedulable: true })] }),
+      handlers: timing(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(timeButton('Workflow 1'));
+    expect(screen.getByRole('combobox', { name: 'How often to offer Workflow 1' })).toHaveFocus();
+    fireEvent.change(screen.getByLabelText('Time for Workflow 1'), { target: { value: '07:30' } });
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText('The time was saved.')).toBeVisible();
+    await waitFor(() => expect(timeButton('Workflow 1')).toHaveFocus());
+
+    await user.click(timeButton('Workflow 1'));
+    await user.selectOptions(
+      screen.getByRole('combobox', { name: 'How often to offer Workflow 1' }),
+      'weekly',
+    );
+    await user.click(screen.getByRole('checkbox', { name: 'Friday' }));
+    await user.click(screen.getByRole('checkbox', { name: 'Saturday' }));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(h.inputsOf('workflows:setSchedule')).toEqual([
+      { id: 'wf-000001', rule: { kind: 'daily', at: '07:30' } },
+      { id: 'wf-000001', rule: { kind: 'weekly', at: '08:00', days: [1, 2, 3, 4, 6] } },
+    ]);
+
+    h.emit(
+      'workflows:changed',
+      view({ workflows: [workflow(1, { schedulable: true, schedule: DAILY })] }),
+    );
+    await user.click(await screen.findByText('Change time…'));
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(h.inputsOf('workflows:setSchedule').at(-1)).toEqual({ id: 'wf-000001', rule: null });
+    expect(await screen.findByText('The time was taken away.')).toBeVisible();
+    h.stop();
+  });
+
+  it('keeps the form and says why when a time was not saved, closes it on Escape, and asks nothing with no day chosen', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1, { schedulable: true })] }),
+      handlers: timing(() => ({ ok: false, reason: 'too-many' })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(timeButton('Workflow 1'));
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(SCHEDULE_REFUSAL_WORDS['too-many'])).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+
+    await user.selectOptions(screen.getByRole('combobox'), 'weekly');
+    for (const day of ['Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday']) {
+      await user.click(screen.getByRole('checkbox', { name: day }));
+    }
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('combobox')).toBeNull();
+    expect(h.inputsOf('workflows:setSchedule')).toHaveLength(1);
+    h.stop();
+  });
+
+  it('says that an emergency stop holds the offers back, while they are on', async () => {
+    const main = view({ offersPaused: true, workflows: [workflow(1)] });
+    const h = await mount({ offers: true, main });
+    await screen.findByText('Workflow 1');
+    expect(screen.getByText(/An emergency stop holds back the offers/)).toBeInTheDocument();
+    h.stop();
+    document.body.innerHTML = '';
+
+    const off = await mount({ main });
+    await screen.findByText('Workflow 1');
+    expect(screen.queryByText(/An emergency stop holds back the offers/)).toBeNull();
+    off.stop();
   });
 });

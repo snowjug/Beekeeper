@@ -1,6 +1,6 @@
 import { randomBytes, randomUUID } from 'node:crypto';
 import { mkdirSync } from 'node:fs';
-import { writeFile } from 'node:fs/promises';
+import { mkdir, writeFile } from 'node:fs/promises';
 import { createRequire } from 'node:module';
 import { basename, join } from 'node:path';
 import {
@@ -92,6 +92,8 @@ import { createHistoryStore } from './doctor/historyStore';
 import { createLiveSampler } from './doctor/live';
 import { createDoctorMonitor } from './doctor/monitor';
 import { createNoticeStore } from './doctor/noticeStore';
+import { createTrendStore } from './doctor/trendStore';
+import { pruneExpired } from './hive/doctor/recurrence';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
 import { browserMemoryOf } from './hive/extras/learned/browser';
@@ -123,6 +125,7 @@ import { registerDeveloperHandlers } from './hive/developer/handlers';
 import { createProjectReader } from './hive/developer/project';
 import { createDeveloperTools } from './hive/developer/tools';
 import { createPluginFiles } from './hive/plugins/files';
+import { registerPluginHandlers } from './hive/plugins/handlers';
 import { createPluginStore, emptyPins, parsePinsFile, type PinsFile } from './hive/plugins/store';
 import { createPluginTools } from './hive/plugins/tools';
 import { createWindowReader } from './hive/ui/reader';
@@ -185,6 +188,7 @@ import { createElectronConfirm } from './workflows/electronConfirm';
 import { createElectronTransferPorts } from './workflows/electronFiles';
 import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
 import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
+import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -393,11 +397,15 @@ export function bootstrap(mainDir: string): AppContext {
         enabled: () => settings.get().guardian.coverInCaptures,
         windows: (signal) => captureWindows.visible(signal),
         excluded: (window) =>
-          isOffLimits(settings.get().guardian, {
-            app: window.app ?? undefined,
-            title: window.title,
-            titleCut: window.titleCut,
-          }),
+          isOffLimits(
+            settings.get().guardian,
+            {
+              app: window.app ?? undefined,
+              title: window.title,
+              titleCut: window.titleCut,
+            },
+            programsOf,
+          ),
       },
       () => screen.dipToScreenRect(null, display.bounds),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
@@ -531,12 +539,25 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => PhraseFileSchema.parse(raw),
     logger,
   });
+  // The times at which workflows are offered (LE-07), in a file of their own for the same reason.
+  const schedulesStore = new JsonStore<ScheduleFile>({
+    filePath: join(paths.userData, 'workflow-schedules.json'),
+    defaults: emptyScheduleFile,
+    parse: (raw) => ScheduleFileSchema.parse(raw),
+    logger,
+  });
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
     history: () => settings.get().workflows.history,
     isPrivate: () => privateSession.isOn(),
     phrases: phrasesStore,
+    schedules: schedulesStore,
+    offersEnabled: () => settings.get().workflows.offers,
+    // A due workflow is what the user set to be told: it is never held back.
+    notify: (notice) => {
+      notifier.notify(notice);
+    },
     // The assistant is made further down: it is asked when a phrase is given.
     reads: (words) => assistantService.readsAsRequest(words),
     // The model that drafts a workflow from what the user wrote (LE-05) is made further down too.
@@ -567,8 +588,11 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => workflows.modeChanged());
-  // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else.
-  stop.register({ id: STOP_OPERATIONS.workflows, cancel: () => workflows.stopped() });
+  // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else; a stop of the user's also passes the offers, and an emergency stop holds them back (LE-07).
+  stop.register({
+    id: STOP_OPERATIONS.workflows,
+    cancel: (source, context) => workflows.stopped(source, context),
+  });
 
   const chat = createChatRunner({
     registry: createRegistry({
@@ -1013,9 +1037,26 @@ export function bootstrap(mainDir: string): AppContext {
     secret: safeStorage,
     enabled: () => doctorSwitches(settings.get().doctor).remember,
     isPrivate: () => privateSession.isOn(),
+    changed: () => windows.send('settings', 'doctor:memoryChanged', {}),
     logger,
   });
   privateSession.onChange(() => doctorHistory.modeChanged());
+  // What is older than it is kept is taken out of the file at the start and every few hours, also while the switch is off.
+  void pruneExpired(doctorHistory, Date.now());
+  setInterval(() => void pruneExpired(doctorHistory, Date.now()), 6 * 60 * 60_000).unref();
+  // How busy this PC is over time (DO-11), off until "Keep a history of how busy this PC is" is on: ten-minute numbers only, sealed, and nothing of a private session. While it
+  // is off, what was kept is removed, also what a run that ended early could not remove.
+  const doctorTrends = createTrendStore({
+    dir: join(paths.userData, 'doctor-trends'),
+    secret: safeStorage,
+    enabled: () => doctorSwitches(settings.get().doctor).history,
+    isPrivate: () => privateSession.isOn(),
+    days: () => settings.get().doctor.historyDays,
+    now: Date.now,
+    logger,
+  });
+  privateSession.onChange(() => doctorTrends.modeChanged());
+  if (!doctorSwitches(settings.get().doctor).history) void doctorTrends.forget();
   // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
   // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
   const doctor = createDoctor({
@@ -1027,9 +1068,11 @@ export function bootstrap(mainDir: string): AppContext {
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
     documents: () => app.getPath('documents'),
+    drives: createLazyDrivePort(),
     privateNow: () => privateSession.isOn(),
     mayChange: () => !isGuideOnly(settings.get().guardian),
     history: doctorHistory,
+    trends: doctorTrends,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
@@ -1054,6 +1097,7 @@ export function bootstrap(mainDir: string): AppContext {
   privateSession.onChange(() => doctorNotices.modeChanged());
   const doctorMonitor = createDoctorMonitor({
     on: () => doctorSwitches(settings.get().doctor).notify,
+    history: { on: () => doctorSwitches(settings.get().doctor).history, store: doctorTrends },
     allowed: () => !privateSession.isOn() && settings.get().guardian.diagnosticsAccess !== 'deny',
     locked: () => powerMonitor.getSystemIdleState(60) === 'locked',
     store: doctorNotices,
@@ -1062,6 +1106,11 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => doctorMonitor.refresh());
+  // A look that spans a lock or a sleep is not one stretch with what was seen before: it begins again.
+  powerMonitor.on('lock-screen', () => doctorMonitor.refresh());
+  powerMonitor.on('unlock-screen', () => doctorMonitor.refresh());
+  powerMonitor.on('suspend', () => doctorMonitor.refresh());
+  powerMonitor.on('resume', () => doctorMonitor.refresh());
   doctorMonitor.refresh();
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
   // port, an address of the public internet only), follows no redirect, sends no cookie and reads text only; each page is asked about with the whole address in the question. A stop ends a read that is
@@ -1079,8 +1128,9 @@ export function bootstrap(mainDir: string): AppContext {
     parse: parsePinsFile,
     logger,
   });
+  const pluginsFolder = join(paths.userData, 'plugins');
   const pluginStore = createPluginStore({
-    files: createPluginFiles(join(paths.userData, 'plugins')),
+    files: createPluginFiles(pluginsFolder),
     pins: pluginPins,
     logger,
   });
@@ -1260,6 +1310,8 @@ export function bootstrap(mainDir: string): AppContext {
       disk: createNodeProjectDisk(createLazyFileFlagsPort()),
       protectedPaths: () => protectedRoots,
       isLocal: (path) => fileOps.isLocal(path),
+      // Where a path really is, without following a link to another PC.
+      resolve: (path) => fileOps.realpath(path),
       models: createSummaryModels({ chat }),
       isPrivate: () => privateSession.isOn(),
       nonce: () => randomBytes(8).toString('hex'),
@@ -1330,11 +1382,15 @@ export function bootstrap(mainDir: string): AppContext {
     screenAlways: () => settings.get().guardian.screenAccess === 'allow',
     isPrivate: () => privateSession.isOn(),
     mayLookAt: (window) =>
-      !isOffLimits(settings.get().guardian, {
-        app: window.app ?? undefined,
-        title: window.title,
-        titleCut: window.titleCut,
-      }),
+      !isOffLimits(
+        settings.get().guardian,
+        {
+          app: window.app ?? undefined,
+          title: window.title,
+          titleCut: window.titleCut,
+        },
+        programsOf,
+      ),
     programName,
     probe: queenWindows,
     now: () => Date.now(),
@@ -1353,6 +1409,7 @@ export function bootstrap(mainDir: string): AppContext {
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
+    programsOf,
     rollback,
     drive: {
       desktop: screenEngine,
@@ -1412,6 +1469,19 @@ export function bootstrap(mainDir: string): AppContext {
     reader: projectReader,
     settings,
     pickFolder: createFolderPicker(() => windows.get('settings')),
+    notSaved: NOT_SAVED,
+  });
+  registerPluginHandlers({
+    router,
+    store: pluginStore,
+    folder: pluginsFolder,
+    enabled: () => settings.get().ai.agentPlugins,
+    confirm: workflows.confirmInSettings,
+    saved: () => pluginPins.flush(),
+    openFolder: async () => {
+      await mkdir(pluginsFolder, { recursive: true });
+      return (await shell.openPath(pluginsFolder)) === '';
+    },
     notSaved: NOT_SAVED,
   });
   // The tray shows that a task is working the screen (GU-02), beside what the card of the task says, and has an item that stops it.
@@ -1491,6 +1561,8 @@ export function bootstrap(mainDir: string): AppContext {
         grants: microphoneGrants,
         assistant,
         openers,
+        glow: edgeGlow,
+        tray: trayState,
         settings,
         notSaved: NOT_SAVED,
       });
@@ -1530,6 +1602,7 @@ export function bootstrap(mainDir: string): AppContext {
     } else if (next.workflows.history !== previous.workflows.history) {
       workflows.historyChanged();
     }
+    if (next.workflows.offers !== previous.workflows.offers) workflows.offersChanged();
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
@@ -1559,12 +1632,25 @@ export function bootstrap(mainDir: string): AppContext {
     // The internet checks are switched off: the ones under way end, and nothing that they bring back is told.
     if (previous.doctor.internetChecks && !next.doctor.internetChecks)
       doctor.service.stopInternet();
-    // The notices of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
+    // Never for what runs on this PC: what is under way stops, and what was read is let go, so that no model is given it (c-sec 105748 F1).
+    if (
+      previous.guardian.diagnosticsAccess !== 'deny' &&
+      next.guardian.diagnosticsAccess === 'deny'
+    ) {
+      doctor.service.revoke();
+    }
+    // The notices or the history of the doctor turned, or the permission for what runs on this PC did: what is under way is worthless, and it begins again or stops.
+    const trendsWere = doctorSwitches(previous.doctor).history;
+    const trendsAre = doctorSwitches(next.doctor).history;
+    // Turned off, the history is removed; turned on, it begins with nothing.
+    if (trendsWere !== trendsAre) void doctorTrends.forget();
     if (
       doctorSwitches(previous.doctor).notify !== doctorSwitches(next.doctor).notify ||
+      trendsWere !== trendsAre ||
       previous.guardian.diagnosticsAccess !== next.guardian.diagnosticsAccess
     ) {
       doctorNotices.modeChanged();
+      doctorTrends.modeChanged();
       doctorMonitor.refresh();
     }
     if (next.general.startWithWindows !== previous.general.startWithWindows) {
@@ -1621,6 +1707,7 @@ export function bootstrap(mainDir: string): AppContext {
   };
   powerMonitor.on('resume', () => recover('resume'));
   powerMonitor.on('unlock-screen', () => recover('unlock'));
+  powerMonitor.on('resume', () => workflows.woke());
   const refreshPower = (): void => void wake.refreshPower();
   powerMonitor.on('on-battery', refreshPower);
   powerMonitor.on('on-ac', refreshPower);
@@ -1651,6 +1738,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageStore.flushSync();
     usageLeftover.flushSync();
     phrasesStore.flushSync();
+    schedulesStore.flushSync();
     workspacesFile.flushSync();
     pluginPins.flushSync();
   };
@@ -1662,6 +1750,13 @@ export function bootstrap(mainDir: string): AppContext {
     flush: flushStores,
     logger,
   });
+  const queenTasks = {
+    active: () => {
+      const status = queen?.manager.status() ?? null;
+      return status !== null && isTaskStatusActive(status);
+    },
+    idle: () => queen?.manager.idle() ?? Promise.resolve(),
+  };
   app.on('before-quit', (event) => {
     if (leaving) return;
     leaving = true;
@@ -1674,13 +1769,12 @@ export function bootstrap(mainDir: string): AppContext {
       holdQuit({
         engine: (quit) => holdQuitForEngine(screenEngine, quit, logger),
         stores: [
-          storeAtQuit(learned, {
-            active: () => {
-              const status = queen?.manager.status() ?? null;
-              return status !== null && isTaskStatusActive(status);
-            },
-            idle: () => queen?.manager.idle() ?? Promise.resolve(),
-          }),
+          storeAtQuit(learned, queenTasks),
+          // What the doctor remembers of a task is written when the task ends, which the stop above brings about.
+          storeAtQuit(
+            { busy: () => doctorHistory.busy, idle: () => doctorHistory.idle() },
+            queenTasks,
+          ),
         ],
         quit: () => app.quit(),
         logger,
@@ -1693,6 +1787,7 @@ export function bootstrap(mainDir: string): AppContext {
     hotkeys.dispose();
     updates.stop();
     timers.dispose();
+    workflows.dispose();
     wake.dispose();
     hiveTools.dispose();
     hiveMonitor?.stop();

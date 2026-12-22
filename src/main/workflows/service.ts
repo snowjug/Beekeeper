@@ -42,6 +42,8 @@ import {
   type WorkflowRunAnswer,
   type WorkflowRunRefusal,
   type WorkflowSaveTaskAnswer,
+  type WorkflowScheduleAnswer,
+  type WorkflowScheduleRefusal,
   type WorkflowUndoAnswer,
   type WorkflowUndoRefusal,
   type WorkflowsView,
@@ -51,6 +53,7 @@ import type { RollbackView, UndoResult } from '@shared/guardian/rollback';
 import { reportOf, type Report } from '@shared/hive/workflowReport';
 import { phraseKey, phraseProblem } from '@shared/hive/workflowPhrase';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
+import { describeSchedule, type ScheduleRule } from '@shared/hive/workflowSchedule';
 import {
   isWorkflowId,
   type ClearOutcome,
@@ -78,8 +81,10 @@ import {
 } from './confirmation';
 import type { ConfirmOwner, Confirmer } from './confirmer';
 import { DRAFT_OPTIONS, draftCalls, type DraftModel } from './draft';
+import { mayBeOffered, type WorkflowOffers } from './offers';
 import type { WorkflowPhrases } from './phrases';
 import type { StoredWorkflow } from './ports';
+import type { WorkflowSchedules } from './schedules';
 
 export interface WorkflowServiceDeps {
   store: {
@@ -137,6 +142,9 @@ export interface WorkflowServiceDeps {
   isPrivate: () => boolean;
   /** The phrases that the user gave to workflows (LE-06). */
   phrases: WorkflowPhrases;
+  /** The times at which workflows are offered (LE-07), and what offers them: told of the times whenever they change. */
+  schedules: WorkflowSchedules;
+  offers: Pick<WorkflowOffers, 'set' | 'paused'>;
   /** Whether Beekeeper reads these words as something of its own (a command, a stop, a request to the memory), so that they cannot be the phrase of a workflow. */
   reads: (words: string) => boolean;
   /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
@@ -167,6 +175,15 @@ const phraseRefused = (reason: WorkflowPhraseRefusal): WorkflowPhraseAnswer => (
   ok: false,
   reason,
 });
+
+const scheduleRefused = (reason: WorkflowScheduleRefusal): WorkflowScheduleAnswer => ({
+  ok: false,
+  reason,
+});
+
+/** A time in words: "every day at 8:00". */
+const ruleWords = (id: string, rule: ScheduleRule): string =>
+  describeSchedule({ ...rule, id, workflowId: id, paused: false });
 
 const UNFINISHED_ANSWER = 'The model did not finish its answer.';
 
@@ -283,11 +300,15 @@ export class WorkflowService {
     const workflows: WorkflowItem[] = base.workflows.map((summary) => {
       const taskId = this.lastRuns.get(summary.id);
       const phrase = this.deps.phrases.of(summary.id);
+      const rule = this.deps.schedules.of(summary.id);
+      const workflow = this.deps.store.get(summary.id)?.workflow;
       return {
         ...summary,
-        params: this.deps.store.get(summary.id)?.workflow.params ?? [],
+        params: workflow?.params ?? [],
         undoable: taskId === undefined ? 0 : this.undoable(taskId),
         ...(phrase === null ? {} : { phrase }),
+        ...(rule === null ? {} : { schedule: { rule, words: ruleWords(summary.id, rule) } }),
+        schedulable: workflow !== undefined && mayBeOffered(workflow),
       };
     });
     const names = new Map(base.workflows.map((one) => [one.id, one.name]));
@@ -297,6 +318,7 @@ export class WorkflowService {
       history: this.historyPage(names),
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
+      offersPaused: this.deps.offers.paused(),
     };
   }
 
@@ -380,14 +402,22 @@ export class WorkflowService {
   }
 
   /**
-   * What was said or typed is the phrase of a workflow (LE-06): the window of its steps is opened for it, as Run does with no values (a parameter that has no default is asked for in the settings). Null when the words
-   * are no phrase, and while workflows are off. A run that starts is told by the card of its task.
+   * What was said or typed is the phrase of a workflow (LE-06): the window of its steps is opened for it. Null when the words are no phrase, and while workflows are off.
    */
   askByPhrase(said: string): WorkflowAsk | null {
     if (!this.deps.enabled()) return null;
     const id = this.deps.phrases.find(said, (one) => this.deps.store.get(one) !== null);
-    const record = id === null ? null : this.deps.store.get(id);
-    if (id === null || record === null) return null;
+    return id === null ? null : this.askToRun(id);
+  }
+
+  /**
+   * Opens the window of the steps of the workflow `id` for a run that something outside the settings asked for (a phrase, an offer of its time), as Run does with no values (a parameter that has no default is
+   * asked for in the settings). Null when there is no such workflow, and while workflows are off. A run that starts is told by the card of its task.
+   */
+  askToRun(id: string): WorkflowAsk | null {
+    if (!this.deps.enabled()) return null;
+    const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+    if (record === null) return null;
     const { name } = record.workflow;
     const ready = this.ready(id, {});
     if (!ready.ok) return { name, refusal: ready.reason };
@@ -395,6 +425,34 @@ export class WorkflowService {
       if (!answer.ok && answer.reason !== 'declined') this.deps.notice(answer.reason);
     });
     return { name, refusal: null };
+  }
+
+  /**
+   * Gives the workflow `id` the time at which it is offered (LE-07), or takes its time away (`null`). Nothing is asked in a window: a time runs nothing. A time is refused for a workflow that may not be offered
+   * (`mayBeOffered`), when as many are offered as may be, and in a private session, which writes nothing. It is said to be done only when it is on the disk.
+   */
+  async setSchedule(id: string, rule: ScheduleRule | null): Promise<WorkflowScheduleAnswer> {
+    try {
+      if (this.deps.isPrivate()) return scheduleRefused('private');
+      const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+      if (record === null) return scheduleRefused('missing');
+      const kept = (one: string): boolean => this.deps.store.get(one) !== null;
+      let onDisk: Promise<boolean>;
+      if (rule === null) {
+        onDisk = this.deps.schedules.remove(id);
+      } else {
+        if (!mayBeOffered(record.workflow)) return scheduleRefused('not-schedulable');
+        if (!this.deps.schedules.hasRoom(id, kept)) return scheduleRefused('too-many');
+        onDisk = this.deps.schedules.set(id, rule, kept);
+      }
+      const written = await onDisk;
+      this.deps.offers.set(this.deps.schedules.all());
+      this.deps.changed();
+      return written ? { ok: true } : scheduleRefused('unsaved');
+    } catch (error) {
+      this.deps.logger.error('The time of a workflow could not be kept', failureForLog(error));
+      return scheduleRefused('unavailable');
+    }
   }
 
   /**
@@ -429,16 +487,21 @@ export class WorkflowService {
     }
   }
 
-  /** The phrases of workflows that were deleted are taken away with them. A file that cannot be written keeps them, and they match nothing. */
-  private async forgetPhrases(forget: () => Promise<boolean>): Promise<void> {
-    try {
-      await forget();
-    } catch (error) {
-      this.deps.logger.warn(
-        'The phrase of a deleted workflow could not be taken away',
-        failureForLog(error),
-      );
+  /**
+   * The phrases and the times of workflows that were deleted are taken away with them. A file that cannot be written keeps them: they match nothing and offer nothing, for the workflow is not there.
+   */
+  private async forget(...removals: ReadonlyArray<() => Promise<boolean>>): Promise<void> {
+    for (const remove of removals) {
+      try {
+        await remove();
+      } catch (error) {
+        this.deps.logger.warn(
+          'The phrase or the time of a deleted workflow could not be taken away',
+          failureForLog(error),
+        );
+      }
     }
+    this.deps.offers.set(this.deps.schedules.all());
   }
 
   private start(
@@ -643,7 +706,12 @@ export class WorkflowService {
       },
       async () => {
         const answer = answerOf((await this.deps.store.delete(id, revision)).outcome);
-        if (answer.ok) await this.forgetPhrases(() => this.deps.phrases.remove(id));
+        if (answer.ok) {
+          await this.forget(
+            () => this.deps.phrases.remove(id),
+            () => this.deps.schedules.remove(id),
+          );
+        }
         return answer;
       },
     );
@@ -664,7 +732,12 @@ export class WorkflowService {
             }),
       async () => {
         const answer = answerOf((await this.deps.store.clear(revision)).outcome);
-        if (answer.ok) await this.forgetPhrases(() => this.deps.phrases.clear());
+        if (answer.ok) {
+          await this.forget(
+            () => this.deps.phrases.clear(),
+            () => this.deps.schedules.clear(),
+          );
+        }
         return answer;
       },
     );

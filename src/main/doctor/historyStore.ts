@@ -1,6 +1,6 @@
 /**
- * Where what the doctor remembers is kept (DO-16, ME-06): a file of its own that is sealed for this user of Windows, as the memory is. Nothing is made or read for a user who did
- * not switch it on: the files are read when the doctor first needs them or the page of the settings asks, and a folder is made only when there is something to keep.
+ * Where what the doctor remembers is kept (DO-16, ME-06): a file of its own that is sealed for this user of Windows, as the memory is. Nothing is made for a user who did not switch
+ * it on: a folder is made only when there is something to keep, and a file that is not there is all that is looked for.
  */
 import { randomBytes } from 'node:crypto';
 import {

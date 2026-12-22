@@ -48,6 +48,11 @@ export const RULES = [
   'bg-unusual',
   'bg-heavy',
   'bg-running',
+  'trend-memory',
+  'trend-cpu',
+  'trend-disk',
+  'disk-busy',
+  'gpu-busy',
 ] as const;
 export type RuleId = (typeof RULES)[number];
 

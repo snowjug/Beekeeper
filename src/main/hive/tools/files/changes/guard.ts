@@ -45,7 +45,11 @@ export interface Places {
 }
 
 /** Whether a path is in a place that Guardian protects, by the name that it has and by where the protected places really are (a link can give one a second name). */
-async function isProtected(ops: FileOpsPort, places: Places, path: string): Promise<boolean> {
+export async function isProtected(
+  ops: Pick<FileOpsPort, 'realpath'>,
+  places: Pick<Places, 'protectedPaths'>,
+  path: string,
+): Promise<boolean> {
   const named = places.protectedPaths().filter((place) => win32.isAbsolute(place));
   if (named.some((place) => inside(place, path))) return true;
   for (const place of named) {

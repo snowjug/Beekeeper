@@ -34,7 +34,7 @@ const NO_NAME =
 const ON_SCREEN = /^the\s+(?:open|current|selected|highlighted)\b|\bon\s+(?:the|my)\s+screen\b/;
 const URL = /\bhttps?:|\bwww\./;
 /** A second step ("and email it to Sam") makes it a task, which this command does not do. */
-const SECOND_STEP =
+export const SECOND_STEP =
   /(?:\band|\bthen|,)\s+(?:then\s+)?(?:e-?mail|send|share|save|copy|paste|translate|read|open|print|post|upload)\b/;
 
 const NUMBERED = new RegExp(

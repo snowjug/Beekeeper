@@ -2,6 +2,7 @@ import type { AnyCommandModule } from '../types';
 import { duplicateFilesCommand } from '../tools/duplicateFiles';
 import { organizeFilesCommand, undoFileChangesCommand } from '../tools/organizeFiles';
 import { renameFilesCommand } from '../tools/renameFiles';
+import { searchEverythingCommand } from '../tools/searchEverything';
 import { foundFileCommand, searchFilesCommand } from '../tools/searchFiles';
 import { suggestOrganizeCommand } from '../tools/suggestOrganize';
 import { summarizeDocumentCommand } from '../tools/summarizeDocument';
@@ -16,4 +17,5 @@ export const toolsCommands: readonly AnyCommandModule[] = [
   suggestOrganizeCommand,
   duplicateFilesCommand,
   summarizeDocumentCommand,
+  searchEverythingCommand,
 ];

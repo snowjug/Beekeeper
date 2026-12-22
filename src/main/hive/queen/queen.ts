@@ -60,6 +60,8 @@ export interface QueenDeps {
    * held to that program. Without it no such step can say which program it is about, and each of them asks.
    */
   handlers?: HandlerPort;
+  /** The programs that the name in a rule stands for, so that the rules are held to what may be looked at, as Guardian holds them (GU-05). */
+  programsOf?: (app: string) => readonly string[];
   /**
    * The screen engine, when there is one: with it, and while `enabled` says the user allows it, a task has tools to
    * look at the screen and work it (each asked of Guardian like every other step). Without it, it has none.
@@ -254,11 +256,15 @@ export function createQueen(deps: QueenDeps): Queen {
             : { ui: { reader: deps.drive.windowReader } }),
           // The programs that are never touched are not looked at either: a picture of one is never shown.
           mayLookAt: (window) =>
-            !isOffLimits(deps.settings().guardian, {
-              app: window.app ?? undefined,
-              title: window.title,
-              titleCut: window.titleCut,
-            }),
+            !isOffLimits(
+              deps.settings().guardian,
+              {
+                app: window.app ?? undefined,
+                title: window.title,
+                titleCut: window.titleCut,
+              },
+              deps.programsOf,
+            ),
           sleep: deps.drive.sleep ?? sleep,
           // While passwords and card numbers are hidden from what tasks read, they are painted over on the pictures too (GU-07).
           hideSecrets: () => deps.settings().guardian.hideSecrets,

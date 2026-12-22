@@ -151,8 +151,14 @@ describe('the plug-ins folder on the disk', () => {
     mkdirSync(join(root, 'long'));
     writeFileSync(join(root, 'long', 'plugin.json'), 'x'.repeat(2_001));
     mkdirSync(join(root, 'linked'));
-    symlinkSync(join(root, 'dictionary', 'plugin.json'), join(root, 'linked', 'plugin.json'));
-    symlinkSync(join(root, 'dictionary'), join(root, 'jumped'));
+    // A link to a file needs a privilege on Windows that a user may not have, and a junction needs none: what is checked is that a link is not read.
+    const windows = process.platform === 'win32';
+    symlinkSync(
+      join(root, 'dictionary', windows ? '' : 'plugin.json'),
+      join(root, 'linked', 'plugin.json'),
+      windows ? 'junction' : 'file',
+    );
+    symlinkSync(join(root, 'dictionary'), join(root, 'jumped'), 'junction');
     writeFileSync(join(root, 'a-file'), 'not a folder');
 
     const files = createPluginFiles(root);

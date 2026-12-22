@@ -3,6 +3,7 @@ import {
   documentKind,
   extractText,
   MAX_PART_BYTES,
+  MAX_SLIDES,
 } from '@main/hive/tools/files/summaries/extract';
 import { zipEntries, zipRead } from '@main/hive/tools/files/summaries/zip';
 import { paragraph, wordXml, zipOf } from '../../support/zipFixtures';
@@ -37,6 +38,19 @@ describe('the text of a text file', () => {
     });
     expect(text(Buffer.from('\ufeffcafé', 'utf8'))).toEqual({ ok: true, text: 'café' });
     expect(text(Buffer.from([0x63, 0x61, 0x66, 0xe9]))).toEqual({ ok: true, text: 'café' });
+  });
+
+  it('keeps the words of a text that was read only in part and ends inside a character', () => {
+    const bytes = Buffer.from('\u0915'.repeat(10), 'utf8');
+    expect(extractText('text', bytes.subarray(0, 29), true)).toEqual({
+      ok: true,
+      text: '\u0915'.repeat(9),
+    });
+    // What is not UTF-8 is read as the code page of Windows, cut or not.
+    expect(extractText('text', Buffer.from([0x63, 0x61, 0x66, 0xe9, 0x20]), true)).toEqual({
+      ok: true,
+      text: 'caf\u00e9',
+    });
   });
 
   it('is refused when it has a zero in it, and empty when it says nothing', () => {
@@ -94,6 +108,55 @@ describe('the words of an Office file', () => {
       ok: true,
       text: 'Head\nBody words',
     });
+  });
+
+  it('keep the words after an empty element and after the end mark of a comment', () => {
+    const content =
+      '<office:text><text:tracked-changes text:track-changes="false"/>' +
+      '<text:p><office:annotation office:name="c1"><text:p>A comment.</text:p></office:annotation>First.<office:annotation-end office:name="c1"/></text:p>' +
+      '<text:p>Last.</text:p></office:text>';
+    expect(text(zipOf([{ name: 'content.xml', content }]), 'open-document')).toEqual({
+      ok: true,
+      text: 'First.\nLast.',
+    });
+  });
+
+  it('leave what names no character as it was written', () => {
+    const body = paragraph('a &#xD800; &#55296; &#65; b');
+    const file = zipOf([{ name: 'word/document.xml', content: wordXml(body) }]);
+    expect(text(file, 'word')).toEqual({ ok: true, text: 'a &#xD800; &#55296; A b' });
+  });
+
+  it('are the slides in the order of the presentation, numbered by their place in it', () => {
+    const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
+    const file = zipOf([
+      {
+        name: 'ppt/presentation.xml',
+        content:
+          '<p:presentation><p:sldIdLst><p:sldId id="257" r:id="rId2"/><p:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>',
+      },
+      {
+        name: 'ppt/_rels/presentation.xml.rels',
+        content:
+          '<Relationships><Relationship Id="rId1" Type="x" Target="slides/slide1.xml"/><Relationship Target="/ppt/slides/slide2.xml" Id="rId2"/></Relationships>',
+      },
+      { name: 'ppt/slides/slide1.xml', content: slide('The old plan') },
+      { name: 'ppt/slides/slide2.xml', content: slide('The current plan') },
+    ]);
+    expect(text(file, 'slides')).toEqual({
+      ok: true,
+      text: 'Slide 1:\nThe current plan\n\nSlide 2:\nThe old plan',
+    });
+  });
+
+  it('say when slides were left out', () => {
+    const file = zipOf(
+      Array.from({ length: MAX_SLIDES + 1 }, (_, index) => ({
+        name: `ppt/slides/slide${String(index + 1)}.xml`,
+        content: '<p:sld><a:p><a:r><a:t>x</a:t></a:r></a:p></p:sld>',
+      })),
+    );
+    expect(text(file, 'slides')).toMatchObject({ ok: true, cut: true });
   });
 
   it('take a time that grows with the part, however its tags are broken', () => {

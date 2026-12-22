@@ -424,10 +424,7 @@ describe('UsageCounters: the app that the user said to open for some words (ME-0
     const { counters, store } = setup();
     await kept(store, [on()]);
     const common = 'C:\\ProgramData\\Microsoft\\Windows\\Start Menu\\Programs';
-    const fs = createMemoryFs([
-      `${common}\\Visual Studio Code.lnk`,
-      `${common}\\Code Blocks.lnk`,
-    ]);
+    const fs = createMemoryFs([`${common}\\Visual Studio Code.lnk`, `${common}\\Code Blocks.lnk`]);
     const index = new AppIndex({
       runner: fakeRunner(() => Promise.resolve([])).runner,
       fs,

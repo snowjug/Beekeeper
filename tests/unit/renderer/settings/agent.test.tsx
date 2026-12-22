@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
 import type { ProjectFolderChoice } from '@shared/hive/developer/ipc';
+import type { PluginApproval, PluginRow } from '@shared/hive/plugins/view';
 import { AiSection } from '@renderer/settings/sections/AiSection';
 import { applyPatch } from '@renderer/settings/lib/patch';
 import {
@@ -447,6 +448,109 @@ describe('The limits of a task', () => {
         'option',
       )[0]?.textContent,
     ).toBe('1 minute');
+    h.stop();
+  });
+});
+
+describe('Let tasks use plug-ins', () => {
+  const PLANNING = withAi({ llmProviders: [OLLAMA], agentEnabled: true });
+  const ON = withAi({ llmProviders: [OLLAMA], agentEnabled: true, agentPlugins: true });
+  const weather = (status: 'new' | 'changed' | 'approved'): PluginRow => ({
+    id: 'weather',
+    status,
+    name: 'Weather',
+    description: 'The weather of a town.',
+    hosts: ['api.example.org'],
+    tools: ['today'],
+  });
+  const BROKEN: PluginRow = { id: 'broken', status: 'invalid', problem: 'It has no plugin.json.' };
+
+  /** The main process says what is in the folder, and answers an approval with `approval`, after which it says what `after` says. */
+  async function withFolder(
+    plugins: PluginRow[],
+    approval: PluginApproval = { state: 'approved' },
+    after: PluginRow[] = plugins,
+  ) {
+    let listed = plugins;
+    const h = await startController({
+      view: makeView(ON),
+      handlers: {
+        'plugins:list': () => ({ folder: 'C:\\Users\\Ana\\plugins', plugins: listed }),
+        'plugins:approve': () => {
+          listed = after;
+          return approval;
+        },
+        'plugins:revoke': () => {
+          listed = after;
+          return undefined;
+        },
+        'plugins:openFolder': () => undefined,
+      },
+    });
+    renderWithController(<AiSection />, h.controller);
+    return h;
+  }
+
+  it('is off, asks nothing about the plug-ins while it is, and says that nothing of them runs', async () => {
+    const { h } = await mount(PLANNING);
+
+    const toggle = within(card()).getByRole('switch', { name: 'Let tasks use plug-ins' });
+    expect(toggle).not.toBeChecked();
+    expect(within(card()).getByText(/no program of it runs/)).toBeInTheDocument();
+    expect(within(card()).queryByText('Plug-ins folder')).toBeNull();
+    expect(h.inputsOf('plugins:list')).toEqual([]);
+    h.stop();
+  });
+
+  it('lists them when on, and approves one through the main process by the name of its folder alone', async () => {
+    const user = userEvent.setup();
+    const h = await withFolder([BROKEN, weather('new')], { state: 'approved' }, [
+      BROKEN,
+      weather('approved'),
+    ]);
+
+    expect(await within(card()).findByText('Weather (weather)')).toBeInTheDocument();
+    expect(within(card()).getByText(/Not approved yet\..*api\.example\.org/)).toBeInTheDocument();
+    expect(within(card()).getByText('Cannot be used: It has no plugin.json.')).toBeInTheDocument();
+    expect(within(card()).queryByRole('button', { name: /broken/ })).toBeNull();
+
+    await user.click(within(card()).getByRole('button', { name: 'Approve Weather' }));
+
+    expect(
+      await within(card()).findByRole('button', { name: 'Remove the approval of Weather' }),
+    ).toBeInTheDocument();
+    expect(h.inputsOf('plugins:approve')).toEqual([{ id: 'weather' }]);
+    h.stop();
+  });
+
+  it('says why one was not approved, and opens the folder', async () => {
+    const user = userEvent.setup();
+    const h = await withFolder(
+      [weather('changed')],
+      { state: 'refused', message: 'It was changed while you looked.' },
+      [weather('changed')],
+    );
+
+    await user.click(await within(card()).findByRole('button', { name: 'Approve Weather' }));
+    expect(await within(card()).findByText('It was changed while you looked.')).toBeInTheDocument();
+
+    await user.click(within(card()).getByRole('button', { name: 'Open folder' }));
+    await waitFor(() => expect(h.inputsOf('plugins:openFolder')).toEqual([undefined]));
+    h.stop();
+  });
+
+  it('takes an approval back by the name of the folder, and lists them again', async () => {
+    const user = userEvent.setup();
+    const h = await withFolder([weather('approved')], { state: 'approved' }, [weather('new')]);
+
+    await user.click(
+      await within(card()).findByRole('button', { name: 'Remove the approval of Weather' }),
+    );
+
+    expect(
+      await within(card()).findByRole('button', { name: 'Approve Weather' }),
+    ).toBeInTheDocument();
+    expect(h.inputsOf('plugins:revoke')).toEqual([{ id: 'weather' }]);
     h.stop();
   });
 });

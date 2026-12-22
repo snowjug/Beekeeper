@@ -105,6 +105,7 @@ describe('app.ts puts the everyday tools in', () => {
     expect(summaries).toContain('disk: createNodeProjectDisk(createLazyFileFlagsPort())');
     expect(summaries).toContain('protectedPaths: () => protectedRoots');
     expect(summaries).toContain('isLocal: (path) => fileOps.isLocal(path)');
+    expect(summaries).toContain('resolve: (path) => fileOps.realpath(path)');
     // The model that is chosen is one of the chat that asks it.
     expect(summaries).toContain('models: createSummaryModels({ chat })');
     expect(summaries).toContain('isPrivate: () => privateSession.isOn()');

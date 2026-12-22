@@ -26,6 +26,9 @@ const GAP_PART_WORDS: Readonly<Record<GapPart, string>> = {
   startup: 'the programs that start with Windows',
   services: 'the services of Windows',
   background: 'where the programs in the background run from',
+  activity: 'how busy the drives and the graphics processor are',
+  'drive-activity': 'how busy the drives are',
+  gpu: 'the graphics processor',
 };
 
 const GAP_CODE_WORDS: Readonly<Record<GapCode, string>> = {
@@ -311,6 +314,11 @@ export function describeNoReport(
   }
 }
 
+/** A report that was not to be kept and that Windows would not let the doctor remove: said, never taken for nothing saved. */
+export function describeReportStays(name: string): string {
+  return `The report was not to be kept, but Windows would not let me remove it: delete "${name}" in Documents\\Beekeeper\\Reports yourself.`;
+}
+
 /** Why a fix was not carried out, in words that say that nothing was changed. */
 export function describeRefusal(refusal: ApplyRefusal, status?: ProposalStatus): string {
   switch (refusal) {
@@ -402,6 +410,11 @@ export function describeApplied(fix: AppliedFix): { text: string; note: string }
         : `${title}: done.`;
     lines.push(done);
     note = fix.completion === 'already' ? 'it had already ended' : 'done';
+    if (fix.uncovered === true) {
+      lines.push(
+        'It has more processes than Beekeeper closes at once, so some of them may still be running.',
+      );
+    }
   }
   if (fix.verify !== null) {
     const said = describeVerify(fix.verify);

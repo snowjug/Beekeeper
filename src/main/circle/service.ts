@@ -97,8 +97,6 @@ export interface CircleSessionRecord {
 
 const JPEG_QUALITY = 90;
 const MAX_TEXT_FOR_URL = 1000;
-/** How many of the readings of a capture are kept to find what must not be sent: a label read once stays one. */
-const KEPT_READINGS = 20;
 
 function assertRect(rect: Rect, geometry: OverlayGeometry): Rect {
   const crop = selectionToCrop(rect, geometry);
@@ -117,7 +115,8 @@ export class CircleService {
   private ocrAbort: AbortController | null = null;
   private aiAbort: AbortController | null = null;
   private translateAbort: AbortController | null = null;
-  private readings: Array<OcrResultDto['lines']> = [];
+  /** The words that any reading of this capture showed to be secret: they stay held back, whatever is read after. */
+  private readonly secrets = new Set<string>();
 
   constructor(private readonly deps: CircleServiceDeps) {}
 
@@ -167,7 +166,7 @@ export class CircleService {
     this.ocrAbort = null;
     this.stopAi();
     this.stopTranslate();
-    this.readings = [];
+    this.secrets.clear();
     if (this.session) this.deps.store.delete(this.session.id);
     this.session = null;
   }
@@ -192,7 +191,7 @@ export class CircleService {
         failureForLog(error),
       );
     }
-    const held = sensitivePieces(pieces, this.readings.flatMap(secretsOfReading));
+    const held = sensitivePieces(pieces, this.secrets);
     const sent = pieces.filter((_, index) => !held.has(index));
     if (sent.length === 0) {
       return {
@@ -350,7 +349,7 @@ export class CircleService {
 
   private remember(record: CircleSessionRecord, reading: OcrResultDto): void {
     if (this.session !== record) return;
-    this.readings = [...this.readings.slice(1 - KEPT_READINGS), reading.lines];
+    for (const word of secretsOfReading(reading.lines)) this.secrets.add(word);
   }
 
   private cropOf(record: CircleSessionRecord, selection: Rect): CircleImage {

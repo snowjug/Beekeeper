@@ -1,6 +1,6 @@
 import { screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, describe, expect, it, vi } from 'vitest';
 import type { HotkeySetResult } from '@shared/ipc/types';
 import { HotkeysSection } from '@renderer/settings/sections/HotkeysSection';
 import {
@@ -14,6 +14,8 @@ import {
 } from './support';
 
 afterEach(clearToasts);
+// The recorder keeps the releases of a combination from the page for 600 ms after it; the file ends after that, so that no timer of it runs once the page is gone ("window is not defined").
+afterAll(() => new Promise((resolve) => setTimeout(resolve, 700)));
 
 async function mount(handlers: Handlers = {}, configure?: Parameters<typeof makeView>[0]) {
   const h = await startController({ view: makeView(configure), handlers });

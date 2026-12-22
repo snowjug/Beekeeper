@@ -224,6 +224,11 @@ export interface HistoryService {
   noteTask(id: string, task: HistoryTask | null): boolean;
   /** Newest first. */
   list(query?: string, limit?: number): HistoryEntry[];
+  /**
+   * Throws `StoreLockedError` while the file of the history cannot be read (a program has it open): what `list` gives then is the empty document that stands for it. A service that has no
+   * such file has no such call.
+   */
+  assertReadable?(): void;
   clear(): number;
 }
 

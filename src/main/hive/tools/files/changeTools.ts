@@ -316,7 +316,11 @@ export function createFileChangeTools(
         );
         // A step that did not do all of it did not work: the task and the log do not call it done, and the task shows what the card says.
         const whole =
-          outcome.ok && outcome.moved > 0 && outcome.failed === 0 && outcome.stoppedBy === null;
+          outcome.ok &&
+          outcome.moved > 0 &&
+          outcome.failed === 0 &&
+          outcome.shut === undefined &&
+          outcome.stoppedBy === null;
         return { cards: [card], ...(whole ? {} : { failed: true }) };
       },
     ),

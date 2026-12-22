@@ -7,28 +7,37 @@ import { spawn, spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import {
   copyFileSync,
+  existsSync,
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
+  readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
 import { ERRORS } from '@shared/hive/doctor/errors';
+import { emptyHistory, localDay, withHelped, withSeen } from '@shared/hive/doctor/history';
 import { SERVICES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { judge } from '@shared/hive/doctor/verify';
+import { withLook } from '@shared/hive/doctor/trends';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
+import { createHistoryStore } from '@main/doctor/historyStore';
 import { createLiveSampler } from '@main/doctor/live';
 import { createSampler } from '@main/doctor/monitor';
 import { createProgramPolicy } from '@main/doctor/policy';
+import { createReportStore } from '@main/doctor/reportStore';
+import { createTrendStore } from '@main/doctor/trendStore';
 import { taskScope } from '@main/hive/doctor/proposals';
 import { createDoctorService } from '@main/hive/doctor/service';
+import { createLazyDrivePort } from '@main/system/drives';
 import { defaultExecFile } from '@main/system/exec';
 import { createPowerShellRunner } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../unit/support/doctorScriptDriver';
@@ -43,6 +52,13 @@ import { startThrowawayWindow, type ThrowawayWindow } from './support/throwawayW
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
 const GIB = 1024 ** 3;
 const signal = new AbortController().signal;
+
+/** The key of a sealed folder is kept as it is here: what Windows would seal it with needs Electron. */
+const unsealedSecret = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text: string) => Buffer.from(text, 'utf8'),
+  decryptString: (sealed: Buffer) => sealed.toString('utf8'),
+};
 
 describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () => {
   const runner = createPowerShellRunner({
@@ -168,7 +184,12 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(probes?.lookup?.ms).toBeGreaterThanOrEqual(0);
     expect(probes?.fetch?.result, 'the page was not the one that was expected').toBe('ok');
     expect(probes?.fetch?.ms).toBeGreaterThanOrEqual(0);
-    // A router that is asked four times (one that does not answer a ping says so, and is no fault); none when the PC has no way out to ask through.
+    // A router that is asked four times (one that does not answer a ping says so, and is no fault). It is the router of the way that Windows uses (GetBestInterface): a PC with a real
+    // adapter that is up, has an address from a network and a way out has one.
+    const wayOut = reading.data.adapters.some(
+      (one) => one.up && one.gateway && one.address === 'assigned',
+    );
+    if (wayOut) expect(probes?.router?.sent, 'no router was found for the way out').toBe(4);
     if (probes?.router !== null && probes?.router !== undefined) {
       expect(probes.router.sent).toBe(4);
       expect(probes.router.lost).toBeLessThanOrEqual(4);
@@ -623,12 +644,118 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(look.systemDrive?.totalBytes).toBeGreaterThan(GIB);
   });
 
+  // DO-11: the record of the real figures, written to a real folder of Windows and removed from it. The key is not sealed by Windows here (there is no Electron in this run).
+  it('[DO-11] keeps ten minutes of the real figures of this PC in a folder of its own, reads them back and removes the folder', async () => {
+    const dir = join(tmpdir(), `beekeeper-trends-${randomUUID()}`);
+    const store = createTrendStore({
+      dir,
+      secret: unsealedSecret,
+      enabled: () => true,
+      isPrivate: () => false,
+      days: () => 7,
+      now: Date.now,
+      logger: silentLogger,
+    });
+    try {
+      const sample = createSampler();
+      await sample();
+      await new Promise((resolve) => setTimeout(resolve, 1000));
+      const { cpuPercent, memory, systemDrive } = await sample();
+      const bucket = withLook(
+        null,
+        {
+          cpuPercent,
+          memoryPercent: (memory.usedBytes / memory.totalBytes) * 100,
+          drive: systemDrive,
+        },
+        Date.now(),
+      );
+
+      await store.add(bucket, store.ticket(), () => true);
+
+      expect(store.read()?.buckets).toEqual([bucket]);
+      expect(bucket.cpuLooks).toBe(1);
+      expect(bucket.size).toBeGreaterThan(GIB);
+      expect(readFileSync(join(dir, 'memory.bin'), 'utf8')).not.toContain('memoryHigh');
+      await store.forget();
+      expect(existsSync(dir)).toBe(false);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+
   it('[UX-14] reads the figures of the health view from the real PC', async () => {
     const health = await createLiveSampler()();
     expect(health.cpuPercent).toBeGreaterThanOrEqual(0);
     expect(health.memory.totalBytes).toBe(totalmem());
     expect(health.systemDrive?.totalBytes).toBeGreaterThan(GIB);
     expect(health.uptimeSeconds).toBeGreaterThan(0);
+  });
+
+  // DO-15: a report is a new file of a folder of Beekeeper's inside Documents (a folder of the test's own here), never over one that is there and never through a junction.
+  it('[DO-15] writes a report as a new file, keeps one of the same name, and writes nothing through a junction', async () => {
+    const documents = mkdtempSync(join(tmpdir(), 'beekeeper-documents-'));
+    try {
+      const drives = createLazyDrivePort();
+      // Windows itself says that the drive of this folder is a disk of this PC (GetDriveTypeW).
+      expect(await drives.kindOf(parse(documents).root)).toBe('local');
+      const store = createReportStore({ documents: () => documents, drives });
+      const guard = { signal, mayWrite: () => Promise.resolve(true) };
+      const reports = join(documents, 'Beekeeper', 'Reports');
+
+      expect(await store.save('report.md', '# first\n', guard)).toBe(join(reports, 'report.md'));
+      expect(await store.save('report.md', '# second\n', guard)).toBe(
+        join(reports, 'report (2).md'),
+      );
+      expect(readFileSync(join(reports, 'report.md'), 'utf8')).toBe('# first\n');
+      expect(store.remote?.()).toBe(false);
+
+      rmSync(reports, { recursive: true });
+      const elsewhere = join(documents, 'elsewhere');
+      mkdirSync(elsewhere);
+      symlinkSync(elsewhere, reports, 'junction');
+      await expect(store.save('report.md', '# third\n', guard)).rejects.toThrow('is a link');
+      expect(readdirSync(elsewhere)).toEqual([]);
+    } finally {
+      rmSync(documents, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
+  // DO-16 and ME-06: what the doctor remembers, in a folder of the test's own on a real drive of Windows. The key is not sealed by Windows here (there is no Electron in this run).
+  it('[DO-16] keeps what was found and what helped sealed on the disk, reads it back, and forgets it', async () => {
+    const dir = join(tmpdir(), `beekeeper-history-${randomUUID()}`);
+    const open = () =>
+      createHistoryStore({
+        dir,
+        secret: unsealedSecret,
+        enabled: () => true,
+        isPrivate: () => false,
+        logger: silentLogger,
+      });
+    const now = Date.now();
+    try {
+      const written = await open().record((current) => {
+        const seen = withSeen(current, ['memory-full'], now) ?? current;
+        const next = withHelped(
+          seen,
+          { rules: ['memory-full'], kind: 'close-app', program: 'bkremembered' },
+          now,
+        );
+        return { kind: 'write', next: next ?? seen, result: null };
+      });
+      expect(written).toEqual({ ok: true, result: null });
+      for (const file of readdirSync(dir)) {
+        expect(readFileSync(join(dir, file), 'latin1')).not.toContain('bkremembered');
+      }
+
+      const store = open();
+      expect(store.view().value.seen).toEqual([{ rule: 'memory-full', day: localDay(now) }]);
+      expect(store.view().value.helped.map((entry) => entry.program)).toEqual(['bkremembered']);
+      expect(await store.forgetAll()).toEqual({ ok: true, result: undefined });
+      expect(open().view().value).toEqual(emptyHistory());
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 
   /** A copy of the runtime of this test under a name of its own, holding `bytes` of memory until it is ended. */
@@ -649,20 +776,51 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       { windowsHide: true, stdio: ['ignore', 'pipe', 'ignore'] },
     );
     const ended = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-    await new Promise<void>((resolve, reject) => {
-      child.stdout.once('data', () => resolve());
-      child.once('exit', () => reject(new Error('the holder ended at once')));
-    });
+    const discard = (): void =>
+      rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        child.stdout.once('data', () => resolve());
+        child.once('error', reject);
+        child.once('exit', () => reject(new Error('the holder ended at once')));
+      });
+    } catch (error) {
+      // Nothing of a holder that did not come up stays behind (c-cor 115233 F2).
+      child.kill();
+      discard();
+      throw error;
+    }
     return {
       name,
       pid: child.pid ?? 0,
       stop: async () => {
         child.kill();
         await ended;
-        rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+        discard();
       },
     };
   }
+
+  // DO-02: the drives are measured from their own counters; a virtual PC often has no counters of a graphics processor, which is said and is not a failure.
+  it('[DO-02] measures over a moment how busy the drives of this PC were, with their letters, and the graphics processor, or says that it could not', async () => {
+    const reading = await collectors.activity(signal);
+    if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+    const { windowMs, disks, gpu, gaps } = reading.data;
+    expect(windowMs).toBeGreaterThan(500);
+    const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
+    expect(disks?.flatMap((disk) => disk.drives)).toContain(system);
+    for (const { busyPercent } of disks ?? []) {
+      expect(busyPercent).toBeGreaterThanOrEqual(0);
+      expect(busyPercent).toBeLessThanOrEqual(100);
+    }
+    if (gpu === null) {
+      expect(gaps).toEqual([{ part: 'gpu', code: 'unavailable' }]);
+    } else {
+      expect(gaps).toEqual([]);
+      expect(gpu.percent).toBeGreaterThanOrEqual(0);
+      expect(gpu.percent).toBeLessThanOrEqual(100);
+    }
+  }, 120_000);
 
   it('[DO-06] names a program that holds a lot of memory, with what it holds, and that it has no window', async () => {
     const held = await holder(GIB);
@@ -720,18 +878,26 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   // DO-10: the table of the errors is written by hand: a number that Windows does not know would be an invented one.
   it('[DO-10] explains only system error numbers that Windows knows', () => {
     const codes = ERRORS.filter((entry) => entry.space === 'win32').map((entry) => entry.code);
-    const done = spawnSync(
-      WINDOWS_POWERSHELL,
-      [
-        ...WINDOWS_POWERSHELL_FLAGS,
-        '-Command',
-        `@(${codes.join(',')}) | ForEach-Object { if ((New-Object System.ComponentModel.Win32Exception -ArgumentList $_).Message -like 'Unknown error*') { $_ } }`,
-      ],
-      { encoding: 'utf8', timeout: 90_000 },
-    );
+    // One that no table knows, to show that the lookup can say no.
+    const unknown = 999_999;
+    // Windows is asked for the text itself: the codes of the internet functions (12000 to 12175) are in the table of wininet.dll, not in that of the system (c-cor 115233 F1).
+    const lookup = [
+      `Add-Type -Namespace BkTest -Name Messages -MemberDefinition '[DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern IntPtr LoadLibraryExW(string name, IntPtr file, uint flags); [DllImport("kernel32.dll", CharSet = CharSet.Unicode)] public static extern int FormatMessageW(uint flags, IntPtr source, uint id, uint language, System.Text.StringBuilder buffer, int size, IntPtr arguments);'`,
+      `$inet = [BkTest.Messages]::LoadLibraryExW('wininet.dll', [IntPtr]::Zero, 0x802)`,
+      `foreach ($code in @(${[...codes, unknown].join(',')})) {`,
+      `  $text = New-Object System.Text.StringBuilder 1024`,
+      `  $found = [BkTest.Messages]::FormatMessageW(0x1200, [IntPtr]::Zero, $code, 0, $text, 1024, [IntPtr]::Zero) -gt 0`,
+      `  if (-not $found -and $code -ge 12000 -and $code -le 12175) { $found = [BkTest.Messages]::FormatMessageW(0xA00, $inet, $code, 0, $text, 1024, [IntPtr]::Zero) -gt 0 }`,
+      `  if (-not $found) { $code }`,
+      `}`,
+    ].join('\n');
+    const done = spawnSync(WINDOWS_POWERSHELL, [...WINDOWS_POWERSHELL_FLAGS, '-Command', lookup], {
+      encoding: 'utf8',
+      timeout: 90_000,
+    });
     expect(done.status, done.stderr).toBe(0);
     expect(codes.length).toBeGreaterThan(50);
-    expect(done.stdout.trim()).toBe('');
+    expect(done.stdout.trim()).toBe(unknown.toString());
   }, 120_000);
 
   it('[DO-12] every finding of a check of the real PC stands on records that are in it', async () => {

@@ -51,10 +51,10 @@ describe.skipIf(!enabled)(
       mkdirSync(join(root, 'src'), { recursive: true });
       mkdirSync(outside);
       writeFileSync(join(root, 'src', 'price.ts'), 'export const price = 1;\n');
-      writeFileSync(join(outside, 'secret.txt'), 'not of the project\n');
+      writeFileSync(join(outside, 'other.txt'), 'not of the project\n');
       writeFileSync(join(root, 'hidden.txt'), 'out of sight\n');
       execFileSync('attrib', ['+h', join(root, 'hidden.txt')]);
-      linkSync(join(outside, 'secret.txt'), join(root, 'twin.txt'));
+      linkSync(join(outside, 'other.txt'), join(root, 'twin.txt'));
       symlinkSync(outside, join(root, 'linked'), 'junction');
     });
 
@@ -79,7 +79,8 @@ describe.skipIf(!enabled)(
         ok: true,
         lines: ['export const price = 1;'],
       });
-      expect(await read(['linked', 'secret.txt'])).toEqual({ ok: false, reason: 'link' });
+      // Not a name that says it holds a secret: that is refused by the name alone, before the disk is asked.
+      expect(await read(['linked', 'other.txt'])).toEqual({ ok: false, reason: 'link' });
       expect(await read(['hidden.txt'])).toEqual({ ok: false, reason: 'hidden' });
       expect(await read(['twin.txt'])).toEqual({ ok: false, reason: 'hard-link' });
     });
@@ -87,7 +88,7 @@ describe.skipIf(!enabled)(
     it('[AG-07] tells a junction from a folder, and a file from another, by what Windows says of them', async () => {
       const junction = await disk.facts(join(root, 'linked'));
       const file = await disk.facts(join(root, 'src', 'price.ts'));
-      const other = await disk.facts(join(outside, 'secret.txt'));
+      const other = await disk.facts(join(outside, 'other.txt'));
 
       expect(junction?.kind).toBe('link');
       expect(file).toMatchObject({ kind: 'file', links: 1, hidden: false, placeholder: false });

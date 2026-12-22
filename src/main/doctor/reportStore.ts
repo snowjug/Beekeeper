@@ -4,8 +4,9 @@
  * right before the file is made and once it is written (c-sec 075047 F1), since the folder is looked at first and a stop or read-only mode can come meanwhile.
  */
 import { lstat, mkdir, open, rm } from 'node:fs/promises';
-import { join } from 'node:path';
-import type { ReportStore } from '../hive/doctor/ports';
+import { basename, join, win32 } from 'node:path';
+import { ReportStays, type ReportStore } from '../hive/doctor/ports';
+import type { DriveKind, DrivePort } from '../system/drives';
 
 /** How many reports of one name may be there: more is a mistake of something else. */
 const MAX_SAME_NAME = 20;
@@ -44,11 +45,41 @@ export interface ReportStoreDeps {
   /** The folder of the user's documents, asked at every use. */
   documents: () => string;
   files?: ReportFiles;
+  /** What kind of drive a root is, so that a mapped network drive is said to be one (c-win 085514 F2). */
+  drives?: DrivePort;
+  sleep?: (milliseconds: number) => Promise<void>;
 }
+
+/** Windows holds a new file for a moment while an antivirus or OneDrive reads it: the waits grow, to about a second in all, as the sealed documents wait. */
+const RETRY_DELAYS_MS = [20, 40, 80, 160, 320, 320] as const;
+const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
 export function createReportStore(deps: ReportStoreDeps): ReportStore {
   const folder = (): string => join(deps.documents(), 'Beekeeper', 'Reports');
   const files = deps.files ?? DISK_REPORT_FILES;
+  const sleep =
+    deps.sleep ?? ((milliseconds) => new Promise<void>((done) => setTimeout(done, milliseconds)));
+  // What kind of drive Documents is on: asked at the start and at every question, since the question is asked at once.
+  let drive: DriveKind = 'unknown';
+  const lookAtDrive = (): void => {
+    void deps.drives?.kindOf(win32.parse(folder()).root).then((kind) => (drive = kind));
+  };
+  lookAtDrive();
+
+  /** Removes a file of the store, again while Windows holds it; a file that stays is told, never taken for one that is gone (c-sec 094625 F1, c-win 085514 F1). */
+  async function remove(path: string): Promise<void> {
+    for (let attempt = 0; ; attempt += 1) {
+      try {
+        await files.remove(path);
+        return;
+      } catch (error) {
+        const code = (error as NodeJS.ErrnoException).code ?? '';
+        const delay = RETRY_DELAYS_MS[attempt];
+        if (!RETRYABLE.has(code) || delay === undefined) throw new ReportStays(basename(path));
+        await sleep(delay);
+      }
+    }
+  }
 
   /** Writes the file that was just made, and leaves nothing of it when it could not be written whole. */
   async function fill(
@@ -62,20 +93,25 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
       await file.close();
     } catch (error) {
       await file.close().catch(() => undefined);
-      await files.remove(path).catch(() => undefined);
+      await remove(path);
       throw error;
     }
   }
 
   return {
     folder,
+    remote: () => {
+      lookAtDrive();
+      return drive === 'remote';
+    },
     async save(name, text, guard) {
       const mayWrite = async (): Promise<boolean> =>
         !guard.signal.aborted && (await guard.mayWrite()) && !guard.signal.aborted;
       if (!(await mayWrite())) return null;
       const reports = folder();
-      await files.mkdir(reports);
+      // Each folder is looked at before anything is made in it, so that nothing is made through a link (c-win 085514 F3).
       for (const part of [join(deps.documents(), 'Beekeeper'), reports]) {
+        await files.mkdir(part);
         const found = await files.lstat(part);
         if (found.isSymbolicLink() || !found.isDirectory()) {
           throw new Error(
@@ -100,11 +136,11 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
         try {
           await fill(file, path, text, guard.signal);
         } catch (error) {
-          if (guard.signal.aborted) return null;
+          if (guard.signal.aborted && !(error instanceof ReportStays)) return null;
           throw error;
         }
         if (!(await mayWrite())) {
-          await files.remove(path);
+          await remove(path);
           return null;
         }
         return path;
