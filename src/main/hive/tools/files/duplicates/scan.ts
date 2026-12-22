@@ -171,6 +171,8 @@ export async function scanForCopies(
    * found: nothing under it is listed then. It is the last look before the listing, so it checks all of it.
    */
   const unseenAbove = async (folder: string): Promise<LeftAlone | null> => {
+    // The folder that was asked for, where it really is (it may be reached through a link): hidden or not it is looked in, but never fetched.
+    if ((await env.ops.facts(rootReal))?.placeholder === true) return 'placeholder';
     let path = root;
     for (const part of win32.relative(root, win32.dirname(folder)).split('\\')) {
       if (part === '') continue;
@@ -226,6 +228,13 @@ export async function scanForCopies(
       const real = here === null ? null : await env.ops.realpath(path);
       if (real === null || !samePath(real, rootReal)) return 'unreadable';
       listed = rootReal;
+      // The folder that is listed is looked at as the one that was asked for is: hidden or not it is listed, but not when it is only in the cloud, nor when it is a link itself by now.
+      const there = await env.ops.facts(listed);
+      if (there?.kind === 'other') return 'unreadable';
+      if (there?.placeholder === true) {
+        count('placeholder');
+        continue;
+      }
     }
     const names = await env.ops.names(listed);
     if (names === null) {

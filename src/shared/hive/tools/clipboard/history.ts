@@ -70,22 +70,24 @@ export function mergeKept(
     ),
     ...disk.filter((entry) => !inMemory.has(entry.text)),
   ];
-  const kept = [...expireItems(both, now, limits)];
+  const alive = expireItems(both, now, limits);
+  const overBudget = new Set(
+    alive
+      .filter((entry) => entry.pinned)
+      .sort((a, b) => Number(pinnedOnDisk.has(b.text)) - Number(pinnedOnDisk.has(a.text)))
+      .slice(limits.pinned),
+  );
+  const demoted = alive.map((entry) =>
+    overBudget.has(entry) ? { ...entry, pinned: false } : entry,
+  );
+  // The pins over the limit, and what is too old without them, go before room is made: neither takes the room of a copy that stays.
+  const kept = [...expireItems(demoted, now, limits)];
   while (kept.length > limits.items) {
     const oldest = kept.findLastIndex((entry) => !entry.pinned);
     if (oldest < 0) break;
     kept.splice(oldest, 1);
   }
-  const overBudget = new Set(
-    kept
-      .filter((entry) => entry.pinned)
-      .sort((a, b) => Number(pinnedOnDisk.has(b.text)) - Number(pinnedOnDisk.has(a.text)))
-      .slice(limits.pinned),
-  );
-  const demoted = kept.map((entry) =>
-    overBudget.has(entry) ? { ...entry, pinned: false } : entry,
-  );
-  return [...expireItems(demoted, now, limits)];
+  return kept;
 }
 
 /** What was copied more than a day ago is dropped, and a pinned item after a week. The very same list when nothing is. */

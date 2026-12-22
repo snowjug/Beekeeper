@@ -196,10 +196,19 @@ function slideOrder(bytes: Buffer, entries: readonly ZipEntry[]): string[] | nul
     const target = attributeOf(tag, 'Target');
     if (id !== undefined && target !== undefined) targets.set(id, partNamed(target));
   }
-  // The list of the slides is in the namespace of the presentation itself; its sections name them again, by number alone, in another.
-  const own = /<((?:[\w.-]+:)?)presentation[\s/>]/.exec(presentation)?.[1] ?? '';
+  // The list of the slides is in the namespace of the presentation itself, whatever prefix stands for it; its sections name them again, by number alone, in another.
+  const spaces = new Map<string, string>();
+  for (const [, prefix = '', quoted, single] of presentation.matchAll(
+    /\sxmlns(?::([\w.-]+))?\s*=\s*(?:"([^"]*)"|'([^']*)')/g,
+  )) {
+    if (!spaces.has(prefix)) spaces.set(prefix, quoted ?? single ?? '');
+  }
+  // A prefix that is bound to nothing stands for itself.
+  const spaceOf = (prefix: string): string =>
+    spaces.get(prefix.slice(0, -1)) ?? `unbound ${prefix}`;
+  const own = spaceOf(/<((?:[\w.-]+:)?)presentation[\s/>]/.exec(presentation)?.[1] ?? '');
   const parts = [...presentation.matchAll(/<((?:[\w.-]+:)?)sldId\b[^<>]*>/g)]
-    .filter((match) => match[1] === own)
+    .filter((match) => spaceOf(match[1] ?? '') === own)
     .map(([tag]) => targets.get(attributeOf(tag, '[\\w.-]+:id') ?? '') ?? '');
   return parts.length === 0 ? null : parts;
 }

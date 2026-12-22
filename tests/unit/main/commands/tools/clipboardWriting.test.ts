@@ -221,16 +221,20 @@ describe('the words that the checklist of TO-05 says to type', () => {
   const doc = readFileSync(join(process.cwd(), 'docs', 'WINDOWS-VERIFICATION.md'), 'utf8');
   const start = doc.indexOf('### TO-05:');
   const section = doc.slice(start, doc.indexOf('\n### ', start + 5));
-  const spans = [...section.matchAll(/`([^`\n]+)`/g)]
-    .map((match) => match[1] ?? '')
-    .filter((span) => /^(?:summari[sz]e|make|translate|fix)\b/.test(span));
 
-  it('are all this command, a bare item number after the list', () => {
-    expect(spans.length).toBeGreaterThan(5);
-    for (const span of spans) {
-      const bareItem = /\bitem\b/.test(span) && !span.includes('clipboard');
-      expect(idFor(span, bareItem ? LIST : []), span).toBe('clipboard-writing');
+  // Said one after another, as the checklist says them: a bare item number counts only right after the list was shown (c-docs 174500 F4).
+  it('are all this command, said in the order of the checklist', () => {
+    const turns: ConversationTurn[] = [];
+    let asked = 0;
+    for (const [, span = ''] of section.matchAll(/`([^`\n]+)`/g)) {
+      const id = idFor(span, turns);
+      if (/^(?:summari[sz]e|make|translate|fix)\b/.test(span)) {
+        expect(id, span).toBe('clipboard-writing');
+        asked += 1;
+      }
+      if (id !== null) turns.push(turn(id, span));
     }
+    expect(asked).toBeGreaterThan(5);
   });
 });
 

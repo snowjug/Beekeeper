@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { matchesName, type FileQuery } from '@shared/hive/tools/fileQuery';
 import type { ChatRequest } from '@main/ai/chat';
@@ -392,6 +392,31 @@ describe('the asking of the model', () => {
     };
     expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'off' });
     expect(w.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+  });
+
+  it('refuses a document whose permission was taken back while it was being read or waited to be asked for, though it is given again', async () => {
+    const w = world();
+    const facts = w.disk.facts.bind(w.disk);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(w.disk, 'facts').mockImplementationOnce(async (path) => {
+      await held;
+      return facts(path);
+    });
+    const revoke = (): void => {
+      w.state.hold = 'off';
+      w.summaries.refresh();
+      w.state.hold = null;
+      w.summaries.refresh();
+    };
+    const preparing = w.summaries.prepare(`${DOWNLOADS}\\notes.txt`, signal);
+    revoke();
+    release();
+    await expect(preparing).resolves.toEqual({ ok: false, reason: 'off' });
+    const made = await prepared(w);
+    revoke();
+    expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'off' });
+    expect(w.sent).toEqual([]);
   });
 
   it('sends nothing of a private session once it has ended, though another began', async () => {

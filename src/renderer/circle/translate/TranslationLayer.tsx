@@ -234,18 +234,20 @@ export function TranslationBar() {
   const drawn = translate.status === 'done' ? translate.drawn : undefined;
   const boxes = drawn?.boxes;
   const place = drawn?.bar;
+  const hidden = translate.status === 'done' && translate.hidden;
+  const crowded = hidden ? 0 : onlyInResults(drawn);
   // The results that had the focus are gone: the bar that takes their place takes it.
   useEffect(() => {
     if (shown) toggle.current?.focus();
   }, [shown]);
+  // Measured again when what it says changes: the notice of pieces left out can make it larger, or wrap it.
   useLayoutEffect(() => {
     if (!bar.current || !boxes) return;
     const { width, height } = bar.current.getBoundingClientRect();
     const viewport = { width: window.innerWidth, height: window.innerHeight };
     controller.translationBarPlaced(boxes, placeBar({ width, height }, boxes, viewport));
-  }, [controller, shown, boxes]);
+  }, [controller, shown, boxes, crowded, hidden]);
   if (!shown || translate.status !== 'done') return null;
-  const crowded = translate.hidden ? 0 : onlyInResults(drawn);
   return (
     <div
       ref={bar}

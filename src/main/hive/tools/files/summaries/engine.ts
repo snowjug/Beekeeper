@@ -115,6 +115,8 @@ export interface PreparedSummary {
   /** It was made in a private session: nothing is done with it once that session is over. */
   private: boolean;
   session: number;
+  /** How many changes had found a permission taken back when its preparing began: one more, and nothing is done with it. */
+  since: number;
 }
 
 export interface Summary {
@@ -188,6 +190,11 @@ const INSTRUCTIONS = [
 export function createSummaries(deps: SummariesDeps): Summaries {
   /** Which private session is on, counted by their ends. */
   let session = 0;
+  /** The changes that found the permission taken back, and why the last one did: what began before one is not made, though it is given again. */
+  let withdrawals = 0;
+  let withdrawnAs: SummaryRefusal | null = null;
+  const withdrawnSince = (since: number): SummaryRefusal | null =>
+    withdrawals === since ? null : withdrawnAs;
 
   const whereOf = (path: string): string => {
     const root = deps.roots().find((candidate) => inside(candidate, path));
@@ -205,7 +212,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
 
   /** Why a prepared summary may not be asked for now: the switch, Guardian's permission, its private session and, for a model in the cloud, the cloud switch and read-only mode. */
   const barred = (prepared: PreparedSummary): SummaryRefusal | null => {
-    const reason = deps.hold();
+    const reason = deps.hold() ?? withdrawnSince(prepared.since);
     if (reason !== null) return reason;
     if (prepared.private && (session !== prepared.session || !deps.isPrivate())) {
       return 'session-ended';
@@ -270,12 +277,16 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (reason !== null) return refused(reason);
       const privately = deps.isPrivate();
       const began = session;
+      const since = withdrawals;
       const name = win32.basename(path);
       const kind: DocumentKind | null = documentKind(name);
       if (kind === null) return refused('unsupported');
       const limits = kind === 'text' || kind === 'html' ? TEXT_LIMITS : PACKAGE_LIMITS;
-      const read = await readDocument(deps, path, limits, signal, () => deps.hold() === null);
-      if (!read.ok) return refused(deps.hold() ?? read.why);
+      const held = (): boolean => deps.hold() === null && withdrawnSince(since) === null;
+      const read = await readDocument(deps, path, limits, signal, held);
+      const gone = deps.hold() ?? withdrawnSince(since);
+      if (gone !== null) return refused(gone);
+      if (!read.ok) return refused(read.why);
       const extracted = extractText(kind, read.bytes, read.cut);
       if (!extracted.ok) {
         return refused(extracted.why === 'unreadable' ? 'bad-format' : extracted.why);
@@ -324,6 +335,7 @@ export function createSummaries(deps: SummariesDeps): Summaries {
           },
           private: privately,
           session: began,
+          since,
         },
       };
     },
@@ -399,7 +411,14 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       };
     },
 
-    refresh: lookAgain,
+    refresh() {
+      const reason = deps.hold();
+      if (reason !== null) {
+        withdrawals += 1;
+        withdrawnAs = reason;
+      }
+      lookAgain();
+    },
 
     endPrivateSession() {
       session += 1;

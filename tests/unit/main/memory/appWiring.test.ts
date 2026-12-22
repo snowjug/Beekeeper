@@ -93,7 +93,7 @@ describe('app.ts puts the memory in', () => {
     expect(service?.queen).toContain('active: () => queen?.port.active() ?? false');
   });
 
-  it('tells the assistant whether a confirmation waits, counts down or runs, a window of the workflows is open, a file of the palette is opening or a change is being put back, so that a stop is not given to the memory while one does: a restart that counts down is ended by it, and so are the window (c-sec 142849 F1), the opening (TO-01) and the putting back (c-cor 063119 F1)', () => {
+  it('tells the assistant whether a confirmation waits, counts down or runs, a window of the workflows is open, a change is being put back or the palette is opening a file (c-wire 171411 F1), so that a stop is not given to the memory while one does: a restart that counts down is ended by it, and so are the window (c-sec 142849 F1) and the putting back (c-cor 063119 F1)', () => {
     const [service] = givenTo('AssistantService');
     expect(service?.stoppable?.replace(/\s+/g, ' ')).toBe(
       "() => confirmations.activeCount() > 0 || workflows.stoppable() || paletteOpening() || rollback.list().some((one) => one.state === 'undoing')",

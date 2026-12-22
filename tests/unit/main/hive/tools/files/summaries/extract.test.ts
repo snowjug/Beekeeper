@@ -159,6 +159,28 @@ describe('the words of an Office file', () => {
     });
   });
 
+  it('are read in the order of the list, whatever prefixes stand for the namespace of the presentation', () => {
+    const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
+    const main = 'http://schemas.openxmlformats.org/presentationml/2006/main';
+    const file = zipOf([
+      {
+        name: 'ppt/presentation.xml',
+        content: `<p:presentation xmlns:p="${main}" xmlns:q="${main}"><p:sldIdLst><q:sldId id="257" r:id="rId2"/><q:sldId id="256" r:id="rId1"/></p:sldIdLst></p:presentation>`,
+      },
+      {
+        name: 'ppt/_rels/presentation.xml.rels',
+        content:
+          '<Relationships><Relationship Id="rId1" Type="x" Target="slides/slide1.xml"/><Relationship Id="rId2" Type="x" Target="slides/slide2.xml"/></Relationships>',
+      },
+      { name: 'ppt/slides/slide1.xml', content: slide('The old plan') },
+      { name: 'ppt/slides/slide2.xml', content: slide('The current plan') },
+    ]);
+    expect(text(file, 'slides')).toEqual({
+      ok: true,
+      text: 'Slide 1:\nThe current plan\n\nSlide 2:\nThe old plan',
+    });
+  });
+
   it('are not cut down to the slides whose relationship is written as they expect', () => {
     const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
     const deck = (listed: string, relations: string) =>

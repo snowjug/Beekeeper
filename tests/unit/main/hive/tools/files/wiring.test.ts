@@ -98,7 +98,7 @@ describe('a known folder that was moved to a directory of another name', () => {
       newId: () => 'id',
     });
     const signal = new AbortController().signal;
-    return { hive, changes, duplicates, assistant, signal };
+    return { hive, changes, duplicates, assistant, signal, ops };
   }
 
   it('is searched by the name that Windows knows it by', async () => {
@@ -178,8 +178,32 @@ describe('a known folder that was moved to a directory of another name', () => {
     // The rules are for Downloads, not for a directory that is called so.
     expect(await changes.plan({ folder: 'documents', strategy: 'rules' }, 'user', signal)).toEqual({
       ok: false,
-      reason: 'no-such-folder',
+      reason: 'rules-elsewhere',
     });
+  });
+
+  it('is sorted by the rules of the user when it is Downloads that was moved', async () => {
+    const rules = [{ folder: 'Invoices', extensions: ['pdf'], nameContains: [] }];
+    const { changes, signal } = moved(MOVED, { downloadRules: rules });
+    expect(
+      await changes.plan({ folder: 'downloads', strategy: 'rules' }, 'user', signal),
+    ).toMatchObject({ ok: true, plan: { root: INCOMING } });
+    expect(await changes.survey('downloads', signal)).toMatchObject({
+      ok: true,
+      survey: { ruled: 1 },
+    });
+  });
+
+  it('keeps its name on the card of a search for copies and on the button of that card', async () => {
+    const { assistant, ops } = moved();
+    ops.file(`${INCOMING}\\Old\\report.pdf`, KB, NOW.getTime() - DAY);
+    const found = await assistant.submit('find duplicate files in my downloads', 'text');
+    const card = found.cards[0];
+    expect(card).toMatchObject({ title: 'Some files in Downloads are the same' });
+    const press = card?.kind === 'status' ? card.actions?.[0] : undefined;
+    expect(press).toMatchObject({ text: 'find all duplicate files in my downloads' });
+    const again = await assistant.submit(press?.type === 'command' ? press.text : '', 'text');
+    expect(again.cards[0]).toMatchObject({ title: '1 copy in Downloads' });
   });
 
   it('is refused rather than another folder that the engine would take for it', async () => {

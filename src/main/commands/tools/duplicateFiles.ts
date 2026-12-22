@@ -119,11 +119,12 @@ export const duplicateFilesCommand = defineCommand<DuplicateSlots>({
     );
     if (!found.ok) return { cards: [duplicateRefusalCard(ctx, found, copies.folders())] };
     const { plan } = found;
-    const cards = duplicateCards(ctx, plan, { readOnly: held === 'read-only' });
+    const name = copies.folders().find((one) => one.toLowerCase() === slots.folder);
+    const cards = duplicateCards(ctx, plan, { readOnly: held === 'read-only', name });
     if (plan.removals === 0 || held === 'read-only') return { cards };
 
     let result: Awaited<ReturnType<typeof copies.apply>> | undefined;
-    const words = removalQuestion(plan);
+    const words = removalQuestion(plan, name);
     const question = ctx.services.confirm.request({
       action: 'remove-copies',
       title: words.title,
