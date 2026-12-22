@@ -83,13 +83,15 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
 const INSIDE_LENGTH = 3;
 /** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
 const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
-/** A line-end hyphen, also with quotes or brackets after it. */
-const BROKEN_VALUE = /-[^\p{L}\p{N}]*$/u;
+/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes here: the OCR reads one for another. */
+const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
+/** A hyphen that begins the rest of a value, also after quotes or brackets. */
+const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
-/** A hyphen that stands apart from the word before it, as the OCR reads "a - b". */
-const SPACED_HYPHEN = /\s+-/gu;
+/** The blank before a hyphen that stands apart, as the OCR reads "a - b". */
+const SPACED_HYPHEN = /\s+(?=\p{Pd})/gu;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
-const unbroken = (text: string): string => text.replace(/[\s-]+/gu, '');
+const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
 
 /** The most words that are tried in making up one value; past it every word of the pieces is held. */
 const CHAIN_NODES = 10_000;
@@ -134,25 +136,33 @@ function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterabl
   return nodes > CHAIN_NODES ? words : used;
 }
 
-/** A word of a piece: whether a line broke after it, and its parts between marks, without hyphens. */
+/** A word of a piece: whether a hyphen ends it or begins it, and its parts between marks, without hyphens. */
 interface Word {
   index: number;
   broken: boolean;
+  continues: boolean;
   parts: string[];
 }
 
 /**
  * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
- * a word, or as the two parts that a line broke it in, in whatever order.
+ * a word, or as the two parts that a line broke it in, in whatever order. A hyphen shows the break: one that ends the
+ * first part, begins the rest, or stands on its own.
  */
 function piecesWithShort(words: readonly Word[], value: string): number[] {
   const holding = (part: string) => words.filter((word) => word.parts.includes(part));
   const found = holding(value);
+  const apart = words.some((word) => word.broken && word.continues && word.parts.join('') === '');
   for (let at = 1; at < value.length; at += 1) {
-    const starts = holding(value.slice(0, at)).filter((word) => word.broken);
+    const starts = holding(value.slice(0, at));
     const ends = holding(value.slice(at));
     // One word cannot be both halves.
-    if (starts.some((start) => ends.some((end) => end !== start))) found.push(...starts, ...ends);
+    const halves = (start: Word, end: Word) =>
+      start !== end && (start.broken || end.continues || apart);
+    found.push(
+      ...starts.filter((start) => ends.some((end) => halves(start, end))),
+      ...ends.filter((end) => starts.some((start) => halves(start, end))),
+    );
   }
   return found.map((word) => word.index);
 }
@@ -205,9 +215,10 @@ export function sensitivePieces(
       found.add(index);
   });
   const words = pieces.flatMap((piece, index) =>
-    wordsOf(piece.replace(SPACED_HYPHEN, '-')).map((word) => ({
+    wordsOf(piece.replace(SPACED_HYPHEN, '')).map((word) => ({
       index,
       broken: BROKEN_VALUE.test(word),
+      continues: CONTINUES_VALUE.test(word),
       parts: unbroken(word).split(BETWEEN),
     })),
   );
