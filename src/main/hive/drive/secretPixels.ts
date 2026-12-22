@@ -42,12 +42,27 @@ function around(word: ScreenWord, reading: ScreenReading): Box {
   return { x: left, y: top, width: Math.max(0, right - left), height: Math.max(0, bottom - top) };
 }
 
-export function secretBoxes(reading: ScreenReading): Box[] {
+/** The words of every line in which a secret is found: what of a picture is painted over, and what is not told of a place (`hiddenReading`). */
+function secretWords(reading: ScreenReading): ScreenWord[] {
   const lines = linesOfWords(reading.words);
   const texts = lines.map((line) => line.map((word) => word.text.replace(/\s+/g, ' ')).join(' '));
   // The lines stay where they were, so that a value of several lines (a private key) is found and each of its lines is told apart.
   const hidden = hideSensitive(texts.join('\n'), { keepLines: true }).text.split('\n');
-  return lines.flatMap((line, at) =>
-    hidden[at] === texts[at] ? [] : line.map((word) => around(word, reading)),
-  );
+  return lines.flatMap((line, at) => (hidden[at] === texts[at] ? [] : line));
+}
+
+export function secretBoxes(reading: ScreenReading): Box[] {
+  return secretWords(reading).map((word) => around(word, reading));
+}
+
+/**
+ * The reading with each word of a line in which a secret is found replaced, so that what is read at a place holds no part of one. The line is judged whole: the words at the place alone may not show
+ * what they are (a password without its label, a group of the digits of a card).
+ */
+export function hiddenReading(reading: ScreenReading): ScreenReading {
+  const secret = new Set(secretWords(reading));
+  return {
+    ...reading,
+    words: reading.words.map((word) => (secret.has(word) ? { ...word, text: '[hidden]' } : word)),
+  };
 }

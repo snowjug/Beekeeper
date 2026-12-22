@@ -44,7 +44,8 @@ export function createLivePlayer(deps: LivePlayerDeps): LivePlayer {
   let clips: Clip[] = [];
   /** When the next piece begins, in the context's seconds. */
   let next = 0;
-  let endsAt = 0;
+  /** Pieces scheduled while the audio did not run: when they are heard is known once it does. */
+  let unheard: Array<{ responseId: string; samples: Float32Array; start: number }> = [];
   /** Milliseconds of each answer that were played out. */
   const finished = new Map<string, number>();
   const reported = new Map<string, number>();
@@ -65,8 +66,21 @@ export function createLivePlayer(deps: LivePlayerDeps): LivePlayer {
     timer = null;
   };
 
+  const tellHeard = (samples: Float32Array, start: number): void => {
+    if (context !== null) {
+      deps.onReference(samples, deps.now() + (start - context.currentTime) * 1000);
+    }
+  };
+
+  const startedUp = (): void => {
+    if (context?.state !== 'running') return;
+    for (const piece of unheard) tellHeard(piece.samples, piece.start);
+    unheard = [];
+  };
+
   const tick = (): void => {
     if (context === null) return;
+    startedUp();
     const at = context.currentTime;
     const touched = new Set<string>();
     clips = clips.filter((clip) => {
@@ -101,7 +115,9 @@ export function createLivePlayer(deps: LivePlayerDeps): LivePlayer {
     enqueue(responseId, samples) {
       if (muted.has(responseId) || samples.length === 0) return;
       context ??= deps.createContext();
-      if (context.state === 'suspended') void context.resume().catch(() => undefined);
+      if (context.state === 'suspended') {
+        void context.resume().then(startedUp, () => undefined);
+      }
       const at = context.currentTime;
       if (next - at > MAX_UNPLAYED_SECONDS) return;
       const floats = toFloat32(samples);
@@ -120,8 +136,8 @@ export function createLivePlayer(deps: LivePlayerDeps): LivePlayer {
         duration: buffer.duration,
         ms: (samples.length * 1000) / LIVE_SAMPLE_RATE,
       });
-      endsAt = deps.now() + (next - at) * 1000;
-      deps.onReference(floats, deps.now() + (start - at) * 1000);
+      if (context.state === 'running') tellHeard(floats, start);
+      else unheard.push({ responseId, samples: floats, start });
       timer ??= setInterval(tick, REPORT_MS);
     },
 
@@ -134,21 +150,20 @@ export function createLivePlayer(deps: LivePlayerDeps): LivePlayer {
       if (cut.length === 0) return;
       for (const clip of cut) stopClip(clip);
       clips = clips.filter((clip) => clip.responseId !== responseId);
+      unheard = unheard.filter((piece) => piece.responseId !== responseId);
       next = clips.reduce((latest, clip) => Math.max(latest, clip.start + clip.duration), 0);
-      if (context !== null) {
-        endsAt = deps.now() + Math.max(0, next - context.currentTime) * 1000;
-      }
       if (clips.length === 0) stopTimer();
     },
 
-    audibleUntil: () => endsAt,
+    // Told from the clock of the audio: while the audio does not run, what waits is still to be heard.
+    audibleUntil: () => (context === null ? 0 : deps.now() + (next - context.currentTime) * 1000),
 
     close() {
       stopTimer();
       for (const clip of clips) stopClip(clip);
       clips = [];
+      unheard = [];
       next = 0;
-      endsAt = 0;
       void context?.close().catch(() => undefined);
       context = null;
     },

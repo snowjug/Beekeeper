@@ -634,6 +634,11 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 
 ### VI-01: Translate a selection in place
 
+`npm run test:e2e` runs the flow of steps 1, 2 and 5 in the app with a model server of the test on this PC
+(`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
+original** and **Results** work, Esc closes, and a card number on the screen is never sent. What is left for a person is a
+real model, the scaling and the second monitor of step 1, and Narrator.
+
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
    then the results go down, each translation is drawn over its own paragraph or label, and a bar says "AI translation into
@@ -999,6 +1004,11 @@ Settings > Voice > **Live conversation** is off by default. It needs a cloud ser
 protocol (Azure OpenAI with a realtime deployment, or OpenAI as one of the models of Settings > AI with its key) or a local
 server of that protocol. The tests put fakes in place of the service, the microphone, the speakers and the detector: none
 of this has met a real service or a real room.
+
+`npm run test:e2e` talks, in the app, with a realtime server of the test on this PC and Chromium's fake microphone
+(`tests/e2e/live.spec.ts`): the session asks for no tools, the microphone reaches the server, the words of its answer are
+shown, and both the button and the bar going away end the conversation. Sound, a real service and a room are the steps
+below.
 
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
    shows the host that the sound would go to, or what is missing (no key, keep questions on this PC, a monthly limit).
@@ -1385,6 +1395,10 @@ word that you type (in the request or the first line of its answer, in any case)
 were made that way, when more than one way was used; a conversation is what it was whatever is shown, and its line says "2 of 4 requests" when some are hidden. The status line, which a screen reader reads, says how many
 requests and conversations are shown.
 
+`npm run test:e2e` runs, in the app over a `history.json` of the test (`tests/e2e/history.spec.ts`), the search and the
+**Voice** filter of steps 1 and 2, and the delete of a conversation of ME-03 step 2 (**Keep** has the focus, and the file
+no longer holds the words). The keyboard over the rows and Narrator stay manual.
+
 1. In the History of the bar, press Tab to the search box (**Search history**) and type `note`: the requests that have `note` in them (also `Notepad`, in any case) are listed with those letters marked, and the status line
    under the filter says how many requests there are. Type `zzz`: "Nothing matches your search." and "No requests."
 2. Clear the box and press **Voice**: only what was said is listed; a conversation that holds other requests says how many of its requests are shown ("2 of 4 requests"), and deleting it asks about all of them and says how
@@ -1681,6 +1695,20 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 5. Start a private session: **Draft it…** is off.
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+
+### LE-07: A workflow offered at its time
+
+Set-up: **Keep tasks as workflows, and run them** and **Offer workflows at their times** on, one workflow kept from a task that opens Notepad.
+
+1. On its row press **Offer it at a time…**, keep **Every day**, set the time two minutes ahead and press **Save**: the row says `Offered every day at …`. At that time a notification says **A workflow is due** with its
+   name; nothing opens. Click it: the window of its steps opens over the bar, with **Cancel** lit; **Run workflow** runs it.
+2. Set a time again and click the notification after more than an hour: **That offer has passed**, and nothing opens.
+3. Set a time, wait for the notification, say `Hey Beekeeper, stop`, then click it: it has passed. Closing the bar with Esc instead leaves it clickable. Change the time after the notification came: it has passed too.
+4. Put the PC to sleep across a time and wake it more than two minutes later: nothing is offered for that time, and the next one comes.
+5. With a private session on at the time: no notification. Turn **Offer workflows at their times** off: no notification, and the row says to turn it on.
+6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
+7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
+8. None of this has been seen on Windows: the tests use a fake clock and fake notices.
 
 ### LE-06: A voice command for a workflow
 
@@ -3027,6 +3055,15 @@ feature does (a hidden file and a junction are not read), and asks no model.
 7. Off means off and held: switch **Summarize documents** off: "Summarizing documents is off". Guardian's permission to read files off: "I'm not allowed to read your files". A hidden file (`attrib +h notes.txt`) is not read, and a OneDrive file that is "online-only" says that it is only in the cloud and stays online-only (it is not downloaded).
 8. The cloud (needs a cloud model, for example Azure): turn **Let a cloud model read what you ask about** on and make the cloud model the preferred one. `summarize budget.docx` asks "Send “budget.docx” to a model in the cloud?", naming the model, the number of characters and the folder; the audit log shows no summary before the press. Press **Send and summarize**: the summary says "in the cloud". With the switch off, or with "Keep questions on this PC" on, the model on this PC is used, or the card says that no model on this PC can summarize it. A file called `passwords.txt` is never offered to the cloud.
 9. Read-only mode (GU-10): a model on this PC still summarizes; a cloud model is refused, and turning read-only mode on after the question and before the press stops the send. In a private session (GU-14) the audit log has no words for a summary; otherwise it has "Summarized N characters of a document with … on this PC" and no file name.
+
+### TO-19: Universal search
+
+Set-up: in Settings > Tools > **Search everything** every place switched on, **Look for files and folders** on, **Start workspaces** on with a workspace called `budget week`, and the clipboard history on. A note ("take a note budget review on friday"), a reminder ("remind me tomorrow to send the budget"), a file `budget.xlsx` in Documents. Nothing of this was run on Windows when it was written.
+
+1. Type `search everything for budget`. A card says how many results there are; the list has the file under **Files**, the note, the reminder, the earlier requests (not the search itself) and the workspace, and says that the clipboard history is not read. Buttons start the workspace and search the clipboard history (press each and check that it does what it says).
+2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
+3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
+4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
 
 ### TO-04: Smart clipboard history
 

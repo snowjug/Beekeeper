@@ -4,7 +4,7 @@
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
 import { win32 } from 'node:path';
-import { isOffLimits } from '@shared/guardian/policy';
+import { isOffLimits, type AppRule } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
@@ -22,6 +22,7 @@ import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import { createSummaries, type SummariesDeps } from './files/summaries/engine';
+import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { registerClipboardHandlers } from './clipboard/handlers';
@@ -119,6 +120,18 @@ const realSchedule = (run: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
+/** The rules for apps, each "Never touch" one also by the programs that its name stands for: a rule may call an app as Windows shows it ("Google Chrome"), and a window is told by its file ("chrome"). */
+function rulesByProgram(
+  rules: readonly AppRule[],
+  programsOf: (app: string) => readonly string[],
+): AppRule[] {
+  return rules.flatMap((rule) =>
+    rule.access === 'never'
+      ? [rule, ...programsOf(rule.app).map((app) => ({ ...rule, app }))]
+      : [rule],
+  );
+}
+
 /** What workspaces need of the PC: a document of the user data folder, the id of a new workspace and whether a private session is on. The windows that a workspace arranges are the ones of `windows`. */
 export interface WorkspacesDeps {
   store: WorkspaceStorePort;
@@ -135,7 +148,7 @@ export interface WindowsDeps {
   selfPid: number;
   /** The programs of the app that a word is the known name of ("file explorer" is explorer): the table of the PC. Without it a name is looked for by the looser words only. */
   knownPrograms?: WindowArrangerDeps['knownPrograms'];
-  /** The other names that a program goes by, as Guardian is told them for its rules for apps. */
+  /** The programs that the name of an app stands for, as Guardian resolves it: the rules for apps may call an app as Windows shows it. */
   programsOf?: (app: string) => readonly string[];
   now?: () => number;
   logger?: Logger;
@@ -327,12 +340,15 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     // Guardian's rules for apps as they stand at the window that a task is about to change (they may have changed since the question was asked).
     mayTouch: ({ app, title, titleCut }) =>
-      !isOffLimits(deps.settings().guardian, {
-        app,
-        title,
-        titleCut,
-        also: deps.windows?.programsOf?.(app.replace(/\.exe$/i, '')) ?? [],
-      }),
+      !isOffLimits(
+        {
+          appRules: rulesByProgram(
+            deps.settings().guardian.appRules,
+            deps.windows?.programsOf ?? (() => []),
+          ),
+        },
+        { app, title, titleCut },
+      ),
   });
 
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
@@ -358,6 +374,12 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(changes?.duplicates === undefined ? {} : { duplicates: changes.duplicates }),
       ...(summaries === undefined ? {} : { summaries }),
+      search: createUniversalSearch({
+        settings: deps.settings,
+        files,
+        ...(workspaces === undefined ? {} : { workspaces }),
+        ...(clipboard === undefined ? {} : { clipboard }),
+      }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),

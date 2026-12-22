@@ -228,7 +228,7 @@ const answered: Translate = (pieces) =>
 function circle(
   options: {
     translate?: Translate;
-    reading?: OcrResult;
+    reading?: OcrResult | (() => OcrResult);
     translator?: Translator;
     keepLanguage?: () => void;
   } = {},
@@ -244,7 +244,10 @@ function circle(
   };
   const ocr: OcrService = {
     warmUp: () => Promise.resolve(),
-    recognize: () => Promise.resolve(options.reading ?? PLAIN),
+    recognize: () => {
+      const { reading = PLAIN } = options;
+      return Promise.resolve(typeof reading === 'function' ? reading() : reading);
+    },
     dispose: () => Promise.resolve(),
   };
   const service = new CircleService({
@@ -344,6 +347,35 @@ describe('CircleService.translate', () => {
       service.translate('session-translate', ['hunter2!x9'], 'es'),
     ).resolves.toMatchObject({ ok: false });
     expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('keeps back what a reading of the capture once showed beside its label, however many readings came after (c-adv 101506 F1)', async () => {
+    let shown = PASSWORD;
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = PLAIN;
+    for (let adjustment = 0; adjustment < 25; adjustment += 1) {
+      await service.recognize('session-translate', SCREEN);
+    }
+    shown = readingOf([300, 'hunter2!x9']);
+    await service.recognize('session-translate', SCREEN);
+    await expect(
+      service.translate('session-translate', ['hunter2!x9'], 'es'),
+    ).resolves.toMatchObject({ ok: false });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
+  it('looks at each capture afresh: what one showed is not held back in the next', async () => {
+    let shown = PASSWORD;
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    service.register(CAPTURE);
+    shown = readingOf([300, 'hunter2!x9']);
+    await service.recognize('session-translate', SCREEN);
+    await expect(
+      service.translate('session-translate', ['hunter2!x9'], 'es'),
+    ).resolves.toMatchObject({ ok: true });
+    expect(asked).toHaveBeenCalledOnce();
   });
 
   it('translates though the language could not be kept', async () => {

@@ -24,6 +24,7 @@ import {
   NETWORK_LOOKUP_WARNING,
   normalizeAppName,
   RISKY_LABEL,
+  withProgramsNamed,
   type ActionTarget,
   type AppAccess,
   type Decision,
@@ -287,9 +288,12 @@ export function decide(input: PolicyInput, ctx: PolicyContext): Decision {
   }
 
   const programs = programsOfStep(target, ctx);
-  const appAccess = combineAccess(
-    programs.map((program) => matchAppAccess(settings.appRules, program)),
-  );
+  // A rule holds for the program that its name stands for, however the user wrote it.
+  const rules =
+    ctx.programsOf === undefined
+      ? settings.appRules
+      : withProgramsNamed(settings.appRules, ctx.programsOf);
+  const appAccess = combineAccess(programs.map((program) => matchAppAccess(rules, program)));
   if (
     programs.some((program) => isBuiltinBlockedApp(program.app, program.also)) ||
     appAccess === 'never'

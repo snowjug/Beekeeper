@@ -33,6 +33,9 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
+  reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
+  copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
 - **Summaries of documents (TO-13, off by default).** Settings > Tools, **Summarize documents**: "summarize budget.docx", "give me a summary of the report in my downloads", "tl;dr notes.md", or after a search "summarize 2".
   The bar finds the document by name in your Documents, Desktop, Downloads and Pictures folders (several fits are offered to choose from), reads Word, PowerPoint, OpenDocument, web page and text files, hides the
   passwords, card numbers, keys and ID numbers it can tell, and asks a model on this PC with no tools to use. A model in the cloud is given the words only with **Let a cloud model read what you ask about** on (off),
@@ -57,6 +60,10 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A workflow from your words (Settings > Workflows, LE-05).** Write what a new workflow should do, such as `open Notepad, then set the volume to 20`, and press **Draft it…**: a model turns it into steps, which you
   see, with what you wrote, in a window of Windows, with the values that it chose marked, and they are kept only if you say yes there. Nothing is run while it is drafted, and Esc or **Stop** ends the request. The
   model is sent your words and the tools that a workflow can use, and nothing else of yours. Unit-tested with a fake model, never run with a real one or on Windows: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
+- **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows at their times** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
+  due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
+  away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
+  from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
 
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
@@ -802,6 +809,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
+- **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
+  a task that reads a window got every box as a plain pane named by its text, a password box's included. The helper loads them now, and takes an edit box that it cannot tell from one for a secret. Found by the tests on
+  real Windows.
 - **An Ollama cloud model is not on your PC.** A model that the Ollama on your PC only passes on to Ollama's servers (its name ends in `-cloud` or `:cloud`) was counted as a model on this PC: it got questions that "Keep
   questions on this PC" keeps here, and memories. It counts as a model in the cloud now, and with a spending limit set it needs a price like any other.
 - **A task that you saw end is not announced again.** Changing the workflows switch, or a private session, sends a finished task again without its button; with the bar hidden by then, Windows announced it as if it had

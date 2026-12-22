@@ -186,6 +186,7 @@ import { createElectronConfirm } from './workflows/electronConfirm';
 import { createElectronTransferPorts } from './workflows/electronFiles';
 import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
 import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
+import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -394,11 +395,15 @@ export function bootstrap(mainDir: string): AppContext {
         enabled: () => settings.get().guardian.coverInCaptures,
         windows: (signal) => captureWindows.visible(signal),
         excluded: (window) =>
-          isOffLimits(settings.get().guardian, {
-            app: window.app ?? undefined,
-            title: window.title,
-            titleCut: window.titleCut,
-          }),
+          isOffLimits(
+            settings.get().guardian,
+            {
+              app: window.app ?? undefined,
+              title: window.title,
+              titleCut: window.titleCut,
+            },
+            programsOf,
+          ),
       },
       () => screen.dipToScreenRect(null, display.bounds),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
@@ -532,12 +537,25 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => PhraseFileSchema.parse(raw),
     logger,
   });
+  // The times at which workflows are offered (LE-07), in a file of their own for the same reason.
+  const schedulesStore = new JsonStore<ScheduleFile>({
+    filePath: join(paths.userData, 'workflow-schedules.json'),
+    defaults: emptyScheduleFile,
+    parse: (raw) => ScheduleFileSchema.parse(raw),
+    logger,
+  });
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
     history: () => settings.get().workflows.history,
     isPrivate: () => privateSession.isOn(),
     phrases: phrasesStore,
+    schedules: schedulesStore,
+    offersEnabled: () => settings.get().workflows.offers,
+    // A due workflow is what the user set to be told: it is never held back.
+    notify: (notice) => {
+      notifier.notify(notice);
+    },
     // The assistant is made further down: it is asked when a phrase is given.
     reads: (words) => assistantService.readsAsRequest(words),
     // The model that drafts a workflow from what the user wrote (LE-05) is made further down too.
@@ -568,8 +586,11 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   privateSession.onChange(() => workflows.modeChanged());
-  // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else.
-  stop.register({ id: STOP_OPERATIONS.workflows, cancel: () => workflows.stopped() });
+  // Esc and "stop" close the window in which a workflow is being confirmed, as they stop everything else; a stop of the user's also passes the offers, and an emergency stop holds them back (LE-07).
+  stop.register({
+    id: STOP_OPERATIONS.workflows,
+    cancel: (source, context) => workflows.stopped(source, context),
+  });
 
   const chat = createChatRunner({
     registry: createRegistry({
@@ -1262,7 +1283,7 @@ export function bootstrap(mainDir: string): AppContext {
       selfPid: process.pid,
       // The names that people know apps by ("file explorer" is explorer, "word" is winword) find the windows of those programs before a title is looked in.
       knownPrograms: programsOfKnownApp,
-      // What Guardian is told of the other names of a program: a task's rules for apps are held to them at each window.
+      // The programs that a name stands for: a rule for apps may call an app as Windows shows it, and a task's windows are held to it by their files.
       programsOf,
       logger,
     },
@@ -1347,11 +1368,15 @@ export function bootstrap(mainDir: string): AppContext {
     screenAlways: () => settings.get().guardian.screenAccess === 'allow',
     isPrivate: () => privateSession.isOn(),
     mayLookAt: (window) =>
-      !isOffLimits(settings.get().guardian, {
-        app: window.app ?? undefined,
-        title: window.title,
-        titleCut: window.titleCut,
-      }),
+      !isOffLimits(
+        settings.get().guardian,
+        {
+          app: window.app ?? undefined,
+          title: window.title,
+          titleCut: window.titleCut,
+        },
+        programsOf,
+      ),
     programName,
     probe: queenWindows,
     now: () => Date.now(),
@@ -1370,6 +1395,7 @@ export function bootstrap(mainDir: string): AppContext {
     // A web address, a file or a mail draft that a task opens is opened by the program the user chose for it, and the
     // rules for apps are held to that program: Windows is asked which one it is before Guardian is.
     handlers,
+    programsOf,
     rollback,
     drive: {
       desktop: screenEngine,
@@ -1508,6 +1534,8 @@ export function bootstrap(mainDir: string): AppContext {
         grants: microphoneGrants,
         assistant,
         openers,
+        glow: edgeGlow,
+        tray: trayState,
         settings,
         notSaved: NOT_SAVED,
       });
@@ -1547,6 +1575,7 @@ export function bootstrap(mainDir: string): AppContext {
     } else if (next.workflows.history !== previous.workflows.history) {
       workflows.historyChanged();
     }
+    if (next.workflows.offers !== previous.workflows.offers) workflows.offersChanged();
     // Switched off: the screen engine is not left running.
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
@@ -1651,6 +1680,7 @@ export function bootstrap(mainDir: string): AppContext {
   };
   powerMonitor.on('resume', () => recover('resume'));
   powerMonitor.on('unlock-screen', () => recover('unlock'));
+  powerMonitor.on('resume', () => workflows.woke());
   const refreshPower = (): void => void wake.refreshPower();
   powerMonitor.on('on-battery', refreshPower);
   powerMonitor.on('on-ac', refreshPower);
@@ -1681,6 +1711,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageStore.flushSync();
     usageLeftover.flushSync();
     phrasesStore.flushSync();
+    schedulesStore.flushSync();
     workspacesFile.flushSync();
     pluginPins.flushSync();
   };
@@ -1729,6 +1760,7 @@ export function bootstrap(mainDir: string): AppContext {
     hotkeys.dispose();
     updates.stop();
     timers.dispose();
+    workflows.dispose();
     wake.dispose();
     hiveTools.dispose();
     hiveMonitor?.stop();

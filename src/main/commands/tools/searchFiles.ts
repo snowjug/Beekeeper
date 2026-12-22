@@ -46,7 +46,7 @@ const KIND_WORD =
 const ABOUT_SOMETHING =
   /\b(?:photos?|pictures?|images?|videos?|movies?|songs?|music)\s+(?:of|about)\b/;
 /** A place on the internet, named: whatever else is said, it is a request for the web. */
-const NAMES_THE_WEB =
+export const NAMES_THE_WEB =
   /^(?:the\s+)?(?:web|internet|online|google|bing|youtube)\b|\b(?:on|in|using|with|via|through)\s+(?:the\s+)?(?:web|internet|google|bing|youtube)\b|\bonline\b/;
 
 function searchRequest(text: string): { request: string; score: number } | null {
@@ -159,7 +159,12 @@ export function whichOf(word: string | undefined): number | null {
 }
 
 /** The commands whose answer shows a list of files that the next words may name by number. */
-const LISTING: ReadonlySet<string> = new Set(['search-files', 'found-file', 'summarize-document']);
+const LISTING: ReadonlySet<string> = new Set([
+  'search-files',
+  'found-file',
+  'summarize-document',
+  'search-everything',
+]);
 
 /** The list that the last answer showed, while it is fresh: only the answer right before this one, so that "open 2" never means a list from long ago. */
 export function lastListed(ctx: ParseContext): Listed[] | null {

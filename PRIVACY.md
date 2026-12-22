@@ -112,6 +112,8 @@ You can also write what a new workflow should do and press **Draft it…** on th
 the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
 screen and no conversation. What the model answers is turned into steps that you see, with what you wrote, in a window of Windows before anything is kept, and nothing is run. If you keep the workflow, the first
 words of what you wrote are its name.
+A workflow that you give a time (**Offer it at a time…**, with **Offer workflows at their times** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
+notification with the name of the workflow says that it is due (Windows may show it on the lock screen, as your notification settings say).
 The PC doctor is off until you turn it on in Settings > Doctor, and a task that wants to look at your PC asks you first (Settings > Guardian >
 What runs on this PC: never, ask for each task, always). It reads how busy the processors are, the memory in use, the room on your drives, how long it has
 been since a restart and which programs use the most, and, for a complaint about the internet, how the PC is connected (which adapters are up, what Windows says that the connection
@@ -261,6 +263,10 @@ Summarizing a document (Settings > Tools > Summarize documents, its own switch, 
 is given them only while "Let a cloud model read what you ask about" is on (off by default) and "Keep questions on this PC" is off, and only after you say yes to a question that names the document, the model and how much.
 A document that looks like a list of passwords is not sent to the cloud. The summary is shown and not kept: the history, when you keep it, holds what you asked and "Summarized a document", and the audit log of Guardian the
 model and the number of characters, never the name of the file or a word of it (no words at all in a private session). Tasks cannot use it.
+
+Search everything (Settings > Tools > Search everything, one switch for each place, all off until you turn them on) looks, when you ask for it in the bar, in the places that are on: the names of your files (only while
+"Look for files and folders" is on too), your notes, the names of your reminders and timers, the requests of your history, the names of your installed apps and of your workspaces. The clipboard history is not read by it:
+a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it.
 
 A task (tasks with several steps, when you have switched them on) can sort and rename files too, with the same switch and only after you say yes. **Planning it tells the model that plans the task what the plan comes to, before you are
 asked:** the name of the folder, how many files would go into how many folders or get other names, the names of those folders (the ones of your rules for Downloads among them), the first names of the files (up to four of each folder,

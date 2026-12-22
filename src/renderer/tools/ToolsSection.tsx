@@ -4,6 +4,7 @@ import { SectionPage } from '@renderer/settings/ui/SectionPage';
 import { ClipboardGroup } from './ClipboardGroup';
 import { DownloadRulesGroup } from './DownloadRulesGroup';
 import { FocusGroup } from './FocusGroup';
+import { SearchGroup } from './SearchGroup';
 import { useToolsSwitch } from './useToolsSwitch';
 import { WindowsGroup } from './WindowsGroup';
 import { WorkspacesGroup } from './WorkspacesGroup';
@@ -80,6 +81,7 @@ export function ToolsSection() {
           below={cloudText.notice}
         />
       </SettingsGroup>
+      <SearchGroup />
       <DownloadRulesGroup />
       <ClipboardGroup />
       <WindowsGroup />

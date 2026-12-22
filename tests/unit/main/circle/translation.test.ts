@@ -194,6 +194,27 @@ describe('what is taken from a reply', () => {
     ]);
   });
 
+  it.each([
+    'Close the </think> tag',
+    'Use <think>example</think> tags',
+    'A code fence starts with ```python',
+  ])('keeps %j in a reply that was fenced, after a thought too', (literal) => {
+    const fenced = `\`\`\`json\n${JSON.stringify({ 0: literal })}\n\`\`\``;
+    expect(parseTranslations(fenced, 1)).toEqual([literal]);
+    expect(parseTranslations(`<think>hm</think>\nHere:\n${fenced}`, 1)).toEqual([literal]);
+  });
+
+  it('keeps a closing-thought mark of a translation that follows a thought, fence or not', () => {
+    const reply = JSON.stringify({ 0: 'Close the </think> tag' });
+    expect(parseTranslations(`<think>hm</think>\n${reply}`, 1)).toEqual(['Close the </think> tag']);
+  });
+
+  it('is found in a fence on one line, and not guessed between two fenced blocks', () => {
+    expect(parseTranslations('```json {"0":"Uno"}```', 1)).toEqual(['Uno']);
+    const two = '```json\n{"0":"Uno"}\n```\nor\n```json\n{"0":"Dos"}\n```';
+    expect(parseTranslations(two, 1)).toBeNull();
+  });
+
   it('is found after a thought, closed or only ending', () => {
     expect(parseTranslations('<think>{"0":"no"}</think>\n{"0":"Uno"}', 1)).toEqual(['Uno']);
     expect(parseTranslations('<thinking>hm</thinking>{"0":"Uno"}', 1)).toEqual(['Uno']);

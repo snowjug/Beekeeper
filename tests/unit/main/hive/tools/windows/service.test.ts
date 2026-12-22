@@ -149,6 +149,18 @@ describe('"this window"', () => {
     expect(world.placer.placed).toEqual([]);
   });
 
+  it('is left when it could not be marked: a new window with its handle could not be told from it (c-sec 113435 F1)', async () => {
+    const world = threeWindows();
+    world.placer.mark = (window) => ({ id: window.id, pid: window.pid });
+    world.arranger.noteForeground();
+    world.placer.reuse('1', { x: 200, y: 200, width: 900, height: 600 });
+    expect(await world.arranger.arrange(snapLeft, world.signal)).toMatchObject({
+      ok: true,
+      windows: [{ result: 'refused' }],
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
   it('carries a mark while it is noted, which goes when another is noted, when it is too old and when a private session ends', () => {
     const world = threeWindows();
     const marked = (): string[] => [...world.placer.marks.keys()];

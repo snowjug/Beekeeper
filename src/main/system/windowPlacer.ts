@@ -225,6 +225,28 @@ class Changed extends Error {
   }
 }
 
+/** What a window that the caller's rules keep it from unwinds with: a rule came while it waited. It never leaves this module. */
+class Barred extends Error {
+  constructor() {
+    super('The window is not to be changed.');
+  }
+}
+
+/** The calls of a placement that change a window, each of which first asks whether the caller may still change it: there are waits between them, during which a rule may come. */
+function allowedOnly(api: Win32Placer, mayChange: () => boolean): Win32Placer {
+  const gate =
+    <Args extends unknown[], Result>(call: (...args: Args) => Result) =>
+    (...args: Args): Result => {
+      if (!mayChange()) throw new Barred();
+      return call(...args);
+    };
+  return {
+    ...api,
+    setWindowPos: gate(api.setWindowPos),
+    showWindowAsync: gate(api.showWindowAsync),
+  };
+}
+
 /** The same calls, each of which looks first whether a stop has come: nothing is asked of Windows after it. */
 function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
   const gate =
@@ -681,16 +703,22 @@ export function createWindowPlacer(
     }
   }
 
-  /** Does what `work` does with the calls to Windows that a stop can come between, and that a change of the window cannot; a stop, a window that is not the one that was asked about, or a call that fails, is an outcome and never a throw. */
+  /**
+   * Does what `work` does with the calls to Windows that a stop can come between, and that a change of the window cannot, nor a rule that keeps the caller from the window (`mayChange`); a stop, a window that is not the one
+   * that was asked about, a rule that came, or a call that fails, is an outcome and never a throw.
+   */
   async function operate(
     window: WindowKey,
     signal: AbortSignal,
     work: (api: Win32Placer) => Promise<PlaceOutcome>,
+    mayChange?: () => boolean,
   ): Promise<PlaceOutcome> {
     try {
-      return await work(ofWindow(stoppable(native, signal), window));
+      const api = ofWindow(stoppable(native, signal), window);
+      return await work(mayChange === undefined ? api : allowedOnly(api, mayChange));
     } catch (error) {
       if (error instanceof Changed) return fail(error.reason);
+      if (error instanceof Barred) return fail('blocked');
       return fail(error instanceof Stopped ? 'stopped' : 'failed');
     }
   }
@@ -752,14 +780,19 @@ export function createWindowPlacer(
       }
     },
 
-    place(window, target, signal) {
-      return operate(window, signal, async (api) => {
-        const found = identify(api, window);
-        if (!found.ok) return found;
-        return 'rect' in target
-          ? await putInRect(api, found.handle, target.rect)
-          : await showAs(api, found.handle, target);
-      });
+    place(window, target, signal, mayChange) {
+      return operate(
+        window,
+        signal,
+        async (api) => {
+          const found = identify(api, window);
+          if (!found.ok) return found;
+          return 'rect' in target
+            ? await putInRect(api, found.handle, target.rect)
+            : await showAs(api, found.handle, target);
+        },
+        mayChange,
+      );
     },
 
     restore(window, token, signal) {
@@ -841,7 +874,7 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
     mark: (window) => ready().mark(window),
     unmark: (window) => ready().unmark(window),
     isThere: (window) => ready().isThere(window),
-    place: (window, target, signal) => ready().place(window, target, signal),
+    place: (window, target, signal, mayChange) => ready().place(window, target, signal, mayChange),
     restore: (window, token, signal) => ready().restore(window, token, signal),
   };
 }

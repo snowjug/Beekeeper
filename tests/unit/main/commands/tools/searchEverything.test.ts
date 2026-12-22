@@ -1,0 +1,151 @@
+import { describe, expect, it } from 'vitest';
+import type { ConversationTurn, TextCard } from '@shared/cards';
+import { SettingsSchema } from '@shared/settings';
+import { allCommands, createCommandEngine } from '@main/commands';
+import { searchEverythingCommand } from '@main/commands/tools/searchEverything';
+import {
+  createUniversalSearch,
+  type SearchResults,
+  type UniversalSearch,
+} from '@main/hive/tools/search/service';
+import { createFakeServices, matchOf, parseContext, runContext } from '../helpers';
+
+const engine = createCommandEngine({ modules: allCommands });
+const idFor = (text: string, turns: readonly ConversationTurn[] = []): string | null =>
+  engine.parse(text, parseContext(turns))?.command.id ?? null;
+
+const RESULTS: SearchResults = {
+  files: [
+    {
+      path: 'C:\\Users\\me\\Documents\\budget [link](https:x).xlsx',
+      name: 'budget [link](https:x).xlsx',
+      folder: 'Documents',
+      modifiedAt: 0,
+      sizeBytes: 10,
+      kind: 'file',
+    },
+  ],
+  notes: ['Budget review on **Friday**'],
+  reminders: [],
+  history: [],
+  apps: ['Calculator', 'Paint.NET'],
+  workspaces: ['writing'],
+  clipboard: true,
+  partial: false,
+  skipped: [{ source: 'history', why: 'not-chosen' }],
+};
+
+function world(chosen = true, results: SearchResults = RESULTS) {
+  const asked: string[] = [];
+  const search: UniversalSearch = chosen
+    ? {
+        chosen: () => ['files', 'notes'],
+        search: (query) => {
+          asked.push(query);
+          return Promise.resolve(results);
+        },
+      }
+    : createUniversalSearch({
+        settings: () => SettingsSchema.parse({}),
+        files: { search: () => Promise.reject(new Error('not used')) },
+      });
+  const services = createFakeServices(allCommands, {
+    tools: {
+      files: {
+        unavailable: () => null,
+        roots: () => [],
+        search: () => Promise.reject(new Error('not used')),
+        open: () => Promise.reject(new Error('not used')),
+        reveal: () => Promise.reject(new Error('not used')),
+      },
+      search,
+    },
+  });
+  return { asked, ctx: runContext({ services }) };
+}
+
+const run = (w: ReturnType<typeof world>, text: string) => {
+  const match = matchOf(searchEverythingCommand, text);
+  if (match === null) throw new Error(`not understood: ${text}`);
+  return searchEverythingCommand.run(match.slots, w.ctx);
+};
+
+describe('the words that search everything', () => {
+  it.each([
+    ['search everything for budget', 'budget'],
+    ['search everywhere for the lease', 'lease'],
+    ['search all my stuff for taxes', 'taxes'],
+    ['look everywhere for "Q3 plan"', 'q3 plan'],
+    ['search my pc for invoices', 'invoices'],
+    ['find the quarterly report everywhere', 'quarterly report'],
+    ['search for budget everywhere', 'budget'],
+    ['universal search for budget', 'budget'],
+    ['search everything', ''],
+  ])('are understood: "%s"', (text, query) => {
+    expect(matchOf(searchEverythingCommand, text)?.slots).toEqual({ query });
+    expect(idFor(text)).toBe('search-everything');
+  });
+
+  it.each([
+    'search for budget',
+    'find budget files',
+    'search everything for cats on youtube',
+    'search everything for the deck and email it to sam',
+    'find and replace everywhere',
+    'what is everywhere',
+  ])('are not taken for them: "%s"', (text) => {
+    expect(idFor(text)).not.toBe('search-everything');
+  });
+});
+
+describe('a search of everything from the bar', () => {
+  it('says where to choose while no place is chosen', async () => {
+    const result = await run(world(false), 'search everything for budget');
+    expect(result.cards[0]).toMatchObject({ title: 'Choose where I may search' });
+  });
+
+  it('shows what was found as words only, with buttons that other commands take, and "open 1" for the files', async () => {
+    const w = world();
+    const result = await run(w, 'search everything for budget');
+    expect(w.asked).toEqual(['budget']);
+    expect(result.cards[0]).toMatchObject({
+      title: '5 results for “budget”',
+      detail: 'Not searched: what you asked before (not chosen).',
+      sensitive: true,
+      summary: 'Searched your things',
+    });
+    const list = result.cards[1] as TextCard;
+    expect(list).toMatchObject({ sensitive: true, inertLinks: true });
+    expect(list.markdown).toContain('`budget [link](https:x).xlsx`');
+    expect(list.markdown).toContain('`Budget review on **Friday**`');
+    expect(list.markdown).toContain('press “Search clipboard history”');
+    // An app whose name would be read as a website gets no button.
+    expect(list.actions?.map((action) => action.label)).toEqual([
+      'Open Calculator',
+      'Start writing',
+      'Search clipboard history',
+    ]);
+    for (const action of list.actions ?? []) {
+      expect(action.type === 'command' && idFor(action.text)).toBeTruthy();
+    }
+    expect(result.context).toEqual({
+      found: [{ path: RESULTS.files[0]?.path, kind: 'file' }],
+    });
+    expect(
+      idFor('open 1', [
+        {
+          id: 't',
+          at: w.ctx.now.getTime(),
+          text: 'search everything for budget',
+          commandId: 'search-everything',
+          context: result.context,
+        },
+      ]),
+    ).toBe('found-file');
+  });
+
+  it('asks what to look for when no word was given', async () => {
+    const result = await run(world(), 'search everything');
+    expect(result.cards[0]).toMatchObject({ title: 'What should I look for?' });
+  });
+});
