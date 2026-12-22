@@ -16,6 +16,7 @@ export function ToolsSection() {
   const fileChanges = useToolsSwitch('fileChanges');
   const duplicates = useToolsSwitch('duplicates');
   const summaries = useToolsSwitch('summaries');
+  const clipboardAi = useToolsSwitch('clipboardAi');
   const cloudText = useToolsSwitch('cloudText');
 
   return (
@@ -58,7 +59,7 @@ export function ToolsSection() {
           below={duplicates.notice}
         />
       </SettingsGroup>
-      <SettingsGroup title="Documents">
+      <SettingsGroup title="Documents and what you copy">
         <ToggleRow
           label="Summarize documents"
           description={
@@ -71,10 +72,20 @@ export function ToolsSection() {
           below={summaries.notice}
         />
         <ToggleRow
+          label="Rewrite and translate what I copied"
+          description={
+            'Ask in the bar to summarize, rewrite, proofread or translate what is on your clipboard ("make what I copied more polite", "translate my clipboard into Hindi"), or an item of the clipboard history by its number. ' +
+            'It reads the copy only when you ask, never one that a password manager made or one that looks like a password, a key or a card number, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use it.'
+          }
+          checked={tools.clipboardAi}
+          onChange={clipboardAi.change}
+          below={clipboardAi.notice}
+        />
+        <ToggleRow
           label="Let a cloud model read what you ask about"
           description={
-            'When the model for a summary is in the cloud, Beekeeper asks you first, and says which document, which model and how much of it. ' +
-            'With this off, or with "Keep questions on this PC" on under AI, your documents are read only by a model on this PC.'
+            'When the model for a summary or for what you copied is in the cloud, Beekeeper asks you first, and says which model and how much of which. ' +
+            'With this off, or with "Keep questions on this PC" on under AI, your documents and what you copied are read only by a model on this PC.'
           }
           checked={tools.cloudText}
           onChange={cloudText.change}

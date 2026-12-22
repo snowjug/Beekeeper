@@ -29,6 +29,12 @@ function setup() {
 const prompt = { title: 'Click "Send"', detail: 'Sends it.', confirmLabel: 'Allow', danger: true };
 
 describe('approvals through the confirmation service', () => {
+  it('shows the lines that a step would write on the card', () => {
+    const { approvals, presented } = setup();
+    approvals.ask({ ...prompt, preview: ['- a', '+ b'] });
+    expect(presented[0]?.preview).toEqual(['- a', '+ b']);
+  });
+
   it('shows an agent-action card with the prompt on it', () => {
     const { approvals, presented, confirmations } = setup();
     approvals.ask(prompt);

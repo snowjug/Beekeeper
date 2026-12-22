@@ -290,6 +290,10 @@ export const ActionTargetSchema = z
 
 export type ActionTarget = z.infer<typeof ActionTargetSchema>;
 
+/** The most lines of what a step writes that a question shows, and the longest of them (the mark in front included). */
+export const MAX_PREVIEW_LINES = 100;
+export const MAX_PREVIEW_LINE_CHARS = 202;
+
 const requestShape = {
   /** Checked against the catalogue by the policy: an unknown kind is refused and audited. */
   kind: z.string().min(1).max(60),
@@ -308,6 +312,11 @@ const requestShape = {
    * step (a place that a look-up sends, a command line) is cut to fit.
    */
   detailIsWhole: z.literal(true).optional(),
+  /**
+   * What the step writes, line by line (a change of a file: the removed lines after "- ", the added after "+ "), shown whole under the question. A step whose preview has a character that no
+   * question shows is not asked about (`unseen-text`).
+   */
+  preview: z.array(z.string().max(MAX_PREVIEW_LINE_CHARS)).min(1).max(MAX_PREVIEW_LINES).optional(),
   /**
    * Set by a tool that holds what it takes to put the step back (it read the state that the step changes, before the step, and will keep a receipt of it in the register of what
    * can be undone): the question then says that the step can be undone afterwards. It is the tool's word for this one step and never the kind's (a timer is set and cancelled by

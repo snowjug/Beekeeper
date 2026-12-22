@@ -90,6 +90,7 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
   group: 'info',
   title: 'Dictionary',
   icon: 'book',
+  sendsWords: true,
   examples: ['Define serendipity', 'What does ephemeral mean?', 'Meaning of resilient'],
 
   match(input) {

@@ -157,23 +157,23 @@ export function createLazyClipboardProbe(options: LazyClipboardProbeOptions = {}
   const none: ClipboardProbe = { sequence: () => null, owner: () => null, excluded: () => null };
   if ((options.platform ?? process.platform) !== 'win32') return none;
   let probe: ClipboardProbe | null = null;
-  let loading = false;
+  let loading: Promise<void> | null = null;
+  const load = (): Promise<void> =>
+    (loading ??= (options.load ?? loadKoffi)()
+      .then((koffi) => {
+        probe = createClipboardProbe(bindWin32Clipboard(koffi));
+      })
+      .catch(() => {
+        probe = none;
+      }));
   const ready = (): ClipboardProbe => {
-    if (probe === null && !loading) {
-      loading = true;
-      void (options.load ?? loadKoffi)()
-        .then((koffi) => {
-          probe = createClipboardProbe(bindWin32Clipboard(koffi));
-        })
-        .catch(() => {
-          probe = none;
-        });
-    }
+    void load();
     return probe ?? none;
   };
   return {
     sequence: () => ready().sequence(),
     owner: () => ready().owner(),
     excluded: () => ready().excluded(),
+    ready: load,
   };
 }

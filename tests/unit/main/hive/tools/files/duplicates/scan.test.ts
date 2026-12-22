@@ -334,6 +334,28 @@ describe('the files that a search for copies looks at', () => {
     }
   });
 
+  // c-adv 141432 F2 (P0): a link that the last look above a queued folder sees is not listed through.
+  it('list no queued folder under one that turned into a link right before it is listed', async () => {
+    const ops = new Relinked();
+    ops.file(`${DOWNLOADS}\\Sub\\Deeper\\a.pdf`, KB, OLD);
+    const sub = `${DOWNLOADS}\\Sub`;
+    const deeper = `${sub}\\Deeper`;
+    const listed: string[] = [];
+    let resolved = false;
+    let checked = false;
+    ops.onCall = (call, path) => {
+      if (call === 'realpath' && path === deeper) resolved = true;
+      else if (call === 'facts' && path === deeper && resolved) checked = true;
+      // The last look at the folders above, after the folder itself was looked at.
+      else if (call === 'facts' && path === sub && checked) {
+        ops.junction(sub, `${OWN_DATA}\\Sub`);
+      }
+      if (call === 'names') listed.push(path);
+    };
+    expect(await scan(ops)).toMatchObject({ names: [], complete: false, left: { link: 1 } });
+    expect(listed).not.toContain(deeper);
+  });
+
   it('stop at the end of the time in the middle of a folder', async () => {
     let asked = 0;
     const found = await scan(disk('a.pdf', 'b.pdf', 'c.pdf'), {

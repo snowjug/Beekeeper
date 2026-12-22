@@ -3149,6 +3149,21 @@ below that need no person (they leave a line of the check on the clipboard).
     off, `show my clipboard history` and `delete number 1`: the card says that the file could not be removed and that the item is still in it, and the bar stays. Let go of the file, `show my clipboard history` and
     `delete number 1` again: the card is the plain one, and the folder holds no file.
 
+### TO-05: Rewrite, summarize and translate clipboard content
+
+Set-up: the packaged app on a Windows 11 PC with **Rewrite and translate what I copied** switched on in Settings > Tools (it is off at a fresh install: look first that `summarize my clipboard` says "Rewriting what you copy is off"), and a model
+on this PC set up under Settings > AI (Ollama with a small model, for example `llama3.2`). Nothing of this was run on Windows when it was written. `npm run verify:windows` checks over the real clipboard that a copy of a running program is read
+and one that is marked as private is not (the model is a stand-in), and the end-to-end tests translate a copy with a stand-in model server.
+
+1. Copy a rude sentence in Notepad and keep Notepad open. Type `make what I copied more polite`: a card "Rewritten to be polite" shows the new wording as plain text, and under it "By …, on this PC. Your clipboard is unchanged." Paste in Notepad: it is still your sentence. Press the card's Copy button and paste: it is the new wording.
+2. `translate my clipboard into Hindi`, `fix the grammar of my clipboard` and `summarize my clipboard` each give a card of their own. `translate my clipboard` asks which language; `translate my clipboard into Klingon` says that it cannot, and names the languages. Say `copy that` right after an answer: the clipboard holds the answer. History holds your words and that it was done, nothing of the text or the answer.
+3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history`, then `translate clipboard item 2 into French` and `summarize item 1`: each card is about that item. `summarize item 1` without the list shown just before is not taken for this.
+4. Left alone: copy a password with the copy button of your password manager and type `summarize my clipboard`: "That copy is left alone". Copy a key (`sk-` followed by 32 letters and digits) in Notepad and ask again: the same. Copy text in Notepad, close Notepad and ask: "I cannot tell where that was copied from" (write down if it answers instead). Copy a picture and ask: "There is no text on the clipboard".
+5. A dictation paste: copy a password with your password manager, dictate a sentence into Notepad (the paste puts your earlier copy back) and type `summarize my clipboard`: a password that looks like one is left alone. Write down what happens with a passphrase of plain words.
+6. Rewrite a sentence that holds `https://example.com`: the address is as it was, and nothing in the card can be clicked.
+7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud". With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
+8. Read-only mode (GU-10) on: a model on this PC still answers, a cloud model is refused. In a private session (GU-14) the audit log has no words for it; otherwise it has "Giving N characters of what was copied to … on this PC" and no word of the text.
+
 ### TO-10: Window management and arrangement
 
 Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on in Settings > Tools (it is off at a fresh install). Notepad, File Explorer and a browser open; for steps 8 and 16 a second monitor
@@ -3297,13 +3312,11 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
 18. The keyboard. With `notepad` in the list and a focus on, type a long sentence in another program (Word, a browser) and, while typing, start a new Notepad window from the taskbar with the mouse, then click back and keep typing: when
     that window is minimized two seconds later, the typing is not interrupted and no other window comes to the front. With Calculator in the list, bring it back from the taskbar after it was minimized: it stays (write down if it is
     minimized again: a program of the Store may change its window when it is minimized).
-19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar: `put notepad and chrome side by side, then
-start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
-20. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
+19. A task (TO-10, TO-11, TO-16). With the Queen on (Settings > AI > **Plan tasks**) and a model that can use tools, the three switches on, `notepad` in the focus list and a workspace kept, ask the bar:
     `put notepad and chrome side by side, then start focus for 20 minutes, and tell me my workspaces`. With Guardian on "Ask every time" it asks before the windows move (naming `notepad, chrome`) and before focus starts (naming `notepad`); the answer names your workspaces and what
     they hold with no full path of a file. Say `put my windows back`: both go back. While focus is on, ask `first tell me the time, then start focus for 1 minute`: the task says that focus is on already and the end does not move (`start focus for 1 minute`
     on its own is the bar's command, which starts focus again from now). Turn **Arrange my windows** off and ask for another arrangement: the task says that it cannot.
-21. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
+20. A rule added while a task's focus is on. With `notepad` in the focus list and no rule for it, ask `first tell me the time, then start focus for 10 minutes` and allow it: Notepad is minimized. Then in Settings > Guardian add a rule
     for `notepad` set to Never touch, and open a new Notepad window: it stays where it is, for as long as you wait. Say `start focus for 10 minutes` on its own (your own command, which the rules are not for): Notepad is minimized again.
 
 ### UX-10: The dashboard

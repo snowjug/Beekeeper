@@ -1439,7 +1439,8 @@ architecture is built around "renderers cannot do anything the main process has 
   the clipboard history) need that too; the policy is in one service (`src/main/hive/tools/search/`), so nothing that asks it can look further. It reads what is there at the moment and keeps nothing. The clipboard history is
   never read by it (only offered as a button), a store that cannot be read is named and not reported as empty, and the history gives no request that was about notes or reminders while those places are off. Every name,
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
-  Words that name this PC ("search my pc for ...", "... everywhere") are never taken by the web search or the answer that opens the browser, whatever they hold.
+  Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
+  the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them.
 - **Everyday tools (HiveTools): the history of the clipboard.** It is off until you turn it on (Settings > Tools > Remember what I copy), and it is the most sensitive thing that Beekeeper keeps, so a copy
   is kept only when every question about it is answered, and a question that cannot be answered says no (`decideCapture`, `src/shared/hive/tools/clipboard/capture.ts`). Where a copy came from is asked
   **before** its text is read, so the text of a copy that is not to be recorded is never read: a format of the clipboard that says "do not record" (`ExcludeClipboardContentFromMonitorProcessing`,
@@ -1471,6 +1472,18 @@ architecture is built around "renderers cannot do anything the main process has 
   rules for text that a task read). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
   pinning, and does not refuse deleting what Beekeeper kept. What it does not do: it keeps nothing of Windows' own clipboard history (Win+V), it does not encrypt what is in memory (another program of the
   same user can read the memory of any program of the same user, and the clipboard itself), and it does not know what a program meant by a copy that names no format. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): rewriting and translating what was copied (TO-05).** It is off until you turn it on (Settings > Tools > Rewrite and translate what I copied). It is a command of the bar only:
+  no tool of a model or of a task reaches it, and the words have to name the clipboard or an item of the history's list. The copy is read once, when you ask, and only after every question about it is
+  answered (`checkCopySource`, `src/shared/hive/tools/clipboard/writing.ts`): a format that says "do not record", an owner that Windows cannot name (a program that was closed since) and a password manager
+  (by the name of its program) are refused before anything is read. Beekeeper's own copies and those of a terminal are read, since you asked: the rules for apps and the never-touch list are for what
+  Beekeeper does by itself and for tasks, not for this explicit command. A text that looks like a password, a key or a card number, or one word that mixes letters, digits and signs, is given to no model. The
+  number that counts the changes of the clipboard is compared before and after the read, so a copy that changed while it was read is not used. The text goes to one model, as a value of JSON with no tool to
+  use, and no other takes over. **A model in the cloud** needs "Let a cloud model read what you ask about" on and "Keep questions on this PC" off, and a confirmation card that names the model and the
+  amount and shows how the text begins; the switches, read-only mode (a model on this PC answers instead, if there is one), the model and its address, the private session and, for an item of the history,
+  that it is still there are looked at again when it is pressed. The audit log gets the model and the number of characters before anything is sent (nothing is sent when it cannot be written). The answer is
+  shown as plain text (nothing in it can be clicked), says when it holds a web or email address that your text did not, and reaches the clipboard only by Copy or "copy that"; a cut answer cannot be copied,
+  and the history of the bar keeps only that it was done. **What it does not cover:** a model may write what the copied text tells it to, so read an answer before you use it; a secret without a known shape
+  is sent like any text; and a copy that a dictation paste restored is one of Beekeeper's own, so the mark of a password manager on the copy before it is gone. Not yet seen on Windows.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
   (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows
   (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, only while the switch is on, and kept in memory for ten minutes; a window that cannot be told,

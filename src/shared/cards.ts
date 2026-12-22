@@ -95,6 +95,8 @@ export interface TextCard extends CardBase {
   inertLinks?: boolean;
   /** Small words under the text that Beekeeper wrote itself, never a model: who made it and what was left out. */
   footnote?: string;
+  /** `markdown` is shown as it is written, line by line, and not read as Markdown: what is shown is what is copied. */
+  plain?: boolean;
 }
 
 /** Streaming answer from a language model. `markdown` grows through assistant:stream events. */
@@ -279,6 +281,8 @@ export interface ConfirmCard extends CardBase {
   action: ConfirmAction;
   title: string;
   detail?: string;
+  /** What the step writes, line by line (the removed lines after "- ", the added after "+ "), shown as it is. */
+  preview?: readonly string[];
   confirmLabel: string;
   danger: boolean;
   /** When set, confirming starts a cancellable countdown of this many seconds. */

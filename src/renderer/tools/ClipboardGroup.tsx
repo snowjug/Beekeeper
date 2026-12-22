@@ -127,7 +127,7 @@ export function ClipboardGroup() {
   return (
     <SettingsGroup
       title="Clipboard history"
-      footer="Off until you turn it on. Beekeeper reads your clipboard only while this is on, and only to keep this list."
+      footer="Off until you turn it on. The history reads your clipboard only while this is on, and only to keep this list (rewriting and translating, above, reads it only when you ask)."
     >
       <ToggleRow
         label="Remember what I copy"
