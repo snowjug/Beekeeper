@@ -293,7 +293,7 @@ describe('putting the old names back', () => {
     ops.file(`${DOWNLOADS}\\x-b.txt`, KB, LONG_AGO);
     ops.file(`${DOWNLOADS}\\c.txt`, 1, LONG_AGO);
     const result = await undoLast(world);
-    expect(result).toEqual({ ok: true, restored: 0, left: 3, stoppedBy: null });
+    expect(result).toEqual({ ok: true, restored: 0, left: 3, kept: 1, stoppedBy: null });
     expect(listing(ops)).toEqual(['c.txt', 'mine.txt', 'x-b.txt', 'x-c.txt']);
   });
 
@@ -332,7 +332,13 @@ describe('putting the old names back', () => {
       ops.afterMove = null;
       ops.junction(DOWNLOADS, OWN_DATA).rebase(DOWNLOADS, OWN_DATA);
     };
-    expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 2, stoppedBy: null });
+    expect(await undoLast(world)).toEqual({
+      ok: true,
+      restored: 1,
+      left: 2,
+      kept: 2,
+      stoppedBy: null,
+    });
   });
 
   describe('a record that this engine did not write', () => {
@@ -375,7 +381,13 @@ describe('putting the old names back', () => {
         },
         id,
       );
-      expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+      expect(await undoLast(world)).toEqual({
+        ok: true,
+        restored: 0,
+        left: 1,
+        kept: 1,
+        stoppedBy: null,
+      });
       expect(world.ops.log).toEqual([]);
     });
 
@@ -396,7 +408,13 @@ describe('putting the old names back', () => {
         },
         id,
       );
-      expect(await undoLast(world)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+      expect(await undoLast(world)).toEqual({
+        ok: true,
+        restored: 0,
+        left: 1,
+        kept: 1,
+        stoppedBy: null,
+      });
       expect(world.ops.log).toEqual([]);
 
       const other = changesWorld();
@@ -415,7 +433,13 @@ describe('putting the old names back', () => {
         },
         there,
       );
-      expect(await undoLast(other)).toEqual({ ok: true, restored: 0, left: 1, stoppedBy: null });
+      expect(await undoLast(other)).toEqual({
+        ok: true,
+        restored: 0,
+        left: 1,
+        kept: 1,
+        stoppedBy: null,
+      });
       expect(other.ops.log).toEqual([]);
     });
 

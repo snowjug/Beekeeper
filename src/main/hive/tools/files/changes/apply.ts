@@ -360,8 +360,10 @@ export async function applyPlan(
 
 export interface Undone {
   restored: number;
-  /** Files that were not put back: they are gone, they changed since they were moved, or something is at their old place. */
+  /** Files that were not put back: they are gone, they changed since they were moved, something is at their old place, or they could not be read or moved now. */
   left: number;
+  /** How many of those counted in `left` stay in the record, for another undo to try (not the `stranded`, which are told of by themselves). Not there when there is none. */
+  kept?: number;
   /** How many of those counted in `left` wait under the name that they wait under (`waitingPathOf`), for the next undo to put back. Not there when there is none. */
   stranded?: number;
   stoppedBy: 'stop' | 'hold' | null;
@@ -387,6 +389,8 @@ export async function undoBatch(
   let restored = 0;
   let left = 0;
   let stranded = 0;
+  /** Of the `left`, the ones that are let go of: no other undo looks for them. */
+  let gone = 0;
   let stoppedBy: Undone['stoppedBy'] = null;
   /** Whether every folder that the change made has been looked at: when a stop, a hold or a disk that fails cuts that off, the rest is for another undo. */
   let cleared = batch.kind !== 'organize';
@@ -428,6 +432,7 @@ export async function undoBatch(
       /** A move that can never be taken back is let go of, and told of: a move that the record has as planned may have been made, and the file that it was for is not where it was wanted. */
       const letGo = (): void => {
         left += 1;
+        gone += 1;
         move.state = 'skipped';
       };
       /** The file is where it came from already: a move that was made is done, and one that was not never was. */
@@ -568,5 +573,12 @@ export async function undoBatch(
     batch.state = open || (!cleared && batch.madeFolders.length > 0) ? 'partly-undone' : 'undone';
     await env.journal.save(batch);
   }
-  return { restored, left, ...(stranded > 0 ? { stranded } : {}), stoppedBy };
+  const kept = left - gone - stranded;
+  return {
+    restored,
+    left,
+    ...(kept > 0 ? { kept } : {}),
+    ...(stranded > 0 ? { stranded } : {}),
+    stoppedBy,
+  };
 }

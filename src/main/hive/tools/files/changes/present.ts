@@ -783,10 +783,14 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome, folders?: Undo
   }
   const { restored, left, stoppedBy } = outcome;
   const stranded = outcome.stranded ?? 0;
-  const stayed = left - stranded;
+  const kept = outcome.kept ?? 0;
+  const stayed = left - stranded - kept;
   const detail = [
     stayed > 0
-      ? `${plural(stayed, 'file')} stayed where ${stayed === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
+      ? `${plural(stayed, 'file')} stayed where ${stayed === 1 ? 'it is' : 'they are'}: changed since, or not there any more.`
+      : '',
+    kept > 0
+      ? `${plural(kept, 'file')} stayed where ${kept === 1 ? 'it is' : 'they are'} for now: I could not read or move ${kept === 1 ? 'it' : 'them'}, or the old place is taken. Say "undo" again to try once more.`
       : '',
     stranded > 0
       ? `${underTheName(stranded)}: say "undo" again to put ${stranded === 1 ? 'it' : 'them'} back.`

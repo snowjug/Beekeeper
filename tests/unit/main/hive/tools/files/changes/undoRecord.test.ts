@@ -3,8 +3,11 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { EVERY_FILE } from '@shared/hive/tools/fileRename';
+import type { StatusCard } from '@shared/cards';
 import { SettingsSchema } from '@shared/settings';
 import { createHiveTools, EXPIRE_EVERY_MS } from '@main/hive/tools/compose';
+import { undoneCard } from '@main/hive/tools/files/changes/present';
+import { runContext } from '../../../../commands/helpers';
 import {
   createUndoJournal,
   emptyJournal,
@@ -613,6 +616,24 @@ describe('a record that is behind the disk', () => {
     // The last file of the record goes back first; then the folder is protected, and the file before it is neither looked for nor moved.
     expect(await undoLast(world)).toMatchObject({ ok: true, restored: 1, left: 1 });
     expect(looked).not.toContain(`${DOWNLOADS}\\a.pdf`);
+  });
+
+  // c-wire 221905 F1 (P2): a file that stays in the record for another try is not told as one that is finished with.
+  it('says of a file that could not be read that it stays for now and that "undo" again will look, apart from one that is gone', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, NOW - DAY);
+    world.ops.file(`${DOWNLOADS}\\b.pdf`, KB, NOW - DAY);
+    await sort(world);
+    world.ops.unknown.add(world.ops.key(`${DOWNLOADS}\\Documents\\a.pdf`));
+    world.ops.remove(`${DOWNLOADS}\\Documents\\b.pdf`);
+    const result = await undoLast(world);
+    expect(result).toEqual({ ok: true, restored: 0, left: 2, kept: 1, stoppedBy: null });
+    expect((undoneCard(runContext(), result) as StatusCard).detail).toBe(
+      '1 file stayed where it is: changed since, or not there any more. 1 file stayed where it is for now: I could not read or move it, or the old place is taken. Say "undo" again to try once more.',
+    );
+    expect(world.changes.lastChange()).toMatchObject({ files: 1 });
+    world.ops.unknown.clear();
+    expect(await undoLast(world)).toEqual({ ok: true, restored: 1, left: 0, stoppedBy: null });
   });
 
   it('writes what was forgotten only once, when the next change writes the whole record after a write that failed', async () => {
