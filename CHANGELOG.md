@@ -8,13 +8,21 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, what was listening lets
+  go of it, and the audit log records the change. Never run on Windows.
+- **A live conversation, both ways at once (LV-02, off by default).** Settings > Voice > **Live conversation**: with a service that speaks the OpenAI Realtime protocol (Azure OpenAI with a realtime deployment, or one
+  of the models of Settings > AI, or a server on this PC), the speaker button of the bar talks while it listens: your voice streams to the service, its speech streams back, and talking over an answer stops it. While
+  an answer plays, silence is sent unless a detector on this PC hears you over it. It has no tools and is given no history or memory; nothing is kept by Beekeeper. It ends after a minute of silence, after ten minutes at
+  the latest, when the bar goes, the screen locks, on the emergency stop, a private session or a change of the settings, and the ordinary turn-by-turn conversation is offered when it cannot start. It stays off while
+  "Keep questions on this PC" or a monthly spending limit is set for a cloud service. Tested against fakes of the service, the microphone, the player and the detector; never run against a real service or heard on a
+  real PC: see LV-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **Your own screenshots can black out sensitive programs (GU-06).** With **Black out sensitive programs** in Settings > Guardian (off), screenshots, Capture Studio and Circle to Search paint over what is seen of
   the windows of password managers, terminals and programs you set to never, and take no picture when Windows cannot say which windows are open. Never run on Windows.
 - **Passwords and card numbers are painted over on the pictures a task takes (GU-07).** With **Hide passwords and card numbers from tasks** on, every word of a line of a screen picture in which one was read is blacked
   out before the picture goes to a model; a picture that cannot be checked is not sent, and nothing is clicked on it. The Guardian Bee is no longer told such values either. What the reading misses or misreads stays; a
   picture that you circle and ask about is not changed. Never run on Windows.
 - **The tray shows when a task is working your screen (GU-02).** While a task works the screen, the tray icon carries a red dot, its hover text says "using your screen" and its menu starts with **Stop the task that
-  is using your screen**, beside the line that the card of the task already shows. Never run on Windows.
+  is using your screen**, beside the line that the card of the task already shows; the card of a task that looked at your screen still says so after it ends. Never run on Windows.
 - **The Developer Bee reads a project folder (AG-07, read-only, off by default).** A new switch in Settings > AI, **Let tasks read a project folder**, and a folder that you choose with the folder window of Windows: a task
   may then list, read and search its files, so that you can ask where something is done in your code or what a function does. The Developer Bee does it while the bees help, the Queen herself when they are off; it asks once
   for a task, as for any look at your files. Nothing is changed or run. Files that hold keys or passwords by their name, installed and built files, version-control folders, links and hidden or online-only files are not
@@ -472,6 +480,9 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
   request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+- **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
+  account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
+  findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
   Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
   offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when
@@ -480,7 +491,7 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   fixes it carried out, to a new file in `Documents\Beekeeper\Reports`, after Guardian has asked (it is a file that is written, so read-only mode and "Suggest only" refuse it). The report has the
   findings and the evidence in the same plain words as the answer, in blocks that nothing in them is read as Markdown, and says that it is a record and no proof. It holds names of programs and services
   of your PC, so look at it before you send it to anyone; Beekeeper never sends or deletes it. Nothing is saved in a private session, and a request that has nothing checked (or whose findings were forgotten)
-  says so. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
+  says so. It is not written either when Stop, read-only mode, "Suggest only", the doctor's switch or a private session comes between the question and the file. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it

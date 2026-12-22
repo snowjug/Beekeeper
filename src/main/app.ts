@@ -19,8 +19,9 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
-import { isOffLimits } from '@shared/guardian/policy';
+import { isGuideOnly, isOffLimits } from '@shared/guardian/policy';
 import { changedBees } from '@shared/hive/agents/custom';
+import { doctorSwitches } from '@shared/hive/doctor/settings';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
@@ -32,6 +33,9 @@ import { AiService } from './ai/aiService';
 import { AzureOpenAiClient } from './ai/azureOpenAi';
 import { createChatRunner } from './ai/chatRunner';
 import { envKeyOrigins, forgetKeysWhenAddressesMove, keyOrigins } from './ai/keyBinding';
+import { registerLiveHandlers } from './ai/realtime/handlers';
+import { createLiveService, liveConsentMoved } from './ai/realtime/live';
+import { connectRealtimeSocket } from './ai/realtime/socket';
 import { createRegistry } from './ai/registry';
 import { UsageMeter } from './ai/usageMeter';
 import { wireAppearance } from './appearance';
@@ -81,6 +85,7 @@ import type { JournalFile } from './hive/tools/files/changes/types';
 import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { createDoctor } from './doctor';
 import { registerDoctorHandlers } from './doctor/handlers';
+import { createHistoryStore } from './doctor/historyStore';
 import { createLiveSampler } from './doctor/live';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
@@ -289,7 +294,12 @@ export function bootstrap(mainDir: string): AppContext {
     captures,
     logger,
   });
-  installSecurity({ dev, devOrigin, logger });
+  installSecurity({
+    dev,
+    devOrigin,
+    logger,
+    microphoneAllowed: () => settings.get().voice.microphoneAllowed,
+  });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
   // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
   const appearance = wireAppearance({ settings, theme: nativeTheme, windows });
@@ -866,6 +876,40 @@ export function bootstrap(mainDir: string): AppContext {
     logger,
   });
   declineWhenBarHides({ assistant, confirmations });
+  // A live conversation (LV-02): the microphone streams to the service that the user chose. Its session is held here, and all that ends it is here: the bar going, the screen
+  // locked, sleep, the emergency stop, a private session starting or ending, a lost window and a change of the settings that no longer allows it.
+  let screenLocked = false;
+  const live = createLiveService({
+    settings: () => settings.get(),
+    keys,
+    env: azureEnv,
+    connect: connectRealtimeSocket,
+    clock: {
+      now: () => performance.now(),
+      setTimeout: (callback, ms) => setTimeout(callback, ms),
+      clearTimeout: (handle) => clearTimeout(handle as NodeJS.Timeout),
+    },
+    logger,
+    send: (event) => windows.send('assistant', 'live:event', event),
+    present: () => assistant.isVisible() && !screenLocked,
+  });
+  registerLiveHandlers(router, live);
+  assistant.onVisibility((visible) => {
+    if (!visible) live.end('hidden');
+  });
+  windows.onGone((role) => {
+    if (role === 'assistant') live.end('hidden');
+  });
+  stop.register({ id: STOP_OPERATIONS.live, cancel: () => (live.end('switched-off') ? 1 : 0) });
+  privateSession.onChange(() => live.end('switched-off'));
+  powerMonitor.on('lock-screen', () => {
+    screenLocked = true;
+    live.end('hidden');
+  });
+  powerMonitor.on('unlock-screen', () => {
+    screenLocked = false;
+  });
+  powerMonitor.on('suspend', () => live.end('hidden'));
   // What an agent changed and can be put back (GU-18): kept in memory, put back only when the user asks in Settings > Guardian, held to read-only mode and to the protected
   // places, written to the audit log, and forgotten with a private session. The effects that it can put back are those of the commands (the volume, the brightness, notes, timers).
   // Read-only mode is asked at every call that an undo makes (and before it begins), so a mode that comes on while the volume is being put back ends it there.
@@ -893,6 +937,16 @@ export function bootstrap(mainDir: string): AppContext {
     privateSession,
     rollback,
   });
+  // What the doctor remembers of the kinds of problem that its checks found (DO-16), off until "Remember what the doctor finds" is on: sealed as the memory is, and nothing of a
+  // private session. A session that begins or ends, and a switch that is turned, are told to it, so that what was begun before is not written after.
+  const doctorHistory = createHistoryStore({
+    dir: join(paths.userData, 'doctor-history'),
+    secret: safeStorage,
+    enabled: () => doctorSwitches(settings.get().doctor).remember,
+    isPrivate: () => privateSession.isOn(),
+    logger,
+  });
+  privateSession.onChange(() => doctorHistory.modeChanged());
   // The PC doctor: off until the user turns it on in Settings > Doctor. It reads the PC with helper scripts and offers fixes, which the Queen's tools put to the user through
   // the gate. Esc and the switch end what it is doing, and it never touches Windows, its security, the shell's own process or Beekeeper (what the commands already keep).
   const doctor = createDoctor({
@@ -904,6 +958,9 @@ export function bootstrap(mainDir: string): AppContext {
     selfName: basename(process.execPath, '.exe'),
     newId: randomUUID,
     documents: () => app.getPath('documents'),
+    privateNow: () => privateSession.isOn(),
+    mayChange: () => !isGuideOnly(settings.get().guardian),
+    history: doctorHistory,
   });
   stop.register({ id: STOP_OPERATIONS.doctor, cancel: () => doctor.service.cancelAll() });
   // The health view of Settings > Doctor (UX-14): the figures and one check on request. Guardian's Never for what runs on this PC holds for it too.
@@ -913,6 +970,7 @@ export function bootstrap(mainDir: string): AppContext {
     allowed: () => settings.get().guardian.diagnosticsAccess !== 'deny',
     sample: createLiveSampler(),
     look: (signal) => doctor.service.look(signal),
+    history: doctorHistory,
     logger,
   });
   // Reading a page of the web, for a task, at an address that a model gave: off until the user turns it on in Settings > AI. The connection checks every address (https, the name of a site, the usual
@@ -1273,8 +1331,19 @@ export function bootstrap(mainDir: string): AppContext {
   };
   settings.onChange((next, previous) => {
     if (next.general.theme !== previous.general.theme) nativeTheme.themeSource = next.general.theme;
+    // The sound of a live conversation would go somewhere else: its switch is turned off, to be turned on where the new place is shown (after the others were told
+    // of this change), and one that is on ends when the settings no longer allow it.
+    if (liveConsentMoved(next, previous, azureEnv)) {
+      queueMicrotask(() => settings.update({ voice: { liveConversation: false } }));
+    }
+    live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    // The microphone was switched off (GU-01): what holds it open lets go of it. (The wake word is looked at with every change of the voice settings, below.)
+    if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
+      features?.dictation.cancel('mic-off');
+      windows.send('assistant', 'assistant:stopListening', { submit: false });
+    }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch. The pointing out in the bar needs it: a card that was drawn before it was turned off is not the user's to answer.
@@ -1314,6 +1383,13 @@ export function bootstrap(mainDir: string): AppContext {
     if (previous.ai.driveEnabled && !next.ai.driveEnabled) screenEngine.release();
     // The PC doctor is switched off: what it is doing ends, and nothing that it offered can be taken up after.
     if (previous.doctor.enabled && !next.doctor.enabled) doctor.service.disable();
+    // "Remember what the doctor finds" turned, or the doctor did: told to the store, so that what was begun before is not written after.
+    if (
+      previous.doctor.enabled !== next.doctor.enabled ||
+      previous.doctor.remember !== next.doctor.remember
+    ) {
+      doctorHistory.modeChanged();
+    }
     // A switch of the everyday tools turned, or read-only mode did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, and the windows that are being arranged
     // or put back are ended (the service looks at the switch and at the mode again at every window, and this is what tells it at once).
     if (

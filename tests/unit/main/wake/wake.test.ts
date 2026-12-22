@@ -45,6 +45,12 @@ function setup(
     update: (voiceChange: Partial<Settings['voice']>) => {
       current = SettingsSchema.parse({ ...current, voice: { ...current.voice, ...voiceChange } });
     },
+    allowMicrophone: (allowed: boolean) => {
+      current = SettingsSchema.parse({
+        ...current,
+        voice: { ...current.voice, microphoneAllowed: allowed },
+      });
+    },
     editPhrase: (next: string | null) => {
       phrase = next;
     },
@@ -86,6 +92,29 @@ describe('WakeWordController.evaluate', () => {
       state: 'off',
       message: 'Download the voice model to use the wake word.',
     });
+  });
+
+  // GU-01: the worker window, and with it the microphone, is closed while the user has switched the microphone off.
+  it('closes the worker while the microphone is switched off in Guardian, says why, and believes nothing that the closing worker says', () => {
+    const { controller, run, stop, publish, setArmed, allowMicrophone } = setup();
+    controller.evaluate();
+    controller.handleStatus({ state: 'armed' });
+    allowMicrophone(false);
+    run.mockClear();
+    controller.evaluate();
+    expect(run).not.toHaveBeenCalled();
+    expect(stop).toHaveBeenCalled();
+    expect(publish).toHaveBeenLastCalledWith({
+      state: 'off',
+      message: 'The microphone is switched off in Settings > Guardian.',
+    });
+    controller.handleStatus({ state: 'armed' });
+    expect(controller.status.state).toBe('off');
+    expect(setArmed).toHaveBeenLastCalledWith(false);
+
+    allowMicrophone(true);
+    controller.evaluate();
+    expect(run).toHaveBeenCalled();
   });
 
   it('pauses the worker while the assistant bar is open', () => {

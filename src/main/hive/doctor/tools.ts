@@ -72,6 +72,10 @@ export interface DoctorToolsDeps {
   internetChecks?: () => boolean;
   /** Where a saved report goes; without it there is no tool that saves one. */
   reports?: ReportStore;
+  /** A private session is on now, whatever the request was when it began: no report is saved in one. Off when not given. */
+  privateNow?: () => boolean;
+  /** Guardian lets a step change something now (neither read-only mode nor "Suggest only"): asked again while a report is written. Allowed when not given. */
+  mayChange?: () => boolean;
 }
 
 /** What `plan` leaves for the module: which task's offers, and, for a fix, the offer that was put to the user. */
@@ -126,18 +130,38 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
   const { service, enabled, reports } = deps;
   /** The internet checks are on: asked at every use, and off when the caller did not say. */
   const internetOn = (): boolean => deps.internetChecks?.() === true;
-  /** Whether the request that asked for a report is private, by its scope: asked again when the file is written. */
+  const privateNow = (): boolean => deps.privateNow?.() === true;
+  /** Whether a request is private, by its scope, as the plan of its step was told: asked again by the module of the step. */
   const privacy = new Map<string, () => boolean>();
-  /** What a check found is kept for the request, for a report that the user may save. */
-  const keep = (
+  /** The scope of the request that a check is made for; how its privacy is asked again is kept for the module. */
+  const scopeFor = (taskId: string, isPrivate: (() => boolean) | undefined): string => {
+    const scope = taskScope(taskId);
+    if (isPrivate !== undefined) privacy.set(scope, isPrivate);
+    return scope;
+  };
+  /** Whether nothing of the request may be kept now: it is private, or a private session is on. The word of the plan is let go of. */
+  const secretOf = (scope: string | undefined): (() => boolean) => {
+    const isPrivate = scope === undefined ? undefined : privacy.get(scope);
+    if (scope !== undefined) privacy.delete(scope);
+    return () => isPrivate?.() === true || privateNow();
+  };
+  /**
+   * What a check found, as it is told: with what earlier checks found said in it (DO-16). It is kept for a report that the user may save and, for when the request ends, for
+   * what the doctor remembers.
+   */
+  const told = (
     scope: string | undefined,
     subject: CheckSubject,
     topic: string,
-    diagnosis: Diagnosis,
-  ): void => {
+    found: Diagnosis,
+  ): Diagnosis => {
+    const secret = secretOf(scope);
+    const diagnosis = service.recall(found, secret());
     if (scope !== undefined) {
       service.noteCheck(scope, { subject, topic, at: diagnosis.takenAt, diagnosis });
+      service.noteSeen(scope, found, secret);
     }
+    return diagnosis;
   };
 
   const checkPc = defineTool({
@@ -154,7 +178,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-check',
         forgetting: service.forgetting,
-        slots: { scope: taskScope(ctx.taskId) },
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         gate: {
           kind: 'system.inspect',
           summary: 'Check this PC for what slows it down',
@@ -179,7 +203,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-network',
         forgetting: service.forgetting,
-        slots: { scope: taskScope(ctx.taskId) },
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         gate: { kind: 'system.inspect', summary: "Check this PC's network connection" },
         observationChars: 3000,
       };
@@ -200,7 +224,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-internet',
         forgetting: service.forgetting,
-        slots: { scope: taskScope(ctx.taskId) },
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         // What it tells includes what the check of the network tells (the adapters, what Windows says of the connection, the proxy), so it is a look at this PC for Guardian, held to the
         // same permission (c-adv F1): "Never" refuses it and "Ask" asks, once for the task. Nothing of the task goes to the internet (the words that it asks are fixed and are said in the
         // question), so the internet is the user's own switch of the doctor and not a second question here. What the audit log says is fixed.
@@ -229,7 +253,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-events',
         forgetting: service.forgetting,
-        slots: { scope: taskScope(ctx.taskId) },
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         gate: { kind: 'system.inspect', summary: 'Check the system log of this PC' },
         observationChars: 3500,
       };
@@ -250,7 +274,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-startup',
         forgetting: service.forgetting,
-        slots: { scope: taskScope(ctx.taskId) },
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
         // The findings and the evidence, and up to eight fixes with what each will do: more than the usual short stretch, and all of it (a test holds the longest answer to this), so that what
         // was not read is said at the end.
@@ -273,7 +297,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-services',
         forgetting: service.forgetting,
-        slots: { topic: topic ?? 'all', scope: taskScope(ctx.taskId) },
+        slots: { topic: topic ?? 'all', scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         gate: { kind: 'system.inspect', summary: 'Check the services of Windows on this PC' },
         // The findings and the states of the services that were asked about, and what was not read at the end (a test holds the longest answer to this).
         observationChars: 11_000,
@@ -295,7 +319,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         ok: true,
         command: 'doctor-crashes',
         forgetting: service.forgetting,
-        slots: { scope: taskScope(ctx.taskId) },
+        slots: { scope: scopeFor(ctx.taskId, ctx.isPrivate) },
         gate: {
           kind: 'system.inspect',
           summary: 'Check which programs crashed or froze on this PC',
@@ -319,8 +343,9 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
               return { ok: false, message: 'The PC doctor can only be used inside a task.' };
             }
             if (!enabled()) return { ok: false, message: describeNoReport('off') };
-            if (ctx.isPrivate?.() === true)
+            if (ctx.isPrivate?.() === true || privateNow()) {
               return { ok: false, message: describeNoReport('private') };
+            }
             const scope = taskScope(ctx.taskId);
             const kept = service.reportOf(scope);
             if (kept.checks.length === 0 && kept.fixes.length === 0) {
@@ -433,8 +458,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       const { scope } = CheckSlots.parse(slots);
       const result = await service.diagnose(scope, ctx.signal);
       if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-      keep(scope, 'pc', '', result.diagnosis);
-      const said = describeDiagnosis(result.diagnosis);
+      const said = describeDiagnosis(told(scope, 'pc', '', result.diagnosis));
       return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
     }),
     hidden(
@@ -445,8 +469,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { scope } = NetworkSlots.parse(slots);
         const result = await service.diagnoseNetwork(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-        keep(scope, 'network', '', result.diagnosis);
-        const said = describeDiagnosis(result.diagnosis, 'network');
+        const said = describeDiagnosis(told(scope, 'network', '', result.diagnosis), 'network');
         // What it did not look at is said at its end, so that nobody tells the user that the internet works on what only Windows knows.
         const text = `${said.text}\n\n${describeNotTested(internetOn())}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
@@ -460,8 +483,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { scope } = NetworkSlots.parse(slots);
         const result = await service.diagnoseInternet(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-        keep(scope, 'internet', '', result.diagnosis);
-        const said = describeDiagnosis(result.diagnosis, 'internet');
+        const said = describeDiagnosis(told(scope, 'internet', '', result.diagnosis), 'internet');
         return { cards: [words(ctx, said.text)], speech: said.speech, stepNote: said.note };
       },
     ),
@@ -473,8 +495,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { scope } = EventsSlots.parse(slots);
         const result = await service.diagnoseEvents(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-        keep(scope, 'log', '', result.diagnosis);
-        const said = describeDiagnosis(result.diagnosis, 'log');
+        const said = describeDiagnosis(told(scope, 'log', '', result.diagnosis), 'log');
         // What it did not read is said at its end, so that nobody tells the user that nothing crashed on what is the past and a short list of events.
         const text = `${said.text}\n\n${describeNotRead()}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
@@ -488,8 +509,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { scope } = CheckSlots.parse(slots);
         const result = await service.diagnoseStartup(scope, ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-        keep(scope, 'startup', '', result.diagnosis);
-        const said = describeDiagnosis(result.diagnosis, 'startup');
+        const said = describeDiagnosis(told(scope, 'startup', '', result.diagnosis), 'startup');
         // What it did not read is said at its end, so that nobody tells the user that nothing else starts with Windows on a part of the places that Windows has.
         const text = `${said.text}\n\n${describeNotReadStartup()}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
@@ -513,8 +533,10 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { topic, scope } = ServicesSlots.parse(slots);
         const result = await service.diagnoseServices(topic, ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-        keep(scope, 'services', topic, result.diagnosis);
-        const said = describeDiagnosis(result.diagnosis, 'services');
+        const said = describeDiagnosis(
+          told(scope, 'services', topic, result.diagnosis),
+          'services',
+        );
         // What it did not read, and what a stopped service means, are said at its end, so that nobody tells the user that a service that is not in the list is fine, or that a service that is stopped is broken.
         const text = `${said.text}\n\n${describeNotReadServices(topic)}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
@@ -528,8 +550,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         const { scope } = CrashesSlots.parse(slots);
         const result = await service.diagnoseCrashes(ctx.signal);
         if (!result.ok) return notDone(ctx, describeNoCheck(result.reason));
-        keep(scope, 'crashes', '', result.diagnosis);
-        const said = describeDiagnosis(result.diagnosis, 'crashes');
+        const said = describeDiagnosis(told(scope, 'crashes', '', result.diagnosis), 'crashes');
         const text = `${said.text}\n\n${describeNotReadCrashes()}`;
         return { cards: [words(ctx, text)], speech: said.speech, stepNote: said.note };
       },
@@ -578,24 +599,37 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
         'Save a diagnostic report',
         async (slots, ctx): Promise<CommandResult> => {
           const { scope, name } = ReportSlots.parse(slots);
-          if (!enabled()) return notDone(ctx, describeNoReport('off'));
-          // A request that was told something in a private session after the question was put saves nothing.
-          const isPrivate = privacy.get(scope);
-          privacy.delete(scope);
-          if (isPrivate?.() === true) return notDone(ctx, describeNoReport('private'));
+          const secret = secretOf(scope);
+          // Why nothing may be written now: asked before the folder is looked at, right before each file is made and once it is written (c-sec 075047 F1, F2).
+          const refusal = (): string | null => {
+            if (!enabled()) return describeNoReport('off');
+            // A request that was told something in a private session after the question was put, or a private session that began meanwhile.
+            if (secret()) return describeNoReport('private');
+            if (ctx.signal.aborted || deps.mayChange?.() === false) {
+              return describeRefusal('not-allowed');
+            }
+            return null;
+          };
+          const no = refusal();
+          if (no !== null) return notDone(ctx, no);
           const kept = service.reportOf(scope);
           if (kept.checks.length === 0 && kept.fixes.length === 0) {
             return notDone(ctx, describeNoReport('forgotten'));
           }
-          if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
-            return notDone(ctx, describeRefusal('not-allowed'));
-          }
+          let saved: string | null;
           try {
-            await reports.save(name, buildReport(kept, ctx.now.getTime()));
+            saved = await reports.save(name, buildReport(kept, ctx.now.getTime()), {
+              signal: ctx.signal,
+              // Guardian's last word (read-only mode) is asked first, and nothing is awaited after what is asked here.
+              mayWrite: async () =>
+                (ctx.beforeHandoff === undefined || (await ctx.beforeHandoff())) &&
+                refusal() === null,
+            });
           } catch (error) {
             ctx.logger.warn('A diagnostic report could not be written', failureForLog(error));
             return notDone(ctx, describeNoReport('failed'));
           }
+          if (saved === null) return notDone(ctx, refusal() ?? describeRefusal('not-allowed'));
           // The full path holds the name of the account of the user: the model is told the folder as Windows shows it.
           return {
             cards: [words(ctx, `Saved the report "${name}" in Documents\\Beekeeper\\Reports.`)],

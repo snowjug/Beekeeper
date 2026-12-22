@@ -78,6 +78,7 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
 
   return {
     toggle: (source) => controller.toggle(source),
+    cancel: (reason) => controller.cancel(reason),
     get active() {
       return controller.active;
     },

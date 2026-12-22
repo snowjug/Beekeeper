@@ -86,6 +86,19 @@ const rootRefusal: Readonly<Record<RootRefusal, DuplicateRefusal>> = {
   unreadable: 'unreadable',
 };
 
+/** `ops`, with nothing looked at once `allowed` says no. A search changes nothing, so the calls that change a disk pass as they are. */
+function whileAllowed(ops: FileOpsPort, allowed: () => boolean): FileOpsPort {
+  return {
+    facts: (path) => (allowed() ? ops.facts(path) : Promise.resolve(null)),
+    names: (path) => (allowed() ? ops.names(path) : Promise.resolve(null)),
+    realpath: (path) => (allowed() ? ops.realpath(path) : Promise.resolve(null)),
+    isLocal: (path) => ops.isLocal(path),
+    makeFolder: (path) => ops.makeFolder(path),
+    removeFolderIfEmpty: (path, proceed) => ops.removeFolderIfEmpty(path, proceed),
+    move: (from, to, proceed) => ops.move(from, to, proceed),
+  };
+}
+
 export function createDuplicates(deps: DuplicatesDeps): Duplicates {
   const plans = createPlanStore<DuplicatePlan>({ now: deps.now });
   let removedAt: { at: number; private: boolean } | null = null;
@@ -112,11 +125,29 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
       const checked = await checkRoot(deps.ops, deps, root, null);
       if (!checked.ok) return refused(rootRefusal[checked.refusal]);
       if (!(await deps.isFixed(checked.real))) return refused('not-fixed');
+      // The switch and the permission to use files are asked again before everything that is looked at and read: a search that loses one looks no further, and what it found is not kept.
+      // Read-only mode is no reason, since a search changes nothing.
+      const revoked = new AbortController();
+      let lost: HoldReason | null = null;
+      const revocation = (): HoldReason | null => {
+        if (lost === null) {
+          const now = deps.hold();
+          if (now !== null && now !== 'read-only') {
+            lost = now;
+            revoked.abort();
+          }
+        }
+        return lost;
+      };
+      const allowed = (): boolean => revocation() === null;
       const plan = await makeDuplicatePlan(
         {
-          ops: deps.ops,
+          ops: whileAllowed(deps.ops, allowed),
           places: deps,
-          hashes: deps.hashes,
+          hashes: {
+            hash: (path, limit, read) =>
+              allowed() ? deps.hashes.hash(path, limit, read) : Promise.resolve(null),
+          },
           now: deps.now,
           newId: deps.newId,
           ...(deps.limits?.removals === undefined ? {} : { maxRemovals: deps.limits.removals }),
@@ -131,8 +162,10 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
         root,
         checked.real,
         privately,
-        signal,
+        AbortSignal.any([signal, revoked.signal]),
       );
+      const gone = revocation();
+      if (gone !== null) return held(gone);
       if (plan === 'stopped') return refused('stopped');
       if (plan === 'unreadable') return refused('unreadable');
       // A session that ended while the folder was read takes what was found with it, and another that began meanwhile gets none of it.
@@ -142,17 +175,24 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
     },
 
     apply(planId, owner, signal) {
+      // Whose removal it is, taken as it is asked for and before anything is waited for: one that is confirmed in a private session stays that session's, whenever it ends.
+      const privately = deps.isPrivate();
+      const began = session;
       return deps.oneAtATime(async () => {
         const reason = deps.hold();
         if (reason !== null) return held(reason);
         const claim = plans.claim(planId, owner);
         if (!claim.ok) return refused(claim.reason);
         const { plan } = claim;
-        if (plan.private && !deps.isPrivate()) return refused('session-ended');
+        const confidential = privately || plan.private;
+        const ended = (): boolean => confidential && (session !== began || !deps.isPrivate());
+        if (ended()) return refused('session-ended');
         const checked = await checkRoot(deps.ops, deps, plan.root, plan.rootReal);
         if (!checked.ok) return refused(rootRefusal[checked.refusal]);
         if (!(await deps.isFixed(checked.real))) return refused('not-fixed');
         if (signal.aborted) return refused('stopped');
+        // A session that ended during those looks takes the removal with it.
+        if (ended()) return refused('session-ended');
         const note = (phase: AuditNote['phase'], files: number): boolean => {
           try {
             return deps.audit({
@@ -161,14 +201,13 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
               files,
               folder: win32.basename(plan.root),
               by: owner,
-              ...(plan.private ? { private: true } : {}),
+              ...(confidential ? { private: true } : {}),
             });
           } catch {
             return false;
           }
         };
         if (!note('begin', plan.removals)) return refused('no-record');
-        const began = session;
         const done = await removeCopies(
           {
             ops: deps.ops,
@@ -182,8 +221,8 @@ export function createDuplicates(deps: DuplicatesDeps): Duplicates {
         );
         note('end', done.removed);
         // That copies of a private session were removed is forgotten with it, also when it ended while they were moved.
-        if (done.removed > 0 && !(plan.private && session !== began)) {
-          removedAt = { at: deps.now(), private: plan.private };
+        if (done.removed > 0 && !(confidential && session !== began)) {
+          removedAt = { at: deps.now(), private: confidential };
         }
         return { ok: true as const, ...done };
       });

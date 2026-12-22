@@ -26,7 +26,10 @@ const LEFT_WORDS: Readonly<Record<LeftAlone, readonly [string, string]>> = {
   hidden: ['hidden thing', 'hidden things'],
   link: ['link', 'links'],
   downloading: ['file that is being downloaded', 'files that are being downloaded'],
-  placeholder: ['file that is not on this PC', 'files that are not on this PC'],
+  placeholder: [
+    'file or folder that is not on this PC',
+    'files or folders that are not on this PC',
+  ],
   linked: ['file with a second name', 'files with a second name'],
   recent: ['file changed a moment ago', 'files changed a moment ago'],
   name: [
@@ -100,7 +103,7 @@ export function duplicateCards(
       ? none
         ? 'No file is a copy of another.'
         : 'No file says that it is a copy of another in the same folder.'
-      : `${plural(plan.removals, 'file')} in ${plural(plan.sets.length, 'set')} of copies would free ${formatBytes(plan.bytes)}. One file of each set stays. Nothing has been removed.`,
+      : `${plural(plan.removals, 'file')} in ${plural(plan.sets.length, 'set')} of copies, ${formatBytes(plan.bytes)} in all. One file of each set stays. Nothing has been removed.`,
     plan.elsewhere === 0
       ? ''
       : `${plural(plan.elsewhere, 'file that is the same as another is', 'files that are the same as others are')} in other folders and not named as copies: they stay.`,
@@ -151,7 +154,7 @@ export function duplicateCards(
 export function removalQuestion(plan: DuplicatePlan): { title: string; detail: string } {
   return {
     title: `Move ${plural(plan.removals, 'copy', 'copies')} in ${folderName(plan.root)} to the Recycle Bin?`,
-    detail: `One file of each set stays where it is, and ${formatBytes(plan.bytes)} is freed. You can restore them from the Recycle Bin.`,
+    detail: `One file of each set stays where it is. The copies (${formatBytes(plan.bytes)}) can be restored from the Recycle Bin, and their space is free only once it is emptied.`,
   };
 }
 
@@ -160,7 +163,7 @@ export function removedCard(ctx: RunContext, outcome: ({ ok: true } & Removed) |
   const detail = [
     outcome.removed === 0
       ? ''
-      : `That freed ${formatBytes(outcome.bytes)}. Restore them from the Recycle Bin if you need them.`,
+      : `Restore them from the Recycle Bin if you need them. Their ${formatBytes(outcome.bytes)} is free once you empty it.`,
     outcome.changed === 0
       ? ''
       : `${plural(outcome.changed, 'file was', 'files were')} left: ${outcome.changed === 1 ? 'it' : 'they'} or the file that stays changed since the search.`,

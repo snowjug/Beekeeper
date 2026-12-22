@@ -15,6 +15,7 @@ const OFF = {
   historyDays: 7,
   monitor: false,
   notify: false,
+  remember: false,
 };
 
 describe('the settings of the doctor', () => {
@@ -102,6 +103,7 @@ describe('what the switches of the doctor come to', () => {
       history: true,
       monitor: true,
       notify: true,
+      remember: true,
     });
     expect(doctorSwitches(everything)).toEqual({
       enabled: false,
@@ -109,6 +111,7 @@ describe('what the switches of the doctor come to', () => {
       history: false,
       monitor: false,
       notify: false,
+      remember: false,
     });
   });
 
@@ -119,7 +122,9 @@ describe('what the switches of the doctor come to', () => {
       history: false,
       monitor: false,
       notify: false,
+      remember: false,
     });
+    expect(doctorSwitches(settings({ enabled: true, remember: true })).remember).toBe(true);
     expect(
       doctorSwitches(settings({ enabled: true, internetChecks: true, history: true })),
     ).toMatchObject({ internetChecks: true, history: true, monitor: false });

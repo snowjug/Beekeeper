@@ -100,6 +100,7 @@ describe('what each window is given of the settings', () => {
     expect(Object.keys(viewFor('onboarding', loadedView()).voice).sort()).toEqual([
       'language',
       'micDeviceId',
+      'microphoneAllowed',
       'pushToTalk',
       'sttEngine',
       'ttsEnabled',

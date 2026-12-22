@@ -12,6 +12,7 @@ import type { FileChangesService } from '@main/hive/tools/services';
 import { createFakeServices, NOW, runContext } from '../../../commands/helpers';
 import { changesDeps, DAY, KB } from '../support/changesHarness';
 import { FakeOps } from '../support/fakeOps';
+import { windowsMoves } from '../support/windowsMoves';
 import {
   fakeChanges,
   RENAME_PLAN,
@@ -453,6 +454,58 @@ describe('what the commands that the tools run answer, in cards that say that no
     expect(status(made.cards[0]).title).toBe('Moved 7 files');
   });
 
+  it.each([
+    ['every move failed', { moved: 0, failed: 3, skipped: 0, stoppedBy: null }],
+    ['some moves failed', { moved: 2, failed: 1, skipped: 0, stoppedBy: null }],
+    ['it was stopped', { moved: 2, failed: 0, skipped: 1, stoppedBy: 'stop' }],
+    ['nothing could be moved any more', { moved: 0, failed: 0, skipped: 3, stoppedBy: null }],
+  ] as const)(
+    'is a failure when %s, so that the task does not call it done',
+    async (_what, counts) => {
+      const outcome = { ok: true as const, batchId: 'b', folders: [], undoable: true, ...counts };
+      const done = await run(
+        'tools-apply-file-plan',
+        { planId: 'plan-1', owner: 'task-1' },
+        { apply: outcome },
+      );
+      expect(done.result.failed).toBe(true);
+    },
+  );
+
+  it('is not a failure when what could be moved was, and the rest had changed since', async () => {
+    const done = await run(
+      'tools-apply-file-plan',
+      { planId: 'plan-1', owner: 'task-1' },
+      {
+        apply: {
+          ok: true,
+          batchId: 'b',
+          moved: 2,
+          failed: 0,
+          skipped: 1,
+          stoppedBy: null,
+          folders: [],
+          undoable: true,
+        },
+      },
+    );
+    expect(done.result.failed).toBeUndefined();
+  });
+
+  it('warns that doing the same steps again would change the names again, of a renaming that takes only the first files', async () => {
+    const capped = await run('tools-plan-rename-files', RENAME_SLOTS, {
+      planRename: { ok: true, plan: { ...RENAME_PLAN, capped: true } },
+    });
+    expect(status(capped.cards[0]).detail).toContain(
+      'doing the same steps again would change the names that this changes once more',
+    );
+    expect(status(capped.cards[0]).detail).not.toContain('sort it again');
+    const sorted = await run('tools-plan-organize-files', SORT_SLOTS, {
+      plan: { ok: true, plan: { ...SAMPLE_PLAN, capped: true } },
+    });
+    expect(status(sorted.cards[0]).detail).toContain('sort it again after this one for the rest');
+  });
+
   it('says what was done in the words of the plan that was done, which it reads before it is used up', async () => {
     const { cards } = await run(
       'tools-apply-file-plan',
@@ -644,6 +697,57 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
     expect(built.ops.has(`${DOWNLOADS}\\Holiday_1.jpg`)).toBe(true);
     expect(built.ops.has(`${DOWNLOADS}\\IMG_1.jpg`)).toBe(false);
     expect(built.hive.services.changes?.lastChange()).toMatchObject({ kind: 'rename', files: 1 });
+  });
+
+  it('shows a renaming that Windows would not make as a step that did not work, with what happened', async () => {
+    const built = queenWith({ fileChanges: true }, [
+      [
+        call(
+          'plan_rename_files',
+          {
+            folder: 'downloads',
+            selection: { kinds: ['image'], extensions: [], words: [] },
+            steps: [{ op: 'replace', find: 'IMG', with: 'Holiday' }],
+          },
+          'a',
+        ),
+        done,
+      ],
+      [call('apply_file_plan', { planId: 'p1' }, 'b'), done],
+      [text('It did not work.'), done],
+    ]);
+    built.ops.failing.add(built.ops.key(`${DOWNLOADS}\\IMG_1.jpg`));
+    built.queen.port.start('rename my photos');
+    await built.queen.manager.idle();
+    const steps = built.queen.manager.list()[0]?.steps ?? [];
+    expect(steps.at(-1)).toMatchObject({ state: 'failed' });
+    expect(steps.at(-1)?.detail).toContain('No file was renamed');
+  });
+
+  it('keeps in the step what to do about a file that a change of letters left under the name it waited under', async () => {
+    const built = queenWith({ fileChanges: true }, [
+      [
+        call(
+          'plan_rename_files',
+          {
+            folder: 'downloads',
+            selection: { kinds: ['document'], extensions: [], words: [] },
+            steps: [{ op: 'case', to: 'upper' }],
+          },
+          'a',
+        ),
+        done,
+      ],
+      [call('apply_file_plan', { planId: 'p1' }, 'b'), done],
+      [text('It did not work.'), done],
+    ]);
+    windowsMoves(built.ops, (from) => (from.includes('.beekeeper-case-') ? 32 : null));
+    built.queen.port.start('rename my report');
+    await built.queen.manager.idle();
+    const steps = built.queen.manager.list()[0]?.steps ?? [];
+    expect(steps.at(-1)).toMatchObject({ state: 'failed' });
+    expect(steps.at(-1)?.detail).toContain('say "undo" to put its old name back');
+    expect(built.ops.paths().some((path) => path.includes('.beekeeper-case-'))).toBe(true);
   });
 
   it('refuses a renaming whose steps cannot be shown whole, however the real change is padded, and asks nothing about it', async () => {
