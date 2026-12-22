@@ -212,6 +212,28 @@ describe('a page that is gone', () => {
     expect(fresh.sent.map((event) => event.channel)).toEqual(['settings:changed']);
   });
 
+  it('takes nothing from a window that was replaced: a late load, the end of its process or of itself', () => {
+    const { manager, windowOf } = setup();
+    const gone: WindowRole[] = [];
+    manager.onGone((role) => gone.push(role));
+    manager.ensure('assistant');
+    const old = windowOf('assistant');
+    old.finishLoading();
+    old.endLate();
+    manager.ensure('assistant');
+    const fresh = windowOf('assistant');
+    old.finishLoading();
+    manager.send('assistant', 'settings:changed', view);
+    expect(fresh.sent).toEqual([]);
+    fresh.finishLoading();
+    // c-win 105537 F1: Windows tells the end of the old page's process after the new one has loaded.
+    old.crash();
+    old.close();
+    manager.send('assistant', 'settings:changed', view);
+    expect(fresh.sent).toHaveLength(2);
+    expect(gone).toEqual([]);
+  });
+
   it('is told to whoever asked, when its process dies and when its window is closed', () => {
     const { manager, windowOf } = setup();
     const gone: WindowRole[] = [];

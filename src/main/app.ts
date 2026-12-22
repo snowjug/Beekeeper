@@ -1421,7 +1421,14 @@ export function bootstrap(mainDir: string): AppContext {
     // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
       features?.dictation.cancel('mic-off');
-      revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers });
+      revokeMicrophone({
+        windows,
+        grants: microphoneGrants,
+        assistant,
+        openers,
+        settings,
+        notSaved: NOT_SAVED,
+      });
     }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();

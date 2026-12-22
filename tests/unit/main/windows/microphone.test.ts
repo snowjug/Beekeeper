@@ -16,11 +16,21 @@ const electron = vi.hoisted(() => {
     visible = false;
     private destroyed = false;
     private readonly listeners = new Map<string, Listener[]>();
+    /** What the page was sent, once it had loaded. */
+    readonly sent: Array<{ channel: string; payload: unknown }> = [];
+    private loaded: Listener = () => undefined;
     readonly webContents = {
       id: FakeWindow.all.length + 1,
-      on: () => undefined,
-      send: () => undefined,
+      on: (event: string, listener: Listener) => {
+        if (event === 'did-finish-load') this.loaded = listener;
+      },
+      send: (channel: string, payload: unknown) => {
+        this.sent.push({ channel, payload });
+      },
     };
+    finishLoading(): void {
+      this.loaded();
+    }
     constructor() {
       FakeWindow.all.push(this);
     }
@@ -146,11 +156,19 @@ function setup() {
   /** The page of the role asks for the microphone. */
   const ask = (role: WindowRole): boolean => askFrom(windowOf(role));
   const recording = () => electron.FakeWindow.all.filter((win) => win.given && !win.isDestroyed());
+  const flush = vi.fn(() => Promise.resolve(true));
   const switchOff = (): void => {
     allowed = false;
-    revokeMicrophone({ windows, grants, assistant, openers });
+    revokeMicrophone({
+      windows,
+      grants,
+      assistant,
+      openers,
+      settings: { flush },
+      notSaved: 'Not saved.',
+    });
   };
-  return { windows, assistant, openers, windowOf, ask, askFrom, recording, switchOff };
+  return { windows, assistant, openers, windowOf, ask, askFrom, recording, switchOff, flush };
 }
 
 beforeEach(() => {
@@ -225,6 +243,36 @@ describe('the microphone switched off', () => {
       expect(w.askFrom(win), win.url).toBe(false);
     }
     expect(w.recording()).toEqual([]);
+  });
+
+  // c-win 105537 F2: the page that asked was destroyed with the answer that said the switch could not be saved.
+  it.each([
+    ['says that the switch could not be saved on the Settings page that is made again', false],
+    ['says nothing when it was saved', true],
+  ])('%s', async (_name, saved) => {
+    const w = setup();
+    w.flush.mockResolvedValue(saved);
+    w.openers.openSettings();
+    w.ask('settings');
+
+    w.switchOff();
+    w.windowOf('settings').finishLoading();
+    await Promise.resolve();
+
+    expect(w.windowOf('settings').sent.filter(({ channel }) => channel === 'toast:show')).toEqual(
+      saved
+        ? []
+        : [
+            {
+              channel: 'toast:show',
+              payload: {
+                title: 'Could not save that setting',
+                message: 'Not saved.',
+                tone: 'error',
+              },
+            },
+          ],
+    );
   });
 
   it('takes it from a page that is made anew only when that page was given it', () => {

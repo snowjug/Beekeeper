@@ -105,13 +105,17 @@ export class WindowManager {
     this.loaded.delete(role);
     const contentsId = win.webContents.id;
 
+    // What a window that was replaced says afterwards (its process ending, a late load) is not of the one that took its place.
+    const current = (): boolean => this.windows.get(role) === win;
     win.webContents.on('did-finish-load', () => {
+      if (!current()) return;
       this.loaded.add(role);
       const queue = this.queues.get(role) ?? [];
       this.queues.delete(role);
       for (const flush of queue) flush();
     });
     win.webContents.on('render-process-gone', (_event, details) => {
+      if (!current()) return;
       this.deps.logger.error(
         `Renderer for ${role} gone`,
         listed(details.reason, RENDERER_GONE_REASONS),
@@ -122,12 +126,10 @@ export class WindowManager {
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     win.on('closed', () => {
       this.roleByContents.delete(contentsId);
-      // The window of the role may be a newer one by now: its entries are left as they are.
-      if (this.windows.get(role) === win) {
-        this.windows.delete(role);
-        this.loaded.delete(role);
-        this.queues.delete(role);
-      }
+      if (!current()) return;
+      this.windows.delete(role);
+      this.loaded.delete(role);
+      this.queues.delete(role);
       this.gone(role);
     });
 
