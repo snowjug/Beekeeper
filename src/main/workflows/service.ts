@@ -609,14 +609,15 @@ export class WorkflowService {
       // Looked at before the window is opened, so that a folder is not chosen for nothing; and again by `setTrigger`.
       const refusal = this.triggerRefusal(id, true);
       if (refusal !== null) return triggerRefused(refusal);
-      const stops = this.stops;
       const departures = this.departures;
+      // A stop, a private session or the switch ends the signal of the window, which Windows does not close for it.
       const held = await this.deps.confirmer.hold(async (signal) => {
         const folder = await this.deps.chooseFolder();
         return signal.aborted ? null : folder;
       });
-      if (!held.held || held.value === null) return triggerRefused('declined');
-      if (this.stops !== stops || this.departures !== departures) return triggerRefused('declined');
+      if (!held.held || held.value === null || this.departures !== departures) {
+        return triggerRefused('declined');
+      }
       const read = triggerSchema.safeParse({ kind: 'folder', folder: held.value });
       if (!read.success) return triggerRefused('unavailable');
       return await this.setTrigger(id, read.data);
