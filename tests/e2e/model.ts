@@ -9,10 +9,14 @@ export interface Asked {
   messages: Array<{ role: string; content: string }>;
 }
 
+/** What the model says: words, or a call of a tool with no arguments. */
+export type Said = string | { tool: string };
+
 export async function startModel(
-  answer: (asked: Asked) => string,
+  answer: (asked: Asked) => Said,
 ): Promise<{ url: string; asked: string[]; close: () => void }> {
   const asked: string[] = [];
+  let calls = 0;
   const server = createServer((request, response) => {
     let body = '';
     request.setEncoding('utf8');
@@ -23,11 +27,24 @@ export async function startModel(
         return;
       }
       asked.push(body);
-      const content = answer(JSON.parse(body) as Asked);
+      const said = answer(JSON.parse(body) as Asked);
+      const delta =
+        typeof said === 'string'
+          ? { content: said }
+          : {
+              tool_calls: [
+                {
+                  index: 0,
+                  id: `call-${(calls += 1)}`,
+                  type: 'function',
+                  function: { name: said.tool, arguments: '{}' },
+                },
+              ],
+            };
       response.writeHead(200, { 'content-type': 'text/event-stream' });
       for (const choice of [
-        { index: 0, delta: { content }, finish_reason: null },
-        { index: 0, delta: {}, finish_reason: 'stop' },
+        { index: 0, delta, finish_reason: null },
+        { index: 0, delta: {}, finish_reason: typeof said === 'string' ? 'stop' : 'tool_calls' },
       ]) {
         response.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
       }
