@@ -121,6 +121,20 @@ describe('Settings > Tools > Focus, the programs that are kept out of the way', 
     h.stop();
   });
 
+  it('adds a program that differs from one in the list by a mark: "notepad++" is not "notepad"', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ view: withApps('notepad') });
+    await user.type(
+      screen.getByRole('textbox', { name: 'Program to keep minimized' }),
+      'notepad++',
+    );
+    await user.click(screen.getByRole('button', { name: 'Add program' }));
+    expect(h.inputsOf('settings:update')).toEqual([
+      { tools: { focusApps: ['notepad', 'notepad++'] } },
+    ]);
+    h.stop();
+  });
+
   it('adds with the Enter key too', async () => {
     const user = userEvent.setup();
     const { h } = await mount();
