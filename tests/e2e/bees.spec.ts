@@ -135,6 +135,37 @@ test.describe('The Hive', () => {
       model.close();
     }
   });
+
+  test('[AG-09] a task that is cancelled while a bee works asks no model anything more', async () => {
+    let release = () => undefined as void;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    const model = await startModel(async (asked) => {
+      if (textOf(asked.messages[0]?.content).includes('You are the Scout Bee')) {
+        await held;
+        return 'Too late.';
+      }
+      return resultsOf(asked) === 0
+        ? { tool: 'delegate', args: { bee: 'scout', note: 'Tell what time it is.' } }
+        : 'This is not asked for.';
+    });
+    const launched = await launchApp({
+      settings: { ai: { ...tasks(model.url), agentTeamEnabled: true } },
+    });
+    try {
+      const page = await ask(launched.app, 'find out what time it is and then tell me');
+      await expect.poll(() => model.asked.length, { timeout: 30_000 }).toBe(2);
+      await page.getByRole('button', { name: 'Cancel', exact: true }).click();
+      await expect(page.getByText('Stopped').first()).toBeVisible();
+      release();
+      // What the bee says after the stop goes nowhere: nothing asks a model again.
+      await new Promise((done) => setTimeout(done, 1_500));
+      expect(model.asked).toHaveLength(2);
+    } finally {
+      release();
+      await launched.close();
+      model.close();
+    }
+  });
 });
 
 test.describe('Bees of their own', () => {
