@@ -149,6 +149,96 @@ describe('the words of an Office file', () => {
     });
   });
 
+  it('are not cut down to the slides whose relationship is written as they expect', () => {
+    const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
+    const deck = (listed: string, relations: string) =>
+      zipOf([
+        {
+          name: 'ppt/presentation.xml',
+          content: `<p:presentation><p:sldIdLst>${listed}</p:sldIdLst></p:presentation>`,
+        },
+        {
+          name: 'ppt/_rels/presentation.xml.rels',
+          content: `<Relationships>${relations}</Relationships>`,
+        },
+        { name: 'ppt/slides/slide1.xml', content: slide('The old plan') },
+        { name: 'ppt/slides/slide2.xml', content: slide('The current plan') },
+      ]);
+    const inOrder = {
+      ok: true,
+      text: 'Slide 1:\nThe current plan\n\nSlide 2:\nThe old plan',
+    };
+
+    // Relative to the part that holds the list, or from the root of the package: a URI either way.
+    for (const target of ['./slides/slide2.xml', '../ppt/slides/slide%32.xml']) {
+      const file = deck(
+        '<p:sldId id="257" r:id="rId2"/><p:sldId id="256" r:id="rId1"/>',
+        `<Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="${target}"/>`,
+      );
+      expect(text(file, 'slides'), target).toEqual(inOrder);
+    }
+    // Either kind of quote, and room around the sign.
+    const quoted = deck(
+      "<p:sldId id='257' r:id='rId2'/><p:sldId id='256' r:id = 'rId1'/>",
+      "<Relationship Id='rId1' Target='slides/slide1.xml'/><Relationship Id = 'rId2' Target = 'slides/slide2.xml'/>",
+    );
+    expect(text(quoted, 'slides')).toEqual(inOrder);
+  });
+
+  it('are not given in part when a slide of the list cannot be found', () => {
+    const slide = '<p:sld><a:p><a:r><a:t>Proposal</a:t></a:r></a:p></p:sld>';
+    const listed = '<p:sldId id="256" r:id="rId1"/><p:sldId id="257" r:id="rId2"/>';
+    const first = '<Relationship Id="rId1" Target="slides/slide1.xml"/>';
+    const second = (target: string) => `<Relationship Id="rId2" Target="${target}"/>`;
+    for (const [list, relations] of [
+      [listed, first],
+      [listed, first + second('slides/slide3.xml')],
+      [listed, first + second('https://example.com/ppt/slides/slide1.xml')],
+      [`${listed}<p:sldId id="258"/>`, first + second('slides/slide1.xml')],
+      [listed, null],
+    ] as const) {
+      const file = zipOf([
+        {
+          name: 'ppt/presentation.xml',
+          content: `<p:presentation><p:sldIdLst>${list}</p:sldIdLst></p:presentation>`,
+        },
+        ...(relations === null
+          ? []
+          : [
+              {
+                name: 'ppt/_rels/presentation.xml.rels',
+                content: `<Relationships>${relations}</Relationships>`,
+              },
+            ]),
+        { name: 'ppt/slides/slide1.xml', content: slide },
+      ]);
+      expect(text(file, 'slides'), `${list} ${String(relations)}`).toEqual({
+        ok: false,
+        why: 'unreadable',
+      });
+    }
+  });
+
+  it('are read though the sections of the presentation name the slides by number alone', () => {
+    const slide = (words: string) => `<p:sld><a:p><a:r><a:t>${words}</a:t></a:r></a:p></p:sld>`;
+    const file = zipOf([
+      {
+        name: 'ppt/presentation.xml',
+        content:
+          '<?xml version="1.0"?><p:presentation><p:sldIdLst><p:sldId id="257" r:id="rId2"><p:extLst/></p:sldId><p:sldId id="256" r:id="rId1"/></p:sldIdLst>' +
+          '<p:extLst><p:ext><p14:sectionLst><p14:section name="All"><p14:sldIdLst><p14:sldId id="257"/><p14:sldId id="256"/></p14:sldIdLst></p14:section></p14:sectionLst></p:ext></p:extLst></p:presentation>',
+      },
+      {
+        name: 'ppt/_rels/presentation.xml.rels',
+        content:
+          '<Relationships><Relationship Id="rId1" Target="slides/slide1.xml"/><Relationship Id="rId2" Target="slides/slide2.xml"/></Relationships>',
+      },
+      { name: 'ppt/slides/slide1.xml', content: slide('Second') },
+      { name: 'ppt/slides/slide2.xml', content: slide('First') },
+    ]);
+    expect(text(file, 'slides')).toEqual({ ok: true, text: 'Slide 1:\nFirst\n\nSlide 2:\nSecond' });
+  });
+
   it('say when slides were left out', () => {
     const file = zipOf(
       Array.from({ length: MAX_SLIDES + 1 }, (_, index) => ({
