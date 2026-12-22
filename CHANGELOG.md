@@ -393,6 +393,14 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   words that the model has to say that anything more is from general knowledge and a guess for this PC. The answer is made of the words of the table and never repeats a word of what was pasted, the tool
   reads nothing of the PC, sends nothing, asks nobody (a look-up) and is the Queen's alone; it is there only when Settings > Doctor is on. See DO-10 in `docs/WINDOWS-VERIFICATION.md`; the table is
   taken from the public lists of Microsoft and has not been compared with a Windows (`net helpmsg`, Event Viewer).
+- **The check of what starts with Windows no longer makes this PC contact another computer to list a Startup folder (DO-08, review c-docs F1).** The text of a Startup folder was asked of Windows with the default of
+  `Environment.GetFolderPath`, which looks for the folder, and the folder was then listed: a folder that Windows redirects to a share (`\\server\share`), that is a mapped network drive or that is reached through a
+  link would have made this PC look up the server, connect and sign in to it, which PRIVACY.md says that the doctor never does outside the internet checks that you switch on. The text is now asked without looking for the
+  folder, and a folder is listed only when it is written in full with a drive letter, is on the drive that Windows is on and has no link in its path (the parts are asked about one by one, never below a link). A folder
+  that does not pass is not looked at and is told as "the programs that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)", never as empty (a new word,
+  `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
+  check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
+  request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

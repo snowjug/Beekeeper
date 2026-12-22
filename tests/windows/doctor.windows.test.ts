@@ -5,7 +5,8 @@
  */
 import { spawnSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
-import { cpus, hostname, networkInterfaces, totalmem } from 'node:os';
+import { lstatSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
+import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
@@ -206,8 +207,10 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     const reading = await collectors.startup(signal);
     if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
     const { items, unread, cut, gaps } = reading.data;
-    expect(gaps, 'a place could not be read').toEqual([]);
-    expect(unread, 'a place could not be read').toEqual([]);
+    // A Startup folder that Windows has redirected to another computer, that is on a drive of another letter or that is reached through a link is not looked at, and is told as "declined" (DO-08 step 20 of the
+    // checklist): on a PC whose Startup folders are not plain ones the gap is that, and is for a person to look at.
+    expect(gaps, 'a place could not be read, or was not looked at').toEqual([]);
+    expect(unread, 'a place could not be read, or was not looked at').toEqual([]);
     expect(cut, 'a place has more entries than the doctor reads').toEqual([]);
     for (const item of items) {
       // The entry of a Startup folder is a file: nothing is made of what a shortcut points at. (A state that is not known is the doctor's safe answer for an approval that it does not understand, and is for a person to compare with Task Manager.)
@@ -230,6 +233,101 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
           /^\{"n":"(?:[0-9a-f]{2})+","k":"[se]","h":"[0-9a-f]{64}","p":"(?:none|[0-9a-f]{24})"\}$/,
         );
       }
+    }
+  }, 180_000);
+
+  // c-docs F1 (P0): the check lists a Startup folder only when it is a plain folder on the drive of Windows, so that a folder that Windows has redirected to another computer cannot make this PC contact it. The folders of this
+  // account are only read for their names (nothing is changed), and the cases below are made of throw-away folders of our own and of names that are not there; nothing is asked of a real share.
+  it('[DO-08] looks into a Startup folder only when it is a plain folder on the drive of Windows, under Windows PowerShell 5.1: a share, a drive of another letter and a path through a link are not looked at, quickly and with no name looked up', () => {
+    const systemLetter = (process.env['SystemDrive'] ?? 'C:').slice(0, 1).toUpperCase();
+    const other = systemLetter === 'Z' ? 'Y' : 'Z';
+    /** What the check must say of a path, worked out another way: written with a drive letter, on the drive of Windows, with no link at any part of it. */
+    const plain = (path: string): boolean => {
+      if (!/^[A-Za-z]:\\/.test(path) || path.slice(0, 1).toUpperCase() !== systemLetter)
+        return false;
+      let walked = path.slice(0, 2);
+      for (const part of path.slice(3).split('\\')) {
+        if (part === '') continue;
+        walked = `${walked}\\${part}`;
+        try {
+          if (lstatSync(walked).isSymbolicLink()) return false;
+        } catch {
+          return true;
+        }
+      }
+      return true;
+    };
+    const base = mkdtempSync(join(tmpdir(), 'beekeeper-startup-check-'));
+    try {
+      const real = join(base, 'real');
+      mkdirSync(join(real, 'Startup'), { recursive: true });
+      writeFileSync(join(real, 'Startup', 'Check.lnk'), 'x');
+      // A junction needs no right of an administrator, and a link is not followed whatever it leads to.
+      const link = join(base, 'link');
+      symlinkSync(real, link, 'junction');
+      const folder = join(base, 'plain', 'Startup');
+      mkdirSync(folder, { recursive: true });
+      writeFileSync(join(folder, 'Check.lnk'), 'x');
+      const out = runHelperCases(
+        {
+          executable: WINDOWS_POWERSHELL,
+          flags: WINDOWS_POWERSHELL_FLAGS,
+          env: (shell) => ({
+            ...windowsPrivateEnv(shell),
+            BK_PLAIN: folder,
+            BK_LINKED: join(link, 'Startup'),
+            BK_OTHER: `${other}:\\Startup`,
+          }),
+        },
+        [
+          '$out = [ordered]@{}',
+          '$out.letter = Get-WindowsDriveLetter',
+          "$out.userPath = Get-StartupFolderPath 'Startup'",
+          "$out.commonPath = Get-StartupFolderPath 'CommonStartup'",
+          '$out.userLocal = Test-LocalFolder ([string]$out.userPath)',
+          '$out.commonLocal = Test-LocalFolder ([string]$out.commonPath)',
+          '$out.plainLocal = Test-LocalFolder $env:BK_PLAIN',
+          '$out.linkedLocal = Test-LocalFolder $env:BK_LINKED',
+          '$out.otherLocal = Test-LocalFolder $env:BK_OTHER',
+          '$clock = [System.Diagnostics.Stopwatch]::StartNew()',
+          String.raw`$out.shareLocal = Test-LocalFolder '\\bk-nowhere-test.invalid\Startup'`,
+          String.raw`try { [void](Get-StartupFolderFiles '\\bk-nowhere-test.invalid\Startup' 10); $out.shareListed = 'no error' } catch { $out.shareListed = Get-GapCode $_.Exception }`,
+          String.raw`try { [void](Get-StartupFolderFiles $env:BK_OTHER 10); $out.otherListed = 'no error' } catch { $out.otherListed = Get-GapCode $_.Exception }`,
+          String.raw`try { [void](Get-StartupFolderFiles $env:BK_LINKED 10); $out.linkedListed = 'no error' } catch { $out.linkedListed = Get-GapCode $_.Exception }`,
+          '$out.refusedMs = $clock.ElapsedMilliseconds',
+          'try { $list = Get-StartupFolderFiles $env:BK_PLAIN 10; $out.plainListed = @($list) } catch { $out.plainListed = Get-GapCode $_.Exception }',
+          '[Console]::Out.Write(($out | ConvertTo-Json -Compress))',
+        ],
+      );
+      expect(String(out['letter']).toUpperCase()).toBe(systemLetter);
+      // The real folders of this account: whatever Windows says that they are, the check says what a plain folder on the drive of Windows is, and not more.
+      expect(out['userLocal'], String(out['userPath'])).toBe(plain(String(out['userPath'])));
+      expect(out['commonLocal'], String(out['commonPath'])).toBe(plain(String(out['commonPath'])));
+      expect(out['plainLocal'], folder).toBe(plain(folder));
+      // What is not a plain folder of this PC is not looked at, and is told as that (a path through a junction, a drive of another letter, a share that is not there).
+      expect(out['linkedLocal']).toBe(false);
+      expect(out['otherLocal']).toBe(false);
+      expect(out['shareLocal']).toBe(false);
+      expect([out['shareListed'], out['otherListed'], out['linkedListed']]).toEqual([
+        'declined',
+        'declined',
+        'declined',
+      ]);
+      expect(out['plainListed']).toEqual(plain(folder) ? ['Check.lnk'] : 'declined');
+      // Asking a server that is not there makes Windows wait for seconds: three refusals are answered at once.
+      expect(Number(out['refusedMs'])).toBeLessThan(2_000);
+      // And no name was looked up for it (the cache of names that Windows keeps would hold it). A PC that will not show the cache says nothing here.
+      const ipconfig = spawnSync(
+        join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'ipconfig.exe'),
+        ['/displaydns'],
+        {
+          encoding: 'utf8',
+          windowsHide: true,
+        },
+      );
+      expect(ipconfig.stdout ?? '').not.toMatch(/bk-nowhere-test/i);
+    } finally {
+      rmSync(base, { recursive: true, force: true });
     }
   }, 180_000);
 
