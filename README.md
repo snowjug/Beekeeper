@@ -387,7 +387,7 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 | HiveMemory                   |          0 |       11 |             2 |          1 |      14 |
 | HiveLearn                    |          0 |        0 |             1 |         15 |      16 |
 | HiveDoctor                   |          0 |        6 |             6 |          5 |      17 |
-| HiveTools                    |          4 |        5 |             3 |          7 |      19 |
+| HiveTools                    |          4 |        6 |             3 |          6 |      19 |
 | The Hive                     |          0 |       11 |             2 |          4 |      17 |
 | HiveGuardian                 |          6 |        7 |             5 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |

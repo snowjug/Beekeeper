@@ -3,7 +3,7 @@ import http from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type https from 'node:https';
 import zlib from 'node:zlib';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createPageFetcher, ownNetworks, type PageFetchDeps } from '@main/net/pageFetch';
 
 // The reader of pages is run against a server on this PC, as the real one is run against a site: what is under test is what it asks for, what it refuses to ask for and what it does with the
@@ -469,6 +469,114 @@ describe('a site that is slow, a task that is stopped and a connection that fail
 
     expect(await page.fetch(URL_OF('/silent'), never)).toEqual({ ok: false, reason: 'timeout' });
     expect(await page.fetch(URL_OF('/slow'), never)).toEqual({ ok: false, reason: 'timeout' });
+  });
+
+  describe('with the time that it is given for the whole of it', () => {
+    // A request that is never answered, made to nothing: only the clock is under test.
+    const unanswered = (() =>
+      Object.assign(new EventEmitter(), {
+        end: () => undefined,
+        destroy: () => undefined,
+      })) as unknown as typeof https.request;
+    const afterMs = (ms: number, addresses: Array<{ address: string; family: number }>) =>
+      new Promise<Array<{ address: string; family: number }>>((resolve) => {
+        setTimeout(() => resolve(addresses), ms);
+      });
+
+    it('holds the look-up of the name to the same time as the rest: what the look-up took is not given again to the page', async () => {
+      vi.useFakeTimers();
+      try {
+        const page = createPageFetcher({
+          resolve: () => afterMs(3_000, [{ address: '93.184.216.34', family: 4 }]),
+          request: unanswered,
+          networks: () => [],
+          limits: { totalMs: 5_000, resolveMs: 4_000 },
+        });
+        let settled = false;
+        const reading = page.fetch(URL_OF(), never).then((result) => {
+          settled = true;
+          return result;
+        });
+
+        // The name was found after 3 s, and the page has the 2 s that are left of the 5, and not 5 more.
+        await vi.advanceTimersByTimeAsync(4_999);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(settled).toBe(true);
+        expect(await reading).toEqual({ ok: false, reason: 'timeout' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('does not make the request at all when the look-up of the name took all of the time', async () => {
+      vi.useFakeTimers();
+      try {
+        let asked = 0;
+        const page = createPageFetcher({
+          resolve: () => afterMs(1_000, [{ address: '93.184.216.34', family: 4 }]),
+          request: ((...args: unknown[]) => {
+            asked += 1;
+            return (unanswered as (...more: unknown[]) => unknown)(...args);
+          }) as unknown as typeof https.request,
+          networks: () => [],
+          limits: { totalMs: 1_000, resolveMs: 4_000 },
+        });
+        const reading = page.fetch(URL_OF(), never);
+        await vi.advanceTimersByTimeAsync(1_000);
+        expect(await reading).toEqual({ ok: false, reason: 'timeout' });
+        expect(asked).toBe(0);
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives the look-up of the name no more than what is left of the whole, when that is less than its own time', async () => {
+      vi.useFakeTimers();
+      try {
+        const page = createPageFetcher({
+          resolve: () => new Promise(() => undefined),
+          request: unanswered,
+          networks: () => [],
+          limits: { totalMs: 1_000, resolveMs: 4_000 },
+        });
+        let settled = false;
+        const reading = page.fetch(URL_OF(), never).then((result) => {
+          settled = true;
+          return result;
+        });
+        await vi.advanceTimersByTimeAsync(999);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(settled).toBe(true);
+        expect(await reading).toEqual({ ok: false, reason: 'dns' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
+    it('gives the look-up of the name no more than its own time when there is more of the whole left', async () => {
+      vi.useFakeTimers();
+      try {
+        const page = createPageFetcher({
+          resolve: () => new Promise(() => undefined),
+          request: unanswered,
+          networks: () => [],
+          limits: { totalMs: 10_000, resolveMs: 4_000 },
+        });
+        let settled = false;
+        const reading = page.fetch(URL_OF(), never).then((result) => {
+          settled = true;
+          return result;
+        });
+        await vi.advanceTimersByTimeAsync(3_999);
+        expect(settled).toBe(false);
+        await vi.advanceTimersByTimeAsync(1);
+        expect(await reading).toEqual({ ok: false, reason: 'dns' });
+      } finally {
+        vi.useRealTimers();
+      }
+    });
   });
 
   it('stops at once when the task is stopped while it waits, and the site is cut off', async () => {

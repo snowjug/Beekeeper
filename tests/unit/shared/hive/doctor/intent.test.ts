@@ -257,6 +257,12 @@ describe('a request about a restart that nobody asked for, a blue screen or the 
     'what errors does my computer have',
     'any errors in windows',
     'check the system log',
+    // c-adv F2 (P1): what the PC does is a complaint whatever it was doing at the time: a game, a video or music in the sentence does not make it a title.
+    'my pc crashes when I play a game',
+    'my computer blue screens during a video call',
+    'my pc restarts while playing music',
+    'my laptop shuts down whenever i watch a movie',
+    'why did my pc restart while i was in a game',
   ])('is one for the doctor: %j', (text) => {
     expect(wantsEvents(text), text).toBe(true);
     expect(wantsDoctor(text), text).toBe(true);
@@ -281,6 +287,18 @@ describe('a request about a restart that nobody asked for, a blue screen or the 
     'a crash course in python',
     'my pc has a virus and keeps restarting',
     'set a timer for ten minutes',
+    // An order to play, watch or listen to something: what is in the title is no fault of this PC, even when it reads like one.
+    'play the song my computer crashes',
+    'can you play a song called my pc keeps restarting',
+    'please watch the video my laptop blue screens',
+    'listen to the album my computer restarted by itself',
+    // A game or a video that crashes is not the PC (the machine has to be the one that does it).
+    'the game crashed',
+    'my game keeps crashing',
+    // The words of a title or a subject, with no fault of this PC in them.
+    'i love the song blue screen',
+    'a movie with a blue screen of death in it',
+    'a computer crash course for beginners',
     '',
   ])('is not one for the doctor: %j', (text) => {
     expect(wantsEvents(text), text).toBe(false);

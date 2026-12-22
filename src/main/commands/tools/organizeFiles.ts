@@ -189,7 +189,7 @@ function followed(ctx: ParseContext): { kind: PlanKind | undefined } | null {
 
 /** Which change the words of an undo are about, when they say. */
 function kindOfWords(text: string): PlanKind | undefined {
-  if (/\brenam|\bname\s+changes?\b|\bnames\b/.test(text)) return 'rename';
+  if (/\brenam|\bname\s+changes?\b|\b(?:file\s*)?names\b/.test(text)) return 'rename';
   if (/\b(?:sort|organi|tidy|clean)/.test(text)) return 'organize';
   return undefined;
 }

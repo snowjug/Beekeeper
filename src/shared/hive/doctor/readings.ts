@@ -263,6 +263,20 @@ export interface StartupItem {
   /** The program that the entry starts: its image name (a plain name, no path, no arguments, no ".exe"); null when the command was not understood, or starts another program (a launcher), or is a folder item. */
   program: string | null;
   state: StartupState;
+  /** What a change to this entry is held to (see `StartupIdentity`): only for an entry of the user's own list that is on and whose program is told; never said, never in evidence. */
+  identity: StartupIdentity | null;
+}
+
+/**
+ * The private identity of an entry of the user's own startup list: the literal name of its value (UTF-8, in hex), the kind of the value, the SHA-256 of its command as it is written (not
+ * expanded), and the approval as it was (`none`, or its twelve bytes in hex). It is made by the script that reads the entry and is kept in the offer that may turn the entry off; a change
+ * is refused when the entry that is there is not the one that it was made of.
+ */
+export interface StartupIdentity {
+  hexName: string;
+  valueKind: 'string' | 'expand';
+  fingerprint: string;
+  prior: string;
 }
 
 /** What a source of entries that start with Windows may hold at most, and what a reading of all five may hold at most (a reply that has more is wrong, and is no reading). */

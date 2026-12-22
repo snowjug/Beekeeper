@@ -370,19 +370,26 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   hardware error that was not corrected, hardware errors that the hardware corrected by itself, the graphics driver reset, Windows running short of virtual memory, the processor held back
   by its firmware, and Windows updates that failed. It reads only counts and times: never the text of a record (so no path, no file or program name), never the Security log, and not the
   Application log (the crashes of programs wait for the service diagnostics). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
-  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing. It is the same permission as the other looks at the PC ("What runs on this
+  past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing (what the other providers of the same area counted is told as "at least", with the one
+  that was not read named). The log is asked once for each id of a closed list, so that a noisy id does not hide an older, rarer one of the same provider. It is the same permission as the other looks at the PC ("What runs on this
   PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
   provider writes which event is Windows' to say, and has not been checked on Windows.
-- **The PC doctor can tell what starts with Windows (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
+- **The PC doctor can tell what starts with Windows, and turn off a program that you do not need there (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
 with windows`, `what are my startup programs`), a sixth tool, `check_startup`, reads the five places that the Startup apps tab of Task Manager shows: the Run keys of the registry (your
   account, all accounts, and all accounts for 32-bit programs) and the two Startup folders. For each entry it reads its name, the program that it starts (a file name, and only when that is
   certain: never a path, an argument or the command) and whether Windows has it on or off (the approval that Task Manager keeps), and says what that comes to: a note when twelve or more
   programs start with Windows (a warning from twenty), and a note for one of a short list of programs that you open by hand (Spotify, Steam, Epic Games Launcher, Skype, Zoom, uTorrent,
   Telegram, Viber), with what turning it off costs and where the switch is (Task Manager, or Settings > Apps > Startup). A program that is not on that list is counted and never suggested,
   whatever its entry is called. It does not read scheduled tasks, services, Microsoft Store apps, policy entries or other accounts, and says so; a place that could not be read, or has more
-  entries than are read, is told as that and never as an empty list. It is the same permission as the other looks at the PC ("What runs on this PC"), **changes nothing** (turning an entry off
-  with Beekeeper comes later), sends nothing and is the Queen's alone. See DO-08 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows.
-  Which first byte of an approval means what has not been checked on Windows.
+  entries than are read, is told as that and never as an empty list. It is the same permission as the other looks at the PC ("What runs on this PC"), sends nothing and is the Queen's alone.
+  **For a program of that list that starts from the startup list of your own account, the check also offers to turn that entry off** (`apply_fix` takes it up by its id, like any fix of the
+  doctor). Guardian always asks first (it is a setting of Windows), and the question says what will happen. The change is the switch that Task Manager (Startup apps) and Settings > Apps >
+  Startup keep: nothing is deleted, the entry stays where it is, and turning it on there puts everything back (Beekeeper does not turn it back on by itself). The helper looks at the
+  entry again first and changes it only if it is still the one that was looked at (the same name, the same command and the same approval), and tells you when it is not; it never touches the
+  entries of all accounts or the Startup folders, which are listed and never changed. What you are told is what was read back (the entry reads as off), and that this does not close the
+  program if it is open now, that another entry or another way of starting may still start it, and that what it does to the next sign-in was not measured. See DO-08 in
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which first byte of an approval means what, and that Task Manager shows the entry as
+  disabled after the change, have not been checked on Windows.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
@@ -444,8 +451,22 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   window that Windows will not move (a program that runs as administrator) or that does not stay where it was put is named in the answer. Every answer names the programs that moved, never the title of a
   window, and has a button, or the words "put my windows back", that put them back as they were (the last 10 arrangements, for half an hour, in memory only, and a window that was moved by somebody else since
   is left alone). It does not close windows, type, click or change the focus. Read-only mode refuses it, and read-only mode turned on (or the switch turned off) while windows are being moved or put back ends it at once:
-  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen, workspaces. Built and tested with simulated windows and monitors; the
+  the windows that were not reached are left as they are, and the answer says so. Not built: a tool for the Queen. Built and tested with simulated windows and monitors; the
   calls to Windows have checks in `tests/windows/tools2/windowPlacer.windows.test.ts`, never run on Windows: see TO-10 in `docs/WINDOWS-VERIFICATION.md`.
+- **Workspaces: a name for a few programs, files and pages that open together (Settings > Tools > Workspaces, off until you turn on "Start workspaces").** Say "save my windows as writing" to keep the programs that
+  are open (the name of each as the Start menu knows it, and the place of its window when it is on a half, a third, a quarter or the center of its monitor: never a title of a window, and a window that is minimized
+  or on another desktop is not kept), then "start my writing workspace": the bar lists what will open (a program by its name and place, a file by its full path, a page by its address with no query) and asks first; after
+  your yes each item is opened one after the other, and a program that is not installed, that two apps come to equally, a file that may not be opened (the files tool is off, or the file is outside your folders or is
+  a program) or an address that is not https is said by name and nothing is opened in its place. Nothing is ever closed. Windows are given their places when they come (every half second, ten seconds in all), found by
+  the program that was started and never by a word in a title, and all of them are put back by one "put my windows back". "List my workspaces", "what's in my writing workspace" and "delete the writing workspace"
+  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. What you said yes to is what is started: a workspace that was changed since,
+  or a switch that went off and on, opens nothing. It has its own switch (turning on arranging windows does not turn it on); read-only mode refuses starting and making one (not deleting, not the list), and turning the
+  switch off or read-only mode on while it runs ends it at once, with the items that were not reached said so. A private session keeps no record of the programs that are open: making a workspace is refused there.
+  Words that are about an app and not about a workspace ("open citrix workspace") still open the app, as they did before there were workspaces: they go to a workspace only when one is called so, and a start that
+  opened nothing says so first and what the workspaces have to say after it.
+  The workspaces are in `%APPDATA%\Beekeeper\workspaces.json`, plain, with names, paths and addresses only; a file that cannot be read is left alone and a file that is not one is put aside. Not built: a tool for the
+  Queen. Built and tested with simulated programs, files and windows, never run on Windows: see TO-11 in `docs/WINDOWS-VERIFICATION.md`. A confirmation that only makes Beekeeper forget what it kept (the clipboard
+  history, a workspace) is no longer held back by read-only mode, as the Forget buttons are not.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -487,7 +508,8 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   public internet and on none of the networks that this PC is on, and the connection is made to the address that was checked), with no cookie, no sign-in and no referrer, no redirect is
   followed (the new address is told to the task, which asks again), only text is read (no more than 1 MB, in 10 seconds), and nothing is run or saved. Turning the switch off while the
   question waits ends the step. The words are what a reader would see, as a browser reads the markup (a template that holds a template, `<script src="a.js" />` and `<div hidden/>` do not show
-  the model what they do not show a person); what a page hides (comments, hidden elements, tooltips) is never given to the model and is only checked for orders, and what a page says is data
+  the model what they do not show a person); what a page hides with its own markup (comments, the `hidden` attribute, `aria-hidden`, tooltips, an inline style such as `display:none`) is never given
+  to the model and is only checked for orders, but text that only a style sheet or a class hides is shown to the model, since style sheets are not read; what a page says is data
   in a block of the web: orders in it hold every change of the request to your click. A page that is made of tags that never end costs no more time than its length. Once what you asked Beekeeper to remember was given to a model of the request, no page is read. Unit-tested with a fake connection and against a server on this PC, never run on
   Windows (see AG-03 in `docs/WINDOWS-VERIFICATION.md`); a computer that uses a proxy for the internet cannot read pages yet.
 
@@ -582,6 +604,13 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-` and eight hex
   digits) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made. It was not seen on Windows: the check is in
   `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
+- **Review fixes: a No turns Automatic thinking to the careful models, what a private session left to undo stays forgotten when another one begins, a call that a model names `check` is counted, and no bee begins
+  after the time of the task is spent.** On **Automatic** (Settings > AI > Tasks with several steps > Thinking) a step that you said No to made the rest of the task careful only when the model asked for exactly that again,
+  though the settings text said it did at once: it does at once now. A step that began in a private session and was answered in the next one (you were asked in the first, and the session ended and another began
+  before you answered) left its undo in the list of the new session; it does not any more. A tool call that a model names `check` counted for nothing against the number of calls that a task may make
+  (only the check of a result, which is no call, should not); every call counts now. With `delegate_many`, asking for the memories of one part took time of the task that the bees did not lose, so two bees could begin after the task
+  had no time left; the time that is left is looked at again when the bees begin, and they are held to it.
+
 - **The Undo button of a sorting or a renaming goes to that undo, text in quotes keeps its letters through the Hindi rewriting, and a name with a numbering keeps the steps in order.** The button said a bare "undo", which
   goes to whatever was done last (a window arranged since, for one) and to nothing after another question; it says "undo the sorting" or "undo the renaming". A request such as `rename my files in downloads: add
 "दिन" at the end` was rewritten by the Hindi pipeline, which drops quotes and translates what is in them, and was then said not to be understood: a request that has a text in quotes is read as it was said

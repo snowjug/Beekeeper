@@ -136,10 +136,13 @@ export function createPageFetcher(deps: PageFetchDeps = {}): PageFetcher {
     if (!checked.ok || checked.url !== url) return fail('address');
     if (signal.aborted) return fail('stopped');
     const { host } = checked;
+    // One clock for the whole of it, from here: the look-up of the name and the page share the time that there is.
+    const begun = Date.now();
+    const left = (): number => Math.max(0, limits.totalMs - (Date.now() - begun));
 
     const addresses = await raced(
       resolve(host).catch(() => null),
-      limits.resolveMs,
+      Math.min(limits.resolveMs, left()),
       signal,
     );
     if (addresses === 'timeout') return fail('dns');
@@ -153,6 +156,9 @@ export function createPageFetcher(deps: PageFetchDeps = {}): PageFetcher {
     if (!addresses.every((entry) => mayConnect(entry.address))) return fail('private-address');
     const target = addresses[0];
     if (target === undefined) return fail('dns');
+    // What the look-up took is spent: a page is asked for only with the time that is left of the whole.
+    const timeLeft = left();
+    if (timeLeft <= 0) return fail('timeout');
     const parsed = new URL(url);
 
     return await new Promise<PageFetchResult>((settle) => {
@@ -192,7 +198,7 @@ export function createPageFetcher(deps: PageFetchDeps = {}): PageFetcher {
       const timer = setTimeout(() => {
         req.destroy();
         finish(fail('timeout'));
-      }, limits.totalMs);
+      }, timeLeft);
       const onAbort = (): void => {
         req.destroy();
         finish(fail('stopped'));

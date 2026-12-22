@@ -1,13 +1,14 @@
 /**
- * The rules for what starts with Windows (DO-08, the part that reads): pure functions over the entries that the doctor read of the startup lists and folders, each giving a finding that
- * cites the records that led to it and says in fixed words what the user can do (turn an entry off in Task Manager or in Settings, where Windows keeps the same switch). Nothing here
- * offers a fix: an offer comes with the part that can carry it out. Nothing here reads the PC, asks a model or says a word that an entry said of itself: what is told is the table of
- * programs that are optional (`startup.ts`), plain names that passed the filter, and numbers. A source that could not be read has no count and is never taken for one that is empty,
- * and an entry whose program is not known is counted and never suggested.
+ * The rules for what starts with Windows (DO-08): pure functions over the entries that the doctor read of the startup lists and folders, each giving a finding that cites the records that
+ * led to it and says in fixed words what the user can do (turn an entry off in Task Manager or in Settings, where Windows keeps the same switch). The one offer that these rules make is to
+ * turn off a program of the table that starts from the user's own list, for the entry that the script made an identity of; nothing else is ever offered. Nothing here reads the PC, asks a
+ * model or says a word that an entry said of itself: what is told is the table of programs that are optional (`shared/hive/doctor/startup.ts`), plain names that passed the filter, and
+ * numbers. A source that could not be read has no count and is never taken for one that is empty, and an entry whose program is not known is counted and never suggested.
  */
 import { MAX_VALUE_CHARS, type EvidenceBook } from '@shared/hive/doctor/evidence';
 import type { Finding } from '@shared/hive/doctor/findings';
-import type { StartupItem, StartupReading } from '@shared/hive/doctor/readings';
+import type { ProposalDraft } from '@shared/hive/doctor/fixes';
+import type { StartupIdentity, StartupItem, StartupReading } from '@shared/hive/doctor/readings';
 import { knownStartup, SOURCE_NAMES, type KnownStartup } from '@shared/hive/doctor/startup';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import type { RuleOutput } from './analyze';
@@ -49,6 +50,38 @@ function listOf(words: readonly string[]): string {
 
 const cited = (...ids: Array<string | null>): string[] =>
   ids.flatMap((id) => (id === null ? [] : [id]));
+
+/**
+ * The offer to turn one program off: what it is, what will happen and what it may cost are the table's words and no word of the entry, and what it is done to is the identity that the script
+ * made of the entry that was read. Nothing is expected to be measured: whether the next sign-in is faster is not known now, and the words that follow the change say so.
+ */
+function draftOf(
+  known: KnownStartup,
+  identity: StartupIdentity,
+  evidence: string[],
+): ProposalDraft {
+  return {
+    kind: 'disable-startup',
+    title: `Turn off ${known.label} when Windows starts`,
+    preview: [
+      `Turns off the entry of ${known.label} in your startup list, so that Windows does not start it from there when you sign in.`,
+      `It deletes nothing and does not close ${known.label} if it is open now. Beekeeper does not turn it back on by itself, but you can: it is the switch that Task Manager (Startup apps) and Settings > Apps > Startup have. Another entry or another way of starting may still start it.`,
+      known.costs,
+    ],
+    target: {
+      kind: 'startup',
+      name: known.label,
+      program: known.program,
+      source: 'run-user',
+      hexName: identity.hexName,
+      valueKind: identity.valueKind,
+      fingerprint: identity.fingerprint,
+      prior: identity.prior,
+    },
+    evidence,
+    expect: { symptom: null, settleMs: 0 },
+  };
+}
 
 /**
  * The findings for what was read of the programs that start with Windows. The records of what was read are made whether or not anything is wrong, so that "nothing that I would suggest
@@ -131,8 +164,8 @@ export function analyzeStartup(input: StartupInput): RuleOutput[] {
         });
 
   const outputs: RuleOutput[] = [];
-  const add = (finding: Omit<Finding, 'fixes'>): void => {
-    outputs.push({ finding, drafts: [] });
+  const add = (finding: Omit<Finding, 'fixes'>, drafts: ProposalDraft[] = []): void => {
+    outputs.push({ finding, drafts });
   };
   const limits = THRESHOLDS.startup;
 
@@ -153,21 +186,35 @@ export function analyzeStartup(input: StartupInput): RuleOutput[] {
   // What is on that nothing needs: from the table, by the program that the entry starts and never by what it is called.
   if (optional.length > 0) {
     const lines = optional.map((known) => `${known.label} (${known.what}): ${known.costs}`);
-    add({
-      id: 'startup-optional',
-      rule: 'startup-optional',
-      severity: 'info',
-      title:
-        optional.length === 1
-          ? `${optional[0]?.label ?? 'A program'} starts with Windows and does not need to`
-          : 'Some of what starts with Windows does not need to',
-      summary: `You can stop ${optional.length === 1 ? 'this program' : 'these programs'} from starting with Windows, and open ${optional.length === 1 ? 'it' : 'them'} when you want ${optional.length === 1 ? 'it' : 'them'}: ${lines.join(' ')} The switch is in Task Manager (the Startup apps tab: right-click and choose Disable) and in Settings > Apps > Startup, and it turns the program back on the same way. Nothing is deleted.`,
-      spoken:
-        optional.length === 1
-          ? `${optional[0]?.label ?? 'A program'} starts with Windows and does not need to. You can turn that off in Task Manager.`
-          : `${optional[0]?.label ?? 'A program'} and ${(optional.length - 1).toString()} more start with Windows and do not need to. You can turn that off in Task Manager.`,
-      evidence: cited(optionalId, countId, placesId),
-    });
+    // What may be turned off is told by the same table, and only for an entry of the user's own list that is on, whose name is a plain one and for which the script made an identity: the
+    // machine's entries and the Startup folders are listed, and the way to turn them off is told. One offer for each program, the first entry that may be turned off.
+    const offers: ProposalDraft[] = [];
+    const offered = new Set<KnownStartup>();
+    for (const entry of on) {
+      const known = knownStartup(entry.program);
+      if (known === undefined || offered.has(known)) continue;
+      if (entry.source !== 'run-user' || entry.identity === null || entry.name === null) continue;
+      offered.add(known);
+      offers.push(draftOf(known, entry.identity, cited(optionalId, countId)));
+    }
+    add(
+      {
+        id: 'startup-optional',
+        rule: 'startup-optional',
+        severity: 'info',
+        title:
+          optional.length === 1
+            ? `${optional[0]?.label ?? 'A program'} starts with Windows and does not need to`
+            : 'Some of what starts with Windows does not need to',
+        summary: `You can stop ${optional.length === 1 ? 'this program' : 'these programs'} from starting with Windows, and open ${optional.length === 1 ? 'it' : 'them'} when you want ${optional.length === 1 ? 'it' : 'them'}: ${lines.join(' ')} The switch is in Task Manager (the Startup apps tab: right-click and choose Disable) and in Settings > Apps > Startup, and it turns the program back on the same way. Nothing is deleted.`,
+        spoken:
+          optional.length === 1
+            ? `${optional[0]?.label ?? 'A program'} starts with Windows and does not need to. You can turn that off in Task Manager.`
+            : `${optional[0]?.label ?? 'A program'} and ${(optional.length - 1).toString()} more start with Windows and do not need to. You can turn that off in Task Manager.`,
+        evidence: cited(optionalId, countId, placesId),
+      },
+      offers,
+    );
   }
 
   return outputs;

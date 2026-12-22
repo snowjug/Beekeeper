@@ -382,6 +382,47 @@ describe('what a family of tools has to be', () => {
     expect(outcome.observation.match(/word/g)).toHaveLength(1_000);
   });
 
+  // c-cor F2: the words of a page were cut to the bound before the secrets in them were hidden, so a card number that stood across the cut was left half there, and no longer a card number.
+  it.each([
+    ['a page of text', (body: string) => page(body, { contentType: 'text/plain' })],
+    ['a page of markup', (body: string) => page(`<p>${body}</p>`)],
+  ])(
+    'hides a card number that stands across the bound of the words that the tool reads, whole, in %s',
+    async (_what, make) => {
+      const body = `${'x'.repeat(7_990)} 4111 1111 1111 1111 and more words`;
+      const w = world({ guardian: { hideSecrets: true }, answer: () => make(body) });
+
+      const outcome = await w.run(w.call(URL_OK), w.task);
+
+      expect(outcome.status).toBe('done');
+      expect(outcome.observation).not.toContain('4111');
+      expect(outcome.observation).not.toContain('1111');
+      expect(outcome.observation).toContain('[card number hidden]');
+    },
+  );
+
+  it('hides a card number that stands across the bound of what the model is shown: the executor hides what it hides and cuts after, and says that it cut', async () => {
+    // The header of the page is 19 characters, so the number stands from 8 992 to 9 011, across the 9 000 that the executor lets through.
+    const body = `${'x'.repeat(8_972)} 4111 1111 1111 1111 and more words`;
+    const w = world({
+      guardian: { hideSecrets: true },
+      answer: () => page(body, { contentType: 'text/plain' }),
+    });
+
+    const outcome = await w.run(w.call(URL_OK), w.task);
+
+    expect(outcome.observation).not.toContain('4111');
+    expect(outcome.observation).not.toContain('1111');
+    expect(outcome.observation).toMatch(/\[\d+ more characters were cut\]/);
+  });
+
+  it('reads further than it shows: a page of 9 500 characters is cut by the executor, which says so, and is not said to go on, since all of it was read', async () => {
+    const w = world({ answer: () => page('word '.repeat(1_900), { contentType: 'text/plain' }) });
+    const outcome = await w.run(w.call(URL_OK), w.task);
+    expect(outcome.observation).toMatch(/\[\d+ more characters were cut\]/);
+    expect(outcome.observation).not.toContain('Only the first part of the page is shown');
+  });
+
   it('says in words of its own why a page was not read', () => {
     expect(describeFailure('moved', { moved: 'https://www.example.com/new' })).toBe(
       'The page has moved to https://www.example.com/new. Nothing was followed: ask for that address if it is the page that is meant, and the user is asked again.',

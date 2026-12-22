@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest';
 import type { Card, ConversationTurn, StatusCard, TextCard } from '@shared/cards';
 import { EVERY_FILE } from '@shared/hive/tools/fileRename';
 import { allCommands, createCommandEngine } from '@main/commands';
-import { undoFileChangesCommand } from '@main/commands/tools/organizeFiles';
+import { organizeFilesCommand, undoFileChangesCommand } from '@main/commands/tools/organizeFiles';
 import { renameFilesCommand } from '@main/commands/tools/renameFiles';
 import type { ConfirmRequest } from '@main/commands/types';
 import type { LastChange } from '@main/hive/tools/files/changes/engine';
@@ -359,5 +359,130 @@ describe('taking a renaming back', () => {
     const sorted = world({ last: last({ kind: 'organize' }) });
     await undoFileChangesCommand.run({}, sorted.ctx);
     expect(asked(sorted.services).title).toBe('Put back 3 files in Downloads?');
+  });
+
+  it('says in its speech what the last change was, and that nothing was put back, when the words are about the other kind of change', async () => {
+    const renamed = world({ last: last() });
+    const result = await undoFileChangesCommand.run({ kind: 'organize' }, renamed.ctx);
+    expect(result.speech).toBe('The last change was a renaming, and nothing was put back.');
+    const sorted = world({ last: last({ kind: 'organize' }) });
+    const other = await undoFileChangesCommand.run({ kind: 'rename' }, sorted.ctx);
+    expect(other.speech).toBe('The last change was a sorting, and nothing was put back.');
+  });
+});
+
+describe('the words that ask for a change to be put back say which kind of change', () => {
+  const kindOf = (words: string) => matchOf(undoFileChangesCommand, words);
+
+  it.each([
+    'undo the rename',
+    'undo the renames',
+    'undo the file renaming',
+    'undo the renaming',
+    'undo the name change',
+    'undo the name changes',
+    'put the old names back',
+    'put back the old file names',
+    'restore the original names',
+    'bring back the previous file names',
+    'put names back',
+    'put the file names back',
+    'put my filenames back',
+  ])('"%s" is about a renaming', (words) => {
+    expect(kindOf(words)?.slots, words).toEqual({ kind: 'rename' });
+    expect(kindOf(words)?.score, words).toBe(0.97);
+  });
+
+  it.each([
+    'undo the sorting',
+    'undo the sort',
+    'undo the organizing',
+    'undo the organisation',
+    'undo the tidying',
+    'undo the clean up',
+    'undo the cleanup',
+    'undo the file sorting',
+  ])('"%s" is about a sorting', (words) => {
+    expect(kindOf(words)?.slots, words).toEqual({ kind: 'organize' });
+  });
+
+  it.each(['undo the changes', 'undo the moves', 'put my files back', 'undo the last change'])(
+    '"%s" does not say which',
+    (words) => {
+      expect(kindOf(words)?.slots, words).toEqual({});
+    },
+  );
+
+  it('keeps the numbers of its commands: sorting 52, undo 53, renaming 54', () => {
+    expect([
+      organizeFilesCommand.number,
+      undoFileChangesCommand.number,
+      renameFilesCommand.number,
+    ]).toEqual([52, 53, 54]);
+  });
+});
+
+describe('what the command hands on, and says in its own words', () => {
+  const request = 'rename my files in downloads to lowercase';
+
+  it('plans with the signal of the run, so that a stop reaches the planning', async () => {
+    const { ctx, planRename } = world();
+    const found = matchOf(renameFilesCommand, request);
+    if (found === null) throw new Error('not matched');
+    await renameFilesCommand.run(found.slots, ctx);
+    expect(planRename.mock.calls[0]?.[2]).toBe(ctx.signal);
+  });
+
+  it('says what it leaves in the words of a renaming when there is nothing to rename', async () => {
+    const { ctx } = world({
+      planRename: {
+        ok: true,
+        plan: { ...RENAME_PLAN, moves: [], skippedCount: { name: 2, taken: 1 } },
+      },
+    });
+    const found = matchOf(renameFilesCommand, request);
+    if (found === null) throw new Error('not matched');
+    const result = await renameFilesCommand.run(found.slots, ctx);
+    expect(status(result.cards[0]).detail).toBe(
+      'Left as they are: 2 files whose new names Windows would refuse, 1 file whose new name is taken.',
+    );
+  });
+
+  it('says how far it got out of the files of the plan when it was stopped', async () => {
+    const { ctx, services } = world({
+      apply: {
+        ok: true,
+        batchId: 'b',
+        moved: 1,
+        skipped: 2,
+        failed: 0,
+        stoppedBy: 'stop',
+        folders: [],
+        undoable: true,
+      },
+    });
+    const found = matchOf(renameFilesCommand, request);
+    if (found === null) throw new Error('not matched');
+    await renameFilesCommand.run(found.slots, ctx);
+    const question = asked(services);
+    await question.run(new AbortController().signal);
+    expect(status(question.outcome?.()).detail).toContain('I was stopped after 1 of 3.');
+  });
+
+  it('says what it did not understand of the steps, with a neutral tone, and that the ending of a name never changes', async () => {
+    const { ctx } = world();
+    const found = matchOf(renameFilesCommand, 'rename my files in downloads: frobnicate them');
+    expect(found?.slots).toMatchObject({ ok: false, problem: 'steps' });
+    const result = await renameFilesCommand.run(
+      found?.slots ?? { ok: false, problem: 'steps', folder: undefined },
+      ctx,
+    );
+    expect(status(result.cards[0])).toMatchObject({
+      tone: 'neutral',
+      title: 'What should I change in the names?',
+    });
+    expect(status(result.cards[0]).detail).toMatch(
+      /The ending of a name \(\.pdf\) never changes\. Nothing was changed\.$/,
+    );
   });
 });

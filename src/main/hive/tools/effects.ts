@@ -51,6 +51,18 @@ const CLIPBOARD_HISTORY_KINDS: Readonly<Record<string, CommandKind>> = {
   clear: 'none',
 };
 
+/**
+ * The workspaces: starting one opens programs, files and pages (as "open" does), and making one of the windows on the screen writes the list; looking at the list and deleting a workspace change nothing on the PC
+ * (deleting is the Forget button of the list, and works in every mode), so what the user asked to be forgotten can always be.
+ */
+const WORKSPACE_KINDS: Readonly<Record<string, CommandKind>> = {
+  list: 'none',
+  show: 'none',
+  delete: 'none',
+  start: 'app.open',
+  capture: 'note.write',
+};
+
 /** One entry for every command there is; a test fails for a command that has none. */
 const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'open-app': fixed('app.open'),
@@ -99,6 +111,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'copy-that': fixed('clipboard.write'),
   // Moving, sizing and minimizing windows, and putting them back: every one changes what is on the screen, so read-only mode refuses them before they begin.
   'arrange-windows': fixed('window.arrange'),
+  // An action that is not one of the known ways is treated as the worst of them.
+  workspace: (slots) => WORKSPACE_KINDS[String(slots['action'])] ?? 'app.open',
   // An action that is not one of the known ways is treated as the worst of them.
   'clipboard-history': (slots) =>
     CLIPBOARD_HISTORY_KINDS[String(slots['action'])] ?? 'clipboard.write',

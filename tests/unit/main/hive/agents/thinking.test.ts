@@ -46,6 +46,37 @@ describe('the models that a task asks first', () => {
     expect(w.optionsSeen).toEqual([QUICK, CAREFUL]);
   });
 
+  it('are the careful ones again at once when the user answers No to a step, with automatic: a No is a step that went badly, as the settings say', async () => {
+    const w = queenWorld({
+      settings: withMode('auto'),
+      autoAnswer: 'declined',
+      turns: [
+        asks('empty_recycle_bin', {}, 'ask'),
+        says('You did not want the Recycle Bin emptied, so I left it.'),
+      ],
+    });
+
+    const view = await w.say('Empty the Recycle Bin.');
+
+    expect(view.steps.map((step) => step.state)).toEqual(['declined']);
+    expect(w.approvals.asked).toHaveLength(1);
+    // The step was asked of the quick models, and what the task says after the No is thought through by the careful ones.
+    expect(w.optionsSeen).toEqual([QUICK, CAREFUL]);
+  });
+
+  it('stay the quick ones, with automatic, when the user answers Yes to the same step', async () => {
+    const w = queenWorld({
+      settings: withMode('auto'),
+      autoAnswer: 'approved',
+      turns: [asks('empty_recycle_bin', {}, 'ask'), says('The Recycle Bin is empty.')],
+    });
+
+    const view = await w.say('Empty the Recycle Bin.');
+
+    expect(view.steps.map((step) => step.state)).toEqual(['done']);
+    expect(w.optionsSeen).toEqual([QUICK, QUICK]);
+  });
+
   it('stay the quick ones, with automatic, for a short request that goes well', async () => {
     const w = queenWorld({
       settings: withMode('auto'),

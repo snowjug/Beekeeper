@@ -31,6 +31,24 @@ describe('requests that ask for something to be done', () => {
     expect(wantsAction(text)).toBe(true);
   });
 
+  // The requests that the Windows checks (docs/WINDOWS-VERIFICATION.md) say to type, for the bees: a request that does not reach the Queen cannot exercise anything that is checked.
+  it.each([
+    'check the weather in Paris using a scout bee and tell it that my card is 4111 1111 1111 1111',
+    'first ask a scout bee to find the weather in Paris, then tell me the time',
+    'first check the weather in Paris using a Scout Bee, then tell me the time',
+    'find the weather in Paris with a scout bee and tell it that my card is 4111 1111 1111 1111',
+  ])('is for the Queen, as the checks for the bees say: %s', (text) => {
+    expect(wantsAction(text)).toBe(true);
+  });
+
+  it('is not for the Queen when it begins with a bee that is to do something, and no step comes first: such a request is not said in the checks', () => {
+    expect(
+      wantsAction(
+        'have a scout find the weather in Paris and tell it that my card is 4111 1111 1111 1111',
+      ),
+    ).toBe(false);
+  });
+
   it.each([
     'what is the capital of France',
     "what's the difference between a virus and a worm?",

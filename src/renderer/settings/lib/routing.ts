@@ -77,6 +77,10 @@ export function aiGroupsShown(
     | 'llmProviders'
     | 'localOnly'
     | 'agentEnabled'
+    | 'agentTeamEnabled'
+    | 'agentReadPages'
+    | 'agentMode'
+    | 'guardianReview'
     | 'driveEnabled'
     | 'personality'
     | 'instructions'
@@ -87,7 +91,14 @@ export function aiGroupsShown(
   return {
     routing: withModels || ai.localOnly,
     personality: withModels || ai.personality !== DEFAULT_PERSONALITY || ai.instructions !== '',
-    agent: withModels || ai.agentEnabled,
+    // Everything on the card that was switched on or chosen keeps it where it can be switched off or reset: the tasks, the bees, the reading of web pages, the way of thinking and the Guardian Bee.
+    agent:
+      withModels ||
+      ai.agentEnabled ||
+      ai.agentTeamEnabled ||
+      ai.agentReadPages ||
+      ai.agentMode !== 'deliberate' ||
+      ai.guardianReview !== 'off',
     drive: withModels || ai.driveEnabled || engineKept,
   };
 }

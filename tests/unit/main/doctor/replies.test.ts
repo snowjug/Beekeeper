@@ -3,6 +3,7 @@
  * never a guess, never a throw). The program names are data written by someone else: a name that is not plain is left out.
  */
 import { describe, expect, it } from 'vitest';
+import { EvidenceBook } from '@shared/hive/doctor/evidence';
 import {
   MAX_ADAPTERS,
   MAX_EVENT_GROUPS,
@@ -20,6 +21,7 @@ import {
   parsePrograms,
   parseStartup,
 } from '@main/doctor/replies';
+import { analyzeStartup } from '@main/hive/doctor/startup';
 import { property } from '../../support/property';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -866,6 +868,7 @@ describe('what starts with Windows, as a script says it', () => {
     name: 'Spotify',
     program: 'Spotify',
     state: 'on',
+    pin: null,
     ...patch,
   });
   const startup = (patch: Record<string, unknown> = {}) => ({
@@ -883,7 +886,9 @@ describe('what starts with Windows, as a script says it', () => {
       status: 'ok',
       data: {
         at: NOW - 300,
-        items: [{ source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on' }],
+        items: [
+          { source: 'run-user', name: 'Spotify', program: 'Spotify', state: 'on', identity: null },
+        ],
         cut: [],
         unread: [],
         gaps: [],
@@ -955,17 +960,152 @@ describe('what starts with Windows, as a script says it', () => {
       NOW,
     );
     expect(reading.status === 'ok' ? reading.data.items : []).toEqual([
-      { source: 'run-user', name: null, program: null, state: 'on' },
-      { source: 'run-machine', name: null, program: null, state: 'on' },
-      { source: 'run-machine32', name: null, program: null, state: 'on' },
-      { source: 'folder-user', name: null, program: null, state: 'on' },
+      { source: 'run-user', name: null, program: null, state: 'on', identity: null },
+      { source: 'run-machine', name: null, program: null, state: 'on', identity: null },
+      { source: 'run-machine32', name: null, program: null, state: 'on', identity: null },
+      { source: 'folder-user', name: null, program: null, state: 'on', identity: null },
     ]);
   });
 
-  it('keeps the name of a program as the doctor has it: without the ending of an executable', () => {
-    const reading = parseStartup(startup({ items: [row({ program: 'Spotify.exe' })] }), NOW);
+  // The identity that a change to an entry is held to: it is the script's, and is believed only for what the script says that it is for.
+  describe('the identity of an entry that may be turned off', () => {
+    const SHA = 'ab'.repeat(32);
+    const pinned = (patch: Record<string, unknown> = {}) => ({
+      n: Buffer.from('Spotify', 'utf8').toString('hex'),
+      k: 's',
+      h: SHA,
+      p: 'none',
+      ...patch,
+    });
+    const one = (item: Record<string, unknown>) => parseStartup(startup({ items: [item] }), NOW);
+
+    it('is kept with the entry, in the words of the doctor, as the private part of it', () => {
+      const reading = one(row({ pin: pinned() }));
+      expect(reading.status === 'ok' ? reading.data.items : []).toEqual([
+        {
+          source: 'run-user',
+          name: 'Spotify',
+          program: 'Spotify',
+          state: 'on',
+          identity: {
+            hexName: Buffer.from('Spotify', 'utf8').toString('hex'),
+            valueKind: 'string',
+            fingerprint: SHA,
+            prior: 'none',
+          },
+        },
+      ]);
+      const expanded = one(row({ pin: pinned({ k: 'e', p: '06'.padEnd(24, '0') }) }));
+      expect(expanded.status === 'ok' ? expanded.data.items[0]?.identity : null).toEqual({
+        hexName: Buffer.from('Spotify', 'utf8').toString('hex'),
+        valueKind: 'expand',
+        fingerprint: SHA,
+        prior: '060000000000000000000000',
+      });
+      // An entry that has none has none.
+      const bare = one(row());
+      expect(bare.status === 'ok' ? bare.data.items[0]?.identity : 'no reading').toBeNull();
+    });
+
+    it('is believed only for an entry of the own list that is on, with a program, and with the name that it is the identity of', () => {
+      for (const bad of [
+        row({ source: 'run-machine', pin: pinned() }),
+        row({ source: 'run-machine32', pin: pinned() }),
+        row({ source: 'folder-user', program: null, pin: pinned() }),
+        row({ state: 'off', pin: pinned() }),
+        row({ state: 'unknown', pin: pinned() }),
+        row({ program: null, pin: pinned() }),
+        row({ name: null, pin: pinned() }),
+        // Another name than the one that it was made for.
+        row({ name: 'Steam', program: 'steam', pin: pinned() }),
+      ]) {
+        expect(one(bad), JSON.stringify(bad)).toEqual(invalid);
+      }
+    });
+
+    it('is none for an entry whose name is not a plain name, which is told as no name: an offer is only ever for an entry that is told by its name', () => {
+      const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
+      for (const name of ['Spotify/Evil', '\u4e2d'.repeat(64)]) {
+        const reading = one(row({ name, pin: pinned({ n: hex(name) }) }));
+        expect(reading.status === 'ok' ? reading.data.items : [], name).toEqual([
+          { source: 'run-user', name: null, program: 'Spotify', state: 'on', identity: null },
+        ]);
+      }
+    });
+
+    it('is held to its shape: the name in hex, the kind, a hash of 64 digits, and none or twelve bytes', () => {
+      const hex = (text: string) => Buffer.from(text, 'utf8').toString('hex');
+      // A name of 41 CJK letters has 123 bytes, which is more than the 240 digits that a short name needed once: the shape allows what a name of 64 characters can need.
+      const wide = '\u4e2d'.repeat(41);
+      expect(hex(wide)).toHaveLength(246);
+      expect(one(row({ name: wide, pin: pinned({ n: hex(wide) }) })).status).toBe('ok');
+      const longest = '\u4e2d'.repeat(64);
+      expect(hex(longest)).toHaveLength(384);
+      expect(one(row({ name: longest, pin: pinned({ n: hex(longest) }) })).status).toBe('ok');
+      for (const bad of [
+        pinned({ n: 'A'.repeat(2) }),
+        pinned({ n: '' }),
+        pinned({ n: 'abc' }),
+        pinned({ n: 'zz' }),
+        pinned({ n: '41'.repeat(257) }),
+        pinned({ k: 'x' }),
+        pinned({ k: 'S' }),
+        pinned({ h: 'ab'.repeat(31) }),
+        pinned({ h: 'AB'.repeat(32) }),
+        pinned({ h: 'ab'.repeat(33) }),
+        pinned({ p: '02'.padEnd(23, '0') }),
+        pinned({ p: '02'.padEnd(26, '0') }),
+        pinned({ p: '0A'.padEnd(24, '0') }),
+        pinned({ p: 'None' }),
+        pinned({ p: '' }),
+        { ...pinned(), command: '"C:\\x.exe"' },
+        { n: pinned().n, k: 's', h: SHA },
+      ]) {
+        expect(one(row({ pin: bad })), JSON.stringify(bad)).toEqual(invalid);
+      }
+    });
+  });
+
+  it('keeps the name of the program as the script made it', () => {
+    const reading = parseStartup(startup({ items: [row({ program: 'Spotify' })] }), NOW);
     expect(reading.status === 'ok' ? reading.data.items[0]?.program : null).toBe('Spotify');
   });
+
+  // c-adv F1 (P1): "Spotify.exe.exe", "Spotify .exe" and " Spotify.exe" are what the script says (it takes one ending off and keeps the rest as it is) for three other programs than
+  // Spotify; the reader made each of them "Spotify", and the doctor offered to turn Spotify off for an entry that is called something else. The program is none, and so is the identity.
+  it.each([
+    ['a second ending', 'Spotify.exe'],
+    ['a blank before the ending', 'Spotify '],
+    ['a blank at the start', ' Spotify'],
+  ])(
+    'tells no program, and no identity, when the script gives %s: it is not Spotify',
+    (_what, program) => {
+      const pin = {
+        n: Buffer.from('ImportantBackgroundJob', 'utf8').toString('hex'),
+        k: 's',
+        h: 'ab'.repeat(32),
+        p: 'none',
+      };
+      const reading = parseStartup(
+        startup({ items: [row({ name: 'ImportantBackgroundJob', program, pin })] }),
+        NOW,
+      );
+      expect(reading.status).toBe('ok');
+      if (reading.status !== 'ok') return;
+      expect(reading.data.items).toEqual([
+        {
+          source: 'run-user',
+          name: 'ImportantBackgroundJob',
+          program: null,
+          state: 'on',
+          identity: null,
+        },
+      ]);
+      const outputs = analyzeStartup({ startup: reading.data, book: new EvidenceBook() });
+      expect(outputs.flatMap((output) => output.drafts)).toEqual([]);
+      expect(outputs.map((output) => output.finding.rule)).not.toContain('startup-optional');
+    },
+  );
 
   it('is no reading when the script says what no script that is right says', () => {
     for (const bad of [

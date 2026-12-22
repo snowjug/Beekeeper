@@ -254,6 +254,10 @@ export type ConfirmAction =
   | 'file-changes'
   /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
   | 'clipboard-history'
+  /** A workspace is started, or one that is kept is replaced by the windows that are open; the card says which, and what it opens or holds. */
+  | 'workspace'
+  /** A workspace that is kept is deleted: what Beekeeper kept of the user's own words is forgotten. */
+  | 'workspace-delete'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 

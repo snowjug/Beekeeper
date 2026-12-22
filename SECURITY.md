@@ -741,9 +741,10 @@ architecture is built around "renderers cannot do anything the main process has 
   ("portal", which is what the sign-in page of a public network does), an error ("failed") or too slow ("timeout"). What the helper prints is counts, times and those words: no address that
   answered, no page. It goes through the proxy that Windows is set to use, as a program of the user does, with no credentials of its own.
 - **The check of the system log counts a short list of events, and says that a log is evidence and no proof.** `resources/scripts/doctor-events.ps1` reads the System log of Windows
-  (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each provider of a closed table (`src/shared/hive/doctor/events.ts`,
-  held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each provider (a provider that
-  wrote more is told as "at least", and one that cannot be read is named as one and is never taken for nothing). It never reads the message of a record, never renders or prints one, and of the
+  (never the Application log, which any program can write, and never the Security log) with one `Get-WinEvent` query for each id of each provider of a closed table (`src/shared/hive/doctor/events.ts`,
+  held to the table that the script has by a test): the records of those ids, at the levels critical, error and warning, in the last 7 days, the newest 1000 of each id (an id that
+  wrote more is told as "at least"; a provider that cannot be read, or is not reached in the time that the check has, is named as one and is never taken for nothing, and what the other providers
+  of its area counted is told as "at least" with its name). It never reads the message of a record, never renders or prints one, and of the
   values of a record reads only the first of the blue screen (the hex code at its very beginning, which the schema holds to `0x` and up to eight digits); what it prints is, for each id,
   level and code, how many records there are, on how many days, when the newest was written and whether the query was cut, and the schema that holds the reply has no field that could carry
   a message, a path or a name (a field that is not named makes the reply no reading, as does a stop code with a pair that has none, a group twice, or a window that was not asked for). What
@@ -751,10 +752,11 @@ architecture is built around "renderers cannot do anything the main process has 
   whoever may write to the System log, so what it says is evidence of what Windows recorded and never proof of what is wrong now, and the words say so. It takes only the days and the number
   of records (two numbers, in a range), cannot be pointed at another log, and is the same step kind (`system.inspect`) and permission as the other looks of the doctor, the Queen's alone
   (`check_events` is in `QUEEN_ONLY_TOOLS`), with nothing sent and nothing changed.
-- **The check of what starts with Windows reads five fixed places, tells no command, and is advice only.** `resources/scripts/doctor-startup.ps1` reads the Run keys of the registry (of the
+- **The check of what starts with Windows reads five fixed places and tells no command; the one change that it can make is the switch of one entry of the user's own list.**
+  `resources/scripts/doctor-startup.ps1` reads the Run keys of the registry (of the
   account, of all accounts, and of all accounts for 32-bit programs: the 64-bit view of the machine's keys is asked for by name) and lists the names of the files of the two Startup folders,
   and the key of approvals (`Explorer\StartupApproved\...`) that Task Manager keeps for each, to tell whether an entry is on (the first byte of its value: 2 and 6 on, 3 and 7 off, anything
-  else not known, never taken for on or off). The places are a table in `_doctor.ps1`, held to the closed list of the doctor (`STARTUP_SOURCES`) and to the exact keys by tests; the script
+  else, or a value that is not bytes, not known, never taken for on or off). The places are a table in `_doctor.ps1`, held to the closed list of the doctor (`STARTUP_SOURCES`) and to the exact keys by tests; the script
   takes one number (how many entries of a source to tell, 1 to 40) and nothing that names a key, a folder or a program, and it opens each key for reading only (a test holds the code
   free of every call that writes, deletes or starts something). It never prints a command, a path or an argument, and no text of an error: of an entry it prints its name (when it is
   at most 64 characters, and the doctor tells it only when it is a plain name of at most 60), the program that its command starts, only when that is certain (a path in quotes, or with no blank, that ends in
@@ -764,10 +766,27 @@ architecture is built around "renderers cannot do anything the main process has 
   reading. A source that could not be read is named and never taken for one that is empty, and one with more entries than are read is named as cut (and told "only part of it could be
   read"). The doctor suggests turning off only a program of a small table of consumer programs that the user opens by hand (`src/shared/hive/doctor/startup.ts`: Spotify, Steam, Epic Games
   Launcher, Skype, Zoom, uTorrent, Telegram, Viber), by the program that the entry starts and never by what the entry is called, so a name that an entry gives itself decides nothing; a program
-  that is not in the table is counted and never suggested. The check offers no fix and changes nothing (no write to the registry, none to a folder): the user is told where the switch is (Task Manager,
-  Settings > Apps > Startup). It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
+  that is not in the table is counted and never suggested. It does not read the scheduled tasks, the services, the apps of the Microsoft Store, the entries that a policy sets or the entries of other accounts, and says so at
   the end of what it tells. It is the same step kind (`system.inspect`) and permission as the other looks of the doctor, takes no argument from a model, and is the Queen's alone
   (`check_startup` is in `QUEEN_ONLY_TOOLS`), with nothing sent.
+- **Turning a startup entry off is one write of one value, held to the entry that was looked at, and what it promises is narrowed.** The offer exists only for an entry of the user's own list
+  (the Run key of the account) that is on and starts a program of the table, and for no other: the entries of all accounts and the Startup folders are listed and never changed (they would need
+  more rights than the user has, and a shortcut cannot be read for what it starts). The reading gives the entry a private identity (the name of its value in hex, the kind of the value, the
+  SHA-256 of its command as it is written, which has no hash for a command that is not UTF-8, and how the entry was approved), which is kept in the offer, frozen, and is never shown, said, put in
+  evidence or sent to a model: a model, the page or an entry can only choose among the offers that code made, by their ids. Guardian is asked as for a setting of Windows (`system.setting`:
+  high risk, always asked, the rules of the user for the program hold, read-only mode refuses it, Esc ends it), with fixed words for the audit log. `resources/scripts/doctor-startup-off.ps1`
+  takes one text, the identity, matched against a strict shape before anything is read (a bad shape reads and writes nothing); it reads the value again and refuses (`changed`) when it is not there,
+  when its name is not the name that was looked at letter for letter, when it is of another kind, when its command has another hash or none, or when its approval is not as it was (another state,
+  another length, or another kind of value, which is never written over); an entry that is off already is left as it is. It then makes **one write**: the twelve bytes that Task Manager writes
+  (03, the flags as they were, the moment) as the value of that name in `HKCU\...\Explorer\StartupApproved\Run`, the one key that it opens for writing (and makes when an account has none).
+  It never writes under `HKLM`, never deletes a value or a key, never touches the Run value and starts nothing (tests hold the code free of every such call and of every way to name a key).
+  It reads the key back and says `turned-off` only when it reads as off; a refusal by Windows to write is `denied` (nothing was written); any other failure after the write began, and a read-back
+  that fails, is `unknown`, which the words tell as "I do not know whether the entry was turned off" and never as "nothing was changed". **What this does not promise:** the registry has no lock
+  and no transaction, so the entry is looked at again and then written, which are two steps of one script, and an entry that is replaced between them (by software that runs as the same user, which
+  could do anything to the Run key) would be turned off though it is not the one that was looked at; the switch is reversible in Task Manager and in Settings > Apps > Startup, and the words of
+  the result say where. It does not promise that the program will not start (another entry, a scheduled task or a shortcut may start it, and the words say so), nor that the next sign-in will be
+  faster (nothing is measured). It is not in the register of what can be undone (GU-18): Windows turns the entry on again in the two places that the words name, and a second place that remembers
+  would be a second thing that can be wrong.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that
@@ -1175,6 +1194,28 @@ architecture is built around "renderers cannot do anything the main process has 
   apps (as no direct command does: they are the words of the user); a task will arrange windows with a tool that names them and asks Guardian for its own step (`window.arrange`, low, asked like any step that
   changes something), which is not built. What it does not do: it does not close, focus, type into or click a window, it does not see a window of another desktop or a minimized one (it lists the windows that can be
   seen), and it does not move a window that Windows keeps from being moved. Nothing here has been run on Windows.
+- **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
+  (https only, no name and password in it). It has its own switch (Settings > Tools > Start workspaces, off), not the one of arranging windows, and is ended by one service
+  (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
+  supervisor that is ended the moment either turns (as the windows service does: c-sec 202915 F1), and tells what it did not reach. A start is asked about first, and the yes carries what the question showed: the
+  workspace as it was and a counter that moves whenever the switch or the mode forbade workspaces and whenever a private session began or ended, so that a workspace that was edited since, or a question from before the
+  switch went off and on, opens nothing (`changed`). What a program is opened by is its name: the installed app that comes to it is found right before it is started by the rules of "open <app>" (a shortcut that leads to
+  that program wins, else the one app that the name clearly is; two that it comes to equally, or none, open nothing), and never a path or a command line, and the services of a command put the guard of read-only mode's last look over
+  the call of `launchApp` (replacing the caller's own), so the service asks its own look right before the call as well and hands the supervised signal on. This is not frozen at the question: an app that was
+  installed between the question and the yes can change which app a name comes to, within those rules. A file is opened by the files tool (inside the user's folders, kinds that are not programs, the switch of "Look for files",
+  Guardian's permission, read-only mode, and a last word asked as the last thing before it is handed over: that tool checks its own gate first and then awaits the caller's word, so a word that took real time could see the
+  switch revoked meanwhile (a known gap of that tool, which is not reachable here: the service's word resolves in the same tick)), and a page by the browser of the user after the address is checked again. Nothing is ever closed. The windows are found by the program that was started (a title is never
+  looked in), the top window of each program only, and are put back by one undo; a program that already had a window may be given its top window, not necessarily a new one (a launch returns no process). Making a workspace
+  of the open windows reads only the program and the frame of each (never a title), needs both switches, and is refused in a private session and when one begins or ends while it looks. The list is `workspaces.json`
+  (versioned, checked by a strict schema on every read, written atomically by the store of documents; a file that cannot be read locks the list and is never written over, one that is not valid is put aside); the page of
+  Settings is the only window that may list, keep or delete (`workspaces:*`, settings role), each call is validated again by the service, an id is made and never taken from a call, and names are one line of plain text with no
+  character that cannot be seen. Deleting from the bar asks first, deleting from Settings does not, and both work in read-only mode and while the switch is off (what a person asks to forget can be forgotten). What it does not
+  do: it does not close or focus a window, type or click, run a command line or a script, or open a file outside the user's folders; Beekeeper's guard for apps and its never-touch list are for tasks, not for the words of the
+  user in the bar, and a task will not start a workspace in one step (it will open the items one by one with their own tools, each asked of Guardian), which is not built. The words "open … workspace" are taken by
+  this command whatever the switch says, so that they are not taken from opening an app: when the switch is off, or no workspace is called so, they are handed to the other commands exactly as the engine would
+  have chosen without this one (so "open citrix workspace" opens the app), after the check of read-only mode that was made for the words as a start; this adds no authority, since what runs then is the command
+  that would have run. A compromised assistant window can submit a request and
+  press a confirm button as it can for every question of the bar. Nothing here has been run on Windows.
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.
@@ -1182,7 +1223,7 @@ architecture is built around "renderers cannot do anything the main process has 
   kinds of step is listed, what can be undone and how: a kind that is not there cannot be recorded, so no tool promises an undo that nothing carries out. What it
   takes to put each thing back is a strict schema of numbers, ids and paths (never a word of a person), checked when it is recorded and again when it is read.
   The register (`src/main/guardian/rollback.ts`) keeps at most 50 changes in memory, none of them on the disk (and none of a private session: what it changed is dropped when it ends,
-  and a step of a private task that finishes after the session has ended leaves nothing), and answers the Settings window only: the channels
+  and a step of a private task that finishes after the session has ended leaves nothing, though another private session is on by then: the register counts the sessions that have ended and holds a step to the count at which it began), and answers the Settings window only: the channels
   `guardian:rollbacks` and `guardian:undo` are for no other window and take nothing but the id of one change; there is no tool of a model for it, so injected text
   can never put anything back, nor make Beekeeper do it. An undo is a change like any other: refused in read-only mode (looked at when it is asked for, again when its
   turn comes, again after the thing was looked at, and at each call that it makes, so that a mode that comes on while the volume is being put back ends it there and says
