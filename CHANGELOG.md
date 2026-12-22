@@ -618,6 +618,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   after 1 step"), the search finds it by those words, and a "Tasks" filter shows only such requests. Only that is kept in `history.json`, never what the task did or answered. Nothing of it is written for a task
   that became private, or when the history was switched off and on or cleared, or a private session ended, while it ran. Built and tested with a simulated Queen, never run on Windows: see UX-15 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **A dashboard, full screen (UX-10).** Settings has a new first page, **Dashboard**: whether the bees are working and how many tasks were recorded, the figures of the PC, the newest saved requests with how their
+  tasks went, how much the memory holds, how many workflows there are, focus, and the look, each card with a button to its page. It reads what the pages read, and nothing of the memory or the PC while they are
+  off. "Open my dashboard" (in the bar, by voice, or in Hindi) opens it in full screen; a **Full screen** button, Esc and F11 work on every page of Settings. Built and tested with simulated windows, never run on
+  Windows: see UX-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's

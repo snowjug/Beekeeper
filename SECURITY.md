@@ -951,7 +951,8 @@ architecture is built around "renderers cannot do anything the main process has 
   file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now): a no, or a stop while it
   is written, leaves no file, and only a file that this save made is ever removed. **What this does not promise:** the check for a link and the write are
   two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
-- **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only. The figures that are
+- **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
+  reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
   the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
   check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).

@@ -3119,6 +3119,16 @@ manual check of step 6; minimizing a window is the placer of TO-10, and the noti
     they hold with no full path of a file. Say `put my windows back`: both go back. Ask `start focus for 1 minute` while it is on: it says that focus is on already and the end does not move. Turn **Arrange my windows** off and ask for
     another arrangement: the task says that it cannot.
 
+### UX-10: The dashboard
+
+Set-up: the packaged app on a Windows 11 PC, with two monitors if you have them. Nothing of this was run on Windows when it was written. There is nothing for `npm run verify:windows` to check: it is what is on the screen and how Windows puts a window into full screen.
+
+1. Say `open my dashboard`, or `डैशबोर्ड खोलो`: Settings opens on **Dashboard** in full screen, on the monitor where the pointer is, and the card in the bar says that it is opening your dashboard. No program called "dashboard" or Discord is opened.
+2. Full screen. The taskbar is covered. Press **Exit full screen** at the top: the window is as it was, with its caption buttons. Press **Full screen**, then **Esc**: it leaves. Press **F11** twice: it enters and leaves, and the button at the top says which it is each time.
+3. The cards. With the PC doctor on (Settings > Doctor), **PC health** shows the processor, the memory and the system drive and changes as you use the PC; with it off, the card says that it is off. With the memory on, **Memory** says how many things are remembered and shows none of them. Each **Open …** button opens its page, and the focus is on that page's tab (Tab and Shift+Tab from there).
+4. Esc elsewhere. In full screen, open Settings > Workflows, run a workflow that changes something, press **Undo…** on it, confirm in the window of Windows and press Esc while it puts back: the put-back stops and the window stays in full screen.
+5. Narrator reads each card's title and each button's name; the window is usable at 200% text size in full screen and in a normal window.
+
 ### UX-15: How a task went, in the History
 
 Set-up: the packaged app on a Windows 11 PC, **Save conversation history** on (Settings > Privacy), the Queen on (Settings > AI > **Plan tasks**) with a model that can use tools. Nothing of this was run on Windows when it was
