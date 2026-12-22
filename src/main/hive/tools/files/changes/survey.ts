@@ -52,6 +52,8 @@ export async function surveyFolder(
   root: string,
   rules: readonly DownloadRule[],
   signal: AbortSignal,
+  /** The folder is the folder of downloads, which the rules are for. */
+  downloads = win32.basename(root).toLowerCase() === 'downloads',
 ): Promise<FolderSurvey | 'stopped' | 'unreadable'> {
   const scan: FolderScan | 'stopped' | 'unreadable' = await scanFolder(
     env,
@@ -61,7 +63,7 @@ export async function surveyFolder(
   );
   if (typeof scan === 'string') return scan;
   const rootName = win32.basename(root);
-  const usesRules = rules.length > 0 && rootName.toLowerCase() === 'downloads';
+  const usesRules = rules.length > 0 && downloads;
   const strategies: Strategy[] = usesRules
     ? ['rules', 'kind', 'month', 'kind-and-month']
     : ['kind', 'month', 'kind-and-month'];

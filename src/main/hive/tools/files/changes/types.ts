@@ -42,6 +42,8 @@ export type SkipReason =
   | 'unreadable'
   /** Renaming: the name that the steps make is the name that the file has. */
   | 'unchanged'
+  /** Renaming: the file was renamed by an earlier part of the same renaming. */
+  | 'done'
   /** Renaming: the name that the steps make is the name of another thing of the folder, or of another file that is renamed. */
   | 'taken'
   /** Renaming: the steps would change the extension of the file. */
@@ -65,6 +67,14 @@ export interface PlanMove {
 
 export type PlanKind = 'organize' | 'rename';
 
+/** What a renaming was asked to do, so that asking for the same again goes on after it. */
+export interface Asked {
+  /** A digest of which files and of the steps (none of their words). */
+  request: string;
+  /** The number that a numbering goes on from. */
+  next: number;
+}
+
 /** What the user is shown, and what is done after they said yes: nothing else is ever done. */
 export interface FilePlan {
   id: string;
@@ -73,6 +83,7 @@ export interface FilePlan {
   strategy: string;
   /** How the names are made, for a plan that renames files. */
   steps?: readonly RenameStep[];
+  asked?: Asked;
   /** The folder of the user that everything is in, as it is named, and where it really is. */
   root: string;
   rootReal: string;
@@ -111,6 +122,10 @@ export interface UndoBatch {
   rootReal: string;
   /** The folders that the batch made, so that undo removes those that it leaves empty. */
   madeFolders: string[];
+  /** The identity of each folder that was made, by its path: only the very folder that was made is taken away, and one that has none here is left. */
+  folderIds?: Record<string, string>;
+  /** For a renaming, what was asked, and whether some of it was not done: there were more files than one change takes, or it was cut off. */
+  asked?: Asked & { more: boolean };
   moves: RecordedMove[];
   state: BatchState;
 }

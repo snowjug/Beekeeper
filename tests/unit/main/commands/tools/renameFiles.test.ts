@@ -206,6 +206,32 @@ describe('renaming files from the bar', () => {
     expect(status(result.cards[0]).detail).toBe('I found no file in downloads that I may rename.');
   });
 
+  // c-cor 203836 F2 (P1): part of a folder that holds nothing to rename is not a folder that holds nothing to rename.
+  it('says that only part of the folder was looked at, not that there is nothing, when the part holds nothing to rename', async () => {
+    const { ctx, services } = world({
+      planRename: {
+        ok: true,
+        plan: {
+          ...RENAME_PLAN,
+          moves: [],
+          capped: true,
+          looked: 5000,
+          skippedCount: { unchanged: 5000 },
+        },
+      },
+    });
+    const found = matchOf(renameFilesCommand, REQUEST);
+    if (found === null) throw new Error('not matched');
+    const result = await renameFilesCommand.run(found.slots, ctx);
+    expect(status(result.cards[0])).toMatchObject({
+      title: 'I only looked at part of that folder',
+      detail:
+        'Your downloads folder has more files than I look at in one go, and I found none to rename among those that I looked at. Say a kind or an extension of file (photos, pdf) to look at fewer. Left as they are: 5000 files that the steps leave as they are.',
+    });
+    expect(result.speech).toBe('I only looked at part of that folder.');
+    expect(questions(services)).toBe(0);
+  });
+
   it('says what holds changes back, and plans nothing', async () => {
     for (const [held, title] of [
       ['off', 'Organizing files is off'],
