@@ -13,7 +13,7 @@ import type {
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
-import { useController, useView } from '../../context';
+import { useController } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
 
 export const LIVE_EVERY_MS = 2000;
@@ -125,16 +125,14 @@ function CheckResult({ check }: { check: HealthCheck }) {
 }
 
 /**
- * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only while nothing of that changed: no private session began, neither switch turned and nothing was
- * forgotten since it was asked for (c-sec 141535 F2, c-adv 144934 F3).
+ * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
+ * begins this group anew when a switch of either turns or the memory is forgotten.
  */
-function useCheck(forgotten: number) {
+function useCheck() {
   const controller = useController();
-  const { doctor } = useView();
   const [sessions, setSessions] = useState(0);
-  const [check, setCheck] = useState<{ under: string; result: HealthCheck } | null>(null);
+  const [check, setCheck] = useState<{ under: number; result: HealthCheck } | null>(null);
   const [checking, setChecking] = useState(false);
-  const under = [doctor.history, doctor.remember, forgotten, sessions].join(' ');
 
   useEffect(
     () =>
@@ -153,11 +151,11 @@ function useCheck(forgotten: number) {
       controller.report('doctor:check', error);
       result = { ok: false, reason: 'failed' };
     }
-    setCheck({ under, result });
+    setCheck({ under: sessions, result });
     setChecking(false);
   };
 
-  return { check: check?.under === under ? check.result : null, checking, run };
+  return { check: check?.under === sessions ? check.result : null, checking, run };
 }
 
 /** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
@@ -170,9 +168,9 @@ function saidOf(result: HealthCheck | null): string {
     : REFUSALS[result.reason];
 }
 
-export function HealthGroup({ forgotten }: { forgotten: number }) {
+export function HealthGroup() {
   const live = useLiveHealth();
-  const { check, checking, run } = useCheck(forgotten);
+  const { check, checking, run } = useCheck();
   // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
   const refused =
     live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');

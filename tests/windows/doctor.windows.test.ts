@@ -13,6 +13,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmdirSync,
   rmSync,
   symlinkSync,
   writeFileSync,
@@ -392,7 +393,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
   it('[DO-08] lists a shortcut in the Startup folder of this account by its name, with no program, as on', async () => {
     // The folder as Windows says where it is, which may be moved away from AppData (c-win 163026 F1). One that is not a plain folder on the drive of Windows is not looked at, so
     // nothing is put there and the reading says that it was not.
-    const folder = shell("[Environment]::GetFolderPath('Startup'); exit 0");
+    const folder = shell("[Environment]::GetFolderPath('Startup', 'DoNotVerify'); exit 0");
     const system = (process.env['SystemDrive'] ?? 'C:').toUpperCase();
     let walked = system;
     const plain =
@@ -411,6 +412,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       return;
     }
     const name = `BkTest${randomUUID().slice(0, 8)}.lnk`;
+    const made = !existsSync(folder);
     mkdirSync(folder, { recursive: true });
     writeFileSync(join(folder, name), '');
     try {
@@ -425,6 +427,8 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
       });
     } finally {
       rmSync(join(folder, name), { force: true });
+      // A Startup folder that was made for the check is taken away again, when nothing else is in it.
+      if (made && readdirSync(folder).length === 0) rmdirSync(folder);
     }
   }, 180_000);
 
