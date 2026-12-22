@@ -4,8 +4,8 @@
  * it is made through koffi's own asynchronous call, on a worker thread, and is waited for a moment at most: a window that has not answered by then is given up, and the call is left running, so that the window may still be put back
  * when its program wakes up. A call that is left running keeps a thread that Node shares, so that no more than three are made while they are not answered. What a call says is not taken for what was done: the window is looked at again
  * until it stands as it was asked to, for a short while, and then it is told as it stands; a window that does not land is asked once more, with its borders measured again (a monitor with another scaling has others). A window is named as
- * the window probe names it: a program of the Store, which Windows shows in a frame of its own, is the process of the window inside the frame. Nothing is asked of Windows after a stop. Off Windows, or where the native module cannot
- * be loaded, nothing is known and nothing is done.
+ * the window probe names it: a program of the Store, which Windows shows in a frame of its own, is the process of the window inside the frame. A window that is held across time is marked with a property (SetPropW), which goes with it,
+ * so that a new window that is given its handle is told from it. Nothing is asked of Windows after a stop. Off Windows, or where the native module cannot be loaded, nothing is known and nothing is done.
  */
 import { setTimeout as sleepFor } from 'node:timers/promises';
 import type { Rect, Target, WindowState } from '@shared/hive/tools/windows/types';
@@ -53,6 +53,12 @@ export interface Win32Placer {
   getWindowLongPtrW: (handle: number, index: number) => number;
   /** The window that is related to a window as the command says (GW_OWNER: the one that owns it); 0 when there is none. */
   getWindow: (handle: number, command: number) => number;
+  /** What a property of a window holds (by a UTF-16 name, ended by a zero); 0 when it has none of that name. */
+  getPropW: (handle: number, name: Buffer) => number;
+  /** Puts a property on a window, which goes with it; 0 when Windows refuses (a window of a program that runs with more rights). */
+  setPropW: (handle: number, name: Buffer, data: number) => number;
+  /** Takes a property off a window, and gives what it held. */
+  removePropW: (handle: number, name: Buffer) => number;
   /** An attribute of a window by DWM; 0 is success. */
   dwmGetWindowAttribute: (handle: number, attribute: number, value: Buffer, size: number) => number;
 }
@@ -141,6 +147,15 @@ export function bindWin32Placer(koffi: KoffiLike): Win32Placer {
     getWindow: user32.func(
       'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)',
     ) as Win32Placer['getWindow'],
+    getPropW: user32.func(
+      'intptr_t GetPropW(intptr_t hWnd, void *lpString)',
+    ) as Win32Placer['getPropW'],
+    setPropW: user32.func(
+      'int SetPropW(intptr_t hWnd, void *lpString, intptr_t hData)',
+    ) as Win32Placer['setPropW'],
+    removePropW: user32.func(
+      'intptr_t RemovePropW(intptr_t hWnd, void *lpString)',
+    ) as Win32Placer['removePropW'],
     dwmGetWindowAttribute: dwmapi.func(
       'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
     ) as Win32Placer['dwmGetWindowAttribute'],
@@ -231,6 +246,9 @@ function stoppable(native: Win32Placer, signal: AbortSignal): Win32Placer {
     showWindowAsync: gate(native.showWindowAsync),
     getWindowLongPtrW: gate(native.getWindowLongPtrW),
     getWindow: gate(native.getWindow),
+    getPropW: gate(native.getPropW),
+    setPropW: gate(native.setPropW),
+    removePropW: gate(native.removePropW),
     dwmGetWindowAttribute: gate(native.dwmGetWindowAttribute),
   };
 }
@@ -326,6 +344,9 @@ function processOf(api: Win32Placer, handle: number): number {
 
 const utf16 = (text: string): Buffer => Buffer.from(`${text}\0`, 'utf16le');
 
+/** The property that marks a window (see `WindowPlacerPort.mark`): one name for every mark, so that there is one atom of it however many windows are marked. */
+const MARK_PROPERTY = utf16('BeekeeperWindowMark');
+
 /**
  * The process that a window is attributed to, as the window probe attributes it, so that the keys of the two speak the same: the process of the window itself, but for a program of the Store, which Windows shows in a frame of its
  * own (ApplicationFrameHost), where it is the process of the window inside the frame. Only such a frame has a child of that class that belongs to another process, so the program of the frame need not be known. 0 when Windows says none.
@@ -390,7 +411,10 @@ function look(api: Win32Placer, handle: number): Look | null {
 
 type Identified = { ok: true; handle: number } | { ok: false; reason: 'gone' | 'not-the-same' };
 
-/** The window that a key names, when it is still there and still attributed to the process that it was looked at in: a handle may be given to another window once the first is closed. */
+/**
+ * The window that a key names, when it is still there and still attributed to the process that it was looked at in: a handle may be given to another window once the first is closed, one of the same process
+ * too, which only the mark of the key tells (a property goes with its window).
+ */
 function identify(api: Win32Placer, window: WindowKey): Identified {
   const handle = Number(window.id);
   // A handle is written in decimal, as `String` writes it: no other text names a window.
@@ -398,14 +422,15 @@ function identify(api: Win32Placer, window: WindowKey): Identified {
     return { ok: false, reason: 'gone' };
   }
   if (api.isWindow(handle) === 0) return { ok: false, reason: 'gone' };
-  return attributedPidOf(api, handle) === window.pid
+  return attributedPidOf(api, handle) === window.pid &&
+    (window.mark === undefined || api.getPropW(handle, MARK_PROPERTY) === window.mark)
     ? { ok: true, handle }
     : { ok: false, reason: 'not-the-same' };
 }
 
 /**
  * The same calls, of which the ones that begin a look at a window and the ones that change it first ask who the window is again: there are waits between the calls (for a window to settle, for a program to answer), and a window
- * that is closed during one may have its handle given to a window of another program. Nothing is looked at or done to a window that is not the one that was asked about.
+ * that is closed during one may have its handle given to another window. Nothing is looked at or done to a window that is not the one that was asked about.
  */
 function ofWindow(api: Win32Placer, window: WindowKey): Win32Placer {
   const gate =
@@ -452,6 +477,24 @@ export function createWindowPlacer(
   options: WindowPlacerOptions = {},
 ): WindowPlacerPort {
   const sleep = options.sleep ?? ((ms: number) => sleepFor(ms, undefined, { ref: false }));
+  /** The marks that are on windows, by handle: the value of each, and how many hold it. A mark is taken off when nobody does. */
+  const marks = new Map<number, { value: number; holders: number }>();
+  let lastMark = 0;
+
+  /** The mark of a window, put on it when it has none of ours; null when the window takes none. */
+  function markOf(handle: number): number | null {
+    const held = marks.get(handle);
+    // A handle that was given to another window has no mark of ours on it: that window is marked anew.
+    if (held !== undefined && native.getPropW(handle, MARK_PROPERTY) === held.value) {
+      held.holders += 1;
+      return held.value;
+    }
+    const value = lastMark + 1;
+    if (native.setPropW(handle, MARK_PROPERTY, value) === 0) return null;
+    lastMark = value;
+    marks.set(handle, { value, holders: 1 });
+    return value;
+  }
 
   /** Does `work`, which asks Windows to change a window in a way that gives it the focus, with the bar held back from hiding for as long as it takes, however it ends. A hold that cannot be had or let go is no reason to leave the window as it is. */
   async function whileActivating<T>(work: () => Promise<T>): Promise<T> {
@@ -675,6 +718,40 @@ export function createWindowPlacer(
       }
     },
 
+    mark(window) {
+      const bare: WindowKey = { id: window.id, pid: window.pid };
+      try {
+        const found = identify(native, window);
+        const value = found.ok ? markOf(found.handle) : null;
+        return value === null ? bare : { ...bare, mark: value };
+      } catch {
+        return bare;
+      }
+    },
+
+    unmark(window) {
+      const handle = Number(window.id);
+      const held = marks.get(handle);
+      if (held === undefined || held.value !== window.mark) return;
+      held.holders -= 1;
+      if (held.holders > 0) return;
+      marks.delete(handle);
+      try {
+        // Only our own property is taken off, and a window that is given the handle since has none.
+        native.removePropW(handle, MARK_PROPERTY);
+      } catch {
+        // A mark that cannot be taken off goes with its window.
+      }
+    },
+
+    isThere(window) {
+      try {
+        return identify(native, window).ok;
+      } catch {
+        return false;
+      }
+    },
+
     place(window, target, signal) {
       return operate(window, signal, async (api) => {
         const found = identify(api, window);
@@ -734,6 +811,9 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
   const none: WindowPlacerPort = {
     foregroundNow: () => null,
     read: () => Promise.resolve(null),
+    mark: (window) => window,
+    unmark: () => undefined,
+    isThere: () => false,
     place: () => Promise.resolve(fail('failed')),
     restore: () => Promise.resolve(fail('failed')),
   };
@@ -758,6 +838,9 @@ export function createLazyWindowPlacer(options: LazyWindowPlacerOptions = {}): L
     warm,
     foregroundNow: () => ready().foregroundNow(),
     read: (window) => ready().read(window),
+    mark: (window) => ready().mark(window),
+    unmark: (window) => ready().unmark(window),
+    isThere: (window) => ready().isThere(window),
     place: (window, target, signal) => ready().place(window, target, signal),
     restore: (window, token, signal) => ready().restore(window, token, signal),
   };

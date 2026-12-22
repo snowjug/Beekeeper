@@ -289,6 +289,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       clipboard?.dispose();
       changes?.dispose();
       focus?.dispose();
+      windows?.dispose();
     },
   };
 }

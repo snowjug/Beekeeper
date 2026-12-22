@@ -156,6 +156,8 @@ export type KeeperOutcome =
  */
 export interface WindowKeeper {
   tick(signal: AbortSignal): Promise<KeeperOutcome>;
+  /** The keeper is done with: once a look that is under way has ended, the marks on the windows that it remembers are let go. It is not asked to look again. */
+  end(): void;
 }
 
 export interface WindowArranger {
@@ -183,9 +185,12 @@ export interface WindowArranger {
   refresh(): void;
   /** A private session ended: what it moved can no longer be put back. */
   endPrivateSession(): void;
+  /** The app is quitting: what was written down is let go, and the marks on its windows with it. */
+  dispose(): void;
 }
 
 interface Held {
+  /** The window, with its mark, which is held for as long as the batch is, so that a new window that is given its handle is not put back in its place. */
   key: WindowKey;
   app: string;
   before: Standing;
@@ -317,8 +322,14 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     return turn;
   };
 
+  /** Lets go of the marks of the windows that are not to be put back any more. */
+  const letGo = (held: readonly Held[]): void => {
+    for (const { key } of held) deps.placer.unmark(key);
+  };
+
   const forget = (): void => {
     noted = null;
+    for (const batch of batches) letGo(batch.held);
     batches = [];
     epoch += 1;
   };
@@ -344,7 +355,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
 
   const prune = (): void => {
     const limit = deps.now() - BATCH_LIFETIME_MS;
-    batches = batches.filter((batch) => batch.at >= limit).slice(-MAX_BATCHES);
+    const kept = batches.filter((batch) => batch.at >= limit).slice(-MAX_BATCHES);
+    for (const batch of batches) if (!kept.includes(batch)) letGo(batch.held);
+    batches = kept;
   };
 
   /** The standing of a window, or null when it is gone. */
@@ -413,9 +426,15 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     if (caller.aborted) return { ok: false, reason: 'stopped' };
     prune();
     const began = epoch;
-    return supervised(caller, (signal, haltedBy) =>
-      arrangeNow(request, signal, haltedBy, began, options.group),
-    );
+    return supervised(caller, async (signal, haltedBy) => {
+      /** The keys that were marked for this request, and are let go when it ends, but for those that a batch holds. */
+      const marked = new Set<WindowKey>();
+      try {
+        return await arrangeNow(request, signal, haltedBy, began, options.group, marked);
+      } finally {
+        for (const key of marked) deps.placer.unmark(key);
+      }
+    });
   }
 
   async function arrangeNow(
@@ -424,6 +443,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     haltedBy: () => ArrangeRefusal | null,
     began: number,
     group: symbol | undefined,
+    marked: Set<WindowKey>,
   ): Promise<ArrangeOutcome> {
     const listed = await deps.probe.visible(signal);
     // The switch or read-only mode may have turned while the windows were being looked at: nothing is moved then.
@@ -434,13 +454,17 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     const chosen = subjects(request, listed, monitors);
     if (typeof chosen === 'string') return { ok: false, reason: chosen };
 
-    const standings = new Map<string, Standing>();
+    /** How each window stood when it was looked at, and the key with its mark by which it is moved and written down. */
+    const standings = new Map<string, { key: WindowKey; before: Standing }>();
     const windows: ArrangeableWindow[] = [];
     const probed = new Map<string, ProbedWindow>();
     for (const window of chosen.windows) {
-      const standing = await standingOf(window);
+      // Marked before it is looked at, so that what is planned, moved and written down is this window, and not a new one that is given its handle meanwhile.
+      const key = deps.placer.mark({ id: window.id, pid: window.pid });
+      marked.add(key);
+      const standing = await deps.placer.read(key);
       if (standing === null || window.app === null) continue;
-      standings.set(window.id, standing);
+      standings.set(window.id, { key, before: standing });
       probed.set(window.id, window);
       windows.push({
         id: window.id,
@@ -462,12 +486,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     let stopped = false;
     for (const move of plan.moves) {
       const app = programName(move.window.app ?? 'a program');
-      const before = standings.get(move.window.id);
-      if (stopped || before === undefined) {
+      const seen = standings.get(move.window.id);
+      if (stopped || seen === undefined) {
         stopped = true;
         results.push({ app, result: 'stopped' });
         continue;
       }
+      const { key, before } = seen;
       if (move.stays === true || isAlreadyThere(before, move.target)) {
         results.push({ app, result: 'unchanged' });
         continue;
@@ -478,7 +503,6 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         results.push({ app, result: 'stopped' });
         continue;
       }
-      const key: WindowKey = { id: move.window.id, pid: move.window.pid };
       const outcome = await deps.placer.place(key, move.target, signal);
       if (outcome.ok) {
         held.push({ key, app, before, after: outcome.standing });
@@ -500,6 +524,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     // What was written down is kept only while the stretch of time that it belongs to goes on: the switch turned off, or a private session that ended, while the windows were being moved, lets it go.
     const kept = held.length > 0 && epoch === began;
     if (kept) {
+      // The batch holds the marks of its windows from here on.
+      for (const { key } of held) marked.delete(key);
       const last = batches.at(-1);
       batches =
         group !== undefined && last?.group === group
@@ -549,18 +575,20 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
   }
 
   /**
-   * A keeper of the windows of some programs (focus mode). It remembers, by the id of a window and the process that it belongs to, which windows it has minimized and which it leaves alone, and forgets
-   * a window that is gone, so that a window that is given the handle of one that was closed is not taken for it.
+   * A keeper of the windows of some programs (focus mode). It remembers which windows it has minimized and which it leaves alone by their handles, with a mark on each, so that a new window that is given
+   * the handle of one that was closed (of the same program too) is not taken for it, and forgets a window that is gone.
    */
   function keeper(programs: readonly string[]): WindowKeeper {
     const names = [...programs];
-    const handled = new Map<string, number>();
-    const released = new Map<string, number>();
+    const handled = new Map<string, WindowKey>();
+    const released = new Map<string, WindowKey>();
     const tries = new Map<string, number>();
     /** Whether the windows that were put away when focus began have been told: a look that could not tell them is not the first. */
     let toldAway = false;
 
     const forget = (id: string): void => {
+      const key = handled.get(id) ?? released.get(id);
+      if (key !== undefined) deps.placer.unmark(key);
       handled.delete(id);
       released.delete(id);
       tries.delete(id);
@@ -570,9 +598,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
      * Forgets the windows that were remembered and are nowhere: not on the screen and not among the windows that exist and are not shown. A window that is only minimized by somebody is still there, and is remembered.
      */
     async function forgetGone(known: ReadonlySet<string>, signal: AbortSignal): Promise<void> {
-      for (const [id, pid] of [...handled, ...released]) {
+      for (const [id, key] of [...handled, ...released]) {
         if (known.has(id) || signal.aborted) continue;
-        if ((await deps.placer.read({ id, pid })) === null) forget(id);
+        if ((await deps.placer.read(key)) === null) forget(id);
       }
     }
 
@@ -607,19 +635,25 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         awayIds.add(window.id);
         // What was put away when focus began, by the person or by its program, is theirs, and is left alone when it comes back. A window that is not shown at a later look is one that its program has not shown yet: it is new when it is.
         if (!toldAway && !handled.has(window.id) && !released.has(window.id)) {
-          released.set(window.id, window.pid);
+          released.set(window.id, deps.placer.mark({ id: window.id, pid: window.pid }));
         }
       }
       if (away !== null) toldAway = true;
       await forgetGone(new Set([...listed.map((window) => window.id), ...awayIds]), signal);
+      // A window that has the handle of one that is remembered and not its mark is another one: Windows gives the handle of a closed window to a new one, and that is new.
+      for (const window of mine) {
+        const key = handled.get(window.id) ?? released.get(window.id);
+        if (key !== undefined && !deps.placer.isThere(key)) forget(window.id);
+      }
       const byId = new Map(mine.map((window) => [window.id, window]));
       const decision = decideKeeping(
         mine.map((window) => ({ id: window.id, app: programName(window.app ?? '') })),
         { handled: new Set(handled.keys()), released: new Set(released.keys()) },
       );
       for (const id of decision.release) {
-        released.set(id, byId.get(id)?.pid ?? handled.get(id) ?? 0);
+        const key = handled.get(id);
         handled.delete(id);
+        if (key !== undefined) released.set(id, key);
       }
 
       let minimized = 0;
@@ -627,36 +661,50 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       for (const target of decision.minimize) {
         const window = byId.get(target.id);
         if (window === undefined) continue;
-        const key: WindowKey = { id: window.id, pid: window.pid };
-        const standing = await deps.placer.read(key);
-        if (standing === null) continue;
-        if (standing.state === 'minimized') {
-          handled.set(window.id, window.pid);
-          continue;
-        }
-        // A window that has no button in the taskbar (a dialog that its program owns) is left as it is: nobody could bring it back, and its owner is blocked while it is there.
-        if (!standing.recoverable) continue;
-        // A look is short: what is left is for the next one, so that a request of the person is not kept waiting behind a long row of windows.
-        if (tried >= MAX_MINIMIZED_PER_LOOK) break;
-        // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again.
-        const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
-        if (stopped !== null) return { ok: false, reason: stopped };
-        tried += 1;
-        // Quietly: what focus does on its own takes the keys from nobody.
-        const outcome = await deps.placer.place(key, { state: 'minimize', quietly: true }, signal);
-        if (outcome.ok) {
-          handled.set(window.id, window.pid);
-          tries.delete(window.id);
-          minimized += 1;
-        } else if (outcome.reason === 'stopped') {
-          return { ok: false, reason: refusal() ?? 'stopped' };
-        } else if (outcome.reason === 'refused') {
-          // A program with more rights than Beekeeper: it is not tried again.
-          released.set(window.id, window.pid);
-        } else if (outcome.reason !== 'gone' && outcome.reason !== 'not-the-same') {
-          const failures = (tries.get(window.id) ?? 0) + 1;
-          tries.set(window.id, failures);
-          if (failures >= MAX_KEEP_TRIES) released.set(window.id, window.pid);
+        // Marked before it is looked at and minimized, so that nothing is done to a window that is given its handle meanwhile. The mark stays for as long as the window is remembered.
+        const key = deps.placer.mark({ id: window.id, pid: window.pid });
+        let remembered = false;
+        const remember = (among: Map<string, WindowKey>): void => {
+          among.set(window.id, key);
+          remembered = true;
+        };
+        try {
+          const standing = await deps.placer.read(key);
+          if (standing === null) continue;
+          if (standing.state === 'minimized') {
+            remember(handled);
+            continue;
+          }
+          // A window that has no button in the taskbar (a dialog that its program owns) is left as it is: nobody could bring it back, and its owner is blocked while it is there.
+          if (!standing.recoverable) continue;
+          // A look is short: what is left is for the next one, so that a request of the person is not kept waiting behind a long row of windows.
+          if (tried >= MAX_MINIMIZED_PER_LOOK) break;
+          // The last word before Windows is asked to change a window: the switch, read-only mode and a stop are looked at again.
+          const stopped = refusal() ?? (signal.aborted ? 'stopped' : null);
+          if (stopped !== null) return { ok: false, reason: stopped };
+          tried += 1;
+          // Quietly: what focus does on its own takes the keys from nobody.
+          const outcome = await deps.placer.place(
+            key,
+            { state: 'minimize', quietly: true },
+            signal,
+          );
+          if (outcome.ok) {
+            remember(handled);
+            tries.delete(window.id);
+            minimized += 1;
+          } else if (outcome.reason === 'stopped') {
+            return { ok: false, reason: refusal() ?? 'stopped' };
+          } else if (outcome.reason === 'refused') {
+            // A program with more rights than Beekeeper: it is not tried again.
+            remember(released);
+          } else if (outcome.reason !== 'gone' && outcome.reason !== 'not-the-same') {
+            const failures = (tries.get(window.id) ?? 0) + 1;
+            tries.set(window.id, failures);
+            if (failures >= MAX_KEEP_TRIES) remember(released);
+          }
+        } finally {
+          if (!remembered) deps.placer.unmark(key);
         }
       }
       return { ok: true, minimized, letGo: decision.release.length };
@@ -677,6 +725,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
             }
           }),
         ),
+      end() {
+        // After the look that is under way, which may still remember a window.
+        void inTurn(() => {
+          for (const id of [...handled.keys(), ...released.keys()]) forget(id);
+          return Promise.resolve();
+        });
+      },
     };
   }
 
@@ -734,9 +789,9 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       } else
         windows.push({ app: entry.app, result: outcome.reason === 'gone' ? 'gone' : 'failed' });
     }
-    if (notReached.length > 0 && epoch === began) {
-      batches = [...batches, { at: batch.at, held: notReached.reverse() }];
-    }
+    const back = notReached.length > 0 && epoch === began ? notReached.reverse() : [];
+    if (back.length > 0) batches = [...batches, { at: batch.at, held: back }];
+    letGo(batch.held.filter((entry) => !back.includes(entry)));
     const halted = stopped ? haltedBy() : null;
     return { ok: true, windows, ...(halted === null ? {} : { halted }) };
   }
@@ -770,6 +825,10 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     },
 
     endPrivateSession() {
+      forget();
+    },
+
+    dispose() {
       forget();
     },
   };
