@@ -23,7 +23,7 @@ import { speechEventSchemas, speechInvokeSchemas } from './areas/speech.contract
 import { studioEventSchemas, studioInvokeSchemas } from './areas/studio.contract';
 import { suggestionsInvokeSchemas } from './areas/suggestions.contract';
 import { workflowsEventSchemas, workflowsInvokeSchemas } from './areas/workflows.contract';
-import { workspacesInvokeSchemas } from './areas/workspaces.contract';
+import { workspacesEventSchemas, workspacesInvokeSchemas } from './areas/workspaces.contract';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, type EventChannel, type InvokeChannel } from './channels';
 import type {
   AiTestResult,
@@ -296,6 +296,7 @@ export const eventSchemas = {
   ...historyEventSchemas,
   ...workflowsEventSchemas,
   ...focusEventSchemas,
+  ...workspacesEventSchemas,
   'theme:changed': out<Appearance>(),
   'settings:changed': out<SettingsView>(),
   'settings:navigate': out<{ section: (typeof SETTINGS_PAGES)[number] }>(),

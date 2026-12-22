@@ -1,9 +1,10 @@
 import { failureForLog } from '@shared/failure';
+import { programNameOfFile } from '@shared/hive/tools/windows/program';
 import type { Logger } from '@shared/logger';
 import { aliasesRunningAs, displayNameFor, type AppAlias } from './appAliases';
 import { AppIndex } from './appIndex';
 import { MIN_APP_SCORE, compareMatches, rankApps, scoreForProgram } from './appRanking';
-import { programOfShortcutTarget, startsWhatItIsTold } from './appPrograms';
+import { hidesWhatItRuns, programOfShortcutTarget } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
 import { toSystemError, type ExecFileFn, type SpawnDetachedFn, type SystemPaths } from './exec';
 import { isRecord } from './guards';
@@ -80,6 +81,9 @@ const MAX_QUERY_LENGTH = 100;
 /** taskkill exit code for "the process was not found". */
 const TASKKILL_NOT_FOUND = 128;
 
+/** How long a shortcut whose program could not be told is left before it is read again: what stopped the read (a scanner that held the file, a drive that was not ready) may be over. */
+const UNTOLD_RETRY_MS = 5000;
+
 function parseRemainingPids(reply: unknown): Set<number> {
   if (!isRecord(reply) || !Array.isArray(reply.remaining)) {
     throw new SystemError('failed', 'The "close-windows" helper returned an unexpected reply.');
@@ -99,18 +103,18 @@ function isProcessGone(error: unknown): boolean {
 const identityOf = (process: ProcessIdentity): string =>
   `${process.pid}:${process.name.toLowerCase()}`;
 
-/** "WINWORD.EXE", " Winword " and "winword" name one program: the name of its file in lower case, without ".exe". */
-const programKey = (text: string): string =>
-  text
-    .trim()
-    .toLowerCase()
-    .replace(/\.exe$/, '');
+/** "WINWORD.EXE", " Winword " and "winword" name one program: the name of its file in lower case, without ".exe" (see `programNameOfFile`). */
+const programKey = (text: string): string => programNameOfFile(text.trim().toLowerCase());
 
 /** What a shortcut starts, as `leadOfShortcut` tells it. */
 interface Lead {
   program: string | null;
   opaque: boolean;
+  /** Whether the shortcut leads to the file of the program, and not to something that the program opens (a document, a folder). */
+  own: boolean;
 }
+
+const UNTOLD: Lead = { program: null, opaque: false, own: false };
 
 export function createAppsApi(options: AppsApiOptions): AppsApi {
   const { runner, exec, spawnDetached, fs, paths, logger, selfPid, readShortcut, programForFile } =
@@ -146,29 +150,31 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
    * it with. Null when that is not known: the shortcut cannot be read, or leads to something that is not looked at (a
    * share, a link, which may lead to a share, a path that leads nowhere, an address: nothing is looked at through them
    * before anyone was asked) or to something that Windows cannot say a program for. A program that is not known is asked
-   * about, never allowed on the word of a name. A program that starts whatever its arguments say (Explorer itself, a script
-   * host) is the program that it is, and is told apart as `opaque`: the arguments of a shortcut are not read, so what it
-   * starts is not known either.
+   * about, never allowed on the word of a name. A shortcut that does not tell what it runs (see `hidesWhatItRuns`: Explorer
+   * itself, a script host, a shell, a batch file) is the program that it is, and is told apart as `opaque`: the arguments
+   * of a shortcut are not read, so what it starts is not known either.
    */
   async function leadOfShortcut(path: string): Promise<Lead> {
-    const notKnown = { program: null, opaque: false };
-    if (readShortcut === undefined) return notKnown;
+    if (readShortcut === undefined) return UNTOLD;
     let target: string | null;
     try {
       target = readShortcut(path);
     } catch {
-      return notKnown;
+      return UNTOLD;
     }
-    if (target === null) return notKnown;
+    if (target === null) return UNTOLD;
     const kind = await plainKind(fs, target);
-    if (kind === 'folder') return { program: 'explorer', opaque: false };
-    if (kind !== 'file') return notKnown;
+    if (kind === 'folder') return { program: 'explorer', opaque: false, own: false };
+    if (kind !== 'file') return UNTOLD;
     const program = programOfShortcutTarget(target);
-    if (program !== null) return { program, opaque: startsWhatItIsTold(program) };
-    // A file that opens in a script host is started by the host, which does what the file says, as it does for a shortcut to the host
+    if (program !== null) {
+      return { program, opaque: hidesWhatItRuns(program, target), own: true };
+    }
+    // A file that opens in a script host or a shell is started by it, which does what the file says, as it does for a shortcut to the host
     // itself: the program that Windows names is held to the same.
     const opens = await programOfFile(target);
-    return { program: opens, opaque: opens !== null && startsWhatItIsTold(opens) };
+    const opaque = opens !== null && hidesWhatItRuns(opens, target);
+    return { program: opens, opaque, own: false };
   }
 
   /** What `findApps` gives for a match: a shortcut is given the program that it starts. */
@@ -180,22 +186,29 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
 
   /**
    * What each shortcut of the list starts, kept for as long as the shortcut is in the list that was scanned (a scan makes new entries, which are read again): the Start menu is read once for all the programs that
-   * are asked about, and not once for each.
+   * are asked about, and not once for each. A shortcut whose program could not be told is read again a little later.
    */
-  const leads = new WeakMap<InstalledApp, Promise<Lead>>();
+  const leads = new WeakMap<InstalledApp, { lead: Promise<Lead>; until: number }>();
 
   function leadOfListed(app: InstalledApp): Promise<Lead> {
-    let lead = leads.get(app);
-    if (lead === undefined) {
-      lead = leadOfShortcut(app.target);
-      leads.set(app, lead);
-    }
-    return lead;
+    const kept = leads.get(app);
+    if (kept !== undefined && options.now() < kept.until) return kept.lead;
+    const entry = {
+      // A read that failed for a cause that is not told (the drive did not answer) is one more read that told nothing.
+      lead: leadOfShortcut(app.target).catch((): Lead => UNTOLD),
+      until: Number.POSITIVE_INFINITY,
+    };
+    leads.set(app, entry);
+    void entry.lead.then(({ program }) => {
+      if (program === null) entry.until = options.now() + UNTOLD_RETRY_MS;
+    });
+    return entry.lead;
   }
 
   /**
-   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads (one that starts whatever its arguments say tells nothing), a built-in app by the
-   * program that its entry says shows its windows, and a packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program).
+   * Whether an app of the list starts this program, told by what it starts and never by what it is called: a shortcut by where it leads, a built-in app by the program that its entry says shows its windows, and a
+   * packaged app, whose program is not read, by the programs that its name stands for (`aliases` are the ones whose apps show their windows as the program). A shortcut that does not tell what it runs is left out, and
+   * one that leads to a document or a folder that the program opens, and, where Beekeeper knows what the app of the program is called, one that is not called so (a web app of a browser is not the browser).
    */
   async function starts(
     app: InstalledApp,
@@ -205,7 +218,12 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     switch (app.kind) {
       case 'shortcut': {
         const lead = await leadOfListed(app);
-        return lead.program === program && !lead.opaque;
+        return (
+          lead.program === program &&
+          lead.own &&
+          !lead.opaque &&
+          (aliases.length === 0 || scoreForProgram(program, app) > 0)
+        );
       }
       case 'builtin':
         return app.program === program;

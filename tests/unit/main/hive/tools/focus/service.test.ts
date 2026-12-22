@@ -243,6 +243,7 @@ describe('keeping windows out of the way', () => {
             looks += 1;
             return looks === 1 ? slow : Promise.resolve({ ok: true, minimized: 0, letGo: 0 });
           },
+          end: () => undefined,
         }),
         snapshot: () => Promise.resolve({ ok: false, reason: 'cannot-look' }),
         unavailable: () => null,
@@ -277,6 +278,7 @@ describe('keeping windows out of the way', () => {
             looks += 1;
             return slow;
           },
+          end: () => undefined,
         }),
         snapshot: () => Promise.resolve({ ok: false, reason: 'cannot-look' }),
         unavailable: () => null,
@@ -292,6 +294,28 @@ describe('keeping windows out of the way', () => {
     expect(looks).toBe(1);
     expect(focus.status()).toMatchObject({ keeping: 'stopped' });
     focus.dispose();
+  });
+
+  // c-win F2 (031159): the marks that focus puts on the windows that it remembers are taken off when it is done with them.
+  it('lets go of the marks of the windows that it kept out of the way when it begins again, when the keeping is stopped and when it ends', async () => {
+    const world = focusWorld({ windows: [slack], policy: { apps: ['slack'] } });
+    const marks = (): number => world.windows?.placer.marks.size ?? -1;
+    world.focus.start({});
+    await world.clock.advance(0);
+    expect(marks()).toBe(1);
+    world.focus.start({});
+    await world.clock.advance(0);
+    // The keeper that began again holds the window once, and the one before holds it no more.
+    expect(world.windows?.placer.marks.get('1')?.holders).toBe(1);
+    world.focus.stopKeeping();
+    await world.clock.settle();
+    expect(marks()).toBe(0);
+    world.focus.start({});
+    await world.clock.advance(0);
+    expect(marks()).toBe(1);
+    world.focus.end('user');
+    await world.clock.settle();
+    expect(marks()).toBe(0);
   });
 
   it('ends when the arranging of windows says that read-only mode is on, though its own policy has not said so yet', async () => {

@@ -1029,7 +1029,10 @@ export function bootstrap(mainDir: string): AppContext {
     // Workspaces (Settings > Tools, off until the user turns it on): kept in a document of the user data folder. What a workspace opens is asked of the services of the bar when it is started, and the windows
     // that it arranges are those of the arranging of windows above.
     workspaces: {
-      store: workspaceStoreOver(workspacesFile),
+      // The page of Settings that is open shows what the bar keeps or deletes.
+      store: workspaceStoreOver(workspacesFile, () =>
+        windows.broadcast('workspaces:changed', null),
+      ),
       isPrivate: () => privateSession.isOn(),
       newId: randomUUID,
       logger,

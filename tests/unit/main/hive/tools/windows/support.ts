@@ -75,10 +75,40 @@ export class FakePlacer implements WindowPlacerPort {
   /** How many times Windows was asked how a window stands. */
   readCalls = 0;
   private active = 0;
+  /** The marks on the windows, by id: the value of each and how many hold it. A mark goes with its window (see `reuse`). */
+  readonly marks = new Map<string, { value: number; holders: number }>();
+  private lastMark = 0;
 
   add(id: string, frame: Rect, extra: Partial<Standing> = {}): void {
     const base = { state: 'normal' as const, frame, resizable: true, recoverable: true, ...extra };
     this.standings.set(id, { ...base, token: tokenOf(base) });
+  }
+
+  /** The window is closed, and Windows gives its handle to a new window of the same process: it has no mark of ours. */
+  reuse(id: string, frame: Rect): void {
+    this.marks.delete(id);
+    this.add(id, frame);
+  }
+
+  mark(window: WindowKey): WindowKey {
+    if (!this.isThere(window)) return { id: window.id, pid: window.pid };
+    const held = this.marks.get(window.id) ?? { value: (this.lastMark += 1), holders: 0 };
+    this.marks.set(window.id, { ...held, holders: held.holders + 1 });
+    return { id: window.id, pid: window.pid, mark: held.value };
+  }
+
+  unmark(window: WindowKey): void {
+    const held = this.marks.get(window.id);
+    if (held === undefined || held.value !== window.mark) return;
+    if (held.holders > 1) this.marks.set(window.id, { ...held, holders: held.holders - 1 });
+    else this.marks.delete(window.id);
+  }
+
+  isThere(window: WindowKey): boolean {
+    return (
+      this.standings.has(window.id) &&
+      (window.mark === undefined || this.marks.get(window.id)?.value === window.mark)
+    );
   }
 
   foregroundNow(): WindowKey | null {
@@ -88,7 +118,7 @@ export class FakePlacer implements WindowPlacerPort {
 
   read(window: WindowKey): Promise<Standing | null> {
     this.readCalls += 1;
-    return Promise.resolve(this.standings.get(window.id) ?? null);
+    return Promise.resolve(this.isThere(window) ? (this.standings.get(window.id) ?? null) : null);
   }
 
   async place(window: WindowKey, target: Target, signal: AbortSignal): Promise<PlaceOutcome> {
@@ -107,6 +137,9 @@ export class FakePlacer implements WindowPlacerPort {
     this.signals.push(signal);
     this.during?.();
     if (signal.aborted) return { ok: false, reason: 'stopped' };
+    if (window.mark !== undefined && this.marks.get(window.id)?.value !== window.mark) {
+      return { ok: false, reason: 'not-the-same' };
+    }
     this.placed.push({ id: window.id, target });
     const answer = this.answers.get(window.id);
     if (answer !== undefined) {
@@ -135,6 +168,7 @@ export class FakePlacer implements WindowPlacerPort {
   }
 
   restore(window: WindowKey, token: string, _signal?: AbortSignal): Promise<PlaceOutcome> {
+    if (!this.isThere(window)) return Promise.resolve({ ok: false, reason: 'gone' });
     this.restored.push({ id: window.id, token });
     const current = this.standings.get(window.id);
     if (current === undefined) return Promise.resolve({ ok: false, reason: 'gone' });

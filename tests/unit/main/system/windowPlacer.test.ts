@@ -34,6 +34,7 @@ const SW_SHOWMINIMIZED = 2;
 const SW_SHOWMAXIMIZED = 3;
 const SW_MAXIMIZE = 3;
 const SW_MINIMIZE = 6;
+const SW_SHOWMINNOACTIVE = 7;
 const SW_RESTORE = 9;
 const WPF_RESTORETOMAXIMIZED = 2;
 const SWP_NOSIZE = 0x1;
@@ -94,6 +95,8 @@ interface FakeWindow {
   minHeight: number;
   /** The place that it takes when it is maximized (ptMaxPosition of its placement), which is of no concern to where it is put back: absent, the one that Windows gives most windows. */
   maxPosition?: { x: number; y: number };
+  /** Its properties, by name (SetPropW): they go with the window. */
+  props?: Map<string, number>;
 }
 
 /** What goes wrong or what a program does of its own, for the checks of it. */
@@ -104,6 +107,8 @@ interface Quirks {
   ignoresShow?: boolean;
   /** SetWindowPos says 0, as it does for a window of a program that runs with more rights. */
   refusesPos?: boolean;
+  /** SetPropW says 0, as it does for a window of a program that runs with more rights. */
+  refusesProp?: boolean;
   /** SetWindowPos says 0 for every request after this many. */
   refusesAfter?: number;
   refusesPlacement?: boolean;
@@ -298,10 +303,25 @@ class FakeDesktop implements Win32Placer {
 
   getAncestor = (handle: number, flags: number): number => {
     this.enter('getAncestor');
-    // GA_ROOT is 2: Windows answers 0 for what it was not asked for.
-    if (flags !== 2 || this.quirks.noRoot === true) return 0;
-    return this.parents.get(handle) ?? handle;
+    if (this.quirks.noRoot === true) return 0;
+    let found = this.parents.get(handle) ?? handle;
+    // GA_ROOT is 2, and GA_ROOTOWNER (3) goes on to the owners: Windows answers 0 for what it was not asked for.
+    if (flags === 2) return found;
+    if (flags !== 3) return 0;
+    for (;;) {
+      const owner = this.windows.get(found)?.owner ?? 0;
+      if (owner === 0) return found;
+      found = owner;
+    }
   };
+
+  /** The window after a window in the order of the screen (the order in which they were made, round again), which is not minimized. */
+  private nextAfter(handle: number): number {
+    const order = [...this.windows.keys()];
+    const at = order.indexOf(handle);
+    const after = [...order.slice(at + 1), ...order.slice(0, at)];
+    return after.find((other) => this.windows.get(other)?.show !== SW_SHOWMINIMIZED) ?? 0;
+  }
 
   isWindow = (handle: number): number => {
     this.enter('isWindow');
@@ -454,9 +474,11 @@ class FakeDesktop implements Win32Placer {
       if (command === SW_MAXIMIZE) {
         window.show = SW_SHOWMAXIMIZED;
         window.flags = 0;
-      } else if (command === SW_MINIMIZE) {
+      } else if (command === SW_MINIMIZE || command === SW_SHOWMINNOACTIVE) {
         window.flags = window.show === SW_SHOWMAXIMIZED ? WPF_RESTORETOMAXIMIZED : 0;
         window.show = SW_SHOWMINIMIZED;
+        // SW_MINIMIZE activates the next window in the order of the screen; SW_SHOWMINNOACTIVE leaves the keys where they are.
+        if (command === SW_MINIMIZE) this.front = this.nextAfter(handle);
       } else if (command === SW_RESTORE) {
         if (this.quirks.restoreFlips === true) {
           // A program that answers a restore with the other state that is not the normal one.
@@ -484,6 +506,28 @@ class FakeDesktop implements Win32Placer {
     this.enter('getWindow');
     // GW_OWNER is 4.
     return command === 4 ? (this.windows.get(handle)?.owner ?? 0) : 0;
+  };
+
+  getPropW = (handle: number, name: Buffer): number => {
+    this.enter('getPropW');
+    return this.windows.get(handle)?.props?.get(name.toString('utf16le')) ?? 0;
+  };
+
+  setPropW = (handle: number, name: Buffer, data: number): number => {
+    this.enter('setPropW');
+    const window = this.windows.get(handle);
+    if (window === undefined || this.quirks.refusesProp === true) return 0;
+    window.props ??= new Map();
+    window.props.set(name.toString('utf16le'), data);
+    return 1;
+  };
+
+  removePropW = (handle: number, name: Buffer): number => {
+    this.enter('removePropW');
+    const props = this.windows.get(handle)?.props;
+    const held = props?.get(name.toString('utf16le')) ?? 0;
+    props?.delete(name.toString('utf16le'));
+    return held;
   };
 
   dwmGetWindowAttribute = (
@@ -669,6 +713,97 @@ describe('how a window stands', () => {
       expect(await nothing.placer.read({ id, pid: PID }), `"${id}"`).toBeNull();
       expect(nothing.desktop.calls, `"${id}"`).toEqual([]);
     }
+  });
+});
+
+/** c-win F2 (031159): Windows gives the handle of a closed window to a new one, of the same process too: a property that is put on a window goes with it, and tells the two apart. */
+describe('the mark that tells a window from a new one that is given its handle', () => {
+  const PROPERTY = 'BeekeeperWindowMark\0';
+  const TOKEN = placementBytes(SW_SHOWMAXIMIZED, WORK).toString('base64');
+  const NOT_THE_SAME = { ok: false, reason: 'not-the-same' };
+
+  it('is a property of the window, by a name in UTF-16 that ends with a zero, which the key holds', () => {
+    const { desktop, placer } = scene();
+    const key = placer.mark(KEY);
+    expect(key).toMatchObject(KEY);
+    expect(key.mark).toBeGreaterThan(0);
+    expect(desktop.windows.get(HANDLE)?.props).toEqual(new Map([[PROPERTY, key.mark]]));
+    expect(placer.isThere(key)).toBe(true);
+  });
+
+  it('tells a new window of the same process that was given the handle: nothing is read of it, asked of it or put back on it', async () => {
+    const { desktop, placer } = scene();
+    const key = placer.mark(KEY);
+    desktop.windows.set(HANDLE, standardWindow());
+    expect(placer.isThere(key)).toBe(false);
+    expect(await placer.read(key)).toBeNull();
+    expect(await placer.place(key, { state: 'minimize' }, signal)).toEqual(NOT_THE_SAME);
+    expect(await placer.place(key, { rect: LEFT_HALF }, signal)).toEqual(NOT_THE_SAME);
+    expect(await placer.restore(key, TOKEN, signal)).toEqual(NOT_THE_SAME);
+    expect([desktop.shows, desktop.positions, desktop.placementsSet]).toEqual([[], [], []]);
+  });
+
+  it('is asked again while a window is waited for, so that a new window that is given the handle meanwhile is not taken for it', async () => {
+    const { desktop, placer } = scene();
+    const key = placer.mark(KEY);
+    desktop.onWait = (count) => {
+      if (count === 1) desktop.windows.set(HANDLE, { ...standardWindow(), show: SW_SHOWMAXIMIZED });
+    };
+    expect(await placer.place(key, { state: 'maximize' }, signal)).toEqual(NOT_THE_SAME);
+  });
+
+  it('is one mark for all that hold it, and is taken off when the last of them lets go', () => {
+    const { desktop, placer } = scene();
+    const first = placer.mark(KEY);
+    const second = placer.mark(first);
+    expect(second).toEqual(first);
+    placer.unmark(first);
+    expect(placer.isThere(second)).toBe(true);
+    placer.unmark(second);
+    expect(desktop.windows.get(HANDLE)?.props).toEqual(new Map());
+    expect(placer.isThere(KEY)).toBe(true);
+    // Who lets go once more lets go of nothing.
+    placer.unmark(second);
+    expect(desktop.calls.filter((call) => call === 'removePropW')).toHaveLength(1);
+  });
+
+  it('is not taken off a new window that was marked since, by who held the mark of the one before', () => {
+    const { desktop, placer } = scene();
+    const old = placer.mark(KEY);
+    desktop.windows.set(HANDLE, standardWindow());
+    const fresh = placer.mark(KEY);
+    expect(fresh.mark).not.toBe(old.mark);
+    placer.unmark(old);
+    expect(placer.isThere(fresh)).toBe(true);
+  });
+
+  it('is done without when the window refuses it (a program that runs with more rights): the key is told by its handle and process, and nothing is taken off', async () => {
+    const { desktop, placer } = scene({ quirks: { refusesProp: true } });
+    const key = placer.mark(KEY);
+    expect(key).toEqual(KEY);
+    expect(await placer.read(key)).not.toBeNull();
+    expect(await placer.place(key, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });
+    placer.unmark(key);
+    expect(desktop.calls).not.toContain('getPropW');
+    expect(desktop.calls).not.toContain('removePropW');
+  });
+
+  it('is not put on a window that is gone or is another one, and nothing is thrown when Windows fails', () => {
+    const { desktop, placer } = scene();
+    for (const key of [
+      { id: '1001', pid: PID + 1 },
+      { id: '9999', pid: PID },
+    ]) {
+      expect(placer.mark(key)).toEqual(key);
+    }
+    expect(desktop.calls).not.toContain('setPropW');
+    const marked = placer.mark(KEY);
+    desktop.throwing.add('removePropW');
+    expect(() => placer.unmark(marked)).not.toThrow();
+    desktop.throwing.add('setPropW');
+    desktop.throwing.add('getPropW');
+    expect(placer.mark(KEY)).toEqual(KEY);
+    expect(placer.isThere(marked)).toBe(false);
   });
 });
 
@@ -1378,6 +1513,59 @@ describe('putting a window in a state', () => {
   });
 });
 
+describe('a window that is minimized quietly, as focus keeps one out of the way', () => {
+  /** The window after it in the order of the screen, the window that the person types in, and a dialog of the window that is kept out of the way. */
+  const NEXT = 2002;
+  const TYPING = 3003;
+  const DIALOG = 4004;
+
+  function desk(front: number): ReturnType<typeof scene> {
+    const made = scene();
+    made.desktop.windows.set(NEXT, standardWindow());
+    made.desktop.windows.set(TYPING, standardWindow());
+    made.desktop.windows.set(DIALOG, { ...standardWindow(), owner: HANDLE });
+    made.desktop.front = front;
+    return made;
+  }
+
+  // c-win F1 (031159): SW_MINIMIZE activates the next window, which pulled the keys from the window that the person was typing in.
+  it('leaves the keys with the window that has them', async () => {
+    const { desktop, placer } = desk(TYPING);
+    expect(await placer.place(KEY, { state: 'minimize', quietly: true }, signal)).toMatchObject({
+      ok: true,
+      standing: { state: 'minimized' },
+    });
+    expect(desktop.shows).toEqual([SW_SHOWMINNOACTIVE]);
+    expect(desktop.front).toBe(TYPING);
+  });
+
+  it.each([
+    ['it has the keys itself', HANDLE],
+    ['a dialog that it owns has them', DIALOG],
+  ])('hands the keys to the next window when %s', async (_what, front) => {
+    const { desktop, placer } = desk(front);
+    expect(await placer.place(KEY, { state: 'minimize', quietly: true }, signal)).toMatchObject({
+      ok: true,
+      standing: { state: 'minimized' },
+    });
+    expect(desktop.shows).toEqual([SW_MINIMIZE]);
+    expect(desktop.front).toBe(NEXT);
+  });
+
+  it('is minimized as the person minimizes a window when it is not asked for quietly, which activates the next one', async () => {
+    const { desktop, placer } = desk(TYPING);
+    await placer.place(KEY, { state: 'minimize' }, signal);
+    expect(desktop.shows).toEqual([SW_MINIMIZE]);
+    expect(desktop.front).toBe(NEXT);
+  });
+
+  it('asks no other state quietly', async () => {
+    const { desktop, placer } = desk(TYPING);
+    await placer.place(KEY, { state: 'maximize', quietly: true }, signal);
+    expect(desktop.shows).toEqual([SW_MAXIMIZE]);
+  });
+});
+
 describe('putting a window back', () => {
   const NORMAL_AT = { left: 300, top: 150, right: 1100, bottom: 750 };
 
@@ -1712,6 +1900,14 @@ describe('the assistant bar, while a window is changed in a way that gives it th
     const { placer, log } = barScene();
     expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });
     expect(log).toEqual(['setWindowPos']);
+  });
+
+  it('is not held for a window that is minimized quietly, which takes the keys from nobody: a click elsewhere meanwhile is the person leaving the bar', async () => {
+    const { placer, log } = barScene();
+    expect(await placer.place(KEY, { state: 'minimize', quietly: true }, signal)).toMatchObject({
+      ok: true,
+    });
+    expect(log).toEqual(['showWindowAsync']);
   });
 
   it('is held for the call that puts a window back by its token', async () => {
@@ -2224,6 +2420,9 @@ function koffiOf(desktop: FakeDesktop): KoffiLike {
     ShowWindowAsync: desktop.showWindowAsync,
     GetWindowLongPtrW: desktop.getWindowLongPtrW,
     GetWindow: desktop.getWindow,
+    GetPropW: desktop.getPropW,
+    SetPropW: desktop.setPropW,
+    RemovePropW: desktop.removePropW,
     DwmGetWindowAttribute: desktop.dwmGetWindowAttribute,
   };
   return {
@@ -2241,6 +2440,9 @@ describe('the placer of this PC', () => {
     expect(await placer.read(KEY)).toBeNull();
     expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toEqual(FAILED);
     expect(await placer.restore(KEY, 'AAAA', signal)).toEqual(FAILED);
+    expect(placer.mark(KEY)).toEqual(KEY);
+    expect(placer.isThere(KEY)).toBe(false);
+    expect(() => placer.unmark(KEY)).not.toThrow();
     await expect(placer.warm()).resolves.toBeUndefined();
     expect(load).not.toHaveBeenCalled();
   });
@@ -2266,6 +2468,11 @@ describe('the placer of this PC', () => {
     await placer.warm();
     expect(placer.foregroundNow()).toEqual(KEY);
     expect(await placer.read(KEY)).toMatchObject({ state: 'normal', resizable: true });
+    const marked = placer.mark(KEY);
+    expect(marked.mark).toBeGreaterThan(0);
+    expect(placer.isThere(marked)).toBe(true);
+    placer.unmark(marked);
+    expect(placer.isThere(marked)).toBe(false);
     // The sleep that the placer was given is the one that the waits are made with.
     expect(await placer.place(KEY, { state: 'maximize' }, signal)).toMatchObject({
       ok: true,
@@ -2380,12 +2587,15 @@ describe('the placer of this PC', () => {
       ['user32.dll', 'int ShowWindowAsync(intptr_t hWnd, int nCmdShow)'],
       ['user32.dll', 'intptr_t GetWindowLongPtrW(intptr_t hWnd, int nIndex)'],
       ['user32.dll', 'intptr_t GetWindow(intptr_t hWnd, uint32 uCmd)'],
+      ['user32.dll', 'intptr_t GetPropW(intptr_t hWnd, void *lpString)'],
+      ['user32.dll', 'int SetPropW(intptr_t hWnd, void *lpString, intptr_t hData)'],
+      ['user32.dll', 'intptr_t RemovePropW(intptr_t hWnd, void *lpString)'],
       [
         'dwmapi.dll',
         'int32 DwmGetWindowAttribute(intptr_t hwnd, uint32 dwAttribute, void *pvAttribute, uint32 cbAttribute)',
       ],
     ]);
-    expect(Object.keys(functions)).toHaveLength(13);
+    expect(Object.keys(functions)).toHaveLength(16);
   });
 });
 

@@ -5,10 +5,15 @@
  */
 import type { Monitor, Rect, Target, WindowState } from '@shared/hive/tools/windows/types';
 
-/** A window as it is named to the PC: its handle (as text) and the process that it belongs to. A handle that has gone to another process since is not the window that was meant. */
+/**
+ * A window as it is named to the PC: its handle (as text) and the process that it belongs to. A handle that has gone to another process since is not the window that was meant, and neither is a window of the
+ * same process that was given the handle since, which only its mark tells (see `WindowPlacerPort.mark`).
+ */
 export interface WindowKey {
   id: string;
   pid: number;
+  /** The mark that `mark` put on the window. Absent for a window that was not marked, or takes no mark (one of a program that runs with more rights): it is told by its handle and process then. */
+  mark?: number;
 }
 
 /** How a window stands. */
@@ -33,7 +38,7 @@ export interface Standing {
 export type PlaceFailure =
   /** The window is gone. */
   | 'gone'
-  /** The handle belongs to another process than the one that was meant: it is not the window that was looked at. */
+  /** The handle belongs to another process than the one that was meant, or to another window of it that has not the mark: it is not the window that was looked at. */
   | 'not-the-same'
   /** Windows refused (a program that runs with more rights than Beekeeper, or a window that does not take a place). */
   | 'refused'
@@ -53,8 +58,17 @@ export interface WindowPlacerPort {
    * means by "this window". Null when none can be told, and until the native module is loaded. It is not filtered: Beekeeper's own windows are told as they are.
    */
   foregroundNow(): WindowKey | null;
-  /** How a window stands; null when it is gone, is not of that process, or cannot be asked about. Never rejects. */
+  /** How a window stands; null when it is gone, is not of that process (or has not the mark of the key), or cannot be asked about. Never rejects. */
   read(window: WindowKey): Promise<Standing | null>;
+  /**
+   * Puts a mark on a window, so that a window that is given its handle later is not taken for it, and gives the key with the mark; the key without one when the window is gone, is another one or takes no
+   * mark. Everybody that holds a window shares its mark, and each mark that is given is to be let go with `unmark`. Never throws.
+   */
+  mark(window: WindowKey): WindowKey;
+  /** Lets go of the mark of a key: it is taken off the window when nobody holds it any more. Never throws. */
+  unmark(window: WindowKey): void;
+  /** Whether the window of a key is there and is the one that it names (its process, and its mark when it has one). Never throws. */
+  isThere(window: WindowKey): boolean;
   /**
    * Puts a window where `target` says and says how it stands after. A window that is minimized or maximized is restored first when it is given a place. Nothing is asked of Windows
    * after the signal is aborted. Never rejects.

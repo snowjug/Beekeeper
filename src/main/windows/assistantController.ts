@@ -80,12 +80,13 @@ export class AssistantController {
     if (win.listenerCount('blur') === 0) {
       win.on('blur', () => {
         if (this.deps.hideOnBlur === false) return;
-        if (!this.visible || this.pinned || this.suspended) return;
-        if (Date.now() - this.shownAt < BLUR_GRACE_MS) return;
+        if (!this.visible || this.suspended) return;
+        // The loss of focus of a window that the bar changes is remembered, so that the focus is taken back, whatever else is true of the bar: in the moment after it is shown and while it is pinned too.
         if (this.blurHeld()) {
           this.lostFocusHeld = true;
           return;
         }
+        if (this.pinned || Date.now() - this.shownAt < BLUR_GRACE_MS) return;
         this.hide('blur');
       });
     }

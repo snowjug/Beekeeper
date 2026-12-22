@@ -337,13 +337,18 @@ export function startFailureCard(
   });
 }
 
-/** What a yes to the question about replacing a workspace says when the switch or the mode moved after it was asked: it is no start, and nothing was replaced. */
-export function replaceChangedCard(ctx: Ctx): Card {
+/**
+ * What a yes to the question about replacing a workspace says when the switch or the mode moved after it was asked, or the workspace (`name`) was changed or deleted: it is no start, and nothing was replaced.
+ */
+export function replaceChangedCard(ctx: Ctx, name?: string): Card {
   return statusCard(ctx, {
     tone: 'warning',
     icon: 'info',
     title: 'That changed after you were asked',
-    detail: 'Nothing was replaced. Ask again to keep the windows that are open then.',
+    detail:
+      name === undefined
+        ? 'Nothing was replaced. Ask again to keep the windows that are open then.'
+        : `The ${shownText(name, MAX_NAME)} workspace was changed or deleted, so nothing was replaced. Ask again to keep the windows that are open then.`,
   });
 }
 
@@ -421,6 +426,8 @@ export function captureFailureCard(
       });
     case 'locked':
       return lockedCard(ctx);
+    case 'changed':
+      return replaceChangedCard(ctx, name);
     case 'invalid':
       return statusCard(ctx, {
         tone: 'warning',
