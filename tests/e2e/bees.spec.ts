@@ -80,6 +80,7 @@ function hive({ messages }: Asked): Said {
     return results === 0 ? { tool: 'get_time' } : SCOUT_SAID;
   }
   if (system.includes('You are the Worker Bee')) {
+    if (results === 0) return { tool: 'add_note', args: { text: 'tea time' } };
     return messages.some((message) => textOf(message.content).includes(SCOUT_SAID))
       ? 'The worker was told what the scout saw.'
       : 'The worker was told nothing.';
@@ -102,7 +103,7 @@ const tasks = (url: string) => ({
 test.describe('The Hive', () => {
   test.setTimeout(120_000);
 
-  test('[AG-01] [AG-09] [AG-10] [AG-12] [AG-15] [AG-16] [UX-11] the Queen hands parts to bees, passes on what one found, and Settings > Hive shows who did what', async () => {
+  test('[AG-01] [AG-02] [AG-03] [AG-09] [AG-10] [AG-12] [AG-15] [AG-16] [UX-11] the Queen hands parts to bees, passes on what one found, and Settings > Hive shows who did what', async () => {
     const model = await startModel(hive);
     const launched = await launchApp({
       settings: { ai: { ...tasks(model.url), agentTeamEnabled: true } },
@@ -112,9 +113,12 @@ test.describe('The Hive', () => {
         launched.app,
         'find out what time it is and then tell me what the bees saw',
       );
+      // The Worker Bee asks before it keeps a note, as the Queen would.
+      await page.getByRole('button', { name: 'Allow', exact: true }).click();
       await expect(page.getByText('Both bees are done.').first()).toBeVisible({ timeout: 60_000 });
       const worker = model.asked.find((body) => body.includes('You are the Worker Bee'));
       expect(worker).toContain(SCOUT_SAID);
+      expect(await notesKept(launched.app)).toBe(1);
 
       await openSettings(launched.app, 'hive');
       const settings = await pageFor(launched.app, 'settings');
