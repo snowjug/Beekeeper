@@ -41,10 +41,10 @@ vi.mock('electron', () => {
   return { dialog: { showSaveDialog: show('save'), showOpenDialog: show('open') } };
 });
 
-// The rename that puts a file in place is the one call of the disk that a test makes fail or refuse, on its way to the real one.
+// The rename that puts a file in place is the one call of the disk that a test makes fail or refuse, on its way to the real one; what is opened is seen.
 vi.mock('node:fs/promises', async (importOriginal) => {
   const original = await importOriginal<typeof FsPromises>();
-  return { ...original, rename: vi.fn(original.rename) };
+  return { ...original, rename: vi.fn(original.rename), open: vi.fn(original.open) };
 });
 
 const parent = (destroyed = false): BrowserWindow =>
@@ -265,6 +265,19 @@ describe('the file that is read and written on the disk', () => {
     await expect(ports().write(path, 'new')).resolves.toBe(true);
     expect(readFileSync(path, 'utf8')).toBe('new');
     expect(readdirSync(dir)).toEqual([basename(path)]);
+  });
+
+  it('flushes, after the rename, what keeps the name of the file: its folder, and on Windows, which cannot open one so, the file itself', async () => {
+    const path = join(dir, 'kept.json');
+    vi.mocked(open).mockClear();
+    vi.mocked(rename).mockClear();
+    await expect(ports().write(path, 'new')).resolves.toBe(true);
+    const flushed = process.platform === 'win32' ? path : dir;
+    const last = vi.mocked(open).mock.calls.length - 1;
+    expect(vi.mocked(open).mock.calls[last]?.[0]).toBe(flushed);
+    expect(vi.mocked(open).mock.invocationCallOrder[last]).toBeGreaterThan(
+      vi.mocked(rename).mock.invocationCallOrder[0] as number,
+    );
   });
 
   it('reads a file of exactly the limit, and calls a file of one byte more too large, without reading it whole', async () => {
