@@ -197,6 +197,10 @@ export async function runWorkflow(
       if (!(await control.proceed()) || task.signal.aborted) {
         return ended('stopped', at('cancelled', WORKFLOW_ANSWERS.stopped));
       }
+      // And the time of the task, which the wait may have used up: nothing is started past it.
+      if (control.elapsedMs() > deps.maxMillis) {
+        return ended('too-long', at('failed', WORKFLOW_ANSWERS.tooLong));
+      }
       twice = true;
       outcome = await call();
       if (outcome.status === 'done') again.push(index + 1);
