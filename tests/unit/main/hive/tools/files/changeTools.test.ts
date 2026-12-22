@@ -636,6 +636,29 @@ describe('a task that sorts and renames files, through the Queen, the gate and t
   const toldOfThePlan = (built: ReturnType<typeof queenWith>): string =>
     String(built.requests[1]?.messages.find((message) => message.role === 'tool')?.content);
 
+  it('sends the model that plans, before anything is asked about a move, the names of the folders of the rules and the first names of the files, as the privacy text says', async () => {
+    const built = queenWith(
+      {
+        fileChanges: true,
+        downloadRules: [{ folder: 'Tax papers', extensions: ['pdf'], words: [] }],
+      },
+      [
+        [call('plan_organize_files', { folder: 'downloads', strategy: 'rules' }, 'a'), done],
+        [text('Planned.'), done],
+      ],
+    );
+    built.queen.port.start('plan the sorting of my downloads by my rules');
+    await built.queen.manager.idle();
+    const told = toldOfThePlan(built);
+    expect(told).toContain('Tax papers');
+    expect(told).toContain('report.pdf');
+    expect(told).toContain('photo.png');
+    expect(built.ops.log).toEqual([]);
+    expect(built.approvals.asked.filter((asked) => asked.prompt.title.startsWith('Move'))).toEqual(
+      [],
+    );
+  });
+
   it('tells a model what a big plan for sorting comes to, up to 3000 characters and no more', async () => {
     const built = queenWith({ fileChanges: true }, [
       [call('plan_organize_files', SORT, 'a'), done],

@@ -234,6 +234,27 @@ describe('how long the record of a change is kept', () => {
     expect(during).toEqual(expect.arrayContaining(made));
   });
 
+  it('holds on the disk, as the privacy text says, twenty changes that have something to put back and twenty apart that have nothing left, with the names of their files', async () => {
+    const world = changesWorld();
+    for (let n = 0; n < MAX_BATCHES + 1; n += 1) {
+      world.ops.file(`${DOWNLOADS}\\done-${String(n)}.pdf`, KB, NOW - DAY);
+      expect(await sort(world)).toMatchObject({ moved: 1 });
+      world.clock.now += 1000;
+    }
+    world.ops.file(`${DOWNLOADS}\\busy.png`, KB, NOW - DAY);
+    world.ops.held.add(world.ops.key(`${DOWNLOADS}\\busy.png`));
+    for (let attempt = 0; attempt < MAX_BATCHES + 1; attempt += 1) {
+      expect(await sort(world)).toMatchObject({ moved: 0, failed: 1 });
+      world.clock.now += 1000;
+    }
+    const states = () =>
+      world.storage.state.file.batches.map((batch) => batch.moves.map((move) => move.state).join());
+    expect(states()).toHaveLength(2 * MAX_BATCHES);
+    expect(states().filter((state) => state === 'moved')).toHaveLength(MAX_BATCHES);
+    expect(states().filter((state) => state === 'failed')).toHaveLength(MAX_BATCHES);
+    expect(world.storage.state.file.batches.at(-1)?.moves[0]?.from).toBe(`${DOWNLOADS}\\busy.png`);
+  });
+
   it('keeps the last twenty changes at most when it clears away the old ones', async () => {
     const world = changesWorld();
     const stored = Array.from({ length: MAX_BATCHES + 5 }, (_, index) =>
