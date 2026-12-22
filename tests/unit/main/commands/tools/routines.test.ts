@@ -155,7 +155,7 @@ describe('a meeting', () => {
     expect(ended.speech).toBe('The meeting is over: 1 note and 1 action item.');
     expect(commands(summary)).toEqual([
       expect.stringMatching(
-        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}:\d{2}\.\d{3}\s[AP]M meeting$/u,
+        /^remind me about action item 1 of the [A-Z][a-z]{2} \d{1,2} \d{1,2}:\d{2}\s[AP]M #1 meeting$/u,
       ),
     ]);
     // The button reaches this command, and schedules the exact words for tomorrow at nine.
@@ -216,8 +216,9 @@ describe('a meeting', () => {
     expect(status((await w.say('start a meeting')).cards[0]).title).toBe('Meeting started');
   });
 
-  // c-cor 161353 F1, c-adv 164344 F2, c-sec 182918 F1: the button of an older summary must not set the reminder of a later meeting of the same clock time.
-  it.each([24 * 60 * 60_000, 500])(
+  // c-cor 161353 F1, c-adv 164344 F2, c-sec 182918 F1, c-adv 183835 F3: the button of an older summary must not set the reminder of a later meeting, also at the same moment of the clock
+  // (as in the repeated hour of a change of the clocks).
+  it.each([24 * 60 * 60_000, 500, 0])(
     'does not let the button of an earlier summary set a reminder of a meeting %d ms later',
     async (later) => {
       const w = world();

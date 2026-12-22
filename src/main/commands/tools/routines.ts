@@ -7,12 +7,7 @@ import type { CardAction, CommandResult, NoteItem, TextCard } from '@shared/card
 import { StoreLockedError } from '@shared/storeLocked';
 import { ReadOnlyError } from '../../assistant/readOnlyServices';
 import type { Meeting, Routines } from '../../hive/tools/routines/service';
-import {
-  MEETING_MAX_MS,
-  MAX_MEETING_LINES,
-  meetingLabel,
-  meetingRef,
-} from '../../hive/tools/routines/service';
+import { MEETING_MAX_MS, MAX_MEETING_LINES, meetingLabel } from '../../hive/tools/routines/service';
 import { MAX_NOTE_LENGTH } from '../../services/notes';
 import { count, restoreCase, snippet, statusCard } from '../productivity/shared';
 import { formatDuration } from '../timeparse';
@@ -254,7 +249,7 @@ function end(ctx: RunContext, routines: Routines): CommandResult {
     type: 'command',
     label: `Remind me tomorrow (item ${(index + 1).toString()}): ${snippet(action, 32)}`,
     // The number of the item and not its words: the words of a reminder would lose "daily" and the like, and a time in them would be taken for its time.
-    text: `remind me about action item ${(index + 1).toString()} of the ${meetingRef(meeting.startedAt)} meeting`,
+    text: `remind me about action item ${(index + 1).toString()} of the ${meeting.ref} meeting`,
   }));
   const said = `The meeting is over: ${count(notes.length, 'note')} and ${count(actions.length, 'action item')}.`;
   return textCard(

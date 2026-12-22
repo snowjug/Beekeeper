@@ -28,8 +28,8 @@ export interface Routines {
   /** Begins a meeting, in place of one that is over. */
   start(meeting: Omit<Meeting, 'lines'>): void;
   add(now: number, line: MeetingLine): 'added' | 'full' | 'none';
-  /** Ends the meeting and gives it, or null when none is under way. */
-  end(now: number): Meeting | null;
+  /** Ends the meeting and gives it, with the words that the buttons of its summary name it by, or null when none is under way. */
+  end(now: number): (Meeting & { ref: string }) | null;
   /**
    * An action item of the meeting that ended last (counted from 1), so that a button of its summary can set a reminder of its exact words: null when that meeting is gone (another ended since, or
    * Beekeeper was started again). `set` says that the reminder was set already.
@@ -42,22 +42,19 @@ export interface Routines {
 export const meetingLabel = (startedAt: number): string =>
   new Date(startedAt).toLocaleTimeString('en-US', { hour: 'numeric', minute: '2-digit' });
 
-/** What tells one meeting from every other, for the buttons of its summary ("Dec 22 3:00:05.250 PM"): the time of day alone comes again (c-cor 161353 F1, c-sec 182918 F1). */
-export const meetingRef = (startedAt: number): string => {
-  const at = new Date(startedAt);
-  const day = at.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const time = at.toLocaleTimeString('en-US', {
-    hour: 'numeric',
-    minute: '2-digit',
-    second: '2-digit',
-    fractionalSecondDigits: 3,
-  });
-  return `${day} ${time}`;
+/**
+ * What the buttons of a summary name its meeting by ("Dec 22 3:00 PM #2"): when it began, and a number that no other meeting of this run has, since a time of day comes again, and within
+ * the repeated hour of a change of the clocks the same day and time do too (c-cor 161353 F1, c-sec 182918 F1, c-adv 183835 F3).
+ */
+const meetingRef = (startedAt: number, number: number): string => {
+  const day = new Date(startedAt).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  return `${day} ${meetingLabel(startedAt)} #${number.toString()}`;
 };
 
 export function createRoutines(enabled: () => boolean): Routines {
   let held: (Omit<Meeting, 'lines'> & { lines: MeetingLine[] }) | null = null;
   let ended: { ref: string; actions: string[]; reminded: Set<number> } | null = null;
+  let endings = 0;
   const current = (now: number) => {
     if (held !== null && now - held.startedAt > MEETING_MAX_MS) held = null;
     return held;
@@ -83,14 +80,15 @@ export function createRoutines(enabled: () => boolean): Routines {
     end(now) {
       const meeting = current(now);
       held = null;
-      if (meeting !== null) {
-        ended = {
-          ref: meetingRef(meeting.startedAt),
-          actions: meeting.lines.filter((line) => line.kind === 'action').map((line) => line.text),
-          reminded: new Set(),
-        };
-      }
-      return meeting;
+      if (meeting === null) return null;
+      endings += 1;
+      const ref = meetingRef(meeting.startedAt, endings);
+      ended = {
+        ref,
+        actions: meeting.lines.filter((line) => line.kind === 'action').map((line) => line.text),
+        reminded: new Set(),
+      };
+      return { ...meeting, ref };
     },
     actionItem(ref, number) {
       const meeting = same(ref);

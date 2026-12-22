@@ -57,6 +57,7 @@ describe('the mark of a removal', () => {
   it.each([
     ['EBUSY', 'there', true],
     ['EPERM', 'there', true],
+    ['EACCES', 'there', true],
     ['ENOENT', 'not there', false],
   ])('takes a look that fails with %s as a mark that is %s', (code, _, there) => {
     const marker = createRemovalMarker(join(parent, 'doctor-trends'), createFakeLogger(), () => {
