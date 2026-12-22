@@ -110,37 +110,33 @@ function unescape(text: string): string {
 /** What is taken out of an OpenDocument's text before its markup: what was deleted while changes were tracked, and the comments. */
 const NOT_TEXT = ['text:tracked-changes', 'office:annotation'] as const;
 
-/** A start tag as XML writes it: a ">" may stand in the value of an attribute. */
-const START_TAG = /<(?:[^<>"']|"[^"]*"|'[^']*')*>/y;
+/** The pieces of XML that may hold "<" or ">" (comments, CDATA, instructions, and tags, whose values of attributes may), and a "<" that begins none of them. */
+const MARKUP =
+  /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)|<(?:[^<>"']|"[^"]*"|'[^']*')*>|</g;
 
-/** The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. */
+/**
+ * The XML without the whole of each element of exactly this name (they do not hold one another), an empty one as its tag alone, in one pass. Only a tag ends an element, not the words of one in a
+ * comment, in CDATA or in a value. What follows a "<" that is not written as XML writes it is not taken.
+ */
 function without(xml: string, name: string): string {
-  const closing = new RegExp(`</${name}\\s*>`, 'g');
+  // Another element whose name begins with this one (an annotation's end mark) is not one of it.
+  const opening = new RegExp(`^<${name}[\\s/>]`);
+  const closing = new RegExp(`^</${name}\\s*>$`);
   let out = '';
-  let at = 0;
-  while (at < xml.length) {
-    const open = xml.indexOf(`<${name}`, at);
-    if (open === -1) break;
-    // Another element whose name begins with this one (an annotation's end mark) is not one of it.
-    if (!/[\s/>]/.test(xml[open + name.length + 1] ?? '')) {
-      out += xml.slice(at, open + 1);
-      at = open + 1;
-      continue;
+  let from = 0;
+  let inside = false;
+  for (const { 0: piece, index } of xml.matchAll(MARKUP)) {
+    if (piece === '<') return inside ? out : out + xml.slice(from, index);
+    if (!inside && opening.test(piece)) {
+      out += xml.slice(from, index);
+      if (piece.endsWith('/>')) from = index + piece.length;
+      else inside = true;
+    } else if (inside && closing.test(piece)) {
+      inside = false;
+      from = index + piece.length;
     }
-    out += xml.slice(at, open);
-    START_TAG.lastIndex = open;
-    const tag = START_TAG.exec(xml)?.[0];
-    // A start tag that is not written as XML writes one leaves nothing after it to trust: what follows is not taken.
-    if (tag === undefined) return out;
-    if (tag.endsWith('/>')) {
-      at = open + tag.length;
-      continue;
-    }
-    // The end tag is looked for after the start tag: a value of an attribute may hold the words of one.
-    closing.lastIndex = open + tag.length;
-    at = closing.exec(xml) === null ? xml.length : closing.lastIndex;
   }
-  return out + xml.slice(at);
+  return inside ? out : out + xml.slice(from);
 }
 
 /** The text of the runs of a part of a Word or PowerPoint file, in their order, with the breaks and tabs between them. No tag spans another `<`, so that the time it takes grows with the part. */
