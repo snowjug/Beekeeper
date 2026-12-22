@@ -3,6 +3,7 @@ import {
   addItem,
   clearItems,
   expireItems,
+  mergeKept,
   orderedItems,
   pinItem,
   removeItem,
@@ -89,6 +90,52 @@ describe('addItem', () => {
     const items = Object.freeze([Object.freeze(make('a', NOW))]);
     expect(() => addItem(items, { id: 'x', text: 'b', at: NOW + 1, app: null })).not.toThrow();
     expect(items).toHaveLength(1);
+  });
+});
+
+describe('mergeKept', () => {
+  it('puts what was kept on the disk under what is in memory, each in its own order', () => {
+    const memory = [make('new 2', NOW), make('new 1', NOW - 1_000)];
+    const disk = [make('old 2', NOW - 2 * HOUR), make('old 1', NOW - 3 * HOUR)];
+    expect(texts(mergeKept(memory, disk))).toEqual(['new 2', 'new 1', 'old 2', 'old 1']);
+  });
+
+  it('keeps a text that is in both once: the item in memory, with the pin of either and the id that it has', () => {
+    const memory = [make('same', NOW), make('only in memory', NOW - 1_000)];
+    const disk = [
+      make('same', NOW - HOUR, { pinned: true, id: 'from-disk' }),
+      make('only on disk', NOW - 2 * HOUR),
+    ];
+    const merged = mergeKept(memory, disk);
+    expect(texts(merged)).toEqual(['same', 'only in memory', 'only on disk']);
+    expect(merged[0]).toMatchObject({ id: 'id-same', pinned: true, at: NOW });
+    // Nothing that was pinned is unpinned by a merge.
+    expect(
+      mergeKept([make('same', NOW, { pinned: true })], [make('same', NOW - HOUR)])[0]?.pinned,
+    ).toBe(true);
+  });
+
+  it('never keeps more than the limit, drops the oldest that is not pinned, and never drops a pinned item to make room', () => {
+    const memory = Array.from({ length: CLIPBOARD_LIMITS.items }, (_unused, index) =>
+      make(`memory ${String(index)}`, NOW - index),
+    );
+    const disk = [
+      make('pinned on disk', NOW - 5 * HOUR, { pinned: true }),
+      make('old on disk', NOW - 6 * HOUR),
+    ];
+    const merged = mergeKept(memory, disk);
+    expect(merged).toHaveLength(CLIPBOARD_LIMITS.items);
+    expect(texts(merged)).toContain('pinned on disk');
+    expect(texts(merged)).not.toContain('old on disk');
+    expect(texts(merged)).not.toContain(`memory ${String(CLIPBOARD_LIMITS.items - 1)}`);
+  });
+
+  it('changes nothing in the lists that it was given, and is the list of memory when the disk holds nothing', () => {
+    const memory = Object.freeze([Object.freeze(make('a', NOW))]);
+    const disk = Object.freeze([Object.freeze(make('b', NOW - HOUR))]);
+    expect(texts(mergeKept(memory, disk))).toEqual(['a', 'b']);
+    expect(mergeKept(memory, [])).toEqual(memory);
+    expect(texts(mergeKept([], disk))).toEqual(['b']);
   });
 });
 

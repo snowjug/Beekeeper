@@ -13,21 +13,23 @@ import { checkSource, checkText, type AppRef } from '@shared/hive/tools/clipboar
 import {
   addItem,
   expireItems,
+  mergeKept,
   pinItem,
   removeItem,
   searchItems,
 } from '@shared/hive/tools/clipboard/history';
 import {
-  CLIPBOARD_LIMITS,
   previewOf,
   type ClipboardItem,
   type ClipboardKind,
 } from '@shared/hive/tools/clipboard/item';
 import type { ClipboardClearResult, ClipboardStatus } from '@shared/hive/tools/clipboard/status';
-import type { ClipboardProbe, ClipboardStorage, ClipboardText, Every } from './ports';
+import type { ClipboardProbe, ClipboardStorage, ClipboardText, Every, StorageLoad } from './ports';
 
 /** How often the clipboard is looked at while the history is on. A copy that is replaced within this time is missed. */
 export const POLL_MS = 750;
+/** How long after a read of the file that could not be made the next one is tried: until one is made, nothing is written over what is there. */
+export const LOAD_RETRY_MS = 30_000;
 /** How long a list that was shown is still the list that "number 2" means. */
 export const LIST_LIFETIME_MS = 10 * 60 * 1000;
 /** How many times a copy that cannot be read is tried again, one poll after the other, before it is let go. */
@@ -130,6 +132,13 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   let stopTimer: (() => void) | null = null;
   let busy = false;
   let loading: Promise<void> | null = null;
+  /**
+   * Whether what is kept on the disk is part of `items` (or was found not to be there, or was given up): until then nothing is written, because a write would put the list of this run in place of a file that
+   * was never read, and what the user kept would be gone for good. A read that was dropped (a private session began, the history was cleared) or that could not be made leaves it false.
+   */
+  let loaded = false;
+  /** When the file was last asked to be read: a read that could not be made is tried again after `LOAD_RETRY_MS`. */
+  let lastLoadAt = 0;
   let shown: { ids: string[]; at: number } | null = null;
   let failedRead: { sequence: number; tries: number } | null = null;
   let diskProblem = false;
@@ -148,13 +157,16 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     return policy.enabled && policy.keepOnDisk;
   };
 
+  /** Whether a write may be made now: the history is kept on the disk and what is there has been read, so that nothing that was kept is written over. */
+  const mayWrite = (): boolean => persisting() && loaded;
+
   const persist = (): void => {
-    if (persisting()) deps.storage?.save(items);
+    if (mayWrite()) deps.storage?.save(items);
   };
 
-  /** Writes what is kept and says whether it reached the disk: it did when there is no disk to reach. */
+  /** Writes what is kept and says whether it reached the disk: it did when there is no disk to reach, or nothing of this list was written. */
   const persisted = (): Promise<boolean> => {
-    if (!persisting() || deps.storage === undefined) return Promise.resolve(true);
+    if (!mayWrite() || deps.storage === undefined) return Promise.resolve(true);
     deps.storage.save(items);
     return deps.storage.flush();
   };
@@ -176,16 +188,44 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
 
   const load = async (ticket: number): Promise<void> => {
     if (deps.storage === undefined) return;
-    const loaded = await deps.storage.load();
-    if (ticket !== generation || !deps.policy().keepOnDisk) return;
-    loadFailed = loaded.state === 'unavailable';
-    if (loaded.state === 'ready') {
-      // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is. What expired while the program was not running goes with the next look, from the file too.
-      items = [...items, ...loaded.items].slice(0, CLIPBOARD_LIMITS.items);
-    } else if (loaded.state === 'damaged') {
-      // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
-      void erase();
+    let found: StorageLoad;
+    try {
+      found = await deps.storage.load();
+    } catch (error) {
+      logger.warn('The clipboard history could not read what was kept', failureForLog(error));
+      found = { state: 'unavailable' };
     }
+    if (ticket !== generation || !persisting()) return;
+    loadFailed = found.state === 'unavailable';
+    switch (found.state) {
+      case 'ready':
+        // Nothing is recorded until this is read (the look waits for it), so what was kept is all there is, or lies under what was copied while the file could not be read. What expired while the program was not
+        // running goes with the next look, from the file too.
+        items = mergeKept(items, found.items);
+        loaded = true;
+        break;
+      case 'absent':
+        loaded = true;
+        break;
+      case 'damaged':
+        // A file that cannot be opened is of no use, and holds what the user once copied: it goes.
+        loaded = true;
+        void erase();
+        break;
+      case 'unavailable':
+        // Not read: the file may well be good, and nothing is written over it until it is.
+        break;
+    }
+  };
+
+  /** Reads what is kept on the disk, to put it under what is in memory. A read that was made is not made again. */
+  const startLoad = (): void => {
+    if (deps.storage === undefined || loaded) return;
+    const ticket = generation;
+    lastLoadAt = deps.now();
+    loading = load(ticket).finally(() => {
+      if (ticket === generation) loading = null;
+    });
   };
 
   const startTimer = (): void => {
@@ -204,14 +244,15 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     const owner = deps.probe.owner();
     const foreground = await deps.foreground();
     if (ticket !== generation) return;
-    const source = checkSource({
+    // What the copy came from is looked at again with the rules of the moment that the text has been read: a rule that was made meanwhile keeps the text out, as one that was there before would have.
+    const facts = {
       owner,
       foreground,
       // A format that cannot be told is a format that may be there.
       excluded: excluded !== false,
       selfPid: deps.selfPid,
-      rules: deps.policy().rules,
-    });
+    };
+    const source = checkSource({ ...facts, rules: deps.policy().rules });
     let text: string | null = null;
     if ('app' in source) {
       try {
@@ -238,6 +279,11 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       logger.debug(`The clipboard history did not keep a copy (${source.why})`);
       return;
     }
+    const allowed = checkSource({ ...facts, rules: deps.policy().rules });
+    if ('why' in allowed) {
+      logger.debug(`The clipboard history did not keep a copy (${allowed.why})`);
+      return;
+    }
     const checked = checkText(text === '' ? null : text);
     if ('why' in checked) {
       logger.debug(`The clipboard history did not keep a copy (${checked.why})`);
@@ -247,7 +293,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       id: deps.newId(),
       text: checked.text,
       at: deps.now(),
-      app: source.app,
+      app: allowed.app,
     }).items;
     persist();
   }
@@ -255,7 +301,8 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
   async function look(): Promise<void> {
     if (!recording()) return;
     const ticket = generation;
-    // What was kept on the disk is read before anything is recorded above it.
+    // What was kept on the disk is read before anything is recorded above it, and read again after a while when it could not be: until it is read, nothing is written over it.
+    if (loading === null && persisting() && deps.now() - lastLoadAt >= LOAD_RETRY_MS) startLoad();
     if (loading !== null) await loading;
     prune();
     const sequence = deps.probe.sequence();
@@ -416,6 +463,9 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
       shown = null;
       baseline = true;
       loading = null;
+      // What was kept is being removed: there is nothing on the disk that has to be read first, and what is written next loses nothing.
+      loaded = true;
+      loadFailed = false;
       const diskCleared = await erase();
       return { cleared, diskCleared };
     },
@@ -462,18 +512,26 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         else startTimer();
       }
       if (becameEnabled && keeping) {
-        const ticket = generation;
-        loading = load(ticket).finally(() => {
-          if (ticket === generation) loading = null;
-        });
+        loaded = false;
+        startLoad();
+      } else if (privateChanged && !isPrivate && keeping) {
+        // A private session drops the read that was under way: it is made again when the session ends, and nothing is written before it is made.
+        startLoad();
       }
       if (stoppedKeeping && !becameEnabled) {
+        // What was being read is of a file that is being removed: it is dropped, and it is not read back if the user asks for the file again.
+        generation += 1;
+        loading = null;
         loadFailed = false;
         void erase();
       }
       // A run that was stopped before it could remove the files that it was told to stop keeping (or that could not) left them behind: the first look at the settings removes them, and says so when they stay.
       if (first && !keeping) void erase();
-      if (startedKeeping && !becameEnabled) deps.storage?.save(items);
+      if (startedKeeping && !becameEnabled) {
+        // The list is written in the place of whatever was left: the user stopped keeping the file, and what they stopped keeping is not to be read back.
+        loaded = true;
+        deps.storage?.save(items);
+      }
     },
 
     dispose() {
