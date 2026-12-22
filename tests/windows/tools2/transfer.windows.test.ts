@@ -41,12 +41,15 @@ const readClipboard = (): string => runShell('Get-Clipboard -Raw').replace(/\r?\
 /** What the paste app has written down; nothing until something is pasted into it. */
 const pasted = (file: string): string => (existsSync(file) ? readFileSync(file, 'utf8') : '');
 
-async function until(what: string, holds: () => boolean | Promise<boolean>): Promise<void> {
+async function until(
+  what: string | (() => string),
+  holds: () => boolean | Promise<boolean>,
+): Promise<void> {
   for (let tries = 0; tries < 100; tries += 1) {
     if (await holds()) return;
     await sleep(200);
   }
-  throw new Error(`Still waiting for ${what}.`);
+  throw new Error(`Still waiting for ${typeof what === 'string' ? what : what()}.`);
 }
 
 async function shown(probe: WindowProbe, ...titles: string[]): Promise<void> {
@@ -58,9 +61,13 @@ async function shown(probe: WindowProbe, ...titles: string[]): Promise<void> {
 
 /**
  * The app asks for a window from its bar, which has the keys, so Windows lets it. A test does not have them: when Windows refuses, it asks again with Alt held down, which is what an automation tool does
- * to be let. Everything else is the engine of the app, with its adapters.
+ * to be let. A key of no meaning goes before Alt is let go, as AutoHotkey sends one: a lone release of Alt would move the keys to the menu of the window. Everything else is the engine of the app, with its
+ * adapters.
  */
-async function transferOverWindows(notes: TransferNote[]): Promise<ClipboardTransfer> {
+async function transferOverWindows(
+  notes: TransferNote[],
+  heard: string[],
+): Promise<ClipboardTransfer> {
   const windows = createLazyWindowProbe({ selfPid: process.pid, ownImages: () => [] });
   const paste = createLazyPasteTarget();
   const koffi = await loadKoffi();
@@ -69,7 +76,7 @@ async function transferOverWindows(notes: TransferNote[]): Promise<ClipboardTran
     .func(
       'void __stdcall keybd_event(uint8_t bVk, uint8_t bScan, uint32_t dwFlags, uintptr_t dwExtraInfo)',
     ) as (key: number, scan: number, flags: number, extra: number) => void;
-  const alt = (up: boolean): void => keybdEvent(0x12, 0, up ? 0x2 : 0, 0);
+  const press = (key: number, up: boolean): void => keybdEvent(key, 0, up ? 0x2 : 0, 0);
   return createClipboardTransfer({
     probe: createLazyClipboardProbe(),
     text: {
@@ -85,11 +92,14 @@ async function transferOverWindows(notes: TransferNote[]): Promise<ClipboardTran
       notShown: async (signal, wanted) => (await windows.notShown?.(signal, wanted)) ?? null,
       activate: async (window, signal) => {
         if (await windows.activate(window, signal)) return true;
-        alt(false);
+        heard.push('asked again with Alt');
+        press(0x12, false);
         try {
           return await windows.activate(window, signal);
         } finally {
-          alt(true);
+          press(0xe8, false);
+          press(0xe8, true);
+          press(0x12, true);
         }
       },
       foregroundNow: () => windows.foregroundNow?.() ?? null,
@@ -108,6 +118,24 @@ async function transferOverWindows(notes: TransferNote[]): Promise<ClipboardTran
     },
   });
 }
+
+/** What is known when nothing arrived: what the window that was to be pasted into holds and noted, and how it was brought forward. */
+const story = (
+  apps: BoxApps,
+  output: string,
+  probe: WindowProbe,
+  heard: readonly string[],
+): string =>
+  [
+    `it holds ${JSON.stringify(pasted(output))}`,
+    `in front: ${probe.foregroundNow?.()?.title ?? 'a window that cannot be told'}`,
+    ...heard,
+    apps.said(output),
+  ].join('\n');
+
+/** Both windows are up and have run what they run once they are shown. */
+const bothShown = (...files: string[]): Promise<void> =>
+  until('the windows of the two apps', () => files.every((file) => existsSync(`${file}.shown`)));
 
 /** Windows may keep the keys where they are from a process that does not have them: nothing is proved then, and it is said. */
 function skipWhenNotBroughtToFront(context: TestContext, answer: TransferRefused): void {
@@ -137,11 +165,13 @@ describe.skipIf(!enabled)(
       const source = apps.start(FROM, 'beekeeper verify box one from', 'copy', input);
       const probe = createLazyWindowProbe({ selfPid: process.pid, ownImages: () => [] });
       await shown(probe, 'beekeeper verify box one to', 'beekeeper verify box one from');
+      await bothShown(output, input);
       const clipboard = createLazyClipboardProbe();
       await clipboard.ready?.();
       await until('the copy of the box app', () => clipboard.owner()?.pid === source.pid);
       const notes: TransferNote[] = [];
-      const transfer = await transferOverWindows(notes);
+      const heard: string[] = [];
+      const transfer = await transferOverWindows(notes, heard);
       const signal = new AbortController().signal;
 
       const ready = await transfer.prepare(TO, { kind: 'current' }, signal);
@@ -150,7 +180,10 @@ describe.skipIf(!enabled)(
       const done = await transfer.run(ready.prepared, signal);
       if (!done.ok) skipWhenNotBroughtToFront(context, done);
       expect(done).toMatchObject({ ok: true, app: TO, chars: words.length });
-      await until('the pasted text', () => pasted(output) === words);
+      await until(
+        () => `the pasted text:\n${story(apps, output, probe, heard)}`,
+        () => pasted(output) === words,
+      );
       expect(notes.map((note) => [note.phase, note.app, note.ok])).toEqual([
         ['begin', TO, undefined],
         ['end', TO, true],
@@ -168,9 +201,9 @@ describe.skipIf(!enabled)(
       apps.start(FROM, 'beekeeper verify box two from', 'select', input);
       const probe = createLazyWindowProbe({ selfPid: process.pid, ownImages: () => [] });
       await shown(probe, 'beekeeper verify box two to', 'beekeeper verify box two from');
-      // The window shows before its text is selected.
-      await sleep(1000);
-      const transfer = await transferOverWindows([]);
+      await bothShown(output, input);
+      const heard: string[] = [];
+      const transfer = await transferOverWindows([], heard);
       const signal = new AbortController().signal;
 
       const ready = await transfer.prepare(TO, { kind: 'selection', from: FROM }, signal);
@@ -180,7 +213,10 @@ describe.skipIf(!enabled)(
       const done = await transfer.run(ready.prepared, signal);
       if (!done.ok) skipWhenNotBroughtToFront(context, done);
       expect(done).toMatchObject({ ok: true, app: TO, from: FROM });
-      await until('the pasted selection', () => pasted(output) === words);
+      await until(
+        () => `the pasted selection:\n${story(apps, output, probe, heard)}`,
+        () => pasted(output) === words,
+      );
       expect(readClipboard()).toBe(words);
     });
   },
