@@ -33,9 +33,10 @@ import {
   type valuesOf,
   type WorkflowChange,
 } from '../lib/workflows';
-import { InlineNotice, type NoticeTone } from '../ui/InlineNotice';
+import { InlineNotice } from '../ui/InlineNotice';
 import { SectionPage } from '../ui/SectionPage';
 import { DraftForm } from './workflows/DraftForm';
+import { Revealed, type Result } from './workflows/Revealed';
 import { RecordingPanel } from './workflows/RecordingPanel';
 import { WorkflowHistory } from './workflows/WorkflowHistory';
 import { WorkflowRow, type Said } from './workflows/WorkflowRow';
@@ -89,8 +90,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const [importing, setImporting] = useState(false);
   /** An edit asks a model for new steps (LE-11): the wait is said on that workflow, not beside the draft of a new one. */
   const [adding, setAdding] = useState(false);
-  /** What the last import or draft came to, beside the buttons that add a workflow: a file that was refused is no workflow's, so it is not told under one. */
-  const [imported, setImported] = useState<{ tone: NoticeTone; text: string } | null>(null);
+  /** What the last import, draft or recording came to: shown by what was pressed (a file that was refused is no workflow's, so it is not told under one). */
+  const [imported, setImported] = useState<(Result & { at?: 'draft' | 'record' }) | null>(null);
   const deletes = useRef(new Map<string, HTMLButtonElement>());
   const deleteAll = useRef<HTMLButtonElement | null>(null);
   const importButton = useRef<HTMLButtonElement | null>(null);
@@ -103,12 +104,15 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   const list = useRef<HTMLUListElement>(null);
   const empty = useRef<HTMLDivElement>(null);
   const focusAfter = useRef<(() => HTMLElement | null | undefined) | null>(null);
+  /** What came of a press whose control is gone, told with the list. */
+  const orphan = useRef<HTMLDivElement>(null);
 
   // What was pressed has been answered and the list is drawn again: the focus goes where the change leaves it (the button that was pressed while it is there, and after that the next workflow, the
-  // list, or the notice that there is none). A window of Windows had it while it was open, and a disabled button cannot keep it.
+  // list, or the notice that there is none). A window of Windows had it while it was open, and a disabled button cannot keep it. When the control is gone and there are words of what came of the press,
+  // the focus goes to them, so that they are in sight.
   useEffect(() => {
     if (busy || focusAfter.current === null) return;
-    const target = focusAfter.current();
+    const target = orphan.current ?? focusAfter.current();
     focusAfter.current = null;
     target?.focus();
   }, [busy, view]);
@@ -339,11 +343,11 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       const answer = await controller.bridge.invoke('workflows:record');
       if (!answer.ok) {
         const words = RECORD_START_WORDS[answer.reason];
-        if (words !== null) setImported({ tone: 'warning', text: words });
+        if (words !== null) setImported({ tone: 'warning', text: words, at: 'record' });
       }
     } catch (error) {
       controller.report('workflows:record', error);
-      setImported({ tone: 'warning', text: RECORD_START_WORDS.unavailable ?? '' });
+      setImported({ tone: 'warning', text: RECORD_START_WORDS.unavailable ?? '', at: 'record' });
     } finally {
       setBusy(false);
     }
@@ -357,14 +361,14 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     try {
       const answer = await controller.bridge.invoke('workflows:reviewRecording');
       if (answer.ok) {
-        setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
+        setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept], at: 'record' });
       } else {
         const words = RECORD_REFUSAL_WORDS[answer.reason];
-        if (words !== null) setImported({ tone: 'warning', text: words });
+        if (words !== null) setImported({ tone: 'warning', text: words, at: 'record' });
       }
     } catch (error) {
       controller.report('workflows:reviewRecording', error);
-      setImported({ tone: 'warning', text: RECORD_REFUSAL_WORDS.unavailable ?? '' });
+      setImported({ tone: 'warning', text: RECORD_REFUSAL_WORDS.unavailable ?? '', at: 'record' });
     } finally {
       setBusy(false);
     }
@@ -392,17 +396,17 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       try {
         const answer = await controller.bridge.invoke('workflows:draft', { description });
         if (answer.ok) {
-          setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept] });
+          setImported({ tone: 'success', text: IMPORT_KEPT_WORDS[answer.kept], at: 'draft' });
           return true;
         }
         const words =
           answer.message === undefined
             ? DRAFT_REFUSAL_WORDS[answer.reason]
             : `${answer.message} Nothing was kept.`;
-        if (words !== null) setImported({ tone: 'warning', text: words });
+        if (words !== null) setImported({ tone: 'warning', text: words, at: 'draft' });
       } catch (error) {
         controller.report('workflows:draft', error);
-        setImported({ tone: 'warning', text: DRAFT_REFUSAL_WORDS.unavailable ?? '' });
+        setImported({ tone: 'warning', text: DRAFT_REFUSAL_WORDS.unavailable ?? '', at: 'draft' });
       } finally {
         release();
         setBusy(false);
@@ -660,6 +664,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         : said.key === 'all'
           ? view.workflows.length === 0
           : said.key === 'list' || !view.workflows.some((one) => one.id === said.key);
+  // What a draft or a recording came to is told by it, while it is shown.
+  const forms = view.state === 'ready' && enabled;
+  const atImport = imported !== null && (imported.at === undefined || !forms) ? imported : null;
 
   return (
     <div className="flex flex-col gap-3">
@@ -712,15 +719,16 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           {droppedWords(view.dropped)}
         </InlineNotice>
       ) : null}
-      {view.state === 'ready' && enabled ? (
+      {forms ? (
         <DraftForm
           drafting={view.drafting && !adding}
           disabled={blocked}
+          said={imported?.at === 'draft' ? imported : null}
           onDraft={draftOne}
           onStop={stopEverything}
         />
       ) : null}
-      {view.state === 'ready' && enabled ? (
+      {forms ? (
         <RecordingPanel
           recording={view.recording}
           disabled={blocked}
@@ -729,7 +737,8 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
           onDiscard={() => void discardRecording()}
         />
       ) : null}
-      {view.state === 'ready' && enabled ? (
+      {forms && imported?.at === 'record' ? <Revealed said={imported} /> : null}
+      {forms ? (
         <div className="flex items-center gap-3">
           <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
             A workflow can be taken to another PC as a file. A file that you bring in is not
@@ -751,9 +760,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         <p role="status" className="text-[12px] leading-[18px] text-fg-muted">
           Waiting for you in the windows of Windows.
         </p>
-      ) : imported === null ? null : (
-        <InlineNotice tone={imported.tone} live>
-          {imported.text}
+      ) : atImport === null ? null : (
+        <InlineNotice tone={atImport.tone} live>
+          {atImport.text}
         </InlineNotice>
       )}
       {waitingFor === null ? null : (
@@ -762,9 +771,11 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
         </p>
       )}
       {said !== null && told ? (
-        <InlineNotice tone={said.tone} live>
-          {said.text}
-        </InlineNotice>
+        <div ref={orphan} tabIndex={-1} className="outline-none">
+          <InlineNotice tone={said.tone} live>
+            {said.text}
+          </InlineNotice>
+        </div>
       ) : null}
       {view.state === 'ready' && view.workflows.length === 0 ? (
         <div ref={empty} tabIndex={-1} className="outline-none">

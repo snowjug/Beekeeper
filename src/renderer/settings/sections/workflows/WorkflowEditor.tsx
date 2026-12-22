@@ -29,7 +29,7 @@ export interface WorkflowEditorProps {
 const INPUT =
   'h-9 w-full rounded-control border border-line bg-surface-solid px-3 text-[14px] text-fg disabled:opacity-50';
 const AREA =
-  'w-full resize-y rounded-control border border-line bg-surface-solid px-3 py-2 text-[13px] text-fg disabled:opacity-50';
+  'w-full resize-y rounded-control border border-line bg-surface-solid px-3 py-2 text-[13px] text-fg placeholder:text-fg-muted disabled:opacity-50';
 const SELECT =
   'h-8 rounded-control border border-line bg-surface-solid px-2 text-[13px] text-fg disabled:opacity-50';
 

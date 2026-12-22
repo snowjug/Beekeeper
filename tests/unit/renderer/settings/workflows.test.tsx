@@ -726,6 +726,22 @@ describe('Workflows page: Delete', () => {
     },
   );
 
+  it('puts the focus on the warning of a deletion whose row is gone, and not on the next row, so that it is in sight (c-ui 155849 F1)', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: view({ workflows: [workflow(1), workflow(2)] }),
+      handlers: changing(() => {
+        h.view.view = view({ revision: 2, workflows: [workflow(2)] });
+        return { ok: false, reason: 'phrase-kept' };
+      }),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(deleteButton('Workflow 1'));
+    const warning = await screen.findByText(changeRefusalWords('delete', 'phrase-kept') as string);
+    await waitFor(() => expect(warning.closest('[tabindex="-1"]')).toHaveFocus());
+    h.stop();
+  });
+
   it('does not ask for the list again after a failure that says nothing of it', async () => {
     const user = userEvent.setup();
     const h = await mount({
@@ -1234,6 +1250,31 @@ describe('Workflows page: the history of the runs', () => {
       }
       await waitFor(() => expect(deleteButton('Workflow 1')).toBeEnabled());
       h.stop();
+    });
+
+    it('says why the history was not deleted by the button that asked, below the runs, and brings it into view (c-ui 131038 F1)', async () => {
+      const user = userEvent.setup();
+      const shown: string[] = [];
+      Element.prototype.scrollIntoView = function (this: Element): void {
+        shown.push(this.textContent ?? '');
+      };
+      try {
+        const h = await mount({
+          main: view({ history: keeping(1) }),
+          handlers: changing(() => ({ ok: false, reason: 'failed' })),
+        });
+        await user.click(await screen.findByRole('button', { name: CLEAR_HISTORY }));
+        const words = changeRefusalWords('clearHistory', 'failed') as string;
+        const notice = await screen.findByText(words);
+        const runs = screen.getByRole('list', { name: 'Runs of your workflows' });
+        expect(
+          runs.compareDocumentPosition(notice) & Node.DOCUMENT_POSITION_FOLLOWING,
+        ).toBeTruthy();
+        expect(shown).toContain(words);
+        h.stop();
+      } finally {
+        delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+      }
     });
 
     it('says nothing when the user did not confirm, and puts the focus back on the button', async () => {
@@ -2430,6 +2471,30 @@ describe('Workflows page: a new workflow from words (LE-05)', () => {
     },
   );
 
+  it('says what came of a draft under its form, brings it into view and keeps the focus from scrolling away from it (c-ui 131038 F2)', async () => {
+    const user = userEvent.setup();
+    const shown: string[] = [];
+    const focus = vi.spyOn(HTMLElement.prototype, 'focus');
+    Element.prototype.scrollIntoView = function (this: Element): void {
+      shown.push(this.textContent ?? '');
+    };
+    try {
+      const h = await mount({ handlers: drafting(() => ({ ok: false, reason: 'no-model' })) });
+      await screen.findByText(/No workflow is kept yet/);
+      await user.type(field(), 'open notepad');
+      await user.click(draftButton());
+      const words = DRAFT_REFUSAL_WORDS['no-model'] as string;
+      const notice = await screen.findByText(words);
+      expect(notice.closest('form')).toBe(field().closest('form'));
+      expect(shown).toContain(words);
+      await waitFor(() => expect(field()).toHaveFocus());
+      expect(focus.mock.lastCall).toEqual([{ preventScroll: true }]);
+      h.stop();
+    } finally {
+      delete (Element.prototype as { scrollIntoView?: unknown }).scrollIntoView;
+    }
+  });
+
   it('says nothing of a window that the user closed, and says why the model did not answer in its words', async () => {
     const user = userEvent.setup();
     const answers: WorkflowDraftAnswer[] = [
@@ -2677,7 +2742,13 @@ describe('Workflows page: learning a workflow by watching (LE-01, LE-02)', () =>
     expect(screen.queryByRole('alert')).toBeNull();
     reason = 'nothing';
     await user.click(screen.getByRole('button', { name: 'Review…' }));
-    expect(await screen.findByText(RECORD_REFUSAL_WORDS.nothing ?? '')).toBeVisible();
+    const words = await screen.findByText(RECORD_REFUSAL_WORDS.nothing ?? '');
+    expect(words).toBeVisible();
+    // By the panel that was pressed, above the import.
+    expect(
+      words.compareDocumentPosition(screen.getByRole('button', { name: 'Import a workflow…' })) &
+        Node.DOCUMENT_POSITION_FOLLOWING,
+    ).toBeTruthy();
     await user.click(screen.getByRole('button', { name: 'Discard' }));
     expect(h.inputsOf('workflows:discardRecording')).toHaveLength(1);
     h.stop();
