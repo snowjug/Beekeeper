@@ -246,6 +246,58 @@ describe('a note that was written from what the doctor found', () => {
   });
 });
 
+// c-wire 052855 F1 and c-sec 050453 F1: a later step that repeats what a check found (a sum of its figures, a tool that the model made up) is forgotten with it.
+describe('what a later step made of what the doctor found', () => {
+  it('is forgotten with it, and the user’s answer is not', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [call('calculate', { expression: '9842 + 0' }, 'b'), call('chrome_9842', {}, 'c'), done],
+      [call('ask_user', { question: 'Go on?' }, 'd'), done],
+      [text('Done.'), done],
+    ]);
+    built.queen.manager.onChange((view) => {
+      if (view.question === undefined) return;
+      s.clock.advance(31 * MINUTE);
+      built.queen.manager.answer(view.id, view.questionId ?? 0, 'yes please');
+    });
+    await run(built);
+    expect(after(built.requests[2]?.messages)).toContain('9842');
+    const last = after(built.requests[3]?.messages);
+    expect(last).not.toContain('9842');
+    expect(last).toContain('yes please');
+  });
+});
+
+// c-wire 052855 F2: what was taken out is in nothing that is made after it, so a part handed to a bee after it is not cleared.
+describe('a part handed to a bee after what was found was forgotten', () => {
+  it('keeps its note and the answer of the bee', async () => {
+    const pc = setup();
+    const w = queenWorld({
+      families: [createDoctorTools({ service: pc.service, enabled: () => true })],
+      autoAnswer: null,
+      turns: [
+        asks('check_pc', {}),
+        asks('apply_fix', { fix: 'f1' }),
+        asks('delegate', { bee: 'worker', note: 'Say hello to the user.' }),
+        says('Hello from the worker.'),
+        says('Done.'),
+      ],
+    });
+    w.approvals.onAsk = (asked) => {
+      if (asked.prompt.title === 'Close chrome') {
+        pc.clock.advance(31 * MINUTE);
+        asked.answer('declined');
+      } else {
+        asked.answer('approved');
+      }
+    };
+    await w.say('My computer is slow, find out why and fix it.');
+    expect(after(w.requests[3]?.messages)).toContain('Say hello to the user.');
+    expect(after(w.requests[4]?.messages)).toContain('Hello from the worker.');
+  });
+});
+
 describe('what a bee found with the doctor', () => {
   const REQUEST = 'My computer is slow, find out why and fix it.';
   const FOUND = 'Memory is almost full. Chrome uses the most of it (mem.used).';
