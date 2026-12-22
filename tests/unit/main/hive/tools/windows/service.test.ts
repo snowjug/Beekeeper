@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { isOffLimits } from '@shared/guardian/policy';
 import type { ArrangeRequest, MonitorTarget } from '@shared/hive/tools/windows/types';
 import { FULL, listed, MINUTE, RIGHT, SELF_PID, windowsWorld, type WindowsWorld } from './support';
 
@@ -1813,5 +1814,41 @@ describe('the windows as they stand', () => {
     world.policy.enabled = false;
     release();
     expect(await pending).toEqual({ ok: false, reason: 'off' });
+  });
+});
+
+describe('a rule for a title that a task carries (c-adv 125109 F1)', () => {
+  const minimizeChrome: ArrangeRequest = {
+    operation: { kind: 'state', state: 'minimize' },
+    subject: { kind: 'apps', names: ['chrome'], byProgram: true },
+  };
+  const rules = [{ app: 'chrome', title: 'payroll', access: 'never' as const }];
+  const mayTouch = (window: Parameters<typeof isOffLimits>[1]): boolean =>
+    !isOffLimits({ appRules: rules }, window);
+
+  it('is held to the title that the window has when it is changed, not the one that it was listed with', async () => {
+    const world = windowsWorld([listed('1', 'chrome.exe', undefined, { title: 'Chrome - lunch' })]);
+    const read = world.placer.read.bind(world.placer);
+    world.placer.read = async (key) => {
+      const standing = await read(key);
+      // The tab changes after the windows were listed.
+      world.placer.titleSource = () => ({ title: 'Chrome - payroll' });
+      return standing;
+    };
+    expect(await world.arranger.arrange(minimizeChrome, world.signal, { mayTouch })).toMatchObject({
+      ok: true,
+      windows: [{ result: 'blocked' }],
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('holds when the title cannot be read', async () => {
+    const world = windowsWorld([listed('1', 'chrome.exe', undefined, { title: 'Chrome - lunch' })]);
+    world.placer.titleSource = () => null;
+    expect(await world.arranger.arrange(minimizeChrome, world.signal, { mayTouch })).toMatchObject({
+      ok: true,
+      windows: [{ result: 'blocked' }],
+    });
+    expect(world.placer.placed).toEqual([]);
   });
 });
