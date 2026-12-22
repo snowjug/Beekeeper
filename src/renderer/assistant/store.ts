@@ -12,7 +12,7 @@ export type AssistantSettings = SettingsViewFor<'assistant'>;
 export type AssistantView = 'home' | 'history';
 
 /** Which of the ways that a request was said the list of the saved requests shows (ME-09). */
-export type HistoryFilter = 'all' | HistoryEntry['source'];
+export type HistoryFilter = 'all' | 'tasks' | HistoryEntry['source'];
 
 export interface TranscriptState {
   /** Words still being recognised (live, replaced on every partial result). */

@@ -11,6 +11,7 @@ import type {
   ConversationTurn,
   DefinitionCard,
   HistoryEntry,
+  HistoryTask,
   NoteItem,
   TimerCard,
   WeatherCard,
@@ -219,6 +220,8 @@ export interface TimersService {
 
 export interface HistoryService {
   add(entry: Omit<HistoryEntry, 'id'>): HistoryEntry;
+  /** Writes how the task that a request started went, or takes it away (`null`). Says whether it was written. */
+  noteTask(id: string, task: HistoryTask | null): boolean;
   /** Newest first. */
   list(query?: string, limit?: number): HistoryEntry[];
   clear(): number;

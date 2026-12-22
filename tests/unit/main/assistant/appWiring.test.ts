@@ -23,6 +23,30 @@ function within(node: ts.Node, callee: string): boolean {
 }
 
 describe('app.ts tells the assistant service', () => {
+  it('of every change of a task of the Queen, and tells the bar of the history when the service changes it (UX-15)', () => {
+    const follows = everyNode(app).filter(
+      (node): node is ts.CallExpression =>
+        ts.isCallExpression(node) &&
+        node.expression.getText(app) === 'queen.manager.onChange' &&
+        node.arguments[0]?.getText(app) === 'assistantService.followTask',
+    );
+    expect(follows).toHaveLength(1);
+    const [made] = everyNode(app).filter(
+      (node): node is ts.NewExpression =>
+        ts.isNewExpression(node) && node.expression.getText(app) === 'AssistantService',
+    );
+    const deps = made?.arguments?.[0];
+    if (deps === undefined || !ts.isObjectLiteralExpression(deps)) {
+      throw new Error('the assistant service is not made from an object');
+    }
+    const told = deps.properties
+      .filter(ts.isPropertyAssignment)
+      .find((property) => property.name.getText(app) === 'historyChanged');
+    expect(told?.initializer.getText(app)).toBe(
+      "() => windows.send('assistant', 'assistant:historyChanged', null)",
+    );
+  });
+
   // c-sec 024705 F1 (P1): a request that is under way is not saved to the history across a switch that was turned off and on again; the service cannot see that by itself (it reads the settings at its start and at its end).
   it('of every turn of "Save conversation history", whichever way, so that a request that is under way is not saved across it', () => {
     const told = everyNode(app).filter(

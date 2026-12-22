@@ -9,7 +9,21 @@ import {
   deletedWords,
   rangeOf,
   shownWords,
+  taskWords,
 } from '@renderer/assistant/history/words';
+
+describe('taskWords: how a task went', () => {
+  it.each([
+    [{ state: 'running', steps: 0 }, 'Task under way'],
+    [{ state: 'done', steps: 0 }, 'Task done'],
+    [{ state: 'done', steps: 1 }, 'Task done in 1 step'],
+    [{ state: 'failed', steps: 0 }, 'Task failed'],
+    [{ state: 'failed', steps: 2 }, 'Task failed after 2 steps'],
+    [{ state: 'stopped', steps: 1 }, 'Task stopped after 1 step'],
+  ] as const)('%j is "%s"', (task, words) => {
+    expect(taskWords(task)).toBe(words);
+  });
+});
 
 const local = (year: number, month: number, day: number, hour = 12, minute = 0): number =>
   new Date(year, month - 1, day, hour, minute).getTime();
