@@ -17,10 +17,12 @@ export interface ProjectFlags {
 export interface Facts {
   kind: 'file' | 'folder' | 'link' | 'other';
   /**
-   * The index of the file on its volume, or '' where the file system gives none (the file cannot be told from another). The device number is left out: on Windows Node gives none by name (0) and
-   * the volume's serial number by handle, so that the two would never agree; a project is on one local volume, and a link out of it is refused.
+   * The index of the file on its volume, or '' where the file system gives none (the file cannot be told from another). The volume is left out: on Windows Node gives none by name (0) and the
+   * volume's serial number by handle, so that the two would never agree; an opened file is held to the volume of the project (`volume`).
    */
   id: string;
+  /** The volume that an opened file or folder is on, where its handle tells it; a file found by its name has none. */
+  volume?: string;
   /** How many names the file has. */
   links: number;
   size: number;
@@ -63,6 +65,8 @@ export interface ProjectDisk extends ProjectMoves {
   realpath(path: string): Promise<string>;
   /** Where the link at the path leads, as it is written, read and never opened; null when it is no link, undefined when nothing is there. A failure to ask rejects. */
   linkTarget(path: string): Promise<string | null | undefined>;
+  /** The volume of a folder, as the handle of an opened one tells it (`Facts.volume`). Rejects where it cannot be opened. */
+  volumeOf(path: string): Promise<string>;
   /** The names in a folder, one at a time, as they are read: whoever stops asking reads no more. */
   entries(path: string): AsyncIterable<string>;
   /** Opens a file to be read. */
@@ -122,6 +126,8 @@ const factsOf = (
   ...marks,
 });
 
+const volumeId = (info: BigIntStats): string => (info.dev === 0n ? '' : info.dev.toString());
+
 const PLAIN = { hidden: false, placeholder: false };
 /** What is not known of a file or of a folder is taken for what is not read. */
 const UNKNOWN_MARKS = { hidden: true, placeholder: true };
@@ -160,6 +166,15 @@ export function createNodeProjectDisk(
 
     realpath: (path) => node.realpath(path),
 
+    async volumeOf(path) {
+      const handle = await node.open(path, 'r');
+      try {
+        return volumeId(await handle.stat({ bigint: true }));
+      } finally {
+        await handle.close().catch(() => undefined);
+      }
+    },
+
     async linkTarget(path) {
       try {
         return await node.readlink(path);
@@ -189,7 +204,7 @@ function fileOf(handle: NodeProjectHandle): ProjectFile {
     facts: async () => {
       const info = await handle.stat({ bigint: true });
       const kind = info.isFile() ? 'file' : info.isDirectory() ? 'folder' : 'other';
-      return factsOf(info, kind, PLAIN);
+      return { ...factsOf(info, kind, PLAIN), volume: volumeId(info) };
     },
     read: async (buffer, position) =>
       (await handle.read(buffer, 0, buffer.length, position)).bytesRead,

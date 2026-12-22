@@ -226,11 +226,27 @@ const refuse = (reason: ProjectReason): never => {
 /** The stop of the task and the time that is left, looked at between one thing and the next. */
 type Check = () => void;
 
-/** A folder that was found to be the project: as it was given, and where it really is. */
+/** A folder that was found to be the project: as it was given, where it really is, and the volume it is on. */
 interface Project {
   root: string;
   real: string;
+  volume: string;
   facts: Facts;
+}
+
+/** A target in a namespace of the system (`\??\`, `\\?\`, `\\.\`). */
+const NAMESPACE = /^(?:\\\?\?|\\\\[?.])\\(.*)$/s;
+
+/**
+ * Where a link leads, without the prefixes of the system's own namespaces: null where it names no drive and no share (a volume by its identifier, a device, a drive without its folder), since
+ * the place cannot be told then.
+ */
+function linkPath(target: string): string | null {
+  const written = target.replaceAll('/', '\\');
+  const rest = NAMESPACE.exec(written)?.[1];
+  if (rest === undefined) return /^[a-z]:(?!\\)/i.test(written) ? null : written;
+  if (/^unc\\/i.test(rest)) return `\\\\${rest.slice(4)}`;
+  return /^[a-z]:\\/i.test(rest) ? rest : null;
 }
 
 const byName = (a: string, b: string): number => {
@@ -325,57 +341,81 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     return !root.startsWith('\\\\') && (await deps.drives.kindOf(root)) === 'local';
   };
 
-  /** The first link on the way to a path, and what is after it; null when there is none, or nothing is there. */
-  const firstLink = async (
-    path: string,
-  ): Promise<{ at: string; target: string; rest: string[] } | null | 'missing'> => {
-    let at = paths.parse(path).root;
-    const names = path
-      .slice(at.length)
-      .split(paths.sep)
-      .filter((name) => name !== '');
-    for (const [index, name] of names.entries()) {
-      at = paths.join(at, name);
-      let target: string | null | undefined;
+  const partsOf = (path: string): string[] => path.split(paths.sep).filter((part) => part !== '');
+
+  /**
+   * The places that a place stands for: itself, where the links on the way to it lead (a folder that was moved, or redirected to a share), and where Windows says that it is once no link is on
+   * the way (a substituted drive is no link). The links are read and never opened, as opening one that leads to a share makes Windows contact that server and sign in to it. A target with a
+   * `..` is followed both ways: applied to what is written, and after the part before it was followed. `there`: whether the place must be found (the profile).
+   */
+  const standsFor = async (place: string, check: Check, there = false): Promise<string[]> => {
+    const places = [place];
+    const todo = [place];
+    const taken = new Set([place.toLowerCase()]);
+    let links = 0;
+    paths: for (let path = todo.pop(); path !== undefined; path = todo.pop()) {
+      if (!(await onThisPc(path))) continue;
+      let current = paths.parse(path).root;
+      const parts = partsOf(path.slice(current.length));
+      for (let part = parts.shift(); part !== undefined; part = parts.shift()) {
+        if (part === '.') continue;
+        if (part === '..') {
+          current = paths.dirname(current);
+          continue;
+        }
+        check();
+        const next = paths.join(current, part);
+        let target: string | null | undefined;
+        try {
+          target = await disk.linkTarget(next);
+        } catch {
+          return refuse('unreadable');
+        }
+        if (target === undefined) {
+          if (there) refuse('unreadable');
+          continue paths;
+        }
+        if (target === null) {
+          current = next;
+          continue;
+        }
+        links += 1;
+        const where = linkPath(target);
+        if (links > MAX_LINKS || where === null) return refuse('unreadable');
+        const leads = paths.resolve(current, where, ...parts);
+        places.push(leads);
+        const { root } = paths.parse(where);
+        if (root !== '') {
+          current = paths.resolve(current, root);
+          if (!(await onThisPc(current))) continue paths;
+        }
+        const rest = partsOf(where.slice(root.length));
+        if (rest.includes('..') && !taken.has(leads.toLowerCase())) {
+          taken.add(leads.toLowerCase());
+          todo.push(leads);
+        }
+        parts.unshift(...rest);
+      }
+      check();
+      let real: string;
       try {
-        target = await disk.linkTarget(at);
+        real = await disk.realpath(current);
       } catch {
         return refuse('unreadable');
       }
-      if (target === undefined) return 'missing';
-      if (target !== null) return { at, target, rest: names.slice(index + 1) };
+      if (real.toLowerCase() !== current.toLowerCase()) places.push(real);
     }
-    return null;
-  };
-
-  /**
-   * The places that a place stands for: itself, and where the links on the way to it lead (a folder that was moved, or redirected to a share). The links are read and never opened, as opening one
-   * that leads to a share makes Windows contact that server and sign in to it. `there`: whether the place must be found (the profile).
-   */
-  const standsFor = async (place: string, there = false): Promise<string[]> => {
-    const places = [place];
-    let path = place;
-    for (let links = 0; links <= MAX_LINKS; links += 1) {
-      if (!(await onThisPc(path))) return places;
-      const link = await firstLink(path);
-      if (link === null) return places;
-      if (link === 'missing') return there ? refuse('unreadable') : places;
-      // As Windows may write it, with the prefix of its own namespace.
-      const target = link.target.replace(/^\\\?\?\\UNC\\/i, '\\\\').replace(/^\\\?\?\\/, '');
-      path = paths.join(paths.resolve(paths.dirname(link.at), target), ...link.rest);
-      places.push(path);
-    }
-    return refuse('unreadable');
+    return places;
   };
 
   /** Where the places that agents are kept out of are: one that is a link leads to a place that is kept out too. */
-  const reallyProtected = async (): Promise<string[]> =>
-    (await Promise.all(deps.protectedRoots().map((place) => standsFor(place)))).flat();
+  const reallyProtected = async (check: Check): Promise<string[]> =>
+    (await Promise.all(deps.protectedRoots().map((place) => standsFor(place, check)))).flat();
 
   /** Where the profile is: a profile that was moved is a link to another place. Where that cannot be told, no folder is taken. */
-  const reallyProfile = async (): Promise<string[]> => {
+  const reallyProfile = async (check: Check): Promise<string[]> => {
     const profile = deps.profile();
-    return profile === undefined || profile === '' ? [] : standsFor(profile, true);
+    return profile === undefined || profile === '' ? [] : standsFor(profile, check, true);
   };
 
   /**
@@ -418,9 +458,15 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     }
     // It leads where it says, or not at all: a junction that was put on the way since it was looked at, or a drive that stands for another folder, would lead elsewhere.
     if (real.toLowerCase() !== root.toLowerCase()) refuse('link');
-    if (touches(await reallyProtected(), root)) refuse('protected');
-    if ((await reallyProfile()).some((profile) => inside(root, profile))) refuse('too-broad');
-    return { root, real, facts: last ?? refuse('not-a-folder') };
+    if (touches(await reallyProtected(check), root)) refuse('protected');
+    if ((await reallyProfile(check)).some((profile) => inside(root, profile))) refuse('too-broad');
+    let volume: string;
+    try {
+      volume = await disk.volumeOf(root);
+    } catch {
+      return refuse('unreadable');
+    }
+    return { root, real, volume, facts: last ?? refuse('not-a-folder') };
   }
 
   /** What is at the names below the project, each looked at without following it: what a link, a folder that is not read, or one that is kept out of sight stops. */
@@ -523,7 +569,13 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     check: Check,
   ): Promise<void> {
     const opened = await file.facts();
-    if (opened.kind !== 'file' || opened.id !== found.facts.id || opened.links !== 1) {
+    // An index is unique on one volume only: what was opened on another volume than the project is another file.
+    if (
+      opened.kind !== 'file' ||
+      opened.id !== found.facts.id ||
+      (opened.volume ?? '') !== project.volume ||
+      opened.links !== 1
+    ) {
       refuse('changed');
     }
     try {
