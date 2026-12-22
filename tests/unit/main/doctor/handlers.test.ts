@@ -36,7 +36,7 @@ const FOUND: DiagnoseResult = {
 
 function world(
   look: () => Promise<DiagnoseResult> = () => Promise.resolve(FOUND),
-  extra: Partial<Pick<DoctorHandlerDeps, 'history' | 'now'>> = {},
+  extra: Partial<Pick<DoctorHandlerDeps, 'history' | 'now' | 'trends'>> = {},
 ) {
   const state = { enabled: true, allowed: true };
   const handlers = new Map<string, () => unknown>();
@@ -163,6 +163,26 @@ describe('the health view of Settings > Doctor', () => {
     await expect(ask('doctor:memory')).resolves.toEqual({ state: 'unreadable', ...nothing });
     await ask('doctor:forgetMemory');
     expect(calls).toEqual(['forgetAll', 'startFresh']);
+  });
+
+  it('says when the history of the figures could not be deleted, and tries again only then', async () => {
+    let failed = true;
+    const tries: number[] = [];
+    const { ask } = world(undefined, {
+      trends: {
+        failed: () => failed,
+        forget: () => {
+          tries.push(1);
+          failed = false;
+          return Promise.resolve(true);
+        },
+      },
+    });
+    await expect(ask('doctor:history')).resolves.toEqual({ left: true });
+    await expect(ask('doctor:removeHistory')).resolves.toEqual({ ok: true });
+    await expect(ask('doctor:history')).resolves.toEqual({ left: false });
+    await expect(ask('doctor:removeHistory')).resolves.toEqual({ ok: true });
+    expect(tries).toHaveLength(1);
   });
 
   it('says that it could not, when the check fails', async () => {
