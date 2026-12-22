@@ -26,9 +26,13 @@ const NODE_FS: TriggerFs = {
 
 /**
  * The names of the files of a folder, its folders left out. Node calls every reparse point of Windows a link, a file of OneDrive that is not downloaded among them: each is asked about without following
- * it, so that such a file counts and a real link, which may lead to a share, does not. One that cannot be asked about now counts as there, or it would be a new file when it can be again.
+ * it, so that such a file counts and a real link, which may lead to a share, does not. One that cannot be asked about now is given to `unsure`: it is not known to be a file, nor not to be one.
  */
-async function filesOf(fs: TriggerFs, folder: string): Promise<readonly string[]> {
+async function filesOf(
+  fs: TriggerFs,
+  folder: string,
+  unsure: (name: string) => void,
+): Promise<readonly string[]> {
   const names = await Promise.all(
     (await fs.readdir(folder)).map(async (entry) => {
       if (entry.isFile()) return entry.name;
@@ -36,7 +40,8 @@ async function filesOf(fs: TriggerFs, folder: string): Promise<readonly string[]
       try {
         return (await fs.lstat(join(folder, entry.name))).isFile() ? entry.name : null;
       } catch (error) {
-        return (error as NodeJS.ErrnoException).code === 'ENOENT' ? null : entry.name;
+        if ((error as NodeJS.ErrnoException).code !== 'ENOENT') unsure(entry.name);
+        return null;
       }
     }),
   );
@@ -56,7 +61,7 @@ export function createTriggerPorts(
       });
       return () => watcher.close();
     },
-    filesIn: (folder) => filesOf(fs, folder),
+    filesIn: (folder, unsure = () => undefined) => filesOf(fs, folder, unsure),
     windows: async (programs) => {
       const signal = AbortSignal.timeout(LOOK_LIMIT_MS);
       const shown = await probe.visible(signal);
