@@ -252,6 +252,10 @@ const CASES = [
   String.raw`$progs.unc = Get-StartupProgram '\\server\share\tool.exe'`,
   String.raw`$progs.noPath = Get-StartupProgram 'notepad.exe'`,
   String.raw`$progs.spaceName = Get-StartupProgram '"C:\Program Files\My App\my app.exe"'`,
+  // The entry that the checklist of Windows tells to make (docs/WINDOWS-VERIFICATION.md, DO-08 step 11), in a profile with a blank in its name: with quotes around the path the program is told, and
+  // without them it is not (c-docs F2), so the entry is made with quotes stored in the value.
+  String.raw`$progs.fixtureQuoted = Get-StartupProgram '"C:\Users\Jane Doe\AppData\Local\Temp\Spotify.exe"'`,
+  String.raw`$progs.fixtureUnquoted = Get-StartupProgram 'C:\Users\Jane Doe\AppData\Local\Temp\Spotify.exe'`,
   String.raw`$progs.leading = Get-StartupProgram '   "C:\apps\foo.exe"'`,
   String.raw`$progs.afterQuote = Get-StartupProgram '"C:\apps\foo.exe"x'`,
   // The name is what the file is called, with ONE ending taken off and nothing else cleaned (the reader holds it to that: a second ending and a blank are no name of a known program).
@@ -315,6 +319,39 @@ const CASES = [
   '$out.offUnixMs = [long]([System.BitConverter]::ToInt64($off, 4) / 10000) - 11644473600000',
   "$kept = New-ApprovalOff '020a0b0c0000000000000000'",
   '$out.offKept = (ConvertTo-HexBytes $kept).Substring(0, 8)',
+  // Which folders are asked what they hold (c-docs F1, P0): a Startup folder on a share, behind a link or on a drive that is not the one of Windows would make this PC contact another computer, so
+  // only a folder that is written with a drive letter, is on the drive of Windows and has no link in its path is looked at. What a Windows says of its own drive and of the attributes of a part
+  // of a path is said here, so that no drive is asked: `Asked` is what the check looked at, part by part.
+  '$script:Asked = [System.Collections.Generic.List[string]]::new()',
+  'function Get-WindowsDriveLetter { return "C" }',
+  'function Get-PathAttributes { param([string]$Path) $script:Asked.Add($Path); if ($Path -like "*Missing*") { throw [System.IO.FileNotFoundException]::new("x") }; if ($Path -like "*Gone*") { throw [System.IO.DirectoryNotFoundException]::new("x") }; if ($Path -like "*Link*") { return ([System.IO.FileAttributes]::Directory -bor [System.IO.FileAttributes]::ReparsePoint) }; return [System.IO.FileAttributes]::Directory }',
+  'function Test-FolderAsked { param([string]$Path) $script:Asked.Clear(); $says = Test-LocalFolder $Path; return [pscustomobject]@{ says = $says; asked = @($script:Asked) } }',
+  "$out.gPlain = Test-FolderAsked 'C:\\Users\\ana\\AppData\\Roaming\\Startup'",
+  "$out.gLowerDrive = Test-FolderAsked 'c:\\Users\\ana'",
+  "$out.gTrailing = Test-FolderAsked 'C:\\Users\\ana\\\\'",
+  "$out.gMissing = Test-FolderAsked 'C:\\Users\\Missing\\Startup'",
+  "$out.gGone = Test-FolderAsked 'C:\\Users\\Gone\\Startup'",
+  "$out.gShare = Test-FolderAsked '\\\\server\\share\\Startup'",
+  "$out.gExtendedShare = Test-FolderAsked '\\\\?\\UNC\\server\\share\\Startup'",
+  "$out.gExtendedLocal = Test-FolderAsked '\\\\?\\C:\\Users\\ana'",
+  "$out.gDevice = Test-FolderAsked '\\\\.\\C:\\Users\\ana'",
+  "$out.gMapped = Test-FolderAsked 'Z:\\Startup'",
+  "$out.gLinkMiddle = Test-FolderAsked 'C:\\Users\\ana\\Link\\Startup'",
+  "$out.gLinkLeaf = Test-FolderAsked 'C:\\Users\\ana\\StartupLink'",
+  "$out.gDots = Test-FolderAsked 'C:\\Users\\ana\\..\\..\\Startup'",
+  "$out.gDot = Test-FolderAsked 'C:\\Users\\.\\ana'",
+  "$out.gBlankPart = Test-FolderAsked 'C:\\Users\\ \\ana'",
+  "$out.gStream = Test-FolderAsked 'C:\\Users\\ana:Zone'",
+  "$out.gRelative = Test-FolderAsked 'Startup'",
+  "$out.gRooted = Test-FolderAsked '\\Users\\ana'",
+  "$out.gDriveRelative = Test-FolderAsked 'C:Users\\ana'",
+  "$out.gSlashes = Test-FolderAsked 'C:/Users/ana'",
+  "$out.gEmpty = Test-FolderAsked ''",
+  '$script:Asked.Clear()',
+  "try { [void](Get-StartupFolderFiles '\\\\server\\share\\Startup' 10); $out.shareListed = 'no error' } catch { $out.shareListed = Get-GapCode $_.Exception; $out.shareListedMessage = $_.Exception.Message }",
+  '$out.shareListedAsked = $script:Asked.Count',
+  // From here a folder is a folder: what the listing does with the names is what these cases are about, on whatever system they run (the check has its own cases above).
+  'function Test-LocalFolder { param([string]$Path) return $true }',
   "$folder = Join-Path ([System.IO.Path]::GetTempPath()) ('bk-startup-' + [guid]::NewGuid().ToString('N'))",
   '[void][System.IO.Directory]::CreateDirectory($folder)',
   "foreach ($n in @('b.lnk', 'A.url', 'c.exe', 'Z.lnk', 'desktop.ini', 'Desktop.INI')) { [System.IO.File]::WriteAllText([System.IO.Path]::Combine($folder, $n), 'x') }",
@@ -342,8 +379,11 @@ export interface HelperRunOptions {
   env?: (folder: string) => NodeJS.ProcessEnv;
 }
 
-/** Runs every case in one PowerShell, and answers what it reported for each. Throws when it could not be run. */
-export function runHelperCases(options: HelperRunOptions): Record<string, unknown> {
+/** Runs every case in one PowerShell (the cases of the helpers, or those that the caller gives), and answers what it reported for each. Throws when it could not be run. */
+export function runHelperCases(
+  options: HelperRunOptions,
+  cases: readonly string[] = CASES,
+): Record<string, unknown> {
   const folder = mkdtempSync(join(tmpdir(), 'beekeeper-doctor-helpers-'));
   try {
     const driver = join(folder, 'driver.ps1');
@@ -352,7 +392,7 @@ export function runHelperCases(options: HelperRunOptions): Record<string, unknow
       [
         `. ${quoted(join(SCRIPTS, '_common.ps1'))}`,
         `. ${quoted(join(SCRIPTS, '_doctor.ps1'))}`,
-        ...CASES,
+        ...cases,
       ].join('\r\n'),
       'utf8',
     );
@@ -782,6 +822,8 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
         unc: 'tool',
         noPath: 'notepad',
         spaceName: 'my app',
+        fixtureQuoted: 'Spotify',
+        fixtureUnquoted: null,
         leading: 'foo',
         // What follows the closing quote is what the program is given, and is not looked at.
         afterQuote: 'foo',
@@ -876,6 +918,69 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect(out['folder']).toEqual(['A.url', 'b.lnk', 'c.exe', 'Z.lnk']);
       expect(out['folderCapped']).toEqual(['A.url', 'b.lnk']);
       expect([out['folderMissing'], out['folderNoPath']]).toEqual([0, 0]);
+    },
+  },
+  {
+    name: 'look into a Startup folder only when it is written with a drive letter, is on the drive of Windows and has no link in its path, asking about the parts of its path one by one from the drive down and never about a part below a link',
+    check: (out) => {
+      const root = 'C:\\Users\\ana';
+      expect(out['gPlain']).toEqual({
+        says: true,
+        asked: [
+          'C:\\Users',
+          root,
+          `${root}\\AppData`,
+          `${root}\\AppData\\Roaming`,
+          `${root}\\AppData\\Roaming\\Startup`,
+        ],
+      });
+      // The letter of the drive is the same whatever its case, and a part that is written twice or last is no other part.
+      expect(out['gLowerDrive']).toEqual({ says: true, asked: ['c:\\Users', 'c:\\Users\\ana'] });
+      expect(out['gTrailing']).toEqual({ says: true, asked: ['C:\\Users', root] });
+      // A part that is not there ends the walk: nothing is protected where there is nothing, and the listing says that the folder is not there (whether Windows says that the file or that the
+      // folder was not found).
+      expect(out['gMissing']).toEqual({ says: true, asked: ['C:\\Users', 'C:\\Users\\Missing'] });
+      expect(out['gGone']).toEqual({ says: true, asked: ['C:\\Users', 'C:\\Users\\Gone'] });
+      // A link ends it too, and nothing below it is asked.
+      expect(out['gLinkMiddle']).toEqual({
+        says: false,
+        asked: ['C:\\Users', root, `${root}\\Link`],
+      });
+      expect(out['gLinkLeaf']).toEqual({
+        says: false,
+        asked: ['C:\\Users', root, `${root}\\StartupLink`],
+      });
+    },
+  },
+  {
+    name: 'ask nothing at all of a share, of a drive that is not the one of Windows, of a path that is not written in full and of a name that leads somewhere else: it is not looked at, and no connection can be made',
+    check: (out) => {
+      for (const key of [
+        'gShare',
+        'gExtendedShare',
+        'gExtendedLocal',
+        'gDevice',
+        'gMapped',
+        'gDots',
+        'gDot',
+        'gBlankPart',
+        'gStream',
+        'gRelative',
+        'gRooted',
+        'gDriveRelative',
+        'gSlashes',
+        'gEmpty',
+      ]) {
+        expect(out[key], key).toEqual({ says: false, asked: [] });
+      }
+    },
+  },
+  {
+    name: 'refuse to list a Startup folder that is not looked at, with the word that says so and in no word of its path, having asked nothing',
+    check: (out) => {
+      expect(out['shareListed']).toBe('declined');
+      expect(String(out['shareListedMessage'])).not.toMatch(/server|share|Startup|\\/i);
+      expect(out['shareListedAsked']).toBe(0);
     },
   },
 ];

@@ -42,13 +42,15 @@ function Get-WmiGapCode {
 }
 
 # Why something could not be read, as one word: denied (Windows did not allow it), unavailable (this PC does not have what is asked: a class of WMI that is
-# missing or broken), timeout, or failed. The exceptions are told by the name of their type, so that this runs where the types of Windows are not.
+# missing or broken), declined (a folder that was not looked at, because it is not a plain folder of this PC: see Test-LocalFolder), timeout, or failed. The exceptions are told by the name of
+# their type, so that this runs where the types of Windows are not.
 function Get-GapCode {
   param($Exception)
   $current = $Exception
   $depth = 0
   while ($null -ne $current -and $depth -lt 6) {
     $type = $current.GetType().FullName
+    if ($type -eq 'System.InvalidOperationException' -and $current.Message -ceq $script:DeclinedMessage) { return 'declined' }
     if ($type -eq 'System.UnauthorizedAccessException' -or $type -eq 'System.Security.SecurityException') { return 'denied' }
     if ($type -eq 'System.ComponentModel.Win32Exception' -and $current.NativeErrorCode -eq 5) { return 'denied' }
     if ($type -eq 'System.TimeoutException') { return 'timeout' }
@@ -671,15 +673,82 @@ function Open-StartupKey {
   }
 }
 
-# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). Only a folder that is not there has none: a folder that this
-# account may not look into, or that cannot be read, is an exception (the caller names the source as one that was not read, and never as an empty one). At most `$Max` names, the first of
+# The text of a Startup folder as Windows has it written, and nothing more: it is not looked for. The default of Environment.GetFolderPath is to look for the folder (and to give an empty text for
+# one that is not there), which for a folder that Windows has redirected to a share is a call to the server; DoNotVerify asks Windows for the text that it keeps. The tests put their own text in
+# its place.
+function Get-StartupFolderPath {
+  param([string]$Special)
+  return [System.Environment]::GetFolderPath([System.Environment+SpecialFolder]$Special, [System.Environment+SpecialFolderOption]::DoNotVerify)
+}
+
+# The letter of the drive that Windows is on, from the text of its system folder (no drive is asked), or $null. That drive is on this PC whatever else is: Windows starts from it. The tests say a
+# letter of their own.
+function Get-WindowsDriveLetter {
+  $system = [System.Environment]::SystemDirectory
+  if ($system.Length -ge 3 -and $system[1] -eq [char]':' -and $system[2] -eq [char]'\') { return [string]$system[0] }
+  return $null
+}
+
+# The attributes of one part of a path: of a link, those of the link and not of what it leads to. The tests say what a Windows would.
+function Get-PathAttributes {
+  param([string]$Path)
+  return [System.IO.File]::GetAttributes($Path)
+}
+
+# The paths of the files of a folder. The one place that asks a folder what it holds: it is called only for a folder that Test-LocalFolder let through. The tests put their own files in its place.
+function Get-FolderFilePaths {
+  param([string]$Path)
+  $paths = [System.Collections.Generic.List[string]]::new()
+  foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) { $paths.Add($file) }
+  return , $paths
+}
+
+# What says that a folder was not looked at, and why (see Get-GapCode): an error that holds this text and no other, so that no path is in it.
+$script:DeclinedMessage = 'BeekeeperDoctor: not a folder on the drive of Windows'
+function New-DeclinedError {
+  return [System.InvalidOperationException]::new($script:DeclinedMessage)
+}
+
+# Whether a folder may be asked what it holds. The doctor uses the network for the internet checks that the user turned on and for nothing else, and a Startup folder that Windows has redirected
+# to a share on another computer (a path that begins with two backslashes, or a drive that is a share) or that is reached through a link (a link may lead to a share) would make this PC contact
+# that computer, and sign in to it, only to list it. So only a folder that is written in full with a drive letter, is on the drive that Windows is on (a drive of another letter may be a share, and
+# asking a drive what it is can ask the server) and has no link in its path is looked at. The parts of the path are asked about one by one from the drive down, so that nothing below a link is ever
+# asked; a part that is not there ends the walk (there is nothing to protect where there is nothing, and the listing says that the folder is not there). The check and the listing are two steps:
+# a link made between them is not caught.
+function Test-LocalFolder {
+  param([string]$Path)
+  if ($Path -notmatch '^[A-Za-z]:\\[^:]*$') { return $false }
+  if ($Path -match '(^|\\)[. ]+(\\|$)') { return $false }
+  $letter = Get-WindowsDriveLetter
+  if ($null -eq $letter -or -not $Path.Substring(0, 1).Equals($letter, [System.StringComparison]::OrdinalIgnoreCase)) { return $false }
+  $walked = $Path.Substring(0, 2)
+  foreach ($part in $Path.Substring(3).Split([char]'\')) {
+    if ($part.Length -eq 0) { continue }
+    $walked = $walked + '\' + $part
+    $attributes = $null
+    try {
+      $attributes = Get-PathAttributes $walked
+    } catch [System.IO.FileNotFoundException] {
+      return $true
+    } catch [System.IO.DirectoryNotFoundException] {
+      return $true
+    }
+    if (($attributes -band [System.IO.FileAttributes]::ReparsePoint) -ne 0) { return $false }
+  }
+  return $true
+}
+
+# The files of a Startup folder, by name: not a folder, and not desktop.ini (Windows puts one in it, and it starts nothing). A folder that is not a plain folder of this PC (see Test-LocalFolder) is
+# not looked at: that is an error (told as `declined`, see Get-GapCode), and the caller names the source as one that was not looked at. Only a folder that is not there has none: a folder that this
+# account may not look into, or that cannot be read, is an exception too (the caller names the source as one that was not read, and never as an empty one). At most `$Max` names, the first of
 # them in the order of their names (upper and lower case are alike), so that the same folder is told the same way wherever it is read. The list is returned as a list (never unrolled).
 function Get-StartupFolderFiles {
   param([string]$Path, [int]$Max)
   $names = [System.Collections.Generic.List[string]]::new()
   if ([string]::IsNullOrEmpty($Path)) { return , $names }
+  if (-not (Test-LocalFolder $Path)) { throw (New-DeclinedError) }
   try {
-    foreach ($file in [System.IO.Directory]::EnumerateFiles($Path)) {
+    foreach ($file in (Get-FolderFilePaths $Path)) {
       $name = [System.IO.Path]::GetFileName($file)
       if ($name.Equals('desktop.ini', [System.StringComparison]::OrdinalIgnoreCase)) { continue }
       $names.Add($name)
@@ -700,7 +769,7 @@ function Read-StartupSource {
   param($Source, [int]$Max)
   $found = [System.Collections.Generic.List[object]]::new()
   if ($Source.Kind -eq 'folder') {
-    $files = Get-StartupFolderFiles ([System.Environment]::GetFolderPath([string]$Source.Special)) $Max
+    $files = Get-StartupFolderFiles (Get-StartupFolderPath ([string]$Source.Special)) $Max
     foreach ($file in $files) { $found.Add([pscustomobject]@{ Name = [string]$file; Command = $null }) }
     return , $found
   }

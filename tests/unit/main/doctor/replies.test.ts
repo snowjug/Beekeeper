@@ -947,6 +947,22 @@ describe('what starts with Windows, as a script says it', () => {
     });
   });
 
+  it('takes the word that says that a folder was left alone for where it is kept, and does not take it for a refusal', () => {
+    expect(
+      parseStartup(
+        startup({
+          items: [],
+          unread: ['folder-user'],
+          gaps: [{ part: 'startup', code: 'declined' }],
+        }),
+        NOW,
+      ),
+    ).toMatchObject({
+      status: 'ok',
+      data: { unread: ['folder-user'], gaps: [{ part: 'startup', code: 'declined' }] },
+    });
+  });
+
   it('keeps an entry whose name or program is not a plain one, as one that has none: it is there, and never cleaned', () => {
     const reading = parseStartup(
       startup({
