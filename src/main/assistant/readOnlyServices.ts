@@ -25,6 +25,7 @@ export type Effect = 'looks' | 'changes';
 export const READ_ONLY_EFFECTS = {
   system: {
     findApps: 'looks',
+    findAppsByProgram: 'looks',
     launchApp: 'changes',
     findOpenApps: 'looks',
     closeApp: 'changes',
@@ -46,6 +47,7 @@ export const READ_ONLY_EFFECTS = {
   notes: {
     add: 'changes',
     list: 'looks',
+    assertReadable: 'looks',
     deleteLast: 'changes',
     clear: 'changes',
   } satisfies Record<keyof NotesService, Effect>,
@@ -53,6 +55,7 @@ export const READ_ONLY_EFFECTS = {
     startTimer: 'changes',
     schedule: 'changes',
     list: 'looks',
+    assertReadable: 'looks',
     cancel: 'changes',
     cancelAll: 'changes',
     onFire: 'looks',

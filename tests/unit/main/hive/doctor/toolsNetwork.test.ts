@@ -233,6 +233,7 @@ describe('the check of the internet', () => {
       'tidy up',
       'my pc is slow',
       'i got a blue screen',
+      'my bluetooth connection is dead',
     ]) {
       const s = setup();
       s.state.internetChecks = true;
@@ -251,6 +252,18 @@ describe('the check of the internet', () => {
       expect(toldAfter(built, 2), request).toContain('There is no tool called "test_internet"');
       expect(s.world.networkCalls, request).toEqual([{ probes: false }]);
     }
+  });
+
+  // c-cor 041003 F2: a detailed complaint is longer than the router takes, and still asks for the check.
+  it('is among the tools of a detailed request that asks to check the connection', async () => {
+    const s = setup();
+    s.state.internetChecks = true;
+    const built = queenFor(s, [[text('Done.'), done]], on);
+    await run(
+      built,
+      'check my internet connection because it has been dropping repeatedly since this morning and I have already restarted the router twice without seeing any improvement at all',
+    );
+    expect(toolNames(built, 0)).toContain('test_internet');
   });
 
   it('is there once the user says, while the request runs, that the internet does not work', async () => {

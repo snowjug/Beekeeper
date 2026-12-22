@@ -286,6 +286,91 @@ describe('Let tasks use the screen', () => {
   });
 });
 
+const PROGRAM = 'Tell tasks which program you were in';
+
+describe(PROGRAM, () => {
+  const ready = { drive: makeEngine({ state: 'ready', receivedBytes: 5_742_948 }) };
+  const allowed =
+    (guardian: Partial<View['guardian']> = {}, ai: Partial<View['ai']> = {}) =>
+    (view: View): void => {
+      Object.assign(view.ai, {
+        llmProviders: [SEEING],
+        agentEnabled: true,
+        driveEnabled: true,
+        agentActiveContext: true,
+        ...ai,
+      });
+      Object.assign(view.guardian, { screenAccess: 'allow', ...guardian });
+    };
+  const toggle = (): HTMLElement => within(card()).getByRole('switch', { name: PROGRAM });
+
+  it('is off until the user switches it on, is saved as that setting alone, and says what is told and to whom', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    expect(toggle()).not.toBeChecked();
+    const group = within(card());
+    expect(
+      group.getByText(/the program’s name, from a list of common programs/),
+    ).toBeInTheDocument();
+    expect(group.getByText(/never a window’s title or anything in it/)).toBeInTheDocument();
+    expect(group.getByText(/goes to the same models as the task/)).toBeInTheDocument();
+    await user.click(toggle());
+    await waitFor(() =>
+      expect(h.inputsOf('settings:update')).toEqual([{ ai: { agentActiveContext: true } }]),
+    );
+    h.stop();
+  });
+
+  it('says nothing is missing when tasks and the screen are on and Guardian always allows the screen', async () => {
+    const { h } = await mount(allowed(), ready);
+    expect(within(card()).queryByText(/no program is told/i)).toBeNull();
+    h.stop();
+  });
+
+  it.each([
+    ['tasks are off', {}, { agentEnabled: false }],
+    ['the use of the screen is off', {}, { driveEnabled: false }],
+  ])('says that no program is told while %s', async (_why, guardian, ai) => {
+    const { h } = await mount(allowed(guardian, ai), ready);
+    expect(
+      within(card()).getByText(
+        'Turn on “Plan tasks” and “Let tasks use the screen”: until both are on, no program is told.',
+      ),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
+  it.each(['ask', 'deny'] as const)(
+    'says that no program is told while Guardian’s “Your screen” is set to %s, and not to Always',
+    async (screenAccess) => {
+      const { h } = await mount(allowed({ screenAccess }), ready);
+      expect(
+        within(card()).getByText(
+          'No program is told while Guardian’s “Your screen” is not set to Always. Change it under Guardian.',
+        ),
+      ).toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  it('says nothing while it is off', async () => {
+    const { h } = await mount(
+      allowed({ screenAccess: 'ask' }, { agentActiveContext: false, driveEnabled: false }),
+      ready,
+    );
+    expect(within(card()).queryByText(/no program is told/i)).toBeNull();
+    h.stop();
+  });
+
+  it('keeps the card while it is on and no model or engine is there, so that it can be switched off', async () => {
+    const { h } = await mount(withAi({ agentActiveContext: true }), {
+      drive: makeEngine({ state: 'missing' }),
+    });
+    expect(await screen.findByRole('switch', { name: PROGRAM })).toBeChecked();
+    h.stop();
+  });
+});
+
 describe('Let tasks use the screen: what is said of the screen engine by what is known of it (c-ui 155428 F1)', () => {
   const on = withAi({ llmProviders: [SEEING], driveEnabled: true, agentEnabled: true });
   const READY = makeEngine({ state: 'ready', receivedBytes: 5_742_948 });

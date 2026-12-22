@@ -8,6 +8,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
+  had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
+  the screen** on, Guardian's **Your screen** set to Always and no private session; a command line, a password manager, the desktop, the taskbar, a program that Beekeeper does not know and a window that a Guardian
+  rule says never are not named. The card of the task says what was told. Unit-tested, never run on Windows.
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
   never splits a conversation; a filter shows only what was typed, said, or made with the circle. A request, or all the requests of a conversation (it asks first, and says how many are hidden by the search or the filter), can
@@ -303,6 +307,15 @@ All notable changes to Beekeeper are documented here. The format follows
   history of the runs (which workflow, when, how long, how each step went, and no word of what a step said) is kept only if you turn it on, and none of it
   is kept or run in a private session. Nothing runs by itself. The window itself, its size and its default button are for Windows to show: see LE-03 in
   `docs/WINDOWS-VERIFICATION.md`.
+- **Settings > Workflows lists what the runs came to, and the step that does not work (LE-14, LE-16).** With **Keep a history of the runs** on, a block **History of the runs** lists the newest 50 runs, each with the
+  name that its workflow has now ("A workflow that is not in the list" when it was deleted), how it ended ("Done", "Stopped by you", "A step was refused"), how many of its steps went well, how long it took and when,
+  and how many runs are kept in all; and a list, **Steps that did not work**, says for each workflow in which step (counted from 1) and in how many of its runs a step was refused, denied or failed. The page is told
+  numbers, the names of the workflows and words of closed lists, never the digest of a workflow, the id of a step or anything that a step said or was given, and nothing of it is fed back to a planner or changes a
+  workflow. **Delete history…** deletes the runs: a window of Windows (as for the workflows, with Cancel as the lit button) says how many, and your workflows are not touched; a file of the history that is damaged says
+  so, with **Start the history again…**, which puts it aside and never deletes it. The page asks with what it saw of the history (its state, how many records were left out, how many runs and which is the newest), and
+  nothing is deleted if the history is another by the time that the user says yes (a run that ended while the window was open, a stop, a private session, the switch; a run whose record is being written at the very
+  moment of the answer is the one that can still go with the rest). It works with the history switch off as well, for
+  what was kept is the user's to delete, and never in a private session. See LE-14 in `docs/WINDOWS-VERIFICATION.md`.
 - **Look for files and folders in plain words (Settings > Tools, off until you turn it on).** Say or type "find PDFs about taxes from last month in my
   downloads", "find large videos", "find files named budget" or "where are my tax documents": Beekeeper reads the words by rules (no model, no network:
   the name, a kind of file such as photos, spreadsheets or PDFs, when it changed, how big it is, and which of your Documents, Desktop, Downloads and
@@ -389,6 +402,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   one that is under way), and the check of the network never makes them. It is there only for a request about the connection (what you say to the request, or a saved workflow that you run): no other
   request can ask the internet, whatever was allowed before (review c-sec 170311 F1). See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **A task that goes on does not give the model again what the PC doctor has forgotten (review c-sec 211358 F1).** The doctor forgets what it found after half an hour, and when it is switched off, but a task that
+  waited for you (or was paused) still held the answers of its checks in the conversation that it sends to the model. Now, before every request, what is over is taken out of that conversation, with what the
+  model said or asked after it, and the report of a bee that was made from it is treated the same way (and is not handed to another bee after). What you said, and how each step ended, stay.
 - **The check of the system log keeps what it read when its time runs out or a query fails (DO-05, review c-cor F1).** A drive that had a bad block was told as nothing when a later id of the same provider could not
   be asked in time, because the whole provider was thrown away. Now what was read of the ids that were reached is told, the provider is named as one that was not read in full (with the word for why: it took too
   long, or Windows did not allow it), and what was counted is told as "at least"; a query that fails costs only its own id.
@@ -521,7 +537,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   your yes each item is opened one after the other, and a program that is not installed, that two apps come to equally, a file that may not be opened (the files tool is off, or the file is outside your folders or is
   a program) or an address that is not https is said by name and nothing is opened in its place. Nothing is ever closed. Windows are given their places when they come (every half second, ten seconds in all), found by
   the program that was started and never by a word in a title, and all of them are put back by one "put my windows back". "List my workspaces", "what's in my writing workspace" and "delete the writing workspace"
-  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. What you said yes to is what is started: a workspace that was changed since,
+  (it asks first) do the rest; Settings > Tools > Workspaces lists them, and adds, changes (eight items, twenty workspaces) and deletes them. A workspace is started by its name, so a new name has to be one that can be said
+  (letters, numbers, spaces and a few marks); a change that is not yet in the file (a disk that cannot be written) is said to be only in memory, with "Try again" in Settings. What you said yes to is what is started: a workspace that was changed since,
   or a switch that went off and on, opens nothing. It has its own switch (turning on arranging windows does not turn it on); read-only mode refuses starting and making one (not deleting, not the list), and turning the
   switch off or read-only mode on while it runs ends it at once, with the items that were not reached said so. A private session keeps no record of the programs that are open: making a workspace is refused there.
   Words that are about an app and not about a workspace ("open citrix workspace") still open the app, as they did before there were workspaces: they go to a workspace only when one is called so, and a start that
@@ -545,6 +562,10 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
   the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
   see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
+- **Accent color (Settings > General > Appearance).** Choose one of eight colors (Honey, the brand's, is the default, and nothing changes until you choose another) or type your own as `#rrggbb`: the buttons,
+  switches, highlights and the ring of the focus of every window follow at once, the pinned screenshots among them. Each color is made lighter in the dark theme and darker in the light one only as far as is needed
+  for text and controls to stay readable (checked against WCAG contrast), and warnings, refusals and errors keep their own colors, so that "careful" looks the same under any accent. Pinned screenshots now also
+  follow a change of the theme, which they did not. Built and tested with simulated windows, never run on Windows: see UX-17 in `docs/WINDOWS-VERIFICATION.md`.
 - **Bees hand their answers to each other (AG-10, AG-12).** The Queen can pass the answer of an earlier bee to the next one by its name: every reply of a bee now says what its answer is
   called ("Its answer is called scout-1."), and `delegate` takes up to three of those names as `inputs`. The next bee is given exactly what the first one said, as data in a block of
   its own and scanned again as any text that a bee reads is, instead of what the Queen made of it (the Worker Bee that sets a reminder about the weather is given the Scout Bee's
@@ -610,6 +631,17 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   look like a key or a password are not taken in a bee. The words stay in your settings file on this PC and go to the language model that you chose, as the words of a task do, and a model may repeat them in an
   answer: nothing is shared or exported. A bee in the settings file that is not well formed is left out, and the others stay. Unit-tested with the real Queen, runtime and Guardian, never run on Windows (see AG-14
   in `docs/WINDOWS-VERIFICATION.md`).
+- **Workflows can be taken out to a file and brought in from one (Settings > Workflows: Export… and Import a workflow…).** **Export…** writes a workflow as a
+  text file (JSON, with its version and a hash of what it holds) to the place that you choose in the save window of Windows, which asks before it replaces a
+  file (the text goes to a file of its own beside it and is put in place by a rename, so that a write that fails leaves the file that was there as it was); the
+  page is told only whether it was written, never where. It works in a private session as well, and writes only what you name. **Import a workflow…** reads the
+  file that you choose in the open window of Windows (at most 256 KB), and keeps it only after a window of Windows has shown you every step and every text and
+  number that a step is given, marked as coming from the file and not from your words (a value that the file leaves to be asked for when the workflow runs is
+  shown as a stand-in, and the window says so), and you have pressed **Keep workflow**. A file is read strictly: one that is not JSON, has a field that it should
+  not have or has a hash that does not fit what it holds is refused, and Beekeeper says that it is not a workflow that it can read; a file that is larger than a
+  workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
+  that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
+  `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
@@ -649,6 +681,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   nothing, and the numbers of the list that you were shown are still its numbers. A write that was kept after the list is what "that" is about, as it was. What "that" is about is one thing, the last answer's, and
   nothing older takes its place when that has gone stale (five minutes after its request, or a forget since): five minutes after the "remember that" that was refused, "forget that" forgot the memory of the list
   (the refusal was five minutes old before the list, which was shown while the write waited, was), and after "That has changed" it forgot the memory that was kept before the list. Both are now nothing.
+  And what an answer said of "that" and of the numbers is published when that answer ends, and only if it is shown: a request that you stopped (Esc, "stop") after its change had begun, which is made whole but whose answer you
+  never see, no longer makes a memory or a list of its own what "forget that" deletes, and an answer that decided before another one ended and ended after it is the last thing that you were told.
 - **Circle to Search says when another model took over.** When a model in the cloud answers a circled picture because the model on this PC failed, the overlay says so, in the words
   of the bar and before the answer, with the two models by their names and the reason. It still does not say which model answered when none took over, and never shows a model name, an address or a key.
 - The log no longer repeats what a request was about. A command that failed used to write the name, the address, the
@@ -669,6 +703,16 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The PC doctor's answers and limits, after review (DO-01 to DO-10).** A System log that was cut off at the limit of an event is no longer an all-clear; a part of Windows that is set to Disabled and still runs
+  is said to be set to Disabled, not to be "not running"; a log query that fails part way keeps the records it gave; the internet check is offered for a long complaint and only when what you say is about this
+  PC's own internet connection (a phone that works no longer hides it, and a database or Bluetooth "connection" no longer offers it); a fix you said no to is not asked about again when a check that could not
+  read it gives it a new number; and what the doctor found, once forgotten, is not sent to the next AI provider of a fallback or carried on in the note that hands a part to a bee.
+- **A file that another program holds does not make a delete or a cancel say that there is nothing.** "Clear all my notes", "delete my last note" and "cancel my alarm" (timer, reminder) took the empty list that stands for a file that cannot be read for the truth: they answered
+  that there was nothing to delete or to cancel while everything was on the disk, and the alarms that you had asked to cancel rang after the program let go. They now say that the file is in use and that nothing was deleted or cancelled (and how many were, when the file was
+  taken in the middle of several).
+- **Starting the workflows again cannot remove a file that was put in the place of the damaged one.** The damaged file was copied, compared with the copy and then removed by its name, so that a file that was restored or saved between
+  the two was deleted with no copy of it. The file is now moved, in one step, under a name that no file has, and nothing is removed by the name that it had: a file that comes in its place is left there, and one that had taken the
+  place before the move is given its name back and nothing is put aside. The page then shows what is there.
 - **The Hive page keeps long names in their cells, its keyboard focus can be seen, and Privacy follows the tasks that end (UX-11, AG-15, AG-16).** The name of a bee of 24 letters and a model identifier of 100 characters ran
   out of their cell and their card, over the cell next to it; they break where they must now, and the mark keeps its size. The focus of a cell is drawn in the colour that is made for the focus (which has contrast in both themes),
   and not in amber, which was 1.8 to 1 on the light card. **Clear history** in Settings > Privacy asked for its counts once, when the page was opened, so a task that ended while the page stayed open left the button off until
@@ -874,6 +918,11 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   that cannot be saved says "That note was not saved" and no longer "Note saved". The file is read
   again whenever the document is asked for, at most four times a second: when it can be read the document is the file's, the settings are applied again (and the windows told), and the
   timers that it holds are armed. The choice "Start with Windows" in the menu of the tray, when the settings cannot be written, is written down and the box goes back to what is kept.
+- **What was spent while the file of the count was held is not forgotten when Beekeeper ends.** A request that could not be counted because another program held `usage.json` was kept only in memory (and written as
+  soon as the file could be), so that ending Beekeeper while the file was still held lost it, and the next start spent what was spent again, which a limit on spending did not see. What is owed is now kept in a
+  file of its own as well, `%APPDATA%\Beekeeper\usage.unsaved.json` (numbers only: months, model ids and counts, as in `usage.json`): it is made only when something is owed, counted again at the next start (it counts
+  at once in the total and in the limit, and is written to `usage.json` when that can be written), and emptied when it has been written or when you clear the usage. A file of its own that is held as well leaves
+  it in memory only, as before.
 - **The text that is written with the gradient of the brand can be read on the light theme.** The result of the calculator (`= 360`), the title in Settings > About and the headings of the first-run tour
   are painted with the gradient of the brand (honey, coral, violet, cyan), which was the same in both themes, and its bright stops hold 1.8:1 (honey) and 2.3:1 (cyan) on a light surface: the result was
   2.16:1 at its worst, below the 3:1 of large text. The text of the brand is painted with tokens of its own now: the brand colours on the dark theme, and on the light theme the same hues darkened until the whole run

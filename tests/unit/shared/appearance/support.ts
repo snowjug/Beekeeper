@@ -43,6 +43,7 @@ export function shortfalls(base: string, theme: Theme, tokens: AccentTokens): st
     ],
     ['the accent as text on a tint of the fill', contrastRatio(tokens.accentText, tinted), 4.5],
     ['the ring of the focus on the surface', contrastRatio(tokens.focus, surface), 3],
+    ['the knob of a switch on the fill', contrastRatio(tokens.knob, tokens.accent), 1.75],
   ];
   const found = checks
     .filter(([, ratio, least]) => ratio < least)

@@ -29,7 +29,7 @@ import { guardServices } from './guarded';
 import { observationOf } from './observation';
 import type { HandedOver, HandlerPort } from './ports';
 import { scopeOf, type Toolbox } from './toolbox';
-import { describeArgsProblem, type ToolPlan, type ToolUndo } from './types';
+import { describeArgsProblem, type Forget, type ToolPlan, type ToolUndo } from './types';
 
 export type StepStatus = 'done' | 'refused' | 'denied' | 'declined' | 'stopped' | 'failed';
 
@@ -46,6 +46,8 @@ export interface StepOutcome {
   pictures?: Picture[];
   /** The step did not end as done, but it may have changed the screen all the same: see `CommandResult.mayHaveActed`. */
   mayHaveActed?: boolean;
+  /** What the step told is forgotten after a while: see `Forget`. */
+  forget?: Forget;
 }
 
 export interface ExecutorDeps {
@@ -453,9 +455,28 @@ async function gateOf(
 }
 
 export function createToolRunner(deps: ExecutorDeps): ToolRunner {
+  const step = stepRunner(deps);
+  return async (call, task) => {
+    // A step of a tool whose answer is not kept for long carries the test of that on whatever came of it (done, declined, not allowed, did not work): the words of any of them may say what was found.
+    let forgetting: (() => Forget) | undefined;
+    const done = await step(call, task, (found) => {
+      forgetting = found;
+    });
+    return forgetting === undefined ? done : { ...done, forget: forgetting() };
+  };
+}
+
+/** One step: the call, checked, planned and put through Guardian. A tool whose answer is not kept for long is told of to `keeps` as soon as the step is planned. */
+function stepRunner(
+  deps: ExecutorDeps,
+): (
+  call: ToolCall,
+  task: GuardTask,
+  keeps: (forgetting: () => Forget) => void,
+) => Promise<StepOutcome> {
   const now = (): Date => deps.now?.() ?? new Date();
 
-  return async (call, task) => {
+  return async (call, task, keeps) => {
     const name = call.name;
     const scope = scopeOf(task);
     // Where the step begins is what a receipt of it is held to, whatever has become of the private session by the time that it is done.
@@ -490,6 +511,7 @@ export function createToolRunner(deps: ExecutorDeps): ToolRunner {
     });
     if (!planned.ok)
       return outcome(name, 'refused', `${name}: ${planned.message}`, planned.message);
+    if (planned.forgetting !== undefined) keeps(planned.forgetting);
 
     const module = deps.modules.find((candidate) => candidate.id === planned.command);
     if (module === undefined) {

@@ -13,6 +13,7 @@ import { createDiskWorkflowFiles, pauseSync, type DiskDeps } from '@main/workflo
 import { WorkflowWriteError, type WorkflowFiles } from '@main/workflows/ports';
 import { MovedButNotFlushed } from '@main/system/win32Move';
 import { DIR, FakeFs, temp, type Op } from './fakeFs';
+import { property } from '../../support/property';
 import { asText, errno, flush, raised, rejection, utf8 } from './support';
 
 const NOW = Date.UTC(2026, 11, 20, 15, 24, 27, 123);
@@ -931,7 +932,7 @@ describe('createDiskWorkflowFiles', () => {
   });
 
   describe('moveAside', () => {
-    it('puts the file aside by a copy that is made with the exclusive flag under a name that no file has, flushed with its folder, and removes the original only then: it renames nothing', async () => {
+    it('puts the file aside by moving it over a name that it took first with the exclusive flag, and removes nothing by the name of the file', async () => {
       const { fs, files } = make();
       await files.write('workflows.json', utf8('the workflows'));
       await files.write('workflow-history.json', utf8('the history'));
@@ -940,13 +941,12 @@ describe('createDiskWorkflowFiles', () => {
       expect(fs.log).toEqual([
         'readFileSync workflows.json',
         `openSync ${aside(1)} wx 600`,
-        `writeSync ${aside(1)} 13`,
+        `writeSync ${aside(1)} 0`,
         `fsyncSync ${aside(1)}`,
         `closeSync ${aside(1)}`,
-        'syncFolderSync .',
-        'readFileSync workflows.json',
-        'unlinkSync workflows.json',
+        `renameSync workflows.json -> ${aside(1)}`,
       ]);
+      expect(unlinks(fs)).toEqual([]);
       expect(fs.content(aside(1))).toBe('the workflows');
       expect(fs.content('workflow-history.json')).toBe('the history');
       expect(fs.names()).toEqual(['workflow-history.json', aside(1)].sort());
@@ -962,7 +962,7 @@ describe('createDiskWorkflowFiles', () => {
       expect(fs.content(aside(1, 'workflow-history.json'))).toBe('the history');
     });
 
-    it('copies the bytes as they are, and not as text: a file that is not text is put aside whole', () => {
+    it('copies nothing, and moves the bytes as they are: a file that is not text is put aside whole', () => {
       const { fs, files } = make();
       const bytes = new Uint8Array([0xff, 0xfe, 0x00, 0x80, 0x7f, 0xc3]);
       fs.folders.add(DIR);
@@ -983,15 +983,14 @@ describe('createDiskWorkflowFiles', () => {
       expect(fs.names()).toEqual([name]);
     });
 
-    it('does not flush a folder where a folder cannot be flushed (Windows): the copy is flushed through its own handle, before the original is removed', () => {
-      const { fs, files } = make('win32');
-      fs.seed('workflows.json', 'x');
-      files.moveAside('workflows.json');
-      expect(fs.log).not.toContain('syncFolderSync .');
-      expect(fs.log.indexOf(`fsyncSync ${aside(1)}`)).toBeLessThan(
-        fs.log.indexOf('unlinkSync workflows.json'),
-      );
-      expect(fs.names()).toEqual([aside(1)]);
+    it('flushes no folder, on any platform: the move is one step, and either name holds the whole file at every moment', () => {
+      for (const platform of ['linux', 'win32'] as const) {
+        const { fs, files } = make(platform);
+        fs.seed('workflows.json', 'x');
+        files.moveAside('workflows.json');
+        expect(fs.log.filter((line) => line.startsWith('syncFolder'))).toEqual([]);
+        expect(fs.names()).toEqual([aside(1)]);
+      }
     });
 
     it('finds nothing at the next read, and the next write makes the file again', async () => {
@@ -1017,7 +1016,7 @@ describe('createDiskWorkflowFiles', () => {
       expect(fs.files.size).toBe(0);
     });
 
-    describe('when it fails: the original is never removed unless the copy was made, and what was made of the copy is removed', () => {
+    describe('when it fails: the file is never removed by its name, and the name that was taken is removed', () => {
       it.each(['EPERM', 'EBUSY', 'EACCES', 'EIO'])(
         'throws the error of the read as it is, and makes nothing, when the file says %s',
         (code) => {
@@ -1031,7 +1030,7 @@ describe('createDiskWorkflowFiles', () => {
         },
       );
 
-      it('throws the error as it is, tries no other number, and removes nothing, when the copy cannot be created for another reason than a name that is taken', () => {
+      it('throws the error as it is, tries no other number, and removes nothing, when the name cannot be taken for another reason than a name that is taken', () => {
         const { fs, files } = make();
         fs.seed('workflows.json', 'the damaged file');
         const failure = errno('ENOSPC');
@@ -1047,9 +1046,8 @@ describe('createDiskWorkflowFiles', () => {
         ['writeSync', '.old'],
         ['fsyncSync', '.old'],
         ['closeSync', '.old'],
-        ['syncFolderSync', DIR],
       ] as const)(
-        'removes the copy, keeps the original, closes what was opened, and throws the error as it is, when the %s fails',
+        'removes the name that was taken, keeps the file, closes what was opened, and throws the error as it is, when the %s fails',
         (op, on) => {
           const { fs, files } = make();
           fs.seed('workflows.json', 'the damaged file');
@@ -1068,7 +1066,7 @@ describe('createDiskWorkflowFiles', () => {
         },
       );
 
-      it('throws the error of the failure, and not the one of the removal of the copy, when the copy cannot be removed either', () => {
+      it('throws the error of the failure, and not the one of the removal of the name that was taken, when that cannot be removed either', () => {
         const { fs, files } = make();
         fs.seed('workflows.json', 'the damaged file');
         const failure = errno('EIO');
@@ -1078,99 +1076,204 @@ describe('createDiskWorkflowFiles', () => {
         expect(fs.content('workflows.json')).toBe('the damaged file');
       });
 
-      it('throws the error of the second read, which makes sure that the original is what was copied, and keeps the original, when it fails', () => {
-        const { fs, files } = make();
-        fs.seed('workflows.json', 'the damaged file');
-        const failure = errno('EBUSY');
-        fs.before('readFileSync', 'workflows.json', () => fs.fail('readFileSync', failure), 1);
-        expect(raised(() => files.moveAside('workflows.json'))).toBe(failure);
-        expect(fs.content('workflows.json')).toBe('the damaged file');
-        expect(fs.names()).toEqual(['workflows.json']);
-        expect(fs.log).not.toContain('unlinkSync workflows.json');
-      });
-
-      it('keeps an original that was changed after it was copied: what was written meanwhile is not removed, and the copy of what it was is', () => {
-        const { fs, files } = make();
-        fs.seed('workflows.json', 'the damaged file');
-        fs.before(
-          'readFileSync',
-          'workflows.json',
-          () => fs.seed('workflows.json', 'a file that someone wrote'),
-          1,
-        );
-        expect(raised(() => files.moveAside('workflows.json'))).toBeInstanceOf(Error);
-        expect(fs.content('workflows.json')).toBe('a file that someone wrote');
-        expect(fs.names()).toEqual(['workflows.json']);
-        expect(fs.log).not.toContain('unlinkSync workflows.json');
-      });
-
       it.each(['EPERM', 'EBUSY', 'EACCES', 'EIO'])(
-        'throws the error as it is, removes the copy, and keeps the original, when the removal of the original says %s',
+        'throws the error as it is, removes the name that was taken, and keeps the file, when the move says %s',
         (code) => {
           const { fs, files } = make();
           fs.seed('workflows.json', 'the damaged file');
           const failure = errno(code);
-          fs.fail('unlinkSync', failure, { times: 1 });
+          fs.fail('renameSync', failure, { times: 1 });
           expect(raised(() => files.moveAside('workflows.json'))).toBe(failure);
           expect(fs.content('workflows.json')).toBe('the damaged file');
           expect(fs.names()).toEqual(['workflows.json']);
+          expect(unlinks(fs)).toEqual([`unlinkSync ${aside(1)}`]);
         },
       );
 
-      it('does not fail, and keeps the copy, when the original is gone by the time that it is removed: the copy is all that is left of it', () => {
+      it('throws the error of the move, and not the one of the removal of the name that was taken, when that cannot be removed either', () => {
         const { fs, files } = make();
         fs.seed('workflows.json', 'the damaged file');
-        fs.before('unlinkSync', 'workflows.json', () =>
+        const failure = errno('EBUSY');
+        fs.fail('renameSync', failure);
+        fs.fail('unlinkSync', errno('EIO'), { on: '.old' });
+        expect(raised(() => files.moveAside('workflows.json'))).toBe(failure);
+        expect(fs.content('workflows.json')).toBe('the damaged file');
+      });
+
+      it('does not fail, and takes the name back, when the file is gone by the time that it is moved: there is nothing to put aside, and nothing is left of it', () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', 'the damaged file');
+        fs.before('renameSync', 'workflows.json', () =>
           fs.files.delete(join(DIR, 'workflows.json')),
         );
         expect(() => files.moveAside('workflows.json')).not.toThrow();
-        expect(fs.names()).toEqual([aside(1)]);
-        expect(fs.content(aside(1))).toBe('the damaged file');
+        expect(fs.names()).toEqual([]);
       });
 
-      it('does not fail, and keeps the copy, when the original is gone by the time that it is read again', () => {
+      it.each(['openSync', 'renameSync', 'linkSync'] as const)(
+        'fails, and leaves the file as it is, when the file system that it is given cannot do %s without waiting: a file that cannot be given back is not moved',
+        (op) => {
+          const { fs, files } = make();
+          fs.seed('workflows.json', 'the damaged file');
+          Object.defineProperty(fs, op, { value: undefined });
+          const error = raised(() => files.moveAside('workflows.json'));
+          expect(error).toBeInstanceOf(Error);
+          expect((error as Error).message).toMatch(/cannot be put aside/);
+          expect(fs.content('workflows.json')).toBe('the damaged file');
+          expect(fs.names()).toEqual(['workflows.json']);
+          expect(fs.log.filter((line) => /^(?:rename|unlink|link|open)/.test(line))).toEqual([]);
+        },
+      );
+    });
+
+    describe('when a file is put in the place of the one that was looked at', () => {
+      const damaged = 'the damaged file';
+      const restored = 'a file that someone restored';
+      const later = 'a file that someone made after';
+      const isDamaged = (bytes: Uint8Array): boolean => asText(bytes) === damaged;
+
+      it('does not remove a file that comes in the place of the one that was moved, whenever it comes: nothing is removed by the name of the file', () => {
         const { fs, files } = make();
-        fs.seed('workflows.json', 'the damaged file');
-        fs.before(
-          'readFileSync',
-          'workflows.json',
-          () => fs.files.delete(join(DIR, 'workflows.json')),
-          1,
-        );
-        expect(() => files.moveAside('workflows.json')).not.toThrow();
-        expect(fs.names()).toEqual([aside(1)]);
+        fs.seed('workflows.json', damaged);
+        // Right after the move, when the file that was moved is looked at: a file takes its place.
+        fs.before('readFileSync', '.old', () => fs.seed('workflows.json', restored));
+        files.moveAside('workflows.json', isDamaged);
+        expect(fs.content('workflows.json')).toBe(restored);
+        expect(fs.content(aside(1))).toBe(damaged);
+        expect(unlinks(fs)).toEqual([]);
       });
 
-      it('fails, and leaves the file as it is, when the file system that it is given cannot make a file without waiting: it does not rename', () => {
+      it('gives a file that came in the place of the one that was meant its name back, and fails as refused: it is not put aside', () => {
         const { fs, files } = make();
-        fs.seed('workflows.json', 'the damaged file');
-        Object.defineProperty(fs, 'openSync', { value: undefined });
-        const error = raised(() => files.moveAside('workflows.json'));
-        expect(error).toBeInstanceOf(Error);
-        expect((error as Error).message).toMatch(/cannot be put aside/);
-        expect(fs.content('workflows.json')).toBe('the damaged file');
+        fs.seed('workflows.json', damaged);
+        // After the file was looked at and before it is moved: someone puts a file in its place.
+        fs.before('renameSync', 'workflows.json', () => fs.seed('workflows.json', restored));
+        const error = raised(() => files.moveAside('workflows.json', isDamaged));
+        expect(error).toBeInstanceOf(WorkflowWriteError);
+        expect((error as WorkflowWriteError).kind).toBe('refused');
+        expect(fs.content('workflows.json')).toBe(restored);
         expect(fs.names()).toEqual(['workflows.json']);
-        expect(fs.log.filter((line) => /^(?:rename|unlink)/.test(line))).toEqual([]);
+        // It is given back by a link, which writes over nothing, and the name that it was put aside under goes only after that.
+        expect(fs.log.slice(fs.log.indexOf(`renameSync workflows.json -> ${aside(1)}`))).toEqual([
+          `renameSync workflows.json -> ${aside(1)}`,
+          `readFileSync ${aside(1)}`,
+          `linkSync ${aside(1)} -> workflows.json`,
+          `unlinkSync ${aside(1)}`,
+        ]);
       });
 
-      it('fails, and leaves the file as it is, when the file system cannot flush a folder without waiting, where a folder is flushed', () => {
+      it('keeps both when another file has the name by the time that the file is to be given back: the one that was moved stays where it was put aside, whole', () => {
         const { fs, files } = make();
-        fs.seed('workflows.json', 'the damaged file');
-        Object.defineProperty(fs, 'syncFolderSync', { value: undefined });
-        const error = raised(() => files.moveAside('workflows.json'));
-        expect(error).toBeInstanceOf(Error);
-        expect((error as Error).message).toMatch(/cannot be flushed/);
-        expect(fs.content('workflows.json')).toBe('the damaged file');
+        fs.seed('workflows.json', damaged);
+        fs.before('renameSync', 'workflows.json', () => fs.seed('workflows.json', restored));
+        fs.before('linkSync', 'workflows.json', () => fs.seed('workflows.json', later));
+        const error = raised(() => files.moveAside('workflows.json', isDamaged));
+        expect((error as WorkflowWriteError).kind).toBe('refused');
+        expect((error as Error).message).toMatch(/kept under another name/);
+        expect(fs.content('workflows.json')).toBe(later);
+        expect(fs.content(aside(1))).toBe(restored);
+        expect(unlinks(fs)).toEqual([]);
+      });
+
+      it('leaves it where it was put aside, whole, and still fails as refused, when the file system cannot give it back (no links): nothing is lost', () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', damaged);
+        fs.before('renameSync', 'workflows.json', () => fs.seed('workflows.json', restored));
+        fs.fail('linkSync', errno('EPERM'));
+        const error = raised(() => files.moveAside('workflows.json', isDamaged));
+        expect((error as WorkflowWriteError).kind).toBe('refused');
+        expect(fs.names()).toEqual([aside(1)]);
+        expect(fs.content(aside(1))).toBe(restored);
+      });
+
+      it('gives the file back, and throws the error as it is, when the file that was moved cannot be read to be asked about', () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', damaged);
+        const failure = errno('EBUSY');
+        fs.fail('readFileSync', failure, { on: '.old' });
+        expect(raised(() => files.moveAside('workflows.json', () => true))).toBe(failure);
+        expect(fs.content('workflows.json')).toBe(damaged);
         expect(fs.names()).toEqual(['workflows.json']);
       });
 
-      it('does not need to flush a folder where a folder is not flushed (Windows)', () => {
-        const { fs, files } = make('win32');
-        fs.seed('workflows.json', 'the damaged file');
-        Object.defineProperty(fs, 'syncFolderSync', { value: undefined });
+      it('puts a file that came in the place of the one that was looked at aside whole when nothing is asked about it: no byte of either is lost', () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', damaged);
+        fs.before('renameSync', 'workflows.json', () => fs.seed('workflows.json', restored));
         files.moveAside('workflows.json');
         expect(fs.names()).toEqual([aside(1)]);
+        expect(fs.content(aside(1))).toBe(restored);
       });
+
+      it('asks about the file that was moved once, and puts it aside, when it is the one that was meant', () => {
+        const { fs, files } = make();
+        fs.seed('workflows.json', damaged);
+        const asked: string[] = [];
+        files.moveAside('workflows.json', (bytes) => {
+          asked.push(asText(bytes));
+          return true;
+        });
+        expect(asked).toEqual([damaged]);
+        expect(fs.names()).toEqual([aside(1)]);
+        expect(fs.content(aside(1))).toBe(damaged);
+      });
+
+      property(
+        'loses no byte that anyone wrote, whatever is put in the place of the file or taken from it between any two steps, whatever it is asked, and however a step fails',
+        (random) => {
+          const { fs, files } = make();
+          const path = join(DIR, 'workflows.json');
+          const written = new Set<string>([damaged]);
+          // What someone else overwrote or removed by their own doing: it is theirs to lose.
+          const lost = new Set<string>();
+          let made = 0;
+          fs.seed('workflows.json', damaged);
+          const someone = (kind: 'puts' | 'takes') => (): void => {
+            const there = fs.files.get(path);
+            if (there !== undefined && there.length > 0) lost.add(asText(there));
+            if (kind === 'takes') {
+              fs.files.delete(path);
+              return;
+            }
+            made += 1;
+            const text = `written by someone, number ${made}`;
+            written.add(text);
+            fs.seed('workflows.json', text);
+          };
+          for (const at of random.list(0, 3, () => random.int(1, 12))) {
+            fs.beforeCall(at, someone(random.pick(['puts', 'takes'] as const)));
+          }
+          if (random.chance(0.3)) {
+            fs.fail(
+              random.pick([
+                'readFileSync',
+                'openSync',
+                'renameSync',
+                'linkSync',
+                'unlinkSync',
+              ] as const),
+              errno(random.pick(['EBUSY', 'EPERM', 'EIO'])),
+              { times: random.int(1, 2) },
+            );
+          }
+          const asked = {
+            nothing: undefined,
+            damaged: isDamaged,
+            yes: () => true,
+            no: () => false,
+          }[random.pick(['nothing', 'damaged', 'yes', 'no'] as const)];
+          try {
+            files.moveAside('workflows.json', asked);
+          } catch {
+            // It may fail. What it may not do is lose a byte.
+          }
+          const kept = new Set(fs.names().map((name) => fs.content(name)));
+          for (const text of written) {
+            if (!lost.has(text)) expect(kept.has(text), `"${text}" was lost`).toBe(true);
+          }
+        },
+        { runs: 400 },
+      );
     });
 
     describe('when a file has the name already', () => {
@@ -1196,7 +1299,7 @@ describe('createDiskWorkflowFiles', () => {
         expect(fs.content(aside(2))).toBe('put aside before');
       });
 
-      it('takes the next number when a file of that name appears just before the copy is made: the copy is created with the exclusive flag, so that what was made then is never written over, and the original is removed only after the copy that was made', () => {
+      it('takes the next number when a file of that name appears just before the name is taken: it is taken with the exclusive flag, so that what was made then is never written over, and the file is moved only after the name that was taken', () => {
         const { fs, files } = make();
         fs.seed('workflows.json', 'the damaged file');
         fs.before('openSync', '-1.old', () =>
@@ -1211,9 +1314,11 @@ describe('createDiskWorkflowFiles', () => {
           `openSync ${aside(2)} wx 600`,
         ]);
         expect(fs.log.indexOf(`closeSync ${aside(2)}`)).toBeLessThan(
-          fs.log.indexOf('unlinkSync workflows.json'),
+          fs.log.indexOf(`renameSync workflows.json -> ${aside(2)}`),
         );
-        expect(fs.log.filter((line) => line.startsWith('renameSync'))).toEqual([]);
+        expect(fs.log.filter((line) => line.startsWith('renameSync'))).toEqual([
+          `renameSync workflows.json -> ${aside(2)}`,
+        ]);
         expect(fs.replaced).toEqual([]);
       });
 
@@ -1626,6 +1731,25 @@ describe('createDiskWorkflowFiles', () => {
       if (process.platform !== 'win32') {
         expect(statSync(join(dir, copy(2))).mode & 0o077).toBe(0);
       }
+    });
+
+    it('asks about the file that it moved, with the real file system, and gives it back by a real link when it is not the one that was meant: the same bytes, in the same place, and no other name left', async () => {
+      const dir = join(scratch, 'workflows');
+      const files = createDiskWorkflowFiles(dir, { now: () => NOW });
+      await files.write('workflows.json', utf8('a file that someone restored'));
+      const isDamaged = (bytes: Uint8Array): boolean => asText(bytes) === 'the damaged file';
+      expect(raised(() => files.moveAside('workflows.json', isDamaged))).toMatchObject({
+        kind: 'refused',
+      });
+      expect(readdirSync(dir)).toEqual(['workflows.json']);
+      expect(readFileSync(join(dir, 'workflows.json'), 'utf8')).toBe(
+        'a file that someone restored',
+      );
+
+      writeFileSync(join(dir, 'workflows.json'), 'the damaged file');
+      files.moveAside('workflows.json', isDamaged);
+      expect(readdirSync(dir)).toEqual([aside(1)]);
+      expect(readFileSync(join(dir, aside(1)), 'utf8')).toBe('the damaged file');
     });
 
     it('makes no copy, and does not fail, for a file that is not there, whether or not there is a folder', async () => {

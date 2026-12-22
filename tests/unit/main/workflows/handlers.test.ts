@@ -24,14 +24,24 @@ function setup() {
     clear: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
     repair: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
     startFresh: vi.fn((_revision: number, _owner: string) => ({ ok: true })),
+    clearHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
+    startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
   };
-  registerWorkflowHandlers({ router: router as never, service: service as never });
+  const transfer = {
+    exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
+    importWorkflow: vi.fn(() => ({ ok: true, id: 'wf-000002', kept: 'saved' })),
+  };
+  registerWorkflowHandlers({
+    router: router as never,
+    service: service as never,
+    transfer: transfer as never,
+  });
   const call = (channel: string, input?: unknown, role = 'settings'): unknown => {
     const handler = handlers.get(channel);
     if (!handler) throw new Error(`no handler for ${channel}`);
     return handler(input, { role, sender: { id: 1 } });
   };
-  return { handlers, service, call };
+  return { handlers, service, transfer, call };
 }
 
 const ID = 'wf-000001';
@@ -52,11 +62,15 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:view'), `${role} view`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:run'), `${role} run`).toBe(role === 'settings');
       expect(canInvoke(role, 'workflows:saveTask'), `${role} saveTask`).toBe(role === 'assistant');
+      expect(canInvoke(role, 'workflows:export'), `${role} export`).toBe(role === 'settings');
+      expect(canInvoke(role, 'workflows:import'), `${role} import`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
         'workflows:repair',
         'workflows:startFresh',
+        'workflows:clearHistory',
+        'workflows:startFreshHistory',
       ] as const) {
         expect(canInvoke(role, channel), `${role} ${channel}`).toBe(role === 'settings');
       }
@@ -115,6 +129,48 @@ describe('the IPC of the workflows', () => {
     ]) {
       expect(takes(bad), JSON.stringify(bad)).toBe(false);
     }
+  });
+
+  it('takes the id of a workflow to export, and never a path or a name for the file: the user names it in a window of Windows', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:export', payload).ok;
+    expect(takes({ id: ID })).toBe(true);
+    for (const bad of [
+      undefined,
+      {},
+      { id: 'short' },
+      { id: `${ID}\u200b` },
+      { id: 7 },
+      { id: ID, path: 'C:\\Users\\me\\x.json' },
+      { id: ID, name: 'x' },
+      { id: ID, text: '{}' },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('takes nothing to import: no path, no file and no text come from a page, for the user names the file in a window of Windows', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:import', payload).ok;
+    expect(takes(undefined)).toBe(true);
+    for (const bad of [
+      {},
+      { path: 'C:\\Users\\me\\x.json' },
+      { text: '{}' },
+      { workflow: {} },
+      'C:\\x.json',
+      null,
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+  });
+
+  it('asks the transfer to export the workflow that the page named, and to import, and hands it nothing else', () => {
+    const { call, transfer } = setup();
+    expect(call('workflows:export', { id: ID })).toEqual({ ok: true });
+    expect(transfer.exportWorkflow).toHaveBeenCalledTimes(1);
+    expect(transfer.exportWorkflow).toHaveBeenCalledWith(ID);
+    expect(call('workflows:import')).toEqual({ ok: true, id: 'wf-000002', kept: 'saved' });
+    expect(transfer.importWorkflow).toHaveBeenCalledTimes(1);
+    expect(transfer.importWorkflow).toHaveBeenCalledWith();
   });
 
   it('asks the service for the view, and for a run as the settings window and for the values given', () => {
@@ -183,6 +239,42 @@ describe('the IPC of the workflows', () => {
     },
   );
 
+  it.each(['workflows:clearHistory', 'workflows:startFreshHistory'] as const)(
+    'takes the stamp of the history that the page saw for %s, as the service writes it, and nothing else',
+    (channel) => {
+      const takes = (payload: unknown): boolean => validateInvoke(channel, payload).ok;
+      for (const good of [
+        'ready|0|0|',
+        'ready|3|200|run-000001',
+        `damaged|999999999|0|${'Z'.repeat(40)}`,
+        'locked|0|0|',
+        'unavailable|12|7|A_b-c-1234567890',
+      ]) {
+        expect(takes({ stamp: good }), good).toBe(true);
+      }
+      for (const bad of [
+        undefined,
+        {},
+        { stamp: '' },
+        { stamp: 7 },
+        { stamp: null },
+        { stamp: 'ready|0|0' },
+        { stamp: 'ready|0|0|run 1' },
+        { stamp: 'ready|0|0|run-1\n' },
+        { stamp: 'absent|0|0|' },
+        { stamp: 'ready|-1|0|' },
+        { stamp: 'ready|1000000000|0|' },
+        { stamp: 'ready|0|1000|' },
+        { stamp: `ready|0|0|${'Z'.repeat(41)}` },
+        { stamp: 'ready|0|0|', revision: 1 },
+        { stamp: 'ready|0|0|', confirm: true },
+        { revision: 1 },
+      ]) {
+        expect(takes(bad), JSON.stringify(bad)).toBe(false);
+      }
+    },
+  );
+
   it('asks the service to delete, clear, repair and start again as the settings window, for the revision that was sent, and hands it nothing else', () => {
     const { call, service } = setup();
     expect(call('workflows:delete', { id: ID, revision: 4 })).toEqual({ ok: true });
@@ -196,5 +288,18 @@ describe('the IPC of the workflows', () => {
     for (const one of [service.delete, service.clear, service.repair, service.startFresh]) {
       expect(one).toHaveBeenCalledTimes(1);
     }
+  });
+
+  it('asks the service to delete the history and to start it again as the settings window, for the stamp that was sent, and hands it nothing else', () => {
+    const { call, service } = setup();
+    expect(call('workflows:clearHistory', { stamp: 'ready|2|5|run-000005' })).toEqual({ ok: true });
+    expect(service.clearHistory).toHaveBeenCalledWith('ready|2|5|run-000005', 'settings');
+    expect(call('workflows:startFreshHistory', { stamp: 'damaged|0|0|' })).toEqual({ ok: true });
+    expect(service.startFreshHistory).toHaveBeenCalledWith('damaged|0|0|', 'settings');
+    for (const one of [service.clearHistory, service.startFreshHistory]) {
+      expect(one).toHaveBeenCalledTimes(1);
+    }
+    expect(service.delete).not.toHaveBeenCalled();
+    expect(service.clear).not.toHaveBeenCalled();
   });
 });

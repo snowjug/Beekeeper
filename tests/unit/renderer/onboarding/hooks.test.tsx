@@ -1,5 +1,6 @@
 import { act, renderHook } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
+import { deriveAccent } from '@shared/appearance/accent';
 import type { SpeechState, VoiceModelState } from '@shared/ipc/types';
 import { refusedFields, SETTINGS_WRITES } from '@shared/settingsWrites';
 import { useAppearance } from '@renderer/onboarding/hooks/useAppearance';
@@ -500,9 +501,28 @@ describe('useAppearance', () => {
     const info = deferred<typeof APP_INFO>();
     fake.handle('app:info', () => info.promise);
     const { result } = renderHook(() => useAppearance(fake.bridge));
-    act(() => fake.emit('theme:changed', { theme: 'light', accent: '#ffb300', seq: 2 }));
-    info.resolve({ ...APP_INFO, theme: 'dark', material: 'none' });
+    act(() => fake.emit('theme:changed', { theme: 'light', accent: '#2ea96b', seq: 2 }));
+    info.resolve({ ...APP_INFO, theme: 'dark', accent: '#f0509c', material: 'none' });
     await flush();
     expect(result.current).toEqual({ theme: 'light', material: 'none' });
+    expect(document.documentElement.style.getPropertyValue('--bk-accent')).toBe(
+      deriveAccent('#2ea96b', 'light').accent,
+    );
+    document.documentElement.removeAttribute('style');
+  });
+
+  it('paints the accent of app:info, and of a newer theme:changed over it, and not of an older one', async () => {
+    const fake = createFakeBridge();
+    fake.handle('app:info', () => ({ ...APP_INFO, accent: '#2ea96b', appearanceSeq: 3 }));
+    renderHook(() => useAppearance(fake.bridge));
+    await flush();
+    const fill = (): string => document.documentElement.style.getPropertyValue('--bk-accent');
+    expect(fill()).toBe(deriveAccent('#2ea96b', 'dark').accent);
+    act(() => fake.emit('theme:changed', { theme: 'dark', accent: '#f0509c', seq: 2 }));
+    expect(fill()).toBe(deriveAccent('#2ea96b', 'dark').accent);
+    act(() => fake.emit('theme:changed', { theme: 'dark', accent: '#f0509c', seq: 4 }));
+    await flush();
+    expect(fill()).toBe(deriveAccent('#f0509c', 'dark').accent);
+    document.documentElement.removeAttribute('style');
   });
 });

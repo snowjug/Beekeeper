@@ -38,7 +38,8 @@ export function Toggle({ checked, onChange, label, disabled = false, id }: Toggl
     >
       <motion.span
         aria-hidden
-        className="absolute rounded-full bg-white shadow-soft"
+        // The knob is white on the sunken track, and, on a switch that is on, whatever shows on the accent (white, unless the accent is very light).
+        className={`absolute rounded-full shadow-soft ${checked ? 'bg-accent-knob' : 'bg-white'}`}
         style={{ width: KNOB, height: KNOB, left: PADDING }}
         initial={false}
         animate={{ x: checked ? TRACK_WIDTH - KNOB - PADDING * 2 - 2 : 0 }}

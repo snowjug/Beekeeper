@@ -214,10 +214,11 @@ architecture is built around "renderers cannot do anything the main process has 
 - **Workflows are off until you turn them on, are confirmed in a window of Windows that no page can press, and are kept as plain text.** The steps that a
   task did can be kept as a workflow, with the button **Keep as a workflow** on the card of a task of the Queen that went well (the main process kept a record
   of the task only if workflows were on when it began; a change of the switch or of the private session while it ran lets that record go), and run with **Run**
-  in Settings > Workflows; there too **Delete** and **Delete all…** delete what was kept, and **Repair…** and **Start again…** deal with a file that has records that could not be read or
-  is damaged. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
-  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair` and `workflows:startFresh`, the
-  assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, and each of the seven
+  in Settings > Workflows; there too **Delete** and **Delete all…** delete what was kept, **Repair…** and **Start again…** deal with a file that has records that could not be read or
+  is damaged, and the history of the runs is listed with **Delete history…** and, for a file that is damaged, **Start the history again…**. Each of them is a native message box of the operating system that the main process opens (Electron `dialog.showMessageBox`, over the
+  window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory` and `workflows:startFreshHistory`, the
+  assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
+  `workflows:import` are the settings window's too and are told of below, and each of the eleven
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -233,21 +234,46 @@ architecture is built around "renderers cannot do anything the main process has 
   main process from what the store holds now (the name of the workflow on a line of data, the number of workflows or of records), nothing is asked for a list that is not the one that the page saw or
   when there is nothing to do, and the store makes the change only if that revision is still its own when its turn comes, so that a list that changed while the window was open is not changed (the
   answer is `changed`). A repair, and a delete of all of a file that has records that could not be read, keep a copy of the file as it is first (`<name>.<time>-<n>.bak`, never over another), a damaged
-  file is put aside (`.old`) and never deleted, and a delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
-  well, for what the user kept is theirs to delete, and never in a private session. Every step passes the same gate as any task's step, under the
+  file is put aside (`.old`) and never deleted: it is moved in one step under a name that no file has, and nothing is removed by the name that it had, so that a file that came in its place meanwhile is not lost (it keeps its
+  place, or is given it back, or stays under the `.old` name when a third file has taken it). A delete of one workflow is refused while records could not be read (`needs-repair`: it would lose them). They are made with the switch off as
+  well, for what the user kept is theirs to delete, and never in a private session. The two changes of the history of the runs (delete it, start a damaged file again: `WorkflowService.clearHistory` and
+  `startFreshHistory`) are asked with the stamp of the history that the page showed (its state, how many records were left out, how many runs it holds and the id of the newest: the history has no revision, so what
+  the page saw is that text, which the channels take in no other form), the words of their window are made from the history as it is now (how many runs), and the stamp is compared with the history again when the
+  user has answered, in the same turn as the change, so that a run that was recorded while the window was open is not deleted without having been shown (`changed`; a run whose record is being written at the very moment of
+  the answer is not seen by the comparison, because the history queues its changes behind that write, and goes with the rest); only the history is touched, never a workflow,
+  and a file that is damaged is put aside (`.old`) and never deleted. What the page lists of the history is the newest 50 runs, each with the name that its workflow has now (the user's own, shown as text, and none
+  for a workflow that is not in the list), one word for how it ended, how many of its steps went well and how long it took, and, for each workflow of the list, the place of the step that was refused, denied or failed
+  in the most runs: numbers and words of closed lists, never the digest of a workflow, the id of a step or anything that a step said or was given, and nothing in it is fed back to a planner or changes a workflow
+  (LE-16 is a report). Every step passes the same gate as any task's step, under the
   ceiling of its workflow; the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
   The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps and what each parameter asks for, never a
-  step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read
-  be deleted, or that a damaged file be put aside: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
+  step or a value), turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
+  that a damaged file be put aside, that the history of the runs be deleted, or that a damaged file of the history be put aside: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
   said. It cannot keep a task (the button is the assistant's, and names only the card), read a step, or make a draft. Every channel of the workflows answers a refused
   payload and a failure with one fixed sentence, never the validator's line or the message of the failure. What is limited: the files (`%APPDATA%\Beekeeper\workflows\`
   `workflows.json`, up to 100 workflows and 8 MB, and `workflow-history.json`, 200 runs) are plain JSON, validated on load, and are not sealed as the memory is, so a
   note that holds a secret is a secret in a file that anyone who can read your profile can read; a stop ends the run and closes the window, and cannot undo a call that
   Windows already took; "my browser" is the browser that Beekeeper remembers when the step runs, and the review says so; and a page that was taken over could send
   what it reads (the summaries) out through `app:openExternal` or `app:log` as it could any text that it shows.
+- **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
+  the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
+  what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it
+  replaces a file, and `dialog.showOpenDialog`, over the window that asked), held under the one slot of the workflows, so that no window of confirmation is opened while one is waited for. A stop, a private
+  session or the switch turned off ends the signal of the one that is open (Electron cannot close a window of this kind, so Windows keeps it on the screen), and the path that is chosen in it after that is not used,
+  and the file is neither read nor written. What is
+  written is the canonical text that the main process makes from its one frozen copy of the workflow, and nothing else, to a file of its own beside the path that the user chose that is then put in place by a rename,
+  so that a write that fails leaves the file that the user agreed to replace as it was; it is allowed in a private session, which keeps nothing in Beekeeper's own folders and writes only what the user names. What is read is a regular file of at most 256 KB, read
+  as far as that and no further, under the same slot (a stop that comes while it is read ends the import before the window of confirmation), as strict UTF-8 (a byte order mark is dropped); it is parsed as a workflow is (no field that is not allowed at any level, no `source` of its own,
+  every text and the whole bounded, no hidden or direction-changing character, a digest that is the SHA-256 of what it holds when it has one), and the answer for a file that is not
+  one says nothing of what it held. A workflow that comes of it is `imported`: its steps pass the same allow-list of tools and the same review as any, and, because nothing vouches for
+  what a file says of itself (`derived`), **every text and number that a step is given is listed in a window of Windows as a value that is in the file and not from the user's words**, with the
+  name that it has (a value that the file leaves to be asked for when the workflow runs is shown as a stand-in, and the window says so); it is kept only when the user presses the button in every page of that window, only if nothing changed meanwhile (the mode and the generation of the store are
+  compared after the window), it is never offered on a schedule, and it runs only when the user presses Run and confirms the review of the run again. The digest is a check against
+  damage and signs nothing: a file that anyone made with a digest that fits is not for that reason trusted. What is limited: an exported file is plain text that holds the words of
+  the workflow (a note that holds a secret is a secret in that file, which Beekeeper does not track after it is written), and the digest cannot tell who wrote a file.
 - **A document of the program (the settings, the notes, the history, the timers) is never left cut off, and what the user kept is not taken for a bad file.**
   Every write is made whole to a file of its own and put in place by a rename that is tried again while Windows or an antivirus has the old file open. The
   write at the end of the program is a file of its own as well (`<file>.exit.tmp`): a disk that fills up leaves the file that was there, and an older save that is
@@ -764,7 +790,10 @@ architecture is built around "renderers cannot do anything the main process has 
   are refused again before the script is started, whoever asks; the desktop shell (File Explorer) is among them, though a command may be told to close it: a program that
   the doctor picked by a figure is not a program that you named. The audit log says what kind of step
   it was in fixed words and never names the program. What was found is kept in memory for the task and forgotten when it ends, when the doctor is switched off and
-  when Beekeeper ends.
+  when Beekeeper ends. **A task that goes on does not give it to a model again** (c-sec 211358 F1): what a check or a fix told the planner is not kept for longer than its offers (half an hour, and until the
+  doctor is switched off), and before every request to a model the conversation is cleared of what is over, with what the model said or asked after it and the arguments of the calls it made after it (the words
+  of the user, and how each step ended, stay, so that a "no" is still a "no" and nothing is done twice). A bee's report that was made from it carries the same limit: it is cleared where it was given, and is
+  not passed to another bee after it. What this does not reach: what the model of a cloud provider was already sent is with that provider, and the answer and the cards of the task stay with the finished task as above.
 - **The check of the network says words and numbers, and sends nothing.** `resources/scripts/doctor-network.ps1` reads what Windows already knows (the network interfaces of
   .NET, the answer of the network list manager that Windows keeps for its own icon, and the proxy values of the user in the registry) and, told `-Probe 0` (what it is told, unless the
   user switched the internet checks on), sends no packet and no request. It takes no argument but that one (a number that is 0 or 1; anything else is refused), and what it prints is a
@@ -1025,6 +1054,15 @@ architecture is built around "renderers cannot do anything the main process has 
   your own rights (it is not sandboxed), and it cannot tell which control is a password field, so what keeps a password
   out of a task is the refusal to type anything that looks like one and the rule that password managers are never
   touched.
+- **The program in front.** (VI-12, `ai.agentActiveContext`, off until the user switches it on; `src/main/hive/extras/vision/activeContext.ts`.) Right before the bar is shown, the window that has the keys is read
+  at once (before the bar takes them); unless it is one of Beekeeper's own or off limits (`isOffLimits`: password managers, command lines and the other built-in programs, and the user's "never" rules), its handle,
+  process and program file are noted in memory (no title), used for at most two minutes and replaced at every show. Nothing is noted or told unless the switch, the screen engine, Guardian's `screenAccess` "Always" and no
+  private session hold; a change of the switch, of the screen switch or of Guardian's word, and a private session that begins or ends, drop the note. When a task of the Queen begins (never for a bee or a run of a
+  workflow), the window must still be on the screen with the same handle, process and program, not Beekeeper's own, not off limits as its title is then and, for File Explorer, a folder window (the desktop and the
+  taskbar are the same process). What is told is only the name that a closed list in Beekeeper gives to the program's file (`programName`): no text of the PC reaches the model, so a window or a file cannot put an
+  instruction in it. The name of a file is no proof of a program (one that calls itself `notepad.exe` is told as "Notepad"): it is a hint, and no tool, question or rule depends on it. The hint is added at the end of
+  each turn's request only, after asking again whether it may (with the title that was read when the task began, which the task holds in memory until it ends), never kept in the conversation, and the card of the task
+  says which name was told. The list of visible windows that the check reads holds their titles in memory for that moment. Never run on Windows.
 - **Reading a window.** A task that was allowed to use the screen can read the window in front through Windows UI
   Automation (`read_window`), point at one of its controls (`highlight_control`) and wait for something in it to change
   (`wait_for_change`). What is read is the controls of the window (their names, kinds, places and whether they are on, off,
@@ -1293,8 +1331,9 @@ architecture is built around "renderers cannot do anything the main process has 
   (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
   supervisor that is ended the moment either turns (as the windows service does: c-sec 202915 F1), and tells what it did not reach. A start is asked about first, and the yes carries what the question showed: the
   workspace as it was and a counter that moves whenever the switch or the mode forbade workspaces and whenever a private session began or ended, so that a workspace that was edited since, or a question from before the
-  switch went off and on, opens nothing (`changed`). What a program is opened by is its name: the installed app that comes to it is found right before it is started by the rules of "open <app>" (a shortcut that leads to
-  that program wins, else the one app that the name clearly is; two that it comes to equally, or none, open nothing), and never a path or a command line, and the services of a command put the guard of read-only mode's last look over
+  switch went off and on, opens nothing (`changed`). What a program is opened by is its name: the app is found right before it is started, first among the installed apps that start a program of that name (told by what each
+  starts, never by what it is called: a shortcut by where it leads, a built-in app by the program that shows its windows, a packaged app by the programs that its name stands for, and told apart by the name that fits best),
+  else by the rules of "open <app>" (the one app that the name clearly is); two that it comes to equally, or none, open nothing. It is never a path or a command line, and the services of a command put the guard of read-only mode's last look over
   the call of `launchApp` (replacing the caller's own), so the service asks its own look right before the call as well and hands the supervised signal on. This is not frozen at the question: an app that was
   installed between the question and the yes can change which app a name comes to, within those rules. A file is opened by the files tool (inside the user's folders, kinds that are not programs, the switch of "Look for files",
   Guardian's permission, read-only mode, and a last word asked as the last thing before it is handed over: that tool checks its own gate first and then awaits the caller's word, so a word that took real time could see the
@@ -1303,7 +1342,7 @@ architecture is built around "renderers cannot do anything the main process has 
   of the open windows reads only the program and the frame of each (never a title), needs both switches, and is refused in a private session and when one begins or ends while it looks. The list is `workspaces.json`
   (versioned, checked by a strict schema on every read, written atomically by the store of documents; a file that cannot be read locks the list and is never written over, one that is not valid is put aside); the page of
   Settings is the only window that may list, keep or delete (`workspaces:*`, settings role), each call is validated again by the service, an id is made and never taken from a call, and names are one line of plain text with no
-  character that cannot be seen. Deleting from the bar asks first, deleting from Settings does not, and both work in read-only mode and while the switch is off (what a person asks to forget can be forgotten). What it does not
+  character that cannot be seen (a new name must also be one that the words of the bar read back, or it is refused). A change is reported as written only once the file has it; while it is only in memory, both the card of the bar and the page of Settings say so. Deleting from the bar asks first, deleting from Settings does not, and both work in read-only mode and while the switch is off (what a person asks to forget can be forgotten). What it does not
   do: it does not close or focus a window, type or click, run a command line or a script, or open a file outside the user's folders; Beekeeper's guard for apps and its never-touch list are for tasks, not for the words of the
   user in the bar, and a task will not start a workspace in one step (it will open the items one by one with their own tools, each asked of Guardian), which is not built. The words "open … workspace" are taken by
   this command whatever the switch says, so that they are not taken from opening an app: when the switch is off, or no workspace is called so, they are handed to the other commands exactly as the engine would
@@ -1330,6 +1369,10 @@ architecture is built around "renderers cannot do anything the main process has 
   of the windows, never a name of a program or a notice; `focus:programs` carries the names of the programs that have a window (the name of the file, never a title) and answers the settings window alone. Focus does
   not switch on the Do Not Disturb of Windows (there is no supported way to), and the words say so ("do not disturb" begins nothing, so read-only mode lets it be answered). A focus that was on while a private
   session was on makes no notice of Windows and no entry of the audit log. Nothing here has been run on Windows.
+- **The accent color (UX-17).** Two settings, `general.accent` (one of nine names) and `general.accentCustom` (six lower-case hex digits after a `#`, checked by the schema; a value of another kind that a file
+  holds is dropped or repaired when it is read, and a change that a window asks for is refused). The main process sends the windows only a `#rrggbb` that it checked (`src/main/appearance.ts`), a window makes
+  the colors itself (`src/shared/appearance/accent.ts`) and sets only those, as the values of five named custom properties of its own page (`src/renderer/lib/appearance.ts`): no text of a setting or of a
+  message reaches a style, and there is no new channel (`theme:changed` and `app:info` carry the look).
 - **Updates** come from GitHub Releases over HTTPS through `electron-updater` (and are disabled for the
   portable build). Releases are **not code signed**, so Windows SmartScreen shows a warning on first
   run ("More info" > "Run anyway"). Verify downloads against the release page.

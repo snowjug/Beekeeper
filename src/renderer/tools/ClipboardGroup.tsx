@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
 import { CLIPBOARD_LIMITS } from '@shared/hive/tools/clipboard/item';
@@ -7,43 +7,66 @@ import { useController, useView } from '@renderer/settings/context';
 import { pluralize } from '@renderer/settings/lib/format';
 import { ConfirmButton } from '@renderer/settings/ui/ConfirmButton';
 import { InlineNotice } from '@renderer/settings/ui/InlineNotice';
+import { ReadError } from './ReadError';
 import { useToolsSwitch } from './useToolsSwitch';
 
 /** How often the count is asked again while the history is on and the page is open (what is copied meanwhile is counted). */
 const REFRESH_MS = 5000;
 
 /** Where the clipboard history stands: asked when the page opens, when its switch changes, and now and then while it is on. */
-function useClipboardStatus(
-  on: boolean,
-): [ClipboardStatus | null, (change: (status: ClipboardStatus) => ClipboardStatus) => void] {
+function useClipboardStatus(on: boolean) {
   const controller = useController();
   const [status, setStatus] = useState<ClipboardStatus | null>(null);
+  const [failed, setFailed] = useState(false);
+  const [retrying, setRetrying] = useState(false);
+  /** Asks, and answers whether the answer came. */
+  const ask = useRef<() => Promise<boolean>>(() => Promise.resolve(false));
 
   useEffect(() => {
     let alive = true;
-    const ask = (): void => {
-      controller.bridge
-        .invoke('clipboard:status')
-        .then((next) => {
-          if (alive) setStatus(next);
-        })
-        .catch((error: unknown) => controller.report('clipboard:status', error));
-    };
-    ask();
-    const timer = on ? window.setInterval(ask, REFRESH_MS) : undefined;
+    ask.current = (): Promise<boolean> =>
+      controller.bridge.invoke('clipboard:status').then(
+        (next) => {
+          if (!alive) return false;
+          setStatus(next);
+          return true;
+        },
+        (error: unknown) => {
+          if (!alive) return false;
+          setFailed(true);
+          setRetrying(false);
+          controller.report('clipboard:status', error);
+          return false;
+        },
+      );
+    void ask.current();
+    const timer = on ? window.setInterval(() => void ask.current(), REFRESH_MS) : undefined;
     return () => {
       alive = false;
       if (timer !== undefined) window.clearInterval(timer);
     };
   }, [controller, on]);
 
-  return [status, (change) => setStatus((current) => (current === null ? null : change(current)))];
+  const retry = useCallback((): Promise<boolean> => {
+    setRetrying(true);
+    return ask.current();
+  }, []);
+
+  return {
+    status,
+    /** Nothing is known yet, and the last ask failed: an older answer is kept over a later failure. */
+    unread: failed && status === null,
+    retrying,
+    retry,
+    change: (change: (current: ClipboardStatus) => ClipboardStatus): void =>
+      setStatus((current) => (current === null ? null : change(current))),
+  };
 }
 
 /** What the page says of the items that the history holds. Never a word of what was copied. */
-function holdingWords(status: ClipboardStatus | null, on: boolean): string {
+function holdingWords(status: ClipboardStatus | null, on: boolean, unread: boolean): string {
   if (!on) return 'The history is off. Nothing is being recorded.';
-  if (status === null) return 'Looking at the history...';
+  if (status === null) return unread ? 'Not known at the moment.' : 'Looking at the history...';
   if (status.paused) return 'A private session is on, so nothing is being recorded or shown.';
   if (status.count === 0) return 'Nothing is kept yet. What you copy from now on is kept here.';
   const items = pluralize(status.count, 'item');
@@ -60,7 +83,15 @@ export function ClipboardGroup() {
   const { tools } = useView();
   const history = useToolsSwitch('clipboardHistory');
   const keep = useToolsSwitch('clipboardKeepOnDisk');
-  const [status, change] = useClipboardStatus(tools.clipboardHistory);
+  const { status, unread, retrying, retry, change } = useClipboardStatus(tools.clipboardHistory);
+  const holding = useRef<HTMLDivElement>(null);
+
+  // The button of "Try again" is gone when the answer comes: the focus goes to the row that it brought back.
+  const tryAgain = (): void => {
+    void retry().then((read) => {
+      if (read) holding.current?.focus();
+    });
+  };
 
   const clear = async (): Promise<void> => {
     const result = await controller.run('Could not clear the clipboard history', (bridge) =>
@@ -68,6 +99,7 @@ export function ClipboardGroup() {
     );
     if (result === undefined) return;
     change((current) => ({ ...current, count: 0, diskProblem: !result.diskCleared }));
+    if (unread) void retry();
     showToast({
       title:
         result.cleared === 0 ? 'Nothing to clear' : `Cleared ${pluralize(result.cleared, 'item')}`,
@@ -117,25 +149,37 @@ export function ClipboardGroup() {
           )
         }
       />
-      <SettingRow
-        label="What it keeps"
-        description={holdingWords(status, tools.clipboardHistory)}
-        below={
-          problem ? (
-            <InlineNotice tone="warning">
-              Beekeeper could not remove everything that it kept. Press “Clear now” to try again.
-            </InlineNotice>
-          ) : undefined
-        }
-      >
-        <ConfirmButton
-          label="Clear now"
-          confirmLabel={`Yes, forget ${pluralize(Math.max(count, 1), 'item')}`}
-          icon="trash-can"
-          disabled={count === 0 && !problem}
-          onConfirm={clear}
+      {unread ? (
+        <ReadError
+          title="Beekeeper could not ask about the clipboard history just now."
+          description="What it keeps is not known until it can."
+          retrying={retrying}
+          onRetry={tryAgain}
         />
-      </SettingRow>
+      ) : null}
+      <div ref={holding} tabIndex={-1} role="group" aria-label="What the history keeps">
+        <SettingRow
+          label="What it keeps"
+          description={holdingWords(status, tools.clipboardHistory, unread)}
+          below={
+            problem ? (
+              <InlineNotice tone="warning">
+                Beekeeper could not remove everything that it kept. Press “Clear now” to try again.
+              </InlineNotice>
+            ) : undefined
+          }
+        >
+          <ConfirmButton
+            label="Clear now"
+            confirmLabel={
+              unread ? 'Yes, forget all' : `Yes, forget ${pluralize(Math.max(count, 1), 'item')}`
+            }
+            icon="trash-can"
+            disabled={!unread && count === 0 && !problem}
+            onConfirm={clear}
+          />
+        </SettingRow>
+      </div>
     </SettingsGroup>
   );
 }

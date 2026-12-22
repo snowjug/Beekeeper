@@ -194,6 +194,14 @@ export class TimersServiceImpl implements TimersService {
     return record === undefined ? null : snapshot(record);
   }
 
+  /**
+   * Throws `StoreLockedError` while the file cannot be read: what `list` gives then is the empty document that stands
+   * for it, and "nothing is running" made from that is false (see `JsonStore.assertReadable`).
+   */
+  assertReadable(): void {
+    this.store.assertReadable();
+  }
+
   cancel(id: string): boolean {
     // What stands for a file that cannot be read holds no timer: "no such timer" is not known then (see `JsonStore.assertReadable`).
     this.store.assertReadable();

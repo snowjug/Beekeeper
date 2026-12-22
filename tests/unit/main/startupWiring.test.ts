@@ -68,7 +68,7 @@ describe('app.ts and the end of the session', () => {
     expect(atQuit).toHaveLength(1);
   });
 
-  it('writes each of the five stores out in that one function and nowhere else', () => {
+  it('writes each of the seven stores out in that one function and nowhere else', () => {
     /** The name of the variable whose value the node is part of, as `const flushStores = () => ...` has it. */
     const declaredIn = (node: ts.Node): string | null => {
       for (let up: ts.Node | undefined = node.parent; up !== undefined; up = up.parent) {
@@ -76,10 +76,37 @@ describe('app.ts and the end of the session', () => {
       }
       return null;
     };
-    for (const store of ['settings', 'historyStore', 'notesStore', 'timersStore', 'usageStore']) {
+    // `usageLeftover` is the file of its own for the counts that could not be written to `usage.json` (c-sec 192847 F2): the end of the program is when it is needed most.
+    for (const store of [
+      'settings',
+      'historyStore',
+      'notesStore',
+      'timersStore',
+      'usageStore',
+      'usageLeftover',
+      'workspacesFile',
+    ]) {
       const calls = callsOf(`${store}.flushSync`);
       expect(calls, store).toHaveLength(1);
       expect(calls[0] === undefined ? null : declaredIn(calls[0]), store).toBe('flushStores');
     }
+  });
+});
+
+describe('app.ts and the count of what the models used', () => {
+  // c-sec 192847 F2 [P1]: what could not be written to usage.json while a program held it was only in memory, and the end of the program lost it.
+  it('gives the meter the file of its own for what could not be written to the file of the count', () => {
+    const meters = everyNode(app).filter(
+      (node): node is ts.NewExpression =>
+        ts.isNewExpression(node) && node.expression.getText(app) === 'UsageMeter',
+    );
+    expect(meters).toHaveLength(1);
+    const options = meters[0]?.arguments?.[0];
+    if (options === undefined || !ts.isObjectLiteralExpression(options)) {
+      throw new Error('UsageMeter is not given an object');
+    }
+    const given = properties(options);
+    expect(given['store']).toBe('usageStore');
+    expect(given['leftover']).toBe('usageLeftover');
   });
 });

@@ -169,6 +169,12 @@ export interface NotesService {
   add(text: string): NoteItem;
   /** Newest first. `query` filters case-insensitively. */
   list(query?: string, limit?: number): { notes: NoteItem[]; total: number };
+  /**
+   * Throws `StoreLockedError` while the file of the notes cannot be read (a program has it open): what `list` gives
+   * then is the empty document that stands for it, and "you have no notes" made from that is false. A request that
+   * deletes or clears asks this first. A service that has no such file has no such call.
+   */
+  assertReadable?(): void;
   /** Removes the most recent note and returns it (null when there are none). */
   deleteLast(): NoteItem | null;
   clear(): number;
@@ -190,6 +196,12 @@ export interface TimersService {
   schedule(options: { at: number; label: string; type: 'reminder' | 'alarm' }): TimerRecord;
   /** Running timers/reminders/alarms, soonest first. */
   list(): TimerRecord[];
+  /**
+   * Throws `StoreLockedError` while the file of the timers cannot be read (a program has it open): what `list` gives
+   * then is the empty document that stands for it, and "you have no timers" made from that is false. A request that
+   * cancels asks this first. A service that has no such file has no such call.
+   */
+  assertReadable?(): void;
   cancel(id: string): boolean;
   cancelAll(): number;
   /**

@@ -76,9 +76,10 @@ describe('app.ts puts the workflows in', () => {
     expect(deps?.changed).toBe("(view) => windows.send('settings', 'workflows:changed', view)");
   });
 
-  it('asks the user in a window of Windows over the window that asks, and makes ids and tokens that cannot be guessed', () => {
+  it('asks the user in a window of Windows over the window that asks, lets them name the files of an export and an import in windows of Windows over the settings, and makes ids and tokens that cannot be guessed', () => {
     const [deps] = givenTo('createWorkflows');
     expect(deps?.confirm).toBe('createElectronConfirm((owner) => windows.get(owner))');
+    expect(deps?.transfer).toBe("createElectronTransferPorts(() => windows.get('settings'))");
     expect(deps?.newId).toBe('randomUUID');
     expect(deps?.newToken).toBe("() => randomBytes(32).toString('base64url')");
   });

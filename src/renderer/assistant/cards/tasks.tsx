@@ -495,6 +495,11 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
       {task.notice === undefined ? null : (
         <p className="mt-1.5 text-[12px] text-fg-faint">{task.notice}</p>
       )}
+      {task.told === undefined ? null : (
+        <p className="mt-1.5 text-[12px] text-fg-muted">
+          Told the model which program was in front: {task.told}.
+        </p>
+      )}
       {task.usingScreen === true && !finished ? (
         <p className="mt-1.5 flex items-center gap-1.5 text-[12px] text-warning-text">
           <Icon name="screenshot" size={14} />

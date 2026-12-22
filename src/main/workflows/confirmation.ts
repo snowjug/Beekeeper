@@ -109,8 +109,15 @@ function datumLines(value: string): string[] {
   return [...lines, ...said(WRITTEN_OUT), ...dataLines(JSON.stringify(seen))];
 }
 
+/** Where the values that are to be checked came from: what Beekeeper read while it did a task, or the file that a workflow was brought in from (nobody vouches for what a file says of itself). */
+type Origin = 'read' | 'file';
+
 /** The lines that a step is: what the tool says of it and what it carries, and what a model copied (to be checked one by one). */
-function stepLines(step: WorkflowReview['steps'][number], count: number): readonly Line[] {
+function stepLines(
+  step: WorkflowReview['steps'][number],
+  count: number,
+  origin: Origin,
+): readonly Line[] {
   const lines: Line[] = [
     { text: `Step ${step.position} of ${count}:`, step: step.position, opens: true },
   ];
@@ -120,7 +127,13 @@ function stepLines(step: WorkflowReview['steps'][number], count: number): readon
   add(datumLines(step.said));
   if (step.detail !== null) add(datumLines(step.detail));
   if (step.copied.length > 0) {
-    add(said('Copied from what Beekeeper read, not from your words:'));
+    add(
+      said(
+        origin === 'file'
+          ? 'In the file, and not from your words:'
+          : 'Copied from what Beekeeper read, not from your words:',
+      ),
+    );
     for (const literal of step.copied) add(datumLines(`${literal.place}: ${literal.shown}`));
   }
   return lines;
@@ -165,10 +178,12 @@ function paged(lines: readonly Line[], heading: string, ok: string): Confirmatio
 const plain = (texts: readonly string[]): Line[] => texts.map((text) => ({ text, step: 0 }));
 
 /** What is said of the values that a model copied: how many, and that they are to be checked. */
-function copiedNote(count: number): string[] {
+function copiedNote(count: number, origin: Origin): string[] {
   if (count === 0) return [];
+  const [one, many] = origin === 'file' ? ['is', 'are'] : ['was', 'were'];
+  const where = origin === 'file' ? 'in the file' : 'copied from what Beekeeper read';
   return said(
-    `${count} ${count === 1 ? 'value was' : 'values were'} copied from what Beekeeper read: check ${count === 1 ? 'it' : 'them'}.`,
+    `${count} ${count === 1 ? `value ${one}` : `values ${many}`} ${where}: check ${count === 1 ? 'it' : 'them'}.`,
   );
 }
 
@@ -182,13 +197,15 @@ function reviewed(
 ): Confirmation {
   if (!review.runnable) return { ok: false, reason: 'not-runnable' };
   const count = review.steps.length;
+  // What a workflow that was brought in from a file lists is every text and number in it, and it came from the file.
+  const origin: Origin = review.source === 'imported' ? 'file' : 'read';
   return paged(
     [
       ...plain(said(intro)),
       ...plain([label, ...datumLines(review.name)]),
       ...plain(notes.flatMap(said)),
-      ...plain(copiedNote(review.copiedCount)),
-      ...review.steps.flatMap((step) => stepLines(step, count)),
+      ...plain(copiedNote(review.copiedCount, origin)),
+      ...review.steps.flatMap((step) => stepLines(step, count, origin)),
     ],
     heading,
     ok,
@@ -245,12 +262,32 @@ export function saveConfirmation(
   );
 }
 
+/** Said when the file leaves a value for the run to ask for: what is shown for it is a stand-in that nobody chose. */
+const STAND_INS =
+  ' A value that the file leaves to be asked for when the workflow runs is shown as a stand-in here: a text as <its question>, a number as its smallest value or 0, a switch as No, a choice as its first.';
+
+/**
+ * What the user is shown before a workflow that comes from a file is kept: the name that it has and every step and every value that a step is given, which are the file's and not what the user said (nothing vouches for
+ * what a file says of itself). Nothing is run, and it runs only when they ask. `standIns` says that a parameter of the workflow has no default, so that what is shown for it is a stand-in, and the window says so.
+ */
+export function importConfirmation(review: WorkflowReview, standIns = false): Confirmation {
+  return reviewed(
+    review,
+    `This workflow comes from a file. It will be kept so that you can run it, and it runs only when you ask, and you are asked again then. Check every step and every value now.${standIns ? STAND_INS : ''}`,
+    'Name:',
+    'Keep this workflow from a file?',
+    'Keep workflow',
+  );
+}
+
 /** What is asked before a change that cannot be taken back. */
 export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }
   | { readonly kind: 'clear'; readonly count: number }
   | { readonly kind: 'repair'; readonly dropped: number }
-  | { readonly kind: 'startFresh' };
+  | { readonly kind: 'startFresh' }
+  | { readonly kind: 'clearHistory'; readonly count: number }
+  | { readonly kind: 'startFreshHistory' };
 
 /** Fixed words, and the name of one workflow as data. */
 export function destructiveConfirmation(change: DestructiveChange): ConfirmPage {
@@ -288,6 +325,22 @@ export function destructiveConfirmation(change: DestructiveChange): ConfirmPage 
         message: 'Start the workflows again?',
         detail: said(
           'The file of your workflows cannot be read. It is put aside, never deleted, and the list begins empty.',
+        ).join('\n'),
+        ok: 'Start again',
+      };
+    case 'clearHistory':
+      return {
+        message: 'Delete the history of the runs?',
+        detail: said(
+          `${plural(change.count, 'run', 'runs')} will be deleted from this PC, and this cannot be undone. Your workflows are not deleted.`,
+        ).join('\n'),
+        ok: 'Delete history',
+      };
+    case 'startFreshHistory':
+      return {
+        message: 'Start the history of the runs again?',
+        detail: said(
+          'The file of the history cannot be read. It is put aside, never deleted, and the history begins empty. Your workflows are not touched.',
         ).join('\n'),
         ok: 'Start again',
       };

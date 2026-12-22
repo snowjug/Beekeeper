@@ -29,7 +29,10 @@ export function BatteryCardView({ card, index }: { card: BatteryCard; index: num
               style={{ width: `${Math.max(8, level)}%` }}
             />
             {card.charging ? (
-              <span className="absolute inset-0 flex items-center justify-center text-accent-contrast">
+              <span
+                // The bolt is in the middle: it is on the fill of the accent from half full on, and on the empty part below that, where the text colour of the accent's fill may not show.
+                className={`absolute inset-0 flex items-center justify-center ${level >= 50 ? 'text-accent-contrast' : 'text-fg'}`}
+              >
                 <Icon name="bolt" size={22} strokeWidth={2.2} />
               </span>
             ) : null}

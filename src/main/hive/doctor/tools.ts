@@ -38,7 +38,7 @@ import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
 import { defineTool, type HiveTool } from '../tools/types';
-import { taskScope } from './proposals';
+import { effectKey, taskScope } from './proposals';
 import type { DoctorService } from './service';
 
 export const CHECK_TOOL = 'check_pc';
@@ -118,6 +118,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-check',
+        forgetting: service.forgetting,
         slots: { scope: taskScope(ctx.taskId) },
         gate: {
           kind: 'system.inspect',
@@ -142,6 +143,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-network',
+        forgetting: service.forgetting,
         slots: {},
         gate: { kind: 'system.inspect', summary: "Check this PC's network connection" },
         observationChars: 3000,
@@ -162,6 +164,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-internet',
+        forgetting: service.forgetting,
         slots: {},
         // What it tells includes what the check of the network tells (the adapters, what Windows says of the connection, the proxy), so it is a look at this PC for Guardian, held to the
         // same permission (c-adv F1): "Never" refuses it and "Ask" asks, once for the task. Nothing of the task goes to the internet (the words that it asks are fixed and are said in the
@@ -190,6 +193,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-events',
+        forgetting: service.forgetting,
         slots: {},
         gate: { kind: 'system.inspect', summary: 'Check the system log of this PC' },
         observationChars: 3500,
@@ -210,6 +214,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-startup',
+        forgetting: service.forgetting,
         slots: { scope: taskScope(ctx.taskId) },
         gate: { kind: 'system.inspect', summary: 'Check what starts with Windows on this PC' },
         // The findings and the evidence, and up to eight fixes with what each will do: more than the usual short stretch, and all of it (a test holds the longest answer to this), so that what
@@ -232,6 +237,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-services',
+        forgetting: service.forgetting,
         slots: { topic: topic ?? 'all' },
         gate: { kind: 'system.inspect', summary: 'Check the services of Windows on this PC' },
         // The findings and the states of the services that were asked about, and what was not read at the end (a test holds the longest answer to this).
@@ -283,6 +289,7 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
       return {
         ok: true,
         command: 'doctor-apply',
+        forgetting: service.forgetting,
         slots: { scope, id: proposal.id, kind: proposal.kind, name: proposal.target.name },
         // The question is made of the offer, and what the audit log says is fixed: no word of a model is in either.
         gate: {
@@ -292,6 +299,8 @@ export function createDoctorTools(deps: DoctorToolsDeps): ToolFamily {
           detail: proposal.preview.join(' '),
           // The program as the rules for apps name it: a rule of the user for it ("never touch it") holds for the change of its startup entry as for closing it.
           target: { programs: [guardedProgram(proposal.target)] },
+          // A check that could not read for once gives the same fix a new id: a no to it holds all the same, until the user says something new.
+          same: effectKey(proposal),
         },
       };
     },

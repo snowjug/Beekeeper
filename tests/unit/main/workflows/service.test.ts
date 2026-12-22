@@ -1,7 +1,14 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { TaskView } from '@shared/hive/task';
-import type { WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
-import type { SaveOutcome } from '@shared/hive/workflowStore';
+import type {
+  ClearHistoryOutcome,
+  HistoryState,
+  HistoryView,
+  RunRecord,
+} from '@shared/hive/workflowHistory';
+import { HISTORY_PAGE_RUNS, type WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
+import type { SaveOutcome, StartFreshOutcome } from '@shared/hive/workflowStore';
+import { workflowsInvokeSchemas } from '@shared/ipc/areas/workflows.contract';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import type { WorkflowStartResult } from '@main/hive/queen/manager';
 import { WorkflowApprovals, type ApprovedRun } from '@main/hive/workflows/approvals';
@@ -13,6 +20,7 @@ import { WorkflowFile } from '@main/workflows/file';
 import { WorkflowService } from '@main/workflows/service';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
+import { runIdOf, runOf } from './historySupport';
 import {
   errno,
   FakeWorkflowFiles,
@@ -62,6 +70,43 @@ const taskView = (id: string): TaskView => ({
   steps: [],
   startedAt: NOW,
 });
+
+/** The history of the runs as the service sees it: what it holds and the state of its file, and what a clear or a start again comes to (it does what it says, or what the test makes it say). */
+function fakeHistory(mode: { enabled: boolean; isPrivate: boolean }) {
+  const held = {
+    state: 'ready' as HistoryState,
+    enabled: true,
+    dropped: 0,
+    runs: [] as RunRecord[],
+    clears: 0,
+    freshes: 0,
+    clearsTo: 'cleared' as ClearHistoryOutcome['outcome'],
+    freshensTo: 'started' as StartFreshOutcome['outcome'],
+    breaks: null as Error | null,
+  };
+  const port = {
+    view: (): HistoryView => ({
+      state: held.state,
+      enabled: held.enabled,
+      private: mode.isPrivate,
+      dropped: held.dropped,
+      runs: held.state === 'ready' ? [...held.runs] : [],
+    }),
+    clear: (): Promise<ClearHistoryOutcome> => {
+      held.clears += 1;
+      if (held.breaks !== null) return Promise.reject(held.breaks);
+      if (held.clearsTo === 'cleared') held.runs = [];
+      return Promise.resolve({ outcome: held.clearsTo });
+    },
+    startFresh: (): Promise<StartFreshOutcome> => {
+      held.freshes += 1;
+      if (held.breaks !== null) return Promise.reject(held.breaks);
+      if (held.freshensTo === 'started') Object.assign(held, { state: 'ready', runs: [] });
+      return Promise.resolve({ outcome: held.freshensTo });
+    },
+  };
+  return Object.assign(held, { port });
+}
 
 function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
   const mode = { enabled: start.enabled ?? true, isPrivate: start.isPrivate ?? false };
@@ -116,8 +161,10 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
   const windows = fakeWindows();
   const confirmer = new Confirmer(windows.port);
   const logger = createFakeLogger();
+  const history = fakeHistory(mode);
   const service = new WorkflowService({
     store,
+    history: history.port,
     approvals,
     manager,
     describe: describeStep,
@@ -135,6 +182,7 @@ function world(start: { enabled?: boolean; isPrivate?: boolean } = {}) {
   return {
     service,
     store: realStore,
+    history,
     files,
     mode,
     manager,
@@ -542,6 +590,222 @@ describe('what the page is told of the workflows', () => {
     w.windows.press(0, false);
     await run;
     expect(w.service.view().confirming).toBe(false);
+  });
+});
+
+describe('what the page is told of the history of the runs', () => {
+  /** Run `n` of the history, of the workflow with this id: the results of its steps (the id of a step is its place) and how it ended. */
+  const ran = (
+    n: number,
+    workflowId: string,
+    results: readonly string[] = ['done', 'done'],
+    ending = 'done',
+  ): RunRecord =>
+    runOf(n, (draft) => {
+      draft['workflowId'] = workflowId;
+      draft['ending'] = ending;
+      draft['steps'] = results.map((result, at) => ({
+        stepId: `s${at + 1}`,
+        result,
+        durationMs: result === 'not-reached' ? 0 : 10,
+      }));
+    });
+
+  it('lists the runs newest first, each with the name that its workflow has now (none for one that is not in the list), how it ended, how many steps went well and how long it took', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.history.runs = [
+      ran(3, idOf(9)),
+      ran(2, id, ['done', 'failed'], 'failed'),
+      ran(1, id, ['done', 'done', 'done']),
+    ];
+    const page = w.service.view().history;
+    expect(page).toMatchObject({ state: 'ready', enabled: true, dropped: 0, total: 3 });
+    expect(page.runs).toEqual([
+      {
+        id: runIdOf(3),
+        name: null,
+        startedAt: NOW + 3000,
+        durationMs: 1003,
+        ending: 'done',
+        stepsDone: 2,
+        stepCount: 2,
+      },
+      {
+        id: runIdOf(2),
+        name: 'Workflow 1',
+        startedAt: NOW + 2000,
+        durationMs: 1002,
+        ending: 'failed',
+        stepsDone: 1,
+        stepCount: 2,
+      },
+      {
+        id: runIdOf(1),
+        name: 'Workflow 1',
+        startedAt: NOW + 1000,
+        durationMs: 1001,
+        ending: 'done',
+        stepsDone: 3,
+        stepCount: 3,
+      },
+    ]);
+  });
+
+  it('is told of no digest, no id of a step and no id of a workflow: numbers, words of closed lists, and the names that the workflows have', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.history.runs = [ran(2, idOf(9), ['failed']), ran(1, id, ['failed', 'refused'])];
+    const text = JSON.stringify(w.service.view().history);
+    expect(text).not.toContain('a1a1');
+    expect(text).not.toContain('"s1"');
+    expect(text).not.toContain(idOf(9));
+    expect(text).not.toContain(`"workflowId"`);
+  });
+
+  it('is told of the newest 50 runs, and of how many are kept in all', () => {
+    const w = world();
+    w.history.runs = Array.from({ length: 60 }, (_unused, at) => runOf(60 - at));
+    const page = w.service.view().history;
+    expect(HISTORY_PAGE_RUNS).toBe(50);
+    expect(page.total).toBe(60);
+    expect(page.runs).toHaveLength(50);
+    expect(page.runs[0]?.id).toBe(runIdOf(60));
+    expect(page.runs[49]?.id).toBe(runIdOf(11));
+  });
+
+  it('is told of the state of the file, how many records were left out, and the switch, and of no run when the file cannot be read', () => {
+    const w = world();
+    w.history.runs = [runOf(1)];
+    w.history.dropped = 4;
+    w.history.enabled = false;
+    expect(w.service.view().history).toMatchObject({
+      state: 'ready',
+      enabled: false,
+      dropped: 4,
+      total: 1,
+    });
+    for (const state of ['locked', 'damaged', 'unavailable'] as const) {
+      w.history.state = state;
+      expect(w.service.view().history).toMatchObject({ state, total: 0, runs: [], trouble: [] });
+    }
+  });
+
+  describe('the step that did not work most often', () => {
+    it('is, for each workflow, the step that was refused, denied or failed in the most runs, by its place in the workflow, with how many runs the workflow has', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [
+        ran(5, id, ['done', 'failed', 'done']),
+        ran(4, id, ['done', 'refused', 'done']),
+        ran(3, id, ['denied', 'done', 'done']),
+        ran(2, id, ['done', 'done', 'done']),
+        ran(1, id, ['done', 'declined', 'not-reached'], 'declined'),
+      ];
+      expect(w.service.view().history.trouble).toEqual([
+        { id, name: 'Workflow 1', step: 2, notWorking: 2, runs: 5 },
+      ]);
+    });
+
+    it.each(['failed', 'refused', 'denied'] as const)(
+      'counts a step that was %s as one that did not work',
+      async (result) => {
+        const w = world();
+        const id = await w.keep(1);
+        w.history.runs = [ran(2, id, ['done', result]), ran(1, id, ['done', result])];
+        expect(w.service.view().history.trouble).toEqual([
+          { id, name: 'Workflow 1', step: 2, notWorking: 2, runs: 2 },
+        ]);
+      },
+    );
+
+    it('does not count a step that the user said no to or stopped, or one that was not reached, and says nothing for a workflow with no step that did not work', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [
+        ran(3, id, ['declined', 'not-reached'], 'declined'),
+        ran(2, id, ['done', 'stopped'], 'stopped'),
+        ran(1, id, ['stopped', 'not-reached'], 'stopped'),
+      ];
+      expect(w.service.view().history.trouble).toEqual([]);
+    });
+
+    it('is the first of the steps that did not work equally often', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [ran(2, id, ['done', 'failed']), ran(1, id, ['failed', 'done'])];
+      expect(w.service.view().history.trouble).toEqual([
+        { id, name: 'Workflow 1', step: 1, notWorking: 1, runs: 2 },
+      ]);
+    });
+
+    it('puts the workflow with the step that did not work in the most runs first, and leaves out a workflow that is not in the list', async () => {
+      const w = world();
+      const first = await w.keep(1);
+      const second = await w.keep(2);
+      w.history.runs = [
+        ran(6, idOf(9), ['failed']),
+        ran(5, idOf(9), ['failed']),
+        ran(4, idOf(9), ['failed']),
+        ran(3, second, ['failed']),
+        ran(2, second, ['failed']),
+        ran(1, first, ['failed']),
+      ];
+      expect(w.service.view().history.trouble).toEqual([
+        { id: second, name: 'Workflow 2', step: 1, notWorking: 2, runs: 2 },
+        { id: first, name: 'Workflow 1', step: 1, notWorking: 1, runs: 1 },
+      ]);
+    });
+  });
+
+  describe('the stamp', () => {
+    const stampOf = (w: ReturnType<typeof world>): string => w.service.view().history.stamp;
+
+    it('is the same for the same history, and another when a run is recorded, the history is cleared, records were left out or the file is not what it was', () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const before = stampOf(w);
+      expect(stampOf(w)).toBe(before);
+      w.history.runs = [runOf(2), runOf(1)];
+      const recorded = stampOf(w);
+      expect(recorded).not.toBe(before);
+      w.history.runs = [];
+      const cleared = stampOf(w);
+      expect(new Set([before, recorded, cleared]).size).toBe(3);
+      w.history.dropped = 1;
+      expect(stampOf(w)).not.toBe(cleared);
+      w.history.dropped = 0;
+      w.history.state = 'damaged';
+      expect(stampOf(w)).not.toBe(cleared);
+    });
+
+    it('is another when the oldest run went out and a new one came in, though the history holds as many runs as it did, and when the newest run is the same and the history holds fewer', () => {
+      const w = world();
+      w.history.runs = [runOf(3), runOf(2), runOf(1)];
+      const before = stampOf(w);
+      w.history.runs = [runOf(4), runOf(3), runOf(2)];
+      expect(stampOf(w)).not.toBe(before);
+      w.history.runs = [runOf(3), runOf(2)];
+      expect(stampOf(w)).not.toBe(before);
+    });
+
+    it.each(['ready', 'locked', 'damaged', 'unavailable'] as const)(
+      'is one that the channels of the history take, when the file is %s',
+      (state) => {
+        const w = world();
+        w.history.runs = Array.from({ length: 200 }, (_unused, at) =>
+          runOf(200 - at, (draft) => {
+            draft['id'] = `${'Z'.repeat(36)}${String(at).padStart(4, '0')}`;
+          }),
+        );
+        w.history.dropped = 999_999_999;
+        w.history.state = state;
+        const stamp = stampOf(w);
+        for (const channel of ['workflows:clearHistory', 'workflows:startFreshHistory'] as const) {
+          expect(workflowsInvokeSchemas[channel].input.safeParse({ stamp }).success).toBe(true);
+        }
+      },
+    );
   });
 });
 
@@ -1241,5 +1505,357 @@ describe('changes that cannot be taken back', () => {
         await expect(asked).resolves.toEqual({ ok: false, reason });
       },
     );
+  });
+
+  describe('deleting the history of the runs', () => {
+    /** What the page saw of the history when it looked. */
+    const stamp = (w: ReturnType<typeof world>): string => w.service.view().history.stamp;
+
+    it('asks in a native window over the settings window, with how many runs there are, and clears the history, and only it, on a yes', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [runOf(2), runOf(1)];
+
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+
+      expect(w.windows.opened).toHaveLength(1);
+      expect(w.windows.opened[0]?.owner).toBe('settings');
+      expect(w.windows.opened[0]?.page).toMatchObject({
+        message: 'Delete the history of the runs?',
+        ok: 'Delete history',
+      });
+      expect(w.windows.opened[0]?.page.detail).toContain('2 runs will be deleted');
+      expect(w.windows.opened[0]?.page.detail).toContain('Your workflows are not deleted');
+      expect(w.history.clears).toBe(0);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.history.clears).toBe(1);
+      expect(w.history.runs).toEqual([]);
+      expect(w.store.get(id)).not.toBeNull();
+      expect(w.confirmer.busy).toBe(false);
+    });
+
+    it('says one run in the singular', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      expect(w.windows.opened[0]?.page.detail).toContain('1 run will be deleted');
+      w.windows.press(0, false);
+      await asked;
+    });
+
+    it('deletes nothing on Cancel, and says that the user declined', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.history.clears).toBe(0);
+      expect(w.history.runs).toHaveLength(1);
+    });
+
+    it('does not ask, and deletes nothing, for a history that is not the one that the page saw', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const old = stamp(w);
+      w.history.runs = [runOf(2), runOf(1)];
+      await expect(w.service.clearHistory(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.history.clears).toBe(0);
+      expect(w.history.runs).toHaveLength(2);
+    });
+
+    it('deletes nothing when a run was recorded while the window was open, though the user said yes: they were shown the runs that were there before it', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.history.runs = [runOf(2), runOf(1)];
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.history.clears).toBe(0);
+      expect(w.history.runs).toHaveLength(2);
+    });
+
+    it('says that the history changed, and not that the user declined, when a run was recorded while the window was open and the user said no', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.history.runs = [runOf(2), runOf(1)];
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+    });
+
+    it.each(['0|0|', 'nothing', ''])(
+      'does not ask for what is not a stamp that this history made: %j',
+      async (text) => {
+        const w = world();
+        w.history.runs = [runOf(1)];
+        await expect(w.service.clearHistory(text, 'settings')).resolves.toEqual({
+          ok: false,
+          reason: 'changed',
+        });
+        expect(w.windows.opened).toHaveLength(0);
+      },
+    );
+
+    it('has nothing to delete, and asks nothing, when no run is kept, even when records were left out', async () => {
+      const w = world();
+      w.history.dropped = 2;
+      await expect(w.service.clearHistory(stamp(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'not-needed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.history.clears).toBe(0);
+    });
+
+    it.each(['locked', 'damaged', 'unavailable'] as const)(
+      'does not ask, and deletes nothing, when the file of the history is %s: it cannot be read, so it is not cleared',
+      async (state) => {
+        const w = world();
+        w.history.state = state;
+        await expect(w.service.clearHistory(stamp(w), 'settings')).resolves.toEqual({
+          ok: false,
+          reason: 'unreadable',
+        });
+        expect(w.windows.opened).toHaveLength(0);
+        expect(w.history.clears).toBe(0);
+      },
+    );
+
+    it('deletes nothing, and asks nothing, in a private session, and says so', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const old = stamp(w);
+      w.mode.isPrivate = true;
+      await expect(w.service.clearHistory(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'private',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+      expect(w.history.clears).toBe(0);
+    });
+
+    it('is busy while a window of the workflows is open, shows nothing more, and leaves the window that is open alone', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.runs = [runOf(1)];
+      const run = w.service.run(id, {}, 'settings');
+      await flush();
+      expect(w.windows.opened).toHaveLength(1);
+
+      await expect(w.service.clearHistory(stamp(w), 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+      expect(w.windows.opened).toHaveLength(1);
+      expect(w.windows.opened[0]?.signal.aborted).toBe(false);
+      w.windows.press(0, false);
+      await run;
+    });
+
+    it('is made with the switch off as well: the runs that were kept are the user’s to delete', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      w.mode.enabled = false;
+      w.history.enabled = false;
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.history.runs).toEqual([]);
+    });
+
+    it('says that what was shown is not what is there any more, and deletes nothing, when a private session or the switch closed the window', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.service.modeChanged();
+      expect(w.windows.opened[0]?.signal.aborted).toBe(true);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.history.clears).toBe(0);
+    });
+
+    it('says that the user declined, and deletes nothing, when a stop closed the window: Esc or "stop" is the user’s own no', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      expect(w.service.stopped()).toBe(1);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.history.clears).toBe(0);
+    });
+
+    it('says private when the history says that a private session began after the window was answered: the history refuses it', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      w.history.clearsTo = 'private';
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'private' });
+      expect(w.history.runs).toHaveLength(1);
+    });
+
+    it.each(['unreadable', 'failed', 'unknown'] as const)(
+      'says %s, as it is, when the history says that it did not clear it',
+      async (outcome) => {
+        const w = world();
+        w.history.runs = [runOf(1)];
+        w.history.clearsTo = outcome;
+        const asked = w.service.clearHistory(stamp(w), 'settings');
+        await flush();
+        w.windows.press(0, true);
+        await expect(asked).resolves.toEqual({ ok: false, reason: outcome });
+      },
+    );
+
+    it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
+      const w = world();
+      w.history.runs = [runOf(1)];
+      w.history.breaks = new Error('boom: C:\\Users\\Priya\\history.json');
+      const asked = w.service.clearHistory(stamp(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'unavailable' });
+      expect(loggedText(w.logger)).toContain('could not be made');
+      expect(loggedText(w.logger)).not.toContain('Priya');
+    });
+  });
+
+  describe('starting the history again', () => {
+    const stamp = (w: ReturnType<typeof world>): string => w.service.view().history.stamp;
+
+    it('asks in a native window for a history whose file is damaged, and puts it aside and begins again on a yes, without touching the workflows', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      w.history.state = 'damaged';
+
+      const asked = w.service.startFreshHistory(stamp(w), 'settings');
+      await flush();
+
+      expect(w.windows.opened).toHaveLength(1);
+      expect(w.windows.opened[0]?.owner).toBe('settings');
+      expect(w.windows.opened[0]?.page).toMatchObject({
+        message: 'Start the history of the runs again?',
+        ok: 'Start again',
+      });
+      expect((w.windows.opened[0]?.page.detail ?? '').replace(/\s+/g, ' ')).toContain(
+        'put aside, never deleted',
+      );
+      expect(w.history.freshes).toBe(0);
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: true });
+      expect(w.history.freshes).toBe(1);
+      expect(w.history.state).toBe('ready');
+      expect(w.store.get(id)).not.toBeNull();
+    });
+
+    it('starts nothing on Cancel, and says that the user declined', async () => {
+      const w = world();
+      w.history.state = 'damaged';
+      const asked = w.service.startFreshHistory(stamp(w), 'settings');
+      await flush();
+      w.windows.press(0, false);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'declined' });
+      expect(w.history.freshes).toBe(0);
+    });
+
+    it.each(['ready', 'locked', 'unavailable'] as const)(
+      'has nothing to do, and asks nothing, when the file is %s: only a damaged one is put aside',
+      async (state) => {
+        const w = world();
+        w.history.state = state;
+        await expect(w.service.startFreshHistory(stamp(w), 'settings')).resolves.toEqual({
+          ok: false,
+          reason: 'not-needed',
+        });
+        expect(w.windows.opened).toHaveLength(0);
+        expect(w.history.freshes).toBe(0);
+      },
+    );
+
+    it('does not ask for a history that is not the one that the page saw, and does nothing when it changed while the window was open', async () => {
+      const w = world();
+      w.history.state = 'damaged';
+      const old = stamp(w);
+      w.history.dropped = 1;
+      await expect(w.service.startFreshHistory(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      expect(w.windows.opened).toHaveLength(0);
+
+      const asked = w.service.startFreshHistory(stamp(w), 'settings');
+      await flush();
+      w.history.state = 'ready';
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'changed' });
+      expect(w.history.freshes).toBe(0);
+    });
+
+    it('does nothing, and asks nothing, in a private session, while a window is open, and for a stamp that this history did not make', async () => {
+      const w = world();
+      w.history.state = 'damaged';
+      const old = stamp(w);
+      w.mode.isPrivate = true;
+      await expect(w.service.startFreshHistory(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'private',
+      });
+      w.mode.isPrivate = false;
+      await expect(w.service.startFreshHistory('nothing', 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'changed',
+      });
+      const id = await w.keep(1);
+      const run = w.service.run(id, {}, 'settings');
+      await flush();
+      await expect(w.service.startFreshHistory(old, 'settings')).resolves.toEqual({
+        ok: false,
+        reason: 'busy',
+      });
+      w.windows.press(0, false);
+      await run;
+      expect(w.windows.opened).toHaveLength(1);
+      expect(w.history.freshes).toBe(0);
+    });
+
+    it.each(['not-needed', 'private', 'failed'] as const)(
+      'says %s, as it is, when the history says that it did not start again',
+      async (outcome) => {
+        const w = world();
+        w.history.state = 'damaged';
+        w.history.freshensTo = outcome;
+        const asked = w.service.startFreshHistory(stamp(w), 'settings');
+        await flush();
+        w.windows.press(0, true);
+        await expect(asked).resolves.toEqual({ ok: false, reason: outcome });
+        expect(w.history.state).toBe('damaged');
+      },
+    );
+
+    it('never throws, answers unavailable, and logs by the kind of failure, never by its words', async () => {
+      const w = world();
+      w.history.state = 'damaged';
+      w.history.breaks = new Error('boom: C:\\Users\\Priya\\history.json');
+      const asked = w.service.startFreshHistory(stamp(w), 'settings');
+      await flush();
+      w.windows.press(0, true);
+      await expect(asked).resolves.toEqual({ ok: false, reason: 'unavailable' });
+      expect(loggedText(w.logger)).toContain('could not be made');
+      expect(loggedText(w.logger)).not.toContain('Priya');
+    });
   });
 });
