@@ -75,7 +75,7 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
       <SettingRow
         stacked
         label="Address"
-        description="Where the server listens. Use https, or http for a server on this PC. A server on this PC keeps your questions on this PC."
+        description="Where the server listens. Use https, or http for a server on this PC. A server on this PC keeps your questions on this PC, except for a model that it passes on to the cloud (Ollama's cloud models, which end in -cloud or :cloud)."
       >
         <TextField
           fullWidth

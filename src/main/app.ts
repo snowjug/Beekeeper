@@ -176,6 +176,7 @@ import { WakeWordController } from './wake/controller';
 import { AssistantController, displayUnderCursor } from './windows/assistantController';
 import { EdgeGlowController } from './windows/edgeGlow';
 import { WindowManager } from './windows/manager';
+import { MicrophoneGrants, revokeMicrophone } from './windows/microphone';
 import { createWorkflows } from './workflows/compose';
 import { createElectronConfirm } from './workflows/electronConfirm';
 import { createElectronTransferPorts } from './workflows/electronFiles';
@@ -299,11 +300,14 @@ export function bootstrap(mainDir: string): AppContext {
     captures,
     logger,
   });
+  // Who was given the microphone, so that it can be taken back from them (GU-01).
+  const microphoneGrants = new MicrophoneGrants();
   installSecurity({
     dev,
     devOrigin,
     logger,
     microphoneAllowed: () => settings.get().voice.microphoneAllowed,
+    microphoneGranted: (contentsId) => microphoneGrants.add(contentsId),
   });
   const windows = new WindowManager({ paths, logger, dev, devOrigin });
   // How the interface looks (the scheme and the accent): told to the windows that are open when it changes, and to the ones that start by `app:info` (UX-17).
@@ -590,6 +594,12 @@ export function bootstrap(mainDir: string): AppContext {
     store: captures,
     ai,
     settings: () => settings.get(),
+    // The language picked for "Translate here" is kept for the next time, except in a private session.
+    keepLanguage: (translateTo) => {
+      if (!privateSession.isOn() && settings.get().circle.translateTo !== translateTo) {
+        settings.update({ circle: { translateTo } });
+      }
+    },
     newId: randomUUID,
     logger,
     actions: createCircleActions({
@@ -1406,10 +1416,11 @@ export function bootstrap(mainDir: string): AppContext {
     live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
     if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
-    // The microphone was switched off (GU-01): what holds it open lets go of it. (The wake word is looked at with every change of the voice settings, below.)
+    // The microphone was switched off (GU-01): what records lets go of it, and whatever a page says or does, what may still hold it is destroyed. (The bar's own settings
+    // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {
       features?.dictation.cancel('mic-off');
-      windows.send('assistant', 'assistant:stopListening', { submit: false });
+      revokeMicrophone({ windows, grants: microphoneGrants, assistant, openers });
     }
     // The switch of the memory turned: told to it as well as seen by it, so that off and on again between two looks is not missed.
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();

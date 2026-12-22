@@ -375,8 +375,9 @@ architecture is built around "renderers cannot do anything the main process has 
   inside worker threads of the main process. They are loaded lazily in the main process, never from a renderer, and
   Beekeeper falls back to Electron's `desktopCapturer` / the Windows voice if they cannot load.
 - **The microphone is a permission (GU-01).** Electron is asked for audio only for Beekeeper's own pages, and never for video; with **Allow the microphone** off in Settings > Guardian (on unless you say) the main
-  process denies every request and every check for it, the wake-word window is closed, a dictation that holds the microphone is given up, the assistant is told to stop listening, and a microphone test lets go of
-  it. The switch is written to the audit log. A page that already held a microphone and did not let go would keep it until it closed: the pages that can hold one are listed above, and each lets go of it.
+  process denies every request and every check for it, and ends what already records without relying on the page: the wake-word and dictation windows are destroyed, and so are the bar, Settings and the welcome window
+  if they were given the microphone (they are made again without it; Settings comes back on the Guardian page, and an answer that the bar was reading ends with it: a page that may be taken over is not asked to let go). A live conversation is ended and takes no more sound, and no recording is transcribed any more. The
+  switch is written to the audit log.
 - **Typing is guarded.** Dictation types only into the window that had the focus when it started: if the focus moved, or
   Windows refuses synthetic input (an elevated app), the text goes to the clipboard instead. Transcripts are never logged.
 - **A stop wins over what was still on its way, by voice too.** In the assistant bar a stop (Esc, a click on the backdrop,
@@ -386,6 +387,14 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
+- **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
+  that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
+  Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The text is JSON data in a
+  user message beside a fixed instruction; no history, memory or standing instructions go with it. A piece that looks like a
+  password, a key or a card number (each piece alone, with the next one and all together, by Guardian's recognizers) is not
+  sent. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is taken from it, without
+  control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may ask and stop; main
+  checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
@@ -951,7 +960,8 @@ architecture is built around "renderers cannot do anything the main process has 
   file is made and once it is written (the stop of the step, read-only and "Suggest only", the switch of the doctor, the privacy of the request and a private session that is on now): a no, or a stop while it
   is written, leaves no file, and only a file that this save made is ever removed. **What this does not promise:** the check for a link and the write are
   two steps, so software running as the same user that swaps the folder between them is not caught, and a Documents folder that is redirected to OneDrive or a network share puts the file there.
-- **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only. The figures that are
+- **The health view of Settings > Doctor is a read for the user, not a step of an agent (UX-14, DO-01).** Its two IPC channels (`doctor:live`, `doctor:check`) are for the settings window only (the dashboard of Settings
+  reads `doctor:live` too, only while the doctor is on). The figures that are
   read every two seconds come from the runtime of Beekeeper (no helper is started); the check runs the same two helpers and rules as a task's, makes no offer, and one check runs at a time. Both are refused while
   the doctor is off or Guardian's permission for what runs on this PC is Never, asked again when a check is back; with Ask the user's click is the yes. Nothing is stored, audited or sent. The emergency stop ends a
   check as it ends a task's (Esc in the bar, or Settings > Guardian > Stop now).

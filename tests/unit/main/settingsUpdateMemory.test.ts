@@ -190,6 +190,15 @@ describe('settings:update, over the real store of the settings', () => {
     expect(await call({ voice: { liveConversation: true } })).toBe(view);
   });
 
+  // GU-01: a microphone that was switched off and comes back on at the next start listens again.
+  it('holds the microphone switched off to the same, and not switched on', async () => {
+    const { settings } = blockedStore();
+    const { call, view } = register(settings);
+    await expect(call({ voice: { microphoneAllowed: false } })).rejects.toThrow(NOT_SAVED);
+    expect(settings.get().voice.microphoneAllowed).toBe(false);
+    expect(await call({ voice: { microphoneAllowed: true } })).toBe(view);
+  });
+
   it('does not wait for the disk, or say that anything is wrong, for a change of anything else', async () => {
     const { settings } = blockedStore();
     const { call, view } = register(settings);

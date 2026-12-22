@@ -98,10 +98,18 @@ describe('a model made from a preset', () => {
       'openai',
       'other',
     ]);
-    expect(placeOf({ baseUrl: PROVIDER_PRESETS[0]?.baseUrl ?? '' })).toBe('this-pc');
-    expect(placeOf({ baseUrl: PROVIDER_PRESETS[1]?.baseUrl ?? '' })).toBe('this-pc');
-    expect(placeOf({ baseUrl: PROVIDER_PRESETS[2]?.baseUrl ?? '' })).toBe('cloud');
-    expect(placeOf({ baseUrl: PROVIDER_PRESETS[3]?.baseUrl ?? '' })).toBe('cloud');
+    expect(placeOf({ baseUrl: PROVIDER_PRESETS[0]?.baseUrl ?? '', model: 'llama3.2' })).toBe(
+      'this-pc',
+    );
+    expect(placeOf({ baseUrl: PROVIDER_PRESETS[1]?.baseUrl ?? '', model: '' })).toBe('this-pc');
+    expect(placeOf({ baseUrl: PROVIDER_PRESETS[2]?.baseUrl ?? '', model: '' })).toBe('cloud');
+    expect(placeOf({ baseUrl: PROVIDER_PRESETS[3]?.baseUrl ?? '', model: '' })).toBe('cloud');
+  });
+
+  it('describes as in the cloud a model that the Ollama of this PC only passes on there', () => {
+    const baseUrl = PROVIDER_PRESETS[0]?.baseUrl ?? '';
+    expect(placeOf({ baseUrl, model: 'deepseek-v3.1:671b-cloud' })).toBe('cloud');
+    expect(whatIsMissing({ baseUrl, enabled: true }, null)).toBeNull();
   });
 });
 

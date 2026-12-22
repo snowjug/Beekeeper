@@ -146,9 +146,10 @@ export class UsageCounters implements UsageService {
       if (view.state !== 'ready') return null;
       const kept = keptAppFor(view.value.prefs, query);
       if (kept === null) return null;
-      // Two programs that share the key and the kind of the app that was kept (two shortcuts of one name) are not told apart by what was kept: the user is asked which.
+      // Two programs that share the key and the kind of the app that was kept (two shortcuts of one name, though the list of apps may hold only one of them) are not told apart by what was kept: the user is asked which.
       const named = choices.filter(({ app }) => app.key === kept.key && app.kind === kept.kind);
-      return named.length === 1 ? (named[0] ?? null) : null;
+      const [only] = named;
+      return named.length === 1 && only !== undefined && only.app.twin !== true ? only : null;
     } catch (error) {
       // What cannot be read opens nothing of its own accord: the question is asked.
       this.deps.logger.warn(

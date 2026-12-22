@@ -3,6 +3,7 @@ import type { LiveEndReason, LiveErrorKind, LiveUnavailable } from '@shared/ai/l
 
 const UNAVAILABLE: Record<LiveUnavailable, string> = {
   off: 'Live conversation is off.',
+  'mic-off': 'The microphone is off in Settings > Guardian.',
   'no-service': 'Choose a service for live conversation in Settings > Voice.',
   'no-model': 'Type the realtime model for live conversation in Settings > Voice.',
   'bad-address': 'The address of the live service cannot be used (it must be https).',

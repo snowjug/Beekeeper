@@ -116,14 +116,25 @@ function uwpApp(app: StartApp): InstalledApp {
   return { name: app.name, key: normalizeAppName(app.name), kind: 'uwp', target: app.appId };
 }
 
-/** One entry per name: built-ins win over shortcuts, shortcuts over AppUserModelIDs. */
+/**
+ * One entry per name: built-ins win over shortcuts, shortcuts over AppUserModelIDs. The one that is kept is marked a
+ * `twin` when another of its kind and name, leading elsewhere, is left out.
+ */
 export function mergeApps(...groups: ReadonlyArray<readonly InstalledApp[]>): InstalledApp[] {
-  const seen = new Set<string>();
+  const places = new Map<string, number>();
   const merged: InstalledApp[] = [];
   for (const app of groups.flat()) {
-    if (app.key === '' || seen.has(app.key)) continue;
-    seen.add(app.key);
-    merged.push(app);
+    if (app.key === '') continue;
+    const place = places.get(app.key);
+    if (place === undefined) {
+      places.set(app.key, merged.length);
+      merged.push(app);
+      continue;
+    }
+    const kept = merged[place];
+    if (kept?.kind === app.kind && kept.target !== app.target) {
+      merged[place] = { ...kept, twin: true };
+    }
   }
   return merged;
 }

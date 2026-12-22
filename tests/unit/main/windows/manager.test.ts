@@ -34,6 +34,10 @@ const electron = vi.hoisted(() => {
       return this.destroyed;
     }
     destroy(): void {}
+    /** It is destroyed, and its end is told later (`close` tells it). */
+    endLate(): void {
+      this.destroyed = true;
+    }
     /** The process of its page dies. */
     crash(): void {
       const listener = this.listeners.get('render-process-gone') as
@@ -189,6 +193,25 @@ describe('what the pinned screenshots are sent: they are windows of a role that 
 });
 
 describe('a page that is gone', () => {
+  it('keeps the newer window of a role when the end of the older one is told late', () => {
+    const { manager, windowOf } = setup();
+    manager.ensure('assistant');
+    const old = windowOf('assistant');
+    old.finishLoading();
+    old.endLate();
+    manager.ensure('assistant');
+    const fresh = windowOf('assistant');
+    expect(fresh).not.toBe(old);
+    // The new page has not loaded: what it is told waits for it.
+    manager.send('assistant', 'settings:changed', view);
+    expect(fresh.sent).toEqual([]);
+    old.close();
+    expect(manager.get('assistant')).toBe(fresh);
+    expect(manager.roleOf(fresh.webContents as never)).toBe('assistant');
+    fresh.finishLoading();
+    expect(fresh.sent.map((event) => event.channel)).toEqual(['settings:changed']);
+  });
+
   it('is told to whoever asked, when its process dies and when its window is closed', () => {
     const { manager, windowOf } = setup();
     const gone: WindowRole[] = [];

@@ -12,6 +12,8 @@ export interface SecurityOptions {
   logger: Logger;
   /** Whether the user lets Beekeeper use the microphone (Settings > Guardian, GU-01), asked at every request. */
   microphoneAllowed: () => boolean;
+  /** Told of the page that is given the microphone, so that it can be taken back from it whatever it does. */
+  microphoneGranted: (contentsId: number) => void;
 }
 
 export function isTrustedUrl(url: string, devOrigin: string | null): boolean {
@@ -28,16 +30,17 @@ function hardenSession(target: Session, options: SecurityOptions): void {
   const { devOrigin, dev } = options;
 
   // Microphone only, only for our own pages (spec 6: mic active only while listening / wake word), and only while the user allows it (GU-01).
-  target.setPermissionRequestHandler((_contents, permission, callback, details) => {
+  target.setPermissionRequestHandler((contents, permission, callback, details) => {
     const trusted = isTrustedUrl(details.requestingUrl, devOrigin);
     if (permission === 'media') {
       const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
-      callback(
+      const allowed =
         trusted &&
-          options.microphoneAllowed() &&
-          types.length > 0 &&
-          types.every((type) => type === 'audio'),
-      );
+        options.microphoneAllowed() &&
+        types.length > 0 &&
+        types.every((type) => type === 'audio');
+      if (allowed) options.microphoneGranted(contents.id);
+      callback(allowed);
       return;
     }
     callback(trusted && permission === 'clipboard-sanitized-write');

@@ -4,6 +4,7 @@
  * fail); a provider on this PC needs none.
  */
 import {
+  answersOnThisPc,
   isLoopbackUrl,
   originOfAddress,
   safeBaseUrl,
@@ -64,15 +65,15 @@ export function createRegistry(deps: RegistryDeps): Registry {
     if (!provider.enabled) return null;
     const base = safeBaseUrl(provider.baseUrl);
     if (base === null) return null;
-    const local = isLoopbackUrl(base);
     const key = deps.keys.get(llmKeyName(provider.id));
-    if (!local && (key === null || key === '')) return null;
+    // A server on this PC needs no key, though a model that it only passes on to the cloud is not on this PC.
+    if (!isLoopbackUrl(base) && (key === null || key === '')) return null;
     return {
       id: provider.id,
       label: provider.label,
       kind: 'openai-compatible',
       model: provider.model,
-      local,
+      local: answersOnThisPc(base, provider.model),
       tier: provider.tier,
       capabilities: capabilitiesOf(provider),
       price: provider.price,

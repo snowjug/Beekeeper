@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { describeHidden, hideSensitive } from '@main/guardian/mask';
+import { looksSecret } from '@shared/looksSecret';
 
 // The lines of a key are made here and not written out, so that no secret-like literal is committed.
 const DASHES = '-'.repeat(5);
@@ -54,6 +55,24 @@ describe('hideSensitive: card numbers', () => {
 });
 
 describe('hideSensitive: keys, tokens and passwords', () => {
+  it('finds a token whose header holds the start of another one, which base64url may spell', () => {
+    // {"alg":"HS256","x":"xxϞȐ"} is "…4eM-eyJAifQ" in base64url.
+    const header = Buffer.from(JSON.stringify({ alg: 'HS256', x: 'xx\u03de\u0210' })).toString(
+      'base64url',
+    );
+    expect(header).toContain('-eyJ');
+    const payload = Buffer.from(JSON.stringify({ sub: 'someone' })).toString('base64url');
+    const token = `${header}.${payload}.not_a_real_signature`;
+    expect(hideSensitive(`Authorization ${token}`).text).not.toContain(header.slice(0, 20));
+    expect(looksSecret(token)).toBe(true);
+  });
+
+  it('reads a long run of the starts of tokens once, and still finds a token that stands in one', () => {
+    expect(hideSensitive('-eyJ'.repeat(30_000)).count).toBe(0);
+    const jwt = ['eyJ', 'abcdefghij', '.eyJ', 'klmnopqrst', '.signature1'].join('');
+    expect(hideSensitive(`id-${jwt}`).text).toBe('id-[key hidden]');
+  }, 10_000);
+
   it.each([
     ['a private key', `before\n${KEY}\nafter`, 'before\n[key hidden]\nafter'],
     [

@@ -3,6 +3,7 @@ import type { CardIcon } from '@shared/cards';
 
 export type UiIcon =
   | 'close'
+  | 'dashboard'
   | 'send'
   | 'history'
   | 'pin'
@@ -58,6 +59,14 @@ export type UiIcon =
 export type IconName = CardIcon | UiIcon;
 
 const PATHS: Record<IconName, JSX.Element> = {
+  dashboard: (
+    <>
+      <rect x="3.5" y="3.5" width="7.5" height="9" rx="2" />
+      <rect x="13" y="3.5" width="7.5" height="5" rx="2" />
+      <rect x="13" y="11" width="7.5" height="9.5" rx="2" />
+      <rect x="3.5" y="15" width="7.5" height="5.5" rx="2" />
+    </>
+  ),
   app: (
     <>
       <rect x="4" y="4" width="7" height="7" rx="2" />

@@ -150,6 +150,13 @@ describe('looksSecret, a token of a shape that services give', () => {
   const GOOGLE = ['AI', 'za', 'D'.repeat(35)].join('');
   const JWT = ['eyJ', 'abcdefghij', '.eyJ', 'klmnopqrst', '.signature_part-1'].join('');
 
+  it('reads a long run of the starts of tokens once, and still finds a token in it', () => {
+    const run = '-eyJ'.repeat(30_000);
+    const token = ['eyJ', 'abcdefghij', '.eyJ', 'klmnopqrst', '.sig'].join('');
+    expect(looksSecret(run)).toBe(false);
+    expect(looksSecret(`${run.slice(0, 12)} ${token}`)).toBe(true);
+  }, 10_000);
+
   it.each([
     ['an OpenAI key', OPENAI],
     ['a GitHub token', GITHUB],

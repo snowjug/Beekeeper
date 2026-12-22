@@ -1,4 +1,5 @@
 import { failureForLog } from '@shared/failure';
+import type { CircleTranslateResult, TranslateCode, Translator } from '@shared/circle/translate';
 import type { Rect, Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type { CircleSession, OcrResultDto, SmartActionResult } from '@shared/ipc/types';
@@ -22,6 +23,7 @@ import {
   tapSelection,
   type OverlayGeometry,
 } from './mapping';
+import { secretsOfReading, sensitivePieces } from './translation';
 
 /** The slice of Electron's NativeImage the service needs (fakes implement it in unit tests). */
 export interface CircleImage {
@@ -60,6 +62,15 @@ export interface CircleAi {
    */
   canAskAboutImage(): boolean;
   askAboutImage(request: VisionRequest, signal: AbortSignal, emit: VisionEmit): Promise<void>;
+  /** The model that would translate (VI-01), or null when none can answer. */
+  translator(): Translator | null;
+  /** Translates pieces of text into a language. What goes wrong is in the result: it never rejects. */
+  translate(
+    pieces: readonly string[],
+    language: TranslateCode,
+    signal: AbortSignal,
+    options: { onThisPc: boolean },
+  ): Promise<CircleTranslateResult>;
 }
 
 export interface CircleServiceDeps {
@@ -68,6 +79,8 @@ export interface CircleServiceDeps {
   actions: CircleActions;
   ai: CircleAi;
   settings: () => Settings;
+  /** Remembers the language that was picked for translating; what it keeps in a private session is up to it. */
+  keepLanguage: (language: TranslateCode) => void;
   newId: () => string;
   logger: Logger;
 }
@@ -78,10 +91,14 @@ export interface CircleSessionRecord {
   geometry: OverlayGeometry;
   scaleFactor: number;
   display: CircleCapture['display'];
+  /** The model that the overlay was told would translate: a run keeps to it when it is on this PC. */
+  translator: Translator | null;
 }
 
 const JPEG_QUALITY = 90;
 const MAX_TEXT_FOR_URL = 1000;
+/** How many of the readings of a capture are kept to find what must not be sent: a label read once stays one. */
+const KEPT_READINGS = 20;
 
 function assertRect(rect: Rect, geometry: OverlayGeometry): Rect {
   const crop = selectionToCrop(rect, geometry);
@@ -99,6 +116,8 @@ export class CircleService {
   private session: CircleSessionRecord | null = null;
   private ocrAbort: AbortController | null = null;
   private aiAbort: AbortController | null = null;
+  private translateAbort: AbortController | null = null;
+  private readings: Array<OcrResultDto['lines']> = [];
 
   constructor(private readonly deps: CircleServiceDeps) {}
 
@@ -120,6 +139,7 @@ export class CircleService {
       },
       scaleFactor: capture.scaleFactor,
       display: capture.display,
+      translator: this.deps.ai.translator(),
     };
     this.session = record;
     this.deps.store.put(id, capture.image.toJPEG(JPEG_QUALITY), 'image/jpeg');
@@ -136,6 +156,8 @@ export class CircleService {
       display: record.display,
       aiAvailable: this.deps.ai.canAskAboutImage(),
       defaultAction: this.deps.settings().circle.defaultAction,
+      translator: record.translator,
+      translateTo: this.deps.settings().circle.translateTo,
     };
   }
 
@@ -144,8 +166,60 @@ export class CircleService {
     this.ocrAbort?.abort();
     this.ocrAbort = null;
     this.stopAi();
+    this.stopTranslate();
+    this.readings = [];
     if (this.session) this.deps.store.delete(this.session.id);
     this.session = null;
+  }
+
+  /**
+   * Translates the pieces of text of the selection (VI-01). A piece that looks like it holds a password, a key or a card
+   * number, by its own words or by the label beside it in a reading of the capture, is not sent, and keeps its original.
+   * A newer request, and the end of the capture, stop an earlier one.
+   */
+  async translate(
+    sessionId: string,
+    pieces: readonly string[],
+    language: TranslateCode,
+  ): Promise<CircleTranslateResult> {
+    const record = this.require(sessionId);
+    this.stopTranslate();
+    try {
+      this.deps.keepLanguage(language);
+    } catch (error) {
+      this.deps.logger.warn(
+        'The language picked for translating was not kept',
+        failureForLog(error),
+      );
+    }
+    const held = sensitivePieces(pieces, this.readings.flatMap(secretsOfReading));
+    const sent = pieces.filter((_, index) => !held.has(index));
+    if (sent.length === 0) {
+      return {
+        ok: false,
+        message: 'All of it looks like a password, a key or a card number, so nothing was sent.',
+      };
+    }
+    const abort = new AbortController();
+    this.translateAbort = abort;
+    try {
+      const result = await this.deps.ai.translate(sent, language, abort.signal, {
+        onThisPc: record.translator?.local !== false,
+      });
+      if (!result.ok) return result;
+      let next = 0;
+      const translations = pieces.map((_, index) =>
+        held.has(index) ? null : (result.translations[next++] ?? null),
+      );
+      return { ...result, translations, held: held.size };
+    } finally {
+      if (this.translateAbort === abort) this.translateAbort = null;
+    }
+  }
+
+  stopTranslate(): void {
+    this.translateAbort?.abort();
+    this.translateAbort = null;
   }
 
   /** Streams an Azure OpenAI answer about the selection; chunks arrive through `emit`. */
@@ -174,7 +248,9 @@ export class CircleService {
   async recognize(sessionId: string, selection: Rect): Promise<OcrResultDto> {
     const record = this.require(sessionId);
     const crop = assertRect(selection, record.geometry);
-    return this.runOcr(record, crop);
+    const result = await this.runOcr(record, crop);
+    this.remember(record, result);
+    return result;
   }
 
   /** Reads one line around a tap and returns the word (or line) under the pointer. */
@@ -187,6 +263,8 @@ export class CircleService {
     const band = tapBand(point, record.geometry.bounds);
     const crop = assertRect(band, record.geometry);
     const result = await this.runOcr(record, crop);
+    // The whole line around the tap is remembered: the label of a value that is picked stands there.
+    this.remember(record, result);
     const hit = pickTapTarget(result, point);
     if (!hit) return null;
     return {
@@ -268,6 +346,11 @@ export class CircleService {
       });
     }
     return image.toPNG();
+  }
+
+  private remember(record: CircleSessionRecord, reading: OcrResultDto): void {
+    if (this.session !== record) return;
+    this.readings = [...this.readings.slice(1 - KEPT_READINGS), reading.lines];
   }
 
   private cropOf(record: CircleSessionRecord, selection: Rect): CircleImage {

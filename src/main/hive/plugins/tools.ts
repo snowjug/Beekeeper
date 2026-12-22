@@ -137,10 +137,14 @@ export function createPluginTools(deps: PluginToolsDeps): ToolFamily {
         const { plugin, url, digest } = PluginSlots.parse(slots);
         // The user may have been deciding for a while: what was switched off, changed or taken back meanwhile holds.
         if (!enabled()) return failed(ctx, NOT_ON_MESSAGE);
-        const manifest = await store.current(plugin);
-        if (manifest === null || digestOf(manifest) !== digest) return failed(ctx, CHANGED);
+        // Told of before anything is waited for, so that a switch off or a revoke meanwhile reaches it, also when the switch is on again by the time it looks.
         const call = store.calling(plugin);
         try {
+          const manifest = await store.current(plugin);
+          if (!enabled()) return failed(ctx, NOT_ON_MESSAGE);
+          if (call.signal.aborted || manifest === null || digestOf(manifest) !== digest) {
+            return failed(ctx, CHANGED);
+          }
           const got = await fetcher.fetch(url, AbortSignal.any([ctx.signal, call.signal]));
           if (call.signal.aborted) return failed(ctx, CHANGED);
           if (!got.ok) {

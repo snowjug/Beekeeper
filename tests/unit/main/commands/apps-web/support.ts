@@ -90,6 +90,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const openExternal = options.openExternal ?? true;
   const ui = {
     openSettings: vi.fn(),
+    openDashboard: vi.fn(),
     openCircleToSearch: vi.fn(),
     startCapture: vi.fn(),
     openCaptureStudio: vi.fn(),
