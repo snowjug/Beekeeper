@@ -260,6 +260,13 @@ const CASES = [
   '$out.partialAsked = @($script:idsAsked)',
   '$out.partialIds = @($partialList | ForEach-Object { [int]$_.Id })',
   '$script:EventsStopped = $null',
+  // A query that fails after it gave a record has given it (a bad block that was read is told), and the id is not one that was read in full.
+  'function Get-WinEvent { [CmdletBinding()] param($FilterHashtable, $MaxEvents) if ($FilterHashtable.Id -eq 7) { New-FakeRecord 7 2 $d1 $null; throw [System.InvalidOperationException]::new("x") }; return @((New-FakeRecord 11 2 $d2 $null)) }',
+  '$streamList = Read-WatchedEvents @{ Provider = "disk"; Ids = @(7, 11) } $d1 50',
+  '$out.streamIds = @($streamList | ForEach-Object { [int]$_.Id })',
+  '$out.streamStopped = Get-GapCode $script:EventsStopped',
+  '$out.streamReached = @($script:EventsReached)',
+  '$script:EventsStopped = $null',
   // The services (DO-09): what the Service Control Manager says of a service and how the registry says that it is set to start, each as one word of a closed list; anything else is not told.
   '$st = [System.Collections.Generic.List[string]]::new()',
   "foreach ($word in @('Running', 'Stopped', 'Paused', 'StartPending', 'StopPending', 'ContinuePending', 'PausePending', 'running', 'stopped', 'PAUSED', 'startpending', 'Exploded')) { $st.Add($word + ':' + (ConvertTo-ServiceState $word)) }",
@@ -739,6 +746,9 @@ export const HELPER_EXPECTATIONS: ReadonlyArray<{
       expect(out['partialStopped']).toBe('denied');
       expect(out['partialAsked']).toEqual(['7/50', '153/50', '11/50', '52/50']);
       expect(out['partialIds']).toEqual([7, 11]);
+      expect(out['streamIds']).toEqual([7, 11]);
+      expect(out['streamStopped']).toBe('failed');
+      expect(out['streamReached']).toEqual([11]);
     },
   },
   {
