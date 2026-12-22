@@ -252,6 +252,8 @@ export type ConfirmAction =
   | 'force-close'
   /** Files of the user's folders are moved (sorted, or put back where they were); the card says how many. */
   | 'file-changes'
+  /** Copies of files are moved to the Recycle Bin; the card says how many. */
+  | 'remove-copies'
   /** What the clipboard history kept is forgotten (all of it, the files too); the card says how many items. */
   | 'clipboard-history'
   /** A workspace is started, or one that is kept is replaced by the windows that are open; the card says which, and what it opens or holds. */

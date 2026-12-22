@@ -75,6 +75,7 @@ import { createDiskFileOps } from './hive/tools/files/changes/disk';
 import { fileChangesAudit } from './hive/tools/files/changes/auditNotes';
 import { emptyJournal, parseJournalFile } from './hive/tools/files/changes/journal';
 import type { JournalFile } from './hive/tools/files/changes/types';
+import { createDiskHashes } from './hive/tools/files/duplicates/hashDisk';
 import { createDoctor } from './doctor';
 import { taskScope } from './hive/doctor/proposals';
 import { createStepReviewer } from './hive/agents/reviewer';
@@ -135,7 +136,7 @@ import { createClipboardForeground } from './system/clipboardForeground';
 import { createDiskSealedFiles } from './system/clipboardFiles';
 import { createLazyClipboardProbe } from './system/clipboardProbe';
 import { createElectronClipboardText } from './system/clipboardText.electron';
-import { createLazyDrivePort } from './system/drives';
+import { createLazyDrivePort, createLazyFixedDrives } from './system/drives';
 import { createLazyFileFlagsPort } from './system/fileFlags';
 import { createLazyHandlerPort } from './system/handlers';
 import { createInputRelease } from './system/inputRelease';
@@ -143,6 +144,7 @@ import { createElectronMonitors } from './system/monitors.electron';
 import { createLazyNoReplaceMove } from './system/noReplaceMove';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
+import { createElectronTrash } from './system/trash.electron';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyWindowProbe } from './system/windowProbe';
 import { readTaskbarTheme, TrayController } from './tray';
@@ -970,6 +972,12 @@ export function bootstrap(mainDir: string): AppContext {
         const timer = setInterval(run, ms);
         timer.unref();
         return () => clearInterval(timer);
+      },
+      // Finding and removing copies (Settings > Tools, off until the user turns it on): hashes read from the disk, the Recycle Bin of Windows (which Electron never passes over), fixed drives only.
+      copies: {
+        hashes: createDiskHashes(),
+        trash: createElectronTrash(),
+        isFixed: createLazyFixedDrives(),
       },
     },
     // The smart clipboard history (Settings > Tools, off until the user turns it on). It asks Windows about the clipboard without opening it (who put a copy there, and whether the program says that it is not to be
