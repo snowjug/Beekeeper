@@ -121,6 +121,59 @@ describe('a shell that a workspace names, over the real list of apps', () => {
   );
 });
 
+describe('the consoles of Windows, which all run in "mmc", over the real list of apps', () => {
+  const SERVICES = 'C:\\Windows\\System32\\services.msc';
+
+  it('moves no window of mmc for Device Manager, Event Viewer or a shortcut to a console, in one workspace with different places: a window of one is not told from that of another', async () => {
+    const spawned = vi.fn<SpawnDetachedFn>(() => Promise.resolve());
+    const link = `${MENU}\\Services.lnk`;
+    const api = createAppsApi({
+      runner: fakeRunner(() => []).runner,
+      exec: fakeExec().exec,
+      spawnDetached: spawned,
+      fs: createMemoryFs([
+        link,
+        SERVICES,
+        'C:\\Windows\\System32\\devmgmt.msc',
+        'C:\\Windows\\System32\\eventvwr.msc',
+      ]),
+      env: ENV,
+      paths: PATHS,
+      logger: silentLogger,
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+      selfPid: 4242,
+      readShortcut: (path) => (path === link ? SERVICES : null),
+      programForFile: () => Promise.resolve('mmc'),
+    });
+    const ports: OpenPorts = {
+      findApps: (query, limit) => api.findApps(query, limit),
+      findAppsByProgram: (program, limit) => api.findAppsByProgram(program, limit),
+      launchApp: (app, signal, lastLook) => api.launchApp(app, signal, lastLook),
+      openFile: () => Promise.resolve({ ok: true, value: true }),
+      openUrl: () => Promise.resolve(true),
+    };
+    const consoles = workspace('Admin', [
+      { kind: 'app', app: 'Device Manager', slot: 'left' },
+      { kind: 'app', app: 'Event Viewer', slot: 'right' },
+      { kind: 'app', app: 'Services', slot: 'top' },
+    ]);
+    // Event Viewer is open before the workspace is started.
+    const world = workspacesWorld({
+      workspaces: [consoles],
+      windows: [listed('1', 'mmc.exe', undefined, { title: 'Event Viewer' })],
+    });
+    const started = await world.service.start(idOf(1), ports, world.signal);
+    expect(started).toMatchObject({
+      ok: true,
+      items: [{ result: 'opened' }, { result: 'opened' }, { result: 'opened' }],
+      slots: [{ result: 'no-window' }, { result: 'no-window' }, { result: 'no-window' }],
+    });
+    expect(spawned).toHaveBeenCalledTimes(3);
+    expect(world.windows?.placer.placed).toEqual([]);
+  });
+});
+
 describe('the workspace that the windows on the screen make, over the real list of apps', () => {
   const left = snapRect(FULL.work, 'left');
   const right = snapRect(FULL.work, 'right');

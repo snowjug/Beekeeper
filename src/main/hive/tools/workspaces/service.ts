@@ -248,6 +248,9 @@ async function appNamed(
 const tellsProgram = (app: InstalledAppRef): app is InstalledAppRef & { program: string } =>
   typeof app.program === 'string' && app.program !== '';
 
+/** The programs in whose windows many apps show: the consoles of Windows all run in "mmc", and a window of it is not told from that of another console. */
+const SHARED_BY_MANY: ReadonlySet<string> = new Set(['mmc']);
+
 /** Whether two apps are the same: what an app is started by (the file of a shortcut, the package of a packaged app, the file of a built-in app) names one. */
 const sameApp = (one: InstalledAppRef, other: InstalledAppRef): boolean =>
   one.target === other.target;
@@ -448,12 +451,14 @@ export function createWorkspaces(deps: WorkspacesDeps): Workspaces {
 
   /**
    * The program by which the windows of an app that was started are found, as the name of its file: the one that the app says (where its shortcut leads, the file that a built-in app shows its windows as),
-   * else the name that the workspace holds (a program that was seen in a window is kept by that name, and a name that is the name of a program is that program).
+   * else the name that the workspace holds (a program that was seen in a window is kept by that name, and a name that is the name of a program is that program). A program that many apps share is no way to
+   * find the window of one of them, so the name is all there is then, and no window is moved for it.
    */
   const programOf = (
     app: InstalledAppRef,
     item: Extract<WorkspaceItem, { kind: 'app' }>,
-  ): string => (tellsProgram(app) ? app.program : shownApp(item.app));
+  ): string =>
+    tellsProgram(app) && !SHARED_BY_MANY.has(app.program) ? app.program : shownApp(item.app);
 
   async function openItem(
     item: WorkspaceItem,
