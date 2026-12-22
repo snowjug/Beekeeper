@@ -194,6 +194,9 @@ const COPY_SETTLE_MS = 100;
 /** The words that are to go: of the clipboard or of an item, or copied from the selection of a window. */
 type Taken = { ok: true; text: string; sequence: number | null; window?: ProbedWindow };
 
+/** What a request was made in: whether a private session was on, and which one (counted by their ends). */
+type Asked = { private: boolean; session: number };
+
 const refused = (
   reason: TransferRefusal,
   more: { detail?: string; app?: string } = {},
@@ -273,10 +276,15 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
     return verdict.allowed ? null : refused('denied', { detail: verdict.message, app });
   }
 
-  /** False is that the log could not be written. */
-  function log(note: TransferNote): boolean {
+  /** A private session ended since the request was made, the one that it was made in or one that began after: nothing that it asked is used any more. */
+  const over = (asked: Asked): boolean =>
+    session !== asked.session || (asked.private && !deps.isPrivate());
+
+  /** False is that the log could not be written. A note of a request that was private at any time has no words. */
+  function log(note: TransferNote, asked: Asked): boolean {
+    const privately = asked.private || deps.isPrivate() || session !== asked.session;
     try {
-      return deps.audit(deps.isPrivate() ? { ...note, private: true } : note);
+      return deps.audit(privately ? { ...note, private: true } : note);
     } catch {
       return false;
     }
@@ -286,6 +294,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   async function copyFrom(
     window: ProbedWindow,
     signal: AbortSignal,
+    asked: Asked,
   ): Promise<{ ok: true; text: string; sequence: number } | TransferRefused> {
     const app = programOf(window);
     // The module of the clipboard is loaded at its first question, which it cannot answer yet: it is loaded before the changes are counted.
@@ -302,6 +311,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         const front = deps.windows.foregroundNow?.() ?? null;
         return (
           !signal.aborted &&
+          !over(asked) &&
           deps.enabled() &&
           front !== null &&
           isSame(front, window) &&
@@ -310,7 +320,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       });
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return refused(outcome.reason, { app });
-        return refused(signal.aborted ? 'stopped' : 'moved', { app });
+        if (signal.aborted) return refused('stopped');
+        return over(asked) ? refused('session-ended') : refused('moved', { app });
       }
       // The program answers the keys in its own time.
       for (let waited = 0; deps.probe.sequence() === before; waited += COPY_POLL_MS) {
@@ -319,6 +330,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         await sleep(COPY_POLL_MS);
       }
       await sleep(COPY_SETTLE_MS);
+      // A stop, or the end of a private session, while the copy was waited for: it is not read.
+      if (signal.aborted) return refused('stopped');
+      if (over(asked)) return refused('session-ended');
       const copy = await readCurrentCopy(deps);
       if (!copy.ok) return refused(copy.reason, { app });
       // The copy that came is the one of the program that Ctrl+C was pressed in.
@@ -336,6 +350,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   async function selection(
     from: string | null,
     signal: AbortSignal,
+    asked: Asked,
   ): Promise<{ ok: true; text: string; sequence: number; window: ProbedWindow } | TransferRefused> {
     let window: ProbedWindow;
     if (from === null) {
@@ -351,9 +366,10 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
     const held = mayCopyFrom(window);
     if (held !== null) return held;
     if (deps.windows.blocksInput(window)) return refused('elevated', { app });
-    if (!log({ phase: 'begin', app, chars: 0, copy: true })) return refused('no-record');
-    const taken = await copyFrom(window, signal);
-    log({ phase: 'end', app, chars: taken.ok ? taken.text.length : 0, copy: true, ok: taken.ok });
+    if (!log({ phase: 'begin', app, chars: 0, copy: true }, asked)) return refused('no-record');
+    const taken = await copyFrom(window, signal, asked);
+    const chars = taken.ok ? taken.text.length : 0;
+    log({ phase: 'end', app, chars, copy: true, ok: taken.ok }, asked);
     return taken.ok ? { ...taken, window } : taken;
   }
 
@@ -388,10 +404,11 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
 
     async prepare(name, source, signal) {
       if (!deps.enabled()) return refused('off');
-      const privately = deps.isPrivate();
-      const began = session;
+      const asked: Asked = { private: deps.isPrivate(), session };
       const got: Taken | TransferRefused =
-        source.kind === 'selection' ? await selection(source.from, signal) : await read(source);
+        source.kind === 'selection'
+          ? await selection(source.from, signal, asked)
+          : await read(source);
       if (!got.ok) return got;
       const checked = checkCopyText(got.text);
       if ('why' in checked) return refused(checked.why);
@@ -402,6 +419,9 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       if (!found.ok) return found;
       const held = hold(found.window, got.text);
       if ('ok' in held) return held;
+      // Stopped, or a private session ended, while the copy was made and the window was looked for: nothing is asked then.
+      if (signal.aborted) return refused('stopped');
+      if (over(asked)) return refused('session-ended');
       return {
         ok: true,
         prepared: {
@@ -412,8 +432,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
           window: found.window,
           ...(copiedIn === undefined ? {} : { from: programOf(copiedIn) }),
           warnings: held,
-          private: privately,
-          session: began,
+          private: asked.private || deps.isPrivate(),
+          session: asked.session,
         },
       };
     },

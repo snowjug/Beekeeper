@@ -1,7 +1,7 @@
 /**
- * Small apps of our own for the checks of TO-18: a window with one box of text, compiled on the spot by the C# compiler of the .NET Framework that every Windows has, so that each has a program name of its
- * own (a script of PowerShell would be a terminal to the rules of pasting). In the `copy` role it copies its text, in `select` it selects it, and in `paste` it writes down what is pasted into it. Once its
- * window is shown it writes an empty `<file>.shown`.
+ * Small apps of our own for the checks on Windows: a window with one box of text, compiled on the spot by the C# compiler of the .NET Framework that every Windows has, so that each has a program name of
+ * its own (a script of PowerShell would be a terminal to the rules of pasting). In the `copy` role it copies its text, in `select` it selects it, and in `paste` it writes down what is pasted into it. Once
+ * its window is shown it writes an empty `<file>.shown`, and `<file>.window` says how the window stands ("Normal 10 20 480 240": state, left, top, width, height) each time it moves or changes.
  */
 import { spawn, spawnSync, type ChildProcess } from 'node:child_process';
 import { once } from 'node:events';
@@ -42,6 +42,14 @@ const SOURCE = [
   '            box.Text = File.ReadAllText(file, Encoding.UTF8);',
   '        }',
   '        form.Controls.Add(box);',
+  '        EventHandler tell = delegate',
+  '        {',
+  '            string where = form.WindowState + " " + form.Left + " " + form.Top + " " + form.Width + " " + form.Height;',
+  '            try { File.WriteAllText(file + ".window", where); } catch (IOException) { }',
+  '        };',
+  '        form.Resize += tell;',
+  '        form.LocationChanged += tell;',
+  '        form.Shown += tell;',
   '        form.Shown += delegate',
   '        {',
   '            form.Activate();',

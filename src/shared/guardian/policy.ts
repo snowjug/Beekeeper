@@ -157,12 +157,13 @@ export const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = {
 };
 
 /**
- * The Control Panel is drawn by File Explorer: a rule that makes things stricter for it holds for a window of File Explorer whose title is a caption of one of its pages, and never for a folder
- * that is not one (c-win 135249 F1). The captions are those of an English Windows.
+ * The Control Panel is drawn by File Explorer: a rule that makes things stricter for it holds for a window of File Explorer whose whole title is a caption of one of its pages (or its path, where the
+ * full path is shown), and never for a folder that only has such words in its name (c-win 135249 F1, c-adv 181305 F5). The captions are those of an English Windows.
  */
 const CONTROL_PANEL_NAMES: ReadonlySet<string> = new Set(['control panel', 'control']);
-const CONTROL_PANEL_CAPTIONS: readonly string[] = [
+const CONTROL_PANEL_CAPTIONS: ReadonlySet<string> = new Set([
   'control panel',
+  'all control panel items',
   'system and security',
   'network and internet',
   'network and sharing center',
@@ -178,7 +179,11 @@ const CONTROL_PANEL_CAPTIONS: readonly string[] = [
   'windows defender firewall',
   'administrative tools',
   'windows tools',
-];
+]);
+const isControlPanel = (title: string): boolean => {
+  const caption = title.replace(/\s+-\s+file explorer$/, '').trim();
+  return CONTROL_PANEL_CAPTIONS.has(caption) || caption.startsWith('control panel\\');
+};
 
 /**
  * The most restrictive rule that matches the window, or null when none does. A rule with a title
@@ -200,10 +205,7 @@ export function matchAppAccess(
   // Both the title and the words of the rule are read as a person reads them: a hidden character, a full-width
   // letter or an accent on a letter cannot make a window look like another one than it is.
   const title = target.title === undefined ? undefined : asMatched(target.title).toLowerCase();
-  const controlPanel =
-    names.has('explorer') &&
-    title !== undefined &&
-    CONTROL_PANEL_CAPTIONS.some((caption) => title.includes(caption));
+  const controlPanel = names.has('explorer') && title !== undefined && isControlPanel(title);
   let strictest: AppAccess | null = null;
   for (const rule of rules) {
     const app = normalizeAppName(rule.app);

@@ -132,19 +132,19 @@ export class FakeDisk implements ProjectDisk {
     return this.open(path);
   }
 
-  /** As ReplaceFileW: the file at `from` takes the place of the one at `to`, which must be there. */
-  replace(from: string, to: string, proceed: () => boolean): Promise<PlaceResult> {
+  /** As ReplaceFileW: the file at `from` takes the place of the one at `to`, which must be there and is left at `backup`. */
+  replace(from: string, to: string, backup: string, proceed: () => boolean): Promise<PlaceResult> {
     this.trace('replace', to);
-    return Promise.resolve(this.place(from, to, proceed, true));
+    return Promise.resolve(this.place(from, to, proceed, backup));
   }
 
   /** As MoveFileExW with no flag: only where nothing is. */
   createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult> {
     this.trace('createOnly', to);
-    return Promise.resolve(this.place(from, to, proceed, false));
+    return Promise.resolve(this.place(from, to, proceed));
   }
 
-  private place(from: string, to: string, proceed: () => boolean, over: boolean): PlaceResult {
+  private place(from: string, to: string, proceed: () => boolean, backup?: string): PlaceResult {
     if (!proceed()) return 'held';
     const source = this.follow(win32.dirname(from), true);
     const target = this.follow(win32.dirname(to), true);
@@ -152,8 +152,13 @@ export class FakeDisk implements ProjectDisk {
     const moved = source.children.get(win32.basename(from).toLowerCase());
     if (moved === undefined) return 'failed';
     const there = target.children.get(win32.basename(to).toLowerCase());
-    if (!over && there !== undefined) return 'exists';
-    if (over && there?.node.kind !== 'file') return 'failed';
+    if (backup === undefined && there !== undefined) return 'exists';
+    if (backup !== undefined) {
+      const beside = this.follow(win32.dirname(backup), true);
+      if (there?.node.kind !== 'file' || beside?.kind !== 'folder') return 'failed';
+      const name = win32.basename(backup);
+      beside.children.set(name.toLowerCase(), { name, node: there.node });
+    }
     source.children.delete(win32.basename(from).toLowerCase());
     const name = there?.name ?? win32.basename(to);
     target.children.set(name.toLowerCase(), { name, node: moved.node });

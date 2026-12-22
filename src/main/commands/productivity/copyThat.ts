@@ -93,12 +93,16 @@ export const copyThatCommand = defineCommand<CopySlots>({
     }
     return {
       cards: [
-        statusCard(ctx, {
-          tone: 'success',
-          icon: 'copy',
-          title: 'Copied to clipboard',
-          detail: snippet(answer, PREVIEW_LENGTH),
-        }),
+        {
+          ...statusCard(ctx, {
+            tone: 'success',
+            icon: 'copy',
+            title: 'Copied to clipboard',
+            detail: snippet(answer, PREVIEW_LENGTH),
+          }),
+          // The history keeps no word of what was copied: the answer may be of something that is not kept (what was copied, a document).
+          summary: 'Copied the last answer',
+        },
       ],
       speech: 'Copied to clipboard',
       autoCloseMs: 1200,

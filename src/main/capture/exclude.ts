@@ -69,9 +69,14 @@ function boxesOf(parts: readonly PixelRect[], frame: PixelRect, picture: Picture
 }
 
 async function windowsNow(rules: CaptureRules): Promise<readonly ProbedWindow[]> {
+  const signal = AbortSignal.timeout(LIST_MS);
+  // The signal ends a probe that looks at it; the race ends the wait for one that does not.
+  const late = new Promise<never>((_resolve, reject) => {
+    signal.addEventListener('abort', () => reject(signal.reason as Error), { once: true });
+  });
   let windows: readonly ProbedWindow[] | null;
   try {
-    windows = await rules.windows(AbortSignal.timeout(LIST_MS));
+    windows = await Promise.race([rules.windows(signal), late]);
   } catch (error) {
     throw new CaptureNotChecked({ cause: error });
   }

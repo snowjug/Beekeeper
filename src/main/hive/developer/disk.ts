@@ -47,8 +47,11 @@ export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
 
 /** What puts the file of a change in its place, handed in by `app.ts` from the adapter of the system layer. Never rejects; `proceed` is asked right before the call of Windows. */
 export interface ProjectMoves {
-  /** Puts the file at `from` in the place of the one at `to`, which keeps its permissions and attributes. */
-  replace(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
+  /**
+   * Puts the file at `from` in the place of the one at `to`, which keeps its permissions and attributes; the file that was at `to` is left at `backup`, which the caller looks at before it takes it
+   * away.
+   */
+  replace(from: string, to: string, backup: string, proceed: () => boolean): Promise<PlaceResult>;
   /** Moves the file at `from` to `to` only where nothing is. */
   createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
 }
@@ -176,7 +179,7 @@ export function createNodeProjectDisk(
     open: async (path) => fileOf(await node.open(path, 'r')),
     create: async (path) => fileOf(await node.open(path, 'wx+')),
     unlink: (path) => node.unlink(path),
-    replace: (from, to, proceed) => moves.replace(from, to, proceed),
+    replace: (from, to, backup, proceed) => moves.replace(from, to, backup, proceed),
     createOnly: (from, to, proceed) => moves.createOnly(from, to, proceed),
   };
 }

@@ -145,6 +145,83 @@ test.describe('assistant bar', () => {
     }
   });
 
+  test('[TO-10] [TO-16] puts the window of a named program on the left half and back, and keeps it away while focus is on', async () => {
+    test.skip(process.platform !== 'win32', 'The program that is arranged is compiled by Windows.');
+    const apps = buildBoxApps(['bkverifyfrom']);
+    const box = apps.file('window.txt');
+    const second = apps.file('second.txt');
+    writeFileSync(box, '', 'utf8');
+    writeFileSync(second, '', 'utf8');
+    const launched = await launchApp({
+      settings: { tools: { windows: true, focus: true, focusApps: ['bkverifyfrom'] } },
+    });
+    const where = (file = box) => {
+      const [state = '', left, top, width, height] = existsSync(`${file}.window`)
+        ? readFileSync(`${file}.window`, 'utf8').split(' ')
+        : [];
+      return {
+        state,
+        left: Number(left),
+        top: Number(top),
+        width: Number(width),
+        height: Number(height),
+      };
+    };
+    const ask = async (text: string) => {
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill(text);
+      await input.press('Enter');
+      return page;
+    };
+    try {
+      apps.start('bkverifyfrom', 'beekeeper e2e window', 'paste', box);
+      await expect.poll(() => existsSync(`${box}.shown`), { timeout: 30_000 }).toBe(true);
+      const before = where();
+      // The monitor that the window is on, which is not the primary one everywhere.
+      const area = await launched.app.evaluate(
+        ({ screen }, at) => screen.getDisplayNearestPoint(at).workArea,
+        {
+          x: Math.round(before.left + before.width / 2),
+          y: Math.round(before.top + before.height / 2),
+        },
+      );
+      await ask('snap bkverifyfrom to the left');
+      // The frame that is seen lands on the half: around it a window of Windows has a border that is not seen.
+      await expect
+        .poll(() => {
+          const { left, width } = where();
+          return Math.abs(left - area.x) <= 16 && Math.abs(width - area.width / 2) <= 24;
+        })
+        .toBe(true);
+      await ask('put my windows back');
+      await expect
+        .poll(() => {
+          const { state, left, width } = where();
+          return (
+            state === 'Normal' &&
+            Math.abs(left - before.left) <= 2 &&
+            Math.abs(width - before.width) <= 2
+          );
+        })
+        .toBe(true);
+      await ask('start focus mode');
+      await expect.poll(() => where().state).toBe('Minimized');
+      const page = await ask('end focus');
+      await expect(page.getByText('Focus ended')).toBeVisible();
+      // Beekeeper does not bring windows back: it stays where focus put it, and a window of the program that opens now is left alone.
+      expect(where().state).toBe('Minimized');
+      apps.start('bkverifyfrom', 'beekeeper e2e second window', 'paste', second);
+      await expect.poll(() => existsSync(`${second}.shown`), { timeout: 30_000 }).toBe(true);
+      // While it was on, focus looked every two seconds.
+      await sleep(5000);
+      expect(where(second).state).toBe('Normal');
+    } finally {
+      await launched.close();
+      await apps.dispose();
+    }
+  });
+
   test('[UX-15] the History says how the task of a saved request went, and can show the tasks alone', async () => {
     const userData = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-'));
     writeFileSync(

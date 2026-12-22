@@ -9,6 +9,7 @@ import {
   MAX_FONT,
   MIN_FONT,
   minimumBoxes,
+  onlyInResults,
   PAD,
   placeBar,
   placeBoxes,
@@ -244,9 +245,7 @@ export function TranslationBar() {
     controller.translationBarPlaced(boxes, placeBar({ width, height }, boxes, viewport));
   }, [controller, shown, boxes]);
   if (!shown || translate.status !== 'done') return null;
-  const band = place?.band;
-  const covered = band ? (boxes ?? []).filter((box) => rectIntersection(box, band)).length : 0;
-  const crowded = translate.hidden ? 0 : (drawn?.crowded ?? 0) + covered;
+  const crowded = translate.hidden ? 0 : onlyInResults(drawn);
   return (
     <div
       ref={bar}
