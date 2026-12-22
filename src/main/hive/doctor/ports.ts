@@ -91,13 +91,17 @@ export interface ReportStore {
   folder(): string;
   /** The folder is on a network drive (a letter that is mapped to a share), as far as is known. */
   remote?(): boolean;
-  /** Finds out in the background what kind of drive the folder is on now, for `remote`: a report is asked about at once, with no time to find out then. */
-  look?(): void;
   /**
-   * Writes a new report with this name, or with a number after it when there is one of that name already: it never replaces a file. Returns the full path of what it wrote, or null
-   * when it was not allowed to write (the guard said no, or the step was stopped): nothing is left then. Rejects with `ReportStays` when a file that was not to be kept could not be removed.
+   * Finds out where Documents is now and what kind of drive that is, for the question about a report: it is made at once, with no time to find out then, so a check
+   * waits for this. Never rejects.
    */
-  save(name: string, text: string, guard: ReportGuard): Promise<string | null>;
+  look?(): Promise<void>;
+  /**
+   * Writes a new report with this name into `folder`, the one that the question about it named (or `folder()`), or with a number after it when there is one of that name already:
+   * it never replaces a file. Returns the full path of what it wrote, or null when it was not allowed to write (the guard said no, or the step was stopped): nothing is left then.
+   * Rejects with `ReportStays` when a file that was not to be kept could not be removed.
+   */
+  save(name: string, text: string, guard: ReportGuard, folder?: string): Promise<string | null>;
 }
 
 /** What the doctor will not do to a program: a part of Windows, of its security, or of Beekeeper. */
