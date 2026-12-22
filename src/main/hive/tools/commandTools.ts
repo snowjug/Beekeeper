@@ -684,6 +684,8 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It gives the words of one document of the user to the model that the settings and a click of the user choose, and shows the summary to the user only: a task is not given what a document says this way.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
+  'clipboard-writing':
+    'It gives what the user copied to the model that the settings and a click of the user choose, and shows the answer to the user only: what was copied is private text, and a task is not given it this way.',
   'arrange-windows':
     'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
   workspace:

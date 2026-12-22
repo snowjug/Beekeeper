@@ -17,6 +17,8 @@ export interface ClipboardProbe {
    * `CanUploadToCloudClipboard` is there (what they hold is not read: a copy that names one of them is left alone, whatever it says). Null when it cannot be told.
    */
   excluded(): boolean | null;
+  /** Resolves once the questions above can be answered (the native module loads at the first one): what is asked on demand waits for it. Never rejects. Absent: they can be answered at once. */
+  ready?(): Promise<void>;
 }
 
 /** The text of the clipboard. Electron's clipboard is asynchronous, and either call can reject (another program has the clipboard open). */

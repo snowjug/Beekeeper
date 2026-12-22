@@ -277,6 +277,14 @@ const PHRASES: Record<string, readonly string[]> = {
     'pin clipboard item 3',
     'clear my clipboard history',
   ],
+  // What was copied, summarized, rewritten or translated: the words name the clipboard or an item of its list (tried in tests/unit/main/commands/tools/clipboardWriting.test.ts).
+  'clipboard-writing': [
+    'summarize my clipboard',
+    'make what i copied more polite',
+    'fix the grammar of my clipboard',
+    'translate my clipboard into hindi',
+    'translate clipboard item 2 into spanish',
+  ],
   // Arranging windows: "this window" is the one that was in front when the bar was opened (tried in tests/unit/main/commands/tools/arrangeWindows.test.ts).
   'arrange-windows': [
     'snap this window left',
