@@ -370,6 +370,9 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   one that is under way), and the check of the network never makes them. It is there only for a request about the connection (what you say to the request, or a saved workflow that you run): no other
   request can ask the internet, whatever was allowed before (review c-sec 170311 F1). See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
   real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+- **A task that goes on does not give the model again what the PC doctor has forgotten (review c-sec 211358 F1).** The doctor forgets what it found after half an hour, and when it is switched off, but a task that
+  waited for you (or was paused) still held the answers of its checks in the conversation that it sends to the model. Now, before every request, what is over is taken out of that conversation, with what the
+  model said or asked after it, and the report of a bee that was made from it is treated the same way (and is not handed to another bee after). What you said, and how each step ended, stay.
 - **The check of the system log keeps what it read when its time runs out or a query fails (DO-05, review c-cor F1).** A drive that had a bad block was told as nothing when a later id of the same provider could not
   be asked in time, because the whole provider was thrown away. Now what was read of the ids that were reached is told, the provider is named as one that was not read in full (with the word for why: it took too
   long, or Windows did not allow it), and what was counted is told as "at least"; a query that fails costs only its own id.

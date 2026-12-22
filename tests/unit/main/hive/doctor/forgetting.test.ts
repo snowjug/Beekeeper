@@ -1,0 +1,322 @@
+/**
+ * What the doctor found is not given to a model again once the doctor has forgotten it (c-sec 211358 F1): when it was switched off since, and half an hour after the check. A task that goes on
+ * after that (it was waiting for an answer, or paused) has its conversation cleared of it, and of what the model said or asked after it; what the user said, and how each step ended, stay.
+ */
+import { describe, expect, it } from 'vitest';
+import type { ChatMessage, ChatRequest } from '@main/ai/chat';
+import type { RunEvent } from '@main/ai/fallback';
+import type { GuardTask } from '@main/guardian/gate';
+import { TaskTree } from '@main/guardian/tree';
+import { createDoctorTools } from '@main/hive/doctor/tools';
+import {
+  Forgettable,
+  FORGOTTEN_RESULT,
+  FORGOTTEN_SAID,
+  forgottenWords,
+} from '@main/hive/queen/forgetting';
+import { runPlan } from '@main/hive/queen/planner';
+import { Toolbox } from '@main/hive/tools/toolbox';
+import { createFakeLogger } from '../../commands/helpers';
+import { asks, says, textOf } from '../agents/support/world';
+import { queenWorld } from '../agents/support/queen';
+import { call, done, text } from '../tools/support/queenHarness';
+import { setup, type Setup } from './support';
+import { queenFor, run, toldAfter, toolNames } from './queenSupport';
+
+const MINUTE = 60_000;
+
+/** The whole conversation that a request was given, as one text. */
+const conversation = (messages: readonly ChatMessage[] | undefined): string =>
+  (messages ?? [])
+    .map(
+      (message) =>
+        textOf(message) + (message.role === 'assistant' ? JSON.stringify(message.toolCalls) : ''),
+    )
+    .join('\n');
+
+/** The system message is the planner's own words: what was found is looked for in what followed it. */
+const after = (messages: readonly ChatMessage[] | undefined): string =>
+  conversation(messages?.slice(1));
+
+describe('what the doctor found, in a task that goes on', () => {
+  /** The check of the PC, then an offer is put to the user: what happens while they decide is what the test does; they decline; the model answers. */
+  function scenario(meanwhile: (s: Setup, built: ReturnType<typeof queenFor>) => void) {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('Chrome uses the most memory.'), call('apply_fix', { fix: 'f1' }, 'b'), done],
+      [text('I left it alone.'), done],
+    ]);
+    built.approvals.autoAnswer = null;
+    built.approvals.onAsk = (asked) => {
+      if (asked.prompt.title === 'Close chrome') {
+        meanwhile(s, built);
+        asked.answer('declined');
+      } else {
+        asked.answer('approved');
+      }
+    };
+    return { s, built };
+  }
+
+  it('is given to the model while it is kept', async () => {
+    const { s, built } = scenario((world) => world.clock.advance(29 * MINUTE));
+    await run(built);
+    const last = after(built.requests[2]?.messages);
+    expect(last).toContain('mem.used');
+    expect(last).toContain('Chrome uses the most memory.');
+    expect(last).toContain('Close chrome');
+    expect(s.world.closes).toEqual([]);
+  });
+
+  it.each([
+    ['half an hour after the check', (world: Setup) => world.clock.advance(30 * MINUTE)],
+    [
+      'when the doctor was switched off',
+      (world: Setup, built: ReturnType<typeof queenFor>) => {
+        world.state.enabled = false;
+        built.settings.doctor.enabled = false;
+        world.service.disable();
+      },
+    ],
+    [
+      'when the doctor was switched off and on again',
+      (world: Setup) => {
+        world.service.disable();
+      },
+    ],
+  ] as const)(
+    'is taken out of the conversation %s, with what the model said after it, and the rest stays',
+    async (_name, meanwhile) => {
+      const { built } = scenario(meanwhile);
+      await run(built);
+      const messages = built.requests[2]?.messages;
+      const last = after(messages);
+      expect(last).not.toMatch(/chrome|mem\.used|prog\.|GB|\bf1\b/i);
+      expect(last).toContain('my computer is slow');
+      const tools = messages?.filter((message) => message.role === 'tool');
+      expect(tools?.[0]?.content).toBe(FORGOTTEN_RESULT);
+      // The step that the user said no to came after what was forgotten, and keeps its own words, which are fixed: the model still knows that the user said no.
+      expect(tools?.[1]?.content).toContain('The user said no');
+      const said = messages?.filter((message) => message.role === 'assistant');
+      expect(said?.map((message) => message.content)).toEqual(['', FORGOTTEN_SAID]);
+      expect(said?.[1]?.role === 'assistant' ? said[1].toolCalls : undefined).toEqual([
+        { id: 'b', name: 'apply_fix', arguments: '{}' },
+      ]);
+    },
+  );
+
+  it('keeps what the model says after it was cleared, and clears each check by its own time', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('check_pc', {}, 'a'), done],
+      [text('Chrome is using a lot.'), call('ask_user', { question: 'Go on?' }, 'b'), done],
+      [call('check_events', {}, 'c'), done],
+      [text('Now the events.'), call('ask_user', { question: 'And now?' }, 'd'), done],
+      [text('Without the first check.'), call('ask_user', { question: 'Last?' }, 'e'), done],
+      [text('Done.'), done],
+    ]);
+    let asked = 0;
+    built.queen.manager.onChange((view) => {
+      if (view.question === undefined) return;
+      asked += 1;
+      // Twenty minutes pass at the first question and twenty more at the second: by then the check of the PC is forty minutes old, and the check of the log twenty.
+      if (asked < 3) s.clock.advance(20 * MINUTE);
+      built.queen.manager.answer(view.id, view.questionId ?? 0, `yes ${asked.toString()}`);
+    });
+    await run(built);
+    expect(after(built.requests[3]?.messages)).toContain('mem.used');
+    const fifth = after(built.requests[4]?.messages);
+    expect(fifth).not.toMatch(/mem\.used|Chrome/);
+    expect(fifth).toContain('ev.shutdown');
+    expect(fifth).toContain('yes 2');
+    const sixth = after(built.requests[5]?.messages);
+    expect(sixth).toContain('Without the first check.');
+    expect(sixth).toContain('yes 3');
+  });
+
+  it('is not made again by the executor for a tool that reads nothing of the PC', async () => {
+    const s = setup();
+    const built = queenFor(s, [
+      [call('explain_error', { code: '0x80070005' }, 'a'), done],
+      [text('Access is denied.'), call('ask_user', { question: 'More?' }, 'b'), done],
+      [text('Done.'), done],
+    ]);
+    built.queen.manager.onChange((view) => {
+      if (view.question === undefined) return;
+      s.clock.advance(120 * MINUTE);
+      built.queen.manager.answer(view.id, view.questionId ?? 0, 'no');
+    });
+    await run(built, 'what does error 0x80070005 mean');
+    expect(after(built.requests[2]?.messages)).toContain('ERROR_ACCESS_DENIED');
+    expect(toolNames(built, 2)).toContain('explain_error');
+    expect(toldAfter(built, 1)).toContain('ERROR_ACCESS_DENIED');
+  });
+});
+
+describe('what a bee found with the doctor', () => {
+  const REQUEST = 'My computer is slow, find out why and fix it.';
+  const FOUND = 'Memory is almost full. Chrome uses the most of it (mem.used).';
+
+  function bees(turns: NonNullable<Parameters<typeof queenWorld>[0]>['turns']) {
+    const pc = setup();
+    const w = queenWorld({
+      turns: turns ?? [],
+      autoAnswer: null,
+      families: [createDoctorTools({ service: pc.service, enabled: () => true })],
+    });
+    w.approvals.onAsk = (asked) => {
+      if (asked.prompt.title === 'Close chrome') {
+        pc.clock.advance(31 * MINUTE);
+        asked.answer('declined');
+      } else {
+        asked.answer('approved');
+      }
+    };
+    return { ...w, pc };
+  }
+
+  it('is taken out of the answer of the bee that the Queen was given, when it is over', async () => {
+    const w = bees([
+      asks('delegate', { bee: 'doctor', note: 'Find out why the PC is slow.' }),
+      asks('check_pc', {}),
+      says(FOUND),
+      asks('apply_fix', { fix: 'f1' }),
+      says('I left it alone.'),
+    ]);
+    await w.say(REQUEST);
+    expect(after(w.requests[3]?.messages)).toContain('Chrome uses the most of it');
+    expect(after(w.requests[4]?.messages)).not.toMatch(/chrome|mem\.used/i);
+    expect(after(w.requests[4]?.messages)).toContain(REQUEST);
+  });
+
+  it('is not handed to a bee that is asked for after it was over', async () => {
+    const w = bees([
+      asks('delegate', { bee: 'doctor', note: 'Find out why the PC is slow.' }),
+      asks('check_pc', {}),
+      says(FOUND),
+      asks('apply_fix', { fix: 'f1' }),
+      asks('delegate', { bee: 'scout', note: 'Say what was found.', inputs: ['doctor-1'] }),
+      says('I could not pass it on.'),
+    ]);
+    await w.say(REQUEST);
+    const last = after(w.requests[5]?.messages);
+    expect(last).toContain('What doctor-1 found is forgotten now');
+    expect(last).not.toContain('Chrome uses the most');
+  });
+});
+
+describe('a part of the task handed to a bee with what another bee found', () => {
+  it('has that replaced in the bee conversation when it is due, and keeps what the bee says of it from then on', async () => {
+    const requests: ChatRequest[] = [];
+    let due = false;
+    const model = {
+      async *run(request: ChatRequest): AsyncGenerator<RunEvent> {
+        requests.push(request);
+        await Promise.resolve();
+        // The report is over while the bee works: at its second turn.
+        due = true;
+        yield* requests.length === 1
+          ? [text('It said Chrome.'), call('nothing', {}, 'a'), done]
+          : [text('Done.'), done];
+      },
+    };
+    const task = {
+      taskId: 't',
+      tree: new TaskTree('t'),
+      signal: new AbortController().signal,
+      tainted: false,
+    } as unknown as GuardTask;
+    await runPlan(
+      {
+        model,
+        toolbox: new Toolbox([]),
+        runTool: () =>
+          Promise.resolve({
+            tool: 'x',
+            status: 'done',
+            summary: 'x',
+            observation: 'ok',
+            cards: [],
+          }),
+        newId: () => 'x',
+        logger: createFakeLogger(),
+      },
+      task,
+      {
+        system: 'SYSTEM',
+        instruction: 'find out',
+        briefing: 'Your part. The doctor bee said: Chrome is big.',
+        handedOn: { forget: () => due, instead: 'Your part.' },
+      },
+      { proceed: () => Promise.resolve(true), amendments: () => [], elapsedMs: () => 0 },
+      () => undefined,
+    );
+    expect(requests[0]?.messages[2]?.content).toBe(
+      'Your part. The doctor bee said: Chrome is big.',
+    );
+    expect(requests[1]?.messages[2]?.content).toBe('Your part.');
+    expect(after(requests[1]?.messages)).not.toContain('Chrome');
+  });
+});
+
+describe('what is forgotten', () => {
+  const tool = (content: string): ChatMessage => ({ role: 'tool', toolCallId: 'a', content });
+  const said = (content: string): ChatMessage => ({
+    role: 'assistant',
+    content,
+    toolCalls: [{ id: 'b', name: 'ask_user', arguments: '{"question":"Chrome?"}' }],
+  });
+
+  it('is the message that is due and what the model said after it, once: the calls keep their names, and what was said before stays', () => {
+    let due = false;
+    const forgettable = new Forgettable();
+    const messages: ChatMessage[] = [
+      said('Chrome?'),
+      { role: 'user', content: 'yes' },
+      tool('mem.used'),
+      said(''),
+      said('Chrome is big.'),
+    ];
+    forgettable.add(2, () => due);
+    forgettable.apply(messages);
+    expect(messages[2]).toEqual(tool('mem.used'));
+    due = true;
+    forgettable.apply(messages);
+    expect(messages[0]).toEqual(said('Chrome?'));
+    expect(messages[1]).toEqual({ role: 'user', content: 'yes' });
+    expect(messages[2]).toEqual(tool(FORGOTTEN_RESULT));
+    expect(messages[3]).toEqual({
+      role: 'assistant',
+      content: '',
+      toolCalls: [{ id: 'b', name: 'ask_user', arguments: '{}' }],
+    });
+    expect(messages[4]).toEqual({
+      role: 'assistant',
+      content: FORGOTTEN_SAID,
+      toolCalls: [{ id: 'b', name: 'ask_user', arguments: '{}' }],
+    });
+    // What the model says after it was cleared is its own again.
+    messages.push(said('Fine.'));
+    forgettable.apply(messages);
+    expect(messages.at(-1)).toEqual(said('Fine.'));
+  });
+
+  it('keeps how the step ended in the words that stand in its place, and nothing that it said', () => {
+    for (const status of ['done', 'declined', 'denied', 'refused', 'stopped', 'failed'] as const) {
+      expect(forgottenWords(status), status).toMatch(/forgotten now/);
+      expect(forgottenWords(status), status).not.toMatch(/chrome|mem\.used/i);
+    }
+    expect(forgottenWords('declined')).toContain('The user said no to this step');
+    expect(forgottenWords('denied')).toContain('not allowed');
+    expect(forgottenWords('failed')).toContain('did not work');
+  });
+
+  it('can be the words that hand a part to a bee, replaced by words that hold nothing of it', () => {
+    const forgettable = new Forgettable();
+    const messages: ChatMessage[] = [{ role: 'user', content: 'note and what was found' }];
+    forgettable.add(0, () => true, 'note');
+    forgettable.apply(messages);
+    expect(messages).toEqual([{ role: 'user', content: 'note' }]);
+  });
+});
