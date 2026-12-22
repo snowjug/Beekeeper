@@ -2991,6 +2991,15 @@ feature does (a hidden file and a junction are not read), and asks no model.
 8. The cloud (needs a cloud model, for example Azure): turn **Let a cloud model read what you ask about** on and make the cloud model the preferred one. `summarize budget.docx` asks "Send “budget.docx” to a model in the cloud?", naming the model, the number of characters and the folder; the audit log shows no summary before the press. Press **Send and summarize**: the summary says "in the cloud". With the switch off, or with "Keep questions on this PC" on, the model on this PC is used, or the card says that no model on this PC can summarize it. A file called `passwords.txt` is never offered to the cloud.
 9. Read-only mode (GU-10): a model on this PC still summarizes; a cloud model is refused, and turning read-only mode on after the question and before the press stops the send. In a private session (GU-14) the audit log has no words for a summary; otherwise it has "Summarized N characters of a document with … on this PC" and no file name.
 
+### TO-19: Universal search
+
+Set-up: in Settings > Tools > **Search everything** every place switched on, **Look for files and folders** on, **Start workspaces** on with a workspace called `budget week`, and the clipboard history on. A note ("take a note budget review on friday"), a reminder ("remind me tomorrow to send the budget"), a file `budget.xlsx` in Documents. Nothing of this was run on Windows when it was written.
+
+1. Type `search everything for budget`. A card says how many results there are; the list has the file under **Files**, the note, the reminder, the earlier requests (not the search itself) and the workspace, and says that the clipboard history is not read. Buttons start the workspace and search the clipboard history (press each and check that it does what it says).
+2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
+3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
+4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
+
 ### TO-04: Smart clipboard history
 
 Set-up: the packaged app on a Windows 11 PC with **Remember what I copy** switched on in Settings > Tools (it is off at a fresh install: look first that the page says "The history is off. Nothing is being recorded."

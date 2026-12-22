@@ -124,6 +124,8 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'find-duplicates': fixed('file.list'),
   // It reads one document that the user names. A model in the cloud gets it only after a click, which read-only mode holds back.
   'summarize-document': fixed('file.read'),
+  // It looks in the places that the user chose and changes nothing; what its buttons ask for is asked again by their commands.
+  'search-everything': fixed('file.list'),
 
   'copy-that': fixed('clipboard.write'),
   // Moving, sizing and minimizing windows, and putting them back: every one changes what is on the screen, so read-only mode refuses them before they begin.

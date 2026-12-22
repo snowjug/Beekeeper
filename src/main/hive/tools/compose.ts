@@ -21,6 +21,7 @@ import { createOneAtATime } from './files/oneAtATime';
 import { createFileSearchTools } from './files/tools';
 import { createFileToolsService } from './files/service';
 import { createSummaries, type SummariesDeps } from './files/summaries/engine';
+import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
 import { registerClipboardHandlers } from './clipboard/handlers';
@@ -347,6 +348,12 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       ...(changes === undefined ? {} : { changes: changes.service }),
       ...(changes?.duplicates === undefined ? {} : { duplicates: changes.duplicates }),
       ...(summaries === undefined ? {} : { summaries }),
+      search: createUniversalSearch({
+        settings: deps.settings,
+        files,
+        ...(workspaces === undefined ? {} : { workspaces }),
+        ...(clipboard === undefined ? {} : { clipboard }),
+      }),
       ...(clipboard === undefined ? {} : { clipboard }),
       ...(windows === undefined ? {} : { windows }),
       ...(workspaces === undefined ? {} : { workspaces }),
