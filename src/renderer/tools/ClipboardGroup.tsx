@@ -85,6 +85,8 @@ export function ClipboardGroup() {
   const keep = useToolsSwitch('clipboardKeepOnDisk');
   const { status, unread, retrying, retry, change } = useClipboardStatus(tools.clipboardHistory);
   const holding = useRef<HTMLDivElement>(null);
+  // Whether the last clear could not remove the files: kept by itself, so that it is said even while the state of the history cannot be asked. Once the state is known, main says it.
+  const [clearFailed, setClearFailed] = useState(false);
 
   // The button of "Try again" is gone when the answer comes: the focus goes to the row that it brought back.
   const tryAgain = (): void => {
@@ -98,6 +100,7 @@ export function ClipboardGroup() {
       bridge.invoke('clipboard:clear', { confirm: true }),
     );
     if (result === undefined) return;
+    setClearFailed(!result.diskCleared);
     change((current) => ({ ...current, count: 0, diskProblem: !result.diskCleared }));
     if (unread) void retry();
     showToast({
@@ -108,7 +111,7 @@ export function ClipboardGroup() {
   };
 
   const count = status?.count ?? 0;
-  const problem = status?.diskProblem === true;
+  const problem = status?.diskProblem ?? clearFailed;
   const saveProblem = status?.saveProblem === true;
 
   return (
