@@ -4,7 +4,15 @@ import { allCommands, createCommandEngine } from '@main/commands';
 import { organizeFilesCommand, undoFileChangesCommand } from '@main/commands/tools/organizeFiles';
 import type { ConfirmRequest } from '@main/commands/types';
 import type { LastChange } from '@main/hive/tools/files/changes/engine';
-import { DOCUMENTS, DOWNLOADS } from '../../hive/tools/support/changesHarness';
+import { undoneCard } from '@main/hive/tools/files/changes/present';
+import {
+  changesWorld,
+  DAY,
+  DOCUMENTS,
+  DOWNLOADS,
+  KB,
+  NOW as DISK_NOW,
+} from '../../hive/tools/support/changesHarness';
 import {
   fakeChanges,
   SAMPLE_PLAN,
@@ -98,6 +106,27 @@ describe('the words that ask for a folder to be sorted', () => {
     }
   });
 
+  // c-cor 155459 F4: how to sort, said with "my files", is kept for the folder that is then chosen.
+  it.each([
+    ['organize my files by month', 'month', 'organize my downloads by month'],
+    ['sort my stuff by type and date', 'kind-and-month', 'organize my downloads by type and month'],
+    ['tidy up my folders using my rules', 'rules', 'organize my downloads by my rules'],
+    ['sort my files by type', 'kind', 'organize my downloads by type'],
+  ])(
+    'keeps how to sort, of "%s", in the buttons that ask which folder',
+    async (words, strategy, said) => {
+      const found = matchOf(organizeFilesCommand, words);
+      expect(found?.slots).toEqual({ folder: undefined, strategy });
+      expect(idFor(words)).toBe('organize-files');
+      if (found === null) throw new Error('not matched');
+      const { ctx } = world();
+      const [card] = (await organizeFilesCommand.run(found.slots, ctx)).cards;
+      const button = status(card).actions?.find((action) => action.label === 'Downloads');
+      expect(button).toMatchObject({ type: 'command', text: said });
+      expect(matchOf(organizeFilesCommand, said)?.slots).toEqual({ folder: 'downloads', strategy });
+    },
+  );
+
   it.each([
     'organize my life',
     'sort my notes',
@@ -105,6 +134,7 @@ describe('the words that ask for a folder to be sorted', () => {
     'clean out the trash',
     'organize my downloads and then email the report',
     'organize my downloads by color',
+    'organize my files by color',
     'sort my downloads by',
     'organize',
     'downloads',
@@ -322,7 +352,7 @@ describe('when sorting cannot be done', () => {
 
   it('asks which folder, with a button for each, when the words did not say', async () => {
     const { ctx, plan } = world();
-    const result = await organizeFilesCommand.run({ folder: undefined, strategy: 'kind' }, ctx);
+    const result = await organizeFilesCommand.run({ folder: undefined, strategy: undefined }, ctx);
     const card = status(result.cards[0]);
     expect(card.title).toBe('Which folder should I sort?');
     expect(card.detail).toBe('I can sort Documents, Downloads, Pictures.');
@@ -444,7 +474,7 @@ describe('taking the last sorting back', () => {
     const said = status(request.outcome?.());
     expect(said).toMatchObject({ tone: 'success', title: 'Put back 5 files' });
     expect(said.detail).toBe(
-      '2 files stayed where they are: changed since, not there any more, or the old place is taken.',
+      '2 files stayed where they are: changed since, or not there any more.',
     );
   });
 
@@ -515,6 +545,71 @@ describe('taking the last sorting back', () => {
     const said = status(request.outcome?.());
     expect(said.title).toBe(title);
     expect(JSON.stringify(said)).not.toContain('D:');
+  });
+
+  // c-wire 182529 F1: an undo that was held back before it took away the folders that the sorting made is offered again for them.
+  it('offers another undo, with a yes of its own, for the folders that an interrupted one left', async () => {
+    const disk = changesWorld();
+    disk.ops.file(`${DOWNLOADS}\\a.pdf`, KB, DISK_NOW - DAY);
+    const planned = await disk.changes.plan(
+      { folder: 'downloads', strategy: 'kind' },
+      'user',
+      disk.signal,
+    );
+    if (!planned.ok) throw new Error(planned.reason);
+    await disk.changes.apply(planned.plan.id, 'user', disk.signal);
+    const services = createFakeServices(allCommands, {
+      tools: {
+        files: {
+          unavailable: () => null,
+          roots: () => [],
+          search: () => Promise.reject(new Error('not used')),
+          open: () => Promise.reject(new Error('not used')),
+          reveal: () => Promise.reject(new Error('not used')),
+        },
+        changes: {
+          ...disk.changes,
+          unavailable: () => null,
+          folders: () => ['Downloads'],
+          hasRules: () => false,
+        },
+      },
+    });
+    const ctx = runContext({ services });
+    // Read-only mode comes as the last file is put back.
+    disk.ops.afterMove = () => {
+      disk.hold.reason = 'read-only';
+    };
+    await undoFileChangesCommand.run({}, ctx);
+    const first = asked(services);
+    await first.run(disk.signal);
+    expect(status(first.outcome?.()).detail).toBe(
+      'Some empty folders that the sorting made are still there: say "undo" again to remove them.',
+    );
+    disk.hold.reason = null;
+    disk.ops.afterMove = null;
+    await undoFileChangesCommand.run({}, ctx);
+    const second = asked(services);
+    expect(second).toMatchObject({
+      title: 'Remove the empty folders that the sorting made in Downloads?',
+      confirmLabel: 'Remove the folders',
+    });
+    expect(disk.ops.has(`${DOWNLOADS}\\Documents`)).toBe(true);
+    await second.run(disk.signal);
+    expect(disk.ops.has(`${DOWNLOADS}\\Documents`)).toBe(false);
+    expect(status(second.outcome?.())).toMatchObject({ title: 'Nothing more to put back' });
+  });
+
+  it('says that folders are still there when an undo of folders alone is stopped', () => {
+    const card = undoneCard(
+      runContext(),
+      { ok: true, restored: 0, left: 0, stoppedBy: null },
+      'left',
+    );
+    expect(status(card)).toMatchObject({
+      title: 'Some empty folders are still there',
+      detail: 'Say "undo" again to remove the folders that the sorting made.',
+    });
   });
 
   it('says that there is nothing to undo, and asks nothing, when there is nothing', async () => {

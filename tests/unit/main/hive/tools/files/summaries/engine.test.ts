@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { matchesName, type FileQuery } from '@shared/hive/tools/fileQuery';
 import type { ChatRequest } from '@main/ai/chat';
@@ -49,6 +49,8 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     auditFails: false,
     answer: ['A list: milk.'] as string[],
     onDelta: undefined as (() => void) | undefined,
+    /** What the side of the model does while it is closed. */
+    onClose: undefined as (() => Promise<void>) | undefined,
     failure: null as Error | null,
   };
   const sent: { request: ChatRequest; model: ProviderInfo }[] = [];
@@ -81,15 +83,18 @@ function world(files: Record<string, string> = { [`${DOWNLOADS}\\notes.txt`]: 'B
     },
     models: {
       choose: (localOnly) => state.models.find((info) => !localOnly || info.local) ?? null,
-      // eslint-disable-next-line @typescript-eslint/require-await -- a generator of the events of a run
       async *run(request, _signal, chosen): AsyncIterable<RunEvent> {
         sent.push({ request, model: chosen });
         if (state.failure !== null) throw state.failure;
-        for (const delta of state.answer) {
-          state.onDelta?.();
-          yield { type: 'text', delta };
+        try {
+          for (const delta of state.answer) {
+            state.onDelta?.();
+            yield { type: 'text', delta };
+          }
+          yield { type: 'done', reason: 'stop' };
+        } finally {
+          await state.onClose?.();
         }
-        yield { type: 'done', reason: 'stop' };
       },
     },
     hold: () => state.hold,
@@ -241,6 +246,20 @@ describe('what is given to which model', () => {
     expect(await prepared(w, `${DOWNLOADS}\\deck.pptx`)).toMatchObject({ cut: true });
   });
 
+  it('masks a number of the name as it will stand, so that no character taken out later puts it together', async () => {
+    // The label of the block loses its ampersands, and the blanks that they leave behind are made one.
+    const names = ['4111&1111&1111&1111', '4111 & 1111 & 1111 & 1111'];
+    const w = world(
+      Object.fromEntries(names.map((name) => [`${DOWNLOADS}\\${name}.txt`, 'Groceries.'])),
+    );
+    for (const name of names) {
+      await w.summaries.summarize(await prepared(w, `${DOWNLOADS}\\${name}.txt`), signal);
+      const sent = userText(w.sent.at(-1)?.request);
+      expect(sent.replace(/ /g, ''), name).not.toContain('4111111111111111');
+      expect(sent, name).toContain('label="[card number hidden].txt"');
+    }
+  });
+
   it('is only the first part of a long document, a smaller one for a model on this PC', async () => {
     const long = 'word '.repeat(20_000);
     const w = world({ [`${DOWNLOADS}\\notes.txt`]: long });
@@ -345,6 +364,58 @@ describe('the asking of the model', () => {
       expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason });
       back();
     }
+    expect(w.sent).toEqual([]);
+  });
+
+  it('keeps the refusal of a permission that was taken back, though it is given again while the model’s side closes', async () => {
+    const w = world();
+    const made = await prepared(w);
+    w.state.answer = ['A partial sentence', ' that completes the summary.'];
+    let deltas = 0;
+    w.state.onDelta = () => {
+      if (++deltas === 2) w.state.hold = 'denied';
+    };
+    w.state.onClose = () => {
+      w.state.hold = null;
+      return Promise.resolve();
+    };
+    expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'denied' });
+    expect(w.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+
+    // The same for a change that only the settings tell of, after the answer is complete.
+    w.state.onDelta = undefined;
+    w.state.onClose = () => {
+      w.state.hold = 'off';
+      w.summaries.refresh();
+      w.state.hold = null;
+      return Promise.resolve();
+    };
+    expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'off' });
+    expect(w.notes.at(-1)).toMatchObject({ phase: 'end', ok: false });
+  });
+
+  it('refuses a document whose permission was taken back while it was being read or waited to be asked for, though it is given again', async () => {
+    const w = world();
+    const facts = w.disk.facts.bind(w.disk);
+    let release: () => void = () => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    vi.spyOn(w.disk, 'facts').mockImplementationOnce(async (path) => {
+      await held;
+      return facts(path);
+    });
+    const revoke = (): void => {
+      w.state.hold = 'off';
+      w.summaries.refresh();
+      w.state.hold = null;
+      w.summaries.refresh();
+    };
+    const preparing = w.summaries.prepare(`${DOWNLOADS}\\notes.txt`, signal);
+    revoke();
+    release();
+    await expect(preparing).resolves.toEqual({ ok: false, reason: 'off' });
+    const made = await prepared(w);
+    revoke();
+    expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason: 'off' });
     expect(w.sent).toEqual([]);
   });
 

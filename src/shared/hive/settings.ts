@@ -8,6 +8,8 @@ import { folderProblem } from './developer/paths';
 export const AGENT_STEPS = { min: 4, max: 40, fallback: 24 } as const;
 /** The fewest and most minutes of work one task may take; a pause and waiting for an answer do not count. */
 export const AGENT_MINUTES = { min: 1, max: 30, fallback: 10 } as const;
+/** The longest test command of a project folder that can be kept (AG-07c). */
+export const TEST_COMMAND_CHARS = 200;
 
 /**
  * How the Queen thinks about a task (AI-05): with the careful models first (what she always did, and the default), with the quick ones first, or automatically: quick for a short
@@ -77,6 +79,16 @@ export const aiAgentShape = {
   agentDeveloper: z.boolean().default(false),
   /** A task may change the files of that folder too (AG-07b: `project_edit` and `project_create`, the Queen's). Off; only with `agentDeveloper`. Each change is shown line by line and confirmed. */
   agentDeveloperEdits: z.boolean().default(false),
+  /**
+   * The command that tests that folder (AG-07c: `project_test`, the Queen's), typed by the user; '' for none, which is off. It is run as they would type it in a terminal there, and only after the question
+   * that shows it.
+   */
+  developerTestCommand: z
+    .string()
+    .max(TEST_COMMAND_CHARS)
+    .regex(/^[^\r\n\0]*$/)
+    .catch('')
+    .default(''),
   /** The folder that `agentDeveloper` reads, '' for none. It is chosen with a dialog of the main process; a window may only take it away. What may not be one (`folderProblem`) is read as none. */
   developerFolder: z
     .string()

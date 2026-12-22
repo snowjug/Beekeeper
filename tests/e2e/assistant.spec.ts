@@ -1,8 +1,10 @@
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
+import { buildBoxApps } from '../windows/tools2/boxApp';
 import { expect, launchApp, openAssistant, test } from './fixtures';
 
 test.describe('assistant bar', () => {
@@ -75,6 +77,148 @@ test.describe('assistant bar', () => {
     } finally {
       await launched.close();
       server.close();
+    }
+  });
+
+  // Wiring on Windows: what another program copies is kept by the history and put back from the bar, over the adapters that the app makes.
+  test('[TO-04] keeps what another program copies, and puts it back from the bar', async () => {
+    test.skip(process.platform !== 'win32', 'The program that copies is compiled by Windows.');
+    const words = 'beekeeper e2e words that another program copied';
+    const apps = buildBoxApps(['bkverifyfrom']);
+    const source = apps.file('copy.txt');
+    writeFileSync(source, words, 'utf8');
+    const launched = await launchApp({ settings: { tools: { clipboardHistory: true } } });
+    const clipboardText = () => launched.app.evaluate(({ clipboard }) => clipboard.readText());
+    try {
+      // The history begins where the clipboard stands when it is first looked at, a moment after the start.
+      await sleep(3000);
+      apps.start('bkverifyfrom', 'beekeeper e2e copy', 'copy', source);
+      await expect.poll(clipboardText, { timeout: 30_000 }).toBe(words);
+      // It looks every 750 milliseconds, and keeps a copy only while its program is there to be told.
+      await sleep(2500);
+      await apps.stopAll();
+      await launched.app.evaluate(({ clipboard }) => clipboard.writeText('beekeeper e2e own copy'));
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('show my clipboard history');
+      await input.press('Enter');
+      const list = page.locator('[data-card-kind="text"]').filter({ hasText: words });
+      await expect(list).toContainText('bkverifyfrom');
+      await expect(list).not.toContainText('beekeeper e2e own copy');
+      await input.fill('copy number 1 again');
+      await input.press('Enter');
+      await expect.poll(clipboardText).toBe(words);
+    } finally {
+      await launched.close();
+      await apps.dispose();
+    }
+  });
+
+  test('[TO-18] pastes what was copied into a program that is named, after the yes in the bar', async () => {
+    test.skip(
+      process.platform !== 'win32',
+      'The program that is pasted into is compiled by Windows.',
+    );
+    const words = 'beekeeper e2e words to paste';
+    const apps = buildBoxApps(['bkverifyto']);
+    const pasted = apps.file('pasted.txt');
+    const launched = await launchApp({ settings: { tools: { transfer: true } } });
+    try {
+      await launched.app.evaluate(({ clipboard }, text) => clipboard.writeText(text), words);
+      apps.start('bkverifyto', 'beekeeper e2e paste', 'paste', pasted);
+      await expect.poll(() => existsSync(`${pasted}.shown`), { timeout: 30_000 }).toBe(true);
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('paste what I copied into bkverifyto');
+      await input.press('Enter');
+      const question = page.locator('[data-card-kind="confirm"]');
+      await expect(question).toContainText('Paste into bkverifyto?');
+      await question.getByRole('button', { name: 'Paste' }).click();
+      const refused = page.getByText('I could not bring bkverifyto to the front');
+      await expect(page.getByText('Sent to bkverifyto').or(refused)).toBeVisible();
+      // Windows may not let the bar bring a window forward when a test, not a person, pressed the button.
+      test.skip(await refused.isVisible(), 'Windows did not bring the window forward.');
+      await expect.poll(() => (existsSync(pasted) ? readFileSync(pasted, 'utf8') : '')).toBe(words);
+    } finally {
+      await launched.close();
+      await apps.dispose();
+    }
+  });
+
+  test('[TO-10] [TO-16] puts the window of a named program on the left half and back, and keeps it away while focus is on', async () => {
+    test.skip(process.platform !== 'win32', 'The program that is arranged is compiled by Windows.');
+    const apps = buildBoxApps(['bkverifyfrom']);
+    const box = apps.file('window.txt');
+    const second = apps.file('second.txt');
+    writeFileSync(box, '', 'utf8');
+    writeFileSync(second, '', 'utf8');
+    const launched = await launchApp({
+      settings: { tools: { windows: true, focus: true, focusApps: ['bkverifyfrom'] } },
+    });
+    const where = (file = box) => {
+      const [state = '', left, top, width, height] = existsSync(`${file}.window`)
+        ? readFileSync(`${file}.window`, 'utf8').split(' ')
+        : [];
+      return {
+        state,
+        left: Number(left),
+        top: Number(top),
+        width: Number(width),
+        height: Number(height),
+      };
+    };
+    const ask = async (text: string) => {
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill(text);
+      await input.press('Enter');
+      return page;
+    };
+    try {
+      apps.start('bkverifyfrom', 'beekeeper e2e window', 'paste', box);
+      await expect.poll(() => existsSync(`${box}.shown`), { timeout: 30_000 }).toBe(true);
+      const before = where();
+      // The monitor that the window is on, which is not the primary one everywhere.
+      const area = await launched.app.evaluate(
+        ({ screen }, at) => screen.getDisplayNearestPoint(at).workArea,
+        {
+          x: Math.round(before.left + before.width / 2),
+          y: Math.round(before.top + before.height / 2),
+        },
+      );
+      await ask('snap bkverifyfrom to the left');
+      // The frame that is seen lands on the half: around it a window of Windows has a border that is not seen.
+      await expect
+        .poll(() => {
+          const { left, width } = where();
+          return Math.abs(left - area.x) <= 16 && Math.abs(width - area.width / 2) <= 24;
+        })
+        .toBe(true);
+      await ask('put my windows back');
+      await expect
+        .poll(() => {
+          const { state, left, width } = where();
+          return (
+            state === 'Normal' &&
+            Math.abs(left - before.left) <= 2 &&
+            Math.abs(width - before.width) <= 2
+          );
+        })
+        .toBe(true);
+      await ask('start focus mode');
+      await expect.poll(() => where().state).toBe('Minimized');
+      const page = await ask('end focus');
+      await expect(page.getByText('Focus ended')).toBeVisible();
+      // Beekeeper does not bring windows back: it stays where focus put it, and a window of the program that opens now is left alone.
+      expect(where().state).toBe('Minimized');
+      apps.start('bkverifyfrom', 'beekeeper e2e second window', 'paste', second);
+      await expect.poll(() => existsSync(`${second}.shown`), { timeout: 30_000 }).toBe(true);
+      // While it was on, focus looked every two seconds.
+      await sleep(5000);
+      expect(where(second).state).toBe('Normal');
+    } finally {
+      await launched.close();
+      await apps.dispose();
     }
   });
 

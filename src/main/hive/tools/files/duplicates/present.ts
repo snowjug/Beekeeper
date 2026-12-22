@@ -89,13 +89,13 @@ export function removalLines(plan: DuplicatePlan): string {
     .join('\n');
 }
 
-/** The cards that show what a search found, before anything is removed. */
+/** The cards that show what a search found, before anything is removed. `name` is what Windows calls the folder, which a moved one does not share with its directory. */
 export function duplicateCards(
   ctx: RunContext,
   plan: DuplicatePlan,
-  options: { readOnly: boolean },
+  options: { readOnly: boolean; name?: string | undefined },
 ): Card[] {
-  const folder = folderName(plan.root);
+  const folder = options.name === undefined ? folderName(plan.root) : visibleText(options.name);
   const left = leftAlone(plan.left);
   const none = plan.removals === 0 && plan.elsewhere === 0;
   const detail = [
@@ -151,9 +151,13 @@ export function duplicateCards(
 }
 
 /** The title and the words of the question that asks whether to remove them. */
-export function removalQuestion(plan: DuplicatePlan): { title: string; detail: string } {
+export function removalQuestion(
+  plan: DuplicatePlan,
+  name?: string,
+): { title: string; detail: string } {
+  const folder = name === undefined ? folderName(plan.root) : visibleText(name);
   return {
-    title: `Move ${plural(plan.removals, 'copy', 'copies')} in ${folderName(plan.root)} to the Recycle Bin?`,
+    title: `Move ${plural(plan.removals, 'copy', 'copies')} in ${folder} to the Recycle Bin?`,
     detail: `One file of each set stays where it is. The copies (${formatBytes(plan.bytes)}) can be restored from the Recycle Bin, and their space is free only once it is emptied.`,
   };
 }

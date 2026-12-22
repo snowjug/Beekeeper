@@ -115,6 +115,8 @@ export interface PreparedSummary {
   /** It was made in a private session: nothing is done with it once that session is over. */
   private: boolean;
   session: number;
+  /** How many changes had found a permission taken back when its preparing began: one more, and nothing is done with it. */
+  since: number;
 }
 
 export interface Summary {
@@ -140,6 +142,8 @@ export interface Summaries {
   ): Promise<{ ok: true; prepared: PreparedSummary } | Refused>;
   /** Asks the model of the prepared summary, after looking again at whether it may still be asked. */
   summarize(prepared: PreparedSummary, signal: AbortSignal): Promise<Summary | Refused>;
+  /** A setting may have turned: a summary that a model is writing and that may no longer be made is ended. */
+  refresh(): void;
   endPrivateSession(): void;
 }
 
@@ -186,6 +190,11 @@ const INSTRUCTIONS = [
 export function createSummaries(deps: SummariesDeps): Summaries {
   /** Which private session is on, counted by their ends. */
   let session = 0;
+  /** The changes that found the permission taken back, and why the last one did: what began before one is not made, though it is given again. */
+  let withdrawals = 0;
+  let withdrawnAs: SummaryRefusal | null = null;
+  const withdrawnSince = (since: number): SummaryRefusal | null =>
+    withdrawals === since ? null : withdrawnAs;
 
   const whereOf = (path: string): string => {
     const root = deps.roots().find((candidate) => inside(candidate, path));
@@ -200,6 +209,24 @@ export function createSummaries(deps: SummariesDeps): Summaries {
     a.model === b.model &&
     a.local === b.local &&
     a.endpoint === b.endpoint;
+
+  /** Why a prepared summary may not be asked for now: the switch, Guardian's permission, its private session and, for a model in the cloud, the cloud switch and read-only mode. */
+  const barred = (prepared: PreparedSummary): SummaryRefusal | null => {
+    const reason = deps.hold() ?? withdrawnSince(prepared.since);
+    if (reason !== null) return reason;
+    if (prepared.private && (session !== prepared.session || !deps.isPrivate())) {
+      return 'session-ended';
+    }
+    if (prepared.model.local) return null;
+    if (!deps.cloudAllowed()) return 'cloud-off';
+    return deps.readOnly() ? 'read-only' : null;
+  };
+
+  /** One for each summary that a model is writing: it looks again at whether that may go on. */
+  const writing = new Set<() => unknown>();
+  const lookAgain = (): void => {
+    for (const look of writing) look();
+  };
 
   return {
     unavailable: deps.hold,
@@ -250,12 +277,16 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (reason !== null) return refused(reason);
       const privately = deps.isPrivate();
       const began = session;
+      const since = withdrawals;
       const name = win32.basename(path);
       const kind: DocumentKind | null = documentKind(name);
       if (kind === null) return refused('unsupported');
       const limits = kind === 'text' || kind === 'html' ? TEXT_LIMITS : PACKAGE_LIMITS;
-      const read = await readDocument(deps, path, limits, signal, () => deps.hold() === null);
-      if (!read.ok) return refused(deps.hold() ?? read.why);
+      const held = (): boolean => deps.hold() === null && withdrawnSince(since) === null;
+      const read = await readDocument(deps, path, limits, signal, held);
+      const gone = deps.hold() ?? withdrawnSince(since);
+      if (gone !== null) return refused(gone);
+      if (!read.ok) return refused(read.why);
       const extracted = extractText(kind, read.bytes, read.cut);
       if (!extracted.ok) {
         return refused(extracted.why === 'unreadable' ? 'bad-format' : extracted.why);
@@ -278,8 +309,9 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       const most = model.local ? LOCAL_CHARS : CLOUD_CHARS;
       const wrapped = wrapUntrusted(extracted.text.slice(0, most + MASK_MARGIN), {
         source: 'file',
-        // A name can hold a number that is as private as the words in the file; what is not seen is taken out first, or a number would be put together again after the mask.
-        label: hideSensitive(singleLine(name, 255)).text,
+        // A name can hold a number that is as private as the words in the file. What the label of the block loses (these signs, what is not seen, doubled blanks) is taken out first, or a number
+        // would be put together again after the mask.
+        label: hideSensitive(singleLine(name.replace(/["<>&]/g, ''), 255)).text,
         nonce: deps.nonce(),
         maxChars: most,
         hide: true,
@@ -303,21 +335,15 @@ export function createSummaries(deps: SummariesDeps): Summaries {
           },
           private: privately,
           session: began,
+          since,
         },
       };
     },
 
     async summarize(prepared, signal) {
-      const reason = deps.hold();
+      const reason = barred(prepared);
       if (reason !== null) return refused(reason);
-      const over = (): boolean =>
-        prepared.private && (session !== prepared.session || !deps.isPrivate());
-      if (over()) return refused('session-ended');
       const { model } = prepared;
-      if (!model.local) {
-        if (!deps.cloudAllowed()) return refused('cloud-off');
-        if (deps.readOnly()) return refused('read-only');
-      }
       // The model that was asked about is the model that is asked: the same, at the same address.
       if (!sameModel(model, deps.models.choose(model.local))) return refused('model-changed');
       const note = (phase: SummaryNote['phase'], ok?: boolean): boolean => {
@@ -337,14 +363,19 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       if (!note('begin')) return refused('no-record');
       let text = '';
       let finish: FinishReason | null = null;
-      let revoked = false;
+      // The first reason against it that is seen ends the asking for good, though it is taken away again while the model's side closes.
+      const withdrawal = new AbortController();
+      let revoked: SummaryRefusal | null = null;
+      const look = (): SummaryRefusal | null => {
+        revoked ??= barred(prepared);
+        if (revoked !== null) withdrawal.abort();
+        return revoked;
+      };
+      writing.add(look);
       try {
-        for await (const event of deps.models.run(prepared.request, signal, model)) {
-          // A permission that is taken back ends the asking too.
-          if (deps.hold() !== null) {
-            revoked = true;
-            break;
-          }
+        const asked = AbortSignal.any([signal, withdrawal.signal]);
+        for await (const event of deps.models.run(prepared.request, asked, model)) {
+          if (look() !== null) break;
           if (event.type === 'text') {
             text += event.delta;
             if (text.length > MAX_SUMMARY_CHARS) {
@@ -358,13 +389,16 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       } catch (error) {
         note('end', false);
         if (signal.aborted) return refused('stopped');
+        const why = look();
+        if (why !== null) return refused(why);
         return refused('model-failed', describeFailure(error));
+      } finally {
+        writing.delete(look);
       }
-      note('end', !revoked);
+      const why = look();
+      note('end', why === null);
       if (signal.aborted) return refused('stopped');
-      if (over()) return refused('session-ended');
-      const after = deps.hold();
-      if (after !== null) return refused(after);
+      if (why !== null) return refused(why);
       const summary = text.slice(0, MAX_SUMMARY_CHARS).trim();
       if (summary === '') return refused('no-answer');
       return {
@@ -377,8 +411,18 @@ export function createSummaries(deps: SummariesDeps): Summaries {
       };
     },
 
+    refresh() {
+      const reason = deps.hold();
+      if (reason !== null) {
+        withdrawals += 1;
+        withdrawnAs = reason;
+      }
+      lookAgain();
+    },
+
     endPrivateSession() {
       session += 1;
+      lookAgain();
     },
   };
 }

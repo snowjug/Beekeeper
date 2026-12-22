@@ -257,6 +257,22 @@ describe('the palette', () => {
     expect(again).toEqual({ items: [expect.objectContaining({ id: 'app:Notepad' })] });
   });
 
+  it('waits for the packaged apps when asked for the apps again, however late within the time that Windows takes', async () => {
+    vi.useFakeTimers();
+    try {
+      const w = world();
+      const late = new Promise<{ app: { name: string }; score: number }[]>((resolve) =>
+        setTimeout(() => resolve([{ app: { name: 'Paint 3D' }, score: 0.75 }]), 6_000),
+      );
+      const palette = createPalette({ ...w.deps, apps: { findApps: () => late } });
+      const asked = palette.query('paint', 'apps');
+      await vi.advanceTimersByTimeAsync(6_000);
+      expect(ids((await asked).items)).toEqual(['app:Paint 3D']);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   it('looks for no app or file for a sentence, and for no file while its switch is off, in a private session or without permission', async () => {
     const w = world();
     const palette = createPalette(w.deps);

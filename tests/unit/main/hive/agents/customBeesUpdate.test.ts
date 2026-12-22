@@ -79,6 +79,7 @@ describe('settings:update for what a task may read', () => {
     ['the reading of the project switched off', { ai: { agentDeveloper: false } }],
     ['the project folder taken away', { ai: { developerFolder: '' } }],
     ['the changes of the project switched off', { ai: { agentDeveloperEdits: false } }],
+    ['the test command taken away', { ai: { developerTestCommand: '' } }],
     ['the plug-ins switched off', { ai: { agentPlugins: false } }],
     ['the Guardian Bee switched on', { ai: { guardianReview: 'every' as const } }],
     ['the Guardian Bee made required', { ai: { guardianReviewRequired: true } }],

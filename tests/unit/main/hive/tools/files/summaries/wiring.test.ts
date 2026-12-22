@@ -4,7 +4,10 @@
 import { describe, expect, it } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { SettingsSchema, type Settings } from '@shared/settings';
+import { AiError } from '@main/ai/errors';
+import type { RunEvent } from '@main/ai/fallback';
 import { createHiveTools } from '@main/hive/tools/compose';
+import type { SummaryModels, SummaryRefusal } from '@main/hive/tools/files/summaries/engine';
 import { FakeDisk } from '../../../developer/support/fakeDisk';
 import { fakeSearchPort } from '../../support/fakeSearchPort';
 
@@ -21,8 +24,13 @@ const CLOUD: ProviderInfo = {
   price: null,
 };
 
-function setup() {
+const notAsked: SummaryModels['run'] = () => {
+  throw new Error('not asked here');
+};
+
+function setup(run: SummaryModels['run'] = notAsked) {
   const settings: Settings = SettingsSchema.parse({});
+  const session = { private: false };
   const disk = new FakeDisk();
   disk.mkdir(DOWNLOADS);
   disk.file(PATH, 'Buy milk.');
@@ -36,11 +44,9 @@ function setup() {
       resolve: (path) => disk.realpath(path).catch(() => null),
       models: {
         choose: (localOnly) => (localOnly ? null : CLOUD),
-        run: () => {
-          throw new Error('not asked here');
-        },
+        run,
       },
-      isPrivate: () => false,
+      isPrivate: () => session.private,
       nonce: () => 'abcdef123456',
       audit: () => true,
     },
@@ -51,7 +57,32 @@ function setup() {
     const outcome = await summaries.prepare(PATH, new AbortController().signal);
     return outcome.ok ? outcome.prepared.model.label : outcome.reason;
   };
-  return { settings, summaries, prepare };
+  return { hive, session, settings, summaries, prepare };
+}
+
+/** A model that says a part of an answer and then waits until it is told to end. */
+function stalledModel() {
+  let waiting!: () => void;
+  const model = {
+    /** Settles when the model waits for more to say. */
+    stalled: new Promise<void>((resolve) => (waiting = resolve)),
+    asked: undefined as AbortSignal | undefined,
+    closed: false,
+    async *run(this: void, _request: unknown, signal: AbortSignal): AsyncIterable<RunEvent> {
+      model.asked = signal;
+      try {
+        yield { type: 'text', delta: 'A partial sentence' };
+        await new Promise<void>((resolve) => {
+          signal.addEventListener('abort', () => resolve(), { once: true });
+          waiting();
+        });
+        throw new AiError('aborted', 'Stopped.');
+      } finally {
+        model.closed = true;
+      }
+    },
+  };
+  return model;
 }
 
 describe('summaries under the settings', () => {
@@ -76,5 +107,67 @@ describe('summaries under the settings', () => {
     settings.ai.localOnly = false;
     settings.guardian.readOnly = true;
     expect(await prepare()).toBe('read-only');
+  });
+
+  type Turn = (world: ReturnType<typeof setup>) => void;
+  const settingTurned =
+    (turn: (settings: Settings) => void): Turn =>
+    ({ hive, settings }) => {
+      turn(settings);
+      hive.refresh();
+    };
+
+  it.each<[string, SummaryRefusal, Turn]>([
+    [
+      'the permission to read files is taken back',
+      'denied',
+      settingTurned((settings) => (settings.guardian.fileAccess = 'deny')),
+    ],
+    [
+      'summaries are switched off',
+      'off',
+      settingTurned((settings) => (settings.tools.summaries = false)),
+    ],
+    [
+      'the cloud is switched off',
+      'cloud-off',
+      settingTurned((settings) => (settings.tools.cloudText = false)),
+    ],
+    [
+      'questions are to be kept on this PC',
+      'cloud-off',
+      settingTurned((settings) => (settings.ai.localOnly = true)),
+    ],
+    [
+      'read-only mode is turned on',
+      'read-only',
+      settingTurned((settings) => (settings.guardian.readOnly = true)),
+    ],
+    [
+      'the private session ends',
+      'session-ended',
+      ({ hive, session }) => {
+        session.private = false;
+        hive.endPrivateSession();
+      },
+    ],
+  ])('end a summary that a model is writing at once when %s', async (_when, reason, turn) => {
+    const model = stalledModel();
+    const world = setup(model.run);
+    world.settings.tools.summaries = true;
+    world.settings.tools.cloudText = true;
+    world.session.private = true;
+    const ready = await world.summaries.prepare(PATH, new AbortController().signal);
+    if (!ready.ok) throw new Error(ready.reason);
+    const running = world.summaries.summarize(ready.prepared, new AbortController().signal);
+    await model.stalled;
+
+    // A change that takes nothing back leaves it be.
+    world.hive.refresh();
+    expect(model.asked?.aborted).toBe(false);
+    turn(world);
+    expect(model.asked?.aborted).toBe(true);
+    expect(await running).toEqual({ ok: false, reason });
+    expect(model.closed).toBe(true);
   });
 });

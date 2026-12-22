@@ -115,6 +115,7 @@ export const SAMPLE_SYSTEM_INFO = {
 export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi {
   return {
     findApps: vi.fn(() => Promise.resolve([])),
+    packagedAppsListed: vi.fn(() => Promise.resolve(true)),
     findAppsByProgram: vi.fn(() => Promise.resolve([])),
     launchApp: vi.fn(() => Promise.resolve()),
     findOpenApps: vi.fn(() => Promise.resolve({ processes: [] })),

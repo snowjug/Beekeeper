@@ -144,6 +144,7 @@ describe('what the history shows', () => {
 
     expect(trends.drive).toEqual({
       lostBytes: 10 * GIB,
+      perDayBytes: 2 * GIB,
       days: 6,
       freeBytes: 50 * GIB,
       fullInDays: 25,

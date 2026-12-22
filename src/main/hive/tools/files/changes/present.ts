@@ -144,6 +144,7 @@ const SKIP_WORDS: Readonly<Record<SkipReason, readonly [string, string]>> = {
   ],
   unreadable: ['thing that could not be read', 'things that could not be read'],
   unchanged: ['file that the steps leave as it is', 'files that the steps leave as they are'],
+  done: ['file that was renamed so already', 'files that were renamed so already'],
   taken: ['file whose new name is taken', 'files whose new names are taken'],
   extension: ['file whose extension would change', 'files whose extensions would change'],
 };
@@ -313,7 +314,7 @@ function renamePreviewCards(ctx: RunContext, plan: FilePlan): Card[] {
     `${plural(plan.moves.length, 'file')} would get another name.`,
     left === '' ? '' : `Left as they are: ${left}.`,
     plan.capped
-      ? 'This is only the first part of the files: asking again with the same steps would change the names that this changes once more.'
+      ? 'This is only the first part of the files: when this is done, ask for the same again for the rest (what is renamed by then is left as it is).'
       : '',
   ]
     .filter((part) => part !== '')
@@ -336,7 +337,7 @@ function renamePreviewCards(ctx: RunContext, plan: FilePlan): Card[] {
 }
 
 /** What the buttons of a suggestion say and type, by the way of sorting: the words are those that the command of sorting reads. */
-const WAY_BUTTONS: Readonly<Record<Strategy, { label: string; say: string }>> = {
+export const WAY_BUTTONS: Readonly<Record<Strategy, { label: string; say: string }>> = {
   kind: { label: 'Sort by kind', say: 'by type' },
   month: { label: 'Sort by month', say: 'by month' },
   'kind-and-month': { label: 'Sort by kind and month', say: 'by type and month' },
@@ -586,6 +587,8 @@ interface DoneWords {
   /** What is said when the change was made and there is nothing to put it back with: the record was dropped, because a private session ended while the files were changed. */
   noUndo: string;
   stayed: (count: number) => string;
+  /** Files that stayed because something else has the name that they would get. */
+  taken: (count: number) => string;
   couldNot: (count: number) => string;
   someDone: string;
 }
@@ -600,6 +603,8 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
       'The private session ended while they were being moved, so nothing was kept to put them back: they cannot be undone.',
     stayed: (count) =>
       `${plural(count, 'file')} changed since the preview and stayed where ${count === 1 ? 'it was' : 'they were'}.`,
+    taken: (count) =>
+      `${plural(count, 'file')} stayed where ${count === 1 ? 'it was' : 'they were'}: something in the folder that ${count === 1 ? 'it' : 'they'} would go to has ${count === 1 ? 'its name' : 'their names'} now.`,
     couldNot: (count) =>
       `${plural(count, 'file')} could not be moved (a program has ${count === 1 ? 'it' : 'them'} open, perhaps).`,
     someDone: 'Some files may have been moved: say "undo" to put back what was.',
@@ -613,6 +618,8 @@ const DONE_WORDS: Readonly<Record<PlanKind, DoneWords>> = {
       'The private session ended while they were being renamed, so nothing was kept to put the old names back: they cannot be undone.',
     stayed: (count) =>
       `${plural(count, 'file')} changed since the preview and kept ${count === 1 ? 'its' : 'their'} ${count === 1 ? 'name' : 'names'}.`,
+    taken: (count) =>
+      `${plural(count, 'file')} kept ${count === 1 ? 'its name' : 'their names'}: the new ${count === 1 ? 'name is' : 'names are'} taken now.`,
     couldNot: (count) =>
       `${plural(count, 'file')} could not be renamed (a program has ${count === 1 ? 'it' : 'them'} open, perhaps).`,
     someDone: 'Some files may have been renamed: say "undo" to put back what was.',
@@ -693,6 +700,8 @@ export function appliedCard(
   const stranded = outcome.stranded ?? 0;
   const unmade = outcome.unmade ?? 0;
   const shut = outcome.shut ?? 0;
+  const taken = outcome.taken ?? 0;
+  const changed = skipped - shut - taken;
   const stopped =
     stoppedBy === null
       ? ''
@@ -700,7 +709,8 @@ export function appliedCard(
         ? `I was stopped after ${String(moved)} of ${String(total)}.`
         : `Changes were turned off, so I stopped after ${String(moved)} of ${String(total)}.`;
   const rest = [
-    skipped - shut > 0 && stoppedBy === null ? words.stayed(skipped - shut) : '',
+    changed > 0 && stoppedBy === null ? words.stayed(changed) : '',
+    taken > 0 ? words.taken(taken) : '',
     failed - stranded - unmade > 0 ? words.couldNot(failed - stranded - unmade) : '',
     unmade > 0
       ? `${plural(unmade, 'file')} could not be moved: ${unmade === 1 ? 'its folder' : 'their folders'} could not be made.`
@@ -724,8 +734,14 @@ export function appliedCard(
   });
 }
 
+/**
+ * What is known of the folders that the sorting made after an undo, when there is something to say of them: some are still to be taken away (`left`), or the undo was only for them and none is
+ * (`cleared`).
+ */
+export type UndoFolders = 'left' | 'cleared';
+
 /** What taking the last change back came to. */
-export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
+export function undoneCard(ctx: RunContext, outcome: UndoOutcome, folders?: UndoFolders): Card {
   if (!outcome.ok) {
     switch (outcome.reason) {
       case 'nothing':
@@ -777,25 +793,43 @@ export function undoneCard(ctx: RunContext, outcome: UndoOutcome): Card {
   }
   const { restored, left, stoppedBy } = outcome;
   const stranded = outcome.stranded ?? 0;
-  const stayed = left - stranded;
+  const kept = outcome.kept ?? 0;
+  const stayed = left - stranded - kept;
   const detail = [
     stayed > 0
-      ? `${plural(stayed, 'file')} stayed where ${stayed === 1 ? 'it is' : 'they are'}: changed since, not there any more, or the old place is taken.`
+      ? `${plural(stayed, 'file')} stayed where ${stayed === 1 ? 'it is' : 'they are'}: changed since, or not there any more.`
+      : '',
+    kept > 0
+      ? `${plural(kept, 'file')} stayed where ${kept === 1 ? 'it is' : 'they are'} for now: I could not read or move ${kept === 1 ? 'it' : 'them'}, or the old place is taken. Say "undo" again to try once more.`
       : '',
     stranded > 0
       ? `${underTheName(stranded)}: say "undo" again to put ${stranded === 1 ? 'it' : 'them'} back.`
       : '',
     stoppedBy === null ? '' : 'I stopped early: say "undo" again to put back the rest.',
+    folders === 'left' && stoppedBy === null && restored + left > 0
+      ? 'Some empty folders that the sorting made are still there: say "undo" again to remove them.'
+      : '',
   ]
     .filter((part) => part !== '')
     .join(' ');
   // Every file was where it was already (a putting back that was cut off had done it): there was nothing to move, and nothing is wrong.
   if (restored === 0 && left === 0 && stoppedBy === null) {
+    if (folders === 'left') {
+      return statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'info',
+        title: 'Some empty folders are still there',
+        detail: 'Say "undo" again to remove the folders that the sorting made.',
+      });
+    }
     return statusCard(ctx, {
       tone: 'neutral',
       icon: 'check',
-      title: 'The files are where they were',
-      detail: 'Nothing needed to be moved.',
+      title: folders === 'cleared' ? 'Nothing more to put back' : 'The files are where they were',
+      detail:
+        folders === 'cleared'
+          ? 'The folders that the sorting made, and that were empty, were removed.'
+          : 'Nothing needed to be moved.',
     });
   }
   return statusCard(ctx, {

@@ -134,7 +134,9 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
                   <span className="text-accent-text">
                     <Icon name={notice.tone === 'error' ? 'error' : 'info'} size={18} />
                   </span>
-                  <span className="flex-1">{notice.text}</span>
+                  <span className="max-h-[30vh] min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
+                    {notice.text}
+                  </span>
                   {notice.actionLabel && notice.onAction ? (
                     <Button size="sm" variant="primary" onClick={notice.onAction}>
                       {notice.actionLabel}

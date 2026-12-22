@@ -399,6 +399,53 @@ describe('what a list of the folder holds', () => {
     expect(result).toEqual({ ok: false, reason: 'unreadable' });
   });
 
+  // c-cor 123647 F1, c-sec 122528 F1: where a link leads is written in several ways, and a `..` after a link in it leads elsewhere than the text says.
+  it.each([
+    ['with the prefix of Win32', `\\\\?\\${ROOT}\\keys`, 'protected'],
+    ['with the prefix of NT and the other slashes', '/??/C:/Users/Ana/code/app/keys', 'protected'],
+    ['with a `..` after a link', '\\??\\C:\\Users\\Ana\\moved\\..\\keys', 'protected'],
+    ['as a volume by its identifier', '\\??\\Volume{6f2c}\\keys', 'unreadable'],
+  ])('is held to where a protected link leads, written %s', async (_how, target, reason) => {
+    const disk = project();
+    disk.mkdir(`${ROOT}\\deep\\er`);
+    disk.link('C:\\Users\\Ana\\moved', `${ROOT}\\deep\\er`);
+    disk.link('C:\\Users\\Ana\\.ssh', target);
+    expect(await reader(disk).check(ROOT, signal)).toEqual({ ok: false, reason });
+  });
+
+  // c-adv 132639 F2, c-sec 122528 F1: a substituted drive is no link, so only resolving tells which folder a place on it stands for.
+  it.each([
+    ['a protected place', { protectedRoots: () => ['X:\\Roaming\\gh'] }, 'protected'],
+    ['the profile', { profile: () => 'X:\\Ana' }, 'too-broad'],
+  ])(
+    'is refused when it is the real folder of %s on a substituted drive',
+    async (_what, extra, reason) => {
+      const disk = project();
+      disk.mkdir('X:\\Roaming\\gh');
+      disk.mkdir('X:\\Ana');
+      const realpath = disk.realpath.bind(disk);
+      disk.realpath = (path) =>
+        path.startsWith('X:\\')
+          ? Promise.resolve(path === 'X:\\Ana' ? ROOT : `${ROOT}\\keys`)
+          : realpath(path);
+      expect(await reader(disk, extra).check(ROOT, signal)).toEqual({ ok: false, reason });
+    },
+  );
+
+  // c-adv 132639 F4: a stop ends the look at where the protected places lead.
+  it('asks nothing more about where a protected place leads once the task is stopped', async () => {
+    const disk = project();
+    const stop = new AbortController();
+    disk.before = (op) => {
+      if (op === 'readlink') stop.abort();
+    };
+    const result = await reader(disk, {
+      protectedRoots: () => ['C:\\Users\\Ana\\AppData\\Roaming\\gh'],
+    }).list(ROOT, [], 1, stop.signal);
+    expect(result).toEqual({ ok: false, reason: 'stopped' });
+    expect(disk.calls.filter((call) => call.startsWith('readlink'))).toHaveLength(1);
+  });
+
   it.each([
     ['kept out of sight', { hidden: true }, 'hidden'],
     ['not on this PC', { placeholder: true }, 'not-here'],
@@ -645,6 +692,18 @@ describe('what is read of a file', () => {
       return { ...file, facts: async () => ({ ...(await file.facts()), id: '' }) };
     };
     expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'unreadable' });
+  });
+
+  // c-adv 132639 F3: an index is unique on one volume only, and a junction that is changed as a file is opened could lead to the same index on another.
+  it('is not read from a file on another volume, though it has the same index', async () => {
+    const disk = project();
+    const open = disk.open.bind(disk);
+    disk.open = async (path) => {
+      const file = await open(path);
+      return { ...file, facts: async () => ({ ...(await file.facts()), volume: 'Z' }) };
+    };
+    expect(await read(disk, ['src', 'main.ts'])).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.calls.filter((call) => call.startsWith('read '))).toEqual([]);
   });
 
   it('is not read past the bound when it grows as it is read', async () => {
@@ -1094,6 +1153,82 @@ describe('what is changed in the folder', () => {
     });
     const found = await files.search(ROOT, [], 'hello();', 10, signal, plain);
     expect(found.ok ? found.matches.map((match) => match.path) : []).toEqual(['src\\main.ts']);
+  });
+
+  // c-adv 181305 F1: the swap was not held to what the user was shown: a save, or a change of the new file, in the instant before the call was written over, and the file of before was removed.
+  it('keeps a save that another program made in the last instant before the file is put in its place', async () => {
+    const disk = project();
+    let words = 0;
+    const result = await reader(disk).edit(
+      ROOT,
+      ['src', 'main.ts'],
+      ['hello();'],
+      ['bye();'],
+      signal,
+      {
+        allowed: () => true,
+        // The third is asked right before the call of Windows.
+        lastWord: () => {
+          if ((words += 1) === 3) disk.file(MAIN, 'the editor saved this\n');
+          return Promise.resolve(true);
+        },
+      },
+    );
+
+    expect(result).toEqual({ ok: false, reason: 'changed' });
+    expect(disk.text(MAIN)).toBe('the editor saved this\n');
+    expect(await namesIn(disk, `${ROOT}\\src`)).toEqual(['hello.ts', 'main.ts']);
+  });
+
+  it.each([
+    ['changed', ['src', 'main.ts'], `${ROOT}\\src\\`],
+    ['made', ['new.ts'], `${ROOT}\\`],
+  ])(
+    'does not leave a text in the place of a file that is %s that the user was not shown, and keeps it beside',
+    async (what, at, folder) => {
+      const disk = project();
+      disk.before = (op, path) => {
+        if (op === 'close' && path.startsWith(`${folder}.bk-write-`)) {
+          disk.before = () => undefined;
+          disk.file(path, 'not approved\n');
+        }
+      };
+
+      expect(what === 'changed' ? await edit(disk) : await create(disk, at)).toEqual({
+        ok: false,
+        reason: 'conflict',
+      });
+
+      if (what === 'changed')
+        expect(disk.text(MAIN)).toBe("import { hello } from './hello';\n\nhello();\n");
+      else expect(await namesIn(disk, ROOT)).not.toContain('new.ts');
+      const names = await namesIn(disk, folder.slice(0, -1));
+      const kept = names.filter((name) => name.startsWith('.bk-'));
+      expect(kept.map((name) => disk.text(`${folder}${name}`))).toEqual(['not approved\n']);
+    },
+  );
+
+  // c-docs 183358 F1: a backup that could not be removed stays on the disk with the old text, which the user is told of, and which no task reads.
+  it('says which file holds the text of before when it cannot be removed, and reads it no more', async () => {
+    const disk = project();
+    const unlink = disk.unlink.bind(disk);
+    disk.unlink = (path) =>
+      path.includes('.bk-old-')
+        ? Promise.reject(Object.assign(new Error('EBUSY'), { code: 'EBUSY' }))
+        : unlink(path);
+
+    const result = await edit(disk);
+
+    const names = await namesIn(disk, `${ROOT}\\src`);
+    const left = names.find((name) => name.startsWith('.bk-old-')) ?? '';
+    expect(result).toEqual({ ok: true, path: 'src\\main.ts', left });
+    expect(disk.text(`${ROOT}\\src\\${left}`)).toBe(
+      "import { hello } from './hello';\n\nhello();\n",
+    );
+    expect(await reader(disk).read(ROOT, ['src', left], 1, 10, signal, plain)).toEqual({
+      ok: false,
+      reason: 'scratch',
+    });
   });
 
   // c-win 155019 F2: what was taken away after a failure was found by name, and an editor's file of that name could be taken with it.

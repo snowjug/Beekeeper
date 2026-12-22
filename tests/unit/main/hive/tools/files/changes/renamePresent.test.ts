@@ -163,10 +163,11 @@ describe('the cards that show a renaming before anything is done', () => {
     expect((list as TextCard).markdown).toBe(renameLines(plan));
   });
 
-  it('say that it is the first part of the files only when there is more, and that asking again changes the names again', () => {
+  it('say that it is the first part of the files only when there is more, and that asking again goes on with the rest', () => {
     const [summary] = previewCards(ctx, renaming([['a.txt', 'b.txt']], { capped: true }));
-    expect(status(summary).detail).toContain('This is only the first part of the files');
-    expect(status(summary).detail).toContain('once more');
+    expect(status(summary).detail).toBe(
+      '1 file would get another name. This is only the first part of the files: when this is done, ask for the same again for the rest (what is renamed by then is left as it is).',
+    );
     const [whole] = previewCards(ctx, renaming([['a.txt', 'b.txt']]));
     expect(status(whole).detail).not.toContain('first part');
   });

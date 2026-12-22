@@ -33,6 +33,8 @@ const APP_SCORE = 0.75;
 export const PALETTE_SLOW_MS = 1_500;
 /** How long the full list of apps is waited for before the palette answers with what is listed by now. */
 const APPS_SOON_MS = 300;
+/** How long the follow-up of that waits: longer than `findApps` itself waits for the packaged apps. */
+const APPS_LATE_MS = 7_000;
 /** The most that opening a file or showing it may take. */
 const OPEN_MS = 10_000;
 
@@ -166,14 +168,15 @@ export function createPalette(deps: PaletteDeps): Palette {
   };
 
   /**
-   * The apps of the words. When the full list takes long (the packaged apps are still being listed), what is listed by now is given, and `early` says so.
+   * The apps of the words. When the full list takes longer than `wait` (the packaged apps are still being listed), what is listed by now is given, and `early` says so.
    */
   const apps = async (
     words: readonly string[],
+    wait = APPS_SOON_MS,
   ): Promise<{ items: PaletteItem[]; early: boolean }> => {
     const query = words.join(' ');
     try {
-      let found = await within(deps.apps.findApps(query, MOST_APPS), APPS_SOON_MS);
+      let found = await within(deps.apps.findApps(query, MOST_APPS), wait);
       const early = found === 'slow';
       if (early) {
         const listed = deps.apps.findApps(query, MOST_APPS, { indexedOnly: true });
@@ -250,20 +253,36 @@ export function createPalette(deps: PaletteDeps): Palette {
     }
   };
 
+  /** Whether the packaged apps are listed, waited for at most `wait`; a PC that cannot say is taken to have them. */
+  const listed = async (wait: number): Promise<boolean> => {
+    try {
+      return (await deps.apps.packagedAppsListed?.(wait)) ?? true;
+    } catch {
+      return true;
+    }
+  };
+
   const slow = async (asked: string, words: readonly string[]): Promise<PaletteAnswer> => {
     const turn = ++newest;
     walk.abort();
     refs = new Map();
     if (!paletteSlowTakes(asked)) return { items: [] };
     const name = namedIn(words);
-    const [named, found] = await Promise.all([apps(name), files(name, turn)]);
+    const [named, found, complete] = await Promise.all([apps(name), files(name, turn), listed(0)]);
     // A newer ask, or the end of the bar, has taken its place; and a switch may have been turned off meanwhile.
     if (turn !== newest || !deps.settings().tools.palette) return { items: [] };
     refs = found.refs;
     return {
       items: [...named.items, ...found.items],
-      ...(named.early ? { again: true as const } : {}),
+      ...(named.early || !complete ? { again: true as const } : {}),
     };
+  };
+
+  /** The apps alone, once Windows has listed them all, or with `again` when it has not yet. */
+  const appsAgain = async (words: readonly string[]): Promise<PaletteAnswer> => {
+    const complete = await listed(APPS_LATE_MS);
+    const named = await apps(words, complete ? APPS_LATE_MS : APPS_SOON_MS);
+    return { items: named.items, ...(complete && !named.early ? {} : { again: true as const }) };
   };
 
   return {
@@ -274,8 +293,9 @@ export function createPalette(deps: PaletteDeps): Palette {
       if (words.length === 0) return { items: [] };
       if (part === 'slow') return slow(asked, words);
       const name = namedIn(words);
-      if (part === 'apps')
-        return { items: paletteSlowTakes(asked) ? (await apps(name)).items : [] };
+      if (part === 'apps') {
+        return paletteSlowTakes(asked) ? appsAgain(name) : { items: [] };
+      }
       return { items: [...commands(words), ...pages(name), ...workspaces(name)] };
     },
 

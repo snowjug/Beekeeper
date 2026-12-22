@@ -15,8 +15,10 @@ import { shownPalette, type useAssistantStore } from '../store';
 /** How long the field rests before the quick rows, and the slow ones (apps and files), are asked for. */
 export const PALETTE_QUICK_MS = 120;
 export const PALETTE_SLOW_MS = 400;
-/** When the apps of the slow rows were not all listed yet, they are asked for once more this much later, when the packaged ones are. */
-export const PALETTE_AGAIN_MS = 4_000;
+/** When the apps of the slow rows were not all listed yet, they are asked for once more this much later; that ask waits for them. */
+export const PALETTE_AGAIN_MS = 300;
+/** The most asks for the apps that follow one another: each waits some seconds, and together longer than Windows is given to list them. */
+const MOST_LOOKS = 6;
 
 export class PaletteDriver {
   /** Goes up whenever what was asked is no longer wanted. */
@@ -24,6 +26,7 @@ export class PaletteDriver {
   private timers: number[] = [];
   private quick: PaletteItem[] = [];
   private slow: PaletteItem[] = [];
+  private looks = 0;
 
   constructor(
     private readonly bridge: Bridge<'assistant'>,
@@ -83,6 +86,7 @@ export class PaletteDriver {
     this.timers = [];
     this.quick = [];
     this.slow = [];
+    this.looks = 0;
   }
 
   private after(ms: number, ask: number, text: string, part: PalettePart): void {
@@ -99,7 +103,10 @@ export class PaletteDriver {
     if (part === 'quick') this.quick = answer.items;
     else if (part === 'slow') this.slow = answer.items;
     else this.slow = [...answer.items, ...this.slow.filter((item) => item.kind !== 'app')];
-    if (answer.again === true) this.after(PALETTE_AGAIN_MS, ask, text, 'apps');
+    if (answer.again === true && this.looks < MOST_LOOKS) {
+      this.looks += 1;
+      this.after(PALETTE_AGAIN_MS, ask, text, 'apps');
+    }
     const items = [...this.quick, ...this.slow];
     const pick = state.palette?.text === text ? state.palette.pick : null;
     state.setPalette({ text, items, pick: items.some((item) => item.id === pick) ? pick : null });

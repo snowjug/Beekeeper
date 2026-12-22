@@ -38,9 +38,17 @@ export function createUndoHandlers(
         const half = RollbackDataSchemas.volume.shape.before.safeParse(own);
         return is(after) || (half.success && is(half.data)) ? 'as-left' : 'changed';
       },
-      left: async () => {
+      left: async ({ before, after }) => {
         const now = await services().system.getVolume();
-        return { percent: Math.round(now.percent), muted: now.muted };
+        if (after.device !== undefined && now.device !== after.device) return undefined;
+        const level = Math.round(now.percent);
+        // The helper mutes first when it was muted and unmutes last when it was not, so this, or the whole of it, is all that a try can leave: anything else is the user's.
+        const halfWay = before.muted
+          ? { percent: after.percent, muted: true }
+          : { percent: before.percent, muted: after.muted };
+        return [{ percent: before.percent, muted: before.muted }, halfWay].find(
+          (state) => state.percent === level && state.muted === now.muted,
+        );
       },
       undo: async ({ before }, signal) => {
         await held().system.restoreVolume(before, signal);

@@ -64,7 +64,7 @@ describe('putting back from a folder, looked at before each file and not only be
         change(ops);
       };
       const result = await world.changes.undo(last.id, world.signal);
-      expect(result).toEqual({ ok: true, restored: 1, left: 1, stoppedBy: null });
+      expect(result).toEqual({ ok: true, restored: 1, left: 1, kept: 1, stoppedBy: null });
       expect(ops.pathOf(second)).toBe(`${DOWNLOADS}\\b.jpg`);
       expect(ops.pathOf(first)).toBe(`${DOWNLOADS}\\Images\\a.jpg`);
       // The file in the folder that is not what it was is not so much as looked at, let alone moved.
