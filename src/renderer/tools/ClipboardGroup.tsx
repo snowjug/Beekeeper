@@ -174,11 +174,14 @@ export function ClipboardGroup() {
         >
           <ConfirmButton
             label="Clear now"
+            // A list that is not on the disk as it is may have more there than it counts.
             confirmLabel={
-              unread ? 'Yes, forget all' : `Yes, forget ${pluralize(Math.max(count, 1), 'item')}`
+              unread || saveProblem
+                ? 'Yes, forget all'
+                : `Yes, forget ${pluralize(Math.max(count, 1), 'item')}`
             }
             icon="trash-can"
-            disabled={!unread && count === 0 && !problem}
+            disabled={!unread && count === 0 && !problem && !saveProblem}
             onConfirm={clear}
           />
         </SettingRow>

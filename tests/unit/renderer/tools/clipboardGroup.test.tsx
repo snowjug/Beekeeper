@@ -255,6 +255,31 @@ describe('Settings > Tools > Clipboard history', () => {
     h.stop();
   });
 
+  it('can clear what is on the disk though it counts nothing, when the list could not be kept there as it is', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.tools.clipboardHistory = true;
+        view.tools.clipboardKeepOnDisk = true;
+      }),
+      handlers: {
+        'clipboard:status': () => ({
+          ...OFF,
+          enabled: true,
+          recording: true,
+          keepOnDisk: true,
+          saveProblem: true,
+        }),
+        'clipboard:clear': () => ({ cleared: 0, diskCleared: true }),
+      },
+    });
+    await screen.findByText(/could not keep the list on your disk/);
+    await user.click(screen.getByRole('button', { name: 'Clear now' }));
+    await user.click(screen.getByRole('button', { name: 'Yes, forget all' }));
+    expect(h.inputsOf('clipboard:clear')).toEqual([{ confirm: true }]);
+    h.stop();
+  });
+
   it('keeps the words of a clear that failed in a toast, and keeps what it shows', async () => {
     const user = userEvent.setup();
     const { h } = await mount({

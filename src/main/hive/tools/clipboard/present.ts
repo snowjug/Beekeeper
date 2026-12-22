@@ -215,6 +215,14 @@ export function deletedNotFromDiskCard(ctx: RunContext, entry: ClipboardEntry): 
 
 /** The question before the history is cleared. What is kept on the disk is named only when something is: a history that is in memory only has no files to remove. */
 export function clearWords(count: number, onDisk: boolean): { title: string; detail: string } {
+  // An empty list is asked about only for what may still be on the disk.
+  if (count === 0) {
+    return {
+      title: 'Clear what is kept on the disk?',
+      detail:
+        'What Beekeeper keeps of your clipboard on the disk is removed. This cannot be undone.',
+    };
+  }
   return {
     title: `Clear ${plural(count, 'copied item', 'copied items')}?`,
     detail: onDisk

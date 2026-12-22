@@ -476,6 +476,25 @@ describe('clearing the history', () => {
     ).toHaveLength(0);
   });
 
+  it('asks to remove what is on the disk though the list is empty, when the list could not be kept there as it is', async () => {
+    const { ctx, services, history, storage } = await world({
+      storage: true,
+      policy: { keepOnDisk: true },
+    });
+    if (storage === undefined) throw new Error('A storage was asked for.');
+    await history.clear();
+    // As when the file could not be read or written: it may hold what the empty list does not.
+    storage.writeFailed = true;
+    await clipboardHistoryCommand.run({ action: 'clear' }, ctx);
+    const question = asked(services);
+    expect(question.title).toBe('Clear what is kept on the disk?');
+    expect(question.detail).toBe(
+      'What Beekeeper keeps of your clipboard on the disk is removed. This cannot be undone.',
+    );
+    await question.run(new AbortController().signal);
+    expect(storage.erased).toBe(2);
+  });
+
   it('says that the history is off when it is off, and has nothing to clear', async () => {
     const { ctx } = await world({ policy: { enabled: false } });
     const result = await clipboardHistoryCommand.run({ action: 'clear' }, ctx);
