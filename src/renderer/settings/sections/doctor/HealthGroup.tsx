@@ -126,7 +126,7 @@ function CheckResult({ check }: { check: HealthCheck }) {
 
 /**
  * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
- * begins this group anew when a switch of either turns or the memory is forgotten.
+ * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1).
  */
 function useCheck() {
   const controller = useController();
@@ -168,46 +168,54 @@ function saidOf(result: HealthCheck | null): string {
     : REFUSALS[result.reason];
 }
 
-export function HealthGroup() {
-  const live = useLiveHealth();
+/** The button of one check and what it found. */
+function OneCheck({ refused }: { refused: boolean }) {
   const { check, checking, run } = useCheck();
-  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
-  const refused =
-    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
-
   return (
     <>
       <span role="status" className="sr-only">
         {saidOf(checking ? null : check)}
       </span>
-      <SettingsGroup
-        title="Health now"
-        footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+      <SettingRow
+        label="Check this PC"
+        description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
       >
-        {live === null || live.ok ? (
-          <dl className="grid grid-cols-2 gap-3 px-4 py-3">
-            {(live === null ? [] : tilesOf(live.health)).map((tile) => (
-              <div key={tile.label}>
-                <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
-                <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
-                  {tile.value}
-                </dd>
-              </div>
-            ))}
-          </dl>
-        ) : (
-          <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
-        )}
-        <SettingRow
-          label="Check this PC"
-          description="Reads the processors, the memory, the drives and the programs that use the most, and says what looks wrong."
-        >
-          <Button size="sm" disabled={checking} onClick={() => void run()}>
-            {checking ? 'Checking…' : 'Check now'}
-          </Button>
-        </SettingRow>
-        {check === null || refused ? null : <CheckResult check={check} />}
-      </SettingsGroup>
+        <Button size="sm" disabled={checking} onClick={() => void run()}>
+          {checking ? 'Checking…' : 'Check now'}
+        </Button>
+      </SettingRow>
+      {check === null || refused ? null : <CheckResult check={check} />}
     </>
+  );
+}
+
+/** `generation` changes at a turn of a switch or a forgetting: the check begins anew then, and the figures stay. */
+export function HealthGroup({ generation }: { generation: string }) {
+  const live = useLiveHealth();
+  // Once nothing may be shown (the doctor off, Guardian set to Never), what was found before is not shown either.
+  const refused =
+    live !== null && !live.ok && (live.reason === 'off' || live.reason === 'not-allowed');
+
+  return (
+    <SettingsGroup
+      title="Health now"
+      footer="The figures are read from this PC while this page is open and are not kept or sent anywhere. Looking here is your own doing, so Guardian asks nothing and records nothing; its Never for “What runs on this PC” holds here too."
+    >
+      {live === null || live.ok ? (
+        <dl className="grid grid-cols-2 gap-3 px-4 py-3">
+          {(live === null ? [] : tilesOf(live.health)).map((tile) => (
+            <div key={tile.label}>
+              <dt className="text-[12px] text-fg-muted">{tile.label}</dt>
+              <dd className="text-[14px] font-medium text-fg [overflow-wrap:anywhere]">
+                {tile.value}
+              </dd>
+            </div>
+          ))}
+        </dl>
+      ) : (
+        <InlineNotice tone="warning">{REFUSALS[live.reason]}</InlineNotice>
+      )}
+      <OneCheck key={generation} refused={refused} />
+    </SettingsGroup>
   );
 }
