@@ -104,6 +104,11 @@ export class WorkflowSchedules {
     return this.written();
   }
 
+  /** Whether what the file holds is known: false while it cannot be read, when a hold in it cannot be told. */
+  known(): boolean {
+    return this.document.isReady?.() !== false;
+  }
+
   /** Whether an emergency stop holds the offers back until the user turns them on again. */
   held(): boolean {
     return this.document.get().held === true;

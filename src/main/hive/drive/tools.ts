@@ -36,7 +36,7 @@ import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
-import { hideSensitive } from '../../guardian/mask';
+import { hideJoined, hideSensitive } from '../../guardian/mask';
 import { rootTaskId } from '../../guardian/tree';
 import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
@@ -842,11 +842,8 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       ? hideSensitive(stripHidden(text).replace(/\s+/g, ' ')).text
       : text;
   /** The words read on a picture: a number there may run over its lines or over wide blanks, so it is looked for in them joined, and they stay lines where nothing is found (GU-07). */
-  const pictureWords = (text: string | null): string | null => {
-    if (text === null || deps.hideSecrets?.() !== true) return text;
-    const joined = hideSensitive(stripHidden(text).replace(/\s+/g, ' '));
-    return joined.count === 0 ? text : joined.text;
-  };
+  const pictureWords = (text: string | null): string | null =>
+    text === null || deps.hideSecrets?.() !== true ? text : hideJoined(text);
   const screenWindow = <T extends { title: string; app: string | null; titleCut?: boolean }>(
     window: T,
   ): T => ({

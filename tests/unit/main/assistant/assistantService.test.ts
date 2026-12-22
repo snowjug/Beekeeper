@@ -1441,6 +1441,43 @@ describe('a request for the Queen', () => {
     expect(start).toHaveBeenCalledWith(task);
   });
 
+  // c-adv 193933 F1 (P0): another request that follows does not hand the words about the user's own things to the Queen, since it does nothing with what is found.
+  it.each([
+    'look through my documents for the payslip and show me the weather',
+    'look through my documents for the lease then tell me one joke',
+    'look through my notes for the diagnosis and send an email to sam',
+    'look through my documents for the payslip then email sam that i will be late',
+    'find my bank statements in my downloads and show me the files in my music',
+    'find my payslip in my documents and tell me what time it is',
+    'look through my documents for the will and show me this week in the news',
+    'look through my documents for the plan and tell them about the weather',
+    // c-sec 203348 F1: an "it" that goes on with other words is not what was found.
+    'look through my notes for the diagnosis and tell me it will rain tomorrow',
+    'look through my documents for the plan and tell me what it means to be happy',
+  ])('keeps "%s" from the Queen', async (text) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).not.toHaveBeenCalled();
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'look through my documents for the lease and tell me what it says',
+    'look through my downloads for the invoice and open the newest one',
+    'look through my documents for the payslip then email priya the results',
+    'look through my notes for the recipe and send me a copy of it',
+    'look through my documents for the offer then tell me about it',
+    'look through my documents for the offer then send them to sam',
+    'look through my documents for the lease and summarize it in english',
+    'look through my documents for the lease and tell me what it says about the rent',
+  ])('hands "%s" to the Queen, since it does something with what is found', async (text) => {
+    const { port, start } = queen();
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).toHaveBeenCalledWith(text);
+  });
+
   // The Hindi rewriting drops the "mere" that says whose the documents are: neither the web nor a model is given them.
   it.each(['mere documents mein payroll search karo', 'मेरे डाउनलोड में payslip ढूंढो'])(
     'keeps "%s" from the web and the models',

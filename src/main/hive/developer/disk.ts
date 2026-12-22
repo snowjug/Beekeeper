@@ -4,7 +4,7 @@
  * the handle that was opened. A change is written only to a new file, which is then put in place with one call (`ProjectMoves`). The reader (`project.ts`) is what decides what is read and changed.
  */
 import { lstat, open, opendir, readlink, realpath, unlink } from 'node:fs/promises';
-import type { BigIntStats } from 'node:fs';
+import { realpathSync, type BigIntStats } from 'node:fs';
 
 /**
  * What Windows says of a file or a folder that Node does not: whether it is kept out of sight and whether all of its bytes are on this PC. Handed in by `app.ts` from the adapter of the system
@@ -47,6 +47,9 @@ export interface ProjectFile {
 /** `exists`: something is where the file was to go. `held`: the last word said no and nothing was done. `stranded`: it was not done, and the file that was there is under another name. */
 export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
 
+/** `changed`: it holds something else than was expected. `busy`: another program has it open to write, or it could not be removed. In both it is left where it is. */
+export type RemoveResult = 'removed' | 'changed' | 'busy';
+
 /** What puts the file of a change in its place, handed in by `app.ts` from the adapter of the system layer. Never rejects; `proceed` is asked right before the call of Windows. */
 export interface ProjectMoves {
   /**
@@ -56,6 +59,11 @@ export interface ProjectMoves {
   replace(from: string, to: string, backup: string, proceed: () => boolean): Promise<PlaceResult>;
   /** Moves the file at `from` to `to` only where nothing is. */
   createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
+  /**
+   * Removes the file at `path` when it holds exactly `expected`, read and removed through one handle that no program can write through meanwhile, so that nothing that a program saves into it
+   * is lost.
+   */
+  removeSame(path: string, expected: Uint8Array): Promise<RemoveResult>;
 }
 
 export interface ProjectDisk extends ProjectMoves {
@@ -63,6 +71,8 @@ export interface ProjectDisk extends ProjectMoves {
   facts(path: string): Promise<Facts | null>;
   /** The path with every link followed. It opens what the links lead to: only for a path that was looked at and found to have none. */
   realpath(path: string): Promise<string>;
+  /** The same, answered at once: nothing else happens between the answer and what is done with it. Throws where it cannot be told. */
+  realpathNow(path: string): string;
   /** Where the link at the path leads, as it is written, read and never opened; null when it is no link, undefined when nothing is there. A failure to ask rejects. */
   linkTarget(path: string): Promise<string | null | undefined>;
   /** The volume of a folder, as the handle of an opened one tells it (`Facts.volume`). Rejects where it cannot be opened. */
@@ -99,17 +109,27 @@ export interface NodeProjectFs {
   lstat: (path: string, options: { bigint: true }) => Promise<BigIntStats>;
   readlink: (path: string) => Promise<string>;
   realpath: (path: string) => Promise<string>;
+  realpathSync: (path: string) => string;
   opendir: (path: string) => Promise<AsyncIterable<{ name: string }>>;
   open: (path: string, flags: 'r' | 'wx+') => Promise<NodeProjectHandle>;
   unlink: (path: string) => Promise<void>;
 }
 
-const NODE: NodeProjectFs = { lstat, readlink, realpath, opendir, open, unlink };
+const NODE: NodeProjectFs = {
+  lstat,
+  readlink,
+  realpath,
+  realpathSync: (path) => realpathSync.native(path),
+  opendir,
+  open,
+  unlink,
+};
 
 /** A disk that changes nothing: what is read by it (a document that is summarized) has no move to make. */
 const NO_MOVES: ProjectMoves = {
   replace: () => Promise.resolve('failed'),
   createOnly: () => Promise.resolve('failed'),
+  removeSame: () => Promise.resolve('busy'),
 };
 
 const factsOf = (
@@ -165,6 +185,7 @@ export function createNodeProjectDisk(
     },
 
     realpath: (path) => node.realpath(path),
+    realpathNow: (path) => node.realpathSync(path),
 
     async volumeOf(path) {
       const handle = await node.open(path, 'r');
@@ -196,6 +217,7 @@ export function createNodeProjectDisk(
     unlink: (path) => node.unlink(path),
     replace: (from, to, backup, proceed) => moves.replace(from, to, backup, proceed),
     createOnly: (from, to, proceed) => moves.createOnly(from, to, proceed),
+    removeSame: (path, expected) => moves.removeSame(path, expected),
   };
 }
 

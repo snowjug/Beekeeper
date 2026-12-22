@@ -3,6 +3,7 @@ import {
   ActionTargetSchema,
   GuardianSchema,
   isOffLimits,
+  matchAppAccess,
   type GuardianSettings,
 } from '@shared/guardian/policy';
 import { decide, type PolicyContext, type PolicyInput } from '@main/guardian/policy';
@@ -130,10 +131,16 @@ describe('a rule for a program of Windows that draws its window as another', () 
         'All Control Panel Items',
         'Programs and Features',
         'Control Panel\\Programs\\Programs and Features',
+        // c-win 195749 F2: the Programs category, as its window is titled.
+        'Programs',
       ]) {
         expect(isOffLimits(never(app), { app: 'explorer.exe', title }, programsOf), title).toBe(
           true,
         );
+        expect(
+          matchAppAccess([{ app, access: 'ask' }], { app: 'explorer.exe', title }),
+          title,
+        ).toBe('ask');
       }
       // c-adv 181305 F5: a folder that only has such words in its name is a folder.
       for (const title of [

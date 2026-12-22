@@ -72,11 +72,14 @@ const placeholdersOf = (url: string): string[] =>
 
 /** What is wrong with the address of a tool, or null. */
 function problemOfUrl(tool: PluginTool, hosts: readonly string[]): string | null {
-  const prefix = hosts.map((host) => `https://${host}`).find((start) => tool.url.startsWith(start));
-  const rest = prefix === undefined ? '' : tool.url.slice(prefix.length);
-  if (prefix === undefined || (rest !== '' && !/^[/?]/.test(rest))) {
+  // The host ends where the address goes on with a path or a query: `example.com` is not the host of an address of `example.com.au`.
+  const prefix = hosts
+    .map((host) => `https://${host}`)
+    .find((start) => tool.url.startsWith(start) && /^([/?]|$)/.test(tool.url.slice(start.length)));
+  if (prefix === undefined) {
     return `"${tool.name}": the address begins with https:// and one of the hosts, followed by / or ?.`;
   }
+  const rest = tool.url.slice(prefix.length);
   if (rest.includes('#')) return `"${tool.name}": the address has no "#".`;
   const names = placeholdersOf(rest);
   if (rest.replace(PLACEHOLDER, '').match(/[{}]/) !== null) {

@@ -70,7 +70,7 @@ import { createApprovalPresenter, declineWhenBarHides } from './guardian/approva
 import { createConfirmationApprovals } from './guardian/approvals';
 import { createWriteApproval } from './workflows/writeApproval';
 import { Guardian } from './guardian/gate';
-import { hideSensitive } from './guardian/mask';
+import { hideJoined, hideSensitive } from './guardian/mask';
 import { wirePrivateSession } from './guardian/privateEffects';
 import { PrivateSession } from './guardian/privateSession';
 import { protectedPaths } from './guardian/protectedPaths';
@@ -1597,6 +1597,7 @@ export function bootstrap(mainDir: string): AppContext {
       windowReader: createWindowReader({
         run: (args, signal) => system.readWindowTree({ ...args }, signal),
         logger,
+        hide: (text) => (settings.get().guardian.hideSecrets ? hideJoined(text) : text),
       }),
       enabled: () => settings.get().ai.driveEnabled && engines.status().state === 'ready',
       // The engine stops itself when the user presses Escape twice: that is the emergency stop, for everything.
@@ -1923,6 +1924,7 @@ export function bootstrap(mainDir: string): AppContext {
     usageLeftover.flushSync();
     phrasesStore.flushSync();
     schedulesStore.flushSync();
+    triggersStore.flushSync();
     workspacesFile.flushSync();
     pluginPins.flushSync();
   };

@@ -99,10 +99,17 @@ describe('docs/WORKFLOW-FORMAT.md: the example', () => {
 });
 
 describe('docs/WORKFLOW-FORMAT.md: what it says of the tools and the limits', () => {
-  it('names every tool that a workflow may use, and no other', () => {
+  it('names every tool that a workflow may use, and no other, each with the riskiest request that it allows', () => {
     const section = /### The tools of version 1\s+([\s\S]*?)\n\n/.exec(text)?.[1] ?? '';
-    const named = [...section.matchAll(/`([a-z_]+)`/g)].map((one) => one[1]);
-    expect([...named].sort()).toEqual(Object.keys(WORKFLOW_TOOLS).sort());
+    const namesIn = (part: string): string[] =>
+      [...part.matchAll(/`([a-z_]+)`/g)].map((one) => one[1] ?? '').filter((one) => one !== 'low');
+    const [low = '', observe = ''] = section.split(', and `observe` for ');
+    const most = [
+      ...namesIn(low).map((name) => [name, 'low'] as const),
+      ...namesIn(observe).map((name) => [name, 'observe'] as const),
+    ];
+    expect(Object.fromEntries(most)).toEqual(WORKFLOW_TOOLS);
+    expect(most).toHaveLength(Object.keys(WORKFLOW_TOOLS).length);
   });
 
   it.each([

@@ -57,6 +57,7 @@ function windows(ino: { byName: bigint; byHandle: bigint }): NodeProjectFs {
     },
     readlink: () => Promise.reject(Object.assign(new Error('not a link'), { code: 'EINVAL' })),
     realpath: (path) => Promise.resolve(path),
+    realpathSync: (path) => path,
     opendir: () => Promise.reject(new Error('not listed here')),
     unlink: () => Promise.reject(new Error('nothing is removed here')),
     open: () =>

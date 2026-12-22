@@ -294,7 +294,9 @@ export function AiAnswer({ ai }: { ai: AiState }) {
       ) : null}
       {ai.text === '' && streaming ? <Skeleton /> : null}
       {ai.text !== '' ? <AnswerMarkdown text={ai.text} /> : null}
-      {ai.notice ? <p className="mt-1 text-[13px] text-fg-muted">{ai.notice}</p> : null}
+      {ai.notice ? (
+        <p className="mt-1 text-[13px] text-fg-muted [overflow-wrap:anywhere]">{ai.notice}</p>
+      ) : null}
       {ai.status === 'error' ? (
         <p className="text-[14px] text-danger" role="alert">
           {ai.message ?? 'The answer could not be completed.'}

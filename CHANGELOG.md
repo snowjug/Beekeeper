@@ -784,7 +784,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   shown as a stand-in, and the window says so), and you have pressed **Keep workflow**. A file is read strictly: one that is not JSON, has a field that it should
   not have or has a hash that does not fit what it holds is refused, and Beekeeper says that it is not a workflow that it can read; a file that is larger than a
   workflow can be, and a workflow that has a step that a workflow may not have, are refused in words of their own. A workflow
-  that comes from a file runs only when you press **Run** and confirm it again, like any other. Nothing is sent anywhere. The format is described in
+  that comes from a file runs only when you press **Run** and confirm it again, like any other. Beekeeper sends a file nowhere of its own: a file on a network share or a mapped drive that you choose is carried there by Windows. The format is described in
   `docs/WORKFLOW-FORMAT.md`; the windows themselves are for Windows to show: see LE-12 in `docs/WINDOWS-VERIFICATION.md`.
 - **What the last run of a workflow changed can be put back (Settings > Workflows: Undo…, LE-15).** When the last run of a workflow (since Beekeeper started) changed the volume,
   the brightness, a note or a timer, and Guardian's register of changes that can be undone still holds them, its row says `2 changes of its last run can be put back` and has **Undo…**. A window of
@@ -856,6 +856,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
+- **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.
+- **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time whose hour has already passed in the new zone is still offered as it was due, once.
+- **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
+- **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
+- **A long button under an answer takes more lines instead of running past its card.** In a narrow or zoomed assistant window, a long label (such as a meeting's reminder) lost its right end.
 - **A program you set to Never touch is left alone by what a task had already begun.** A task's focus mode went on minimizing a program, and a task's arrangement went on to it, when you set it to Never touch after you had allowed
   the task. Both now look at your rules for apps again at every window, right before changing it, and the card says which program it left alone. Your own commands are not held to these rules, as before. Never run on Windows.
 - **A password box is not read on a PC whose UI Automation gives classic controls no type.** Windows PowerShell does not always load the providers that make a classic button or box of Windows what it is; without them
@@ -878,6 +884,16 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **An answer read aloud keeps the paragraph of a list item that follows a quoted or indented block of code in it.**
 - **Green status lines of the light theme are darker, so that their small text can be read.**
 - **A `subst` drive letter that stands for a network share is treated as one,** so that nothing on the server is looked at or contacted through it.
+- **A recording of the volume changed while muted stays muted when it is replayed.**
+- **A stop, or closing Settings, also ends the saving of a recording and the choice of a folder to watch:** no window opens and nothing is kept after it.
+- **Editing a note of a workflow keeps its line breaks,** and Esc stops the saving of any edit.
+- **A workflow with long letters is not handed to Beekeeper cut short.**
+- **Triggers of workflows are written when Beekeeper or Windows ends;** a deletion that could not take a trigger off the disk says so, and it is taken off later.
+- **A watched folder that was unavailable is watched again by itself,** changing a program trigger keeps its program, and no longer offers the workflow for a window that was already open.
+- **A new file of OneDrive counts for a folder trigger, and opening a folder in File Explorer is recorded** (and offers its trigger); a recording does not begin when the windows that are put away cannot be told.
+- **A long provider name wraps** in the warning and notice of a task and in the answer about a selection, **a note that was not deleted is said aloud to be in use,** a confirmation that goes on with your words says so, and
+  the Workflows page says when changes are being put back rather than that a window waits.
+- **The focus stays on the Memory page when a private session takes an open "Forget all" question away,** and an answer read aloud leaves out code that goes on with a list item.
 - **An answer that is read aloud is no longer stopped by its own echo after the app was busy for a moment:** what the microphone hears is judged against what sounded when it was heard.
 - **What came of a press on the Workflows page is in sight where you pressed:** a history that was not deleted by its button, a draft or recording by its form or panel, a warning of a deletion with the focus on
   it; the placeholders of its fields are easier to read.

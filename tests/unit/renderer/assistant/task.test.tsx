@@ -656,6 +656,11 @@ describe('the card of a task that runs', () => {
     );
     expect(screen.getByRole('alert')).toHaveTextContent('looked like instructions meant for it');
     expect(screen.getByText(/Switched from OpenAI to Ollama/)).toBeInTheDocument();
+    // A provider's name can be long with nothing to break at, and the bar does not scroll sideways (c-ui 182545 F1).
+    expect(screen.getByRole('alert')).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText(/Switched from OpenAI to Ollama/)).toHaveClass(
+      '[overflow-wrap:anywhere]',
+    );
   });
 
   it('says that it is using the screen, and how to stop it, once it works the screen', () => {

@@ -124,9 +124,16 @@ const EVERY_PLACE_LATER = new RegExp(
   String.raw`${LOOK_WITHIN}(?:everything|everywhere)(?=[\s,;.]|$)`,
 );
 const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere${POLITE}$`);
+/**
+ * What a later part acts on when it hands on what was found: it, them, a "one", "the files", what it says. "me" or "to sam" alone are not it ("… and show me the weather" is another request, and
+ * its words about the user's own things stay here), nor is a reference that goes on with other words ("tell me it will rain", "email sam that I will be late", "show me the files in my music").
+ */
+const DONE_WITH = String.raw`(?=\s+(?:to|with|into|as|out|up|off|please|for\s+me|aloud|again|later|now|by\s+(?:e-?mail|mail|message)|in\s+(?:a|an|the|my|english|french|german|spanish|hindi))\b|[\s,;.]*$)`;
+const FOUND = String.raw`(?:(?:it|them|(?:that|this)\s+one|(?:one|all|each|both|some|any)\s+of\s+(?:it|them|those|these)|that|this|those|these|ones?|the\s+(?:\S+\s+)?ones?|(?:the|those|these)\s+(?:results?|files?|documents?|docs?|pdfs?))${DONE_WITH}|the\s+(?:\S+\s+)?ones?\s+(?:from|about|which|that)\b|(?:what\s+(?:it|they)\s+(?:says?|contains?|means?)|what(?:'s|\s+is|\s+are)\s+(?:in|inside)\s+(?:it|them)|what\s+(?:you\s+)?(?:found|find))(?=\s+(?:about|for)\b|[\s,;.]*$))`;
 /** A later part that hands on or works on what was found ("and send it to sam", "then tell me what it says"). */
-const HANDS_ON =
-  /^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)\b.*?\s(?:it|them|those|these|ones|me|us|that\s+one|this\s+one|the\s+results?|to\s+\S+)(?=[\s,;.]|$)/;
+const HANDS_ON = new RegExp(
+  String.raw`^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)(?:\s+(?:me|us|him|her|them|(?:my|our)\s+\S+|(?!(?:the|a|an|it|that|this|those|these|one|what|about|my|our)\b)\S+))?(?:\s+(?:a|an|the|one|two|\d+)\s+(?:cop(?:y|ies)|summary|list)\s+of|\s+(?:the\s+)?(?:text|contents?|totals?|details?|numbers?)\s+(?:from|of|in)|\s+about)?\s+${FOUND}`,
+);
 const JOINS =
   /\s+(?:and\s+then|and|then|after\s+that|afterwards|after\s+which)\s+|\s*[,;]\s*|\.\s+/;
 

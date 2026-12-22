@@ -97,6 +97,8 @@ export type ProjectReason =
   | 'stranded'
   /** Another program wrote to the file in the instant of the change, so it was undone and what that program wrote was kept. */
   | 'conflict'
+  /** A new file could not be read back as what was asked about, and could not be moved out of its name. */
+  | 'unchecked'
   /** A file that Beekeeper keeps while it changes another (`.bk-old-…`, `.bk-write-…`). */
   | 'scratch'
   /** Right before it was put in place, a switch, the folder or read-only mode said no. */
@@ -156,6 +158,8 @@ export interface ProjectDeps {
 export interface ProjectReader {
   /** Whether a folder may be the project: the look that every operation begins with, and nothing of what the folder holds. */
   check(root: string, signal: AbortSignal): Promise<{ ok: true } | Refused>;
+  /** Whether the folder is still where it says, asked at once, for the last look before something is run in it: no link and no substituted drive is in its place. */
+  inPlace(root: string): boolean;
   list(root: string, at: string[], depth: number, signal: AbortSignal): Promise<ListResult>;
   read(
     root: string,
@@ -713,7 +717,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
   /**
    * A change that was put in place is what the user was asked about only when the file that it took the place of (`backup`) holds the text that they were shown, and the file the new one. Another
    * program may have saved the file, or changed the new one, in the instant before the call: then what was there is put back, and what was written by another is kept beside, never removed (c-adv
-   * 181305 F1). Gives the name of the file of before when it could not be removed.
+   * 181305 F1). A program that had the file open may write into the file of before at any time: it is removed only through a handle that none can write through, and kept while one can (c-win
+   * 195749 F1). Gives the name of the file of before when it could not be removed.
    */
   async function settle(
     path: string,
@@ -724,12 +729,9 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     const old = await contentsOf(backup);
     const now = await contentsOf(path);
     if (sameBytes(old, before) && sameBytes(now, after)) {
-      try {
-        await disk.unlink(backup);
-        return undefined;
-      } catch {
-        return paths.basename(backup);
-      }
+      const removed = await disk.removeSame(backup, before);
+      if (removed === 'removed') return undefined;
+      if (removed === 'busy') return paths.basename(backup);
     }
     const aside = paths.join(paths.dirname(path), `.bk-old-${nonce()}.tmp`);
     const back =
@@ -737,9 +739,8 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         ? await disk.createOnly(backup, path, () => true)
         : await disk.replace(backup, path, aside, () => true);
     if (back !== 'moved') refuse('stranded');
-    // The new text of this change needs no copy; any other text was written by another program and stays.
-    if (now !== null && !sameBytes(await contentsOf(aside), after)) refuse('conflict');
-    await disk.unlink(aside).catch(() => undefined);
+    // The new text of this change needs no copy; any other text, and a file that another program may still write to, stays.
+    if (now !== null && (await disk.removeSame(aside, after)) !== 'removed') refuse('conflict');
     return refuse('changed');
   }
 
@@ -817,12 +818,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     await staged(project, above, folder.path, data, check, look, (temp) =>
       put(look, check, (proceed) => disk.createOnly(temp, path, proceed)),
     );
-    // Not the text that the user was asked about (another program changed it as it was made): it is kept under a name that no task reads.
+    // Not the text that the user was asked about (another program changed it as it was made, or it cannot be read): it is moved under a name that no task reads, where it can be.
     const made = await contentsOf(path);
     if (!sameBytes(made, data)) {
-      if (made === null) refuse('changed');
+      if (made === null && (await disk.facts(path).catch(() => undefined)) === null) {
+        refuse('changed');
+      }
       const aside = paths.join(folder.path, `.bk-write-${nonce()}.tmp`);
-      await disk.createOnly(path, aside, () => true);
+      if ((await disk.createOnly(path, aside, () => true)) !== 'moved') refuse('unchecked');
       refuse('conflict');
     }
     return { ok: true, path: relative(at) };
@@ -951,6 +954,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
         await open(root, stop);
         return { ok: true };
       }),
+
+    inPlace: (root) => {
+      try {
+        return disk.realpathNow(root).toLowerCase() === root.toLowerCase();
+      } catch {
+        return false;
+      }
+    },
 
     list: (root, at, depth, signal) =>
       run(limits.listMs, signal, async (check): Promise<ListResult> => {

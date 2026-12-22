@@ -73,6 +73,7 @@ function fakeSummaries(
         private: false,
         session: 0,
         since: 0,
+        cloudSince: 0,
       };
       return Promise.resolve({ ok: true, prepared });
     },
