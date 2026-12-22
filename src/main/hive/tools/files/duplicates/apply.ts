@@ -60,6 +60,7 @@ export async function removeCopies(
     for (const extra of set.remove) {
       if (interrupted()) return done;
       const gone = await read(extra);
+      if (interrupted()) return done;
       const kept = gone === set.hash ? await read(set.keeper) : null;
       if (interrupted()) return done;
       if (gone !== set.hash || kept !== set.hash) {

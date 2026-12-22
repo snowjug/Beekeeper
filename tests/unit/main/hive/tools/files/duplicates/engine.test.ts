@@ -1,9 +1,12 @@
 import { describe, expect, it } from 'vitest';
 import type { DuplicateRequest } from '@shared/hive/tools/duplicates';
+import { SettingsSchema } from '@shared/settings';
+import { createHiveTools } from '@main/hive/tools/compose';
 import { createDuplicates } from '@main/hive/tools/files/duplicates/engine';
 import { makeDuplicatePlan, type DuplicatePlan } from '@main/hive/tools/files/duplicates/plan';
-import { DAY, DOWNLOADS, NOW, OWN_DATA } from '../../support/changesHarness';
+import { changesDeps, DAY, DOWNLOADS, NOW, OWN_DATA } from '../../support/changesHarness';
 import { copiesWorld, type CopiesWorld } from '../../support/copiesHarness';
+import { fakeSearchPort } from '../../support/fakeSearchPort';
 import { Relinked } from '../../support/relinkedOps';
 
 const signal = new AbortController().signal;
@@ -157,7 +160,121 @@ describe('a search for copies', () => {
   });
 });
 
+describe('a search whose permission is taken back while it goes on', () => {
+  it('looks at nothing more, and keeps nothing of what it found, whether it was walking or reading', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    const looks: string[] = [];
+    world.ops.onCall = (call, path) => {
+      looks.push(`${call} ${path}`);
+      if (call === 'names') world.hold.reason = 'off';
+    };
+    expect(await world.copies.find(REQUEST, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'held',
+      held: 'off',
+    });
+    expect(looks.filter((look) => look.startsWith('names '))).toEqual([`names ${DOWNLOADS}`]);
+    expect(looks.at(-1)).toBe(`names ${DOWNLOADS}`);
+  });
+
+  it('reads no other file once Guardian takes file access away, in the composition that the app makes', async () => {
+    const world = copiesWorld();
+    const settings = SettingsSchema.parse({ tools: { duplicates: true } });
+    const reads: string[] = [];
+    for (const name of ['a.txt', 'b.txt', 'c.txt']) world.file(at(name), 'same bytes');
+    const hive = createHiveTools({
+      files: fakeSearchPort({ roots: [DOWNLOADS] }).port,
+      settings: () => settings,
+      changes: changesDeps({
+        ops: world.ops,
+        now: () => NOW,
+        copies: {
+          hashes: {
+            hash: (path, limit, stop) => {
+              reads.push(path);
+              settings.guardian.fileAccess = 'deny';
+              return world.hashes.hash(path, limit, stop);
+            },
+          },
+          trash: world.deps.trash,
+          isFixed: world.deps.isFixed,
+        },
+      }),
+    });
+    expect(await hive.services.duplicates?.find(REQUEST, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'held',
+      held: 'denied',
+    });
+    expect(reads).toEqual([at('a.txt')]);
+    hive.dispose();
+  });
+
+  it('goes on in read-only mode, which changes nothing that a search does', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.ops.onCall = () => {
+      world.hold.reason = 'read-only';
+    };
+    expect((await found(world)).removals).toBe(2);
+  });
+});
+
 describe('the removal of the copies', () => {
+  it('counts a removal that is asked for in a private session as private, though its search was not', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    const plan = await found(world);
+    world.privateSession.on = true;
+    world.trashing.answer = (path) => {
+      world.ops.remove(path);
+      world.privateSession.on = false;
+      world.copies.endPrivateSession();
+      return Promise.resolve(true);
+    };
+    expect(await world.copies.apply(plan.id, 'user', signal)).toMatchObject({ ok: true });
+    expect(world.audits.map((note) => note.private)).toEqual([true, true]);
+    expect(world.copies.lastRemoval()).toBeNull();
+  });
+
+  it('removes nothing, and keeps nothing, when the private session that asked ends before the removal begins', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.privateSession.on = true;
+    const plan = await found(world);
+    world.deps.isFixed = () => {
+      world.privateSession.on = false;
+      world.copies.endPrivateSession();
+      return Promise.resolve(true);
+    };
+    expect(await world.copies.apply(plan.id, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'session-ended',
+    });
+    expect(world.bin).toEqual([]);
+    expect(world.audits).toEqual([]);
+    expect(world.copies.lastRemoval()).toBeNull();
+  });
+
+  it('does not read the file that stays once file access is taken away', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    const plan = await found(world);
+    const reads: string[] = [];
+    const hash = world.hashes.hash.bind(world.hashes);
+    world.hashes.hash = (path, limit, stop) => {
+      reads.push(path);
+      world.hold.reason = 'denied';
+      return hash(path, limit, stop);
+    };
+    expect(await world.copies.apply(plan.id, 'user', signal)).toMatchObject({
+      removed: 0,
+      stoppedBy: 'hold',
+    });
+    expect(reads).toHaveLength(1);
+  });
+
   it('moves exactly the listed copies to the Recycle Bin, keeps a file of every set, and writes numbers before and after', async () => {
     const world = copiesWorld();
     downloads(world);
