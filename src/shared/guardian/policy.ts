@@ -157,6 +157,30 @@ export const ACCESS_STRICTNESS: Readonly<Record<AppAccess, number>> = {
 };
 
 /**
+ * The Control Panel is drawn by File Explorer: a rule that makes things stricter for it holds for a window of File Explorer whose title is a caption of one of its pages, and never for a folder
+ * that is not one (c-win 135249 F1). The captions are those of an English Windows.
+ */
+const CONTROL_PANEL_NAMES: ReadonlySet<string> = new Set(['control panel', 'control']);
+const CONTROL_PANEL_CAPTIONS: readonly string[] = [
+  'control panel',
+  'system and security',
+  'network and internet',
+  'network and sharing center',
+  'hardware and sound',
+  'user accounts',
+  'appearance and personalization',
+  'clock and region',
+  'ease of access',
+  'programs and features',
+  'power options',
+  'devices and printers',
+  'credential manager',
+  'windows defender firewall',
+  'administrative tools',
+  'windows tools',
+];
+
+/**
  * The most restrictive rule that matches the window, or null when none does. A rule with a title
  * cannot be checked without one, so it still applies when it can only make things stricter: the same holds for a title
  * that was cut (`titleCut`), where what was left off may hold the words of the rule. A rule that
@@ -176,9 +200,16 @@ export function matchAppAccess(
   // Both the title and the words of the rule are read as a person reads them: a hidden character, a full-width
   // letter or an accent on a letter cannot make a window look like another one than it is.
   const title = target.title === undefined ? undefined : asMatched(target.title).toLowerCase();
+  const controlPanel =
+    names.has('explorer') &&
+    title !== undefined &&
+    CONTROL_PANEL_CAPTIONS.some((caption) => title.includes(caption));
   let strictest: AppAccess | null = null;
   for (const rule of rules) {
-    if (!names.has(normalizeAppName(rule.app))) continue;
+    const app = normalizeAppName(rule.app);
+    const named =
+      names.has(app) || (controlPanel && rule.access !== 'allow' && CONTROL_PANEL_NAMES.has(app));
+    if (!named) continue;
     if (rule.title) {
       const needle = asMatched(rule.title).toLowerCase();
       // Words that are nothing once read are no words to go by: such a rule can only make things stricter. So is a
