@@ -718,8 +718,9 @@ architecture is built around "renderers cannot do anything the main process has 
   is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is
   not half shown; the audit log says how many of what were hidden and never what they were (and nothing at all of it in a
   private session). The text on the screen and in the files is not changed, a request that you typed is yours and is not
-  touched, e-mail addresses and phone numbers are left as they are (a task needs them), and a picture of the screen is
-  not covered: what it shows goes to the model as it does without the switch. It finds only what has a shape that it knows, so
+  touched, e-mail addresses and phone numbers are left as they are (a task needs them). On the pictures of the screen that a task takes, every word of a line in which such a value was read (by OCR on this PC)
+  is painted over, opaque, before the picture is sent; a picture whose words cannot be read, or that cannot be painted, goes to no model and nothing is clicked on it; and the Guardian Bee is told no such value
+  from the step that it looks at. A picture that you circle and ask about goes as you chose it, and a switch that is turned on while a task runs covers what comes after, not what the task has seen. It finds only what has a shape that it knows, and OCR can miss or misread a word, so
   it is a help and not a promise: a password that has no name beside it is not found.
 - **A task can read the files of one project folder, which may be hostile (AG-07).** With **Let tasks read a project folder** on (Settings > AI, off until you switch it on) and a folder chosen, the tools `project_list`,
   `project_read` and `project_search` list, read and search it: the Developer Bee has them while the bees help, the Queen herself when they are off. Nothing is changed or run. A project that was cloned or downloaded can

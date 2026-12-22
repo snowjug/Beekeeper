@@ -92,10 +92,16 @@ export interface StepReviewerDeps {
   model: PlannerModel;
   /** A fresh random string for the blocks of one question. Default: random bytes. */
   newNonce?: () => string;
+  /**
+   * The words of a step as the model may be told them: while passwords and card numbers are hidden from what tasks read (GU-07), those in the step (what was read on the screen is in some) are
+   * replaced by a label. The request is the user's own words and is not touched. Default: as they are.
+   */
+  hide?: (text: string) => string;
 }
 
 export function createStepReviewer(deps: StepReviewerDeps): StepReviewer {
   const nonceOf = deps.newNonce ?? ((): string => randomBytes(8).toString('hex'));
+  const hide = deps.hide ?? ((text: string): string => text);
   return {
     review: async (step, signal) => {
       if (signal.aborted) return null;
@@ -103,8 +109,11 @@ export function createStepReviewer(deps: StepReviewerDeps): StepReviewer {
         messages: reviewMessages(
           {
             ...step,
-            summary: step.summary.slice(0, SUMMARY_CHARS),
-            ...(step.detail === undefined ? {} : { detail: step.detail.slice(0, DETAIL_CHARS) }),
+            // Hidden whole, before it is cut, so that nothing is cut out of a value that was to be hidden.
+            summary: hide(step.summary).slice(0, SUMMARY_CHARS),
+            ...(step.detail === undefined
+              ? {}
+              : { detail: hide(step.detail).slice(0, DETAIL_CHARS) }),
           },
           nonceOf(),
         ),
