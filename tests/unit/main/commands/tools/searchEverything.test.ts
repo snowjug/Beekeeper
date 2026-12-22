@@ -84,6 +84,10 @@ describe('the words that search everything', () => {
     ['search for budget everywhere', 'budget'],
     ['universal search for budget', 'budget'],
     ['search everything', ''],
+    ['search for budget on my pc', 'budget'],
+    ['find the lease on this computer', 'lease'],
+    ['search my pc invoices', 'invoices'],
+    ['search for salt and pepper everywhere', 'salt and pepper'],
   ])('are understood: "%s"', (text, query) => {
     expect(matchOf(searchEverythingCommand, text)?.slots).toEqual({ query });
     expect(idFor(text)).toBe('search-everything');
@@ -93,13 +97,18 @@ describe('the words that search everything', () => {
     'search for budget',
     'find budget files',
     'search everything for cats on youtube',
-    'find and replace everywhere',
+    'search the web for songs everywhere',
+    'search for how to speed up windows on my pc',
+    'search for "salt and pepper everywhere"',
     'what is everywhere',
+    'search google for the lease on my pc',
+    'open youtube.com on my computer',
+    'search for wallpapers for my desktop',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
   });
 
-  // c-sec 131529 F1: words that name this PC never go to the web, whatever else they hold.
+  // c-sec 131529 F1, c-wire 135738 F1, c-sec 140927 F1: words that name this PC never go to the web, whatever else they hold, and a verb typed wrong changes nothing.
   it.each([
     'search my pc for "online PRIVATE"',
     'search everything for \u201conline banking\u201d',
@@ -107,16 +116,82 @@ describe('the words that search everything', () => {
     'search everything for the deck and email it to sam',
     'search all my stuff for taxes, then send it to sam',
     'search this computer for the lease',
+    'search for payroll everywhere and open it',
+    'search my pc for payroll and open it on youtube',
+    'search everything for payroll and open it on youtube',
+    'search for payroll everywhere then delete it',
+    'search my stuff for the weather in paris',
+    'search for confidential payroll everywhere and email it to sam',
+    'search for confidential payroll everywhere, then send it to sam',
+    'search my pc for confidential payroll and open an explainer on youtube',
+    'serach my pc for "online PRIVATE"',
+    'search my pc about the lease',
+    'find and replace everywhere',
+    'look through my computer and tell me what is big',
+    'search for payroll on my pc afterwards',
+    'search for payroll on my pc after that please',
+    'search for payroll on my pc after which',
+    'find the lease everywhere afterwards',
+    'search everything for payroll on my pc on youtube',
+    'look up payroll on my computer',
+    'search for payroll on my pc for tax purposes',
+    'search for payroll everywhere right now',
+    'search for payroll on my pc at google',
+    'search for payroll on my pc to watch it on youtube',
+    'search for payroll everywhere to open it',
+    'search for payroll everywhere in order to read it',
+    'search for payroll from my pc',
+    'search for public recipes then search my pc for confidential payroll',
+    'search for public recipes; search my pc for confidential payroll',
+    'look up confidential payroll on my pc',
+    'search on my pc for confidential payroll',
   ])('keep "%s" on this PC', (text) => {
     expect(idFor(text)).toBe('search-everything');
   });
 
-  it('leave a request of several steps to a task, and take what is in quotes as the words looked for', () => {
+  // c-cor 135709 F1, c-adv 141432 F3, c-cor 154153: a search of the user's own folders or of what Beekeeper keeps is never the web's either.
+  it.each([
+    'search for payroll in my stuff',
+    'look up payroll in my documents',
+    'search my browser history for payroll',
+    'search my clipboard history for thanks',
+    'find my payslip in my downloads and youtube it',
+    'watch the payroll video on my pc on youtube',
+    'stream payroll from my pc at youtube',
+    'find my project files named payroll on my pc to open it',
+  ])('give "%s" to no command that sends words out', (text) => {
+    const winner = engine.parse(text, parseContext())?.command;
+    expect(winner?.sendsWords).toBeUndefined();
+    expect(winner?.id).not.toBe('web-search');
+  });
+
+  it('answer words of this PC that they cannot take apart here, and send nothing', async () => {
+    for (const text of [
+      'find and replace everywhere',
+      'look through my computer and tell me what is big',
+    ]) {
+      expect(matchOf(searchEverythingCommand, text)?.slots).toEqual({ query: '', unclear: true });
+    }
+    const result = await run(world(), 'find and replace everywhere');
+    expect(result.cards[0]).toMatchObject({ title: 'That is about your own PC' });
+  });
+
+  it('search a request of several steps and say that the rest was not done, and take what is in quotes as the words looked for', () => {
     expect(
       matchOf(searchEverythingCommand, 'search everything for the deck and email it to sam'),
     ).toEqual({ slots: { query: 'deck', rest: true }, score: 0.89 });
+    expect(
+      matchOf(searchEverythingCommand, 'search for payroll everywhere and show it to me'),
+    ).toEqual({ slots: { query: 'payroll', rest: true }, score: 0.89 });
+    // A search that comes after something else is the one that is done here.
+    expect(
+      matchOf(searchEverythingCommand, 'search for recipes then search my pc for payroll'),
+    ).toEqual({ slots: { query: 'payroll', rest: true }, score: 0.89 });
     expect(matchOf(searchEverythingCommand, 'search my pc for "copy and paste"')?.slots).toEqual({
       query: 'copy and paste',
+    });
+    expect(matchOf(searchEverythingCommand, 'serach my pc about the lease')?.slots).toEqual({
+      query: 'lease',
     });
   });
 });

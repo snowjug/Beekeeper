@@ -8,22 +8,46 @@ import { resultCards, resultsSpeech } from '../../hive/tools/search/present';
 import { searchWords } from '../../hive/tools/search/service';
 import { createCommandEngine } from '../engine';
 import { statusCard } from '../lib/status';
-import { asksThisPc } from '../lib/thisPc';
+import {
+  asksThisPc,
+  clausesOf,
+  maskQuotes,
+  partsOf,
+  POLITE,
+  spelled,
+  THIS_PC,
+} from '../lib/thisPc';
 import { defineCommand, type ParsedIntent, type RunContext } from '../types';
 import { SECOND_STEP } from './summarizeDocument';
 
-const ALL_PLACES = String.raw`(?:everything|everywhere|all\s+(?:of\s+)?my\s+(?:stuff|things))`;
-const WHAT = String.raw`(?:\s+for\s+(.+))?`;
-const PATTERNS: readonly RegExp[] = [
-  new RegExp(String.raw`^(?:search|look)\s+(?:through\s+|in\s+)?${ALL_PLACES}${WHAT}$`),
-  new RegExp(
-    String.raw`^(?:search|look)\s+(?:through\s+|in\s+)?(?:my|this)\s+(?:pc|computer|laptop)${WHAT}$`,
-  ),
-  /^universal\s+search(?:\s+for)?(?:\s+(.+))?$/,
-  /^(?:search(?:\s+for)?|find|look\s+for)\s+(.+?)\s+everywhere$/,
+const ALL_PLACES = String.raw`(?:everything|everywhere|(?:all\s+(?:of\s+)?)?my\s+(?:stuff|things))`;
+const WHAT = String.raw`(?:\s+(?:for|about)\s+(.+))?`;
+const LOOK = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?`;
+/** Each with the score of what it takes: "... on my pc" gives way to the file search, which takes it at more. */
+const PATTERNS: ReadonlyArray<readonly [RegExp, number]> = [
+  [new RegExp(String.raw`${LOOK}${ALL_PLACES}${WHAT}$`), 0.98],
+  [new RegExp(String.raw`${LOOK}${THIS_PC}${WHAT}$`), 0.98],
+  // "search my pc payroll"
+  [
+    new RegExp(
+      String.raw`${LOOK}${THIS_PC}\s+(?:to\s+find\s+|(?!(?:for|about|and|then|to)\b))(.+)$`,
+    ),
+    0.98,
+  ],
+  [/^universal\s+search(?:\s+for)?(?:\s+(.+))?$/, 0.98],
+  [
+    new RegExp(
+      String.raw`^(?:search(?:\s+for)?|find|look\s+(?:for|up)|lookup)\s+(.+?)\s+everywhere(?:\s+(?:on|in)\s+${THIS_PC})?${POLITE}$`,
+    ),
+    0.98,
+  ],
+  [
+    new RegExp(
+      String.raw`^(?:search(?:\s+for)?|find|look\s+(?:for|up)|lookup)\s+(.+?)\s+(?:on|in|from)\s+${THIS_PC}${POLITE}$`,
+    ),
+    0.9,
+  ],
 ];
-/** What is in quotes is what is looked for, whatever it says. */
-const QUOTED = /"[^"]*"|(?<=^|\s)'[^']*'(?=\s|$)/g;
 
 /** The thing that is looked for, without the quotes around it and the word before it that names no thing. */
 const cleaned = (query: string): string =>
@@ -31,6 +55,43 @@ const cleaned = (query: string): string =>
     .replace(/^(["'])(.*)\1$/, '$2')
     .replace(/^(?:my|the|a|an|some|any)\s+/, '')
     .trim();
+
+/** What a part of a request looks for, or null when it is not a search of this PC. */
+function taken(text: string): { query: string; score: number } | null {
+  for (const [pattern, score] of PATTERNS) {
+    const found = pattern.exec(text);
+    if (found !== null) return { query: cleaned(found[1] ?? ''), score };
+  }
+  return null;
+}
+
+/** A search of this PC whose words say what none of the patterns do: it is answered here, and never falls through to what sends words out. */
+const UNCLEAR = { slots: { query: '', unclear: true as const }, score: 0.55 };
+
+/** What is looked for, and whether more was asked than is done. */
+function lookedFor(text: string): {
+  slots: { query: string; rest?: true; unclear?: true };
+  score: number;
+} {
+  if (/^find\s+and\s+replace\b/.test(text)) return UNCLEAR;
+  // What is in quotes is what is looked for, whatever it says.
+  const second = SECOND_STEP.exec(maskQuotes(text));
+  const whole = taken(second === null ? text : text.slice(0, second.index).trim());
+  // A request of several steps is searched, and said not to be done beyond that (it is not handed to a task, which could look for the words on the web).
+  if (whole !== null) {
+    return second === null
+      ? { slots: { query: whole.query }, score: whole.score }
+      : { slots: { query: whole.query, rest: true }, score: 0.89 };
+  }
+  // More after the search that no verb of a second step says ("... and show it to me"), or a search that comes later ("open notepad then search my pc for ..."): the first part that says what to look for.
+  for (const part of [...clausesOf(text).slice(0, -1), ...partsOf(text)]) {
+    const found = taken(part);
+    if (found !== null && found.query !== '') {
+      return { slots: { query: found.query, rest: true }, score: 0.89 };
+    }
+  }
+  return UNCLEAR;
+}
 
 /** A button that says words, made only when the whole engine takes them as meant: a name can be another command's ("open dashboard"). */
 function button(label: string, text: string): CardAction {
@@ -62,7 +123,11 @@ function workspaceButton(ctx: RunContext, name: string): CardAction | null {
   return meant ? button(`Start ${name}`, text) : null;
 }
 
-export const searchEverythingCommand = defineCommand<{ query: string; rest?: true }>({
+export const searchEverythingCommand = defineCommand<{
+  query: string;
+  rest?: true;
+  unclear?: true;
+}>({
   id: 'search-everything',
   number: 67,
   group: 'productivity',
@@ -77,25 +142,25 @@ export const searchEverythingCommand = defineCommand<{ query: string; rest?: tru
   readsAsSaid: (slots) => hasDevanagari(slots.query),
 
   match(input) {
-    // Words that name this PC (`thisPc.ts`) are this command's, and no other sends them anywhere: a second step does not give them away either.
-    if (!asksThisPc(input.text) || /^find\s+and\s+replace\b/.test(input.text)) return null;
-    const second = SECOND_STEP.exec(
-      input.text.replace(QUOTED, (quoted) => 'x'.repeat(quoted.length)),
-    );
-    const asked = second === null ? input.text : input.text.slice(0, second.index).trim();
-    for (const pattern of PATTERNS) {
-      const found = pattern.exec(asked);
-      if (found === null) continue;
-      const query = cleaned(found[1] ?? '');
-      // A request of several steps is a task's when the Queen is on; this command still only searches.
-      return second === null
-        ? { slots: { query }, score: 0.98 }
-        : { slots: { query, rest: true }, score: 0.89 };
-    }
-    return null;
+    // Words that name this PC (`thisPc.ts`) are this command's, and no command that sends words out takes them; one that none of the patterns understands is answered all the same.
+    return asksThisPc(input.text) ? lookedFor(spelled(input.text)) : null;
   },
 
-  async run({ query, rest }, ctx) {
+  async run({ query, rest, unclear }, ctx) {
+    if (unclear === true) {
+      return {
+        cards: [
+          statusCard(ctx, {
+            tone: 'neutral',
+            icon: 'search',
+            title: 'That is about your own PC',
+            detail:
+              'I did not send it anywhere. To look for something on this PC, say “search everything for …”.',
+          }),
+        ],
+        failed: true,
+      };
+    }
     const search = ctx.services.tools?.search;
     if (search === undefined || search.chosen().length === 0) {
       return {

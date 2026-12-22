@@ -5,12 +5,12 @@
 import { vi, type Mock } from 'vitest';
 import type { NoteItem } from '@shared/cards';
 import type { AnyCommandModule, CommandServices, TimerRecord } from '@main/commands/types';
-import type { SystemApi } from '@main/system/types';
+import type { SystemApi, VolumeState } from '@main/system/types';
 import { createFakeServices, createFakeSystem, NOW } from '../main/commands/helpers';
 
 export interface World {
   state: {
-    volume: { percent: number; muted: boolean };
+    volume: VolumeState;
     brightness: number | null;
     notes: NoteItem[];
     timers: TimerRecord[];
@@ -21,6 +21,7 @@ export interface World {
     getVolume: Mock<SystemApi['getVolume']>;
     setVolume: Mock<SystemApi['setVolume']>;
     setMuted: Mock<SystemApi['setMuted']>;
+    restoreVolume: Mock<SystemApi['restoreVolume']>;
   };
 }
 
@@ -32,15 +33,23 @@ export function createWorld(commands: readonly AnyCommandModule[] = []): World {
     timers: [],
   };
   let counter = 0;
-  const volume = (): { percent: number; muted: boolean } => ({ ...state.volume });
+  const volume = (): VolumeState => ({ ...state.volume });
   const spies: World['spies'] = {
     getVolume: vi.fn<SystemApi['getVolume']>(() => Promise.resolve(volume())),
+    // As the helper of Windows does: a level above zero that is set also unmutes.
     setVolume: vi.fn<SystemApi['setVolume']>((percent: number) => {
-      state.volume = { ...state.volume, percent };
+      state.volume = { ...state.volume, percent, muted: state.volume.muted && percent === 0 };
       return Promise.resolve(volume());
     }),
     setMuted: vi.fn<SystemApi['setMuted']>((muted: boolean) => {
       state.volume = { ...state.volume, muted };
+      return Promise.resolve(volume());
+    }),
+    restoreVolume: vi.fn<SystemApi['restoreVolume']>((back) => {
+      if (back.device !== undefined && back.device !== state.volume.device) {
+        return Promise.reject(new Error('The playback device has changed.'));
+      }
+      state.volume = { ...state.volume, percent: back.percent, muted: back.muted };
       return Promise.resolve(volume());
     }),
   };
@@ -48,13 +57,12 @@ export function createWorld(commands: readonly AnyCommandModule[] = []): World {
     getVolume: spies.getVolume,
     setVolume: spies.setVolume,
     adjustVolume: vi.fn((delta: number) => {
-      state.volume = {
-        ...state.volume,
-        percent: Math.min(100, Math.max(0, state.volume.percent + delta)),
-      };
+      const percent = Math.min(100, Math.max(0, state.volume.percent + delta));
+      state.volume = { ...state.volume, percent, muted: state.volume.muted && delta <= 0 };
       return Promise.resolve(volume());
     }),
     setMuted: spies.setMuted,
+    restoreVolume: spies.restoreVolume,
     getBrightness: vi.fn(() => Promise.resolve(state.brightness)),
     setBrightness: vi.fn((percent: number) => {
       state.brightness = percent;

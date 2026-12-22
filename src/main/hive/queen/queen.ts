@@ -16,7 +16,7 @@ import {
   type AgentRole,
 } from '@shared/hive/agents/roles';
 import { customRolesOf } from '@shared/hive/agents/custom';
-import { BEE_FIRST_TOOLS } from '@shared/hive/agents/kits';
+import { BEE_FIRST_TOOLS, KITS } from '@shared/hive/agents/kits';
 import type { Workflow } from '@shared/hive/workflow';
 import type { RunInput } from '@shared/hive/workflowHistory';
 import type { Logger } from '@shared/logger';
@@ -31,6 +31,7 @@ import type { WindowReader } from '../ui/reader';
 import { sleep } from '../drive/sleep';
 import { DELEGATE, DELEGATE_MANY, delegateManyTool, delegateTool } from '../agents/delegate';
 import { AgentRuntime } from '../agents/runtime';
+import { rootTaskId } from '../../guardian/tree';
 import { IdleRelease } from '../drive/idle';
 import { TakeoverWatch } from '../drive/takeover';
 import { createDriveTools } from '../drive/tools';
@@ -166,6 +167,9 @@ export interface Queen {
   };
 }
 
+/** The tools for the screen that a bee may have, by name: what the kits that look at it hold. None of them moves the pointer or types. */
+const BEE_SCREEN_TOOLS: ReadonlySet<string> = new Set([...KITS.look.tools, ...KITS.window.tools]);
+
 /**
  * The stop or takeover of the engine's session that is to be gone on from: the one that it is in as far as it was told,
  * for a resume that undoes that one and no other. Undefined for an engine that cannot say (a resume is then not bound to a
@@ -273,6 +277,8 @@ export function createQueen(deps: QueenDeps): Queen {
           // is asked again inside every step, because a task that was allowed once goes on after the user took it back.
           mayCapture: screenAllowed,
           canSee,
+          // A bee is told of its own tools when it opens the screen, and not of hers: it has no hands.
+          offeredTo: (taskId) => (rootTaskId(taskId) === taskId ? null : BEE_SCREEN_TOOLS),
           // That user touches the mouse and the keyboard as is expected: it is no takeover of what the tools read of a window.
           userDrives: guided,
           engineAtStart: (taskId) => stateAtStart.get(taskId) ?? Promise.resolve(null),
@@ -304,15 +310,27 @@ export function createQueen(deps: QueenDeps): Queen {
       family.tools.map((tool): [string, ToolFamily] => [tool.name, family]),
     ),
   );
-  // The tools that a bee may be given: the commands, the file tools and what the families bring. Which of them a bee has is what its kits name, and nothing else.
+  // The tools that a bee may be given: the commands, the file tools, what the families bring and the tools for the screen. Which of them a bee has is what its kits name, and nothing else.
   const beeTools = [
     ...COMMAND_TOOLS,
     ...fileTools.tools,
     ...families.flatMap((family) => family.tools),
+    ...(screen?.tools ?? []),
   ];
-  // Whether a tool is offered right now: as its family says, to the Queen and to a bee alike, so that a switch in Settings takes effect on the very next call.
+  // Whether a tool for the screen is there for a task. The way in is shown until it has been taken, and the tools that it opens only after that.
+  const screenOffers = (name: string, scope: ToolScope): boolean => {
+    if (screen === null || !screenAllowed()) return false;
+    const open = screen.unlocked(scope.taskId);
+    if (name === screen.gateway) return !open;
+    // A model that cannot be shown a picture has no tool that brings or needs one: only what reads a window and waits.
+    if (screen.seeing.includes(name) && !canSee()) return false;
+    return open && !(handTools.has(name) && guided());
+  };
+  // Whether a tool is offered right now: as its family says, or the screen's rules, to the Queen and to a bee alike, so that a switch in Settings takes effect on the very next call.
   const offered = (tool: HiveTool, scope: ToolScope): boolean =>
-    familyOfTool.get(tool.name)?.visible?.(tool, scope) ?? true;
+    screenTools.has(tool.name)
+      ? screenOffers(tool.name, scope)
+      : (familyOfTool.get(tool.name)?.visible?.(tool, scope) ?? true);
   // The built-in bees that she may hand a part of a task to: every role that has tools to work with (or none to need: the Memory Bee, and only where there is a memory to read).
   const builtinBees = BUILTIN_ROLES.filter((role) => {
     if (role.id === 'memory') return deps.memory !== undefined;
@@ -325,16 +343,22 @@ export function createQueen(deps: QueenDeps): Queen {
     ...builtinBees,
     ...customRolesOf(deps.settings().ai.customBees),
   ];
+  // A bee that looks at the screen needs a model that can be shown a picture: without one it is not to be had.
+  const canBe = (role: AgentRole): boolean => !role.kits.includes('look') || canSee();
   // The bees that can be asked for at this moment: one whose tools are all switched off is not told to her, and is refused when she asks for it all the same.
   const beesNow = (): AgentRole[] =>
     beeRoles().filter((role) => {
       const names = toolNamesOf(role);
       return (
-        names.length === 0 ||
-        beeTools.some((tool) => names.includes(tool.name) && offered(tool, {}))
+        canBe(role) &&
+        (names.length === 0 ||
+          beeTools.some((tool) => names.includes(tool.name) && offered(tool, {})))
       );
     });
-  const team = delegateTool(beeRoles);
+  // The bees that delegate names: the one that looks at the screen only while it can be had, so that she is not led to ask for it in vain.
+  const askable = (): AgentRole[] =>
+    beeRoles().filter((role) => !role.kits.includes('look') || (screenAllowed() && canSee()));
+  const team = delegateTool(askable);
   // Two or three parts at the same time, for the bees that look and change nothing: the tool is shown only while there is such a bee.
   const alongside = (): AgentRole[] => beeRoles().filter(mayRunBeside);
   const teamAtOnce = delegateManyTool(alongside);
@@ -369,14 +393,7 @@ export function createQueen(deps: QueenDeps): Queen {
           if (BEE_FIRST_TOOLS.includes(tool.name) && beeHasIt(tool.name)) return false;
           return offered(tool, scope);
         }
-        if (screen === null || !screenTools.has(tool.name)) return true;
-        if (!screenAllowed()) return false;
-        // The way in is shown until it has been taken, and the tools it opens only after that.
-        const open = screen.unlocked(scope.taskId);
-        if (tool.name === screen.gateway) return !open;
-        // A model that cannot be shown a picture has no tool that brings or needs one: only what reads a window and waits.
-        if (screen.seeing.includes(tool.name) && !canSee()) return false;
-        return open && !(handTools.has(tool.name) && guided());
+        return !screenTools.has(tool.name) || screenOffers(tool.name, scope);
       },
     },
   );
@@ -411,7 +428,7 @@ export function createQueen(deps: QueenDeps): Queen {
   const runTool = runnerFor(toolbox);
 
   // A bee has the tools of its role and a runner of its own over them: the executor holds the toolbox that it was made with, so a bee that was only shown fewer tools could still call the
-  // others. The tools of a bee are the commands and the file tools that its kits name; what the families of others bring, and the screen, are in no bee's kit.
+  // others. The tools of a bee are what its kits name, and the screen's rules hold for it as for the Queen (with a screen of its own, see the drive tools).
   const agents = new AgentRuntime({
     gate: deps.guardian,
     model: deps.chat,
@@ -419,7 +436,7 @@ export function createQueen(deps: QueenDeps): Queen {
       const names = new Set(toolNamesOf(role));
       const tools = beeTools.filter((tool) => names.has(tool.name));
       // A role whose tools are not there, or are all switched off now, cannot be had.
-      if (names.size > 0 && !tools.some((tool) => offered(tool, {}))) return null;
+      if (names.size > 0 && (!canBe(role) || !tools.some((tool) => offered(tool, {})))) return null;
       const bag = new Toolbox(tools, { visible: offered });
       return { toolbox: bag, runTool: runnerFor(bag) };
     },

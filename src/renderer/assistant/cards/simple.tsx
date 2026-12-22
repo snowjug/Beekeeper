@@ -74,7 +74,17 @@ export function StatusCardView({ card, index }: { card: StatusCard; index: numbe
 export function TextCardView({ card, index }: { card: TextCard; index: number }) {
   return (
     <CardShell card={card} index={index} icon="info" title={card.title ?? 'Beekeeper'}>
-      <Markdown text={card.markdown} inertLinks={card.inertLinks === true} />
+      {card.plain === true ? (
+        <p
+          className="whitespace-pre-wrap [overflow-wrap:anywhere]"
+          dir="auto"
+          data-selectable="true"
+        >
+          {card.markdown}
+        </p>
+      ) : (
+        <Markdown text={card.markdown} inertLinks={card.inertLinks === true} />
+      )}
       {card.footnote ? <p className="mt-2 text-[12px] text-fg-faint">{card.footnote}</p> : null}
     </CardShell>
   );

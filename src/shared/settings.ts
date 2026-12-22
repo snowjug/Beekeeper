@@ -185,6 +185,8 @@ export const AiSchema = z.object({
 
 export const PrivacySchema = z.object({
   saveHistory: z.boolean().default(true),
+  /** The last conversation is kept, sealed, across a restart (LV-14); needs saveHistory. */
+  keepConversation: z.boolean().default(false),
 });
 
 export const UpdatesSchema = z.object({

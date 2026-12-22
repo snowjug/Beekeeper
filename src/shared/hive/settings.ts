@@ -75,6 +75,8 @@ export const aiAgentShape = {
    * when they do not). Off until the user says so and chooses the folder. Nothing is changed or run; what is read goes to the model that does the task.
    */
   agentDeveloper: z.boolean().default(false),
+  /** A task may change the files of that folder too (AG-07b: `project_edit` and `project_create`, the Queen's). Off; only with `agentDeveloper`. Each change is shown line by line and confirmed. */
+  agentDeveloperEdits: z.boolean().default(false),
   /** The folder that `agentDeveloper` reads, '' for none. It is chosen with a dialog of the main process; a window may only take it away. What may not be one (`folderProblem`) is read as none. */
   developerFolder: z
     .string()

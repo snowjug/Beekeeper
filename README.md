@@ -377,22 +377,22 @@ Today Beekeeper can hear you, speak, read your screen and run 31 commands. **The
 
 <!-- snapshot:start -->
 
-**179 requirements** in 11 pillars: **41** shipped, **130** built, **6** with a foundation, **2** planned.
+**179 requirements** in 11 pillars: **41** shipped, **135** built, **3** with a foundation, **0** planned.
 
 | Pillar                       | ✅ Shipped | 🧪 Built | 🟡 Foundation | 🔜 Planned |   Total |
 | :--------------------------- | ---------: | -------: | ------------: | ---------: | ------: |
 | HiveDrive                    |          0 |       15 |             0 |          0 |      15 |
 | HiveVision                   |          4 |        9 |             0 |          0 |      13 |
-| HiveLive                     |          9 |        4 |             1 |          0 |      14 |
+| HiveLive                     |          9 |        5 |             0 |          0 |      14 |
 | HiveMemory                   |          0 |       14 |             0 |          0 |      14 |
 | HiveLearn                    |          0 |       16 |             0 |          0 |      16 |
-| HiveDoctor                   |          0 |       16 |             1 |          0 |      17 |
-| HiveTools                    |          4 |       11 |             2 |          2 |      19 |
-| The Hive                     |          0 |       15 |             2 |          0 |      17 |
+| HiveDoctor                   |          0 |       17 |             0 |          0 |      17 |
+| HiveTools                    |          4 |       13 |             2 |          0 |      19 |
+| The Hive                     |          0 |       16 |             1 |          0 |      17 |
 | HiveGuardian                 |          6 |       12 |             0 |          0 |      18 |
 | AI model flexibility         |          3 |        8 |             0 |          0 |      11 |
 | Desktop experience and UI/UX |         15 |       10 |             0 |          0 |      25 |
-| **All pillars**              |     **41** |  **130** |         **6** |      **2** | **179** |
+| **All pillars**              |     **41** |  **135** |         **3** |      **0** | **179** |
 
 <!-- snapshot:end -->
 

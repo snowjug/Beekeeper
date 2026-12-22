@@ -8,6 +8,13 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,
+  each time after a window of Windows showed every line that is taken out or put in. Never a file of secrets, a link or a file with two names; never over a file that changed meanwhile. Never run on Windows.
+- **A Vision Bee that looks at your screen (AG-04).** With **Let bees help** and **Let tasks use the screen** on, and a model that can be shown pictures, the Queen can hand it a question such as
+  `what does this dialog say`: it asks for the screen, reads a window or looks at it, and says what it shows. It cannot click or type. Unit-tested with fakes, never run on Windows.
+- **Keep the last conversation after a restart (LV-14, off by default).** Settings > Privacy: after a restart, your last few requests of the past 30 minutes are given to your AI model again with your next question
+  or task (also a cloud one, as before the restart), and the weather follow-up ("and tomorrow?") and "undo" of a sorting or renaming work again. Kept sealed, without the words (they are read from the History), and
+  erased by a private session, a clear and the switch. Never run on Windows.
 - **Plug-ins of agent tools (AG-17).** A `plugin.json` in the plug-ins folder adds tools that ask a website for an answer (see [docs/PLUGINS.md](docs/PLUGINS.md)). Off until **Let tasks use plug-ins** in Settings > AI;
   each plug-in is approved there in a window of Windows that shows all of it, and every request is asked about with its whole address. No program of a plug-in runs. Unit-tested with fakes, never run on Windows.
 - **The microphone has a switch of its own (GU-01).** **Allow the microphone** in Settings > Guardian (on): off, no page of Beekeeper is given the microphone, the wake word and dictation stop, a live conversation ends,
@@ -35,6 +42,9 @@ All notable changes to Beekeeper are documented here. The format follows
   read, the passwords and keys inside a file can be hidden (Guardian), and after a task has read the project every change asks you and what the Developer Bee found is not handed, by name, to a bee that goes on the
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Editing files,
   Git and a terminal are not built yet. Unit-tested against a fake disk; never run on Windows.
+- **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
+  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
+  an end-to-end test; never run on Windows.
 - **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
   reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
   copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
@@ -43,6 +53,15 @@ All notable changes to Beekeeper are documented here. The format follows
   passwords, card numbers, keys and ID numbers it can tell, and asks a model on this PC with no tools to use. A model in the cloud is given the words only with **Let a cloud model read what you ask about** on (off),
   "Keep questions on this PC" off, and your yes to a question that names the document, the model and how much; a list of passwords never goes there. The summary's links cannot be opened, it is not copied by "copy
   that" and not kept in the history. PDF and Excel files are not read yet, and tasks cannot use it. Unit-tested against fakes; never run on Windows.
+- **Rewriting and translating what you copied (TO-05, off by default).** Settings > Tools, **Rewrite and translate what I copied**: "summarize my clipboard", "make what I copied more polite", "fix the grammar of
+  my clipboard", "translate my clipboard into Hindi", or an item of the clipboard history by its number ("translate clipboard item 2 into French"). The copy is read only when you ask, never one that a password
+  manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
+  questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use
+  it. Unit-tested against fakes; not yet seen on Windows.
+- **Pasting what you copied into another app (TO-18, off by default).** Settings > Tools, **Paste into other apps**: "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to
+  Chrome". The app is found by its program; you see which window gets what and how it begins, and Ctrl+V is pressed there only after your yes. Never into a terminal, a remote desktop, File Explorer, Start or a
+  password manager, and never into a program that runs as administrator. Your clipboard is not rewritten; an item of the history is left on it. Tasks cannot use it. Unit-tested against fakes; not yet seen on
+  Windows.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -492,12 +511,12 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
   provider writes which event is Windows' to say, and has not been checked on Windows.
 - **The PC doctor can tell what starts with Windows, and turn off a program that you do not need there (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
-with windows`, `what are my startup programs`), a sixth tool, `check_startup`, reads the five places that the Startup apps tab of Task Manager shows: the Run keys of the registry (your
-  account, all accounts, and all accounts for 32-bit programs) and the two Startup folders. For each entry it reads its name, the program that it starts (a file name, and only when that is
+with windows`, `what are my startup programs`), a sixth tool, `check_startup`, reads what the Startup apps tab of Task Manager shows: the Run keys of the registry (your
+  account, all accounts, and all accounts for 32-bit programs), the two Startup folders and the startup switches of the apps from the Microsoft Store. For each entry it reads its name, the program that it starts (a file name, and only when that is
   certain: never a path, an argument or the command) and whether Windows has it on or off (the approval that Task Manager keeps), and says what that comes to: a note when twelve or more
   programs start with Windows (a warning from twenty), and a note for one of a short list of programs that you open by hand (Spotify, Steam, Epic Games Launcher, Skype, Zoom, uTorrent,
   Telegram, Viber), with what turning it off costs and where the switch is (Task Manager, or Settings > Apps > Startup). A program that is not on that list is counted and never suggested,
-  whatever its entry is called. It does not read scheduled tasks, services, Microsoft Store apps, policy entries or other accounts, and says so; a place that could not be read, or has more
+  whatever its entry is called. It does not read scheduled tasks, services, policy entries or other accounts, and says so; a place that could not be read, or has more
   entries than are read, is told as that and never as an empty list. It is the same permission as the other looks at the PC ("What runs on this PC"), sends nothing and is the Queen's alone.
   **For a program of that list that starts from the startup list of your own account, the check also offers to turn that entry off** (`apply_fix` takes it up by its id, like any fix of the
   doctor). Guardian always asks first (it is a setting of Windows), and the question says what will happen. The change is the switch that Task Manager (Startup apps) and Settings > Apps >
@@ -578,8 +597,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**
   button. Undo looks first that the thing is as the step left it, and leaves it alone when it was changed again since (by you or by something else); it is
   refused in read-only mode (and stopped there when the mode comes on while it is under way, which it says), written to the audit log before it is done, ended by
-  the emergency stop (also while it waits behind another undo), done once and one at a time; a volume that was put back only part of the way (the level and not yet the mute) is
-  finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
+  the emergency stop (also while it waits behind another undo), done once and one at a time; the volume and the mute are put back in one call (muted first and unmuted
+  last, so nothing is heard in between), only on the playback device that they were changed on, and an undo that a stop cut off is finished by pressing Undo again. The note that a step wrote or deleted is the one that its own call
   wrote or took away, and a deleted note is put back only while there is room for it, so that no other note is pushed out. A question about a step that
   matters and cannot be undone (an e-mail sent, the Recycle Bin emptied, a program force closed, the PC put to sleep) says that, and why. Only you undo: no tool
   of a model can. The list is kept in memory only (it is gone when Beekeeper ends, and what a private session changed is forgotten when it ends, also what a private task does after

@@ -42,6 +42,8 @@ export type TranslateState =
       of: OcrResultDto;
       language: TranslateCode;
       segments: Segment[];
+      /** Text of the reading that is not translated: no translation is drawn over it. */
+      others: Rect[];
       /** One for each segment; null keeps the original. */
       translations: Array<string | null>;
       translator: Translator;
@@ -50,6 +52,8 @@ export type TranslateState =
       notice?: string;
       cut: boolean;
       held: number;
+      /** What is drawn over the screen, once measured, and how many pieces could not be drawn so that they can be read. */
+      drawn?: { boxes: Rect[]; crowded: number };
     };
 
 export interface CircleState {
@@ -76,6 +80,8 @@ export interface CircleState {
   translateTo: TranslateCode | null;
   /** The question being typed about the selection. */
   askDraft: string;
+  /** The results were asked for from the translation bar, which is gone: the focus goes into them. */
+  focusResults: boolean;
 }
 
 export interface CircleStoreActions {
@@ -95,6 +101,7 @@ export interface CircleStoreActions {
   setTranslate: (translate: TranslateState) => void;
   setTranslateTo: (language: TranslateCode) => void;
   setAskDraft: (askDraft: string) => void;
+  setFocusResults: (focusResults: boolean) => void;
 }
 
 export const IDLE_OCR: OcrState = { status: 'idle', result: null, text: '' };
@@ -119,6 +126,7 @@ const initial: CircleState = {
   translate: IDLE_TRANSLATE,
   translateTo: null,
   askDraft: '',
+  focusResults: false,
 };
 
 export const useCircleStore = create<CircleState & CircleStoreActions>()((set) => ({
@@ -144,6 +152,7 @@ export const useCircleStore = create<CircleState & CircleStoreActions>()((set) =
   setTranslate: (translate) => set({ translate }),
   setTranslateTo: (translateTo) => set({ translateTo }),
   setAskDraft: (askDraft) => set({ askDraft }),
+  setFocusResults: (focusResults) => set({ focusResults }),
 }));
 
 /** Keeps the selection above the results sheet by shifting the frozen screen upwards. */

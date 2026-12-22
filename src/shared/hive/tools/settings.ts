@@ -29,12 +29,18 @@ export const ToolsSchema = z.object({
   searchApps: z.boolean().default(false),
   searchWorkspaces: z.boolean().default(false),
   searchClipboard: z.boolean().default(false),
+  /** List matches under the field of the bar as the person types: commands, pages of Settings, workspaces and apps of this PC (TO-01). */
+  palette: z.boolean().default(false),
+  /** Also list the names of files there (with `files`): they appear while the person types something else, so they have their own switch. */
+  paletteFiles: z.boolean().default(false),
   /** Keep a history of what was copied (never what looks like a secret, and never from a password manager). In memory only, unless `clipboardKeepOnDisk`. */
   clipboardHistory: z.boolean().default(false),
   /** The history of the clipboard is kept over a restart, sealed so that only this user of Windows on this PC can read it. */
   clipboardKeepOnDisk: z.boolean().default(false),
   /** Rewrite, summarize and translate what is on the clipboard. */
   clipboardAi: z.boolean().default(false),
+  /** Paste what was copied into an app that the user names (TO-18), after a question each time. */
+  transfer: z.boolean().default(false),
   /** Arrange the windows on the screen. */
   windows: z.boolean().default(false),
   /**

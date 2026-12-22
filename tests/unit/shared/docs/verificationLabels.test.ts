@@ -78,6 +78,22 @@ describe.each([
     8,
   ],
   [
+    'rewriting what you copied',
+    'TO-05',
+    [
+      'Rewrite and translate what I copied',
+      'Let a cloud model read what you ask about',
+      'Send and summarize',
+    ],
+    4,
+  ],
+  [
+    'pasting into other apps',
+    'TO-18',
+    ['Paste into other apps', 'Paste', 'Remember what I copy'],
+    3,
+  ],
+  [
     'focus mode',
     'TO-16',
     [

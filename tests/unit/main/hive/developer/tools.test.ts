@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ToolCall } from '@main/ai/chat';
 import { allCommands } from '@main/commands';
 import { AuditLog } from '@main/guardian/audit';
@@ -12,6 +12,7 @@ import {
   createDeveloperTools,
   describeRefusal,
   NOT_ON_MESSAGE,
+  PROJECT_EDIT_TOOL_NAMES,
   PROJECT_TOOL_NAMES,
 } from '@main/hive/developer/tools';
 import { GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
@@ -37,6 +38,7 @@ function world(
   options: {
     disk?: FakeDisk;
     enabled?: boolean;
+    editable?: boolean;
     folder?: string;
     guardian?: Partial<GuardianSettings>;
     autoAnswer?: 'approved' | 'declined' | null;
@@ -49,6 +51,7 @@ function world(
   approvals.autoAnswer = options.autoAnswer === undefined ? 'approved' : options.autoAnswer;
   const state = {
     enabled: options.enabled ?? true,
+    editable: options.editable ?? false,
     folder: options.folder ?? ROOT,
     guardian: GuardianSchema.parse(options.guardian ?? {}),
   };
@@ -73,6 +76,7 @@ function world(
     folder: () => state.folder,
     hide: () => state.guardian.hideSecrets,
     permitted: () => state.guardian.fileAccess !== 'deny',
+    editable: () => state.editable,
   });
   const toolbox = new Toolbox(family.tools, { visible: family.visible });
   let counter = 0;
@@ -105,10 +109,16 @@ function world(
 }
 
 describe('the tools of the project folder', () => {
-  it('are three, and each is a look and no change', () => {
+  it('are three looks and two changes, and the changes are offered only while the user lets tasks change the folder', () => {
     const w = world();
-    expect(w.family.tools.map((tool) => tool.name)).toEqual([...PROJECT_TOOL_NAMES]);
+    expect(w.family.tools.map((tool) => tool.name)).toEqual([
+      ...PROJECT_TOOL_NAMES,
+      ...PROJECT_EDIT_TOOL_NAMES,
+    ]);
     expect(PROJECT_TOOL_NAMES).toEqual(['project_list', 'project_read', 'project_search']);
+    expect(w.toolbox.names()).toEqual([...PROJECT_TOOL_NAMES]);
+    w.state.editable = true;
+    expect(w.toolbox.names()).toEqual([...PROJECT_TOOL_NAMES, ...PROJECT_EDIT_TOOL_NAMES]);
   });
 
   it('are offered only while the switch is on and a folder is chosen, at every look-up', () => {
@@ -394,5 +404,166 @@ describe('the tools of the project folder', () => {
     }
     w.state.enabled = false;
     expect(w.family.takes?.('explain the code base')).toBe(false);
+  });
+});
+
+// AG-07b: what a task writes is shown line by line, and written only as it was shown.
+describe('changing the files of the project', () => {
+  const HELLO = `${ROOT}\\src\\hello.ts`;
+  const before = "export function hello() {\n  console.log('Zq7word');\n}\n";
+  const change = {
+    path: 'src\\hello.ts',
+    old: "  console.log('Zq7word');",
+    new: "  console.log('bye');\n  return;",
+  };
+
+  it('asks with every line that is taken out and put in, and then writes exactly those', async () => {
+    const w = world({ editable: true });
+
+    const outcome = await w.run(w.call('project_edit', change), w.task);
+
+    expect(outcome.status).toBe('done');
+    expect(w.approvals.asked.at(-1)?.prompt.preview).toEqual([
+      "-   console.log('Zq7word');",
+      "+   console.log('bye');",
+      '+   return;',
+    ]);
+    expect(w.disk.text(HELLO)).toBe(
+      "export function hello() {\n  console.log('bye');\n  return;\n}\n",
+    );
+    const logged = JSON.stringify(w.audit.recent(100));
+    expect(logged).toContain('Change a file of the project');
+    expect(logged).not.toContain('Zq7');
+    expect(logged).not.toContain('bye');
+  });
+
+  it('keeps the line breaks and the byte order mark of the file, and can take lines out', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\crlf.txt`, '\ufeffone\r\ntwo\r\nthree\r\n');
+    const w = world({ disk, editable: true });
+
+    await w.run(w.call('project_edit', { path: 'crlf.txt', old: 'two', new: '' }), w.task);
+
+    expect(disk.text(`${ROOT}\\crlf.txt`)).toBe('\ufeffone\r\nthree\r\n');
+  });
+
+  it('writes nothing when the user says no', async () => {
+    const w = world({ editable: true, autoAnswer: 'declined' });
+
+    const outcome = await w.run(w.call('project_edit', change), w.task);
+
+    expect(outcome.status).toBe('declined');
+    expect(w.disk.text(HELLO)).toBe(before);
+  });
+
+  it.each([
+    ['lines that are not in the file', 'nothing like it', 'no-such-lines' as const],
+    ['a part of a line', "console.log('Zq7word');", 'no-such-lines' as const],
+    ['lines that are in it twice', 'twice', 'many-places' as const],
+  ])('writes nothing for %s, and says why', async (_what, old, reason) => {
+    const disk = project();
+    disk.file(`${ROOT}\\twice.txt`, 'twice\ntwice\n');
+    const w = world({ disk, editable: true });
+    const path = old === 'twice' ? 'twice.txt' : 'src\\hello.ts';
+
+    const outcome = await w.run(w.call('project_edit', { path, old, new: 'x' }), w.task);
+
+    expect(outcome.status).toBe('failed');
+    expect(outcome.observation).toContain(describeRefusal(reason));
+    expect(disk.text(HELLO)).toBe(before);
+    expect(disk.text(`${ROOT}\\twice.txt`)).toBe('twice\ntwice\n');
+  });
+
+  it('never writes a file of secrets, one with two names, one that is reached through a link, or one that is not text of UTF-8', async () => {
+    const disk = project();
+    disk.file(`${ROOT}\\.env`, 'KEY=1\n');
+    disk.file('C:\\Users\\Ana\\other\\notes.txt', 'keep\n');
+    disk.hardLink(`${ROOT}\\twin.txt`, 'C:\\Users\\Ana\\other\\notes.txt');
+    disk.link(`${ROOT}\\linked`, 'C:\\Users\\Ana\\other');
+    disk.file(`${ROOT}\\latin.txt`, Buffer.from([0xe9, 0x0a]));
+    const w = world({ disk, editable: true });
+
+    for (const [path, old, reason] of [
+      ['.env', 'KEY=1', 'secret'],
+      ['twin.txt', 'keep', 'hard-link'],
+      ['linked\\notes.txt', 'keep', 'link'],
+      ['latin.txt', 'x', 'not-utf8'],
+    ] as const) {
+      const outcome = await w.run(w.call('project_edit', { path, old, new: 'gone' }), w.task);
+      expect(outcome.observation, path).toContain(describeRefusal(reason));
+    }
+    expect(disk.text('C:\\Users\\Ana\\other\\notes.txt')).toBe('keep\n');
+    expect(disk.text(`${ROOT}\\.env`)).toBe('KEY=1\n');
+  });
+
+  it('makes a file that is not there, and writes over none that is', async () => {
+    const w = world({ editable: true });
+
+    const made = await w.run(
+      w.call('project_create', { path: 'src\\util.ts', content: 'export const one = 1;\n' }),
+      w.task,
+    );
+    expect(made.status).toBe('done');
+    expect(w.disk.text(`${ROOT}\\src\\util.ts`)).toBe('export const one = 1;\n');
+
+    for (const [path, reason] of [
+      ['src\\hello.ts', 'exists'],
+      ['nowhere\\a.ts', 'missing'],
+    ] as const) {
+      const outcome = await w.run(w.call('project_create', { path, content: 'x' }), w.task);
+      expect(outcome.observation, path).toContain(describeRefusal(reason));
+    }
+    expect(w.disk.text(HELLO)).toBe(before);
+  });
+
+  it.each([
+    ['a character that turns the direction of the text', 'if (admin) {\u202e'],
+    ['a label of a hidden value', 'password = "[password hidden]"'],
+    ['more lines than can be shown', Array.from({ length: 41 }, () => 'x').join('\n')],
+    ['a line that cannot be shown whole', 'x'.repeat(201)],
+  ])('is not asked about with %s', async (_what, text) => {
+    const w = world({ editable: true });
+
+    const outcome = await w.run(w.call('project_edit', { ...change, new: text }), w.task);
+
+    expect(outcome.status).toBe('refused');
+    expect(w.approvals.asked).toEqual([]);
+    expect(w.disk.calls).toEqual([]);
+  });
+
+  it.each([
+    ['the changes were switched off', (w: ReturnType<typeof world>) => (w.state.editable = false)],
+    ['the folder was changed', (w: ReturnType<typeof world>) => (w.state.folder = 'C:\\other')],
+  ])('writes nothing when %s while the user was asked', async (_what, meanwhile) => {
+    const w = world({ editable: true, autoAnswer: null });
+    const running = w.run(w.call('project_edit', change), w.task);
+    await vi.waitFor(() => expect(w.approvals.asked).toHaveLength(1));
+
+    meanwhile(w);
+    w.approvals.asked[0]?.answer('approved');
+
+    expect((await running).status).toBe('failed');
+    expect(w.disk.text(HELLO)).toBe(before);
+  });
+
+  it('writes over nothing that another program saved while the change was worked out', async () => {
+    const w = world({ editable: true });
+    let reads = 0;
+    w.disk.before = (op, path) => {
+      if (op === 'read' && path === HELLO && (reads += 1) === 3) w.disk.grow(HELLO, '// saved\n');
+    };
+
+    const outcome = await w.run(w.call('project_edit', change), w.task);
+
+    expect(outcome.observation).toContain(describeRefusal('changed'));
+    expect(w.disk.text(HELLO)).toBe(`${before}// saved\n`);
+  });
+
+  it('says in the question when the file can run as a program', async () => {
+    const w = world({ editable: true, autoAnswer: 'declined' });
+
+    await w.run(w.call('project_create', { path: 'package.json', content: '{}' }), w.task);
+
+    expect(w.approvals.asked.at(-1)?.prompt.detail).toContain('can run as a program');
   });
 });

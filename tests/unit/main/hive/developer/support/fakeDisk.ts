@@ -100,6 +100,37 @@ export class FakeDisk implements ProjectDisk {
     if (parent?.kind === 'folder') parent.children.delete(win32.basename(path).toLowerCase());
   }
 
+  unlink(path: string): Promise<void> {
+    this.trace('unlink', path);
+    this.remove(path);
+    return Promise.resolve();
+  }
+
+  /** What a file holds now. */
+  text(path: string): string {
+    const node = this.follow(path, true);
+    if (node?.kind !== 'file') throw new Error(`${path} is not a file`);
+    return node.data.toString('utf8');
+  }
+
+  create(path: string): Promise<ProjectFile> {
+    this.trace('create', path);
+    if (this.follow(path, false) !== null) {
+      return Promise.reject(Object.assign(new Error('EEXIST'), { code: 'EEXIST' }));
+    }
+    // Made where the way leads, through its links, as Windows makes it.
+    const parent = this.follow(win32.dirname(path), true);
+    if (parent?.kind !== 'folder') {
+      return Promise.reject(Object.assign(new Error('ENOENT'), { code: 'ENOENT' }));
+    }
+    const name = win32.basename(path);
+    parent.children.set(name.toLowerCase(), {
+      name,
+      node: { kind: 'file', marks: {}, id: this.nextId(), data: Buffer.alloc(0), links: 1 },
+    });
+    return this.open(path, true);
+  }
+
   /** What is at the path; `followLast` says whether a link that is the last name is followed. */
   private follow(path: string, followLast: boolean, depth = 0): Node | null {
     if (depth > 8) return null;
@@ -194,7 +225,7 @@ export class FakeDisk implements ProjectDisk {
     }
   }
 
-  open(path: string): Promise<ProjectFile> {
+  open(path: string, writable = false): Promise<ProjectFile> {
     this.trace('open', path);
     const node = this.follow(path, true);
     if (node === null)
@@ -208,6 +239,14 @@ export class FakeDisk implements ProjectDisk {
         const piece = node.data.subarray(position, position + buffer.length);
         buffer.set(piece);
         return Promise.resolve(piece.length);
+      },
+      replace: (data: Uint8Array) => {
+        this.trace('write', path);
+        if (!writable || node.kind !== 'file') {
+          return Promise.reject(Object.assign(new Error('EBADF'), { code: 'EBADF' }));
+        }
+        node.data = Buffer.from(data);
+        return Promise.resolve();
       },
       close: () => {
         this.trace('close', path);

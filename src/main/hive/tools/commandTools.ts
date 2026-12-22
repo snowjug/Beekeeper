@@ -686,6 +686,10 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It shows the user what their own notes, history and files hold, all at once: a task looks with the tools that ask Guardian for each step.',
   'clipboard-history':
     'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
+  'clipboard-writing':
+    'It gives what the user copied to the model that the settings and a click of the user choose, and shows the answer to the user only: what was copied is private text, and a task is not given it this way.',
+  'paste-into':
+    'It puts what the user copied into another app after a question to the user: a model must not choose what of theirs goes where. A task types into apps with the tools of HiveDrive, each step asked of Guardian.',
   'arrange-windows':
     'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
   workspace:

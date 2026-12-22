@@ -16,7 +16,11 @@ export function ToolsSection() {
   const fileChanges = useToolsSwitch('fileChanges');
   const duplicates = useToolsSwitch('duplicates');
   const summaries = useToolsSwitch('summaries');
+  const clipboardAi = useToolsSwitch('clipboardAi');
+  const transfer = useToolsSwitch('transfer');
   const cloudText = useToolsSwitch('cloudText');
+  const palette = useToolsSwitch('palette');
+  const paletteFiles = useToolsSwitch('paletteFiles');
 
   return (
     <SectionPage section="tools">
@@ -58,7 +62,7 @@ export function ToolsSection() {
           below={duplicates.notice}
         />
       </SettingsGroup>
-      <SettingsGroup title="Documents">
+      <SettingsGroup title="Documents and what you copy">
         <ToggleRow
           label="Summarize documents"
           description={
@@ -71,14 +75,56 @@ export function ToolsSection() {
           below={summaries.notice}
         />
         <ToggleRow
+          label="Rewrite and translate what I copied"
+          description={
+            'Ask in the bar to summarize, rewrite, proofread or translate what is on your clipboard ("make what I copied more polite", "translate my clipboard into Hindi"), or an item of the clipboard history by its number. ' +
+            'It reads the copy only when you ask, never one that a password manager made or one that looks like a password, a key or a card number, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use it.'
+          }
+          checked={tools.clipboardAi}
+          onChange={clipboardAi.change}
+          below={clipboardAi.notice}
+        />
+        <ToggleRow
+          label="Paste into other apps"
+          description={
+            'Ask in the bar to put what you copied, or an item of the clipboard history, into an app that you name ("paste what I copied into Notepad", "send clipboard item 2 to Word"). ' +
+            'The window is found by its program, you are shown what goes where and asked first, and Beekeeper presses Ctrl+V there. It never pastes into a terminal, a remote desktop, File Explorer, Start or a password manager. Tasks cannot use it.'
+          }
+          checked={tools.transfer}
+          onChange={transfer.change}
+          below={transfer.notice}
+        />
+        <ToggleRow
           label="Let a cloud model read what you ask about"
           description={
-            'When the model for a summary is in the cloud, Beekeeper asks you first, and says which document, which model and how much of it. ' +
-            'With this off, or with "Keep questions on this PC" on under AI, your documents are read only by a model on this PC.'
+            'When the model for a summary or for what you copied is in the cloud, Beekeeper asks you first, and says which model and how much of which. ' +
+            'With this off, or with "Keep questions on this PC" on under AI, your documents and what you copied are read only by a model on this PC.'
           }
           checked={tools.cloudText}
           onChange={cloudText.change}
           below={cloudText.notice}
+        />
+      </SettingsGroup>
+      <SettingsGroup title="While you type">
+        <ToggleRow
+          label="Suggest matches as you type"
+          description={
+            'While you type in the bar, matches are listed above it: commands, pages of Settings, your apps, and your workspaces (with “Start workspaces” on). ' +
+            'The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent anywhere.'
+          }
+          checked={tools.palette}
+          onChange={palette.change}
+          below={palette.notice}
+        />
+        <ToggleRow
+          label="Also suggest file names"
+          description={
+            'The names of files and folders in your Documents, Desktop, Downloads and Pictures folders are listed too, while “Look for files and folders” above is on. ' +
+            'They show up while you type other things, so leave this off if others can see your screen. A private session lists none.'
+          }
+          checked={tools.paletteFiles}
+          onChange={paletteFiles.change}
+          below={paletteFiles.notice}
         />
       </SettingsGroup>
       <SearchGroup />

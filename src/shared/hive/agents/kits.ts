@@ -24,6 +24,7 @@ export const TOOL_KITS = [
   'power',
   'mail',
   'screen',
+  'look',
   'window',
   'web',
   'memory',
@@ -115,8 +116,6 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
   },
   screen: {
     tools: [
-      'use_screen',
-      'look_at_screen',
       'click',
       'move_pointer',
       'scroll',
@@ -145,6 +144,11 @@ export const KITS: Readonly<Record<ToolKit, KitSpec>> = {
       'app.close',
     ],
     words: 'looking at the screen and working it',
+  },
+  look: {
+    tools: ['use_screen', 'look_at_screen'],
+    kinds: ['task.screen', 'screen.capture', 'screen.read', 'window.list'],
+    words: 'looking at the screen',
   },
   window: {
     tools: ['read_window', 'highlight_control', 'wait_for_change'],
@@ -206,6 +210,9 @@ export const QUEEN_ONLY_TOOLS: readonly string[] = [
   'arrange_windows',
   // The plug-ins that the user approved (AG-17) ask sites for answers: no bee has them.
   'use_plugin',
+  // Changing a file of the project folder (AG-07b) is the Queen's: the Developer Bee reads it and says what to change.
+  'project_edit',
+  'project_create',
 ];
 
 /**

@@ -120,7 +120,7 @@ const holds = (text: string, words: readonly string[]): boolean => {
 };
 
 /** What the promise gives, or 'slow' when it takes longer than the time. */
-async function within<T>(promise: Promise<T>, ms: number): Promise<T | 'slow'> {
+export async function within<T>(promise: Promise<T>, ms: number): Promise<T | 'slow'> {
   let timer: ReturnType<typeof setTimeout> | undefined;
   const late = new Promise<'slow'>((resolve) => {
     timer = setTimeout(() => resolve('slow'), ms);

@@ -1234,9 +1234,10 @@ describe('what starts with Windows, as a script says it', () => {
       startup({ unread: ['run-machine'], items: [], gaps: [] }),
       startup({ cut: ['run-user'], gaps: [] }),
       startup({ cut: ['run-user'], gaps: [{ part: 'startup', code: 'denied' }] }),
-      // A program for what is a file of a folder: nothing is made of the command of a file.
+      // A program for what is a file of a folder or an app from the Microsoft Store: nothing is made of the command of a file, and an app has none.
       startup({ items: [row({ source: 'folder-user', name: 'a.lnk', program: 'a' })] }),
       startup({ items: [row({ source: 'folder-common', name: 'a.lnk', program: 'a' })] }),
+      startup({ items: [row({ source: 'packaged', name: 'Contoso.App', program: 'a' })] }),
       // A name twice in a source, whatever the case: Windows has no two of them.
       startup({ items: [row({ name: 'Spotify' }), row({ name: 'SPOTIFY' })] }),
     ]) {
@@ -1260,13 +1261,13 @@ describe('what starts with Windows, as a script says it', () => {
     expect(reading.status === 'ok' ? reading.data.items.length : 0).toBe(4);
   });
 
-  it('takes as many entries as the doctor reads of a source, and no more; as many as five sources hold, at most', () => {
+  it('takes as many entries as the doctor reads of a source, and no more; as many as all the sources hold, at most', () => {
     const entries = (source: string, count: number) =>
       Array.from({ length: count }, (_unused, index) =>
         row({
           source,
           name: `App${index.toString()}`,
-          program: source.startsWith('folder-') ? null : `app${index.toString()}`,
+          program: source.startsWith('run-') ? `app${index.toString()}` : null,
         }),
       );
     const full = STARTUP_SOURCES.flatMap((source) => entries(source, MAX_STARTUP_PER_SOURCE));

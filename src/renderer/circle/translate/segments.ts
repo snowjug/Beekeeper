@@ -114,7 +114,8 @@ const joined = (lines: readonly string[]): string =>
 const lengthWith = (paragraph: readonly Piece[], piece: Piece): number =>
   paragraph.reduce((sum, each) => sum + each.text.length + 1, piece.text.length);
 
-export function segmentsOf(lines: readonly OcrLineDto[]): Segment[] {
+/** The lines put together into paragraphs, their words split where they are far apart. */
+function paragraphsOf(lines: readonly OcrLineDto[]): Segment[] {
   const paragraphs: Piece[][] = [];
   for (const piece of lines.flatMap(piecesOf)) {
     const open = paragraphs.find((paragraph) => {
@@ -128,12 +129,25 @@ export function segmentsOf(lines: readonly OcrLineDto[]): Segment[] {
     if (open === undefined) paragraphs.push([piece]);
     else open.push(piece);
   }
-  return paragraphs
-    .map((pieces) => ({
-      text: joined(pieces.map((piece) => piece.text)),
-      bbox: around(pieces.map((piece) => piece.bbox)),
-      textHeight: median(pieces.map((piece) => piece.height)),
-      confidence: weighted(pieces),
-    }))
-    .filter((segment) => /\p{L}/u.test(segment.text) && segment.confidence >= MIN_CONFIDENCE);
+  return paragraphs.map((pieces) => ({
+    text: joined(pieces.map((piece) => piece.text)),
+    bbox: around(pieces.map((piece) => piece.bbox)),
+    textHeight: median(pieces.map((piece) => piece.height)),
+    confidence: weighted(pieces),
+  }));
+}
+
+const hasWords = (segment: Segment): boolean => /\p{L}/u.test(segment.text);
+
+export function segmentsOf(lines: readonly OcrLineDto[]): Segment[] {
+  return paragraphsOf(lines).filter(
+    (segment) => hasWords(segment) && segment.confidence >= MIN_CONFIDENCE,
+  );
+}
+
+/** The text of the screen that no translation is made of, such as numbers: none is drawn over it. */
+export function otherTextOf(lines: readonly OcrLineDto[]): Rect[] {
+  return paragraphsOf(lines)
+    .filter((segment) => !hasWords(segment) && segment.confidence >= MIN_CONFIDENCE)
+    .map((segment) => segment.bbox);
 }

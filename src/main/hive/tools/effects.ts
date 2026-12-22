@@ -124,6 +124,10 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'find-duplicates': fixed('file.list'),
   // It reads one document that the user names. A model in the cloud gets it only after a click, which read-only mode holds back.
   'summarize-document': fixed('file.read'),
+  // It reads what was copied, when asked. A model in the cloud gets it only after a click, which read-only mode holds back.
+  'clipboard-writing': fixed('clipboard.read'),
+  // It pastes what was copied into another app, after a question: a change of that app, so read-only mode refuses it before it asks.
+  'paste-into': fixed('clipboard.paste'),
   // It looks in the places that the user chose and changes nothing; what its buttons ask for is asked again by their commands.
   'search-everything': fixed('file.list'),
 

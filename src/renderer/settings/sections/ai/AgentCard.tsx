@@ -34,7 +34,7 @@ export function AgentCard() {
       {ai.agentEnabled || ai.agentTeamEnabled ? (
         <ToggleRow
           label="Let bees help"
-          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on), the Developer Bee reads your project folder (when you let tasks read one), and the bees that you make yourself, under Your own bees. Bees that only look things up may work at the same time; one that changes something on this PC always works alone. Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
+          description="The Queen may hand one part of a task at a time to another bee: the Worker Bee does things on this PC, the Scout Bee looks things up, the Memory Bee tells what you asked Beekeeper to remember, the Doctor Bee finds out what is wrong with a slow PC (when the PC doctor is on), the Developer Bee reads your project folder (when you let tasks read one), the Vision Bee looks at your screen and says what it shows (when you let tasks use the screen, it asks you first), and the bees that you make yourself, under Your own bees. Bees that only look things up may work at the same time; one that changes something on this PC or looks at the screen always works alone. Each bee has only the tools of its job, and the task card shows which bee took each step. Off, the Queen does every step herself."
           checked={ai.agentTeamEnabled}
           onChange={(on) => setAi('agentTeamEnabled', on)}
           below={

@@ -11,28 +11,33 @@ import {
   lstatSync,
   mkdirSync,
   mkdtempSync,
+  readdirSync,
   readFileSync,
   rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
 import { cpus, hostname, networkInterfaces, tmpdir, totalmem } from 'node:os';
-import { join } from 'node:path';
+import { join, parse } from 'node:path';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import { silentLogger } from '@shared/logger';
 import { ERRORS } from '@shared/hive/doctor/errors';
+import { emptyHistory, localDay, withHelped, withSeen } from '@shared/hive/doctor/history';
 import { SERVICES } from '@shared/hive/doctor/services';
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { judge } from '@shared/hive/doctor/verify';
 import { withLook } from '@shared/hive/doctor/trends';
 import { createCollectors } from '@main/doctor/collectors';
 import { createFixPorts } from '@main/doctor/fixes';
+import { createHistoryStore } from '@main/doctor/historyStore';
 import { createLiveSampler } from '@main/doctor/live';
 import { createSampler } from '@main/doctor/monitor';
 import { createProgramPolicy } from '@main/doctor/policy';
+import { createReportStore } from '@main/doctor/reportStore';
 import { createTrendStore } from '@main/doctor/trendStore';
 import { taskScope } from '@main/hive/doctor/proposals';
 import { createDoctorService } from '@main/hive/doctor/service';
+import { createLazyDrivePort } from '@main/system/drives';
 import { defaultExecFile } from '@main/system/exec';
 import { createPowerShellRunner } from '@main/system/powershell';
 import { HELPER_EXPECTATIONS, runHelperCases } from '../unit/support/doctorScriptDriver';
@@ -47,6 +52,13 @@ import { startThrowawayWindow, type ThrowawayWindow } from './support/throwawayW
 const enabled = process.platform === 'win32' && process.env['BEEKEEPER_WINDOWS_VERIFY'] === '1';
 const GIB = 1024 ** 3;
 const signal = new AbortController().signal;
+
+/** The key of a sealed folder is kept as it is here: what Windows would seal it with needs Electron. */
+const unsealedSecret = {
+  isEncryptionAvailable: () => true,
+  encryptString: (text: string) => Buffer.from(text, 'utf8'),
+  decryptString: (sealed: Buffer) => sealed.toString('utf8'),
+};
 
 describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () => {
   const runner = createPowerShellRunner({
@@ -361,6 +373,69 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     }
   }, 180_000);
 
+  /** Runs a command of the test itself in Windows PowerShell and gives what it printed. */
+  function shell(script: string): string {
+    const done = spawnSync(WINDOWS_POWERSHELL, [...WINDOWS_POWERSHELL_FLAGS, '-Command', script], {
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    if (done.status !== 0) {
+      throw new Error(`PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`);
+    }
+    return done.stdout.trim();
+  }
+
+  // DO-08: a file of our own in the Startup folder of this account, made for the test and removed after. It holds nothing, so nothing would start if it were left behind.
+  it('[DO-08] lists a shortcut in the Startup folder of this account by its name, with no program, as on', async () => {
+    const folder = join(
+      process.env['APPDATA'] ?? '',
+      'Microsoft',
+      'Windows',
+      'Start Menu',
+      'Programs',
+      'Startup',
+    );
+    const name = `BkTest${randomUUID().slice(0, 8)}.lnk`;
+    mkdirSync(folder, { recursive: true });
+    writeFileSync(join(folder, name), '');
+    try {
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.items).toContainEqual({
+        source: 'folder-user',
+        name,
+        program: null,
+        state: 'on',
+        identity: null,
+      });
+    } finally {
+      rmSync(join(folder, name), { force: true });
+    }
+  }, 180_000);
+
+  // DO-08: the startup switches of the apps from the Microsoft Store are keys of this account; a package of our own is made for the test and removed after.
+  it('[DO-08] reads the startup switch of an app from the Microsoft Store: a package of its own with a task that is on is listed as on, by the name of the package', async () => {
+    const tag = `Probe${randomUUID().slice(0, 8)}`;
+    const key = `HKCU:\\Software\\Classes\\Local Settings\\Software\\Microsoft\\Windows\\CurrentVersion\\AppModel\\SystemAppData\\BkTest.${tag}_0000000000000`;
+    try {
+      shell(
+        `New-Item -Path '${key}\\Task' -Force | Out-Null; New-ItemProperty -Path '${key}\\Task' -Name State -PropertyType DWord -Value 2 | Out-Null`,
+      );
+      const reading = await collectors.startup(signal);
+      if (reading.status !== 'ok') throw new Error(`no reading: ${reading.gap.code}`);
+      expect(reading.data.items).toContainEqual({
+        source: 'packaged',
+        name: tag,
+        program: null,
+        state: 'on',
+        identity: null,
+      });
+    } finally {
+      shell(`Remove-Item -Path '${key}' -Recurse -Force -ErrorAction SilentlyContinue; exit 0`);
+    }
+    expect(shell(`Test-Path -Path '${key}'`)).toBe('False');
+  }, 180_000);
+
   // c-docs F1 (P0): the check lists a Startup folder only when it is a plain folder on the drive of Windows, so that a folder that Windows has redirected to another computer cannot make this PC contact it. The folders of this
   // account are only read for their names (nothing is changed), and the cases below are made of throw-away folders of our own and of names that are not there; nothing is asked of a real share.
   it('[DO-08] looks into a Startup folder only when it is a plain folder on the drive of Windows, under Windows PowerShell 5.1: a share, a drive of another letter and a path through a link are not looked at, quickly and with no name looked up', () => {
@@ -472,19 +547,6 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     const APPROVED =
       'HKCU:\\Software\\Microsoft\\Windows\\CurrentVersion\\Explorer\\StartupApproved\\Run';
     const hexName = Buffer.from(name, 'utf8').toString('hex');
-    const shell = (script: string): string => {
-      const done = spawnSync(
-        WINDOWS_POWERSHELL,
-        [...WINDOWS_POWERSHELL_FLAGS, '-Command', script],
-        { encoding: 'utf8', timeout: 60_000 },
-      );
-      if (done.status !== 0) {
-        throw new Error(
-          `PowerShell ended with ${String(done.status)}: ${done.stderr}${done.stdout}`,
-        );
-      }
-      return done.stdout.trim();
-    };
     /** The approval as the key of approvals has it, as hex; none when there is no value. */
     const approval = (): string =>
       shell(
@@ -637,11 +699,7 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     const dir = join(tmpdir(), `beekeeper-trends-${randomUUID()}`);
     const store = createTrendStore({
       dir,
-      secret: {
-        isEncryptionAvailable: () => true,
-        encryptString: (text) => Buffer.from(text, 'utf8'),
-        decryptString: (sealed) => sealed.toString('utf8'),
-      },
+      secret: unsealedSecret,
       enabled: () => true,
       isPrivate: () => false,
       days: () => 7,
@@ -682,6 +740,72 @@ describe.skipIf(!enabled)('the doctor, reading and closing on the real PC', () =
     expect(health.memory.totalBytes).toBe(totalmem());
     expect(health.systemDrive?.totalBytes).toBeGreaterThan(GIB);
     expect(health.uptimeSeconds).toBeGreaterThan(0);
+  });
+
+  // DO-15: a report is a new file of a folder of Beekeeper's inside Documents (a folder of the test's own here), never over one that is there and never through a junction.
+  it('[DO-15] writes a report as a new file, keeps one of the same name, and writes nothing through a junction', async () => {
+    const documents = mkdtempSync(join(tmpdir(), 'beekeeper-documents-'));
+    try {
+      const drives = createLazyDrivePort();
+      // Windows itself says that the drive of this folder is a disk of this PC (GetDriveTypeW).
+      expect(await drives.kindOf(parse(documents).root)).toBe('local');
+      const store = createReportStore({ documents: () => documents, drives });
+      const guard = { signal, mayWrite: () => Promise.resolve(true) };
+      const reports = join(documents, 'Beekeeper', 'Reports');
+
+      expect(await store.save('report.md', '# first\n', guard)).toBe(join(reports, 'report.md'));
+      expect(await store.save('report.md', '# second\n', guard)).toBe(
+        join(reports, 'report (2).md'),
+      );
+      expect(readFileSync(join(reports, 'report.md'), 'utf8')).toBe('# first\n');
+      expect(store.remote?.()).toBe(false);
+
+      rmSync(reports, { recursive: true });
+      const elsewhere = join(documents, 'elsewhere');
+      mkdirSync(elsewhere);
+      symlinkSync(elsewhere, reports, 'junction');
+      await expect(store.save('report.md', '# third\n', guard)).rejects.toThrow('is a link');
+      expect(readdirSync(elsewhere)).toEqual([]);
+    } finally {
+      rmSync(documents, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
+  });
+
+  // DO-16 and ME-06: what the doctor remembers, in a folder of the test's own on a real drive of Windows. The key is not sealed by Windows here (there is no Electron in this run).
+  it('[DO-16] keeps what was found and what helped sealed on the disk, reads it back, and forgets it', async () => {
+    const dir = join(tmpdir(), `beekeeper-history-${randomUUID()}`);
+    const open = () =>
+      createHistoryStore({
+        dir,
+        secret: unsealedSecret,
+        enabled: () => true,
+        isPrivate: () => false,
+        logger: silentLogger,
+      });
+    const now = Date.now();
+    try {
+      const written = await open().record((current) => {
+        const seen = withSeen(current, ['memory-full'], now) ?? current;
+        const next = withHelped(
+          seen,
+          { rules: ['memory-full'], kind: 'close-app', program: 'bkremembered' },
+          now,
+        );
+        return { kind: 'write', next: next ?? seen, result: null };
+      });
+      expect(written).toEqual({ ok: true, result: null });
+      for (const file of readdirSync(dir)) {
+        expect(readFileSync(join(dir, file), 'latin1')).not.toContain('bkremembered');
+      }
+
+      const store = open();
+      expect(store.view().value.seen).toEqual([{ rule: 'memory-full', day: localDay(now) }]);
+      expect(store.view().value.helped.map((entry) => entry.program)).toEqual(['bkremembered']);
+      expect(await store.forgetAll()).toEqual({ ok: true, result: undefined });
+      expect(open().view().value).toEqual(emptyHistory());
+    } finally {
+      rmSync(dir, { recursive: true, force: true, maxRetries: 10, retryDelay: 200 });
+    }
   });
 
   /** A copy of the runtime of this test under a name of its own, holding `bytes` of memory until it is ended. */

@@ -189,6 +189,43 @@ const defaultSchedule = (run: () => void, ms: number): (() => void) => {
   return () => clearTimeout(timer);
 };
 
+/** Waits until Shift, Ctrl, Alt and Win are up: one still held (the hotkey) would turn typing into shortcuts. False when they stay down. */
+async function modifiersUp(
+  win32: Win32Input,
+  sleep: (ms: number) => Promise<void>,
+  pollMs: number,
+  timeoutMs: number,
+): Promise<boolean> {
+  const modifierDown = (): boolean =>
+    MODIFIERS.some((key) => (win32.getAsyncKeyState(key) & 0x8000) !== 0);
+  for (let waited = 0; modifierDown(); waited += pollMs) {
+    if (waited >= timeoutMs) return false;
+    await sleep(pollMs);
+  }
+  return true;
+}
+
+/** Ctrl+V alone, for a clipboard that already holds what is to be pasted: the clipboard is not touched. `guard` is asked right before the keys go. */
+export async function sendPasteKeys(
+  win32: Win32Input,
+  guard: () => boolean,
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'> = {},
+): Promise<InjectOutcome> {
+  const released = await modifiersUp(
+    win32,
+    options.sleep ?? defaultSleep,
+    options.modifierPollMs ?? MODIFIER_POLL_MS,
+    options.modifierTimeoutMs ?? MODIFIER_TIMEOUT_MS,
+  );
+  if (!released) return failed('keys-held', 0);
+  if (!guard()) return failed('interrupted', 0);
+  const accepted = win32.sendInput(PASTE_KEYS.length, encodeEvents(PASTE_KEYS), INPUT_SIZE);
+  if (accepted >= PASTE_KEYS.length) return OK;
+  // Never leave Ctrl pressed.
+  if (accepted > 0) win32.sendInput(1, encodeEvents([CTRL_UP]), INPUT_SIZE);
+  return failed('refused', 0);
+}
+
 /** Characters of the groups whose events were all accepted. */
 function deliveredChars(batch: readonly KeyGroup[], accepted: number): number {
   let remaining = accepted;
@@ -211,17 +248,8 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
   const restoreDelayMs = deps.restoreDelayMs ?? PASTE_RESTORE_MS;
   const pendingRestores = new Set<{ cancel: () => void; restore: () => Promise<void> }>();
 
-  const modifierDown = (): boolean =>
-    MODIFIERS.some((key) => (win32.getAsyncKeyState(key) & 0x8000) !== 0);
-
-  /** Shift, Ctrl, Alt or Win still held (the hotkey) would turn typing into shortcuts. */
-  async function modifiersReleased(): Promise<boolean> {
-    for (let waited = 0; modifierDown(); waited += modifierPollMs) {
-      if (waited >= modifierTimeoutMs) return false;
-      await sleep(modifierPollMs);
-    }
-    return true;
-  }
+  const modifiersReleased = (): Promise<boolean> =>
+    modifiersUp(win32, sleep, modifierPollMs, modifierTimeoutMs);
 
   const send = (events: readonly KeyEvent[]): number =>
     win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE);

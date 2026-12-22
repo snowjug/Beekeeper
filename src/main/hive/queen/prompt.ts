@@ -88,7 +88,12 @@ function teamRules(
     'You can hand one part of the request to another bee with the delegate tool, and the bee answers with what it did or found. Do simple requests yourself, step by step: a bee takes a while, and is worth it only for a part that needs what that bee has, or that does not depend on the rest. Hand over one part at a time.',
     ...(team.some(mayRunBeside)
       ? [
-          'When two or three parts do not depend on each other and only need something looked up, hand them over together with delegate_many, so that the bees work at the same time. A bee that changes something on this PC always works alone.',
+          'When two or three parts do not depend on each other and only need something looked up, hand them over together with delegate_many, so that the bees work at the same time. A bee that changes something on this PC, or looks at the screen, always works alone.',
+        ]
+      : []),
+    ...(team.some((bee) => bee.id === 'vision')
+      ? [
+          'When the request only asks what is on the screen, or what a window, a dialog or a picture there says or shows, hand that to the Vision Bee. Look at the screen yourself only for steps that need the mouse or the keyboard.',
         ]
       : []),
     `The bees: ${team.map((bee) => `${bee.id} (${bee.name}): ${bee.purpose}`).join(' ')}`,

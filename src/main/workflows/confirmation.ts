@@ -481,6 +481,44 @@ export function adaptConfirmation(instruction: string): Confirmation {
   );
 }
 
+/** How many lines the change of a file may show: more than the windows hold is not asked about. */
+export const WRITE_PREVIEW_LINES = 150;
+
+/** How many lines of a window a preview takes, its long lines broken as they will be. */
+export function previewWidth(preview: readonly string[]): number {
+  const width = CONFIRMATION_LIMITS.columns - DATA_MARKER.length;
+  return preview.reduce(
+    (count, line) => count + wrapWhole(line.replace(/\t/g, '    '), width).length,
+    0,
+  );
+}
+
+/**
+ * What the user is shown before a step of a task writes lines of a file (AG-07b): the question of Guardian and what the tool said of the step, and every line that is taken out or put in, as it is
+ * written. All of it is data but the words above it.
+ */
+export function writeConfirmation(
+  title: string,
+  detail: string,
+  preview: readonly string[],
+  ok: string,
+): Confirmation {
+  return paged(
+    [
+      ...plain(datumLines(title)),
+      ...(detail === '' ? [] : plain(datumLines(detail))),
+      ...plain(
+        said(
+          'The lines that change: those that are removed begin with -, those that are added with +.',
+        ),
+      ),
+      ...plain(dataLines(preview.map((line) => line.replace(/\t/g, '    ')).join('\n'))),
+    ],
+    'Let Beekeeper change a file?',
+    ok,
+  );
+}
+
 /** What is asked before a change that cannot be taken back. */
 export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }

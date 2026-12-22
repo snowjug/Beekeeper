@@ -37,6 +37,7 @@ import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
 import { hideSensitive } from '../../guardian/mask';
+import { rootTaskId } from '../../guardian/tree';
 import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
 import {
@@ -109,6 +110,11 @@ export interface DriveToolsDeps {
    * the user does not.
    */
   userDrives?: () => boolean;
+  /**
+   * The tools that a task has, when it has not all of them (a bee): what opens the screen names only those. Null, or absent:
+   * all of them.
+   */
+  offeredTo?: (taskId: string) => ReadonlySet<string> | null;
   /** Waits; the engine needs a moment to show what a step did. */
   sleep: (milliseconds: number, signal: AbortSignal) => Promise<void>;
   /** The first look of a task worked: from now on the task works the screen, and what the user does to it matters. */
@@ -212,6 +218,8 @@ const TOO_MUCH_TYPED = `Beekeeper does not type more than ${MAX_FIELD_CHARS} cha
 const WORDS_OF_TAKEOVER = 'The user took over the screen engine during the task.';
 /** Why a task may not act on what it saw when the look that was to replace it failed. */
 const LOOK_FAILED = 'The last look failed, so what you saw may be out of date.';
+/** Why the task that handed a bee its part may not act on what it saw: the engine places every step and mark against the last picture it took, which was the bee's. */
+const BEE_LOOKED = 'A bee looked at the screen, so what you saw of it may be out of date.';
 /** What a task is told when the window in front is one that is not looked at. It never says which window it is. */
 const OFF_LIMITS = 'The window in front is one Beekeeper never looks at.';
 /** What a task is told when a window that is never looked at is on the screen beside the one in front. */
@@ -263,161 +271,202 @@ interface Look {
   reading: ScreenReading | null;
 }
 
+/** What one task remembers of the screen from one call to the next. */
+class Slot {
+  look: Look | null = null;
+  lost: string | null = null;
+  missed = 0;
+  screen = false;
+  looked = false;
+  /** The task has asked something of the engine: from then on the task owns it, whatever came of the ask. */
+  engaged = false;
+  /** The engine's state at the task's first ask was read, and an engine the user had stopped before was let go on. */
+  stateChecked = false;
+  /** The user took over: the picture a step takes of its own result does not bring the old one back. */
+  interruption = false;
+  /** The monitor the task looks at and works on; none: the whole screen. A step lands on what was looked at last. */
+  monitor: string | undefined = undefined;
+  /** The monitors the last look listed. Kept when that look is lost: their names are still good. */
+  known: readonly MonitorInfo[] = [];
+  /** What the task has typed, followed as a field with its cursor: a secret that is typed in pieces is whole in here. */
+  field = new TypedField();
+  /** A bee has looked since the task's last look: the engine places things against the bee's picture now. */
+  beeFrame = false;
+
+  lose(why: string): void {
+    this.look = null;
+    this.lost = why;
+  }
+}
+
 /**
- * What the tools remember of a task from one call to the next: what it last saw of the screen, why it may no longer
- * rely on that, how many steps in a row changed nothing, and which monitor it works on. Only one task runs at a
- * time, so one slot is enough.
+ * What the tools remember of one request: what each of its tasks last saw of the screen, why it may no longer rely on that,
+ * how many steps in a row changed nothing and which monitor it works on. The request has a task, and each bee that the task
+ * hands a part to has one of its own (`<task>/<part>`), with a slot of its own. Only one request runs at a time, so a task of
+ * another one empties them all.
  */
 class Looks {
-  private taskId: string | null = null;
-  private look: Look | null = null;
-  private lost: string | null = null;
-  private missed = 0;
-  private screen = false;
-  private looked = false;
-  /** The task has asked something of the engine: from then on the task owns it, whatever came of the ask. */
-  private engagedFlag = false;
-  /** The engine's state at the task's first ask was read, and an engine the user had stopped before was let go on. */
-  private stateChecked = false;
-  /** The user took over: the picture a step takes of its own result does not bring the old one back. */
-  private interruption = false;
-  /** How many times the user took over the task in the slot, counted for good: a new task does not begin at nothing. */
+  private root: string | null = null;
+  private readonly slots = new Map<string, Slot>();
+  /** How many times the user has taken over, counted for good: a new request does not begin at nothing. */
   private takeovers = 0;
-  /** The monitor the task looks at and works on; none: the whole screen. A step lands on what was looked at last. */
-  private monitor: string | undefined = undefined;
-  /** The monitors the last look listed. Kept when that look is lost: their names are still good. */
-  private known: readonly MonitorInfo[] = [];
-  /** What the task has typed, followed as a field with its cursor: a secret that is typed in pieces is whole in here. */
-  private field = new TypedField();
   /** The last tasks that are over: nothing of them is kept, though a step of one may still have been under way. */
   private readonly over: string[] = [];
 
-  /** Whether the slot is the task's to keep things in: it is not for a task that is over. */
-  private enter(taskId: string): boolean {
-    if (this.over.includes(taskId)) return false;
-    if (taskId === this.taskId) return true;
-    this.taskId = taskId;
-    this.reset();
-    return true;
+  /** The slot that the task keeps things in: none for a task that is over, or whose request is. */
+  private enter(taskId: string): Slot | null {
+    const root = rootTaskId(taskId);
+    if (this.over.includes(taskId) || this.over.includes(root)) return null;
+    if (root !== this.root) {
+      this.root = root;
+      this.slots.clear();
+    }
+    let slot = this.slots.get(taskId);
+    if (slot === undefined) {
+      slot = new Slot();
+      this.slots.set(taskId, slot);
+    }
+    return slot;
   }
 
-  private reset(): void {
-    this.look = null;
-    this.lost = null;
-    this.missed = 0;
-    this.screen = false;
-    this.looked = false;
-    this.engagedFlag = false;
-    this.stateChecked = false;
-    this.interruption = false;
-    this.monitor = undefined;
-    this.known = [];
-    this.field = new TypedField();
+  private slotOf(taskId: string | undefined): Slot | undefined {
+    return taskId === undefined ? undefined : this.slots.get(taskId);
   }
 
   /**
    * The task is over, however it ended: the picture it last saw, the words read from it and what it typed are let go,
-   * and nothing of it is kept again, not even by a step of it that was still under way.
+   * with those of its bees, and nothing of it is kept again, not even by a step of it that was still under way.
    */
   forget(taskId: string): void {
     if (!this.over.includes(taskId)) this.over.push(taskId);
     if (this.over.length > MAX_TASKS_REMEMBERED_AS_OVER) this.over.shift();
-    if (taskId !== this.taskId) return;
-    this.taskId = null;
-    this.reset();
+    if (taskId !== this.root) {
+      this.slots.delete(taskId);
+      return;
+    }
+    this.root = null;
+    this.slots.clear();
   }
 
   /** What the task has typed so far. A step is checked against it when it is planned, and taken into it when it is done. */
   fieldOf(taskId: string): TypedField {
-    return this.enter(taskId) ? this.field : new TypedField();
+    return this.enter(taskId)?.field ?? new TypedField();
   }
 
   /** The task has asked to work the screen, and the user allowed it: the tools for it are offered from now on. */
   unlock(taskId: string): void {
-    if (this.enter(taskId)) this.screen = true;
+    const slot = this.enter(taskId);
+    if (slot !== null) slot.screen = true;
   }
 
   unlocked(taskId: string | undefined): boolean {
-    return taskId !== undefined && taskId === this.taskId && this.screen;
+    return this.slotOf(taskId)?.screen === true;
   }
 
   /** What the task last saw, unless a step since then has made it unreliable. */
   of(taskId: string | undefined): Look | null {
-    return taskId !== undefined && taskId === this.taskId ? this.look : null;
+    return this.slotOf(taskId)?.look ?? null;
   }
 
   /** Whether the task has looked at the screen: a look that was lost is not a task that has not begun. */
   began(taskId: string): boolean {
-    return taskId === this.taskId && this.looked;
+    return this.slotOf(taskId)?.looked === true;
   }
 
   /** The task asks something of the engine. True the first time: that is when the task takes the engine for its own. */
   engage(taskId: string): boolean {
-    if (!this.enter(taskId)) return false;
-    if (this.engagedFlag) return false;
-    this.engagedFlag = true;
+    const slot = this.enter(taskId);
+    if (slot === null || slot.engaged) return false;
+    slot.engaged = true;
     return true;
   }
 
   /** Whether the engine's state was read for the task, and an engine that was stopped before the task let go on. */
   checked(taskId: string): boolean {
-    return taskId === this.taskId && this.stateChecked;
+    return this.slotOf(taskId)?.stateChecked === true;
   }
 
   check(taskId: string): void {
-    if (this.enter(taskId)) this.stateChecked = true;
+    const slot = this.enter(taskId);
+    if (slot !== null) slot.stateChecked = true;
   }
 
   whyLost(taskId: string | undefined): string | null {
-    return taskId !== undefined && taskId === this.taskId ? this.lost : null;
+    return this.slotOf(taskId)?.lost ?? null;
   }
 
   /** A look the task made on purpose: from now on it may act on this. */
   remember(taskId: string, look: Look): void {
-    if (!this.enter(taskId)) return;
-    this.look = look;
-    this.lost = null;
-    this.looked = true;
-    this.interruption = false;
-    this.known = look.view.monitors;
+    const slot = this.enter(taskId);
+    if (slot === null) return;
+    slot.look = look;
+    slot.lost = null;
+    slot.looked = true;
+    slot.interruption = false;
+    slot.known = look.view.monitors;
+    slot.beeFrame = false;
+  }
+
+  /**
+   * A picture of the screen is taken for the task. The engine places every step and mark against its last one, so a picture
+   * taken for a bee makes what the task that handed it the part saw out of date, and what it points at with it.
+   */
+  observed(taskId: string): void {
+    const root = rootTaskId(taskId);
+    if (root === taskId || root !== this.root) return;
+    const slot = this.enter(root);
+    if (slot === null) return;
+    slot.lose(BEE_LOOKED);
+    slot.beeFrame = true;
+  }
+
+  /** Whether the engine's last picture is of a bee's look, so that nothing of this task's can be placed against it. */
+  onBeeFrame(taskId: string | undefined): boolean {
+    return this.slotOf(taskId)?.beeFrame === true;
   }
 
   /** From now on the task looks at this monitor and works on it; none: the whole screen. */
   choose(taskId: string, monitor: string | undefined): void {
-    if (this.enter(taskId)) this.monitor = monitor;
+    const slot = this.enter(taskId);
+    if (slot !== null) slot.monitor = monitor;
   }
 
   /** The words of the look that has this picture were read: what a step is judged by besides what a model says. */
   setReading(taskId: string, hash: string, reading: ScreenReading | null): void {
-    if (taskId !== this.taskId || this.look === null || this.look.hash !== hash) return;
-    this.look = { ...this.look, reading };
+    const slot = this.slotOf(taskId);
+    if (slot === undefined || slot.look === null || slot.look.hash !== hash) return;
+    slot.look = { ...slot.look, reading };
   }
 
   monitorOf(taskId: string | undefined): string | undefined {
-    return taskId !== undefined && taskId === this.taskId ? this.monitor : undefined;
+    return this.slotOf(taskId)?.monitor;
   }
 
   monitorsOf(taskId: string | undefined): readonly MonitorInfo[] {
-    return taskId !== undefined && taskId === this.taskId ? this.known : [];
+    return this.slotOf(taskId)?.known ?? [];
   }
 
   /** The picture a step takes of its own result: it becomes what the task saw, unless the user took over meanwhile. */
   rememberAfterStep(taskId: string, look: Look): void {
-    if (taskId === this.taskId && this.interruption) return;
+    if (this.slotOf(taskId)?.interruption === true) return;
     this.remember(taskId, look);
   }
 
-  /** The user took over the mouse or keyboard: what the task saw is out of date until it looks again, and so is the field. */
+  /**
+   * The user took over the mouse or keyboard: what the request's tasks saw is out of date until they look again, and so is
+   * what they typed.
+   */
   interrupt(taskId: string, why: string): void {
-    if (taskId !== this.taskId) return;
+    if (rootTaskId(taskId) !== this.root) return;
     // Counted when nothing was seen yet as well: a look that is under way then is of a screen that may be no more.
     this.takeovers += 1;
-    if (!this.looked) return;
-    this.look = null;
-    this.lost = why;
-    this.interruption = true;
-    // The user may have moved the cursor or changed the text: what was typed is not followed as a field any more.
-    this.field.takenOver();
+    for (const slot of this.slots.values()) {
+      if (!slot.looked) continue;
+      slot.lose(why);
+      slot.interruption = true;
+      // The user may have moved the cursor or changed the text: what was typed is not followed as a field any more.
+      slot.field.takenOver();
+    }
   }
 
   /**
@@ -430,9 +479,7 @@ class Looks {
 
   /** A step ended in doubt: what was seen before it cannot be acted on any more. */
   lose(taskId: string, why: string): void {
-    if (!this.enter(taskId)) return;
-    this.look = null;
-    this.lost = why;
+    this.enter(taskId)?.lose(why);
   }
 
   /**
@@ -441,25 +488,29 @@ class Looks {
    * task asks for one monitor alone, which a picture of all of them being dropped does not forbid.
    */
   withhold(taskId: string, why: string, monitors: readonly MonitorInfo[]): void {
-    if (!this.enter(taskId)) return;
-    this.lose(taskId, why);
-    this.looked = true;
-    this.known = monitors;
+    const slot = this.enter(taskId);
+    if (slot === null) return;
+    slot.lose(why);
+    slot.looked = true;
+    slot.known = monitors;
+    slot.beeFrame = false;
   }
 
   missesOf(taskId: string | undefined): number {
-    return taskId !== undefined && taskId === this.taskId ? this.missed : 0;
+    return this.slotOf(taskId)?.missed ?? 0;
   }
 
   /** A step that changed nothing, or did not work. Returns how many in a row there have been. */
   miss(taskId: string): number {
-    if (!this.enter(taskId)) return 0;
-    this.missed += 1;
-    return this.missed;
+    const slot = this.enter(taskId);
+    if (slot === null) return 0;
+    slot.missed += 1;
+    return slot.missed;
   }
 
   hit(taskId: string): void {
-    if (this.enter(taskId)) this.missed = 0;
+    const slot = this.enter(taskId);
+    if (slot !== null) slot.missed = 0;
   }
 }
 
@@ -776,6 +827,10 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const looks = new Looks();
   /** The first ask of the task that has the engine, until the engine is free for it (`onEngaged`). */
   let engagement: { taskId: string; ready: Promise<void> } | null = null;
+  /** The engine is the request's and not a bee's: what is told of the screen is told of the task that the user asked for. */
+  const working = (taskId: string): void => {
+    deps.onWorking?.(rootTaskId(taskId));
+  };
 
   /**
    * Words that the screen showed (a title, a program's name, what was read there) as they are told on while passwords and card numbers are hidden from what tasks read (GU-07): made plain (nothing
@@ -1099,6 +1154,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       if (deps.mayCapture?.() === false) throw new ScreenOff();
     };
     stillAllowed();
+    looks.observed(taskId);
     let view: ScreenView;
     try {
       view = await desktop.observe(signal, asked);
@@ -1184,7 +1240,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   const met = (taskId: string, error: unknown, signal?: AbortSignal): void => {
     if (taskId === '' || signal?.aborted === true) return;
     if (error instanceof DesktopError && (error.code === 'paused' || error.code === 'stopped')) {
-      deps.onTakeover?.(taskId, error.code);
+      deps.onTakeover?.(rootTaskId(taskId), error.code);
     }
   };
 
@@ -1198,7 +1254,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   async function engage(taskId: string, signal: AbortSignal): Promise<void> {
     if (taskId === '') return;
     if (looks.engage(taskId)) {
-      engagement = { taskId, ready: Promise.resolve(deps.onEngaged?.(taskId)) };
+      engagement = { taskId, ready: Promise.resolve(deps.onEngaged?.(rootTaskId(taskId))) };
     }
     // The ask waits until the engine is free for the task, however many asks come together.
     if (engagement?.taskId === taskId) await engagement.ready;
@@ -1212,7 +1268,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       // It goes on only when it is in the very stop or takeover that it was in when the task began: after that, even
       // another stop in the same state is the user's doing.
       if (deps.engineAtStart !== undefined) {
-        const begun = await deps.engineAtStart(taskId);
+        const begun = await deps.engineAtStart(rootTaskId(taskId));
         const same = begun !== null && begun.state === state && begun.interruptions === now;
         if (!same || now === null) throw new DesktopError(state, WORDS_OF_TAKEOVER);
       }
@@ -1639,6 +1695,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           message: 'Look at the screen first: a box is placed on what you have seen of it.',
         };
       }
+      // The engine places a mark against its last picture: after a bee's look, that is not one that the task saw.
+      if (marks.length > 0 && looks.onBeeFrame(ctx.taskId)) {
+        return {
+          ok: false,
+          message: `${BEE_LOOKED} Look at the screen again with look_at_screen before you point at it.`,
+        };
+      }
       return {
         ok: true,
         command: 'screen-mark',
@@ -1687,7 +1750,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
           deadline: deps.ui.deadline ?? ((milliseconds) => AbortSignal.timeout(milliseconds)),
           now: deps.ui.now ?? Date.now,
           engage,
-          working: (taskId) => deps.onWorking?.(taskId),
+          working,
           frameOf: (taskId) => looks.of(taskId)?.view.bounds ?? null,
           met,
           describeError: describeDesktopError,
@@ -1727,11 +1790,14 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
     hidden('screen-use', 114, 'Use the screen', (slots, ctx): Promise<CommandResult> => {
       const { taskId } = slots as { taskId: string };
       if (taskId !== '') looks.unlock(taskId);
+      // A bee is told of the tools that it has, and not of the planner's.
+      const mine = deps.offeredTo?.(taskId) ?? null;
+      const given = mine === null ? opened : opened.filter((name) => mine.has(name));
       // Asked now, and not when the tools were made: which model runs the task can change.
       const words =
         deps.canSee?.() === false
-          ? `You can now use ${opened.filter((name) => !seeing.includes(name)).join(', ')}. This model cannot be shown a picture of the screen, so the tools that need one are not given: use these, or say what you could not do.`
-          : `You can now use ${opened.join(', ')}. Begin with look_at_screen: you may only act on what you have seen.`;
+          ? `You can now use ${given.filter((name) => !seeing.includes(name)).join(', ')}. This model cannot be shown a picture of the screen, so the tools that need one are not given: use these, or say what you could not do.`
+          : `You can now use ${given.join(', ')}. Begin with look_at_screen: you may only act on what you have seen.`;
       return Promise.resolve({ cards: [note(ctx, words)] });
     }),
     hidden('screen-look', 110, 'Look at the screen', async (slots, ctx): Promise<CommandResult> => {
@@ -1765,7 +1831,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       if (seen.frontHidden) {
         // The picture is dropped here: not shown to the model, not read for its words, not kept for later.
         looks.withhold(taskId, OFF_LIMITS, view.monitors);
-        if (first && taskId !== '') deps.onWorking?.(taskId);
+        if (first && taskId !== '') working(taskId);
         return failure(
           ctx,
           `${OFF_LIMITS.slice(0, -1)}, so there is no picture of it. Ask the user to close that window or minimise it, then look again.${monitorHint(view.monitors)}`,
@@ -1775,7 +1841,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         // The same for a window of that kind beside the one in front, or where the windows cannot be told: it may be
         // in the picture, and a picture that may show it goes to nobody.
         looks.withhold(taskId, OFF_LIMITS_BESIDE, view.monitors);
-        if (first && taskId !== '') deps.onWorking?.(taskId);
+        if (first && taskId !== '') working(taskId);
         return failure(
           ctx,
           `${OFF_LIMITS_BESIDE.slice(0, -1)}, so there is no picture of it. Ask the user to close it or move it out of the way, then look again.${monitorHint(view.monitors)}`,
@@ -1784,7 +1850,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       if (looks.takeoverCount() !== takeovers) {
         // Dropped like a picture of a window that is not looked at: it goes to nobody, and nothing is kept of it.
         looks.withhold(taskId, TOOK_OVER_AT_LOOK, view.monitors);
-        if (first && taskId !== '') deps.onWorking?.(taskId);
+        if (first && taskId !== '') working(taskId);
         return failure(ctx, `${TOOK_OVER_AT_LOOK} Look at the screen again.`);
       }
       looks.remember(taskId, {
@@ -1795,7 +1861,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         reading: null,
       });
       looks.choose(taskId, monitor ?? undefined);
-      if (first && taskId !== '') deps.onWorking?.(taskId);
+      if (first && taskId !== '') working(taskId);
       const { text: written, reading } = await readScreen(view, ctx.signal);
       // The user may have taken over while the words were read: the picture is of a screen that may be no more, and neither
       // it nor its words go anywhere, as when the user took over while it was taken. What the task saw is already given up.

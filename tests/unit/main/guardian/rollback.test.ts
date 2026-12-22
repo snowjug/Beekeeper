@@ -17,7 +17,11 @@ const MOVED: RollbackDataByKind['file-moved'] = {
 };
 
 type Verdict = 'as-left' | 'changed' | 'gone';
-type VerifyFn = (data: unknown, signal: AbortSignal) => Promise<Verdict>;
+type VerifyFn = (
+  data: unknown,
+  signal: AbortSignal,
+  attempt?: { interrupted: boolean },
+) => Promise<Verdict>;
 type UndoFn = (data: unknown, signal: AbortSignal) => Promise<void>;
 
 interface Harness {
@@ -227,7 +231,9 @@ describe('putting a change back', () => {
       said: 'The volume was put back to 65%',
       entry: { id: 'r1', state: 'undone' },
     });
-    expect(volume.verify).toHaveBeenCalledWith(VOLUME, expect.any(AbortSignal));
+    expect(volume.verify).toHaveBeenCalledWith(VOLUME, expect.any(AbortSignal), {
+      interrupted: false,
+    });
     expect(volume.undo).toHaveBeenCalledWith(VOLUME, expect.any(AbortSignal));
     expect(volume.verify.mock.invocationCallOrder[0]).toBeLessThan(
       volume.undo.mock.invocationCallOrder[0] ?? 0,
@@ -422,6 +428,11 @@ describe('putting a change back', () => {
     });
     expect(JSON.stringify([result, records])).not.toContain('secret');
     expect(await registry.undo('r1')).toMatchObject({ ok: true, entry: { state: 'undone' } });
+    // The second try is told that the first began to change things.
+    expect(volume.verify.mock.calls.map((call) => call[2])).toEqual([
+      { interrupted: false },
+      { interrupted: true },
+    ]);
   });
 
   it('does nothing without a record in the log: no audit, no action', async () => {

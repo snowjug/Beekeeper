@@ -65,7 +65,7 @@ describe('a complaint about a PC that is slow to start, or a question of what st
       '- su.optional: Of those, programs that you can open yourself when you want them: Spotify, Steam',
     );
     expect(told).toContain('Not read by this check: scheduled tasks and services');
-    expect(told).toContain('apps of the Microsoft Store');
+    expect(told).toContain('the startup switches of the apps from the Microsoft Store');
     // The check advises: no fix is offered, no id of one is given, and nothing waits for the user to approve.
     expect(told).not.toContain('Fixes that may be applied');
     expect(told).not.toMatch(/\bf\d+\b/);

@@ -110,6 +110,8 @@ export interface VolumeState {
   /** 0-100 */
   percent: number;
   muted: boolean;
+  /** The playback device that it was read from, as Windows names it; a volume is its own on each. */
+  device?: string;
 }
 
 export interface BatteryInfo {
@@ -215,6 +217,8 @@ export interface SystemApi {
   /** Positive or negative percentage-point change, clamped to 0-100. */
   adjustVolume(deltaPercent: number, signal?: AbortSignal): Promise<VolumeState>;
   setMuted(muted: boolean, signal?: AbortSignal): Promise<VolumeState>;
+  /** Puts the level and the mute back as they were, on the device that they were read from, in one call that lets nothing be heard in between. */
+  restoreVolume(state: VolumeState, signal?: AbortSignal): Promise<VolumeState>;
   /** null when the display does not support software brightness (desktop monitors). */
   getBrightness(): Promise<number | null>;
   /** Throws SystemError('unsupported') on displays without brightness control. */

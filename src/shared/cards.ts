@@ -95,6 +95,8 @@ export interface TextCard extends CardBase {
   inertLinks?: boolean;
   /** Small words under the text that Beekeeper wrote itself, never a model: who made it and what was left out. */
   footnote?: string;
+  /** `markdown` is shown as it is written, line by line, and not read as Markdown: what is shown is what is copied. */
+  plain?: boolean;
 }
 
 /** Streaming answer from a language model. `markdown` grows through assistant:stream events. */
@@ -269,6 +271,8 @@ export type ConfirmAction =
   | 'workspace'
   /** A workspace that is kept is deleted: what Beekeeper kept of the user's own words is forgotten. */
   | 'workspace-delete'
+  /** What was copied is pasted into an app that the user named; the card says which window and how much. */
+  | 'content-transfer'
   /** A step that an agent wants to take; Guardian asks before it runs. */
   | 'agent-action';
 
@@ -413,6 +417,10 @@ export interface ConversationTurn {
   context?: Record<string, unknown>;
   /** The row of the history that was made for the request, when one was: deleting the row takes the turn out of the context (ME-03). */
   historyId?: string;
+  /** Saved to the history while "Keep the last conversation" was on: it is kept for after a restart (LV-14). */
+  keep?: boolean;
+  /** Brought back from before a restart: used for 30 minutes after its request, and no longer. */
+  restored?: boolean;
 }
 
 /** How the task that a saved request started went: a closed word and a number, and no word of the task itself (UX-15). */

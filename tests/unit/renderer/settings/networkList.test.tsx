@@ -36,6 +36,7 @@ const TITLE_OF: Readonly<Record<string, string>> = {
   'Azure OpenAI (optional)': 'Azure (optional)',
   'ElevenLabs (optional)': 'ElevenLabs (optional)',
   'Live conversation (optional)': 'Live conversation (optional)',
+  'Rewriting what you copied (optional)': 'Rewriting what you copied (optional)',
   'Your own language models (optional)': 'Your own language models (optional)',
   'Summaries of documents (optional)': 'Summaries of documents (optional)',
   'Tasks with several steps (optional)': 'Tasks with several steps (optional)',

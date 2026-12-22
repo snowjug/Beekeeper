@@ -63,6 +63,9 @@ describe('app.ts and the clipboard history', () => {
     expect(given['text']).toBe('createElectronClipboardText()');
     expect(given['selfPid']).toBe('process.pid');
     expect(given['isPrivate']).toBe('() => privateSession.isOn()');
+    expect(clipboardDeps().properties.map((property) => property.name?.getText(app))).toContain(
+      'programsOf',
+    );
     expect(given['foreground']).toMatch(/^createClipboardForeground\(/);
     // What is kept over a restart is sealed with a key that Windows seals for this user, in a folder of the user data.
     expect(given['storage']).toMatch(/^createSealedStorage\(/);
