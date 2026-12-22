@@ -103,6 +103,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
     text: 'Only if you switch on Settings > AI > "Let tasks read web pages": a task may read the words of one page of the internet at a time, at an address that its language model gave. You are asked before each page, with the whole address in the question, because the address is sent to the site and its path and its query can carry words. Only an https address of a site is read, never one of this PC or of a network, and nothing is sent but the request for the page: no cookie, no sign-in, no referrer. The words of the page go to the model that plans the task, as what any step returns does (with a model in the cloud this leaves this PC); "Keep questions on this PC" does not keep the request for the page away.',
   },
   {
+    icon: 'globe',
+    title: 'Plug-ins for tasks (optional)',
+    text: 'Only if you switch on Settings > AI > "Let tasks use plug-ins", and only for a plug-in that you approved: a task may ask the sites that it names for an answer. You are asked before each request, with the whole address in the question, because the address and the values in it are sent to the site. Only an https address of a site is asked, never one of this PC or of a network, and nothing is sent but the request: no cookie, no sign-in, no referrer. The answer goes to the model that plans the task, as what any step returns does (with a model in the cloud this leaves this PC); "Keep questions on this PC" does not keep the request away.',
+  },
+  {
     icon: 'folder',
     title: 'Documents on a file server',
     text: 'If Windows keeps your Documents or Desktop folder on a file server (a \\\\server\\share path), a task that looks for files, after you allowed files for it, makes Windows ask that server for the names in the folder and for the file it opens, with the sign-in that Windows adds. "Keep questions on this PC" does not keep that away.',

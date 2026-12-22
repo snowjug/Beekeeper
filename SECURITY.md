@@ -799,6 +799,12 @@ architecture is built around "renderers cannot do anything the main process has 
   for where its words came from). The audit log says "Read a file of the project", never its name or
   what was searched for. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
+- **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
+  approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like
+  instructions to a model or hidden characters make it unusable. It is approved in the one native window of the app, which shows all of it, and what is approved is its digest: a file that changes is not used until
+  it is approved again, the pins are a file that only the main process writes, and a page names a plug-in by its folder and nothing else. Every request is a `plugin.call` step: Guardian asks with the whole address
+  at every level and refuses it in read-only and suggest-only mode and for a task that was given your memories; the request is made with the checks of a web page that is read (below), and the answer is untrusted
+  data of the web. Removing the approval, or switching plug-ins off, stops what is under way. What it does not do: it cannot vouch for a site: a value of a request goes to it. See [docs/PLUGINS.md](docs/PLUGINS.md).
 - **A task can read a web page, at an address that is shown whole and checked twice (AG-03).** With **Let tasks read web pages** on
   (Settings > AI, off until you switch it on), the tool `fetch_page` reads the words of one page: the Scout Bee has it while the
   bees help, the Queen herself when they are off (so the planner, which has the notes and the memories, does not read from the
