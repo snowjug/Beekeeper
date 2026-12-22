@@ -136,6 +136,18 @@ describe('a recording', () => {
     await expect(same.steps()).resolves.toEqual([]);
   });
 
+  // c-cor 175930 F1: the volume helper unmutes on a level above zero.
+  it('mutes again after it sets a level that was changed while muted, so that nothing is heard that was not', async () => {
+    const w = world();
+    w.pc.settings = { volume: { percent: 40, muted: true }, brightness: null, theme: null };
+    await w.recorder.start();
+    w.pc.settings = { volume: { percent: 20, muted: true }, brightness: null, theme: null };
+    await expect(w.steps()).resolves.toEqual([
+      ['set_volume', { action: 'set', percent: 20 }],
+      ['set_volume', { action: 'mute' }],
+    ]);
+  });
+
   it('stops watching after ten minutes and says so, and keeps what it noted for a review', async () => {
     const w = world();
     await w.recorder.start();

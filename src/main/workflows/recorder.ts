@@ -224,11 +224,13 @@ function changesOf(
 ): void {
   if (before.volume !== null && after.volume !== null) {
     const muted = after.volume.muted !== before.volume.muted;
+    const level = after.volume.percent !== before.volume.percent;
     if (muted && !after.volume.muted) call('set_volume', { action: 'unmute' });
-    if (after.volume.percent !== before.volume.percent) {
+    if (level) {
       call('set_volume', { action: 'set', percent: Math.round(after.volume.percent) });
     }
-    if (muted && after.volume.muted) call('set_volume', { action: 'mute' });
+    // A level above zero unmutes, as the volume keys do: what was left muted is muted again.
+    if (after.volume.muted && (muted || level)) call('set_volume', { action: 'mute' });
   }
   if (
     before.brightness !== null &&
