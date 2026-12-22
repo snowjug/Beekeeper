@@ -71,20 +71,30 @@ export async function protectedFolder(
 }
 
 /**
- * Whether the folder that holds a file of a folder that is changed is still that folder, or a plain folder of it, where it really was and not protected: what has to hold before the file is
- * read or touched, since a folder that was replaced by a link would lead to a file of another place.
+ * Whether a folder of a folder that is changed (that folder itself included) is still where it was and a plain folder of it, and not protected: what has to hold before anything in it is read or
+ * touched, since a folder that was replaced by a link would lead to another place.
  */
-export async function fileFolderStays(
+export async function folderStays(
+  ops: FileOpsPort,
+  places: Places,
+  root: string,
+  rootReal: string,
+  folder: string,
+): Promise<boolean> {
+  return samePath(folder, root)
+    ? (await checkRoot(ops, places, root, rootReal)).ok
+    : folderStaysInside(ops, places, root, rootReal, folder);
+}
+
+/** `folderStays` of the folder that holds a file. */
+export function fileFolderStays(
   ops: FileOpsPort,
   places: Places,
   root: string,
   rootReal: string,
   path: string,
 ): Promise<boolean> {
-  const folder = win32.dirname(path);
-  return samePath(folder, root)
-    ? (await checkRoot(ops, places, root, rootReal)).ok
-    : folderStaysInside(ops, places, root, rootReal, folder);
+  return folderStays(ops, places, root, rootReal, win32.dirname(path));
 }
 
 export type RootRefusal = 'protected' | 'not-local' | 'unreadable' | 'moved';

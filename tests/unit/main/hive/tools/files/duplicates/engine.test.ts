@@ -361,6 +361,36 @@ describe('the removal of the copies', () => {
     expect(world.bin).toEqual([]);
   });
 
+  it('gives nothing of a private session that ended while the folder was read, though another has begun', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.privateSession.on = true;
+    const reading = world.hashes.hash.bind(world.hashes);
+    world.hashes.hash = (path, limit, stop) => {
+      // The session ends and the next begins while a file is read.
+      world.copies.endPrivateSession();
+      return reading(path, limit, stop);
+    };
+    expect(await world.copies.find(REQUEST, 'user', signal)).toEqual({
+      ok: false,
+      reason: 'session-ended',
+    });
+  });
+
+  it('forgets that copies of a private session were removed when it ends while they are removed', async () => {
+    const world = copiesWorld();
+    downloads(world);
+    world.privateSession.on = true;
+    const plan = await found(world);
+    world.trashing.answer = (path) => {
+      world.ops.remove(path);
+      world.copies.endPrivateSession();
+      return Promise.resolve(true);
+    };
+    expect(await world.copies.apply(plan.id, 'user', signal)).toMatchObject({ removed: 2 });
+    expect(world.copies.lastRemoval()).toBeNull();
+  });
+
   it('cannot be done once the private session that the search was made in is over', async () => {
     const world = copiesWorld();
     downloads(world);
