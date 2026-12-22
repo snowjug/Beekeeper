@@ -75,7 +75,13 @@ const text = (max: number) => z.string().max(max);
 export const CustomBeeSchema = z
   .object({
     id: z.string().regex(CUSTOM_ID),
-    name: z.string().min(2).max(24).regex(NAME),
+    name: z
+      .string()
+      .min(2)
+      .max(24)
+      .regex(NAME)
+      // The name goes to the models too (the Queen's list of the bees and the bee's own prompt): a key that fits in a name is not one.
+      .refine((value) => !looksSecret(value)),
     /** What it is for: one line, which the Queen reads to choose a bee. */
     purpose: text(200)
       .min(1)
@@ -161,7 +167,8 @@ export function compileCustomBee(raw: unknown): AgentRole | null {
     mode: 'fast',
     budget: Object.freeze({
       maxSteps: bee.maxSteps,
-      maxToolCalls: bee.maxSteps * 2,
+      // A step is one thing that the bee does: a model may ask for several tools in one turn, so the calls are counted and not the turns.
+      maxToolCalls: bee.maxSteps,
       maxMillis: Math.min(3 * 60_000, bee.maxSteps * 45_000),
     }),
     custom: true,

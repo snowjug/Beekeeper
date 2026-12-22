@@ -478,7 +478,12 @@ export async function runPlan(
         task.signal,
         options,
         emit,
-        memoriesGiven,
+        (info) => {
+          memoriesGiven(info);
+          // At once, as the provider is given them, and not when the turn is over: a provider that fails after it, a fallback that answers without them and a bee that is still being answered
+          // while another asks for a step were all given them, and no page is read for the request then.
+          task.tree.markMemoryGiven();
+        },
       );
     } catch (error) {
       if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))

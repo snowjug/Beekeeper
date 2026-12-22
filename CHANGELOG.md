@@ -635,6 +635,31 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 
 ### Fixed
 
+- **The Hive page keeps long names in their cells, its keyboard focus can be seen, and Privacy follows the tasks that end (UX-11, AG-15, AG-16).** The name of a bee of 24 letters and a model identifier of 100 characters ran
+  out of their cell and their card, over the cell next to it; they break where they must now, and the mark keeps its size. The focus of a cell is drawn in the colour that is made for the focus (which has contrast in both themes),
+  and not in amber, which was 1.8 to 1 on the light card. **Clear history** in Settings > Privacy asked for its counts once, when the page was opened, so a task that ended while the page stayed open left the button off until
+  the page was opened again; it is told of every change of the Hive now. The words under **How tasks went** no longer say it backwards: it is turning off Save conversation history that stops new records.
+- **Reading a page (AG-03) is held to what a browser shows, reaches a site whose first address leads nowhere, and reads the letters that the page has.** An element that hides stays hidden until its own end tag when more than 512
+  elements are opened in it (the end tags of the last ones ended it too early and showed what it hid), and what a browser does not show though nothing on the page hides it is given to no model (it is only checked for orders): a
+  dialog that is not open, what is folded in a `details` that is not open (its summary is shown), the suggestions of a field, the brackets of a ruby, the fallback of a video or a sound and the words for a browser with no frames. A box of
+  text is read as text, as a browser does, so that an example of a tag in it is no longer dropped. A page of a million blanks after the words that filled the room no longer takes seconds to read. The connection tries the other addresses of a name,
+  at most four, the two kinds taking turns, when one of them leads nowhere (an IPv6 route that is broken is no reason for a site that has an address of IPv4 not to be read), the certificate being checked for each, and a stop that comes as the
+  look-up ends is no longer lost: no connection is made. The letters of a page are read from the byte order mark first, so that what Windows PowerShell wrote as UTF-16 is read, and, for a page of HTML only, from a `<meta>` among its first 1024
+  bytes that is not in a comment, a script, a title or the value of an attribute: JSON that holds an example of a tag, or a comment, no longer turns `café` into `cafÃ©`.
+- **No page is read once a model was given the memories, even when the turn that it was given them in failed; the title of a page hides what it should; and a page that the Scout read is in how tasks ended (AG-03, ME-04).** The mark that
+  keeps a page from being read is made when a provider is given the memories, and not when its turn is over (a local model that fails and a cloud model that answers without them, or a bee that is still being answered, no longer
+  leave it open). The title of a page and the words of a picture are cut to 200 characters after the card numbers and keys in them were hidden, and not before, which left 14 digits of a card number that stood across the cut.
+  And the record of how a task ended, which finds the tools of a step among those that the Queen's box has, finds `fetch_page` when the Scout read the page (the box does not offer it to the Queen while the bees help): the tool and the kind
+  of work, web, are kept as for any other.
+- **A bee of your own does no more than its steps say, and the log knows it by its id (AG-14).** A bee that may take one step could do two things when the model asked for two tools in one turn: the limit of
+  calls was twice the number of steps. It is the number of steps now, and a call beyond it is skipped. The name of a bee was written to the audit log on the disk, in the line that says what part of the task was
+  handed to it; the line is the same for every bee of yours now, and the log knows a bee by its id alone, as the page says. And while the form of a bee is open, the words of a refusal of a switch or of Remove
+  are said beside the list, where they were hidden until the form was closed. A key that fits in a name (an access key id, a token of 20 letters) is refused there too, as it is in the line and the instructions: the name goes
+  to the models as they do.
+- **A password with a bracket in front of it, and the `Authorization` of a JSON text, are hidden (GU-07).** A value that began with a bracket (`password: [demo]Pr1vatePart`) was taken for a value that was hidden
+  already, and was kept whole, and so was a credential whose value is in quotes in JSON (`{"Authorization":"Bearer abc"}`). What is left as it is now is a value that is a label of what was hidden
+  (`[password hidden]`) and nothing else, and the words that say that there is no value, bare or in brackets (`[REDACTED]`, `required`, `removed`); a value that only begins with a bracket, or holds a label and more (a
+  key that was hidden inside a password), is hidden to its end.
 - **"Clear history" and "Clear the record" erase the text of the tasks that ended in two cases where they did not (AG-15, AG-16).** When the rows of the history were deleted and only the copy that the end of the program
   leaves could not be, the clear told the error and left the requests and the steps that **Right now** lists (the last ten tasks that ended); the tasks are let go of now, as the rows are, and the error is still
   told. And with **Save conversation history** off, a task that ended was listed with its request and steps but nothing was recorded, so that both buttons were switched off and nothing in Settings could erase it:

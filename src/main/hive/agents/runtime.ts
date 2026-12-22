@@ -580,7 +580,11 @@ export class AgentRuntime {
     const child = this.deps.gate.beginTask({
       taskId: childTaskId(run.task.taskId, id),
       actor: role.id,
-      instruction: `A part of the task, handed to the ${role.name}`,
+      // The audit log is on the disk and knows a bee of the user by its id alone (the actor): the name is the user's own word and stays in the settings.
+      instruction:
+        role.custom === true
+          ? 'A part of the task, handed to a bee that the user made'
+          : `A part of the task, handed to the ${role.name}`,
       // The Guardian Bee holds a bee's steps against what the user asked, as the Queen's are, and never against the note that the Queen wrote. It is given all of it, the later words of the user included.
       request: () => run.request(),
       tree: run.task.tree,

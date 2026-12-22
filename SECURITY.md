@@ -668,7 +668,9 @@ architecture is built around "renderers cannot do anything the main process has 
   memories that a planner is given) has a private key, a key of a known
   shape (AWS, GitHub, Slack, Stripe, OpenAI, Google, a JWT), a bearer token, a password in an address, a value after the
   name of a password or a key ("password: ...", "api_key=...", "the password is hunter2", whatever its length, to the closing
-  quote when it is in quotes, and to the end of the line for the words of a recovery phrase), the number of a card that
+  quote when it is in quotes, and to the end of the line for the words of a recovery phrase; a bracket that opens a value is part of
+  it, and only a value that is a label of what was hidden, or a word that says that none is there such as `[REDACTED]` or `required`, is left as it is), the credential of
+  an `Authorization` header (in quotes too, as a member of a JSON text is), the number of a card that
   passes its check and begins as a card's does, an IBAN that passes its check, a Social Security number and an Aadhaar
   number replaced by a label such as `[card number hidden]`. The scan for orders reads the text as it was, so a value that
   is part of an order is still found; the hiding comes before the text is cut, so a number that stands across the cut is
@@ -688,8 +690,13 @@ architecture is built around "renderers cannot do anything the main process has 
   once, EVERY address that it has must be one of the public internet (the blocks of IPv4 that are not, and of IPv6 only 2000::/3
   less the blocks for documentation, protocols and tests, an IPv4 address inside a mapped, NAT64 or 6to4 one being held to the
   rules of IPv4) and lie on none of the networks that the adapters of this PC are on (the printer of a home network has a number
-  of the same /64 as the PC, though it looks public), and the connection goes to the address that was checked, with the name
+  of the same /64 as the PC, though it looks public), and the connection goes to an address that was checked, with the name
   kept for the certificate and the Host line, so that a name that changes its answer in between (DNS rebinding) leads nowhere.
+  The addresses of a name are tried one after another when one of them leads nowhere (a route of IPv6 that is broken is no reason for a
+  site that has an address of IPv4 not to be read): the two kinds take turns, at most four are tried, each of them is one of those that were
+  checked, every connection verifies the certificate for the name of the site, an address that is not the last one has 3 seconds to
+  answer, all of it is inside the 10 seconds, and once an answer has begun the page is read from it or not at all. A stop that comes as the
+  look-up ends is not lost: no connection is made for it.
   What Beekeeper cannot know is how Windows routes a number that looks public and is on none of those networks (a service of a
   company that is reached over a VPN, on numbers of the public internet, with a certificate for its name): it is read when the
   user approved the address, which the question shows whole, and that approval is the last line (c-sec review of AG-03, alert 1). It sends no cookie, no sign-in, no
@@ -699,14 +706,23 @@ architecture is built around "renderers cannot do anything the main process has 
   question waits ends it; read-only mode and suggest-only mode are held again after the answer (by the gate), and not in the few
   seconds of the look-up and the connection that follow, as for every step that is under way (a stop ends them). Once what the user
   asked Beekeeper to remember was given to a model of the request, no step that sends an address is done (`memory-given`): the
-  address could carry it. The mark is made when the turn of a model that was given the memories is over: a bee that runs beside the
+  address could carry it. The mark is made at the moment that a model is given the memories (the `memory` event of the run, `TaskTree.markMemoryGiven`),
+  and not when its turn is over: a model that failed after it, a fallback that answers without them and a bee that is still being answered
+  while another asks for a step were all given them. A bee that runs beside the
   Memory Bee has no way to get what it says (a part is given the answers of earlier bees only), and every step that begins after it
   is dropped. The words are what a reader would see (`htmlToText`: scripts, styles, frames, drawings, objects, canvases and
   templates are dropped, with the templates, drawings, objects and canvases that are in one inside it as a browser has them, and a
   slash before the `>` means nothing but in a drawing or a formula, so that `<script src="a.js" />` has the rest of the page in it
   and `<div hidden/>` hides what follows; comments, hidden elements and tooltips are not given to the model and are only checked for
-  orders; the markup is read once, forwards, and the markup that ends inside a tag is not words, so that no page costs more than its
-  length), they come in a block of the web, and a finding taints the request. A style sheet is not read: what it hides is shown. A page is
+  orders, and so is what a browser does not show though nothing hides it: a dialog that is not open, the body of a details that is not
+  open (its summary is shown), the suggestions of a field, the brackets of a ruby, the fallback of a video or a sound and the words for a
+  browser with no frames; an element stays hidden until its own end tag, whatever is opened in it, though only 512 open elements are kept: the end tags of those that were not
+  kept are counted by name and end them first; a box of text is read to its own end tag as text, with its character references and none of its tags; the markup is read once, forwards,
+  and the markup that ends inside a tag is not words, so that no page costs more than its
+  length), the title and the words of a picture are cut to 200 characters after what they hold was hidden (the switch of Guardian, `guardian.hideSecrets`, is asked as the page is read), so that a number that stands across the
+  cut is not left as a piece that no longer looks like one, they come in a block of the web, and a finding taints the request. The letters of a page are read from a byte
+  order mark first (a PowerShell that writes UTF-16 puts one), then from the header, then, for a page of HTML only, from a `<meta>` among its first 1024 bytes that is not in a comment, a script, a style, a title,
+  a box of text or the value of an attribute; a page of JSON or of text is never read for a tag, and UTF-8 is the last. A style sheet is not read: what it hides is shown. A page is
   never run, saved or shown as it is. This does not keep a page from telling the model what to do: the gate does, as for any text
   that is read.
 - **What runs on this PC has a permission of its own.** The look of a task at the programs that run, the startup items, the
@@ -1390,7 +1406,7 @@ architecture is built around "renderers cannot do anything the main process has 
   control character), kits from a closed list of nine (`CUSTOM_KITS`: not the kits that close, erase or switch the PC off, not the screen, the memory, the doctor or the developer) and at most eight steps.
   There is no field for a ceiling, a permission, a network, a mode or a budget, and the schema is strict, so there is none to forge: `compileCustomBee` makes the role from the record alone, the ceiling is the
   highest risk of the kinds of step that its kits may ask, its permissions are the ones that those kinds need, it goes on the internet when a kit can carry words out, its mode is the quick one and its budget is
-  made from its steps (two tool calls and 45 seconds for each, three minutes at most). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
+  made from its steps (one tool call and 45 seconds for each, three minutes at most: a model may ask for several tools in one turn, so the calls are what is counted). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
   its toolbox is the tools of its kits and nothing else, and the gate holds it to the limits of its kits for every step whatever those words say (`AgentLimits`, as for the built-in bees). **The wall of
   the built-in bees holds on the kits:** a bee that reads what is on this PC (`READER_KITS`: `local-info`, which reads the system, the battery and the names of files, and the notes and the timers, whose
   tools tell the bee the note that it deleted and the label of the timer that it cancelled) never has a kit that can carry words out of it (`EGRESS_KITS`): the weather and the dictionary, a page of the web,

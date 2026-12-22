@@ -26,6 +26,11 @@ export interface HtmlOptions {
   base?: string;
   /** The most characters of text. Default 20 000. */
   maxChars?: number;
+  /**
+   * What is done to the words of a title and to the words that stand for a picture, on one line and whole, before they are cut short (the secrets in them are hidden): a number that stands across the cut is
+   * whole when it is hidden, and not left as a piece that no longer looks like one. Default: nothing.
+   */
+  hide?: (text: string) => string;
 }
 
 export const DEFAULT_PAGE_CHARS = 20_000;
@@ -181,16 +186,22 @@ function decodeEntities(text: string): string {
   });
 }
 
-const oneLine = (text: string, limit: number): string => {
-  const words = text.replace(/\s+/g, ' ').trim();
+const oneLine = (text: string, limit: number, hide?: (text: string) => string): string => {
+  const line = text.replace(/\s+/g, ' ').trim();
+  const words = hide === undefined ? line : hide(line);
   return words.length > limit ? words.slice(0, limit).trimEnd() : words;
 };
+
+/** How far before the end of a piece the `&` of an entity that the end would cut can stand: an entity is at most this long. */
+const ENTITY_REACH = 12;
 
 /** Where a piece of `text` that begins at `from` and is meant to end at `to` ends: not inside an entity that is cut off (`&#x4E`), and not in the middle of a character of two units. */
 function pieceEnd(text: string, from: number, to: number): number {
   if (to >= text.length) return text.length;
-  const entity = text.lastIndexOf('&', to - 1);
-  if (entity > from && to - entity <= 12) return entity;
+  // Only the last signs before the cut can be the start of an entity that the cut leaves half written: looking further back is looking at text that was read already, and takes as long as it is.
+  for (let at = to - 1; at > from && to - at <= ENTITY_REACH; at -= 1) {
+    if (text[at] === '&') return at;
+  }
   return /[\ud800-\udbff]/.test(text[to - 1] ?? '') ? to - 1 : to;
 }
 
@@ -341,7 +352,16 @@ interface Tag {
   end: number;
 }
 
-const WANTED = new Set(['href', 'alt', 'style', 'hidden', 'aria-hidden', 'title', 'aria-label']);
+const WANTED = new Set([
+  'href',
+  'alt',
+  'style',
+  'hidden',
+  'aria-hidden',
+  'title',
+  'aria-label',
+  'open',
+]);
 const SPACE = /\s/;
 
 /** The tag that begins at `from` (a `<`), or null where the markup ends before it does. Read once, forwards, as far as its end (a tag has no length that is too long: a picture may be in it): the signs that are not part of a name or a value are passed over. */
@@ -429,7 +449,16 @@ interface Open {
   name: string;
   /** For a link that is read: where its words begin in what was written, and the address. */
   link?: { from: number; address: string };
+  /** A `details` that is closed: it shows its summary and nothing else of what is in it. */
+  collapsed?: true;
+  /** A closed `details` whose summary has begun: another summary is not the one that is shown. */
+  summed?: true;
+  /** For the summary of a closed `details`: where the hiding of the `details` stands, which comes back when the summary ends. */
+  resume?: number;
 }
+
+/** The elements that a browser does not show though nothing on the page hides them (its own style sheet puts `display: none` on them), with the text that is in them: the suggestions of a field, the brackets of a ruby, the words for a browser that has no frames or no plug-in, and the fallback of a video or a sound (that a browser shows only when it cannot play it). */
+const NOT_SHOWN = new Set(['datalist', 'noembed', 'noframes', 'rp', 'audio', 'video']);
 
 /** The address of a link, as an address that may be read, or null. */
 function addressOf(href: string, base: string | undefined): string | null {
@@ -531,6 +560,12 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
   const unseen = new Unseen();
   const open: Open[] = [];
   const counts = new Map<string, number>();
+  // The elements that were opened when the list of those that are open was full are not kept: only their names are counted, so that the end tag of one of them is not taken for the end of an
+  // element that is kept, a hidden one among them (a browser has no such bound, and what is hidden stays hidden until its own end).
+  const lost = new Map<string, number>();
+  let lostCount = 0;
+  // Where an element that hides and was not kept stands among the elements that were not: what follows is hidden until fewer than that many are left (0: there is none).
+  let lostHider = 0;
   // The address that a link is read against: the one of the page, or the first base that the page gives.
   let base = options.base;
   let baseGiven = false;
@@ -557,11 +592,19 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
   };
 
   const popTo = (index: number): void => {
+    if (open.length > index && lostCount > 0) {
+      // Whatever was opened in an element that is kept ends with it, and the elements that were not kept were opened in it.
+      lost.clear();
+      lostCount = 0;
+      lostHider = 0;
+    }
     while (open.length > index) {
       const gone = open.pop();
       if (gone === undefined) break;
       counts.set(gone.name, (counts.get(gone.name) ?? 1) - 1);
       if (gone.name === 'pre') preDepth = Math.max(0, preDepth - 1);
+      // The summary that was shown ends: the rest of its `details` is hidden again.
+      if (gone.resume !== undefined && hiddenFrom < 0) hiddenFrom = gone.resume;
       if (gone.link !== undefined && hiddenFrom < 0) {
         const words = writer.out.slice(gone.link.from).trim();
         if (words !== '' && words !== gone.link.address && links < MAX_LINKS) {
@@ -612,7 +655,16 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
 
     if (tag.closing) {
       const visible = hiddenFrom < 0;
-      if ((counts.get(tag.name) ?? 0) > 0) {
+      const unkept = lost.get(tag.name) ?? 0;
+      if (unkept > 0) {
+        // The nearest open element of that name is one that was not kept: it ends, and what is kept stays as it is.
+        lost.set(tag.name, unkept - 1);
+        lostCount -= 1;
+        if (lostHider > lostCount) {
+          hiddenFrom = -1;
+          lostHider = 0;
+        }
+      } else if ((counts.get(tag.name) ?? 0) > 0) {
         let index = open.length - 1;
         while (index >= 0 && open[index]?.name !== tag.name) index -= 1;
         popTo(Math.max(index, 0));
@@ -639,7 +691,7 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
       const closing = closingOf(source, 'title', at);
       if (title === null) {
         const inner = source.slice(at, Math.min(closing.from, at + 4 * MAX_TITLE_CHARS + 64));
-        title = oneLine(decodeEntities(inner), MAX_TITLE_CHARS);
+        title = oneLine(decodeEntities(inner), MAX_TITLE_CHARS, options.hide);
       }
       at = closing.after;
       continue;
@@ -664,9 +716,37 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
       decodeEntities(tag.attributes.get('aria-hidden') ?? '')
         .trim()
         .toLowerCase() === 'true' ||
-      hidesBy(decodeEntities(tag.attributes.get('style') ?? ''));
+      hidesBy(decodeEntities(tag.attributes.get('style') ?? '')) ||
+      NOT_SHOWN.has(tag.name) ||
+      (tag.name === 'dialog' && !tag.attributes.has('open'));
+    // A `details` that is not open shows its summary, the first one that stands directly in it, and nothing else of what it holds.
+    const collapses = tag.name === 'details' && !tag.attributes.has('open') && !hides;
+    const detailsOf = open[open.length - 1];
+    const summaryOf =
+      tag.name === 'summary' &&
+      !hides &&
+      detailsOf?.collapsed === true &&
+      detailsOf.summed !== true &&
+      hiddenFrom === open.length - 1
+        ? detailsOf
+        : undefined;
     const tooltip = tag.attributes.get('title') ?? tag.attributes.get('aria-label');
     if (tooltip !== undefined) unseen.add(tooltip);
+
+    // The words in a box are text, and not elements: a character reference is read and a tag is not, to the closing tag of the box (a line break right after the opening one is not one of its words).
+    if (tag.name === 'textarea') {
+      const closing = closingOf(source, 'textarea', at);
+      const inner = source.slice(at, closing.from).replace(/^(?:\r\n|\r|\n)/, '');
+      at = closing.after;
+      if (hides) {
+        unseen.add(inner);
+      } else {
+        preDepth += 1;
+        show(inner);
+        preDepth -= 1;
+      }
+      continue;
+    }
 
     if (!VOID.has(tag.name) && !selfClosing) {
       if (open.length < MAX_OPEN) {
@@ -676,13 +756,25 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
             ? addressOf(tag.attributes.get('href') ?? '', base)
             : null;
         if (address !== null) entry.link = { from: writer.out.length, address };
-        if (hides && hiddenFrom < 0) hiddenFrom = open.length;
+        if ((hides || collapses) && hiddenFrom < 0) {
+          hiddenFrom = open.length;
+          if (collapses) entry.collapsed = true;
+        } else if (summaryOf !== undefined) {
+          summaryOf.summed = true;
+          entry.resume = hiddenFrom;
+          hiddenFrom = -1;
+        }
         open.push(entry);
         counts.set(tag.name, (counts.get(tag.name) ?? 0) + 1);
         if (tag.name === 'pre') preDepth += 1;
-      } else if (hides && hiddenFrom < 0) {
-        // Too many are open to keep track of this one: what is hidden stays hidden to the end.
-        hiddenFrom = MAX_OPEN;
+      } else {
+        lost.set(tag.name, (lost.get(tag.name) ?? 0) + 1);
+        lostCount += 1;
+        if ((hides || collapses) && hiddenFrom < 0) {
+          // Too many are open to keep this one: what follows is hidden until as many of those that were not kept have ended as there were when it began.
+          hiddenFrom = MAX_OPEN;
+          lostHider = lostCount;
+        }
       }
     }
     // A hidden element that has no end (an image, a break) is hidden for itself only.
@@ -690,7 +782,7 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
       if (tag.name === 'img') unseen.add(tag.attributes.get('alt') ?? '');
       continue;
     }
-    startBlock(tag, writer);
+    startBlock(tag, writer, options.hide);
   }
 
   popTo(0);
@@ -703,12 +795,12 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
 }
 
 /** What a start tag does to the lines: the breaks of its element, the mark of a list item, the sign between two cells, the words of an image. */
-function startBlock(tag: Tag, writer: Writer): void {
+function startBlock(tag: Tag, writer: Writer, hide?: (text: string) => string): void {
   const { name } = tag;
   if (name === 'br') {
     writer.lineBreak();
   } else if (name === 'img') {
-    const alt = oneLine(decodeEntities(tag.attributes.get('alt') ?? ''), MAX_ALT_CHARS);
+    const alt = oneLine(decodeEntities(tag.attributes.get('alt') ?? ''), MAX_ALT_CHARS, hide);
     if (alt !== '') writer.words(` [image: ${alt}] `);
   } else if (name === 'li') {
     writer.block(1);

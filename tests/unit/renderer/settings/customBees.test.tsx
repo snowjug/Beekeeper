@@ -307,6 +307,26 @@ describe('making a bee', () => {
     h.stop();
   });
 
+  it('says it on the name too, when a key was written there: the name goes to the models', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount();
+    await user.click(within(card()).getByRole('button', { name: 'Add a bee' }));
+    const form = editor('New bee');
+    // Made here, so that no literal that looks like a secret is committed.
+    await fill(form, {
+      name: ['AKIA', 'IOSFODNN7EXAMPLE'].join(''),
+      purpose: 'Tells me the time.',
+    });
+    await user.click(within(form).getByRole('checkbox', { name: 'Sums, units and the time' }));
+    await user.click(within(form).getByRole('button', { name: 'Save bee' }));
+
+    expect(within(form).getByRole('textbox', { name: 'Name' })).toHaveAccessibleDescription(
+      /looks like a password or a key/i,
+    );
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
   it('says that a name is taken, whatever the capitals, and keeps the form', async () => {
     const user = userEvent.setup();
     const { h } = await mount({ ...TEAM, customBees: [STANDUP] });
@@ -726,6 +746,137 @@ describe('a bee that could not be saved', () => {
     await user.click(within(card()).getByRole('switch', { name: 'Use Standup' }));
 
     expect(await within(card()).findByText(NOT_SAVED)).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('says so beside the list when a switch could not be saved while a form is open, and keeps the form', async () => {
+    const user = userEvent.setup();
+    const holder: { h?: Harness } = {};
+    const { h } = await mount(
+      { ...TEAM, customBees: [STANDUP, UMBRELLA] },
+      {
+        'settings:update': (patch) => {
+          const current = holder.h;
+          if (current === undefined) throw new Error('not started');
+          current.main.view = applyPatch(current.main.view, asPatch(patch));
+          throw new Error(NOT_SAVED);
+        },
+      },
+    );
+    holder.h = h;
+    await user.click(within(card()).getByRole('button', { name: 'Edit Standup' }));
+    const form = editor('Change Standup');
+
+    await user.click(within(card()).getByRole('switch', { name: 'Use Umbrella' }));
+
+    // The words are said though the form is open (the page does not tell them anywhere else), and the form is still there.
+    expect(await within(card()).findByText(NOT_SAVED)).toBeInTheDocument();
+    expect(form).toBeInTheDocument();
+    expect(within(form).queryByText(NOT_SAVED)).toBeNull();
+    h.stop();
+  });
+
+  it('says the words of a refused form once, beside the form, and not beside the list', async () => {
+    const user = userEvent.setup();
+    const holder: { h?: Harness } = {};
+    const { h } = await mount(
+      { ...TEAM, customBees: [STANDUP, UMBRELLA] },
+      {
+        'settings:update': (patch) => {
+          const current = holder.h;
+          if (current === undefined) throw new Error('not started');
+          current.main.view = applyPatch(current.main.view, asPatch(patch));
+          throw new Error(NOT_SAVED);
+        },
+      },
+    );
+    holder.h = h;
+    await user.click(within(card()).getByRole('button', { name: 'Edit Standup' }));
+    const form = editor('Change Standup');
+    await user.type(
+      within(form).getByRole('textbox', { name: 'Instructions (optional)' }),
+      ' More.',
+    );
+    await user.click(within(form).getByRole('button', { name: 'Save bee' }));
+
+    expect(await within(form).findByText(NOT_SAVED)).toBeInTheDocument();
+    expect(within(card()).queryByText(NOT_SAVED)).toBeNull();
+    h.stop();
+  });
+
+  it.each([
+    [
+      'a switch',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(within(card()).getByRole('switch', { name: 'Use Umbrella' }));
+      },
+    ],
+    [
+      'Remove',
+      async (user: ReturnType<typeof userEvent.setup>) => {
+        await user.click(within(card()).getByRole('button', { name: 'Remove Umbrella' }));
+        await user.click(within(card()).getByRole('button', { name: 'Yes, remove Umbrella' }));
+      },
+    ],
+  ])(
+    'says beside the list that %s could not be saved after the form was refused, and keeps the form with its own words',
+    async (_control, press) => {
+      const user = userEvent.setup();
+      const holder: { h?: Harness } = {};
+      const { h } = await mount(
+        { ...TEAM, customBees: [STANDUP, UMBRELLA] },
+        {
+          'settings:update': (patch) => {
+            const current = holder.h;
+            if (current === undefined) throw new Error('not started');
+            current.main.view = applyPatch(current.main.view, asPatch(patch));
+            throw new Error(NOT_SAVED);
+          },
+        },
+      );
+      holder.h = h;
+      await user.click(within(card()).getByRole('button', { name: 'Edit Standup' }));
+      const form = editor('Change Standup');
+      await user.type(
+        within(form).getByRole('textbox', { name: 'Instructions (optional)' }),
+        ' More.',
+      );
+      await user.click(within(form).getByRole('button', { name: 'Save bee' }));
+      expect(await within(form).findByText(NOT_SAVED)).toBeInTheDocument();
+      expect(within(card()).queryByText(NOT_SAVED)).toBeNull();
+
+      await press(user);
+
+      expect(await within(card()).findByText(NOT_SAVED)).toBeInTheDocument();
+      expect(within(form).getByText(NOT_SAVED)).toBeInTheDocument();
+      h.stop();
+    },
+  );
+
+  it('keeps the words of a refusal when the page was left and came back, and a form is opened: they are not hidden by the form that was not there when they were said', async () => {
+    const user = userEvent.setup();
+    const holder: { h?: Harness } = {};
+    const { h, unmount } = await mount(
+      { ...TEAM, customBees: [STANDUP, UMBRELLA] },
+      {
+        'settings:update': (patch) => {
+          const current = holder.h;
+          if (current === undefined) throw new Error('not started');
+          current.main.view = applyPatch(current.main.view, asPatch(patch));
+          throw new Error(NOT_SAVED);
+        },
+      },
+    );
+    holder.h = h;
+    await user.click(within(card()).getByRole('switch', { name: 'Use Umbrella' }));
+    expect(await within(card()).findByText(NOT_SAVED)).toBeInTheDocument();
+
+    unmount();
+    renderWithController(<AiSection />, h.controller);
+    await user.click(within(card()).getByRole('button', { name: 'Edit Standup' }));
+
+    expect(editor('Change Standup')).toBeInTheDocument();
+    expect(within(card()).getByText(NOT_SAVED)).toBeInTheDocument();
     h.stop();
   });
 

@@ -205,6 +205,7 @@ export function problemsOf(draft: Draft, others: readonly CustomBee[]): Problems
   const purpose = kept(draft.purpose);
   const prompt = kept(draft.prompt);
   if (name === '') problems.name = 'Give the bee a name.';
+  else if (looksSecret(name)) problems.name = SECRET_WORDS;
   else if (!FIELDS.name.safeParse(name).success) {
     problems.name = 'Use 2 to 24 letters, digits, spaces or hyphens.';
   } else if (

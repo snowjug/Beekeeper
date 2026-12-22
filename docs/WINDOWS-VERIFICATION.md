@@ -1557,6 +1557,15 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 9. Press Esc twice while a page is being read (use a slow site, or a page of your own that takes its time): the card says "Stopped" and the connection is closed.
 10. Ask step 1 and leave the question open. In Settings > AI switch **Let tasks read web pages** off, go back and allow the question: nothing is read, the step says that it did not work (the card says
     that reading web pages is switched off), and the audit log has no connection to the site. Switch it on again.
+11. (A name with an address that leads nowhere.) On a PC where IPv6 is on but does not reach the internet (an IPv6 address on the adapter and no route out, which some networks do), ask step 1 for a
+    site that has both kinds of address (`example.com` does): the page is read, a few seconds later at most (the address that does not answer has 3 seconds), and not "could not be reached". The audit log has the one
+    entry as before. With the cable of the PC out, the task says that the site could not be reached and nothing is left running.
+12. (Letters.) Put a text file of your own that Windows PowerShell 5.1 wrote (`"café 中文" | Out-File x.txt`, which is UTF-16 with a mark) where a site serves it as `text/plain` with no `charset`, and ask to read it: the words are
+    `café 中文`, and not boxes or `ÿþc`. Put a page of your own that has `<!-- <meta charset=windows-1252> --><meta charset=utf-8><p>café</p>` and a JSON file that holds `"<meta charset=windows-1252>"` and `café`: the words are right in both.
+13. (What a browser does not show.) Put `<p>Seen</p><dialog>Dialog words</dialog><details><summary>More</summary>Folded words</details><textarea><b>literal</b></textarea>` in a page of your own and ask what it says: the
+    answer has `Seen`, `More` and `<b>literal</b>`, and not the words of the dialog or of the folded details. Then the same page with `<dialog open>` and `<details open>`: now they are given.
+14. (A card number in a title.) With Settings > Guardian > **Hide passwords and card numbers from tasks** on, give a page of your own whose `<title>` is 182 letters and then ` 4111 1111 1111 1111`: the answer has no
+    digit of the number (it may end in a part of `[card number hidden]`). With the switch off the title is cut at 200 characters as before.
 
 ### AG-08: The Guardian Bee gives each step a second look
 
@@ -1605,6 +1614,10 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 8. Ask a task a question that makes it ask you one (`open a file for me`, with a name that it has to ask for): under **Right now** the step says "Asked you a question" and not the question, which the card
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
+9. (Long words, and the keyboard.) Make a bee of your own with a name of 24 letters and no space (`Abcdefghijklmnopqrstuvwx`), and in light mode (Settings > General > Theme) run a task that hands it a part: under
+   **Right now** its cell shows the whole name broken over two lines, with the mark in front of it, and the cells next to it are not covered. Press Tab through the cells: the ring of the focus is violet, as everywhere in
+   Beekeeper, and can be seen on the light card (it was amber, which can hardly be seen). Settings > Privacy open in one window of Settings while a task ends in the bar: **Clear history** is on at once (with **Save
+   conversation history** off it says "and 1 ended task that Settings > Hive lists"), without leaving the page.
 
 ### AG-14: Bees of your own
 

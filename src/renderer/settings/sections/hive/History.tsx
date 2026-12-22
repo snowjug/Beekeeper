@@ -22,7 +22,7 @@ function RoleRow({ stats, name }: { stats: RoleStats; name: string }) {
   const rate = successRate(stats);
   return (
     <tr className="border-t border-line align-top">
-      <th scope="row" className="px-3 py-2 text-left font-medium text-fg">
+      <th scope="row" className="px-3 py-2 text-left font-medium text-fg [overflow-wrap:anywhere]">
         {name}
       </th>
       <td className="px-3 py-2">
@@ -101,7 +101,7 @@ export function HistoryGroup({
   return (
     <SettingsGroup
       title="How tasks went"
-      footer="Kept only in memory for this session, never written to the disk: the numbers of each task and how it ended, with no word of what you asked or what was said. It is gone when Beekeeper closes. Saving conversation history in Privacy turns it off, and a private session keeps none. Times are how long it took, not how long it was busy, and a cost is an estimate at the prices you entered."
+      footer="Kept only in memory for this session, never written to the disk: the numbers of each task and how it ended, with no word of what you asked or what was said. It is gone when Beekeeper closes. Turning off “Save conversation history” in Privacy stops new records, and a private session keeps none. Times are how long it took, not how long it was busy, and a cost is an estimate at the prices you entered."
     >
       {kept === 0 ? (
         <SettingRow

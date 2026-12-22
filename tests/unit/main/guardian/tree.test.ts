@@ -45,6 +45,20 @@ describe('what one request holds for all of its agents', () => {
     tree.giveMemory('second block');
     expect(tree.memoryBlock).toBe('first block');
   });
+
+  it('says that the memories were given from the moment that a model was given them, which is not the block that the conversation was made from', () => {
+    const tree = new TaskTree('root');
+    expect([tree.memoryGiven, tree.memoryBlock]).toEqual([false, null]);
+    tree.markMemoryGiven();
+    expect([tree.memoryGiven, tree.memoryBlock]).toEqual([true, null]);
+    // A block that was given is given, whether or not it was marked.
+    const other = new TaskTree('other');
+    other.giveMemory('a block');
+    expect(other.memoryGiven).toBe(true);
+    // It stays.
+    tree.giveMemory('later');
+    expect(tree.memoryGiven).toBe(true);
+  });
 });
 
 describe('what the user said no to', () => {

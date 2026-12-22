@@ -3,6 +3,7 @@ import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
+import { isTaskFinished } from '@shared/hive/task';
 import { useController, useSetter, useView } from '../context';
 import { pluralize } from '../lib/format';
 import { ConfirmButton } from '../ui/ConfirmButton';
@@ -31,6 +32,15 @@ export function PrivacySection() {
 
   useEffect(() => {
     let alive = true;
+    // The newest snapshot of the Hive that was told while this page is open: a task that ends now is held at once, and is not left for the page to be opened again. The answer of the first question is
+    // taken only while no snapshot has been told (it is older than any that was).
+    let newest = 0;
+    const off = controller.bridge.on('hive:activityChanged', (snapshot) => {
+      if (!alive || snapshot.revision <= newest) return;
+      newest = snapshot.revision;
+      setRecordsKept(snapshot.kept);
+      setTasksHeld(snapshot.tasks.filter((task) => isTaskFinished(task.state)).length);
+    });
     controller.bridge
       .invoke('assistant:history', { limit: 1 })
       .then((list) => {
@@ -40,13 +50,14 @@ export function PrivacySection() {
     controller.bridge
       .invoke('hive:kept')
       .then((counts) => {
-        if (!alive) return;
+        if (!alive || newest > 0) return;
         setRecordsKept(counts.kept);
         setTasksHeld(counts.held);
       })
       .catch((error: unknown) => controller.report('hive:kept', error));
     return () => {
       alive = false;
+      off();
     };
   }, [controller]);
 
