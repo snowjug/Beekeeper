@@ -10,10 +10,12 @@ import {
   type WorkflowRunAnswer,
   type WorkflowSaveTaskAnswer,
   type WorkflowScheduleAnswer,
+  type WorkflowTriggerAnswer,
   type WorkflowUndoAnswer,
   type WorkflowsView,
 } from '../../hive/workflowPage';
 import { scheduleRuleSchema } from '../../hive/workflowSchedule';
+import { isProgramName } from '../../hive/workflowTrigger';
 import type { WorkflowExportAnswer, WorkflowImportAnswer } from '../../hive/workflowTransfer';
 import { isWorkflowId } from '../../hive/workflowStore';
 
@@ -74,6 +76,21 @@ export const workflowsInvokeSchemas = {
       .strict(),
     output: out<WorkflowScheduleAnswer>(),
   },
+  'workflows:setTrigger': {
+    // The page names a program (of those listed to it) or takes the trigger away; a folder is chosen in a window of Windows (`workflows:chooseFolder`), never named by the page.
+    input: z
+      .object({
+        id: z.string().refine(isWorkflowId),
+        program: z.string().refine(isProgramName).nullable(),
+      })
+      .strict(),
+    output: out<WorkflowTriggerAnswer>(),
+  },
+  'workflows:chooseFolder': {
+    input: z.object({ id: z.string().refine(isWorkflowId) }).strict(),
+    output: out<WorkflowTriggerAnswer>(),
+  },
+  'workflows:programs': { input: z.void(), output: out<readonly string[]>() },
   'workflows:setPhrase': {
     // What the service takes is shorter (`PHRASE_LIMITS`): a longer text is refused there, and the page is told that it is too long.
     input: z

@@ -20,6 +20,12 @@ export const WORKFLOWS_INVOKE = {
   'workflows:undoRun': ['settings'],
   /** Gives a workflow the time at which it is offered (LE-07), or takes its time away (`null`). It runs nothing: an offer is a notice whose click opens the window that shows the steps. Only the settings window. */
   'workflows:setSchedule': ['settings'],
+  /** Gives a workflow the trigger of a program that opens a window (LE-08), or takes its trigger away (`null`). It runs nothing, as a time runs nothing. Only the settings window. */
+  'workflows:setTrigger': ['settings'],
+  /** Lets the user choose a folder in a window of Windows, for the trigger of a new file in it (LE-08). The page sends the id of the workflow and never a path. Only the settings window. */
+  'workflows:chooseFolder': ['settings'],
+  /** The names of the programs that have a window now, for a trigger to be chosen from (LE-08). Only the settings window. */
+  'workflows:programs': ['settings'],
   /** Gives a workflow a phrase, a custom voice command (LE-06), or takes its phrase away (`null`). It runs nothing: saying the phrase only opens the window that shows the steps of the workflow. Only the settings window. */
   'workflows:setPhrase': ['settings'],
   /** Deletes one workflow, from the list that the page saw (its id and the revision of its view), when the user confirms it in a native window. A page that asks changes nothing by itself. Only the settings window. */

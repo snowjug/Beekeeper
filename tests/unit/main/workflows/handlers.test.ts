@@ -28,6 +28,9 @@ function setup() {
     startFreshHistory: vi.fn((_stamp: string, _owner: string) => ({ ok: true })),
     undoRun: vi.fn((_id: string, _owner: string) => ({ ok: true, undone: 2, left: 0 })),
     setPhrase: vi.fn((_id: string, _phrase: string | null) => ({ ok: true })),
+    setTrigger: vi.fn((_id: string, _trigger: unknown) => ({ ok: true })),
+    chooseTriggerFolder: vi.fn((_id: string) => ({ ok: true })),
+    programs: vi.fn(() => ['winword.exe']),
   };
   const transfer = {
     exportWorkflow: vi.fn((_id: string) => ({ ok: true })),
@@ -72,6 +75,13 @@ describe('the IPC of the workflows', () => {
       expect(canInvoke(role, 'workflows:setSchedule'), `${role} setSchedule`).toBe(
         role === 'settings',
       );
+      expect(canInvoke(role, 'workflows:setTrigger'), `${role} setTrigger`).toBe(
+        role === 'settings',
+      );
+      expect(canInvoke(role, 'workflows:chooseFolder'), `${role} chooseFolder`).toBe(
+        role === 'settings',
+      );
+      expect(canInvoke(role, 'workflows:programs'), `${role} programs`).toBe(role === 'settings');
       for (const channel of [
         'workflows:delete',
         'workflows:clear',
@@ -145,6 +155,34 @@ describe('the IPC of the workflows', () => {
       expect(takes({ id: ID, rule }), JSON.stringify(rule)).toBe(false);
     }
     expect(takes({ id: 'short', rule: null })).toBe(false);
+  });
+
+  it('takes for a trigger the id of a workflow and the name of a program or nothing, and no folder; a folder is chosen with the id alone', () => {
+    const takes = (payload: unknown): boolean => validateInvoke('workflows:setTrigger', payload).ok;
+    for (const program of [null, 'winword.exe', 'my program (x86).exe']) {
+      expect(takes({ id: ID, program }), String(program)).toBe(true);
+    }
+    for (const bad of [
+      {},
+      { id: ID },
+      { id: ID, program: '' },
+      { id: ID, program: 'winword' },
+      { id: ID, program: 'Winword.exe' },
+      { id: ID, program: 'C:\\Windows\\notepad.exe' },
+      { id: ID, program: '../x.exe' },
+      { id: ID, program: `${'x'.repeat(100)}.exe` },
+      { id: ID, program: 'a\nb.exe' },
+      { id: ID, folder: 'C:\\Users' },
+      { id: ID, program: null, folder: 'C:\\Users' },
+      { id: 'short', program: null },
+    ]) {
+      expect(takes(bad), JSON.stringify(bad)).toBe(false);
+    }
+    const chooses = (payload: unknown): boolean =>
+      validateInvoke('workflows:chooseFolder', payload).ok;
+    expect(chooses({ id: ID })).toBe(true);
+    expect(chooses({ id: ID, folder: 'C:\\Users' })).toBe(false);
+    expect(chooses({})).toBe(false);
   });
 
   it('takes what the user wrote for a draft, of at most 500 characters and not blank, and nothing else: no steps, no tools, no model', () => {
@@ -222,6 +260,19 @@ describe('the IPC of the workflows', () => {
     expect(call('workflows:undoRun', { id: ID })).toEqual({ ok: true, undone: 2, left: 0 });
     expect(service.undoRun).toHaveBeenCalledTimes(1);
     expect(service.undoRun).toHaveBeenCalledWith(ID, 'settings');
+  });
+
+  it('passes a program to the service as the trigger of its kind, nothing as taking it away, and for the window of the folders the id alone', () => {
+    const { call, service } = setup();
+    call('workflows:setTrigger', { id: ID, program: 'winword.exe' });
+    call('workflows:setTrigger', { id: ID, program: null });
+    expect(service.setTrigger.mock.calls).toEqual([
+      [ID, { kind: 'program', program: 'winword.exe' }],
+      [ID, null],
+    ]);
+    call('workflows:chooseFolder', { id: ID });
+    expect(service.chooseTriggerFolder).toHaveBeenCalledWith(ID);
+    expect(call('workflows:programs')).toEqual(['winword.exe']);
   });
 
   it('takes the id of a workflow and its phrase, or none, to give it a voice command, and nothing else', () => {

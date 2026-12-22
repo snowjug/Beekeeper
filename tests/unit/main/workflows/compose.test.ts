@@ -9,6 +9,7 @@ import type { ApprovedRun } from '@main/hive/workflows/approvals';
 import type { ConfirmPage } from '@main/workflows/confirmation';
 import type { ConfirmPort } from '@main/workflows/confirmer';
 import { createWorkflows } from '@main/workflows/compose';
+import { FOLDER_SETTLE_MS, WINDOW_LOOK_MS } from '@main/workflows/triggerWatch';
 import type { Notice } from '@main/notifier';
 import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
@@ -17,6 +18,8 @@ import {
   fakeModel,
   fakePhrases,
   fakeSchedules,
+  fakeTriggers,
+  fakeWatched,
   FakeWorkflowFiles,
   flush,
   gate,
@@ -88,6 +91,9 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   const told = { throws: false };
   const phrases = fakePhrases();
   const schedules = fakeSchedules();
+  const triggers = fakeTriggers();
+  const watched = fakeWatched();
+  const folder = { next: null as string | null };
   const offering = { on: true };
   const notices: Notice[] = [];
   const refusals: string[] = [];
@@ -105,6 +111,9 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     model: model.port,
     notice: (reason) => void refusals.push(reason),
     schedules: schedules.document,
+    triggers: triggers.document,
+    watch: watched.ports,
+    chooseFolder: () => Promise.resolve(folder.next),
     offersEnabled: () => offering.on,
     notify: (notice) => void notices.push(notice),
     clock: {
@@ -185,6 +194,9 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     registered,
     model,
     schedules,
+    triggers,
+    watched,
+    folder,
     phrases,
     offering,
     notices,
@@ -234,23 +246,26 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the fifteen of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the eighteen of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
     attached(w);
     expect([...w.handlers.keys()].sort()).toEqual([
+      'workflows:chooseFolder',
       'workflows:clear',
       'workflows:clearHistory',
       'workflows:delete',
       'workflows:draft',
       'workflows:export',
       'workflows:import',
+      'workflows:programs',
       'workflows:repair',
       'workflows:run',
       'workflows:saveTask',
       'workflows:setPhrase',
       'workflows:setSchedule',
+      'workflows:setTrigger',
       'workflows:startFresh',
       'workflows:startFreshHistory',
       'workflows:undoRun',
@@ -926,6 +941,130 @@ describe('the time of a workflow (LE-07)', () => {
     w.clock.timers.shift()?.run();
     expect(w.notices).toMatchObject([{ body: expect.stringContaining('Workflow 1') as string }]);
     w.workflows.dispose();
+    expect(w.clock.timers).toHaveLength(0);
+  });
+});
+
+describe('what on the PC a workflow is offered at (LE-08)', () => {
+  const FOLDER = 'C:\\Users\\me\\Downloads';
+
+  /** Runs the first timer of this wait, as the clock of the PC does when it is due. */
+  const fire = (w: ReturnType<typeof make>, ms: number): void => {
+    const at = w.clock.timers.findIndex((timer) => timer.ms === ms);
+    expect(at).toBeGreaterThanOrEqual(0);
+    w.clock.timers.splice(at, 1)[0]?.run();
+  };
+
+  const triggeredWorld = async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    return { w, id: saved.id };
+  };
+
+  it('offers a workflow when a new file is in the folder chosen in the window, with a notice whose click opens its window', async () => {
+    const { w, id } = await triggeredWorld();
+    w.folder.next = FOLDER;
+    await expect(w.call('workflows:chooseFolder', { id })).resolves.toEqual({ ok: true });
+    await flush();
+    const folder = w.watched.folders.get(FOLDER);
+    folder?.files.push('report.pdf');
+    folder?.happened();
+    // The folder is looked at once it has been quiet for a moment.
+    expect(w.notices).toHaveLength(0);
+    fire(w, FOLDER_SETTLE_MS);
+    await flush();
+    expect(w.notices).toMatchObject([{ title: 'A workflow is due' }]);
+    expect(w.windows.opened).toHaveLength(0);
+
+    w.notices[0]?.onClick?.();
+    await flush();
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open app-1');
+    w.windows.press(0, false);
+    w.workflows.dispose();
+    expect(w.watched.watched.size).toBe(0);
+  });
+
+  it('lists the programs that have a window, and offers a workflow when a window of the one chosen opens', async () => {
+    const { w, id } = await triggeredWorld();
+    w.watched.windows = [
+      { id: '1', app: 'explorer.exe' },
+      { id: '2', app: null },
+      { id: '3', app: 'explorer.exe' },
+    ];
+    await expect(w.call('workflows:programs')).resolves.toEqual(['explorer.exe']);
+    await expect(w.call('workflows:setTrigger', { id, program: 'winword.exe' })).resolves.toEqual({
+      ok: true,
+    });
+    await flush();
+    expect(w.notices).toHaveLength(0);
+    w.watched.windows.push({ id: '4', app: 'winword.exe' });
+    fire(w, WINDOW_LOOK_MS);
+    await flush();
+    expect(w.notices).toMatchObject([{ title: 'A workflow is due' }]);
+    w.workflows.dispose();
+    expect(w.clock.timers.map((timer) => timer.ms)).not.toContain(WINDOW_LOOK_MS);
+  });
+
+  it('watches only while offers may be made: not with them off, in a private session or after an emergency stop, and not for a deleted workflow', async () => {
+    const { w, id } = await triggeredWorld();
+    w.folder.next = FOLDER;
+    await w.call('workflows:chooseFolder', { id });
+    const watched = () => [...w.watched.watched];
+    expect(watched()).toEqual([FOLDER]);
+    w.offering.on = false;
+    w.workflows.offersChanged();
+    expect(watched()).toEqual([]);
+    w.offering.on = true;
+    w.workflows.offersChanged();
+    expect(watched()).toEqual([FOLDER]);
+    w.mode.isPrivate = true;
+    w.workflows.modeChanged();
+    expect(watched()).toEqual([]);
+    w.mode.isPrivate = false;
+    w.workflows.modeChanged();
+    expect(watched()).toEqual([FOLDER]);
+    w.mode.enabled = false;
+    w.workflows.modeChanged();
+    expect(watched()).toEqual([]);
+    w.mode.enabled = true;
+    w.workflows.modeChanged();
+    w.workflows.stopped('takeover');
+    expect(watched()).toEqual([]);
+    w.workflows.offersChanged();
+    expect(watched()).toEqual([FOLDER]);
+
+    const removed = w.call('workflows:delete', {
+      id,
+      revision: w.workflows.store.view().revision,
+    }) as Promise<unknown>;
+    await flush();
+    w.windows.press(w.windows.opened.length - 1, true);
+    await expect(removed).resolves.toEqual({ ok: true });
+    expect(watched()).toEqual([]);
+    expect(w.triggers.file.triggers).toEqual({});
+  });
+
+  it('watches for the triggers of a file that another program held at the start, once it can be read, and for none that may not be offered', async () => {
+    const w = make();
+    w.triggers.locked = true;
+    w.triggers.file = {
+      version: 1,
+      triggers: {
+        'wf-000001': { kind: 'folder', folder: FOLDER },
+        'wf-000002': { kind: 'folder', folder: 'C:\\Users\\me\\Imported' },
+      },
+    };
+    attached(w);
+    await w.workflows.store.save(workflowOf(1));
+    await w.workflows.store.save(workflowOf(2, (draft) => void (draft['source'] = 'imported')));
+    expect(w.watched.watched.size).toBe(0);
+    w.triggers.locked = false;
+    w.clock.timers.shift()?.run();
+    expect([...w.watched.watched]).toEqual([FOLDER]);
+    w.workflows.dispose();
+    expect(w.watched.watched.size).toBe(0);
     expect(w.clock.timers).toHaveLength(0);
   });
 });

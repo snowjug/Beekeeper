@@ -219,8 +219,8 @@ architecture is built around "renderers cannot do anything the main process has 
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
   `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
-  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` is the settings window's and asks nothing, since it runs nothing (it is told of below), and
-  each of the fifteen
+  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` and `workflows:setTrigger` are the settings window's and ask nothing, since they run nothing, and `workflows:chooseFolder` and `workflows:programs` are its too (they are told of below), and
+  each of the eighteen
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -259,7 +259,7 @@ architecture is built around "renderers cannot do anything the main process has 
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
   volume, the brightness, dark mode, a timer, an alarm, a reminder, a note, a sum, a conversion and the time), each with the riskiest request that it may make.
-  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps, the voice command and the time that you gave it, and what each parameter asks for, with its default and its choices), but never a step
+  The settings window, if a page in it were taken over, could list the summaries (the name, what it is for, the number of steps, the voice command, the time and the trigger that you gave it, and what each parameter asks for, with its default and its choices), but never a step
   or an argument that a step holds itself. A default and a choice are values of the workflow (one can be the text of a note or an address), and such a page reads them with no window in between: keep nothing secret in one. It could also turn the switches of the workflows on and off as it can any setting, ask for a run, and ask that one workflow, all of them, or the records of the file that could not be read be deleted,
   that a damaged file be put aside, that the history of the runs be deleted, that a damaged file of the history be put aside, or that what the last run of one workflow changed be put back: the window of Windows still asks, with Cancel as the default, and it holds none of what the page
   said, and what it puts back is only what Guardian's register holds of that run, never a file or a setting that the page names. It cannot keep a task (the button is the assistant's, and names only the card) or read a step; it can ask for a draft from words that it names, which is kept only after the window shows every step. Every channel of the workflows answers a refused
@@ -290,6 +290,15 @@ architecture is built around "renderers cannot do anything the main process has 
   skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
   still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
   switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
+- **What happens on the PC may offer a workflow, and only a yes in the window of its steps runs it (LE-08).** The settings window gives a workflow one trigger: the program whose window opens
+  (`workflows:setTrigger`: an id and the name of a file of a program, such as `winword.exe`, or nothing), or a new file in a folder that the user names in a window of Windows (`workflows:chooseFolder`: an id and
+  nothing else; the page never names a folder, and is told only its last part). `workflows:programs` gives the page the names of the programs that have a window, to choose from. Triggers are kept apart from the
+  workflows (`%APPDATA%\Beekeeper\workflow-triggers.json`), so that a file that is brought in cannot give itself one, at most ten, and only for a workflow that may be given a time. Nothing that happened (the name
+  of a file, the title of a window) is given to the workflow, shown or kept: the notice names the workflow and what you chose, and a click on it opens the same window of the steps, under the same rules as the
+  notice of a time. The folder is watched by the file system (nothing is polled), and a file that is not done yet (a download in progress, a lock file of Office, a hidden name) is not counted; the windows are
+  looked at every three seconds only while a trigger names a program; a workflow is offered at most once in ten minutes for its trigger; and nothing is watched with workflows or offers off, in a private session,
+  or after an emergency stop. Whoever can put a file in the folder (a download, a synchronisation, another program) can bring a notice, and no more. A page of the settings that was taken over could give and take
+  away program triggers, open the window of the folders, and read which programs have a window, and send that out as it could any text that it shows.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it

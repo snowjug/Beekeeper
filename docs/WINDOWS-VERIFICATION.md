@@ -1707,16 +1707,30 @@ Set-up: **Keep tasks as workflows, and run them** on. Save this as `dim.workflow
 2. Run it again and press **Cancel** on the card (or say `stop`) during the two seconds: the step is not tried again, and the answer says that it was stopped.
 3. None of this has been seen on Windows: the tests use a fake tool that fails.
 
+### LE-08: A workflow offered when something happens
+
+Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when they are due** on, one workflow kept from a task that opens Notepad, and an empty folder `Downloads\bk-trigger`.
+
+1. On its row press **Offer it when something happens…**, keep **A new file appears in a folder** and press **Choose folder…**: the window of Windows for a folder opens over the settings. Choose `bk-trigger`: the row
+   says `Offered when a new file is in “bk-trigger”.` Put a file in it: within a few seconds a notification says **A workflow is due** with its name; nothing opens. Click it: the window of its steps opens over the
+   bar, with **Cancel** lit.
+2. Another file within ten minutes brings no notice. After ten minutes, a download saved there brings one once it is finished, not while it is a `.crdownload`.
+3. Change the trigger to **A program opens a window**: the list holds the programs that have a window (open Notepad first). Choose `notepad.exe`, close Notepad and open it again: a notification comes. Minimise
+   Notepad and restore it: none.
+4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
+5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
+6. None of this has been seen on Windows: the tests use fake windows and notices; only the watch of a real folder is tried by them.
+
 ### LE-07: A workflow offered at its time
 
-Set-up: **Keep tasks as workflows, and run them** and **Offer workflows at their times** on, one workflow kept from a task that opens Notepad.
+Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when they are due** on, one workflow kept from a task that opens Notepad.
 
 1. On its row press **Offer it at a time…**, keep **Every day**, set the time two minutes ahead and press **Save**: the row says `Offered every day at …`. At that time a notification says **A workflow is due** with its
    name; nothing opens. Click it: the window of its steps opens over the bar, with **Cancel** lit; **Run workflow** runs it.
 2. Set a time again and click the notification after more than an hour: **That offer has passed**, and nothing opens.
 3. Set a time, wait for the notification, say `Hey Beekeeper, stop`, then click it: it has passed. Closing the bar with Esc instead leaves it clickable. Change the time after the notification came: it has passed too.
 4. Put the PC to sleep across a time and wake it more than two minutes later: nothing is offered for that time, and the next one comes.
-5. With a private session on at the time: no notification. Turn **Offer workflows at their times** off: no notification, and the row says to turn it on.
+5. With a private session on at the time: no notification. Turn **Offer workflows when they are due** off: no notification, and the row says to turn it on.
 6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
 7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
 8. None of this has been seen on Windows: the tests use a fake clock and fake notices.

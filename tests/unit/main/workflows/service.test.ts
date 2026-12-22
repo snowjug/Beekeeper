@@ -26,6 +26,7 @@ import { WorkflowFile } from '@main/workflows/file';
 import { WorkflowPhrases } from '@main/workflows/phrases';
 import { WorkflowSchedules } from '@main/workflows/schedules';
 import { WorkflowService, type WorkflowServiceDeps } from '@main/workflows/service';
+import { WorkflowTriggers } from '@main/workflows/triggers';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
 import { runIdOf, runOf } from './historySupport';
@@ -34,6 +35,7 @@ import {
   fakeModel,
   fakePhrases,
   fakeSchedules,
+  fakeTriggers,
   FakeWorkflowFiles,
   flush,
   gate,
@@ -240,6 +242,16 @@ function world(
   const phrases = fakePhrases();
   const schedules = fakeSchedules();
   const offers = { set: vi.fn(), paused: vi.fn(() => false) };
+  const triggers = fakeTriggers();
+  const armTriggers = vi.fn();
+  /** What the window of the folders gives: a path, or nothing; it can be held open. */
+  const folder = {
+    next: null as string | null,
+    wait: null as Promise<string | null> | null,
+    asked: 0,
+  };
+  /** The programs that have a window now, or null when they cannot be listed. */
+  const programs = { next: [] as readonly string[] | null };
   /** The words that Beekeeper reads as something of its own. */
   const own = new Set(['open notepad', 'stop']);
   const notice = vi.fn();
@@ -264,6 +276,16 @@ function world(
     phrases: new WorkflowPhrases(phrases.document),
     schedules: new WorkflowSchedules(schedules.document),
     offers,
+    triggers: new WorkflowTriggers(triggers.document),
+    armTriggers,
+    chooseFolder: () => {
+      folder.asked += 1;
+      return folder.wait ?? Promise.resolve(folder.next);
+    },
+    programs: () =>
+      programs.next === null
+        ? Promise.reject(new Error('no list'))
+        : Promise.resolve(programs.next),
     reads: (words) => own.has(words.toLowerCase()),
     notice,
     logger,
@@ -301,6 +323,10 @@ function world(
     offered,
     schedules,
     offers,
+    triggers,
+    armTriggers,
+    folder,
+    programs,
   };
 }
 
@@ -3229,5 +3255,166 @@ describe('the time of a workflow (LE-07)', () => {
     expect(w.service.view().offersPaused).toBe(false);
     w.offers.paused.mockReturnValue(true);
     expect(w.service.view().offersPaused).toBe(true);
+  });
+});
+
+describe('what on the PC a workflow is offered at (LE-08)', () => {
+  const PROGRAM = { kind: 'program', program: 'winword.exe' } as const;
+  const FOLDER = 'C:\\Users\\me\\Downloads';
+
+  it('is given to a workflow, said in words on the page, handed to what watches, and runs nothing', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    expect(w.service.view().workflows[0]?.trigger).toBeUndefined();
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({ ok: true });
+    expect(w.service.view().workflows[0]?.trigger).toEqual({
+      kind: 'program',
+      words: 'when winword.exe opens a window',
+    });
+    expect(w.triggers.file.triggers).toEqual({ [id]: PROGRAM });
+    expect(w.armTriggers).toHaveBeenCalledTimes(1);
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.windows.opened).toHaveLength(0);
+    expect(w.started).toHaveLength(0);
+
+    await expect(w.service.setTrigger(id, null)).resolves.toEqual({ ok: true });
+    expect(w.service.view().workflows[0]?.trigger).toBeUndefined();
+    expect(w.triggers.file.triggers).toEqual({});
+    expect(w.armTriggers).toHaveBeenCalledTimes(2);
+  });
+
+  it('is the folder that the user chose in the window of the folders, of which the page is told the name and not where it is', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.folder.next = FOLDER;
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({ ok: true });
+    expect(w.folder.asked).toBe(1);
+    expect(w.triggers.file.triggers).toEqual({ [id]: { kind: 'folder', folder: FOLDER } });
+    const view = w.service.view();
+    expect(view.workflows[0]?.trigger).toEqual({
+      kind: 'folder',
+      words: 'when a new file is in “Downloads”',
+    });
+    expect(JSON.stringify(view)).not.toContain('Users');
+  });
+
+  it('keeps nothing when no folder is chosen, and opens one window of the folders at a time', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    let choose: (folder: string | null) => void = () => undefined;
+    w.folder.wait = new Promise((resolve) => (choose = resolve));
+    const first = w.service.chooseTriggerFolder(id);
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+      ok: false,
+      reason: 'declined',
+    });
+    expect(w.folder.asked).toBe(1);
+    choose(null);
+    await expect(first).resolves.toEqual({ ok: false, reason: 'declined' });
+    expect(w.triggers.file.triggers).toEqual({});
+    expect(w.armTriggers).not.toHaveBeenCalled();
+
+    w.folder.wait = null;
+    w.folder.next = FOLDER;
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({ ok: true });
+  });
+
+  it.each([
+    ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],
+    [
+      'holds a value that was not in the words of the user',
+      (draft: Record<string, unknown>) =>
+        void ((draft['steps'] as Array<Record<string, unknown>>)[0]!['derived'] = ['/name']),
+    ],
+  ])(
+    'is not given to a workflow that %s, and no window is opened for it',
+    async (_what, change) => {
+      const w = world();
+      const id = await w.keep(1, change);
+      await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+        ok: false,
+        reason: 'not-schedulable',
+      });
+      await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+        ok: false,
+        reason: 'not-schedulable',
+      });
+      expect(w.folder.asked).toBe(0);
+      expect(w.triggers.file.triggers).toEqual({});
+    },
+  );
+
+  it('is not saved in a private session, for a workflow that is not there, past as many as are watched for, or while its file cannot be read; a write that did not go is said', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    w.mode.isPrivate = true;
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    await expect(w.service.chooseTriggerFolder(id)).resolves.toEqual({
+      ok: false,
+      reason: 'private',
+    });
+    expect(w.folder.asked).toBe(0);
+    w.mode.isPrivate = false;
+    await expect(w.service.setTrigger('wf-999999', PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    w.triggers.locked = true;
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'unavailable',
+    });
+    w.triggers.locked = false;
+    w.triggers.unsaved = true;
+    await expect(w.service.setTrigger(id, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'unsaved',
+    });
+    // It is in use for now all the same: what watches is told.
+    expect(w.armTriggers).toHaveBeenCalled();
+    w.triggers.unsaved = false;
+
+    const others = await Promise.all(Array.from({ length: 10 }, (_, n) => w.keep(n + 2)));
+    for (const other of others.slice(0, 9)) await w.service.setTrigger(other, PROGRAM);
+    await expect(w.service.setTrigger(others[9] as string, PROGRAM)).resolves.toEqual({
+      ok: false,
+      reason: 'too-many',
+    });
+    await expect(w.service.setTrigger(id, { kind: 'folder', folder: FOLDER })).resolves.toEqual({
+      ok: true,
+    });
+  });
+
+  it('is taken away with its workflow when that is deleted, and with all of them when they are', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setTrigger(first, PROGRAM);
+    await w.service.setTrigger(second, PROGRAM);
+    w.armTriggers.mockClear();
+
+    const one = w.service.delete(first, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(one).resolves.toEqual({ ok: true });
+    expect(w.triggers.file.triggers).toEqual({ [second]: PROGRAM });
+    expect(w.armTriggers).toHaveBeenCalled();
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(1, true);
+    await expect(all).resolves.toEqual({ ok: true });
+    expect(w.triggers.file.triggers).toEqual({});
+  });
+
+  it('lists the programs that have a window by the names of their files, and none when they cannot be listed', async () => {
+    const w = world();
+    w.programs.next = ['notepad.exe', 'Word.EXE', 'C:\\x\\y.exe', 'not a program'];
+    await expect(w.service.programs()).resolves.toEqual(['notepad.exe']);
+    w.programs.next = null;
+    await expect(w.service.programs()).resolves.toEqual([]);
   });
 });

@@ -188,6 +188,8 @@ import { createElectronTransferPorts } from './workflows/electronFiles';
 import { PHRASE_REFUSED_WORDS, phraseResult } from './workflows/phraseCard';
 import { emptyPhraseFile, PhraseFileSchema, type PhraseFile } from './workflows/phrases';
 import { emptyScheduleFile, ScheduleFileSchema, type ScheduleFile } from './workflows/schedules';
+import { emptyTriggerFile, TriggerFileSchema, type TriggerFile } from './workflows/triggers';
+import { createTriggerPorts } from './system/triggerPorts';
 import { WindowOpeners } from './windows/openers';
 
 const STARTED_AT = Date.now();
@@ -544,6 +546,17 @@ export function bootstrap(mainDir: string): AppContext {
     parse: (raw) => ScheduleFileSchema.parse(raw),
     logger,
   });
+  // And what on the PC they are offered at (LE-08), which the folders and the windows are watched for only while the offers are on.
+  const triggersStore = new JsonStore<TriggerFile>({
+    filePath: join(paths.userData, 'workflow-triggers.json'),
+    defaults: emptyTriggerFile,
+    parse: (raw) => TriggerFileSchema.parse(raw),
+    logger,
+  });
+  const triggerWindows = createLazyWindowProbe({
+    selfPid: process.pid,
+    ownImages: () => [process.execPath],
+  });
   const workflows = createWorkflows({
     dir: join(paths.userData, 'workflows'),
     enabled: () => settings.get().workflows.enabled,
@@ -551,6 +564,12 @@ export function bootstrap(mainDir: string): AppContext {
     isPrivate: () => privateSession.isOn(),
     phrases: phrasesStore,
     schedules: schedulesStore,
+    triggers: triggersStore,
+    watch: createTriggerPorts(triggerWindows),
+    chooseFolder: createFolderPicker(() => windows.get('settings'), {
+      title: 'Choose the folder to watch',
+      buttonLabel: 'Watch this folder',
+    }),
     offersEnabled: () => settings.get().workflows.offers,
     // A due workflow is what the user set to be told: it is never held back.
     notify: (notice) => {

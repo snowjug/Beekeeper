@@ -20,9 +20,28 @@ export interface WorkflowItem extends WorkflowSummary {
   readonly phrase?: string;
   /** When it is offered (LE-07), as the page gives it and in words, when it has a time. */
   readonly schedule?: { readonly rule: ScheduleRule; readonly words: string };
-  /** A time may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
+  /** What on the PC it is offered at (LE-08), in words, when it has a trigger. */
+  readonly trigger?: { readonly kind: 'folder' | 'program'; readonly words: string };
+  /** A time or a trigger may be given to it: every value that it takes has a default, none was chosen by a model or copied from elsewhere, and it did not come from a file. */
   readonly schedulable: boolean;
 }
+
+/**
+ * Why a trigger was not given to a workflow: as for a time (`private`, `missing`, `not-schedulable`, `too-many`, `unsaved`, `unavailable`), or nothing was chosen in the window of the folders (`declined`).
+ */
+export const WORKFLOW_TRIGGER_REFUSALS = [
+  'private',
+  'missing',
+  'not-schedulable',
+  'too-many',
+  'unsaved',
+  'unavailable',
+  'declined',
+] as const;
+export type WorkflowTriggerRefusal = (typeof WORKFLOW_TRIGGER_REFUSALS)[number];
+
+export type WorkflowTriggerAnswer =
+  { readonly ok: true } | { readonly ok: false; readonly reason: WorkflowTriggerRefusal };
 
 /**
  * Why a time was not given to a workflow: a private session is on (`private`), there is no such workflow (`missing`), it cannot be offered as it stands (`not-schedulable`), as many are offered as may be (`too-many`),

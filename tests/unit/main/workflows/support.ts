@@ -13,6 +13,8 @@ import { AiError } from '@main/ai/errors';
 import type { DraftModel } from '@main/workflows/draft';
 import { emptyPhraseFile, type PhraseDocument } from '@main/workflows/phrases';
 import { emptyScheduleFile, type ScheduleDocument } from '@main/workflows/schedules';
+import { emptyTriggerFile, type TriggerDocument } from '@main/workflows/triggers';
+import type { SeenWindow, TriggerWatchDeps } from '@main/workflows/triggerWatch';
 import {
   WorkflowWriteError,
   type StoredWorkflow,
@@ -232,6 +234,64 @@ export function fakeSchedules() {
     },
   };
   return Object.assign(held, { document });
+}
+
+/** The document of the triggers of the workflows (LE-08), in memory, which can be held and can fail to reach the disk as `fakeSchedules` can. */
+export function fakeTriggers() {
+  const held = { file: emptyTriggerFile(), locked: false, unsaved: false };
+  const listeners: Array<() => void> = [];
+  let wasLocked = false;
+  const readable = (): boolean => {
+    if (held.locked) {
+      wasLocked = true;
+      return false;
+    }
+    if (wasLocked) {
+      wasLocked = false;
+      for (const listener of listeners) listener();
+    }
+    return true;
+  };
+  const document: TriggerDocument = {
+    get: () => (readable() ? held.file : emptyTriggerFile()),
+    update: (mutate) => {
+      if (!readable()) throw new StoreLockedError();
+      const result = mutate(held.file);
+      if (result !== undefined) held.file = result;
+      return held.file;
+    },
+    isReady: readable,
+    flush: () => Promise.resolve(!held.unsaved),
+    onRecovered: (listener) => {
+      listeners.push(listener);
+      return () => void listeners.splice(listeners.indexOf(listener), 1);
+    },
+  };
+  return Object.assign(held, { document });
+}
+
+/** The folders and the windows that the triggers are watched on: no folder has a file and no window is there, unless the test says so. */
+export function fakeWatched() {
+  const held = {
+    folders: new Map<string, { happened: () => void; files: string[] }>(),
+    /** The folders that are watched now. */
+    watched: new Set<string>(),
+    windows: [] as SeenWindow[],
+    looks: 0,
+  };
+  const ports: Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'> = {
+    watchFolder: (folder, happened) => {
+      held.folders.set(folder, { happened, files: held.folders.get(folder)?.files ?? [] });
+      held.watched.add(folder);
+      return () => void held.watched.delete(folder);
+    },
+    filesIn: (folder) => Promise.resolve([...(held.folders.get(folder)?.files ?? [])]),
+    windows: () => {
+      held.looks += 1;
+      return Promise.resolve([...held.windows]);
+    },
+  };
+  return Object.assign(held, { ports });
 }
 
 /** What the next write of a file does: it puts the file in place, fails before that, fails after it, or waits to be let go on. */

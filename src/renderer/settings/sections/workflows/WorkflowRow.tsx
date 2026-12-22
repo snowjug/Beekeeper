@@ -9,6 +9,7 @@ import { initialField, SOURCE_WORDS, type FieldState, valuesOf } from '../../lib
 import { InlineNotice, type NoticeTone } from '../../ui/InlineNotice';
 import { PhraseEditor } from './PhraseEditor';
 import { ScheduleEditor } from './ScheduleEditor';
+import { TriggerEditor } from './TriggerEditor';
 
 /** What a press of a button of this row came to, in words, and how much it matters. */
 export interface Said {
@@ -42,6 +43,12 @@ export interface WorkflowRowProps {
   onPhrase: (item: WorkflowItem, phrase: string | null) => Promise<boolean>;
   /** Gives the workflow the time at which it is offered (LE-07), or takes it away; resolves to whether it was done. */
   onSchedule: (item: WorkflowItem, rule: ScheduleRule | null) => Promise<boolean>;
+  /** Gives the workflow the program whose window it is offered at (LE-08), or takes its trigger away; resolves to whether it was done. */
+  onTrigger: (item: WorkflowItem, program: string | null) => Promise<boolean>;
+  /** Opens the window in which the user chooses the folder whose new files it is offered at; resolves to whether it was done. */
+  onTriggerFolder: (item: WorkflowItem) => Promise<boolean>;
+  /** The programs that have a window now. */
+  onPrograms: () => Promise<readonly string[]>;
   /** The switch of the offers is on. */
   offering: boolean;
   /** Gives the page the button that deletes this workflow, and takes it back when the row goes: the focus is put there. */
@@ -70,6 +77,9 @@ export function WorkflowRow({
   onDelete,
   onPhrase,
   onSchedule,
+  onTrigger,
+  onTriggerFolder,
+  onPrograms,
   offering,
   deleteRef,
 }: WorkflowRowProps) {
@@ -249,6 +259,17 @@ export function WorkflowRow({
           offering={offering}
           disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
           onSave={onSchedule}
+        />
+      ) : null}
+
+      {runnable ? (
+        <TriggerEditor
+          item={item}
+          offering={offering}
+          disabled={busy || inPrivate || waiting || exporting || undoing || deleting}
+          onSave={onTrigger}
+          onFolder={onTriggerFolder}
+          onPrograms={onPrograms}
         />
       ) : null}
 

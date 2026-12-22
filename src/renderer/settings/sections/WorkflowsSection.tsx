@@ -18,6 +18,7 @@ import {
   RUN_REFUSAL_WORDS,
   SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
+  TRIGGER_REFUSAL_WORDS,
   UNDO_REFUSAL_WORDS,
   undoneWords,
   type valuesOf,
@@ -244,6 +245,79 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
     [controller],
   );
 
+  /** Gives a workflow the program whose window it is offered at (LE-08), or takes its trigger away, and says why when it could not. */
+  const setTrigger = useCallback(
+    async (item: WorkflowItem, program: string | null): Promise<boolean> => {
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:setTrigger', {
+          id: item.id,
+          program,
+        });
+        if (!answer.ok) {
+          const words = TRIGGER_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+          return false;
+        }
+        setSaid({
+          key: item.id,
+          text: program === null ? 'The trigger was taken away.' : 'The trigger was saved.',
+          tone: 'success',
+        });
+        return true;
+      } catch (error) {
+        controller.report('workflows:setTrigger', error);
+        setSaid({
+          key: item.id,
+          text: TRIGGER_REFUSAL_WORDS.unavailable ?? '',
+          tone: 'warning',
+        });
+        return false;
+      }
+    },
+    [controller],
+  );
+
+  /** Opens the window in which the user chooses the folder whose new files a workflow is offered at (LE-08): the page names no folder and learns only its name. */
+  const chooseTriggerFolder = useCallback(
+    async (item: WorkflowItem): Promise<boolean> => {
+      setBusy(true);
+      setSaid(null);
+      setImported(null);
+      try {
+        const answer = await controller.bridge.invoke('workflows:chooseFolder', { id: item.id });
+        if (!answer.ok) {
+          const words = TRIGGER_REFUSAL_WORDS[answer.reason];
+          if (words !== null) setSaid({ key: item.id, text: words, tone: 'warning' });
+          return false;
+        }
+        setSaid({ key: item.id, text: 'The trigger was saved.', tone: 'success' });
+        return true;
+      } catch (error) {
+        controller.report('workflows:chooseFolder', error);
+        setSaid({
+          key: item.id,
+          text: TRIGGER_REFUSAL_WORDS.unavailable ?? '',
+          tone: 'warning',
+        });
+        return false;
+      } finally {
+        setBusy(false);
+      }
+    },
+    [controller],
+  );
+
+  const listPrograms = useCallback(async (): Promise<readonly string[]> => {
+    try {
+      return await controller.bridge.invoke('workflows:programs');
+    } catch (error) {
+      controller.report('workflows:programs', error);
+      return [];
+    }
+  }, [controller]);
+
   /**
    * Asks a model for a workflow from what the user wrote (LE-05): its steps are shown to them in a window of Windows, which is what keeps it. Resolves to whether one was kept.
    */
@@ -457,7 +531,7 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       {view.offersPaused && offering && enabled ? (
         <InlineNotice tone="warning">
           An emergency stop holds back the offers. Turn{' '}
-          <strong>Offer workflows at their times</strong> off and on again to be told again.
+          <strong>Offer workflows when they are due</strong> off and on again to be told again.
         </InlineNotice>
       ) : null}
       {view.private ? (
@@ -575,6 +649,9 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
                 onDelete={deleteOne}
                 onPhrase={setPhrase}
                 onSchedule={setSchedule}
+                onTrigger={setTrigger}
+                onTriggerFolder={chooseTriggerFolder}
+                onPrograms={listPrograms}
                 offering={offering}
                 deleteRef={(node) => {
                   if (node === null) deletes.current.delete(item.id);
@@ -648,8 +725,8 @@ export function WorkflowsSection() {
           below={history.notice}
         />
         <ToggleRow
-          label="Offer workflows at their times"
-          description="At its time, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
+          label="Offer workflows when they are due"
+          description="At its time, or when its trigger happens, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
           checked={workflows.offers}
           disabled={!workflows.enabled}
           onChange={offers.change}

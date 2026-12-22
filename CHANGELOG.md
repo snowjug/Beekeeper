@@ -62,10 +62,14 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A workflow from your words (Settings > Workflows, LE-05).** Write what a new workflow should do, such as `open Notepad, then set the volume to 20`, and press **Draft it…**: a model turns it into steps, which you
   see, with what you wrote, in a window of Windows, with the values that it chose marked, and they are kept only if you say yes there. Nothing is run while it is drafted, and Esc or **Stop** ends the request. The
   model is sent your words and the tools that a workflow can use, and nothing else of yours. Unit-tested with a fake model, never run with a real one or on Windows: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
-- **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows at their times** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
+- **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows when they are due** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
   due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
+- **Offer a workflow when something happens (Settings > Workflows, LE-08).** On a workflow's row press **Offer it when something happens…** and choose a new file in a folder, which you name in a window of
+  Windows, or a program that opens a window, chosen from those that have one now. With **Offer workflows when they are due** on, a notice then says that it is offered, and a click on it opens the window of its
+  steps, which is what runs it. Nothing runs by itself, nothing that happened (a file's name, a window's title) is given to the workflow, and a workflow is offered at most once in ten minutes for its trigger.
+  Unit-tested with fake windows and notices and the watch of a real folder, never run on Windows: see LE-08 in `docs/WINDOWS-VERIFICATION.md`.
 - **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
   Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
   says which step, as before. Unit-tested with fakes, never run on Windows: see LE-10 in `docs/WINDOWS-VERIFICATION.md`.

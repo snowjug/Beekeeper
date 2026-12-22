@@ -20,7 +20,7 @@ describe('SECURITY.md and the channels of the workflows', () => {
     expect(security).toContain(
       'the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the assistant window for `workflows:saveTask`',
     );
-    expect(security).toContain('each of the fifteen channels is open to one window alone');
+    expect(security).toContain('each of the eighteen channels is open to one window alone');
     expect(security).toContain('with Cancel as the default');
   });
 

@@ -113,8 +113,12 @@ You can also write what a new workflow should do and press **Draft it…** on th
 the language model that you use (one on this PC when you keep questions on this PC; if it cannot answer, to another that you have set up, as any question is), and nothing else of yours is: no memory, no file, no
 screen and no conversation. What the model answers is turned into steps that you see, with what you wrote, in a window of Windows before anything is kept, and nothing is run. If you keep the workflow, the first
 words of what you wrote are its name.
-A workflow that you give a time (**Offer it at a time…**, with **Offer workflows at their times** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
+A workflow that you give a time (**Offer it at a time…**, with **Offer workflows when they are due** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
 notification with the name of the workflow says that it is due (Windows may show it on the lock screen, as your notification settings say).
+A workflow that you give a trigger (**Offer it when something happens…**) keeps what you chose in `%APPDATA%\Beekeeper\workflow-triggers.json`, on this PC: the path of the folder, or the name of the file of the
+program. While offers are on, that folder is watched for new files and, only while a trigger names a program, Beekeeper looks every few seconds at which programs have a window; what it sees (the names of the
+files, the windows) is compared in memory and kept nowhere. The notification names the workflow and the folder (its last part) or the program. The settings page is given the names of the programs that have a
+window when you choose one.
 The PC doctor is off until you turn it on in Settings > Doctor, and a task that wants to look at your PC asks you first (Settings > Guardian >
 What runs on this PC: never, ask for each task, always). It reads how busy the processors are, the memory in use, the room on your drives, how busy the drives and the graphics processor were in a moment
 (with the names of the programs that used the graphics processor, never the model or serial number of a drive), how long it has

@@ -40,6 +40,8 @@ import { WorkflowHistory } from './history';
 import { HistoryFile } from './historyFile';
 import { mayBeOffered, WorkflowOffers } from './offers';
 import { WorkflowPhrases, type PhraseDocument } from './phrases';
+import { TriggerWatch, type TriggerWatchDeps } from './triggerWatch';
+import { WorkflowTriggers, type TriggerDocument } from './triggers';
 import type { WorkflowFiles } from './ports';
 import { WorkflowSchedules, type ScheduleDocument } from './schedules';
 import { WorkflowService, type WorkflowAsk } from './service';
@@ -65,7 +67,13 @@ export interface WorkflowsDeps {
   notice: (reason: WorkflowRunRefusal) => void;
   /** The file of the times at which workflows are offered (LE-07): a `JsonStore<ScheduleFile>` is one. */
   schedules: ScheduleDocument;
-  /** The switch of the offers of the workflows that have a time. */
+  /** The file of the triggers at which workflows are offered (LE-08): a `JsonStore<TriggerFile>` is one. */
+  triggers: TriggerDocument;
+  /** How the folders and the windows that the triggers name are watched. */
+  watch: Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'>;
+  /** The window of Windows in which the user chooses the folder of a trigger: its path, or null when nothing was chosen. */
+  chooseFolder: () => Promise<string | null>;
+  /** The switch of the offers of the workflows that have a time or a trigger. */
   offersEnabled: () => boolean;
   /** A notice of the PC that a workflow is due, or that an offer of it has passed. */
   notify: (notice: Notice) => void;
@@ -186,6 +194,9 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     isPrivate: deps.isPrivate,
   });
   const confirmer = new Confirmer(deps.confirm, publish);
+  // The watch of the triggers runs only while offers may be made; it is set again at every change of that, and of the triggers.
+  let armTriggers: () => void = () => undefined;
+  let watch: TriggerWatch | null = null;
 
   return {
     store,
@@ -209,17 +220,19 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         now: () => new Date(deps.now()),
       });
       const schedules = new WorkflowSchedules(deps.schedules);
+      const triggers = new WorkflowTriggers(deps.triggers);
       const phrases = new WorkflowPhrases(deps.phrases);
       const clock = deps.clock ?? PC_CLOCK;
+      const nameOf = (id: string): string | null => {
+        const workflow = store.get(id)?.workflow;
+        return workflow !== undefined && mayBeOffered(workflow) ? workflow.name : null;
+      };
       offers = new WorkflowOffers({
         now: deps.now,
         ...clock,
         enabled: () => deps.enabled() && deps.offersEnabled(),
         isPrivate: deps.isPrivate,
-        nameOf: (id) => {
-          const workflow = store.get(id)?.workflow;
-          return workflow !== undefined && mayBeOffered(workflow) ? workflow.name : null;
-        },
+        nameOf,
         notify: deps.notify,
         open: (id) => {
           // The window of the steps is over the bar, which is put in front first.
@@ -260,12 +273,44 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         isPrivate: deps.isPrivate,
         phrases,
         schedules,
+        triggers,
+        armTriggers: () => armTriggers(),
+        chooseFolder: deps.chooseFolder,
+        programs: async () => {
+          const windows = await deps.watch.windows(new Set());
+          if (windows === null) return [];
+          return [...new Set(windows.flatMap((one) => (one.app === null ? [] : [one.app])))].sort();
+        },
         offers,
         reads: deps.reads,
         notice: deps.notice,
         logger: deps.logger,
       });
       offers.set(schedules.all());
+      watch = new TriggerWatch({
+        now: deps.now,
+        setTimer: clock.setTimer,
+        clearTimer: clock.clearTimer,
+        ...deps.watch,
+        happened: (id) => offers?.happened(id),
+        logger: deps.logger,
+      });
+      armTriggers = () => {
+        const all = triggers.all();
+        offers?.setTriggers(all);
+        const active =
+          deps.enabled() && deps.offersEnabled() && !deps.isPrivate() && offers?.paused() === false;
+        // A workflow that may not be offered is not watched for.
+        watch?.set(
+          all.filter(([id]) => nameOf(id) !== null),
+          active,
+        );
+      };
+      armTriggers();
+      deps.triggers.onRecovered?.(() => {
+        armTriggers();
+        publish();
+      });
       // The voice command of a workflow that is not there any more (a deletion could not take it off the disk) is taken away once both files can be read: at the start, and when that of the phrases can be.
       const prune = (): void => {
         if (deps.isPrivate() || !phrases.any()) return;
@@ -286,14 +331,15 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       // A file of the times that cannot be read now (a program has it open) is looked at again until it can be, and its times are armed then.
       deps.schedules.onRecovered?.(() => {
         offers?.set(schedules.all());
+        armTriggers();
         publish();
       });
       looks = new Backoff({
-        look: () => deps.schedules.isReady?.() !== false,
+        look: () => deps.schedules.isReady?.() !== false && deps.triggers.isReady?.() !== false,
         setTimer: clock.setTimer,
         clearTimer: clock.clearTimer,
       });
-      if (deps.schedules.isReady?.() === false) looks.arm();
+      if (deps.schedules.isReady?.() === false || deps.triggers.isReady?.() === false) looks.arm();
       transfer = new WorkflowTransfer({
         store,
         describe,
@@ -316,6 +362,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       if (service === null) store.modeChanged();
       else service.modeChanged();
       offers?.rearm();
+      armTriggers();
       publish();
     },
     historyChanged: () => {
@@ -326,6 +373,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     offersChanged: () => {
       if (deps.offersEnabled()) offers?.resume();
       else offers?.rearm();
+      armTriggers();
       publish();
     },
     woke: () => offers?.rearm(),
@@ -333,12 +381,16 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
     dispose: () => {
       looks?.cancel();
       offers?.dispose();
+      watch?.dispose();
     },
     stopped: (source, context) => {
       if (source !== undefined) offers?.stopped(source, context);
       transfer?.stopped();
       const closed = service?.stopped() ?? 0;
-      if (source === 'takeover') publish();
+      if (source === 'takeover') {
+        armTriggers();
+        publish();
+      }
       return closed;
     },
     stoppable: () =>

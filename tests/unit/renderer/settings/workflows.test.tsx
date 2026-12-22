@@ -15,6 +15,7 @@ import {
   type WorkflowPhraseAnswer,
   type WorkflowRunAnswer,
   type WorkflowScheduleAnswer,
+  type WorkflowTriggerAnswer,
   type WorkflowUndoAnswer,
   type WorkflowsView,
 } from '@shared/hive/workflowPage';
@@ -38,6 +39,7 @@ import {
   SCHEDULE_REFUSAL_WORDS,
   STORE_STATE_WORDS,
   stepsWords,
+  TRIGGER_REFUSAL_WORDS,
   troubleWords,
   UNDO_REFUSAL_WORDS,
   undoneWords,
@@ -2504,7 +2506,7 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     expect(timeButton('Workflow 1')).toHaveTextContent('Change time…');
     expect(timeButton('Workflow 2')).toHaveTextContent('Offer it at a time…');
     expect(screen.queryByRole('button', { name: 'Time: Workflow 3' })).toBeNull();
-    expect(switchNamed('Offer workflows at their times')).toBeChecked();
+    expect(switchNamed('Offer workflows when they are due')).toBeChecked();
     h.stop();
     document.body.innerHTML = '';
 
@@ -2590,5 +2592,179 @@ describe('Workflows page: the time of a workflow (LE-07)', () => {
     await screen.findByText('Workflow 1');
     expect(screen.queryByText(/An emergency stop holds back the offers/)).toBeNull();
     off.stop();
+  });
+});
+
+describe('Workflows page: what a workflow is offered at besides a time (LE-08)', () => {
+  type Input = { id: string; program: string | null };
+  const triggerButton = (name: string) => screen.getByRole('button', { name: `Trigger: ${name}` });
+  const kindBox = (name: string) => screen.getByRole('combobox', { name: `What offers ${name}` });
+  const DOWNLOADS = { kind: 'folder' as const, words: 'when a new file is in “Downloads”' };
+  const WORD = { kind: 'program' as const, words: 'when winword.exe opens a window' };
+  const answering = (answer: (input: Input) => WorkflowTriggerAnswer) =>
+    ({
+      'workflows:setTrigger': ((input: Input) => answer(input)) as never,
+      'workflows:programs': () => ['notepad.exe', 'winword.exe'],
+    }) satisfies Handlers;
+  const one = (over: Partial<WorkflowItem> = {}) =>
+    view({ workflows: [workflow(1, { schedulable: true, ...over })] });
+
+  it('says what offers a workflow, or would while the offers are off, and offers a trigger only where one may be given', async () => {
+    const main = view({
+      workflows: [
+        workflow(1, { schedulable: true, trigger: DOWNLOADS }),
+        workflow(2, { schedulable: true }),
+        workflow(3),
+        workflow(4, { trigger: WORD }),
+      ],
+    });
+    const h = await mount({ offers: true, main });
+    await screen.findByText('Workflow 4');
+    expect(screen.getByText(`Offered ${DOWNLOADS.words}.`).closest('li')).toHaveTextContent(
+      'Workflow 1',
+    );
+    expect(triggerButton('Workflow 1')).toHaveTextContent('Change trigger…');
+    expect(triggerButton('Workflow 2')).toHaveTextContent('Offer it when something happens…');
+    expect(screen.queryByRole('button', { name: 'Trigger: Workflow 3' })).toBeNull();
+    // One that may not be given a trigger still shows the one that it has, so that it can be taken away.
+    expect(triggerButton('Workflow 4')).toHaveTextContent('Change trigger…');
+    h.stop();
+    document.body.innerHTML = '';
+
+    const off = await mount({ main });
+    await screen.findByText('Workflow 4');
+    expect(
+      screen.getByText(
+        `It would be offered ${DOWNLOADS.words}. Turn the offers on above to be told.`,
+      ),
+    ).toBeInTheDocument();
+    off.stop();
+  });
+
+  it('opens the window of the folders, says that it waits, and says under the workflow that the trigger was saved', async () => {
+    const user = userEvent.setup();
+    const dialog = gate();
+    const h = await mount({
+      offers: true,
+      main: one(),
+      handlers: {
+        'workflows:chooseFolder': (async () => {
+          await dialog.promise;
+          return { ok: true };
+        }) as never,
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    expect(kindBox('Workflow 1')).toHaveFocus();
+    expect(kindBox('Workflow 1')).toHaveValue('folder');
+    await user.click(screen.getByRole('button', { name: 'Choose folder…' }));
+    expect(h.inputsOf('workflows:chooseFolder')).toEqual([{ id: 'wf-000001' }]);
+    expect(screen.getByText(/in which you choose the folder/)).toBeInTheDocument();
+    // The window is modal: nothing of the page is pressed while it is open.
+    expect(runButton('Workflow 1')).toBeDisabled();
+    expect(screen.getByRole('button', { name: 'Choose folder…' })).toBeDisabled();
+
+    await act(async () => {
+      dialog.open();
+      await dialog.promise;
+    });
+    expect(await screen.findByText('The trigger was saved.')).toBeVisible();
+    expect(screen.queryByRole('combobox')).toBeNull();
+    await waitFor(() => expect(triggerButton('Workflow 1')).toHaveFocus());
+    h.stop();
+  });
+
+  it('keeps the form and says nothing when no folder was chosen, with the focus back on the button that opened the window', async () => {
+    const user = userEvent.setup();
+    const dialog = gate();
+    const h = await mount({
+      main: one(),
+      handlers: {
+        'workflows:chooseFolder': (async () => {
+          await dialog.promise;
+          return { ok: false, reason: 'declined' };
+        }) as never,
+      },
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    await user.click(screen.getByRole('button', { name: 'Choose folder…' }));
+    const away = loseFocus();
+    await act(async () => {
+      dialog.open();
+      await dialog.promise;
+    });
+    await waitFor(() =>
+      expect(screen.getByRole('button', { name: 'Choose folder…' })).toHaveFocus(),
+    );
+    expect(screen.queryByText(/Nothing was saved|was saved\./)).toBeNull();
+    expect(screen.queryByText(/in which you choose the folder/)).toBeNull();
+    away();
+    h.stop();
+  });
+
+  it('lists the programs that have a window, gives the workflow the one chosen, and takes a trigger away', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      offers: true,
+      main: one(),
+      handlers: answering(() => ({ ok: true })),
+    });
+    await screen.findByText('Workflow 1');
+    expect(h.inputsOf('workflows:programs')).toHaveLength(0);
+    await user.click(triggerButton('Workflow 1'));
+    await user.selectOptions(kindBox('Workflow 1'), 'program');
+    const programs = screen.getByRole('combobox', { name: 'Program for Workflow 1' });
+    await waitFor(() => expect(programs).toBeEnabled());
+    expect(
+      within(programs)
+        .getAllByRole('option')
+        .map((o) => o.textContent),
+    ).toEqual(['notepad.exe', 'winword.exe']);
+    await user.selectOptions(programs, 'winword.exe');
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(h.inputsOf('workflows:setTrigger')).toEqual([
+      { id: 'wf-000001', program: 'winword.exe' },
+    ]);
+    expect(await screen.findByText('The trigger was saved.')).toBeVisible();
+
+    h.emit('workflows:changed', one({ trigger: WORD }));
+    await user.click(await screen.findByText('Change trigger…'));
+    expect(kindBox('Workflow 1')).toHaveValue('program');
+    await user.click(screen.getByRole('button', { name: 'Remove' }));
+    expect(h.inputsOf('workflows:setTrigger').at(-1)).toEqual({ id: 'wf-000001', program: null });
+    expect(await screen.findByText('The trigger was taken away.')).toBeVisible();
+    h.stop();
+  });
+
+  it('says why a trigger was not saved and keeps the form, which Escape closes', async () => {
+    const user = userEvent.setup();
+    const h = await mount({
+      main: one(),
+      handlers: answering(() => ({ ok: false, reason: 'too-many' })),
+    });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    await user.selectOptions(kindBox('Workflow 1'), 'program');
+    await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).toBeEnabled());
+    await user.click(screen.getByRole('button', { name: 'Save' }));
+    expect(await screen.findByText(TRIGGER_REFUSAL_WORDS['too-many'] ?? '')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeInTheDocument();
+    await user.keyboard('{Escape}');
+    expect(screen.queryByRole('combobox')).toBeNull();
+    await waitFor(() => expect(triggerButton('Workflow 1')).toHaveFocus());
+    h.stop();
+  });
+
+  it('asks for a program to be opened first when none has a window', async () => {
+    const user = userEvent.setup();
+    const h = await mount({ main: one(), handlers: { 'workflows:programs': () => [] } });
+    await screen.findByText('Workflow 1');
+    await user.click(triggerButton('Workflow 1'));
+    await user.selectOptions(kindBox('Workflow 1'), 'program');
+    expect(await screen.findByText('Open the program first, then choose it here.')).toBeVisible();
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled();
+    h.stop();
   });
 });

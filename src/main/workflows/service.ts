@@ -44,6 +44,8 @@ import {
   type WorkflowSaveTaskAnswer,
   type WorkflowScheduleAnswer,
   type WorkflowScheduleRefusal,
+  type WorkflowTriggerAnswer,
+  type WorkflowTriggerRefusal,
   type WorkflowUndoAnswer,
   type WorkflowUndoRefusal,
   type WorkflowsView,
@@ -54,6 +56,12 @@ import { reportOf, type Report } from '@shared/hive/workflowReport';
 import { phraseKey, phraseProblem } from '@shared/hive/workflowPhrase';
 import { reviewWorkflow, type DescribeStep } from '@shared/hive/workflowReview';
 import { describeSchedule, type ScheduleRule } from '@shared/hive/workflowSchedule';
+import {
+  isProgramName,
+  triggerSchema,
+  triggerWords,
+  type Trigger,
+} from '@shared/hive/workflowTrigger';
 import {
   isWorkflowId,
   type ClearOutcome,
@@ -85,6 +93,7 @@ import { mayBeOffered, type WorkflowOffers } from './offers';
 import type { WorkflowPhrases } from './phrases';
 import type { StoredWorkflow } from './ports';
 import type { WorkflowSchedules } from './schedules';
+import type { WorkflowTriggers } from './triggers';
 
 export interface WorkflowServiceDeps {
   store: {
@@ -148,6 +157,12 @@ export interface WorkflowServiceDeps {
   /** The times at which workflows are offered (LE-07), and what offers them: told of the times whenever they change. */
   schedules: WorkflowSchedules;
   offers: Pick<WorkflowOffers, 'set' | 'paused'>;
+  /** The triggers at which workflows are offered (LE-08); `armTriggers` hands them to what watches for them whenever they change. */
+  triggers: WorkflowTriggers;
+  armTriggers: () => void;
+  /** The window of Windows in which the user chooses the folder of a trigger (its path, or null when nothing was chosen), and the programs that have a window now. */
+  chooseFolder: () => Promise<string | null>;
+  programs: () => Promise<readonly string[]>;
   /** Whether Beekeeper reads these words as something of its own (a command, a stop, a request to the memory), so that they cannot be the phrase of a workflow. */
   reads: (words: string) => boolean;
   /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
@@ -180,6 +195,11 @@ const phraseRefused = (reason: WorkflowPhraseRefusal): WorkflowPhraseAnswer => (
 });
 
 const scheduleRefused = (reason: WorkflowScheduleRefusal): WorkflowScheduleAnswer => ({
+  ok: false,
+  reason,
+});
+
+const triggerRefused = (reason: WorkflowTriggerRefusal): WorkflowTriggerAnswer => ({
   ok: false,
   reason,
 });
@@ -277,6 +297,8 @@ export class WorkflowService {
   private stops = 0;
   /** The request to a model for a draft that is under way: a stop and a change of the mode end it, and a second one is not made beside it. */
   private drafting: AbortController | null = null;
+  /** The window in which the folder of a trigger is chosen is open: one at a time. */
+  private choosingFolder = false;
 
   constructor(private readonly deps: WorkflowServiceDeps) {}
 
@@ -304,6 +326,7 @@ export class WorkflowService {
       const taskId = this.lastRuns.get(summary.id);
       const phrase = this.deps.phrases.of(summary.id);
       const rule = this.deps.schedules.of(summary.id);
+      const trigger = this.deps.triggers.of(summary.id);
       const workflow = this.deps.store.get(summary.id)?.workflow;
       return {
         ...summary,
@@ -311,6 +334,9 @@ export class WorkflowService {
         undoable: taskId === undefined ? 0 : this.undoable(taskId),
         ...(phrase === null ? {} : { phrase }),
         ...(rule === null ? {} : { schedule: { rule, words: ruleWords(summary.id, rule) } }),
+        ...(trigger === null
+          ? {}
+          : { trigger: { kind: trigger.kind, words: triggerWords(trigger) } }),
         schedulable: workflow !== undefined && mayBeOffered(workflow),
       };
     });
@@ -459,6 +485,68 @@ export class WorkflowService {
   }
 
   /**
+   * Gives the workflow `id` a trigger (LE-08), or takes its trigger away (`null`), under the rules of a time: nothing is asked in a window, for a trigger runs nothing, it only offers. It is refused for a
+   * workflow that may not be offered, when as many have one as may, and in a private session. It is said to be done only when it is on the disk.
+   */
+  async setTrigger(id: string, trigger: Trigger | null): Promise<WorkflowTriggerAnswer> {
+    try {
+      const refusal = this.triggerRefusal(id, trigger !== null);
+      if (refusal !== null) return triggerRefused(refusal);
+      const kept = (one: string): boolean => this.deps.store.get(one) !== null;
+      const written = await (trigger === null
+        ? this.deps.triggers.remove(id)
+        : this.deps.triggers.set(id, trigger, kept));
+      this.deps.armTriggers();
+      this.deps.changed();
+      return written ? { ok: true } : triggerRefused('unsaved');
+    } catch (error) {
+      this.deps.logger.error('The trigger of a workflow could not be kept', failureForLog(error));
+      return triggerRefused('unavailable');
+    }
+  }
+
+  /** Lets the user choose a folder in a window of Windows, and gives the workflow `id` the trigger of a new file in it. The page never names a folder. One such window at a time: a second is answered that nothing was chosen. */
+  async chooseTriggerFolder(id: string): Promise<WorkflowTriggerAnswer> {
+    if (this.choosingFolder) return triggerRefused('declined');
+    this.choosingFolder = true;
+    try {
+      // Looked at before the window is opened, so that a folder is not chosen for nothing; and again by `setTrigger`.
+      const refusal = this.triggerRefusal(id, true);
+      if (refusal !== null) return triggerRefused(refusal);
+      const folder = await this.deps.chooseFolder();
+      if (folder === null) return triggerRefused('declined');
+      const read = triggerSchema.safeParse({ kind: 'folder', folder });
+      if (!read.success) return triggerRefused('unavailable');
+      return await this.setTrigger(id, read.data);
+    } catch (error) {
+      this.deps.logger.error('A folder could not be chosen for a workflow', failureForLog(error));
+      return triggerRefused('unavailable');
+    } finally {
+      this.choosingFolder = false;
+    }
+  }
+
+  /** The names of the programs that have a window now, for the page to choose from. */
+  async programs(): Promise<readonly string[]> {
+    try {
+      return (await this.deps.programs()).filter(isProgramName);
+    } catch (error) {
+      this.deps.logger.warn('The programs could not be listed', failureForLog(error));
+      return [];
+    }
+  }
+
+  private triggerRefusal(id: string, giving: boolean): WorkflowTriggerRefusal | null {
+    if (this.deps.isPrivate()) return 'private';
+    const record = isWorkflowId(id) ? this.deps.store.get(id) : null;
+    if (record === null) return 'missing';
+    if (!giving) return null;
+    if (!mayBeOffered(record.workflow)) return 'not-schedulable';
+    const kept = (one: string): boolean => this.deps.store.get(one) !== null;
+    return this.deps.triggers.hasRoom(id, kept) ? null : 'too-many';
+  }
+
+  /**
    * Gives the workflow `id` the phrase (a custom voice command, LE-06), or takes its phrase away (`null`). A phrase is kept apart from the workflow, and nothing is asked in a window: giving one runs nothing. It is
    * refused when Beekeeper reads the words as something of its own, when another workflow has them, and in a private session, which writes nothing. It is said to be done only when it is on the disk.
    */
@@ -491,20 +579,26 @@ export class WorkflowService {
   }
 
   /**
-   * The phrases and the times of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it matches nothing and
-   * offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
+   * The phrases, the times and the triggers of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it
+   * matches nothing and offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
    */
   private async forget(
     phrases: () => Promise<boolean>,
     times: () => Promise<boolean>,
+    triggers: () => Promise<boolean>,
   ): Promise<boolean> {
     const gone = await this.attempt(phrases, 'phrase');
     await this.attempt(times, 'time');
+    await this.attempt(triggers, 'trigger');
     this.deps.offers.set(this.deps.schedules.all());
+    this.deps.armTriggers();
     return gone;
   }
 
-  private async attempt(remove: () => Promise<boolean>, what: 'phrase' | 'time'): Promise<boolean> {
+  private async attempt(
+    remove: () => Promise<boolean>,
+    what: 'phrase' | 'time' | 'trigger',
+  ): Promise<boolean> {
     try {
       return await remove();
     } catch (error) {
@@ -737,6 +831,7 @@ export class WorkflowService {
         const gone = await this.forget(
           () => this.deps.phrases.remove(id),
           () => this.deps.schedules.remove(id),
+          () => this.deps.triggers.remove(id),
         );
         return gone ? answer : refused('phrase-kept');
       },
@@ -762,6 +857,7 @@ export class WorkflowService {
         const gone = await this.forget(
           () => this.deps.phrases.clear(),
           () => this.deps.schedules.clear(),
+          () => this.deps.triggers.clear(),
         );
         return gone ? answer : refused('phrase-kept');
       },
