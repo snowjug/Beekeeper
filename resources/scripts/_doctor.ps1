@@ -248,10 +248,11 @@ function ConvertFrom-HexText {
 # to be told apart and are never printed.
 
 # What kind of connection a network adapter makes, from the name of its type (System.Net.NetworkInformation.NetworkInterfaceType) and its description: "wifi", "ethernet",
-# "other" (a mobile modem), or $null for what is no real adapter of this PC (a loopback, a tunnel, a virtual switch, a Bluetooth link, a link of a VPN).
+# "other" (a mobile modem), or $null for what is no real adapter of this PC (a loopback, a tunnel, a virtual switch, a Bluetooth link, a link of a VPN). The card of a virtual
+# machine ("Microsoft Hyper-V Network Adapter", in Hyper-V and Azure) is its one real card: the host's virtual switches say "virtual" (or "vEthernet").
 function Get-AdapterKind {
   param([string]$Type, [string]$Description)
-  if ([System.Text.RegularExpressions.Regex]::IsMatch($Description, 'virtual|vmware|virtualbox|hyper-v|vethernet|tap-windows|\btap\b|tunnel|wintun|wireguard|vpn|bluetooth|loopback|npcap|pseudo|miniport|teredo|isatap|6to4|docker|wsl', 'IgnoreCase')) { return $null }
+  if ([System.Text.RegularExpressions.Regex]::IsMatch($Description, 'virtual|vmware|virtualbox|vethernet|tap-windows|\btap\b|tunnel|wintun|wireguard|vpn|bluetooth|loopback|npcap|pseudo|miniport|teredo|isatap|6to4|docker|wsl', 'IgnoreCase')) { return $null }
   if ($Type -eq 'Wireless80211') { return 'wifi' }
   if ($Type -eq 'Ethernet' -or $Type -eq 'GigabitEthernet' -or $Type -eq 'FastEthernetT' -or $Type -eq 'FastEthernetFx' -or $Type -eq 'Ethernet3Megabit') { return 'ethernet' }
   if ($Type -eq 'Wwanpp' -or $Type -eq 'Wwanpp2' -or $Type -eq 'Wman') { return 'other' }
