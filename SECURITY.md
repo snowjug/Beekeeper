@@ -907,6 +907,13 @@ architecture is built around "renderers cannot do anything the main process has 
   (`check_services` is in `QUEEN_ONLY_TOOLS`); nothing is offered, because the doctor starts, stops and changes no service, and nothing is sent. **What this does not promise:** the deadline cannot interrupt a
   `Get-WinEvent` that blocks (the time limit of the runner is the last wall); a record that anyone who may write to the System log wrote under the name of a service of the table would be told as a record of that service;
   which value of each record holds the name has been taken from the public descriptions of the records and has not been checked on Windows; and a service is told as it was at the look.
+- **The check of the crashed programs reads two records of the Application log, and of each only a name and a code.** `resources/scripts/doctor-crashes.ps1` asks the Application log once for each of two records
+  (`Application Error` 1000 and `Application Hang` 1002), at the levels critical, error and warning, for the last 7 days, the newest 1000 of each, and keeps of a record the first value (the name of the file of the
+  program, only when it is a plain name: a path or anything else is told as no name) and, of a crash, the seventh (the code of the exception, only when it is eight hex digits). The other values (paths, versions,
+  modules) are in the record that the script holds while it reads it and are never printed, and no rendered text is read. **Any program can write to the Application log**, and it holds the crashes of every program and
+  account of the PC, so a name from it is data: it is inside the reply that the model is told as data, nothing is offered from it, and the words say that it is what Windows recorded in the past. The tool `check_crashes`
+  takes no argument, is the same step kind (`system.inspect`) and permission as the other looks of the doctor, the Queen's alone, and what it told is forgotten as theirs is. **What this does not promise:** which value
+  of each record holds what has been taken from the public descriptions of the records and has not been checked on Windows.
 - **The screen engine is a program from outside, so it is pinned, checked and kept on a short leash.** Working the
   screen is done by DeskDive (open source, MIT or Apache-2.0), which you download once from its own GitHub release. The
   version and two SHA-256 sums (of the archive and of the program inside it) are part of Beekeeper: a download that

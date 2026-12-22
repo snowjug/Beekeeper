@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { wantsAction } from '@shared/hive/intent';
 import {
   asksWhatUses,
+  wantsCrashes,
   wantsDoctor,
   wantsErrorExplained,
   wantsEvents,
@@ -531,6 +532,34 @@ describe('a request to be told what an error code means', () => {
     const text = random.text(0, 60, TROUBLE);
     expect(() => wantsErrorExplained(text)).not.toThrow();
     expect(typeof wantsErrorExplained(text)).toBe('boolean');
+  });
+});
+
+// DO-05: programs that crash or freeze, asked about outright.
+describe('a request about programs that crash or freeze', () => {
+  it.each([
+    'chrome keeps crashing',
+    'why does word keep closing',
+    'my games are freezing',
+    'which programs crashed',
+    'outlook is not responding',
+    'my browser closes by itself',
+    'check for crashed apps',
+    'what apps keep crashing',
+  ])('is for the doctor: %s', (text) => {
+    expect(wantsCrashes(text)).toBe(true);
+    expect(wantsDoctor(text)).toBe(true);
+  });
+
+  it.each([
+    'my phone apps keep crashing',
+    'the stock market keeps crashing',
+    'why does the shop keep closing early',
+    'sign up for the crash course in excel',
+    'open chrome',
+    'close the word document',
+  ])('is not about crashes: %s', (text) => {
+    expect(wantsCrashes(text)).toBe(false);
   });
 });
 

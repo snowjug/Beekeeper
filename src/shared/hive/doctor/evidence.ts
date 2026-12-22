@@ -11,6 +11,7 @@ export const RECORD_KINDS = [
   'startup',
   'service',
   'event',
+  'crash',
   'network',
   'probe',
 ] as const;

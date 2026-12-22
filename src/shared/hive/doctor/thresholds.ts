@@ -82,4 +82,9 @@ export const THRESHOLDS = {
    * write two records).
    */
   services: { windowDays: 7, maxPerId: 1000, problemDays: 3 },
+  /**
+   * The programs that crashed or stopped responding (DO-05), over the last days: a program is told when it did so this many times (a warning), or on this many different days (a
+   * problem), and all of them together when there are this many.
+   */
+  crashes: { windowDays: 7, maxPerId: 1000, times: 3, problemDays: 3, many: 20 },
 } as const;
