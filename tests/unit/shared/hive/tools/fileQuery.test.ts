@@ -132,6 +132,22 @@ describe('when a request says that a file changed', () => {
     expect(query.modifiedBefore, 'before').toBe(before);
   });
 
+  it.each<[string, number | undefined, number | undefined]>([
+    // Phrases that contradict each other never leave a range with nothing in it: the date that is named wins over the phrase counted from today.
+    ['photos from last week before 2024', undefined, day(2024, 1, 1)],
+    ['photos find last *.xlsx between last huge month before 2024', undefined, day(2024, 1, 1)],
+    ['photos find before 2024 large since in last week', undefined, day(2024, 1, 1)],
+    ['files older than 2 years from march', day(2026, 3, 1), day(2026, 4, 1)],
+    ['pdfs from last month since 2027', day(2027, 1, 1), undefined],
+    ['files older than 90 days from yesterday', day(2026, 11, 9), day(2026, 11, 10)],
+    // "recent" is the vaguest of them: it gives way to a date that it contradicts.
+    ['recent photos from march', day(2026, 3, 1), day(2026, 4, 1)],
+  ])('"%s" asks for a range that holds something', (text, after, before) => {
+    const query = parse(text);
+    expect(query.modifiedAfter, 'after').toBe(after);
+    expect(query.modifiedBefore, 'before').toBe(before);
+  });
+
   it('keeps the words of the date out of the name', () => {
     expect(parse('invoice from last month').words).toEqual(['invoice']);
     expect(parse('invoice march 2025').words).toEqual(['invoice']);
@@ -407,6 +423,10 @@ describe('a request that is given filters as well as words', () => {
     expect(
       refineFileQuery(parse('budget from last year'), { changedAfter: '2026-11-02' }).modifiedAfter,
     ).toBe(day(2026, 11, 2));
+    // Also the other end of the range, when the filters leave nothing between it and what they ask.
+    expect(
+      refineFileQuery(parse('budget before 2023'), { changedAfter: '2026-11-02' }).modifiedBefore,
+    ).toBeUndefined();
   });
 
   it.each(['2026-02-31', '2026-13-01', 'yesterday', '', '2026-1-1', '20261102'])(

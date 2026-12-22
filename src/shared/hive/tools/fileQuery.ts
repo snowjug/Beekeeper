@@ -79,9 +79,12 @@ export function refineFileQuery(query: FileQuery, filters: FileFilters): FileQue
   }
   if (filters.folder !== undefined) refined.root = filters.folder;
   const after = startOfWrittenDay(filters.changedAfter);
-  if (after !== undefined) refined.modifiedAfter = after;
   const before = startOfWrittenDay(filters.changedBefore);
-  if (before !== undefined) refined.modifiedBefore = before;
+  // As a whole: a filter replaces a bound of the words that would leave nothing between them.
+  takeSpan(refined, {
+    ...(after === undefined ? {} : { after }),
+    ...(before === undefined ? {} : { before }),
+  });
   if (filters.largerThanMB !== undefined) refined.minBytes = Math.round(filters.largerThanMB * MB);
   if (filters.smallerThanMB !== undefined) {
     refined.maxBytes = Math.round(filters.smallerThanMB * MB);
@@ -462,11 +465,23 @@ function sizes(query: FileQuery): Take {
   };
 }
 
+/**
+ * Takes what a phrase of time covers. When it would leave no moment between the two ends (it contradicts a phrase that was read before it), it replaces
+ * what was known. The phrases that count from today are read before those that name a month or a year, so a date that is named wins over "last week".
+ */
+function takeSpan(query: FileQuery, found: Span): void {
+  const after = found.after ?? query.modifiedAfter;
+  const before = found.before ?? query.modifiedBefore;
+  if (after !== undefined && before !== undefined && after >= before) {
+    delete query.modifiedAfter;
+    delete query.modifiedBefore;
+  }
+  if (found.after !== undefined) query.modifiedAfter = found.after;
+  if (found.before !== undefined) query.modifiedBefore = found.before;
+}
+
 function times(query: FileQuery, now: Date): Take {
-  const set = (found: Span): void => {
-    if (found.after !== undefined) query.modifiedAfter = found.after;
-    if (found.before !== undefined) query.modifiedBefore = found.before;
-  };
+  const set = (found: Span): void => takeSpan(query, found);
   return (text) => {
     let rest = text;
     const counted = new RegExp(
@@ -517,7 +532,9 @@ function times(query: FileQuery, now: Date): Take {
     }
     const recent = /\b(?:recent|recently)\b/.exec(rest);
     if (recent !== null) {
-      set({ after: ago(now, 7, 'day') });
+      const after = ago(now, 7, 'day');
+      // The vaguest of them all: it gives way to a date that it contradicts, though it is read last.
+      if (query.modifiedBefore === undefined || after < query.modifiedBefore) set({ after });
       rest = cut(rest, recent);
     }
     return rest;
