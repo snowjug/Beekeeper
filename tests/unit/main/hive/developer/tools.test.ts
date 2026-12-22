@@ -821,17 +821,41 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(outcome.observation).toContain('after');
   });
 
-  // c-wire 222109 F1: the first line of a key that comes before the end that is shown was cut off before the key was looked for.
-  it('hides a private key whose first line comes before the end of the output that is shown', async () => {
-    const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
-    const key = [header('BEGIN'), ...Array<string>(510).fill('Abcd'), header('END')];
+  // c-wire 222109 F1, c-sec 223730 F1: a key that begins before the end that is shown, short lines or long, with its first line cut off too.
+  it.each([
+    ['of short lines', 'Abcd', true],
+    ['of long lines', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(2), true],
+    ['whose first line was cut off', 'MIIEvQIBADANBgkqhkiG9w0BAQEFAASC'.repeat(2), false],
+  ])(
+    'hides a private key %s before the end of the output that is shown',
+    async (_what, line, begins) => {
+      const header = (end: string) => `-----${end} ${'PRIVATE'} KEY-----`;
+      const key = [
+        ...(begins ? [header('BEGIN')] : []),
+        ...Array<string>(510).fill(line),
+        header('END'),
+      ];
+      const w = testing(
+        { guardian: { hideSecrets: true } },
+        { ok: true, code: 0, output: [...key, 'done'].join('\n'), cut: false, timedOut: false },
+      );
+      const outcome = await runTests(w);
+      expect(outcome.observation).not.toContain(line.slice(0, 4));
+      expect(outcome.observation).toContain('done');
+    },
+  );
+
+  // c-cor 224207 F1: the whole output masked first hid a part of a card number that stood over lines, and its first digits were shown.
+  it('hides each part of a card number over lines that one line of looks like another number', async () => {
+    const output = 'before\n4242\n4242 4242 4242\nafter';
     const w = testing(
       { guardian: { hideSecrets: true } },
-      { ok: true, code: 0, output: [...key, 'done'].join('\n'), cut: false, timedOut: false },
+      { ok: true, code: 0, output, cut: false, timedOut: false },
     );
     const outcome = await runTests(w);
-    expect(outcome.observation).not.toContain('Abcd');
-    expect(outcome.observation).toContain('done');
+    expect(outcome.observation).not.toContain('4242');
+    expect(outcome.observation).toContain('before');
+    expect(outcome.observation).toContain('after');
   });
 
   it('lists the files that the task changed, which the command may run', async () => {

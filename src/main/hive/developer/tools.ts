@@ -75,13 +75,10 @@ const SHOWN_LINES = 500;
 /** The end of what a command wrote, as it is told: with what is hidden from tasks hidden while the user asked for that, also where a number runs over lines. */
 function shownOutput(output: string, hiding: boolean): { text: string; cut: boolean } {
   const lines = readable(output).split('\n').map(stripHidden);
-  // Over all of it first: a value that begins before the end that is shown, as a private key does, is hidden in that end too.
-  const hidden = hiding
-    ? hideSensitive(lines.join('\n'), { keepLines: true }).text.split('\n')
-    : lines;
-  const recent = hidden.slice(-(SHOWN_LINES + MOST_LINES));
-  const told = hiding ? hideLines(recent) : recent;
-  const tail = tailOf(told.slice(-SHOWN_LINES).join('\n'), RUN_SHOWN_CHARS);
+  // A few lines before those that are shown are looked at with them, for a value that begins there and runs over lines.
+  const from = Math.max(0, lines.length - (SHOWN_LINES + MOST_LINES));
+  const recent = hiding ? hideLines(lines, from) : lines.slice(from);
+  const tail = tailOf(recent.slice(-SHOWN_LINES).join('\n'), RUN_SHOWN_CHARS);
   return { text: tail.text, cut: tail.cut || lines.length > SHOWN_LINES };
 }
 
