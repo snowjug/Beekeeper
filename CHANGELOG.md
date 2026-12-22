@@ -475,6 +475,8 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
   findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+- **The PC doctor remembers what helped (ME-06).** When closing a program that you allowed was measured to help, and **Remember what the doctor finds** is on, Beekeeper notes its name with that day, and a later
+  check that finds the same problem says that it got better after that program was closed. Settings > Doctor lists it and forgets it with the rest. A change of a startup entry cannot be measured, so is not noted.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
   Windows and the time since it started, read again every two seconds while the page is open, and **Check now**, which runs the same check as a task's and lists what looks wrong with the figures, without
   offering to change anything. Nothing is kept or sent. It is refused when Guardian's permission for what runs on this PC is Never. Also fixed: the check of the processor said that no program stands out when

@@ -2199,6 +2199,9 @@ programs to use most of the memory.
 3. Turn on a private session, ask again: nothing is said of earlier days, the page says that nothing is shown, and after the session the count has not moved.
 4. Press **Forget**, then **Yes, forget it**: "Nothing yet". Ask again: nothing is said of earlier days.
 5. Turn the switch off: the list stays until forgotten, nothing new is noted and nothing is said.
+6. **What helped (ME-06).** With the switch on, fill the memory with one program that you may close (a browser with many tabs), ask `my pc is slow, check it and fix it`, and say yes to closing it. When it says that the
+   memory in use came down and the task has ended, the page lists "What helped: memory almost full" with the program's name. Open the program again with as many tabs and ask `my pc is slow` (the next day): the answer
+   says "Before, it got better after <program> was closed (yesterday)". A fix that changed nothing, or one in a private session, is not listed.
 
 ## HiveGuardian
 
