@@ -124,7 +124,7 @@ export async function makeOrganizePlan(
         const usable =
           facts.kind === 'folder' &&
           !unseen &&
-          (await folderStaysInside(ops, env.places, root, rootReal, path));
+          (await folderStaysInside(ops, env.places, root, rootReal, path, true));
         const content = usable ? await ops.names(path) : null;
         place = {
           exists: true,
