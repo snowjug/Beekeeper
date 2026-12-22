@@ -43,7 +43,7 @@ describe.skipIf(!enabled)('the kind of a drive, on letters that SUBST makes', ()
     rmSync(folder, { recursive: true, force: true });
   });
 
-  it('is local for the disk of this PC and for a letter that stands for a folder of it', async () => {
+  it('[DR-03] is local for the disk of this PC and for a letter that stands for a folder of it', async () => {
     const port = createLazyDrivePort();
     const drive = subst(folder);
     expect(drive).not.toBeNull();
@@ -51,7 +51,7 @@ describe.skipIf(!enabled)('the kind of a drive, on letters that SUBST makes', ()
     expect(await port.kindOf(drive as string)).toBe('local');
   });
 
-  it('is remote for a letter that stands for a share: here the administrative share of this PC', async ({
+  it('[DR-03] is remote for a letter that stands for a share: here the administrative share of this PC', async ({
     skip,
   }) => {
     const drive = subst(`\\\\localhost\\${parse(folder).root.slice(0, 1)}$`);

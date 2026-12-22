@@ -214,9 +214,10 @@ architecture is built around "renderers cannot do anything the main process has 
 - **The kept conversation (LV-14, off by default) holds no words, is made anew from memory, and is brought back only when it says what came last.** With Settings > Privacy > Keep the last conversation after a
   restart, `userData\context` is a sealed document (the memory's cipher and writes) of history ids, times, command ids and, for the weather, the question, place and day. It is written whole from the turns in memory
   after every change of them, and erased (the key first, so that what stays cannot be opened; an empty document if it cannot be removed) by a private session, a clear, either switch, a write that fails and a
-  newest turn that may not be kept. Before each erase a file of its own beside the folder (`context.erase`) is given a new random token, which every document written after it carries. While that mark is there and the
-  document does not carry its token (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the mark cannot
-  be read. A mark that could not be taken away after the erase does not hold back a later document, which carries its token.
+  newest turn that may not be kept. Before each erase a new empty file is made beside the folder (`context.erase.<random>`), and every document written after names the marks that are there. While a mark that the
+  document does not name is there (neither way worked: another program holds the files), nothing is brought back and it is erased again, at the end of the program and at the next start; so is it when the folder cannot
+  be listed or a mark names nothing. A mark that could not be taken away after the erase does not hold back a later document, which names it, and a program that holds an older mark does not stop a new one being made.
+  (Best effort only when no new mark can be made and both ways of erasing fail.)
   At the start it is brought back only when the newest history row is its newest entry, each row must match its entry (id, command, time) and be at most 30 minutes old, the words
   come from the row, and a row that looks like it holds a secret gives no words. With the switch on those words go to the model of the next question or task, also a cloud one, as they did before the restart; the
   switch says so. A program that edits `history.json` can change the words of a kept row, which reach a model's context, as editing the standing instructions in `settings.json` already can. (`src/main/hive/extras/context`.)
@@ -263,7 +264,7 @@ architecture is built around "renderers cannot do anything the main process has 
   step left it, holds the undo to read-only mode, to the protected places, to the audit log and to the emergency stop, and never puts a change back twice. A stop, or a private session that begins, ends what is
   being put back: the register begins no change after the one that was stopped (for a private session the service ends the series by the signal that it gave the register), so that no change after either is put
   back (the page says how many were put back before it). The register keeps nothing on the disk, so a restart forgets it all and the row has no button then, and says nothing of it. No tool of a model calls it; the service does
-  it whatever the switch of the workflows says (the page shows the row only while the switch is on), and it is refused in a private session. Every step passes the same gate as any task's step, under the
+  it whatever the switch of the workflows says (with the switch off the page keeps the rows, with **Undo…** and **Delete** and without what runs or exports them), and it is refused in a private session. Every step passes the same gate as any task's step, under the
   ceiling of its workflow (a step that did not work and that can be done twice without doing anything twice, such as setting the volume to a value, is tried once more, through the same gate); the audit log says the id of the workflow and "Workflow step 3: set_volume", and the history of the runs (off until you turn it on, never in
   a private session) is the id and the digest of the workflow, when the run began, how long it took, how it ended and how each step went, in words of closed lists,
   and ids, and nothing that a step said or was given. A step is only one of a list of fifteen tools (an app, a site, a search, a video, a page of Windows Settings, the
@@ -843,16 +844,19 @@ architecture is built around "renderers cannot do anything the main process has 
   is put in place with one call of Windows: over the file with `ReplaceFileW` (which keeps its permissions, attributes and other streams), a new file only where nothing is; the task's stop, read-only mode and
   the switches are looked at again right before that call, and a change that cannot be made leaves the file as it was (should Windows leave it under another name and it cannot be moved back, the answer says so
   and what that name is like). After the call, the file that was there is compared with the one the user was shown, and the new one with the text they were shown: where another program saved the file, or
-  changed the new text, in the instant before the call, the change is undone and what that program wrote is kept beside it (never removed). A file that Beekeeper keeps for this (`.bk-write-…`,
+  changed the new text, in the instant before the call, the change is undone and what that program wrote is kept beside it (never removed; a new file that cannot be read back and cannot be moved aside stays, and
+  the answer says so). The file of before is removed only through a handle that no program can write through meanwhile: where another program has it open to write, it stays, and the answer names it. A file
+  that Beekeeper keeps for this (`.bk-write-…`,
   `.bk-old-…`) is never listed, searched or read. The question says when the file can run as
   a program. What it does not do: the list of secret names is a list (a secret in a file with an ordinary name is read, and hidden only when it has a shape that the masking knows); and the look at a file and
   the reading of it are not one act, so a program on this PC that keeps changing the folder in step with a read could slip another file in between the checks (such a program runs as you and can read that file itself).
 - **The test command of the project runs your code (AG-07c).** A **Test command** (Settings > AI, under the project folder; empty, so off, until you type one) is the only thing that a task can have run:
   `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
-  folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked. It is run as
+  folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked, or if the folder
+  has become a link since. It is run as
   you would type it (`cmd /d /s /c`), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray) or passes 5 minutes; if it
   cannot be held, it is not run. Windows is told not to look for a program in the folder (`NoDefaultCurrentDirectoryInExePath`, so that a planted `npm.cmd` is not run), the variables whose names say that they
-  hold keys, tokens or passwords are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
+  hold keys, tokens or passwords, and those whose values carry a password (an address with one, a connection string), are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
   the code it runs have your rights, files that it loads may have been changed by others, and a program that asks Windows to start it outside the job (a service, a scheduled task) is not ended.
 - **A plug-in is a list of addresses, approved in a window of Windows (AG-17).** With **Let tasks use plug-ins** on (Settings > AI, off until you switch it on) a task may call the tools of the plug-ins that you
   approved: no code of a plug-in runs. A `plugin.json` names at most four public https hosts and, for each tool, one address with places for checked, percent-encoded values; anything else, text that reads like

@@ -108,13 +108,14 @@ export function restoredFrom(
   return found.sort((a, b) => b.place - a.place).map(({ kept, row }) => toTurn(kept, row));
 }
 
-/** What outlives the program of an erase that is owed: a mark beside the folder of the document, for one that cannot be changed now. */
+/** What outlives the program of the erases that are owed: marks beside the folder of the document, which a program that holds its files does not hold. */
 export interface OwedMark {
-  /** Owes the erase of the document that there is now. What is written from now on carries the token. */
+  /** Owes the erase of the document that there is now, in a mark of its own: what is written from now on names it. */
   set(token: string): void;
+  /** Takes away every mark that can be taken away, and throws when one cannot. */
   clear(): void;
-  /** The token of the mark ('' when it cannot be read), or null when no erase is owed. */
-  read(): string | null;
+  /** The tokens of the marks ('' for one that names none), or null when no erase is owed. */
+  read(): readonly string[] | null;
 }
 
 export interface ContextKeeperDeps {
@@ -170,13 +171,15 @@ export class ContextKeeper {
   }
 
   /**
-   * Whether the erase that a mark owes is of this document. One that carries the token of the mark was written after the
-   * erase was asked for: the mark could not be taken away when the older one was erased, and is taken away now.
+   * Whether an erase that is marked is of this document. One that names every mark there is was written after each of those
+   * erases was asked for: the marks could not be taken away then, and are taken away now.
    */
   private owedFor(view: SealedView<ContextFile>): boolean {
-    const token = this.deps.mark.read();
-    if (token === null) return false;
-    const newer = token !== '' && view.state === 'ready' && view.value.after === token;
+    const tokens = this.deps.mark.read();
+    if (tokens === null) return false;
+    const newer =
+      view.state === 'ready' &&
+      tokens.every((token) => token !== '' && view.value.after?.includes(token) === true);
     if (newer) this.forgetOwed();
     return !newer;
   }
@@ -239,13 +242,15 @@ export class ContextKeeper {
 
   private write(): Promise<SealedResult<undefined>> {
     return this.deps.store.record(() => {
-      const after = this.deps.mark.read();
+      const after = (this.deps.mark.read() ?? [])
+        .filter((token) => token !== '')
+        .slice(0, CONTEXT_LIMITS.marks);
       return {
         kind: 'write',
         next: {
           version: CONTEXT_FILE_VERSION,
           turns: keptOf(this.deps.turns()),
-          ...(after ? { after } : {}),
+          ...(after.length === 0 ? {} : { after }),
         },
         result: undefined,
       };

@@ -64,6 +64,8 @@ const CHANGE_OFF_MESSAGE =
   'The project folder, or changing files of it, was switched off or changed while this step was waiting, so nothing was changed.';
 const RUN_OFF_MESSAGE =
   'The project folder or its test command was switched off or changed, or read-only mode was switched on, while this step was waiting, so nothing was run.';
+const RUN_UNREAD_MESSAGE =
+  'The test command ran, but reading the project was switched off (or the folder changed) meanwhile, so nothing of what it wrote is given.';
 
 /** The most files that a question about a run lists, of those that its task changed. */
 const LISTED_CHANGES = 90;
@@ -166,6 +168,8 @@ export function describeRefusal(reason: ProjectReason): string {
       return 'The file could not be changed, and Windows left it under another name beside it, which begins with .bk-old- and ends with .tmp: rename that file back, it holds the text as it was.';
     case 'conflict':
       return 'Another program wrote to that file while it was being changed, so the change was not made. What that program wrote is kept beside it, in a file whose name begins with .bk- and ends with .tmp: tell the user.';
+    case 'unchecked':
+      return 'A new file was made, but it could not be checked and could not be moved aside, so it may not hold what was asked. Tell the user to open it and see before using it.';
     case 'scratch':
       return 'That is a file that Beekeeper keeps while it changes another, so it is not read.';
     case 'not-allowed':
@@ -585,7 +589,7 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     const left =
       result.left === undefined
         ? ''
-        : ` The text from before could not be removed: it is beside the file as ${result.left}, which the user can delete.`;
+        : ` The file from before is still beside it as ${result.left}: it could not be removed, or another program has it open and may still save into it. Tell the user to look at it before deleting it.`;
     return {
       cards: [textOf(ctx, `${done(result.path)}${left}`)],
       sensitive: 'project-files',
@@ -613,11 +617,13 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
       signal: ctx.signal,
       timeoutMs: RUN_TIMEOUT_MS,
       maxBytes: RUN_KEPT_BYTES,
-      proceed: allowed,
+      proceed: () => allowed() && deps.reader.inPlace(root),
     });
     if (!result.ok) {
       return refused(result.reason === 'held' ? RUN_OFF_MESSAGE : NOT_RUN[result.reason]);
     }
+    // What it wrote is of the project: it goes to the model only while the project may still be read.
+    if (!still(root)) return refused(RUN_UNREAD_MESSAGE);
     const written = tailOf(hide()(readable(result.output)), RUN_SHOWN_CHARS);
     return {
       cards: [textOf(ctx, renderRun(command, result, written.text, written.cut || result.cut))],

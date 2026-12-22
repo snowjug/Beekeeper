@@ -114,6 +114,23 @@ describe('app.ts and the clipboard history', () => {
   });
 });
 
+describe('app.ts and pasting into other apps (c-wire 182015 F2)', () => {
+  it('gives the engine the windows, keys and rules of this PC, and holds the bar while a selection is copied', () => {
+    const given = properties(toolsDeps('transfer'));
+    expect(given['pasteKeys']).toBe('(guard) => pasteTarget.pasteKeys(guard)');
+    expect(given['copyKeys']).toBe('(guard) => pasteTarget.copyKeys(guard)');
+    expect(given['holdBar']).toBe('() => assistant.holdBlur()');
+    expect(given['programsOfName']).toBe('programsOfKnownApp');
+    expect(given['mayPaste']).toMatch(/^pasteRules\(/);
+    expect(given['audit']).toMatch(/^transferAudit\(/);
+    // The module that tells a window's class and elevation is loaded before the windows are listed.
+    expect(given['windows']).toContain('await pasteTarget.ready();');
+    expect(given['windows']).toContain('pasteTarget.classOf(window)');
+    expect(given['windows']).toContain('pasteTarget.blocksInput(window)');
+    expect(callsOf('createLazyPasteTarget')).toHaveLength(1);
+  });
+});
+
 describe('app.ts and arranging windows', () => {
   it('gives it the probe that sees the windows, the placer that moves them, the monitors of Electron and its own process', () => {
     const given = properties(toolsDeps('windows'));

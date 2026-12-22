@@ -89,7 +89,11 @@ export function ProjectFolderRows() {
           below={
             <>
               {kept.notice}
-              {refused === null ? null : <InlineNotice tone="warning">{refused}</InlineNotice>}
+              {refused === null ? null : (
+                <InlineNotice tone="warning" live>
+                  {refused}
+                </InlineNotice>
+              )}
             </>
           }
         >
@@ -117,7 +121,7 @@ export function ProjectFolderRows() {
       {(ai.agentDeveloper && folder !== '') || testing.notice ? (
         <SettingRow
           label="Test command"
-          description="What runs the tests of the folder, such as npm test or python -m pytest. A task may then ask to run it: Beekeeper shows it in a window of Windows and, only when you allow it, runs it in the folder as you would in a terminal. It runs the code of the project with your rights, so allow it only for code that you trust. Variables whose names say that they hold keys, tokens or passwords are not given to it, and the models read what it writes, as they read a file. Empty: nothing is run."
+          description="What runs the tests of the folder, such as npm test or python -m pytest. A task may then ask to run it: Beekeeper shows it in a window of Windows and, only when you allow it, runs it in the folder as you would in a terminal. It runs the code of the project with your rights, so allow it only for code that you trust. Variables whose names say that they hold keys, tokens or passwords, or whose values carry a password, are not given to it, and the models read what it writes, as they read a file. Empty: nothing is run."
           below={testing.notice}
         >
           <TextField

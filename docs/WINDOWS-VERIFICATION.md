@@ -1194,9 +1194,9 @@ follow-ups of the other steps need the real service and folders. `npm run verify
 8. With the switch on, hold the kept file open so that it cannot be replaced (in PowerShell:
    `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context\memory.bin", 'Open', 'Read', 'None')`), ask something, and open Settings > Privacy: under the switch it says that Beekeeper could not keep the last
    conversation. Let go (`$f.Close()`), ask something, open the page again: the warning is gone.
-9. With the switch on, ask something, then keep the erase mark from being removed (in PowerShell:
-   `$f = [IO.File]::Open("$env:APPDATA\Beekeeper\context.erase", 'OpenOrCreate', 'Read', 'ReadWrite')`), start a private session and end it, ask `weather in Paris`, quit from the tray, start again and ask
-   `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
+9. With the switch on, ask something, then hold a mark so that it cannot be removed (in PowerShell:
+   `$m = "$env:APPDATA\Beekeeper\context.erase.test"; New-Item -ItemType File -Force $m | Out-Null; $f = [IO.File]::Open($m, 'Open', 'Read', 'ReadWrite')`), start a private session and end it, ask
+   `weather in Paris`, quit from the tray, start again and ask `and tomorrow?`: the weather of Paris tomorrow, although the mark could not be removed. Let go with `$f.Close()`.
 
 ## HiveMemory
 
@@ -1687,6 +1687,9 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
    whatever you do in it afterwards, **no file is written** (look at the folder), and the page says nothing. Do the same with the open window, and then with the switch turned off from the tray: no file is read, no window of
    confirmation opens, and nothing is kept.
 9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
+10. **A network share** (a test share that you may write to, `\\<test-server>\<share>`; `npm run verify:windows` does the writing and the reading of an export over this PC's own `C$` share): export to it, naming the file `\\<test-server>\<share>\start.workflow.json` in the save window. The file is on the share, and `Get-SmbConnection` shows the connection to
+    the server: the file went over the network, as `PRIVACY.md` says. Map the share (`net use Z: \\<test-server>\<share>`), export to `Z:\` and import that file: both work, and again the server sees this PC. Begin a private session and export to the share once more: it is written there
+    too. None of this has been seen on Windows.
 
 ### LE-13: A workflow with values
 
@@ -2788,12 +2791,14 @@ you take yourself.
    is not. Move Notepad over half of the password manager, or over all of it: the whole of the password manager's place is black, what Notepad shows of it too (a window above may be see-through). Capture with
    the Capture Studio hotkey and with Circle to Search: the same. Set a rule "never" for `beekeeper.exe` and take a screenshot with Settings open: it is black too. On a display at 150 % scaling the black area
    lines up with the window (note any pixels of the window that show at its edges or corners), and on a second monitor a window on the first one paints nothing. Switch the switch off: the picture is as the
-   screen is.
+   screen is. `npm run verify:windows` checks, with a window of its own, that the real probe finds a window of a program that is never captured and that it is blacked out where it is; the pictures of Electron are not
+   made there.
 
 ### GU-07: Password and sensitive information protection
 
 Do this with **Plan tasks** on and a model that can use tools (see "HiveDrive: tasks of the Queen"). The check is of what a task is
-told, which a model may or may not repeat: the audit log (Settings > Guardian > Audit log, **Refresh**) is what shows it.
+told, which a model may or may not repeat: the audit log (Settings > Guardian > Audit log, **Refresh**) is what shows it. `npm run verify:windows` checks that the card numbers that a window of its own holds are
+hidden in what is read of it through UI Automation; the pictures and the models are checked by the steps below.
 
 1. In Settings > Guardian, the group **What agents read** has **Hide passwords and card numbers from tasks**, off. Type
    `take a note my card is 4111 1111 1111 1111 and the password: hunter2`. The note is saved.
@@ -3296,11 +3301,11 @@ and one that is marked as private is not (the model is a stand-in), and the end-
 
 1. Copy a rude sentence in Notepad and keep Notepad open. Type `make what I copied more polite`: a card "Rewritten to be polite" shows the new wording as plain text, and under it "By …, on this PC. Your clipboard is unchanged." Paste in Notepad: it is still your sentence. Press the card's Copy button and paste: it is the new wording.
 2. `translate my clipboard into Hindi`, `fix the grammar of my clipboard` and `summarize my clipboard` each give a card of their own. `translate my clipboard` asks which language; `translate my clipboard into Klingon` says that it cannot, and names the languages. Say `copy that` right after an answer: the clipboard holds the answer. History holds your words and that it was done, nothing of the text or the answer.
-3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history`, then `translate clipboard item 2 into French` and `summarize item 1`: each card is about that item. `summarize item 1` without the list shown just before is not taken for this.
+3. With **Remember what I copy** on and a few copies kept, type `show my clipboard history` and then `summarize item 1`: the card is about the first item of the list. Then `translate clipboard item 2 into French`: the card is about the second. A bare item number counts only right after the list was shown; after anything else, name the clipboard, as in `summarize clipboard item 1`.
 4. Left alone: copy a password with the copy button of your password manager and type `summarize my clipboard`: "That copy is left alone". Copy a key (`sk-` followed by 32 letters and digits) in Notepad and ask again: the same. Copy text in Notepad, close Notepad and ask: "I cannot tell where that was copied from" (write down if it answers instead). Copy a picture and ask: "There is no text on the clipboard".
 5. A dictation paste: copy a password with your password manager, dictate a sentence into Notepad (the paste puts your earlier copy back) and type `summarize my clipboard`: a password that looks like one is left alone. Write down what happens with a passphrase of plain words.
 6. Rewrite a sentence that holds `https://example.com`: the address is as it was, and nothing in the card can be clicked.
-7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud". With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
+7. The cloud (needs a cloud model): with **Let a cloud model read what you ask about** on and the cloud model preferred, `summarize my clipboard` asks "Send what you copied to a model in the cloud?", naming the model, the number of characters and the beginning of the text; the audit log has nothing of it before the press. Press **Send and summarize**: the answer says "in the cloud", and `copy that` then puts it on the clipboard (History says "Copied the last answer" and nothing of it). With the switch off, or with "Keep questions on this PC" on, a model on this PC answers, or the card says that the cloud one is not allowed.
 8. Read-only mode (GU-10) on: a model on this PC still answers, a cloud model is refused. In a private session (GU-14) the audit log has no words for it; otherwise it has "Giving N characters of what was copied to … on this PC" and no word of the text.
 
 ### TO-18: Cross-application content transfer

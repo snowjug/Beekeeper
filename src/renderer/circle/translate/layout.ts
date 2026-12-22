@@ -11,8 +11,6 @@ export const MAX_FONT = 40;
 const MOST_GROWTH = 4;
 /** How far from the edge of the screen the translation bar stands. */
 const BAR_OFFSET = 24;
-/** Room kept on each side of the bar for the words that it gains when pieces are left to the results. */
-const BAR_GROWTH = 120;
 const EPSILON = 0.01;
 
 /** A translation in one of the shapes that it can be drawn in, as measured. */
@@ -255,15 +253,9 @@ export function placeBar(bar: Size, boxes: readonly Rect[], viewport: Size): Bar
     .flatMap((box) => [box.y - bar.height - PAD, box.y + box.height + PAD])
     .filter((top) => top >= BAR_OFFSET && top <= bottom)
     .sort((a, b) => b - a);
+  const at = (top: number): Rect => ({ x, y: top, width: bar.width, height: bar.height });
   const free = [bottom, BAR_OFFSET, ...between].find(
-    (top) =>
-      !boxes.some((box) =>
-        rectIntersection(box, { x, y: top, width: bar.width, height: bar.height }),
-      ),
+    (top) => !boxes.some((box) => rectIntersection(box, at(top))),
   );
-  if (free !== undefined) return { top: free, band: null };
-  return {
-    top: bottom,
-    band: { x: x - BAR_GROWTH, y: bottom, width: bar.width + 2 * BAR_GROWTH, height: bar.height },
-  };
+  return free === undefined ? { top: bottom, band: at(bottom) } : { top: free, band: null };
 }

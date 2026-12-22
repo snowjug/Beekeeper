@@ -77,6 +77,13 @@ export async function makeRenamePlan(
   const digest = digestOf(request);
   // What the earlier parts of this renaming did: those files are left, and a numbering goes on after them.
   const done = doneBefore(digest);
+  let start = done.next;
+  // A move that was only planned was made when the file under the name that it was to give is its file, whether or not the selection takes that name.
+  for (const [name, { id, pending }] of done.names) {
+    if (signal.aborted) return 'stopped';
+    if (pending === null || pending <= start) continue;
+    if ((await ops.facts(win32.join(root, name)))?.id === id) start = pending;
+  }
   // What is looked at on the disk is counted in the names that the selection takes: the others cost nothing, so that a file that is asked for is found wherever its name sorts.
   let looked = 0;
   let checked = 0;
@@ -84,21 +91,26 @@ export async function makeRenamePlan(
   for (const name of [...names].sort(compareNames)) {
     if (signal.aborted) return 'stopped';
     const selected = inSelection(name, request.selection);
-    // One that has the name that an earlier part gave it costs no look either.
-    const renamedBefore = selected && done.names.has(name);
-    if (selected && !renamedBefore && checked >= env.maxLooked) {
+    // One that has a name that an earlier part gave costs no look either, unless another file has the name by now.
+    const given = selected ? done.names.get(name) : undefined;
+    if (selected && given === undefined && checked >= env.maxLooked) {
       capped = true;
       break;
     }
     looked += 1;
     if (!selected) continue;
-    if (renamedBefore) {
+    const facts = await ops.facts(win32.join(root, name));
+    // A file that was renamed is known by its identity. A move that was only planned was made when the file under the name that it was to give is its file.
+    if (facts !== null && (done.ids.has(facts.id) || given?.id === facts.id)) {
       skips.push({ name, why: 'done' });
       continue;
     }
+    if (given !== undefined && checked >= env.maxLooked) {
+      capped = true;
+      break;
+    }
     checked += 1;
-    const facts = await ops.facts(win32.join(root, name));
-    const why = facts !== null && done.ids.has(facts.id) ? 'done' : whyLeft(name, facts, now);
+    const why = whyLeft(name, facts, now);
     if (why !== null || facts === null) {
       skips.push({ name, why: why ?? 'unreadable' });
       continue;
@@ -110,7 +122,7 @@ export async function makeRenamePlan(
   const ordered = inNumberOrder(chosen, numbering?.order ?? 'name');
   const claimed = new Set<string>();
   const moves: PlanMove[] = [];
-  let next = done.next;
+  let next = start;
   for (const [index, file] of ordered.entries()) {
     if (signal.aborted) return 'stopped';
     if (moves.length >= env.maxMoves) {
@@ -118,7 +130,7 @@ export async function makeRenamePlan(
       break;
     }
     const renamed = newNameOf(file.name, request.steps, {
-      index: done.next + index,
+      index: start + index,
       modifiedAt: file.modifiedAt,
     });
     if (renamed === file.name) {
@@ -132,6 +144,7 @@ export async function makeRenamePlan(
       continue;
     }
     claimed.add(renamed.toLowerCase());
+    next = start + index + 1;
     moves.push({
       from: win32.join(root, file.name),
       to,
@@ -141,8 +154,8 @@ export async function makeRenamePlan(
         sizeBytes: file.facts.sizeBytes,
         modifiedAt: file.facts.modifiedAt,
       },
+      ...(numbering === undefined ? {} : { after: next }),
     });
-    next = done.next + index + 1;
   }
 
   return {

@@ -414,6 +414,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
             about={view.snapshot}
             onConfirm={forgetAll}
             onWithdrawn={() => setProblem(FORGET_ALL_WITHDRAWN)}
+            onDisabled={() => heading.current?.focus()}
           />
         </div>
       </>

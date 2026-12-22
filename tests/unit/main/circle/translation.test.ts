@@ -127,6 +127,40 @@ describe('what is kept from the model', () => {
     expect([...sensitivePieces(pieces, ['antidisestablish-', 'hunter2!x9', '42'])]).toEqual([0, 1]);
   });
 
+  it.each([
+    [
+      'a value broken at the end of a line, short without its hyphen',
+      'abc-',
+      'This word is abcfghijk',
+    ],
+    ['a short value with punctuation against it', '123', 'Code (123).'],
+    [
+      'a value read with quotes around it, written without them',
+      '"hunter2!x9"',
+      'Log in hunter2!x9',
+    ],
+    ['a value that ends with a mark, written with another', 'Winter2024!', 'Is it Winter2024?'],
+    ['a part of two characters broken at the end of a line', 'ab-', 'This word is abcd'],
+    ['a part of two characters broken at a line end, read with quotes', '"ab-"', 'It is abcd'],
+    ['a part of two characters broken at a line end, joined between quotes', 'ab-', 'Say "abcd".'],
+    ['a part broken after a quote, joined between quotes', '"ab-', 'Log in "abcd"'],
+    ['a part broken after a bracket, joined between brackets', '(ab-', 'Code (abcd)'],
+    ['a value with a hyphen that the overlay took out', 'correct-horse', 'Say correcthorse now'],
+    ['a value broken at its hyphen before a capital', 'Correct-Horse', 'Say Correct- Horse now'],
+    ['a value of two characters between marks', '42', 'Room (42)'],
+    ['a value of three characters inside a longer word', '123', 'CVV123'],
+  ])('is %s (c-adv 190728, c-sec 192018, c-cor 192358)', (_what, secret, piece) => {
+    expect([...sensitivePieces([piece, 'Open the file'], [secret])]).toEqual([0]);
+  });
+
+  it.each([
+    ['a hyphenated value split between two pieces', ['correct-', 'horse'], [0, 1]],
+    ['a value split over narrow pieces', ['Open', 'cor', 'rect-ho', 'rse here', 'Save'], [1, 2, 3]],
+    ['only the piece that holds all of it', ['Open', 'correct-horse', 'Save'], [1]],
+  ])('is %s (VI-01)', (_name, pieces, held) => {
+    expect([...sensitivePieces(pieces, ['correct-horse'])].sort()).toEqual(held);
+  });
+
   it('is every line of a long key block that was read whole before', () => {
     const [begin, end] = ['BEGIN', 'END'].map((word) => `-----${word} PRIVATE ${'KEY'}-----`);
     const body = (tail: string) => `MIIEvQIBADANBgkqhkiG9w0BAQEFAASCBKcwggSjAgEA${tail}`;

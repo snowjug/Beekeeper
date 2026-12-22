@@ -131,6 +131,21 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
   let known: Buffer | null = null;
   let queue: Promise<void> = Promise.resolve();
   let failed = false;
+  /**
+   * A copy of the file under another name may be there that the key in use opens: one that an erase could not remove, one that a write that failed made, or one that an earlier run left. Until it is
+   * gone, no write is said to leave the disk with what was written and no more. A key made anew opens none of them.
+   */
+  let leftBehind = false;
+  /** The last try to remove such copies failed: one is there, and the page says so. */
+  let lingering = false;
+
+  /** Removes what writes left under other names, and says whether nothing of it is left. */
+  async function removeLeftovers(): Promise<boolean> {
+    const removed = await deps.files.removeLeftovers();
+    leftBehind = !removed;
+    lingering = !removed;
+    return removed;
+  }
 
   /** Runs one thing at a time, in the order in which the calls were made. */
   const inTurn = <T>(work: () => Promise<T>): Promise<T> => {
@@ -164,7 +179,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
   async function removeAll(): Promise<boolean> {
     const bin = await deps.files.remove('clipboard.bin');
     const key = await deps.files.remove('clipboard.key');
-    const leftovers = await deps.files.removeLeftovers();
+    const leftovers = await removeLeftovers();
     return bin && key && leftovers;
   }
 
@@ -179,6 +194,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
     }
     if (found !== null) {
       known = found;
+      leftBehind = true;
       return found;
     }
     const key = Buffer.from(deps.random(KEY_BYTES));
@@ -206,8 +222,11 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
         sealItems(items, key, Buffer.from(deps.random(NONCE_BYTES))),
       );
       failed = false;
+      if (leftBehind) await removeLeftovers();
     } catch (error) {
       failed = true;
+      // The file that was being made may still be there.
+      leftBehind = true;
       logger.warn('The clipboard history could not be written', failureForLog(error));
     }
   }
@@ -222,6 +241,8 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
           if (key === null) return { state: 'damaged' };
           if (key === 'unusable')
             return canSeal() ? { state: 'damaged' } : { state: 'unavailable' };
+          // What an earlier run left is removed as its key is first taken up: a copy that will not go is known before anything is written.
+          if (known === null && asked === 0) await removeLeftovers();
           known = key;
           const opened = openItems(bin, key);
           return opened.ok ? { state: 'ready', items: opened.items } : { state: 'damaged' };
@@ -238,7 +259,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
         // A later write will say it better, and an erase that was asked for after this write is not undone by it.
         if (mine !== asked) return null;
         await write(items);
-        return !failed;
+        return !failed && !leftBehind;
       }).then((reached) => reached ?? outcome);
     },
 
@@ -258,5 +279,7 @@ export function createSealedStorage(deps: SealedStorageDeps): ClipboardStorage {
     flush: () => outcome,
 
     failed: () => failed,
+
+    lingering: () => lingering,
   };
 }

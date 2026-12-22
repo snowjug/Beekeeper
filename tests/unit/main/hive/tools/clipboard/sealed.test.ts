@@ -490,6 +490,79 @@ describe('a deletion once the list is no longer to be kept on the disk', () => {
   });
 });
 
+describe('a deletion after keeping on the disk was turned off and on while a copy could not be removed (c-adv 125109 F2)', () => {
+  it('is not said to be off the disk while the copy is there, by this run of the program or by a later one', async () => {
+    const { files, cipher, storage } = world();
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
+    // A program holds a copy of the file that a write that was cut off left: the erase cannot remove it.
+    files.leftovers.push('clipboard.bin.0123456789ab.tmp');
+    files.leftoversRemovable = false;
+    expect(await storage.erase()).toBe(false);
+    storage.save([ITEMS[1] as ClipboardItem]);
+    expect(await storage.flush()).toBe(false);
+    const later = createSealedStorage({ files, cipher, random: (bytes) => randomBytes(bytes) });
+    later.save([ITEMS[1] as ClipboardItem]);
+    expect(await later.flush()).toBe(false);
+    files.leftoversRemovable = true;
+    storage.save([ITEMS[1] as ClipboardItem]);
+    expect(await storage.flush()).toBe(true);
+    expect(files.leftovers).toEqual([]);
+  });
+});
+
+describe('a write that failed and left its copy behind (c-sec 201421 F1, c-win 202033 F1, c-adv 202959 F1)', () => {
+  it('is not said to be off the disk by the next write until that copy is removed', async () => {
+    const { files, storage } = world();
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
+    // The write fails, and the file that it was making cannot be removed (a program holds it).
+    files.leftovers.push('clipboard.bin.0123456789ab.tmp');
+    files.leftoversRemovable = false;
+    files.failWrite = new Error('The file is locked.');
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(false);
+    files.failWrite = null;
+    storage.save([ITEMS[1] as ClipboardItem]);
+    expect(await storage.flush()).toBe(false);
+    files.leftoversRemovable = true;
+    storage.save([ITEMS[1] as ClipboardItem]);
+    expect(await storage.flush()).toBe(true);
+    expect(files.leftovers).toEqual([]);
+  });
+
+  it('is told to the page as something that could not be removed, after a restart too (c-cor 200540 F2)', async () => {
+    const { files, cipher, storage } = world();
+    storage.save(ITEMS);
+    expect(await storage.flush()).toBe(true);
+    files.leftovers.push('clipboard.bin.0123456789ab.tmp');
+    files.leftoversRemovable = false;
+    files.removable = false;
+    expect(await storage.erase()).toBe(false);
+    const clipboard = new FakeClipboard();
+    const history = createClipboardHistory({
+      storage: createSealedStorage({ files, cipher, random: (bytes) => randomBytes(bytes) }),
+      probe: clipboard,
+      text: clipboard,
+      foreground: () => Promise.resolve(notepad),
+      selfPid: SELF_PID,
+      policy: () => ({ enabled: true, keepOnDisk: true, readOnly: false, rules: [] }),
+      isPrivate: () => false,
+      every: new FakeEvery().every,
+      now: () => NOW,
+      newId: () => 'new',
+    });
+    history.refresh();
+    await history.poll();
+    expect(history.status()).toMatchObject({ diskProblem: true, saveProblem: false });
+    files.removable = true;
+    files.leftoversRemovable = true;
+    expect(await history.clear()).toMatchObject({ diskCleared: true });
+    expect(history.status().diskProblem).toBe(false);
+    history.dispose();
+  });
+});
+
 describe('the format of the sealed file', () => {
   const key = randomBytes(32);
 

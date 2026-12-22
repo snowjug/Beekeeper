@@ -1,6 +1,7 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { Trigger } from '@shared/hive/workflowTrigger';
 import {
+  FOLDER_RETRY_MS,
   FOLDER_SETTLE_MS,
   TRIGGER_QUIET_MS,
   TriggerWatch,
@@ -31,6 +32,7 @@ function world() {
     wait: null as Promise<void> | null,
   };
   const told: string[] = [];
+  const changes = vi.fn();
   const logger = createFakeLogger();
   const watch = new TriggerWatch({
     now: () => now,
@@ -56,6 +58,7 @@ function world() {
       return screen.windows === null ? null : [...screen.windows];
     },
     happened: (id) => told.push(id),
+    changed: changes,
     logger,
   });
   /** Moves the clock on, running each timer that is due on the way, and what it starts. */
@@ -78,7 +81,7 @@ function world() {
     watched.get(path)?.happened();
     await pass(FOLDER_SETTLE_MS);
   };
-  return { watch, pass, put, watched, files, broken, screen, told, logger, timers };
+  return { watch, pass, put, watched, files, broken, screen, told, changes, logger, timers };
 }
 
 describe('a folder of a trigger', () => {
@@ -189,6 +192,57 @@ describe('a folder of a trigger', () => {
     expect([...w.watched.keys()].sort()).toEqual(['/gone', '/in']);
   });
 
+  it('tries again by itself a folder that could not be watched, or whose watch failed, less and less often, until it is not wanted (c-cor 175930 F9)', async () => {
+    const w = world();
+    w.broken.watch.add('/in');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await w.pass(FOLDER_RETRY_MS);
+    w.broken.watch.clear();
+    await w.pass(FOLDER_RETRY_MS * 2 - 1);
+    expect(w.watched.size).toBe(0);
+    await w.pass(1);
+    expect([...w.watched.keys()]).toEqual(['/in']);
+    expect(w.timers.size).toBe(0);
+    await w.put('/in', 'a.txt');
+    expect(w.told).toEqual(['wf-1']);
+    // A watch that failed is tried again after the first wait once more.
+    w.watched.get('/in')?.failed();
+    expect(w.watched.size).toBe(0);
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.watched.size).toBe(1);
+    w.broken.watch.add('/in');
+    w.watched.get('/in')?.failed();
+    w.watch.set([], true);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('says which folders cannot be watched, and tells when that changes (c-wire 183321 F4)', async () => {
+    const w = world();
+    w.broken.watch.add('/gone');
+    w.watch.set(
+      [
+        ['wf-1', folder('/gone')],
+        ['wf-2', folder('/in')],
+      ],
+      true,
+    );
+    expect([...w.watch.unwatched()]).toEqual(['/gone']);
+    expect(w.changes).toHaveBeenCalledTimes(1);
+    // A try that fails again tells nothing new.
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.changes).toHaveBeenCalledTimes(1);
+    w.broken.watch.clear();
+    await w.pass(FOLDER_RETRY_MS * 2);
+    expect(w.watch.unwatched().size).toBe(0);
+    expect(w.changes).toHaveBeenCalledTimes(2);
+    w.watched.get('/in')?.failed();
+    expect([...w.watch.unwatched()]).toEqual(['/in']);
+    expect(w.changes).toHaveBeenCalledTimes(3);
+    w.watch.set([], true);
+    expect(w.watch.unwatched().size).toBe(0);
+    expect(w.changes).toHaveBeenCalledTimes(4);
+  });
+
   it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {
     const w = world();
     w.files.set('/in', ['old.txt']);
@@ -232,6 +286,44 @@ describe('a program of a trigger', () => {
     await w.pass(WINDOW_LOOK_MS * 3);
     expect(w.screen.looks).toHaveLength(looks);
     expect(w.timers.size).toBe(0);
+  });
+
+  it('does not take for new the window of a program that is only asked for now, though it was out of sight until then (c-cor 175930 F11)', async () => {
+    const w = world();
+    let release: () => void = () => undefined;
+    w.screen.windows = [{ id: '1', app: 'winword.exe' }];
+    w.watch.set(WORD, true);
+    await w.pass(0);
+    // The trigger is changed while the windows are listed for the old one.
+    w.screen.wait = new Promise((resolve) => (release = resolve));
+    await w.pass(WINDOW_LOOK_MS);
+    w.watch.set([['wf-2', program('excel.exe')]], true);
+    w.screen.wait = null;
+    release();
+    await flush();
+    // The list now has the minimised window of the program that is asked for.
+    w.screen.windows = [
+      { id: '1', app: 'winword.exe' },
+      { id: '5', app: 'excel.exe' },
+    ];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+    w.screen.windows = [...w.screen.windows, { id: '6', app: 'excel.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual(['wf-2']);
+  });
+
+  it('takes File Explorer as opened only for a window that shows a folder, not for one of its desktop or taskbars (c-win 181814 F2)', async () => {
+    const w = world();
+    w.screen.windows = [];
+    w.watch.set([['wf-3', program('explorer.exe')]], true);
+    await w.pass(WINDOW_LOOK_MS);
+    w.screen.windows = [{ id: '1', app: 'explorer.exe' }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual([]);
+    w.screen.windows = [...w.screen.windows, { id: '2', app: 'explorer.exe', folder: true }];
+    await w.pass(WINDOW_LOOK_MS);
+    expect(w.told).toEqual(['wf-3']);
   });
 
   it('does not take for new a window that was out of sight and came back', async () => {

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { parseJournalFile } from '@main/hive/tools/files/changes/journal';
 import {
   changesWorld,
@@ -23,6 +23,27 @@ async function planFor(world: ChangesWorld) {
 const rmdirs = (ops: Relinked) => ops.log.filter((line) => line.startsWith('rmdir '));
 
 describe('the folders that a sorting made, looked at the whole way before each is taken away or made in', () => {
+  // c-wire 195342 F2 (P1) and c-adv 193933 F8: a folder that could not be taken away just then is still to be taken away.
+  it('says nothing is cleared while a folder could not be taken away, and takes it away when asked again', async () => {
+    const world = changesWorld();
+    world.ops.file(`${DOWNLOADS}\\a.pdf`, KB, OCTOBER);
+    const plan = await planFor(world);
+    await world.changes.apply(plan.id, 'user', world.signal);
+    const last = world.changes.lastChange();
+    if (last === null) throw new Error('no change to take back');
+    const refuse = vi
+      .spyOn(world.ops, 'removeFolderIfEmpty')
+      .mockImplementationOnce(() => Promise.resolve('failed'));
+    expect(await world.changes.undo(last.id, world.signal)).toMatchObject({ restored: 1 });
+    expect(world.changes.lastChange()).toMatchObject({ id: last.id, files: 0 });
+    // The folder above it is asked about too, and is not empty.
+    expect(refuse).toHaveBeenCalledTimes(2);
+    refuse.mockRestore();
+    await world.changes.undo(last.id, world.signal);
+    expect(world.ops.has(`${DOWNLOADS}\\Documents`)).toBe(false);
+    expect(world.changes.lastChange()).toBeNull();
+  });
+
   it('takes away no folder that is behind a link that took the place of the folder above it after the first file was moved', async () => {
     const ops = new Relinked();
     const world = changesWorld({ ops });

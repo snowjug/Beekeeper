@@ -189,6 +189,8 @@ export interface WorkflowServiceDeps {
   /** The window of Windows in which the user chooses the folder of a trigger (its path, or null when nothing was chosen), and the programs that have a window now. */
   chooseFolder: () => Promise<string | null>;
   programs: () => Promise<readonly string[]>;
+  /** Whether this folder of a trigger cannot be watched just now (it is tried again after a while). */
+  unwatched: (folder: string) => boolean;
   /** Whether Beekeeper reads these words as something of its own (a command, a stop, a request to the memory), so that they cannot be the phrase of a workflow. */
   reads: (words: string) => boolean;
   /** Told when a run that a phrase asked for was refused after its window was open, for a reason that the user did not choose. */
@@ -381,10 +383,10 @@ export class WorkflowService {
   private undoing: AbortController | null = null;
   /** How many stops there were: a yes that was given before a stop, and was not acted on yet, is not acted on after it. */
   private stops = 0;
+  /** How often the Settings window was gone: what was asked for there opens no window after it. */
+  private departures = 0;
   /** The request to a model for a draft that is under way: a stop and a change of the mode end it, and a second one is not made beside it. */
   private drafting: AbortController | null = null;
-  /** The window in which the folder of a trigger is chosen is open: one at a time. */
-  private choosingFolder = false;
 
   constructor(private readonly deps: WorkflowServiceDeps) {}
 
@@ -424,7 +426,16 @@ export class WorkflowService {
         ...(rule === null ? {} : { schedule: { rule, words: ruleWords(summary.id, rule) } }),
         ...(trigger === null
           ? {}
-          : { trigger: { kind: trigger.kind, words: triggerWords(trigger) } }),
+          : {
+              trigger: {
+                kind: trigger.kind,
+                words: triggerWords(trigger),
+                ...(trigger.kind === 'program' ? { program: trigger.program } : {}),
+                ...(trigger.kind === 'folder' && this.deps.unwatched(trigger.folder)
+                  ? { unwatched: true as const }
+                  : {}),
+              },
+            }),
         ...(failing === null ? {} : { failing }),
         schedulable: workflow !== undefined && mayBeOffered(workflow),
       };
@@ -436,6 +447,7 @@ export class WorkflowService {
       history: this.historyPage(history, names),
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
+      puttingBack: this.puttingBack(),
       offersPaused: this.deps.offers.paused(),
       recording: this.deps.recorder.view(),
     };
@@ -594,24 +606,30 @@ export class WorkflowService {
     }
   }
 
-  /** Lets the user choose a folder in a window of Windows, and gives the workflow `id` the trigger of a new file in it. The page never names a folder. One such window at a time: a second is answered that nothing was chosen. */
+  /**
+   * Lets the user choose a folder in a window of Windows, and gives the workflow `id` the trigger of a new file in it. The page never names a folder. The window takes the one slot of the windows: a
+   * second is answered that nothing was chosen. Windows cannot close it, so what is chosen after a stop, a private session, the switch or the end of Settings is not kept.
+   */
   async chooseTriggerFolder(id: string): Promise<WorkflowTriggerAnswer> {
-    if (this.choosingFolder) return triggerRefused('declined');
-    this.choosingFolder = true;
     try {
       // Looked at before the window is opened, so that a folder is not chosen for nothing; and again by `setTrigger`.
       const refusal = this.triggerRefusal(id, true);
       if (refusal !== null) return triggerRefused(refusal);
-      const folder = await this.deps.chooseFolder();
-      if (folder === null) return triggerRefused('declined');
-      const read = triggerSchema.safeParse({ kind: 'folder', folder });
+      const departures = this.departures;
+      // A stop, a private session or the switch ends the signal of the window, which Windows does not close for it.
+      const held = await this.deps.confirmer.hold(async (signal) => {
+        const folder = await this.deps.chooseFolder();
+        return signal.aborted ? null : folder;
+      });
+      if (!held.held || held.value === null || this.departures !== departures) {
+        return triggerRefused('declined');
+      }
+      const read = triggerSchema.safeParse({ kind: 'folder', folder: held.value });
       if (!read.success) return triggerRefused('unavailable');
       return await this.setTrigger(id, read.data);
     } catch (error) {
       this.deps.logger.error('A folder could not be chosen for a workflow', failureForLog(error));
       return triggerRefused('unavailable');
-    } finally {
-      this.choosingFolder = false;
     }
   }
 
@@ -668,20 +686,22 @@ export class WorkflowService {
   }
 
   /**
-   * The phrases, the times and the triggers of workflows that were deleted are taken away with them; says whether the phrases, which are the user's words, are gone. What cannot be taken away is left: it
-   * matches nothing and offers nothing, for the workflow is not there, and the phrases are taken away again once the file can be written (`compose`).
+   * The phrases, the times and the triggers of workflows that were deleted are taken away with them; says what of them is left, the phrases, which are the user's words, before the triggers, which may name a
+   * folder. What cannot be taken away is left: it matches nothing and offers nothing, for the workflow is not there, and the phrases and the triggers are taken away again once their files can be written
+   * (`compose`).
    */
   private async forget(
     phrases: () => Promise<boolean>,
     times: () => Promise<boolean>,
     triggers: () => Promise<boolean>,
-  ): Promise<boolean> {
+  ): Promise<'phrase-kept' | 'trigger-kept' | null> {
     const gone = await this.attempt(phrases, 'phrase');
     await this.attempt(times, 'time');
-    await this.attempt(triggers, 'trigger');
+    const unwatched = await this.attempt(triggers, 'trigger');
     this.deps.offers.set(this.deps.schedules.all());
     this.deps.armTriggers();
-    return gone;
+    if (!gone) return 'phrase-kept';
+    return unwatched ? null : 'trigger-kept';
   }
 
   private async attempt(
@@ -941,8 +961,12 @@ export class WorkflowService {
     return this.drafting !== null;
   }
 
-  /** The page that asked for a draft is gone: the model is not waited for, and no window is opened about a draft that nobody there waits for (c-win 120811 F1). */
-  abandonDraft(): void {
+  /**
+   * The Settings window is gone: the model that it asked for a draft is not waited for, and no window is opened about a draft, a recording or a folder that nobody there waits for
+   * (c-win 120811 F1, c-cor 175930 F2, F3).
+   */
+  settingsGone(): void {
+    this.departures += 1;
     this.drafting?.abort();
   }
 
@@ -1028,12 +1052,12 @@ export class WorkflowService {
       async () => {
         const answer = answerOf((await this.deps.store.delete(id, revision)).outcome);
         if (!answer.ok) return answer;
-        const gone = await this.forget(
+        const left = await this.forget(
           () => this.deps.phrases.remove(id),
           () => this.deps.schedules.remove(id),
           () => this.deps.triggers.remove(id),
         );
-        return gone ? answer : refused('phrase-kept');
+        return left === null ? answer : refused(left);
       },
     );
   }
@@ -1054,12 +1078,12 @@ export class WorkflowService {
       async () => {
         const answer = answerOf((await this.deps.store.clear(revision)).outcome);
         if (!answer.ok) return answer;
-        const gone = await this.forget(
+        const left = await this.forget(
           () => this.deps.phrases.clear(),
           () => this.deps.schedules.clear(),
           () => this.deps.triggers.clear(),
         );
-        return gone ? answer : refused('phrase-kept');
+        return left === null ? answer : refused(left);
       },
     );
   }
@@ -1161,6 +1185,8 @@ export class WorkflowService {
       // it ended is answered as stopped.
       const stopping = new AbortController();
       this.undoing = stopping;
+      // The page is told that the question is answered and the putting back is under way.
+      this.deps.changed();
       // What was asked about may be another number by now (another window's putting back, a change that was forgotten): what is left is counted against what is there as the series begins.
       const asked = this.undoable(taskId);
       let results: UndoResult[];
@@ -1168,6 +1194,7 @@ export class WorkflowService {
         results = await this.deps.undo.undoTask(taskId, { signal: stopping.signal });
       } finally {
         this.undoing = null;
+        this.deps.changed();
       }
       if (results.length === 0) return undoRefused('not-needed');
       const undone = results.filter((one) => one.ok).length;
@@ -1365,15 +1392,25 @@ export class WorkflowService {
       if (!this.deps.enabled()) return { ok: false, reason: 'off' };
       if (this.deps.isPrivate()) return { ok: false, reason: 'private' };
       if (this.deps.confirmer.busy) return { ok: false, reason: 'busy' };
+      const stops = this.stops;
+      const departures = this.departures;
       const recorded = await this.deps.recorder.finish();
       if (recorded === null) return { ok: false, reason: 'not-recording' };
-      const { since, calls } = recorded;
+      // A stop, or the end of Settings, while the last looks were made: no window is opened about it, and it waits to be reviewed.
+      if (this.stops !== stops || this.departures !== departures) {
+        return { ok: false, reason: 'declined' };
+      }
+      const { since, calls, unresolved } = recorded;
       const collected = collectWorkflow(
         { instruction: recordedName(since), memoriesGiven: false, words: [], calls },
         { schemaOf: this.deps.schemaOf, describe: this.deps.describe },
         'recorded',
       );
       if (!collected.ok) {
+        // A program that no app could be found for now may be found later: the recording waits.
+        if (collected.reason === 'nothing' && unresolved > 0) {
+          return { ok: false, reason: 'unresolved' };
+        }
         // Nothing in it can be a step, however often it is looked at: it is not kept to be reviewed again.
         if (collected.reason === 'nothing' && this.deps.recorder.view()?.since === since) {
           this.deps.recorder.discard();
@@ -1386,7 +1423,7 @@ export class WorkflowService {
         steps: collected.workflow.steps.map((step) => ({ ...step, derived: [] })),
       };
       const review = reviewWorkflow(workflow, {}, this.deps.describe);
-      const confirmation = recordConfirmation(review, collected.skipped.length);
+      const confirmation = recordConfirmation(review, collected.skipped.length, unresolved);
       if (!confirmation.ok) return { ok: false, reason: confirmation.reason };
       const still = (): boolean => this.deps.recorder.view()?.since === since;
       const kept = await this.askToKeep(workflow, confirmation.pages, 'settings', still);
