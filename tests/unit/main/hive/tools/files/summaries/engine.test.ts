@@ -419,6 +419,28 @@ describe('the asking of the model', () => {
     expect(w.sent).toEqual([]);
   });
 
+  // c-adv 193933 (lost in the report's text): a permission that only the cloud needs, taken back and given again while the question waited, is a no all the same.
+  it.each([
+    ['cloud', 'cloud-off'],
+    ['read-only', 'read-only'],
+  ] as const)(
+    'sends nothing to the cloud once %s was turned and turned back before the yes',
+    async (turned, reason) => {
+      const w = world();
+      w.state.models = [CLOUD];
+      w.state.cloud = true;
+      const made = await prepared(w);
+      if (turned === 'cloud') w.state.cloud = false;
+      else w.state.readOnly = true;
+      w.summaries.refresh();
+      w.state.cloud = true;
+      w.state.readOnly = false;
+      w.summaries.refresh();
+      expect(await w.summaries.summarize(made, signal)).toEqual({ ok: false, reason });
+      expect(w.sent).toEqual([]);
+    },
+  );
+
   it('sends nothing of a private session once it has ended, though another began', async () => {
     const w = world();
     w.state.private = true;
