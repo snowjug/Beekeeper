@@ -22,6 +22,7 @@ import type { ConfirmPage } from '@main/workflows/confirmation';
 import { Confirmer, type ConfirmOwner, type ConfirmPort } from '@main/workflows/confirmer';
 import { WorkflowFile } from '@main/workflows/file';
 import { WorkflowPhrases } from '@main/workflows/phrases';
+import { WorkflowSchedules } from '@main/workflows/schedules';
 import { WorkflowService, type WorkflowServiceDeps } from '@main/workflows/service';
 import type { WorkflowStore } from '@main/workflows/store';
 import { createFakeLogger, loggedText } from '../commands/helpers';
@@ -30,6 +31,7 @@ import {
   errno,
   fakeModel,
   fakePhrases,
+  fakeSchedules,
   FakeWorkflowFiles,
   flush,
   gate,
@@ -228,6 +230,8 @@ function world(
   const changed = vi.fn();
   const reveal = vi.fn();
   const phrases = fakePhrases();
+  const schedules = fakeSchedules();
+  const offers = { set: vi.fn(), paused: vi.fn(() => false) };
   /** The words that Beekeeper reads as something of its own. */
   const own = new Set(['open notepad', 'stop']);
   const notice = vi.fn();
@@ -250,6 +254,8 @@ function world(
     enabled: () => mode.enabled,
     isPrivate: () => mode.isPrivate,
     phrases: new WorkflowPhrases(phrases.document),
+    schedules: new WorkflowSchedules(schedules.document),
+    offers,
     reads: (words) => own.has(words.toLowerCase()),
     notice,
     logger,
@@ -285,6 +291,8 @@ function world(
     notice,
     model,
     offered,
+    schedules,
+    offers,
   };
 }
 
@@ -3016,5 +3024,121 @@ describe('the voice command of a workflow (LE-06)', () => {
     expect(w.phrases.file.phrases).toEqual({ [id]: PHRASE });
     expect(w.service.askByPhrase(PHRASE)).toBeNull();
     expect(loggedText(w.logger)).toContain('could not be taken away');
+  });
+});
+
+describe('the time of a workflow (LE-07)', () => {
+  const DAILY = { kind: 'daily', at: '08:00' } as const;
+  const timed = (id: string) => ({ ...DAILY, id, workflowId: id, paused: false });
+
+  it('is given to a workflow, said in words on the page, and told to what offers it, and runs nothing', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    expect(w.service.view().workflows[0]).toMatchObject({ schedulable: true });
+    expect(w.service.view().workflows[0]?.schedule).toBeUndefined();
+    await expect(w.service.setSchedule(id, DAILY)).resolves.toEqual({ ok: true });
+    expect(w.service.view().workflows[0]?.schedule).toEqual({
+      rule: DAILY,
+      words: 'every day at 8:00',
+    });
+    expect(w.offers.set).toHaveBeenLastCalledWith([timed(id)]);
+    expect(w.changed).toHaveBeenCalled();
+    expect(w.windows.opened).toHaveLength(0);
+
+    await expect(w.service.setSchedule(id, null)).resolves.toEqual({ ok: true });
+    expect(w.service.view().workflows[0]?.schedule).toBeUndefined();
+    expect(w.offers.set).toHaveBeenLastCalledWith([]);
+  });
+
+  it.each([
+    ['came from a file', (draft: Record<string, unknown>) => void (draft['source'] = 'imported')],
+    [
+      'holds a value that was not in the words of the user',
+      (draft: Record<string, unknown>) =>
+        void ((draft['steps'] as Array<Record<string, unknown>>)[0]!['derived'] = ['/name']),
+    ],
+    [
+      'takes a value that has no default',
+      (draft: Record<string, unknown>) => {
+        draft['params'] = [{ name: 'who', label: 'Whom', type: 'text' }];
+        draft['steps'] = [
+          {
+            id: 's1',
+            tool: 'add_note',
+            args: { text: { param: 'who' } },
+            maxRisk: 'low',
+            intent: '',
+            derived: [],
+          },
+        ];
+      },
+    ],
+  ])('is not given to a workflow that %s', async (_what, change) => {
+    const w = world();
+    const id = await w.keep(1, change);
+    expect(w.service.view().workflows[0]).toMatchObject({ schedulable: false });
+    await expect(w.service.setSchedule(id, DAILY)).resolves.toEqual({
+      ok: false,
+      reason: 'not-schedulable',
+    });
+    expect(w.schedules.file.schedules).toEqual({});
+  });
+
+  it('is not saved in a private session, for a workflow that is not there, past as many as are offered, or while its file cannot be read; a write that did not go is said', async () => {
+    const w = world();
+    const id = await w.keep(1);
+    const answered = (rule: { kind: 'daily'; at: string } | null = DAILY) =>
+      w.service.setSchedule(id, rule);
+
+    w.mode.isPrivate = true;
+    await expect(answered()).resolves.toEqual({ ok: false, reason: 'private' });
+    w.mode.isPrivate = false;
+    await expect(w.service.setSchedule('wf-999999', DAILY)).resolves.toEqual({
+      ok: false,
+      reason: 'missing',
+    });
+    w.schedules.locked = true;
+    await expect(answered()).resolves.toEqual({ ok: false, reason: 'unavailable' });
+    w.schedules.locked = false;
+    w.schedules.unsaved = true;
+    await expect(answered()).resolves.toEqual({ ok: false, reason: 'unsaved' });
+    expect(w.offers.set).toHaveBeenLastCalledWith([timed(id)]);
+    w.schedules.unsaved = false;
+
+    const others = await Promise.all(Array.from({ length: 20 }, (_, n) => w.keep(n + 2)));
+    for (const other of others.slice(0, 19)) await w.service.setSchedule(other, DAILY);
+    await expect(w.service.setSchedule(others[19] as string, DAILY)).resolves.toEqual({
+      ok: false,
+      reason: 'too-many',
+    });
+    await expect(answered({ kind: 'daily', at: '09:00' })).resolves.toEqual({ ok: true });
+  });
+
+  it('is taken away with its workflow when that is deleted, and with all of them when they are', async () => {
+    const w = world();
+    const first = await w.keep(1);
+    const second = await w.keep(2);
+    await w.service.setSchedule(first, DAILY);
+    await w.service.setSchedule(second, DAILY);
+
+    const one = w.service.delete(first, w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(0, true);
+    await expect(one).resolves.toEqual({ ok: true });
+    expect(w.offers.set).toHaveBeenLastCalledWith([timed(second)]);
+
+    const all = w.service.clear(w.service.view().revision, 'settings');
+    await flush();
+    w.windows.press(1, true);
+    await expect(all).resolves.toEqual({ ok: true });
+    expect(w.schedules.file.schedules).toEqual({});
+    expect(w.offers.set).toHaveBeenLastCalledWith([]);
+  });
+
+  it('is said to be held back on the page while an emergency stop holds it', () => {
+    const w = world();
+    expect(w.service.view().offersPaused).toBe(false);
+    w.offers.paused.mockReturnValue(true);
+    expect(w.service.view().offersPaused).toBe(true);
   });
 });

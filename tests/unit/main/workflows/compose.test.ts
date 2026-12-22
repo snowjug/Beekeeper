@@ -9,12 +9,14 @@ import type { ApprovedRun } from '@main/hive/workflows/approvals';
 import type { ConfirmPage } from '@main/workflows/confirmation';
 import type { ConfirmPort } from '@main/workflows/confirmer';
 import { createWorkflows } from '@main/workflows/compose';
+import type { Notice } from '@main/notifier';
 import type { TransferPorts } from '@main/workflows/transfer';
 import { createFakeLogger } from '../commands/helpers';
 import { historyText, inputOf } from './historySupport';
 import {
   fakeModel,
   fakePhrases,
+  fakeSchedules,
   FakeWorkflowFiles,
   flush,
   gate,
@@ -85,6 +87,11 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
   } = { entries: [], asked: [], signals: [] };
   const told = { throws: false };
   const phrases = fakePhrases();
+  const schedules = fakeSchedules();
+  const offering = { on: true };
+  const notices: Notice[] = [];
+  const refusals: string[] = [];
+  const clock = { now: NOW, timers: [] as Array<{ run: () => void; ms: number }> };
   const model = fakeModel();
   let ids = 0;
   let tokens = 0;
@@ -96,7 +103,22 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     phrases: phrases.document,
     reads: (words) => words.toLowerCase() === 'open notepad',
     model: model.port,
-    notice: () => undefined,
+    notice: (reason) => void refusals.push(reason),
+    schedules: schedules.document,
+    offersEnabled: () => offering.on,
+    notify: (notice) => void notices.push(notice),
+    clock: {
+      setTimer: (run, ms) => {
+        const timer = { run, ms };
+        clock.timers.push(timer);
+        return timer;
+      },
+      clearTimer: (handle) => {
+        const at = clock.timers.indexOf(handle as never);
+        if (at >= 0) clock.timers.splice(at, 1);
+      },
+      timeZone: () => 'UTC',
+    },
     changed: (view) => {
       views.push(view);
       if (told.throws) throw new Error('the page is gone');
@@ -117,7 +139,7 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     }),
     newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
     newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
-    now: () => NOW,
+    now: () => clock.now,
     logger: createFakeLogger(),
     files,
     sha256,
@@ -162,6 +184,11 @@ function make(start: { enabled?: boolean; history?: boolean; isPrivate?: boolean
     started,
     registered,
     model,
+    schedules,
+    offering,
+    notices,
+    refusals,
+    clock,
   };
 }
 
@@ -206,7 +233,7 @@ describe('what the Queen is given', () => {
 });
 
 describe('the stages', () => {
-  it('answers no channel before the Queen is made, and says so, and answers the fourteen of them after', () => {
+  it('answers no channel before the Queen is made, and says so, and answers the fifteen of them after', () => {
     const w = make();
     expect(() => w.workflows.handle(w.router as never)).toThrow(/before the Queen was made/);
     expect(w.handlers.size).toBe(0);
@@ -222,6 +249,7 @@ describe('the stages', () => {
       'workflows:run',
       'workflows:saveTask',
       'workflows:setPhrase',
+      'workflows:setSchedule',
       'workflows:startFresh',
       'workflows:startFreshHistory',
       'workflows:undoRun',
@@ -703,5 +731,110 @@ describe('drafting a workflow from words (LE-05)', () => {
     w.windows.press(0, true);
     await expect(answer).resolves.toMatchObject({ ok: true, kept: 'saved' });
     expect(w.workflows.store.list()).toMatchObject([{ name: 'open notepad', source: 'drafted' }]);
+  });
+});
+
+describe('the time of a workflow (LE-07)', () => {
+  /** 23:00 UTC of the day of `NOW`. */
+  const DUE = Date.UTC(2023, 10, 14, 23, 0);
+
+  const timedWorld = async () => {
+    const w = make();
+    attached(w);
+    const saved = await w.workflows.store.save(workflowOf(1));
+    if (saved.outcome !== 'saved') throw new Error('not saved');
+    const rule = { kind: 'daily', at: '23:00' };
+    await expect(w.call('workflows:setSchedule', { id: saved.id, rule })).resolves.toEqual({
+      ok: true,
+    });
+    return w;
+  };
+
+  it('offers a workflow at its time with a notice, whose click opens its window; a refusal of that window is told', async () => {
+    const w = await timedWorld();
+    expect(w.clock.timers).toHaveLength(1);
+    w.clock.now = DUE;
+    w.clock.timers.shift()?.run();
+    expect(w.notices).toMatchObject([{ title: 'A workflow is due' }]);
+    expect(w.windows.opened).toHaveLength(0);
+
+    w.notices[0]?.onClick?.();
+    await flush();
+    expect(w.windows.opened[0]?.page.detail).toContain('| Open app-1');
+    w.windows.press(0, false);
+    await flush();
+    w.mode.isPrivate = true;
+    w.notices[0]?.onClick?.();
+    expect(w.refusals).toEqual(['private']);
+  });
+
+  it('holds the offers after an emergency stop, tells the page, lets them go when the offers are turned on again, and works the times out again after sleep', async () => {
+    const w = await timedWorld();
+    w.workflows.stopped('takeover');
+    expect(w.views.at(-1)?.offersPaused).toBe(true);
+    expect(w.clock.timers).toHaveLength(0);
+
+    w.workflows.offersChanged();
+    expect(w.views.at(-1)?.offersPaused).toBe(false);
+    expect(w.clock.timers).toHaveLength(1);
+    w.offering.on = false;
+    w.workflows.offersChanged();
+    expect(w.clock.timers).toHaveLength(0);
+    w.offering.on = true;
+    w.workflows.offersChanged();
+
+    w.clock.timers.length = 0;
+    w.clock.now = DUE + 60_000;
+    w.workflows.woke();
+    expect(w.notices).toHaveLength(1);
+  });
+
+  it('keeps the hold of an emergency stop in the file of the times, for the next start, until the offers are turned on again', async () => {
+    const w = await timedWorld();
+    w.workflows.stopped('takeover');
+    expect(w.schedules.file.held).toBe(true);
+    w.workflows.offersChanged();
+    expect(w.schedules.file.held).toBeUndefined();
+
+    const next = make();
+    next.schedules.file = { ...w.schedules.file, held: true };
+    attached(next);
+    expect(next.clock.timers).toHaveLength(0);
+  });
+
+  it('arms the times of the file at the start, as after a restart of Beekeeper', async () => {
+    const w = make();
+    w.schedules.file = { version: 1, schedules: { 'wf-000001': { kind: 'daily', at: '23:00' } } };
+    attached(w);
+    await w.workflows.store.save(workflowOf(1));
+    w.clock.now = DUE;
+    w.clock.timers.shift()?.run();
+    expect(w.notices).toMatchObject([{ title: 'A workflow is due' }]);
+    w.workflows.dispose();
+  });
+
+  it('arms the times of a file that another program held at the start, once it can be read, and offers nothing that may not be offered', async () => {
+    const w = make();
+    w.schedules.locked = true;
+    w.schedules.file = {
+      version: 1,
+      schedules: {
+        'wf-000001': { kind: 'daily', at: '23:00' },
+        'wf-000002': { kind: 'daily', at: '23:00' },
+      },
+    };
+    attached(w);
+    await w.workflows.store.save(workflowOf(1));
+    await w.workflows.store.save(workflowOf(2, (draft) => void (draft['source'] = 'imported')));
+    expect(w.clock.timers).toHaveLength(1);
+
+    w.schedules.locked = false;
+    w.clock.timers.shift()?.run();
+    expect(w.clock.timers).toHaveLength(1);
+    w.clock.now = DUE;
+    w.clock.timers.shift()?.run();
+    expect(w.notices).toMatchObject([{ body: expect.stringContaining('Workflow 1') as string }]);
+    w.workflows.dispose();
+    expect(w.clock.timers).toHaveLength(0);
   });
 });

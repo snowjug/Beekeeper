@@ -219,7 +219,8 @@ architecture is built around "renderers cannot do anything the main process has 
   window that asked, so that it cannot be clicked past: the settings window for `workflows:run`, `workflows:delete`, `workflows:clear`, `workflows:repair`, `workflows:startFresh`, `workflows:clearHistory`, `workflows:startFreshHistory` and `workflows:undoRun`, the
   assistant window for `workflows:saveTask`; `workflows:view`, which only lists, opens nothing, `workflows:changed` only gives the settings window the same list again when it changed, `workflows:export` and
   `workflows:import` are the settings window's too and are told of below, `workflows:setPhrase` is the settings window's as well and asks nothing, since it runs nothing (it is told of below), `workflows:draft` is
-  the settings window's and asks in a window before it keeps anything (it is told of below), and each of the fourteen
+  the settings window's and asks in a window before it keeps anything (it is told of below), `workflows:setSchedule` is the settings window's and asks nothing, since it runs nothing (it is told of below), and
+  each of the fifteen
   channels is open to one window alone), with Cancel as the default button, as the button that Esc presses and as the close box: the answer is yes
   only for the other button, in every page of a series, and a yes that arrives after the window was closed by a stop, a private session, the switch or a change
   of the workflow is a no (`Confirmer`: one question is open at a time for the whole app, and a second one is answered `busy` with nothing shown; the signal of
@@ -283,6 +284,12 @@ architecture is built around "renderers cannot do anything the main process has 
   a native window (Cancel is the default). It is not asked in a private session, with workflows off, while a window of the workflows is open or while another draft is under way; a stop or a change of the mode
   ends the request, and what a model answers after that is not looked at. A model cannot do anything by it but put steps in that window. A page of the settings that was taken over could ask for drafts one after
   another, with words of its choosing (each held to the spending limit like any request), but could not keep one; what it could send out that way it could send out through `app:openExternal` as well.
+- **A time of a workflow brings a notice, and only a yes in the window of its steps runs it (LE-07).** The settings window gives a workflow a time (`workflows:setSchedule`: an id and a time of each day or of some
+  days, or nothing), kept in `%APPDATA%\Beekeeper\workflow-schedules.json` apart from the workflows, so that a file that is brought in cannot give itself one, at most twenty of them, and only for a workflow that did
+  not come from a file, holds no value that was not in the user's words and takes no value without a default. At its time (the clock of the PC; a time missed by more than two minutes, as by a PC that slept, is
+  skipped) a notification names it; nothing is run. A click on it, within the hour, with no stop since that the user made (said or pressed; the Escape that only closes the bar is none), the offers still on and the time
+  still as it was, puts the bar in front and opens the same window of the steps as **Run**, with Cancel as the default. An emergency stop (the screen taken back) holds the offers back, across a restart too, until the
+  switch is turned off and on. No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow goes to a file and comes from one only in windows of Windows in which the user names the file, and a file is never trusted.** `workflows:export` takes
   the id of a workflow and `workflows:import` takes nothing, and both are the settings window's: no page names a path, sends the text of a file or learns where a file is or
   what is in it (the answer is a word of a closed list). The save window and the open window are the operating system's (`dialog.showSaveDialog`, which asks before it

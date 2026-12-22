@@ -1681,6 +1681,20 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
 7. None of this has been seen on Windows or with a real model: the tests use a fake one.
 
+### LE-07: A workflow offered at its time
+
+Set-up: **Keep tasks as workflows, and run them** and **Offer workflows at their times** on, one workflow kept from a task that opens Notepad.
+
+1. On its row press **Offer it at a time…**, keep **Every day**, set the time two minutes ahead and press **Save**: the row says `Offered every day at …`. At that time a notification says **A workflow is due** with its
+   name; nothing opens. Click it: the window of its steps opens over the bar, with **Cancel** lit; **Run workflow** runs it.
+2. Set a time again and click the notification after more than an hour: **That offer has passed**, and nothing opens.
+3. Set a time, wait for the notification, say `Hey Beekeeper, stop`, then click it: it has passed. Closing the bar with Esc instead leaves it clickable. Change the time after the notification came: it has passed too.
+4. Put the PC to sleep across a time and wake it more than two minutes later: nothing is offered for that time, and the next one comes.
+5. With a private session on at the time: no notification. Turn **Offer workflows at their times** off: no notification, and the row says to turn it on.
+6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
+7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
+8. None of this has been seen on Windows: the tests use a fake clock and fake notices.
+
 ### LE-06: A voice command for a workflow
 
 Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a task that opens Notepad (call it A), and another kept from a task that changes the volume (call it B).

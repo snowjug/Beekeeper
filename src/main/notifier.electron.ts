@@ -6,12 +6,20 @@ import { Notification } from 'electron';
 import type { Logger } from '@shared/logger';
 import { createNotifier, type Notifier } from './notifier';
 
+/** How many notices that can be clicked are kept: Electron may collect one that nothing holds, and a click on it, from the notification centre later, would be lost. */
+const KEPT_NOTICES = 32;
+
 export function createElectronNotifier(logger?: Logger): Notifier {
+  const clickable: Notification[] = [];
   return createNotifier({
     supported: () => Notification.isSupported(),
     show: ({ title, body, onClick }) => {
       const notification = new Notification({ title, body, silent: true });
-      if (onClick !== undefined) notification.on('click', onClick);
+      if (onClick !== undefined) {
+        notification.on('click', onClick);
+        clickable.push(notification);
+        if (clickable.length > KEPT_NOTICES) clickable.shift();
+      }
       notification.show();
     },
     ...(logger === undefined ? {} : { logger }),

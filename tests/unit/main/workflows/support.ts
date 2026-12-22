@@ -12,6 +12,7 @@ import type { RunOptions } from '@main/ai/chatRunner';
 import { AiError } from '@main/ai/errors';
 import type { DraftModel } from '@main/workflows/draft';
 import { emptyPhraseFile, type PhraseDocument } from '@main/workflows/phrases';
+import { emptyScheduleFile, type ScheduleDocument } from '@main/workflows/schedules';
 import {
   WorkflowWriteError,
   type StoredWorkflow,
@@ -174,6 +175,40 @@ export function fakeModel() {
     },
   };
   return Object.assign(held, { port });
+}
+
+/** The document of the times of the workflows (LE-07), in memory, which can be held and can fail to reach the disk as `fakePhrases` can. As a `JsonStore` it is read again at the next question after it was let go, and tells who listens then. */
+export function fakeSchedules() {
+  const held = { file: emptyScheduleFile(), locked: false, unsaved: false };
+  const listeners: Array<() => void> = [];
+  let wasLocked = false;
+  const readable = (): boolean => {
+    if (held.locked) {
+      wasLocked = true;
+      return false;
+    }
+    if (wasLocked) {
+      wasLocked = false;
+      for (const listener of listeners) listener();
+    }
+    return true;
+  };
+  const document: ScheduleDocument = {
+    get: () => (readable() ? held.file : emptyScheduleFile()),
+    update: (mutate) => {
+      if (!readable()) throw new StoreLockedError();
+      const result = mutate(held.file);
+      if (result !== undefined) held.file = result;
+      return held.file;
+    },
+    isReady: readable,
+    flush: () => Promise.resolve(!held.unsaved),
+    onRecovered: (listener) => {
+      listeners.push(listener);
+      return () => void listeners.splice(listeners.indexOf(listener), 1);
+    },
+  };
+  return Object.assign(held, { document });
 }
 
 /** What the next write of a file does: it puts the file in place, fails before that, fails after it, or waits to be let go on. */

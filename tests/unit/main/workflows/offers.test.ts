@@ -1,0 +1,201 @@
+import { describe, expect, it } from 'vitest';
+import type { Schedule } from '@shared/hive/workflowSchedule';
+import type { Notice } from '@main/notifier';
+import { OFFER_CLICK_MS, WorkflowOffers } from '@main/workflows/offers';
+import { createFakeLogger } from '../commands/helpers';
+
+// LE-07: what a due time of a workflow comes to, over the real scheduler, on a clock of the test.
+
+/** Monday 2026-12-21 07:00 UTC. */
+const START = Date.UTC(2026, 11, 21, 7, 0);
+const EIGHT: Schedule = {
+  id: 'wf-000001',
+  workflowId: 'wf-000001',
+  kind: 'daily',
+  at: '08:00',
+  paused: false,
+};
+
+const holdsFake = (held = false) => {
+  const holds = {
+    value: held,
+    held: () => holds.value,
+    hold: (next: boolean) => {
+      holds.value = next;
+      return Promise.resolve();
+    },
+  };
+  return holds;
+};
+
+function world(
+  over: { enabled?: boolean; name?: string | null; holds?: ReturnType<typeof holdsFake> } = {},
+) {
+  const clock = { now: START };
+  const timers = new Map<number, { at: number; run: () => void }>();
+  let ids = 0;
+  const notices: Notice[] = [];
+  const opened: string[] = [];
+  const logger = createFakeLogger();
+  const holds = over.holds ?? holdsFake();
+  const mode = {
+    enabled: over.enabled ?? true,
+    isPrivate: false,
+    name: over.name === undefined ? 'Morning' : over.name,
+  };
+  const offers = new WorkflowOffers({
+    now: () => clock.now,
+    timeZone: () => 'UTC',
+    setTimer: (run, ms) => {
+      ids += 1;
+      timers.set(ids, { at: clock.now + ms, run });
+      return ids;
+    },
+    clearTimer: (handle) => void timers.delete(handle as number),
+    enabled: () => mode.enabled,
+    isPrivate: () => mode.isPrivate,
+    nameOf: () => mode.name,
+    notify: (notice) => notices.push(notice),
+    open: (id) => opened.push(id),
+    holds,
+    logger,
+  });
+  /** Moves the clock to `to`, running each timer that is due on the way, in the order of its time. */
+  const pass = (to: number): void => {
+    for (;;) {
+      const next = [...timers.entries()].sort((a, b) => a[1].at - b[1].at)[0];
+      if (next === undefined || next[1].at > to) break;
+      timers.delete(next[0]);
+      clock.now = next[1].at;
+      next[1].run();
+    }
+    clock.now = to;
+  };
+  const at = (hour: number, minute = 0, day = 21): number => Date.UTC(2026, 11, day, hour, minute);
+  return { offers, clock, pass, at, notices, opened, mode, timers, holds, logger };
+}
+
+describe('a due time of a workflow', () => {
+  it('is a notice with the name of the workflow, and only the click on it opens the window of its steps', () => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    w.pass(w.at(7, 59));
+    expect(w.notices).toEqual([]);
+    w.pass(w.at(8, 0));
+    expect(w.notices).toMatchObject([
+      {
+        title: 'A workflow is due',
+        body: 'It is time for “Morning”. Click to see its steps and run it.',
+        kind: 'own',
+      },
+    ]);
+    expect(w.opened).toEqual([]);
+    w.notices[0]?.onClick?.();
+    expect(w.opened).toEqual(['wf-000001']);
+  });
+
+  it('says that it passed, and opens nothing, when the notice is clicked too late', () => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    w.pass(w.at(8));
+    w.clock.now = w.at(8) + OFFER_CLICK_MS + 1;
+    w.notices[0]?.onClick?.();
+    expect(w.opened).toEqual([]);
+    expect(w.notices.at(-1)).toMatchObject({ title: 'That offer has passed' });
+  });
+
+  it.each([
+    ['ui', undefined, false],
+    ['voice', undefined, false],
+    ['takeover', undefined, false],
+    ['esc', undefined, true],
+    ['voice', { dismissal: true } as const, true],
+  ])('after a stop from %s (%j) opens the window: %s', (source, context, opens) => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    w.pass(w.at(8));
+    w.clock.now = w.at(8, 1);
+    w.offers.stopped(source as never, context);
+    w.notices[0]?.onClick?.();
+    expect(w.opened).toEqual(opens ? ['wf-000001'] : []);
+  });
+
+  it('is held back after an emergency stop until the offers are turned on again', () => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    w.offers.stopped('takeover');
+    expect(w.offers.paused()).toBe(true);
+    expect(w.holds.value).toBe(true);
+    w.pass(w.at(9));
+    expect(w.notices).toEqual([]);
+    w.offers.resume();
+    expect(w.offers.paused()).toBe(false);
+    expect(w.holds.value).toBe(false);
+    w.pass(w.at(8, 0, 22));
+    expect(w.notices).toHaveLength(1);
+  });
+
+  it('is held back by the next start as well while the hold of an emergency stop is kept', () => {
+    const w = world({ holds: holdsFake(true) });
+    w.offers.set([EIGHT]);
+    expect(w.offers.paused()).toBe(true);
+    w.pass(w.at(9));
+    expect(w.notices).toEqual([]);
+  });
+
+  it('is held back though the hold cannot be kept, which is logged', async () => {
+    const holds = { ...holdsFake(), hold: () => Promise.reject(new Error('locked')) };
+    const w = world({ holds });
+    w.offers.set([EIGHT]);
+    w.offers.stopped('takeover');
+    await Promise.resolve();
+    expect(w.offers.paused()).toBe(true);
+    expect(w.logger.warn).toHaveBeenCalledTimes(1);
+  });
+
+  it.each<[string, (w: ReturnType<typeof world>) => void, boolean]>([
+    ['the offers or the workflows are switched off', (w) => void (w.mode.enabled = false), false],
+    ['its time was changed', (w) => w.offers.set([{ ...EIGHT, at: '09:00' }]), false],
+    ['its time was taken away', (w) => w.offers.set([]), false],
+    ['its time was saved as it was', (w) => w.offers.set([EIGHT]), true],
+    ['the clock was put back far', (w) => void (w.clock.now = w.at(7, 57)), false],
+    ['the clock was put back a little', (w) => void (w.clock.now = w.at(7, 59)), true],
+    [
+      'the user stopped after the clock was put back',
+      (w) => {
+        w.clock.now = w.at(7, 59);
+        w.offers.stopped('ui');
+      },
+      false,
+    ],
+  ])('when %s, a click on the notice opens the window: %s', (_what, change, opens) => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    w.pass(w.at(8));
+    change(w);
+    w.notices[0]?.onClick?.();
+    expect(w.opened).toEqual(opens ? ['wf-000001'] : []);
+    expect(w.notices).toHaveLength(opens ? 1 : 2);
+  });
+
+  it.each([
+    ['offers are off', { enabled: false }],
+    ['the workflow is gone', { name: null }],
+  ])('is nothing when %s', (_what, over) => {
+    const w = world(over);
+    w.offers.set([EIGHT]);
+    w.pass(w.at(9));
+    expect(w.notices).toEqual([]);
+  });
+
+  it('is worked out again after the PC woke, and offered when it is within the grace', () => {
+    const w = world();
+    w.offers.set([EIGHT]);
+    w.timers.clear();
+    w.clock.now = w.at(8, 1);
+    w.offers.rearm();
+    expect(w.notices).toHaveLength(1);
+    w.offers.dispose();
+    expect(w.timers.size).toBe(0);
+  });
+});
