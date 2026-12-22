@@ -69,7 +69,10 @@ export const found = (app: InstalledApp, score = 0.95): AppMatch => ({ app, scor
 export class FakeOpen implements OpenPorts {
   /** What a name comes to, by the name in lower case. */
   readonly apps = new Map<string, AppMatch[]>();
+  /** The apps that start a program, by the program in lower case. */
+  readonly programs = new Map<string, AppMatch[]>();
   readonly queries: string[] = [];
+  readonly programQueries: string[] = [];
   readonly launched: string[] = [];
   readonly files: string[] = [];
   readonly urls: string[] = [];
@@ -89,6 +92,20 @@ export class FakeOpen implements OpenPorts {
     this.queries.push(query);
     if (this.findGate !== null) await this.findGate;
     return this.apps.get(query.toLowerCase()) ?? [];
+  }
+
+  async findAppsByProgram(program: string): Promise<readonly AppMatch[]> {
+    this.programQueries.push(program);
+    if (this.findGate !== null) await this.findGate;
+    return this.programs.get(program.toLowerCase()) ?? [];
+  }
+
+  /** An app of the Start menu that is installed: it comes to its name, and to the program that its shortcut leads to. */
+  install(name: string, program: string, score = 0.95): InstalledApp {
+    const app = shortcut(name, program);
+    this.apps.set(app.key, [found(app, score)]);
+    this.programs.set(program, [...(this.programs.get(program) ?? []), found(app, score)]);
+    return app;
   }
 
   launchApp(app: InstalledApp, signal: AbortSignal, lastLook: LastLook): Promise<void> {

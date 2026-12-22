@@ -49,10 +49,13 @@ function world(options: { workspaces?: ReturnType<typeof workspace>[]; windows?:
         ? false
         : [listed('1', 'winword.exe', { x: 100, y: 100, width: 800, height: 600 })],
   });
-  held.open.apps.set('word', [found(shortcut('Word', 'winword'))]);
-  held.open.apps.set('winword', [found(shortcut('Word', 'winword'))]);
+  held.open.install('Word', 'winword');
+  const findAppsByProgram = vi.fn((program: string) =>
+    held.open.findAppsByProgram(program).then((matches) => [...matches]),
+  );
   const system = createFakeSystem({
     findApps: vi.fn((query: string) => held.open.findApps(query).then((matches) => [...matches])),
+    findAppsByProgram,
     launchApp: vi.fn((app: InstalledApp, signal?: AbortSignal, lastLook?: LastLook) =>
       held.open.launchApp(app, signal ?? held.signal, lastLook ?? (() => undefined)),
     ),
@@ -101,7 +104,7 @@ function world(options: { workspaces?: ReturnType<typeof workspace>[]; windows?:
     await request.run(signal);
     return request.outcome?.();
   };
-  return { ...held, services, system, say, asked, questions, yes };
+  return { ...held, services, system, findAppsByProgram, say, asked, questions, yes };
 }
 
 describe('the words that reach the command', () => {
@@ -483,6 +486,8 @@ describe('making a workspace of the windows on the screen', () => {
     expect(result.speech).toBe('Saved.');
     expect(w.service.list().map((one) => one.name)).toEqual(['Writing Desk']);
     expect(w.questions()).toBe(0);
+    // The program that the window has is looked for among the apps that start it, as many as a name is looked for among.
+    expect(w.findAppsByProgram).toHaveBeenCalledWith('winword', 8);
   });
 
   it('asks before it replaces a workspace that is kept, and replaces it only after the yes', async () => {

@@ -46,6 +46,11 @@ export type FileOpened = { ok: true; value: boolean } | { ok: false; reason: str
 export interface OpenPorts {
   /** The installed apps that a name comes to (Start Menu shortcuts, packaged apps), best first. */
   findApps(query: string, limit: number): Promise<readonly AppMatchRef[]>;
+  /**
+   * The installed apps that start a program, told by what each starts and not by what it is called, the one whose name also fits best first: the name of the program that a window has ("winword") is no name of an app
+   * ("Word"), and `findApps` does not find an app by it.
+   */
+  findAppsByProgram(program: string, limit: number): Promise<readonly AppMatchRef[]>;
   /** Starts an app that `findApps` gave. `lastLook` is asked right before it is started and throws to say no. */
   launchApp(app: InstalledAppRef, signal: AbortSignal, lastLook: LastLookRef): Promise<void>;
   /** Opens a file in the program that Windows has for it: only inside the folders of the user, and only while the tools for files are on. */

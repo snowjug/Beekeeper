@@ -266,18 +266,65 @@ describe('starting a workspace', () => {
     expect(world.open.launched).toEqual(['Word']);
   });
 
-  it('finds an app that was kept by the name of its program through the shortcut that leads to that program', async () => {
+  it('finds an app that was kept by the name of its program among the apps that start that program, and asks what is called so only when none does', async () => {
     const world = workspacesWorld({
       workspaces: [workspace('Writing', [{ kind: 'app', app: 'winword.exe' }], 1)],
     });
-    world.open.apps.set('winword', [
-      found(shortcut('Word Viewer', 'wordview'), 0.9),
-      found(shortcut('Word', 'winword'), 0.7),
-    ]);
+    world.open.install('Word', 'winword');
     const outcome = await world.service.start(idOf(1), world.open, world.signal);
     expect(outcome).toMatchObject({ ok: true, items: [{ result: 'opened' }] });
-    expect(world.open.queries).toEqual(['winword']);
+    expect(world.open.programQueries).toEqual(['winword']);
+    expect(world.open.queries).toEqual([]);
     expect(world.open.launched).toEqual(['Word']);
+
+    // A name that no program has is looked for by what it is called, after the programs.
+    const named = workspacesWorld({ workspaces: [workspace('Writing', [word], 1)] });
+    named.open.apps.set('word', [found(shortcut('Word', 'winword'))]);
+    await named.service.start(idOf(1), named.open, named.signal);
+    expect(named.open.programQueries).toEqual(['word']);
+    expect(named.open.queries).toEqual(['word']);
+    expect(named.open.launched).toEqual(['Word']);
+  });
+
+  it('opens the app that is the only one to start the program, however little its name says of it, and the one whose name also fits when several do', async () => {
+    const world = workspacesWorld({
+      workspaces: [
+        workspace(
+          'Work',
+          [
+            { kind: 'app', app: 'devenv' },
+            { kind: 'app', app: 'chrome' },
+          ],
+          1,
+        ),
+      ],
+    });
+    world.open.programs.set('devenv', [found(shortcut('Visual Studio 2022', 'devenv'), 0.5)]);
+    world.open.programs.set('chrome', [
+      found(shortcut('Google Chrome', 'chrome'), 0.98),
+      found(shortcut('Gmail', 'chrome'), 0.5),
+      found(shortcut('YouTube', 'chrome'), 0.5),
+    ]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      items: [{ result: 'opened' }, { result: 'opened' }],
+    });
+    expect(world.open.launched).toEqual(['Visual Studio 2022', 'Google Chrome']);
+  });
+
+  it('says that more than one app comes to a program that two apps start alike, and opens none of them, whatever the names say of it', async () => {
+    const world = workspacesWorld({
+      workspaces: [workspace('Work', [{ kind: 'app', app: 'wfica32' }], 1)],
+    });
+    world.open.programs.set('wfica32', [
+      found(shortcut('Citrix Workspace', 'wfica32'), 0.5),
+      found(shortcut('Citrix Receiver', 'wfica32'), 0.5),
+    ]);
+    world.open.apps.set('wfica32', [found(shortcut('Citrix Workspace', 'wfica32'), 0.95)]);
+    const outcome = await world.service.start(idOf(1), world.open, world.signal);
+    expect(outcome).toMatchObject({ ok: true, items: [{ result: 'unclear' }] });
+    expect(world.open.launched).toEqual([]);
   });
 
   it('never opens an app that only comes close when two do, and says so, and says when there is none', async () => {
@@ -368,10 +415,13 @@ describe('starting a workspace', () => {
     const first = world.service.start(idOf(1), world.open, world.signal);
     const second = world.service.start(idOf(1), world.open, world.signal);
     await new Promise((resolve) => setImmediate(resolve));
-    expect(world.open.queries).toEqual(['word']);
+    // Only the first has begun: it is held at its first look for the app.
+    expect(world.open.programQueries).toEqual(['word']);
+    expect(world.open.queries).toEqual([]);
     world.open.findGate = null;
     release();
     await Promise.all([first, second]);
+    expect(world.open.programQueries).toEqual(['word', 'word']);
     expect(world.open.queries).toEqual(['word', 'word']);
     expect(world.open.launched).toEqual(['Word', 'Word']);
   });
@@ -979,8 +1029,8 @@ describe('the workspace that the windows on the screen make', () => {
   function capturing(options: { found?: boolean } = {}) {
     const world = workspacesWorld({ windows: screen() });
     if (options.found !== false) {
-      world.open.apps.set('winword', [found(shortcut('Word', 'winword'), 0.8)]);
-      world.open.apps.set('chrome', [found(shortcut('Google Chrome', 'chrome'), 0.8)]);
+      world.open.install('Word', 'winword', 0.8);
+      world.open.install('Google Chrome', 'chrome', 0.8);
     }
     return world;
   }
@@ -1024,9 +1074,64 @@ describe('the workspace that the windows on the screen make', () => {
 
   it('keeps the name of the program when the app that leads to it has a name that no workspace can hold', async () => {
     const world = capturing();
-    world.open.apps.set('winword', [found(shortcut('Word: the 2021 edition', 'winword'), 0.8)]);
+    world.open.programs.set('winword', [found(shortcut('Word: the 2021 edition', 'winword'), 0.8)]);
     const outcome = await world.service.capture('Writing', world.open, world.signal);
     expect(outcome).toMatchObject({ ok: true, workspace: { items: [{ app: 'winword' }, {}, {}] } });
+  });
+
+  it('keeps the name of the program when the name of the app would come to another app when it is started', async () => {
+    const world = capturing();
+    // "Word" is the name of an app that starts another program than the one that was seen.
+    world.open.apps.set('word', [found(shortcut('Word Viewer', 'wordview'), 0.9)]);
+    const outcome = await world.service.capture('Writing', world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      workspace: { items: [{ app: 'winword' }, { app: 'Google Chrome' }, { app: 'notepad' }] },
+    });
+  });
+
+  it('keeps the name of the program when two apps start it and neither is clearly the one', async () => {
+    const world = capturing();
+    world.open.programs.set('chrome', [
+      found(shortcut('Google Chrome', 'chrome'), 0.5),
+      found(shortcut('Chrome Canary', 'chrome'), 0.5),
+    ]);
+    const outcome = await world.service.capture('Writing', world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      workspace: { items: [{ app: 'Word' }, { app: 'chrome' }, { app: 'notepad' }] },
+    });
+  });
+
+  it('names a built-in app as its entry of the catalog does, and keeps the name of the program of a packaged app, which tells none', async () => {
+    const explorer = builtinApps().find((one) => one.name === 'File Explorer');
+    if (explorer === undefined) throw new Error('There is no File Explorer in the catalog.');
+    const world = workspacesWorld({
+      windows: [
+        listed('1', 'explorer.exe', snapRect(FULL.work, 'left'), { title: 'Downloads' }),
+        listed('2', 'windowsterminal.exe', snapRect(FULL.work, 'right')),
+      ],
+    });
+    world.open.programs.set('explorer', [found(explorer, 0.98)]);
+    world.open.apps.set('file explorer', [found(explorer, 1)]);
+    const terminal: InstalledApp = {
+      name: 'Windows Terminal',
+      key: 'windows terminal',
+      kind: 'uwp',
+      target: 'Microsoft.WindowsTerminal_8wekyb3d8bbwe!App',
+    };
+    world.open.programs.set('windowsterminal', [found(terminal, 0.98)]);
+    world.open.apps.set('windows terminal', [found(terminal, 1)]);
+    const outcome = await world.service.capture('Tools', world.open, world.signal);
+    expect(outcome).toMatchObject({
+      ok: true,
+      workspace: {
+        items: [
+          { kind: 'app', app: 'File Explorer', slot: 'left' },
+          { kind: 'app', app: 'windowsterminal', slot: 'right' },
+        ],
+      },
+    });
   });
 
   it('is not saved over a name that is kept, unless that is asked', async () => {

@@ -1,5 +1,5 @@
 import { levenshtein, similarity, typoBudget } from '../commands/text';
-import { matchAliases, queryVariants, type AliasHit } from './appAliases';
+import { aliasesRunningAs, matchAliases, queryVariants, type AliasHit } from './appAliases';
 import type { AppMatch, InstalledApp } from './types';
 
 /** Matches below this score are noise and never returned. */
@@ -86,13 +86,22 @@ function scoreApp(
   return best;
 }
 
-function compareMatches(a: AppMatch, b: AppMatch): number {
+export function compareMatches(a: AppMatch, b: AppMatch): number {
   return (
     b.score - a.score ||
     KIND_ORDER[a.app.kind] - KIND_ORDER[b.app.kind] ||
     a.app.key.length - b.app.key.length ||
     a.app.key.localeCompare(b.app.key)
   );
+}
+
+/**
+ * How well the name of an app fits a program that it starts: by the names of the apps that show their windows as that program (see `APP_ALIASES`: "Word" for winword), and by the name of the program itself, scored as a name
+ * that was said is. It tells one app from another among those that start the same program (a browser has a shortcut for each web app that it made); 0 when no name of them fits.
+ */
+export function scoreForProgram(program: string, app: InstalledApp): number {
+  const hits = aliasesRunningAs(program).map((alias): AliasHit => ({ alias, exact: true }));
+  return scoreApp(queryVariants(program), hits, app);
 }
 
 /** Ranks apps for a spoken/typed name, best first. Aliases ("vs code") and typos are understood. */

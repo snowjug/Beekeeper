@@ -65,6 +65,7 @@ function openPortsOf(ctx: RunContext, files: FileToolsService): OpenPorts {
   const { system, ui } = ctx.services;
   return {
     findApps: (query, limit) => system.findApps(query, limit),
+    findAppsByProgram: (program, limit) => system.findAppsByProgram(program, limit),
     launchApp: (app, signal, lastLook) => system.launchApp(app, signal, lastLook),
     openFile: async (path, signal, beforeHandoff) => {
       const attempt = await files.open(path, signal, beforeHandoff);

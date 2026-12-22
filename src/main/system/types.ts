@@ -134,6 +134,12 @@ export interface SystemApi {
   /** Fuzzy-matches installed apps (Start Menu shortcuts, UWP apps) plus built-in aliases. Best first. */
   findApps(query: string, limit?: number): Promise<AppMatch[]>;
   /**
+   * The installed apps that start a program, told by what each starts and never by what it is called: a shortcut of the Start menu by where it leads, a built-in app by the program that shows its windows, a packaged app by the
+   * programs that its name stands for. `program` is the name of the program's file ("winword", and "WINWORD.EXE" is the same), as a window of it has: it is no name of an app, and `findApps` does not find an app by it. The one
+   * whose own name fits the program best first (a browser has a shortcut for each web app that it made, and all of them start the browser); none when no app is told to start it.
+   */
+  findAppsByProgram(program: string, limit?: number): Promise<AppMatch[]>;
+  /**
    * Launches an app previously returned by findApps. Arbitrary paths are never launched. A `signal` that aborts
    * before the program is started stops the call, which then rejects with the reason and starts nothing; one that aborts
    * while the launcher that hands the program to Windows is still waited for ends that launcher, with the same result.

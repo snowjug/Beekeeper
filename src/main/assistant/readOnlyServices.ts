@@ -25,6 +25,7 @@ export type Effect = 'looks' | 'changes';
 export const READ_ONLY_EFFECTS = {
   system: {
     findApps: 'looks',
+    findAppsByProgram: 'looks',
     launchApp: 'changes',
     findOpenApps: 'looks',
     closeApp: 'changes',
