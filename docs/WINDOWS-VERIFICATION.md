@@ -3478,9 +3478,12 @@ is the Queen's, and is carried out step by step (`tests/unit/main/assistant/assi
     the one that waited (and for the one that was under way, unless it had begun to set the volume: then "It was stopped part of the way. Look at how it stands before you
     try again."), and the line that waited still has its **Undo** button on and no pill (press it: it is put back).
 13. Read-only mode that comes on while an undo is under way. Ask `first set the volume to 20, then check the weather in Paris`, allow it, press **Undo** and switch **Read-only mode** on at once: either "Read-only
-    mode is on, so nothing was changed." (the volume is still 20% in the flyout and the line still has its **Undo** button on) or, when it came on after the volume was set,
+    mode is on, so nothing was changed." (the volume is still 20% in the flyout and the line still has its **Undo** button on) or, when the call that puts it back had begun,
     "Read-only mode came on while it was being put back. Part of it may be back: look at how it stands." (the line says "Could not be put back"; press **Undo** again once the mode is
-    off: the mute is set and the level is left as it is). Nothing is set after the mode came on.
+    off: it is finished). Nothing is set after the mode came on.
+14. Mute the PC (volume flyout), then ask `first set the volume to 0, then check the weather in Paris`, allow it, and press **Undo**: the level is back and the PC is still muted; with
+    music playing nothing is heard at any moment. Then ask `first set the volume to 20, then check the weather in Paris`, allow it, plug in headphones (another default device) and
+    press **Undo**: "Changed again since", and neither device changes. (`tests/windows/volumeUndo.windows.test.ts` makes the calls on a PC that has a playback device.)
 
 ## AI model flexibility
 
