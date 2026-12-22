@@ -5,6 +5,7 @@
 import type { FileChanges, HoldReason } from './files/changes/engine';
 import type { Duplicates } from './files/duplicates/engine';
 import type { FileToolsService } from './files/service';
+import type { Summaries } from './files/summaries/engine';
 import type { ClipboardHistory } from './clipboard/history';
 import type { Focus } from './focus/service';
 import type { WindowArranger } from './windows/service';
@@ -34,6 +35,8 @@ export interface ToolsServices {
   changes?: FileChangesService;
   /** Finding and removing copies (TO-08); absent in a build that gives no hashes and no Recycle Bin: the command says that it is off. */
   duplicates?: DuplicatesService;
+  /** Summarizing one document (TO-13); absent in a build that gives no disk and no model: the command says that it is off. */
+  summaries?: Summaries;
   /** The smart clipboard history (TO-04); absent where the PC cannot be asked about its clipboard: the commands then say that the history is off. */
   clipboard?: ClipboardHistory;
   /** Arranging windows (TO-10); absent where the PC cannot be asked about its windows: the commands then say that it is off. */

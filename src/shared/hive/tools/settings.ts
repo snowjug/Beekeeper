@@ -16,6 +16,11 @@ export const ToolsSchema = z.object({
    * files away.
    */
   duplicates: z.boolean().default(false),
+  /**
+   * Summarize a document that the user names: its words go to a model on this PC, and to one in the cloud only while `cloudText` is on as well, after a question for each document.
+   * Reading what a file says is its own switch, apart from looking at names.
+   */
+  summaries: z.boolean().default(false),
   /** Keep a history of what was copied (never what looks like a secret, and never from a password manager). In memory only, unless `clipboardKeepOnDisk`. */
   clipboardHistory: z.boolean().default(false),
   /** The history of the clipboard is kept over a restart, sealed so that only this user of Windows on this PC can read it. */
