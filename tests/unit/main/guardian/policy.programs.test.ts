@@ -1,5 +1,10 @@
 import { describe, expect, it } from 'vitest';
-import { ActionTargetSchema, GuardianSchema, type GuardianSettings } from '@shared/guardian/policy';
+import {
+  ActionTargetSchema,
+  GuardianSchema,
+  isOffLimits,
+  type GuardianSettings,
+} from '@shared/guardian/policy';
 import { decide, type PolicyContext, type PolicyInput } from '@main/guardian/policy';
 import { programsOf } from '@main/system/appPrograms';
 
@@ -74,6 +79,22 @@ describe('a step that affects programs other than the one that it was asked for 
     // "Task Manager" is "taskmgr" to Windows: a program that was found as one is the other.
     expect(run(closing(['taskmgr']))).toMatchObject({ verdict: 'deny', code: 'app-blocked' });
   });
+  // tools2, c-sec 122618: a rule in the words of a person ("Google Chrome") did not hold for the program that Windows names ("chrome").
+  it.each(['chrome', 'Chrome.exe'])(
+    'holds a rule that names the program in other words, for %s as Windows names it: a never and an ask, and an allow is not widened',
+    (app) => {
+      const rule = (access: 'never' | 'ask' | 'allow'): Partial<GuardianSettings> => ({
+        autonomy: 'allow-list',
+        appRules: [{ app: 'Google Chrome', access }],
+      });
+      expect(run(clicking([], app), rule('never'))).toMatchObject({ code: 'app-blocked' });
+      expect(run(clicking([], app), rule('ask'))).toMatchObject({ code: 'app-ask' });
+      expect(run(clicking([], app), rule('allow'))).toMatchObject({ code: 'not-allow-listed' });
+      expect(isOffLimits(GuardianSchema.parse(rule('never')), { app }, programsOf)).toBe(true);
+      expect(isOffLimits(GuardianSchema.parse(rule('never')), { app })).toBe(false);
+      expect(isOffLimits(GuardianSchema.parse(rule('ask')), { app }, programsOf)).toBe(false);
+    },
+  );
 });
 
 describe('the programs of a step as the schema takes them', () => {
