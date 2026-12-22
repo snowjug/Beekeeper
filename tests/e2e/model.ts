@@ -13,7 +13,7 @@ export interface Asked {
 export type Said = string | { tool: string; args?: Record<string, unknown> };
 
 export async function startModel(
-  answer: (asked: Asked) => Said,
+  answer: (asked: Asked) => Said | Promise<Said>,
 ): Promise<{ url: string; asked: string[]; close: () => void }> {
   const asked: string[] = [];
   let calls = 0;
@@ -21,13 +21,7 @@ export async function startModel(
     let body = '';
     request.setEncoding('utf8');
     request.on('data', (part: string) => (body += part));
-    request.on('end', () => {
-      if (!request.url?.endsWith('/chat/completions')) {
-        response.writeHead(404).end();
-        return;
-      }
-      asked.push(body);
-      const said = answer(JSON.parse(body) as Asked);
+    const reply = (said: Said): void => {
       const delta =
         typeof said === 'string'
           ? { content: said }
@@ -49,6 +43,15 @@ export async function startModel(
         response.write(`data: ${JSON.stringify({ choices: [choice] })}\n\n`);
       }
       response.end('data: [DONE]\n\n');
+    };
+    request.on('end', () => {
+      if (!request.url?.endsWith('/chat/completions')) {
+        response.writeHead(404).end();
+        return;
+      }
+      asked.push(body);
+      // A test may hold its answer back, to see what is asked meanwhile.
+      void Promise.resolve(answer(JSON.parse(body) as Asked)).then(reply);
     });
   });
   await new Promise<void>((listening) => server.listen(0, '127.0.0.1', listening));
