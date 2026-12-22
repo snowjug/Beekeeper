@@ -4,6 +4,7 @@
  * name a folder inside the folder that is sorted, never a path.
  */
 import { z } from 'zod';
+import { singleLine } from '../../guardian/text';
 import { nameProblem, type NameProblem } from './fileNames';
 
 export const MAX_DOWNLOAD_RULES = 20;
@@ -31,13 +32,36 @@ const NAME_PROBLEMS: Readonly<Record<NameProblem, string>> = {
   reserved: 'Windows keeps that name for itself. Choose another.',
 };
 
+/**
+ * A folder name as a card shows it: what cannot be seen is left out, and every blank is one plain space. A rule names its folder only in that form, or
+ * the preview of a sorting would show another name than the one of the folder that is made.
+ */
+const asShown = (name: string): string => singleLine(name, name.length);
+
 /** Why a name cannot be the name of the folder of a rule, in words for the person who typed it, or null when it can. */
 export function folderProblem(name: string): string | null {
   const problem = nameProblem(name);
   if (problem !== null) return NAME_PROBLEMS[problem];
   if (name.length > MAX_RULE_FOLDER_CHARS) return NAME_PROBLEMS['too-long'];
+  if (asShown(name) !== name) {
+    return 'A folder name can hold only what shows on the screen: no hidden characters (some emoji carry one), no special spaces and no two spaces in a row.';
+  }
   // A folder that begins with a dot is one that nobody sees in a list of what was sorted.
   return name.startsWith('.') ? 'A folder name cannot start with a dot.' : null;
+}
+
+/**
+ * The rules of a settings file before they are checked: a folder that was saved in another form than it is shown in gets the shown one (which every card
+ * named), and its rule is left out when that is no name. Everything else is left to the schema.
+ */
+export function recoverDownloadRules(rules: unknown): unknown {
+  if (!Array.isArray(rules)) return rules;
+  return rules.flatMap((rule: unknown) => {
+    const folder = typeof rule === 'object' && rule !== null && 'folder' in rule && rule.folder;
+    if (typeof folder !== 'string' || asShown(folder) === folder.trim()) return [rule];
+    const shown = asShown(folder);
+    return folderProblem(shown) === null ? [{ ...(rule as object), folder: shown }] : [];
+  });
 }
 
 const folder = z

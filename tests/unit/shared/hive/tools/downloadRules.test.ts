@@ -61,6 +61,34 @@ describe('the rules for sorting the Downloads folder, as they are stored', () =>
     expect(DownloadRuleSchema.safeParse({ ...rule(), ...over }).success).toBe(false);
   });
 
+  it.each([
+    ['two spaces in a row', 'Invoices  Tax'],
+    ['a space that does not break', 'Invoices\u00a0Tax'],
+    ['a wide space', 'Invoices\u3000Tax'],
+    ['a space of no width', 'Invoices\u200b'],
+    ['a mark that turns the text around', 'Invoices\u202e'],
+    ['a delete character', 'Invoices\u007fTax'],
+    ['an emoji with a hidden joiner', 'Family \u{1F468}\u200d\u{1F469}'],
+  ])(
+    'refuse a folder with %s, which the preview of a sorting would show as another name',
+    (_what, folder) => {
+      expect(DownloadRuleSchema.safeParse(rule({ folder })).success).toBe(false);
+      const checked = validateDownloadRule({ folder, extensions: 'pdf', words: '' }, []);
+      expect(checked.ok ? '' : checked.message).toContain('what shows on the screen');
+    },
+  );
+
+  it('take a folder with one space between words, letters of any script and an emoji', () => {
+    for (const folder of [
+      'Tax papers 2026',
+      'Caf\u00e9 (re\u00e7us)',
+      '\u092C\u093F\u0932',
+      '\u{1F41D}',
+    ]) {
+      expect(DownloadRuleSchema.safeParse(rule({ folder })).success, folder).toBe(true);
+    }
+  });
+
   it('take a folder of sixty characters', () => {
     expect(DownloadRuleSchema.safeParse(rule({ folder: 'x'.repeat(60) })).success).toBe(true);
   });
