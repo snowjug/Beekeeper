@@ -3,6 +3,8 @@
  * which steps are shown for the one that was chosen. Nothing here reads the page or the main process.
  */
 import type { LiveAgent, LiveStep, LiveTask, PublicLiveTask } from '@shared/hive/activity';
+import { CUSTOM_ID, type CustomBee } from '@shared/hive/agents/custom';
+import type { RoleStats } from '@shared/hive/monitor';
 import type { AgentState, AgentUsage, StepState, TaskState } from '@shared/hive/task';
 import { pluralize } from './format';
 import { formatUsd } from './routing';
@@ -37,6 +39,19 @@ export const STEP_WORDS: Readonly<Record<StepState, string>> = {
   stopped: 'Stopped',
   failed: 'Did not work',
 };
+
+/**
+ * What a role is called in the figures of the history: the fixed words for the Queen and the built-in bees, and, for a bee that the user made, the name that it has in their settings now, said as the
+ * cards say it (the record keeps no name, only the id, so that nothing of what the user wrote is in it). A bee whose id is not among theirs any more was removed.
+ */
+export function roleName(
+  stats: Pick<RoleStats, 'role' | 'name'>,
+  bees: ReadonlyArray<Pick<CustomBee, 'id' | 'name'>>,
+): string {
+  if (!CUSTOM_ID.test(stats.role)) return stats.name;
+  const mine = bees.find((bee) => bee.id === stats.role);
+  return mine === undefined ? 'A bee that was removed' : `${mine.name} (custom bee)`;
+}
 
 const NONE = '—';
 

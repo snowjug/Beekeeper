@@ -1335,6 +1335,40 @@ architecture is built around "renderers cannot do anything the main process has 
   when it cannot be, nothing of the Hive is). What the counts are: the meter's own count of each attempt, by the Queen's planner and by each bee, added to a picodollar as the meter adds (so they equal what
   Settings > AI says); the checks of Guardian Bee are not attributed to a task, and a cost is an estimate at the prices that the user entered. What it does not do: the times are how long a task or a part took and
   not how long it was busy, a page that is left open shows what it was told last, and the Settings window holds the live view in memory for as long as its page is open.
+- **A bee that the user makes is a record, and what it may do is made from its tools in code, never from its words (AG-14).** `src/shared/hive/agents/custom.ts` holds the whole of it. A bee is one entry of
+  `ai.customBees` in the settings (at most six, off until the user makes one, and asked for only while "Plan tasks" and "Let bees help" are on): an id, a name (letters, digits, single blanks and hyphens of
+  the alphabet of the machine, 2 to 24 of them: a letter that only looks like another is refused), one line that says what it is for, instructions of at most 800 characters (plain text: no hidden or
+  control character), kits from a closed list of nine (`CUSTOM_KITS`: not the kits that close, erase or switch the PC off, not the screen, the memory, the doctor or the developer) and at most eight steps.
+  There is no field for a ceiling, a permission, a network, a mode or a budget, and the schema is strict, so there is none to forge: `compileCustomBee` makes the role from the record alone, the ceiling is the
+  highest risk of the kinds of step that its kits may ask, its permissions are the ones that those kinds need, it goes on the internet when a kit can carry words out, its mode is the quick one and its budget is
+  made from its steps (two tool calls and 45 seconds for each, three minutes at most). The words of the user can therefore only narrow what the bee does: the rules that every bee has come first in its prompt (`agentPrompt`),
+  its toolbox is the tools of its kits and nothing else, and the gate holds it to the limits of its kits for every step whatever those words say (`AgentLimits`, as for the built-in bees). **The wall of
+  the built-in bees holds on the kits:** a bee that reads what is on this PC (`READER_KITS`: `local-info`, which reads the system, the battery and the names of files, and the notes and the timers, whose
+  tools tell the bee the note that it deleted and the label of the timer that it cancelled) never has a kit that can carry words out of it (`EGRESS_KITS`): the weather and the dictionary, a page of the web,
+  the launcher (the opening of a site and a search hand their words to the browser) and the mail kit (a draft is handed to whatever opens `mailto:`, which may be a web site). The schema refuses the two together
+  (a test runs the real tools of the notes and the timers, so that a kit that gives back what is kept on this PC is not taken for one that only writes), the page of Settings does not offer them together and says
+  why, and a bee that has a kit that carries counts as one that goes on the internet, so that `mayRead` does not hand it, by name, anything that a bee found on this PC. (The built-in Worker Bee keeps
+  the launcher and `local-info` together, as before.) The id is a `b` and five characters made at random when the bee is made, is never used for another and holds no word, so that no bee can be taken for
+  a built-in one, and the name that a question, the card and the report of a task show is "name (custom bee)"; the Memory Bee is set apart by its id and by nothing else, so no name gives a bee its way to
+  the memories. The list is read bee by bee when the settings are read (`recoverBees`, before the sections are checked): a record that is not well formed, or that breaks the rule of the list (a name used
+  twice, more than six), is left out, with one line in the log that has no word of it, and the rest of the settings and the other bees stay; a change that arrives from a window is not repaired but
+  refused whole. A change of the bees is one of what restricts (`restricts` in the handlers): it is written to the disk before the page is told, and refused in fixed words when it cannot be; the page keeps the
+  words of the refusal and, while they are there, sends the same change again when it is asked for it (`SettingsController.save` with `again`, for the window already shows what the main process holds in memory),
+  and closes the form only when the main process confirms the write. The roles are
+  made again each time that one is needed, from the settings as they are then, so a bee that was removed or switched off cannot be asked for (the tool does not offer it, its schema does not take its id,
+  and the runtime asks again), and a bee that is at work when it is changed, switched off or removed stops its task (`TaskManager.revokeBees`, called from the change of the settings, and the card says why),
+  since what it was given was taken when it began. A call that hands several parts over at once (`delegate_many`) is looked at again after the memories of its parts were asked for, which takes time in
+  which the settings may change (`unchanged` in the runtime, and the switch of the bees): a bee that was changed, taken away or switched off in the meantime is not begun with what it had, and the call is
+  refused whole. Only the Settings window is given the bees (no list of another window has the field). What this does not do: the name, the line and the instructions
+  go with the task to the language model that plans it and to the one that runs the bee, as the words of any task do (the routing, "Keep questions on this PC" and the spending limit apply as ever), a model
+  may repeat them in an answer that the bar shows (as it may the standing instructions), so words that have the shape of a key or a password are refused (`looksSecret`) and the page says not to write one, and
+  they are kept in the settings file of this PC as the user wrote them; nothing of them is shared or exported by Beekeeper. That file is the root of trust, as for the standing instructions and the level of
+  Guardian that are in it: a program that can write it can write a bee, and the line of a bee is read by the Queen as part of what she is told of the bees. The wall holds what a bee finds and what is passed
+  on by name; what the Queen writes in a note to a bee, or does with her own tools (she has the same ones that carry words out), is her own, as for the built-in bees (AG-10 above), and taking
+  that away is a matter of tracking what the planner has read, which is not part of this. Two reads that the kits make are left as they are, since the built-in Worker Bee has them too and neither carries the words of the user: the
+  launcher tells the model which installed app matched the name that the model sent, and the daily briefing of `local-info` asks the weather service for the place that the user set. A bee of the user does not
+  widen what the user allowed: every step of it is
+  put to Guardian, a step that it may not take is refused before anyone is asked, and "ask before each step" still asks.
 
 ## Dependencies
 

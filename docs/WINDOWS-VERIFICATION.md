@@ -1570,6 +1570,34 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
    in the bar has. Close Settings and open it again while a task runs: the page shows the task at once. Quit Beekeeper and start it again: the table is empty (it is kept in memory only; there is no file in
    `%APPDATA%\Beekeeper` for it).
 
+### AG-14: Bees of your own
+
+Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. The card **Your own bees** is under that card. Keep Settings > Hive open in a second
+window for step 7.
+
+1. The card says "No bees of your own yet" and that you can make up to 6. Press **Add a bee** (the cursor is in **Name**; the other buttons of the card wait while the form is open). Press **Save bee** at
+   once: each field says what is wrong ("Give the bee a name.", "Choose at least one tool."), and the cursor goes to the first one. Narrator reads the problem with the field.
+2. Name it `Standup`, say `Writes my daily standup note from what I tell it.`, write `Keep it to three short lines.` as instructions (the counter says how many of 800), choose **Notes** and **Save bee**. The form
+   closes, the list has the bee with **Reads this PC** and **Does things on this PC** (no colour is the only sign), and the cursor is on **Edit Standup**. Close Settings and open it again: the bee is there.
+   Open `%APPDATA%\Beekeeper\settings.json`: the bee is in `ai.customBees` with an id of the form `bk3j9x` (a `b` and five characters) and the words that you wrote.
+3. In the form choose **What is on this PC** and try **Web pages**, **Weather and dictionary**, **Open apps, sites and files** and **E-mail drafts**: each is greyed out, and Narrator says why ("A bee that
+   reads this PC cannot also use the internet, your browser or your mail app"). **Notes** and **Timers** count as reading this PC (their tools say what they delete or cancel): choose **Notes** and the same four are
+   greyed out. Take the choice off: they work again. Choose **Web pages**: **What is on this PC**, **Notes** and **Timers** are greyed out. Press Esc: the form closes with nothing saved, and the cursor is on the
+   button that opened it.
+4. Write `My password: hunter2swordfish` as the line: the page says that it looks like a password or a key and does not save. Press Esc.
+5. Ask `write a note that says buy milk and call mum, use my Standup bee`. The Queen hands the part to the bee: the card in the bar says **Standup (custom bee)** and the note is saved; Guardian asks for the
+   note as for any bee ("Standup (custom bee): Save a note ..."). Open Settings > **Guardian** > the audit log: the entries of the task name the bee by its id (`bk3j9x`), not by `Standup`.
+6. Make a second bee with **Open apps, sites and files** only (name it `Opener`) and ask `open example.com with my Opener bee`: the question names the bee, and nothing opens until you allow it. Ask the
+   Queen to read your notes with the Worker Bee and then hand what it found to `Opener` by name: the step is refused ("works with the internet").
+7. Start a task that your bee takes longer over (a reminder and a note), and while it runs open Settings and switch **Use Standup** off (or press **Edit** and save a change, or **Remove**): the task stops and
+   its card says that a bee of your own that was at work was changed or taken away. In Settings > Hive, after the task, **How tasks went** names the bee `Standup (custom bee)`; remove the bee: the row says
+   "A bee that was removed".
+8. With six bees made, **Add a bee** is greyed out and the card says to remove one. Switch **Let bees help** off: the card stays, with a notice that your bees are only asked for while Plan tasks and Let
+   bees help are both on, and the Queen no longer has a bee to hand a part to. Remove the bees one by one (two presses each).
+9. Have two bees (make a second one if you have one only), close Beekeeper, and in `%APPDATA%\Beekeeper\settings.json` change the `"id"` of one bee to `"standup"` (an id that Beekeeper never makes: keep the file valid
+   JSON, since a file that is not valid JSON is put aside whole and every setting is back to its default) and start it again: the other bee and every other setting are there, the changed bee is not, and
+   `%APPDATA%\Beekeeper\logs` has a line that says that 1 bee of your own could not be read and was left out, with none of its words.
+
 ## HiveDoctor
 
 The checks below need what the Queen needs: a language model that can use tools (Settings > AI > **Plan tasks** on, a model with "Can use tools" switched on) and Guardian on its

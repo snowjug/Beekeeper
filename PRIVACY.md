@@ -264,6 +264,16 @@ the startup items, the services, the error log), under the same question (Settin
 of the bee and, in what the bee answers, to the Queen's, under the rules above for the bees and under those of the PC doctor in this file. It changes nothing: a fix that it
 found is put to you by the Queen, as when she checks the PC herself.
 
+Bees of your own (Settings > AI > Your own bees, which is there while the bees help and while you have one) are bees that you describe: a name, one line that says what the bee is for, instructions in
+your own words (800 characters at most), the tools that you choose from a short list, and how many steps it may take; you may have six. They are kept in the settings file on this PC as you wrote
+them, and nothing of them is shared or exported by Beekeeper. While the bees help, the line of each bee that is on goes to the model that plans a task (it is how she chooses a bee) and the
+instructions of a bee go to the model of that bee, under the rules above for the bees ("Keep questions on this PC" keeps them on this PC), and a model may repeat them in an answer: so keep
+passwords and other secrets out of them (Beekeeper refuses words that have the shape of a key or a password). What a bee may do is made from its tools and not from your words, and every step
+goes through Guardian as for any bee. A bee that reads this PC (the notes, the timers, the names of your files, the system) is never also given the internet, your browser or your mail app, and a bee that
+has one of those is never handed, by name, what another bee found on this PC: what a bee learns here cannot be carried out by it, nor handed by name to one that can (what the planning model writes in its own note is its own words, as above). The audit log, and the record of how tasks went that Settings > Hive keeps in
+memory, name such a bee by an id of five random characters and never by the name that you gave it (the page reads the name from your settings when it is drawn); the card of a task, and the task
+that Settings > Hive shows while it runs, say "name (custom bee)".
+
 The Guardian Bee (Settings > AI > Tasks with several steps > Guardian Bee, off until you switch it on) gives a step a second look before you are asked about it, with a quick
 language model, one of those that you set up under Language models ("Keep questions on this PC" keeps it on this PC, and a spending limit applies). It is told who asks (the Queen
 or the name of a bee), what kind of step it is and how risky, the words of the step as the question to you would put them (a file name, the text of a note, the address of an

@@ -19,6 +19,7 @@ import {
 import type { StatusCard } from '@shared/cards';
 import { emptyUsageFile, UsageFileSchema, type UsageFile } from '@shared/ai/usage';
 import { failureForLog, listed } from '@shared/failure';
+import { changedBees } from '@shared/hive/agents/custom';
 import { DESKDIVE_VERSION, engineSpecFor } from '@shared/hive/engine';
 import { FOLDER_ROOTS } from '@shared/hive/extras/usage';
 import { isTaskFinished, isTaskStatusActive } from '@shared/hive/task';
@@ -1100,6 +1101,10 @@ export function bootstrap(mainDir: string): AppContext {
     if (next.memory.enabled !== previous.memory.enabled) memory.modeChanged();
     // The same for what Beekeeper learns from how it is used (ME-04, ME-05): its own switch.
     if (next.memory.learn !== previous.memory.learn) learned.modeChanged();
+    // A bee that the user made is not changed while it works (AG-14): a task that has one of the bees that were changed, or taken away, at work is stopped (the settings do not reach a bee that has begun).
+    if (JSON.stringify(next.ai.customBees) !== JSON.stringify(previous.ai.customBees)) {
+      queen?.manager.revokeBees(changedBees(previous.ai.customBees, next.ai.customBees));
+    }
     // And for the record of how the tasks went (AG-16), which follows "Save conversation history".
     if (next.privacy.saveHistory !== previous.privacy.saveHistory) {
       hiveActivity.modeChanged();

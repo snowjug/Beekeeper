@@ -522,6 +522,16 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   was said, it is kept in memory for this session only (the newest 200 tasks, none on the disk, gone when Beekeeper closes), it follows **Save conversation history** and is not kept in a private
   session, and **Clear the record** here or **Clear history** in Settings > Privacy erases it, and lets go of the tasks that ended that **Right now** lists. The checks of Guardian Bee are not counted in a task. Unit-tested with the real Queen, the real chat runner
   and the real meter, never run on Windows (see AG-15 in `docs/WINDOWS-VERIFICATION.md`).
+- **Bees of your own (AG-14, none until you make one).** Settings > AI has a new card, **Your own bees**, there while **Let bees help** is on and while you have a bee: you describe a bee with a name, one
+  line that says what it is for (the Queen reads it to choose a bee), instructions in your own words (800 characters at most), the tools that you choose from nine (sums, weather and dictionary, web pages,
+  opening apps and sites, what is on this PC, timers, notes, volume and brightness, e-mail drafts) and how many steps it may take. You may have six, each with a switch, **Edit** and **Remove**. What a bee may
+  do is made from its tools, in code, and not from your words, which can only narrow it: every step goes through Guardian as for the other bees. A bee that reads this PC (the system, the names of files, the
+  notes and the timers, which tell the bee what they deleted or cancelled) is never also given the internet, your browser or your mail app, and the form does not offer them together and says why; a bee that has
+  one of those is never handed, by name, what another bee found on this PC. A task card says "Standup (custom bee)", and Settings > Hive names the bee from your settings (the record of how tasks went keeps
+  only an id). A bee that is at work when you change, switch off or remove it stops its task, and the card says so; a bee that was removed while a task was getting its parts ready is not started. Words that
+  look like a key or a password are not taken in a bee. The words stay in your settings file on this PC and go to the language model that you chose, as the words of a task do, and a model may repeat them in an
+  answer: nothing is shared or exported. A bee in the settings file that is not well formed is left out, and the others stay. Unit-tested with the real Queen, runtime and Guardian, never run on Windows (see AG-14
+  in `docs/WINDOWS-VERIFICATION.md`).
 
 ### Changed
 
