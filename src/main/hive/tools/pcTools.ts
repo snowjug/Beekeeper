@@ -204,7 +204,7 @@ export function createPcTools(deps: PcToolsDeps): {
   const focusStart = defineTool({
     name: 'focus_start',
     description:
-      'Start focus mode for a number of minutes (25 when left out, 480 at the most): Beekeeper holds back its own notices and keeps the windows of the programs that the user named in Settings minimized. It ends by itself, and only the user can end it sooner. It is refused while focus is on.',
+      'Start focus mode for a number of minutes (25 when left out, 480 at the most): Beekeeper holds back its own notices and, while arranging windows is on, keeps the windows of the programs that the user named in Settings minimized. It ends by itself, and only the user can end it sooner. It is refused while focus is on.',
     args: z
       .object({
         minutes: z
@@ -311,7 +311,8 @@ export function createPcTools(deps: PcToolsDeps): {
         return { cards: [programsChangedCard(ctx)], failed: true };
       }
       const held = ctx.holdEffect?.(ctx.signal);
-      const outcome = focus.start({ durationMs });
+      // The programs that were asked about, and no others: none while arranging windows is off, whatever is switched on later.
+      const outcome = focus.start({ durationMs, apps: programs });
       held?.release();
       if (!outcome.ok) return { cards: [startFailureCard(ctx, outcome.reason)], failed: true };
       return { cards: [startedCard(ctx, outcome.status, { restarted: false })] };

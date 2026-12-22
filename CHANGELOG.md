@@ -603,7 +603,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   no window, none in a private session); Escape alone, the words that only close the bar ("close", "never mind", "be quiet") and quitting are not a stop of it. Read-only mode refuses a start (and says what "do not
   disturb" is, for that begins nothing), and read-only mode turned on or the switch turned off ends it at once; ending is never refused. It is in memory only: nothing about it is written to the disk (the list of programs
   is a setting), quitting ends it, and a focus that was on while a private session was on makes no notice of Windows and leaves nothing in the audit log. A task of the Queen can say how long is left and start it (Guardian
-  asks as your level says, with the programs named; refused while it is on), and not end it. Also: every notice of the
+  asks as your level says, with the programs named, and that focus keeps just those; refused while it is on), and not end it. Also: every notice of the
   PC is now made in one place (`src/main/notifier.electron.ts`, and a test fails for any other), the "Update ready" toast of an update that you asked for with "Check for updates" is shown as always, and
   the buttons of "which one did you mean?" still answer it when the words were handed on from workspaces or focus to opening an app. Built and tested with simulated windows and notices, never run on Windows:
   see TO-16 in `docs/WINDOWS-VERIFICATION.md`.
