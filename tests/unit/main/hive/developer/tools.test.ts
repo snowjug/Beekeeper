@@ -428,6 +428,22 @@ describe('changing the files of the project', () => {
     new: "  console.log('bye');\n  return;",
   };
 
+  // c-docs 183358 F1: the text of before stays on the disk when it cannot be removed, and the user is told where.
+  it('says in its answer which file holds the text of before when it cannot be removed', async () => {
+    const disk = project();
+    const unlink = disk.unlink.bind(disk);
+    disk.unlink = (path) =>
+      path.includes('.bk-old-') ? Promise.reject(new Error('EBUSY')) : unlink(path);
+    const w = world({ disk, editable: true });
+
+    const outcome = await w.run(w.call('project_edit', change), w.task);
+
+    expect(outcome.status).toBe('done');
+    expect(outcome.observation).toMatch(
+      /beside the file as \.bk-old-[\w-]+\.tmp, which the user can delete/,
+    );
+  });
+
   it('asks with every line that is taken out and put in, and then writes exactly those', async () => {
     const w = world({ editable: true });
 
