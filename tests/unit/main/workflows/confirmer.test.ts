@@ -202,6 +202,86 @@ describe('the one window of the workflows, when the page is to know of it', () =
   });
 });
 
+describe('the one window of the workflows, when work that is not a question holds it', () => {
+  it('is busy while the work goes on and free when it is over, tells the page both times, and gives the answer of the work back as it is', async () => {
+    const told: boolean[] = [];
+    const confirmer = new Confirmer(fakePort().port, () => told.push(confirmer.busy));
+    let finish: (path: string | null) => void = () => undefined;
+    const held = confirmer.hold(() => new Promise<string | null>((resolve) => (finish = resolve)));
+    await settle();
+    expect(confirmer.busy).toBe(true);
+    expect(told).toEqual([true]);
+    finish('C:\\x.json');
+    await expect(held).resolves.toEqual({ held: true, value: 'C:\\x.json' });
+    expect(confirmer.busy).toBe(false);
+    expect(told).toEqual([true, false]);
+    const none = confirmer.hold(() => Promise.resolve(null));
+    await expect(none).resolves.toEqual({ held: true, value: null });
+  });
+
+  it('is not held, and runs nothing, while a window is open, and a question is busy while the work goes on', async () => {
+    const { port, press } = fakePort();
+    const confirmer = new Confirmer(port);
+    const question = confirmer.ask([page(1)], 'settings');
+    await settle();
+    const work = vi.fn(() => Promise.resolve(1));
+    await expect(confirmer.hold(work)).resolves.toEqual({ held: false });
+    expect(work).not.toHaveBeenCalled();
+    press(0, true);
+    await question;
+    let finish: () => void = () => undefined;
+    const held = confirmer.hold(() => new Promise<void>((resolve) => (finish = resolve)));
+    await settle();
+    await expect(confirmer.ask([page(2)], 'settings')).resolves.toBe('busy');
+    await expect(confirmer.hold(work)).resolves.toEqual({ held: false });
+    expect(work).not.toHaveBeenCalled();
+    finish();
+    await held;
+  });
+
+  it('ends the signal that the work is given on an abort, frees the window at once, and says that one was open', async () => {
+    const confirmer = new Confirmer(fakePort().port);
+    let given: AbortSignal | undefined;
+    let finish: (path: string | null) => void = () => undefined;
+    const held = confirmer.hold((signal) => {
+      given = signal;
+      return new Promise<string | null>((resolve) => (finish = resolve));
+    });
+    await settle();
+    expect(given?.aborted).toBe(false);
+    expect(confirmer.abort()).toBe(true);
+    expect(given?.aborted).toBe(true);
+    expect(confirmer.busy).toBe(false);
+    finish(null);
+    await expect(held).resolves.toEqual({ held: true, value: null });
+  });
+
+  it('is not freed by the end of the work of a window that an abort had closed, when another window has opened since', async () => {
+    const confirmer = new Confirmer(fakePort().port);
+    let finishFirst: (value: string) => void = () => undefined;
+    let finishSecond: (value: string) => void = () => undefined;
+    const first = confirmer.hold(() => new Promise<string>((resolve) => (finishFirst = resolve)));
+    await settle();
+    confirmer.abort();
+    const second = confirmer.hold(() => new Promise<string>((resolve) => (finishSecond = resolve)));
+    await settle();
+    finishFirst('a');
+    await first;
+    expect(confirmer.busy).toBe(true);
+    finishSecond('b');
+    await second;
+    expect(confirmer.busy).toBe(false);
+  });
+
+  it('frees the window when the work throws, and lets the error through', async () => {
+    const confirmer = new Confirmer(fakePort().port);
+    await expect(
+      confirmer.hold(() => Promise.reject(new Error('the window failed'))),
+    ).rejects.toThrow('the window failed');
+    expect(confirmer.busy).toBe(false);
+  });
+});
+
 describe('the native window through Electron', () => {
   const parent = (destroyed = false): BrowserWindow =>
     ({ isDestroyed: () => destroyed }) as unknown as BrowserWindow;

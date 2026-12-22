@@ -73,6 +73,25 @@ export class Confirmer {
   }
 
   /**
+   * Runs the work of a native window that is not one of these (the one in which the user names a file) under the same one slot: a window is open while it goes on, a second one is `held: false` and
+   * nothing is shown for it, and `abort()` ends the signal that the work is given. What the work answers is given back as it is.
+   */
+  async hold<T>(
+    work: (signal: AbortSignal) => Promise<T>,
+  ): Promise<{ held: true; value: T } | { held: false }> {
+    if (this.open !== null) return { held: false };
+    const control = new AbortController();
+    this.open = control;
+    this.tell();
+    try {
+      return { held: true, value: await work(control.signal) };
+    } finally {
+      if (this.open === control) this.open = null;
+      this.tell();
+    }
+  }
+
+  /**
    * Closes the window that is open, if one is, and makes its answer a no: the stop, a private session, the switch turned off, the workflow deleted. The window is free at once, so that
    * an adapter that does not close its window cannot keep the next question from being asked; what is pressed in the one that stayed is a no all the same. True when a window was open.
    */
