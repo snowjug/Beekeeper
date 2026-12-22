@@ -698,7 +698,8 @@ export class AssistantService {
    * "open Notepad then Word" fits the command that opens an app, as an app with a long name, but only as a guess:
    * said in several steps, and matched at less than a sure score, it is a request for the Queen when she takes it.
    * A command that is sure of what was said (a note with a "then" in it) keeps it, unless a family of her tools says that the request is
-   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it.
+   * for it all the same: "what is using my memory?" fits `system-info`, which knows the figure of the whole PC and not which program holds it. A family's word holds against a guess too ("run the
+   * tests" fits the command that opens an app).
    * A search of this PC is never hers: a task has tools that could look for the same words on the web.
    */
   private isForTheQueen(intent: ParsedIntent, text: string): boolean {
@@ -707,8 +708,10 @@ export class AssistantService {
     if (command.id === 'search-everything' || asksThisPc(input.text)) return false;
     if (keptFromTheQueen(text)) return false;
     const queen = this.deps.queen;
-    if (score < SURE_MATCH) return inSeveralSteps(text) && (queen?.takes(text) ?? false);
-    return queen?.claims?.(text, command.id) ?? false;
+    const claimed = queen?.claims?.(text, command.id) ?? false;
+    if (score < SURE_MATCH)
+      return claimed || (inSeveralSteps(text) && (queen?.takes(text) ?? false));
+    return claimed;
   }
 
   /**

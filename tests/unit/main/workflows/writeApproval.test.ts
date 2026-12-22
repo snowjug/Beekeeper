@@ -72,6 +72,33 @@ describe('the question about lines that a task would write', () => {
     expect(await shownFor({ preview: [other] })).not.toBe(first);
   });
 
+  // AG-07c: the command is not a line of a file, and the files that the task changed are listed after it.
+  it('shows a command to run with its folder and the files that the task changed, and says what Allow does', async () => {
+    const world = setup('yes');
+
+    await world.ask({
+      ...prompt,
+      title: 'Run the tests of your project shop',
+      detail: 'This task changed 1 file of the project, which the command may run.',
+      preview: ['npm  test', 'test.js'],
+      file: 'C:\\code\\shop',
+      run: true,
+    }).answer;
+
+    const pages = world.shown[0] ?? [];
+    expect(pages[0]?.message).toBe('Let Beekeeper run a command?');
+    expect(pages.at(-1)?.ok).toBe('Allow');
+    const words = pages
+      .flatMap((page) => page.detail.split('\n'))
+      .join(' ')
+      .replace(/\s+/g, ' ');
+    expect(words).toContain('It runs in: | C:\\code\\shop');
+    // Two blanks are marked, so that the command is seen as it is run.
+    expect(words).toContain('The command: | npm··test');
+    expect(words).toContain('Files of the project that this task changed: | test.js');
+    expect(words).not.toContain('The lines that change');
+  });
+
   // c-sec 172820 F1: a run of blanks wider than a line of the window was cut to nothing where the line was broken, so eighty blanks looked like eight.
   it('shows each blank of a long run inside a line', async () => {
     const long = await shownFor({ preview: [`+ x${' '.repeat(80)}y`] });

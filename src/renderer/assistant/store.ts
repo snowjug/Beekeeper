@@ -79,7 +79,7 @@ export interface AssistantState {
   focus: FocusView;
   /** Notice shown under the cards (mic problems, model download hints). */
   notice: Notice | null;
-  /** Grows each time that learning or the suggestions are switched off: a card of what was noticed (ME-14) that was asked for before is void. */
+  /** Grows each time that learning or the suggestions are switched off or a private session begins: a card of what was noticed (ME-14) that was asked for before is void. */
   suggestionVoids: number;
   /** Increments on every TTS word boundary; the orb pulses on change. */
   pulse: number;
@@ -230,7 +230,11 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
         state.suggestionVoids + (suggests(state.settings) && !suggests(settings) ? 1 : 0),
     })),
   setTheme: (theme) => set({ theme }),
-  setPrivateSession: (privateSession) => set({ privateSession }),
+  setPrivateSession: (privateSession) =>
+    set((state) => ({
+      privateSession,
+      suggestionVoids: state.suggestionVoids + (privateSession && !state.privateSession ? 1 : 0),
+    })),
   setFocus: (focus) => set({ focus }),
   setNotice: (notice) => set({ notice }),
   addCards: (cards) =>

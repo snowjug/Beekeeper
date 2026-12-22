@@ -11,7 +11,7 @@ import { ResultsSheet } from '@renderer/circle/ResultsSheet';
 import { SelectionBox } from '@renderer/circle/SelectionBox';
 import { useCircleStore } from '@renderer/circle/store';
 import {
-  barAtTop,
+  placeBar,
   placeBoxes,
   type Measured,
   type Placed,
@@ -546,14 +546,21 @@ describe('placing the translations', () => {
     }
   });
 
-  it('moves the bar to the top when a translation is where it would be', () => {
+  it('puts the bar in a free place, as low as it can, and at the bottom when there is none', () => {
     const bar = { width: 600, height: 48 };
     const low = rect(200, 540, 100, 26);
     const high = rect(300, 40, 100, 26);
-    expect(barAtTop(bar, [low], NARROW)).toBe(true);
-    expect(barAtTop(bar, [low, high], NARROW)).toBe(false);
-    expect(barAtTop(bar, [rect(200, 200, 100, 26)], NARROW)).toBe(false);
-    expect(barAtTop(bar, [rect(10, 540, 60, 26)], NARROW)).toBe(false);
+    const free = (top: number) => ({ top, band: null });
+    expect(placeBar(bar, [], NARROW)).toEqual(free(528));
+    expect(placeBar(bar, [low], NARROW)).toEqual(free(24));
+    expect(placeBar(bar, [low, high], NARROW)).toEqual(free(489));
+    expect(placeBar(bar, [rect(200, 200, 100, 26)], NARROW)).toEqual(free(528));
+    expect(placeBar(bar, [rect(10, 540, 60, 26)], NARROW)).toEqual(free(528));
+    const everywhere = Array.from({ length: 20 }, (_, row) => rect(200, 30 * row, 100, 26));
+    expect(placeBar(bar, everywhere, NARROW)).toEqual({
+      top: 528,
+      band: rect(-20, 528, 840, 48),
+    });
   });
 });
 
@@ -639,8 +646,37 @@ describe('the drawn translations', () => {
       boxes,
       { width: 1024, height: 768 },
     );
-    expect(screen.getByRole('group', { name: 'Translation' })).toHaveClass('top-6');
+    expect(screen.getByRole('group', { name: 'Translation' })).toHaveStyle({ top: '24px' });
     expect(screen.queryByText(/only in Results/)).toBeNull();
+  });
+
+  it('keep the bar off translations at both edges, between them (c-cor 170142 F2)', async () => {
+    await drawn(
+      [line(200, 60, 'Menu'), line(200, 1486, 'More')],
+      ['Speisekarte', 'Weitere Informationen'],
+    );
+    const bar = screen.getByRole('group', { name: 'Translation' });
+    const at = { x: 212, y: parseFloat(bar.style.top), width: 600, height: 48 };
+    expect(drawnBoxes()).toHaveLength(2);
+    for (const box of drawnBoxes()) expect(rectIntersection(box, at)).toBeNull();
+    expect(screen.queryByText(/only in Results/)).toBeNull();
+  });
+
+  it('leave to the results the translations that the bar must cover, when no place on the screen is free', async () => {
+    // A word in every row of the screen, 30 px apart.
+    const words = Array.from({ length: 25 }, (_, row) => line(600, 20 + 60 * row, 'Word'));
+    await drawn(
+      words,
+      words.map(() => 'Wort'),
+    );
+    const bar = screen.getByRole('group', { name: 'Translation' });
+    expect(bar).toHaveStyle({ top: '696px' });
+    expect(bar).toHaveTextContent('2 pieces only in Results');
+    expect(drawnBoxes()).toHaveLength(23);
+    for (const box of drawnBoxes()) expect(box.y + box.height).toBeLessThanOrEqual(696);
+    // The results that the bar points to count them as well.
+    fireEvent.click(within(bar).getByRole('button', { name: 'Results' }));
+    expect(screen.getByText(/^2 pieces did not fit over the screen/)).toBeInTheDocument();
   });
 
   it('are not drawn over text that is not translated', async () => {
@@ -655,7 +691,7 @@ describe('the drawn translations', () => {
     expect(drawnBoxes().map((box) => box.text)).toEqual(['Erneut versuchen', 'Beenden']);
     const bar = screen.getByRole('group', { name: 'Translation' });
     expect(bar).toHaveTextContent('1 piece only in Results');
-    expect(bar).toHaveClass('bottom-6');
+    expect(bar).toHaveStyle({ top: '696px' });
     fireEvent.click(within(bar).getByRole('button', { name: 'Results' }));
     expect(screen.getByTestId('circle-translated-text')).toHaveTextContent('Weitere Weitere');
     expect(screen.getByText(/did not fit over the screen/)).toBeInTheDocument();

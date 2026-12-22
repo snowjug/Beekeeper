@@ -124,9 +124,9 @@ describe('the scripts of the doctor, as text', () => {
     expect(paramsOf('doctor-close.ps1')).toEqual(['CacheDir', 'Mode', 'Targets', 'WaitMs']);
     // What the network helper reads is its own business: it is handed nothing to look at, so that no word of a model or of a task can name what it reads. It is told one thing, whether to
     // make the internet checks, and that is a number that is 0 or 1.
-    expect(paramsOf('doctor-network.ps1')).toEqual(['Probe']);
+    expect(paramsOf('doctor-network.ps1')).toEqual(['CacheDir', 'Probe']);
     expect(readFileSync(join(SCRIPTS, 'doctor-network.ps1'), 'utf8')).toMatch(
-      /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0\r?\n\)/m,
+      /^param\(\r?\n {2}\[ValidateRange\(0, 1\)\]\[int\]\$Probe = 0,\r?\n {2}\[string\]\$CacheDir = ''\r?\n\)/m,
     );
     // The helper of the system log is told how far back to read and how many records to take of each id of each provider, and nothing that names a log, a provider or an id: the table is its own.
     expect(paramsOf('doctor-events.ps1')).toEqual(['Days', 'MaxPerId']);
@@ -1212,6 +1212,22 @@ function Get-Rows {
         ].join('; '),
       );
       expect(ran.stdout.trim()).toBe('other,home,');
+    }, 120_000);
+
+    // c-win 143230 F4: a helper that cannot be loaded is said, and the other checks are made.
+    it('says that the router could not be asked when the helper of the route cannot be loaded', () => {
+      const copy = withRows(
+        [
+          `function Invoke-DnsProbe { return @{ Ok = $false; Json = '{"result":"failed","ms":null}' } }`,
+          `function Get-RouterOfRoute { throw [System.InvalidOperationException]::new('no compiler') }`,
+        ].join('\n'),
+      );
+      const data = dataOf(pwsh(['-File', join(copy, 'doctor-network.ps1'), '-Probe', '1'])) as {
+        probes: { router: unknown; lookup: unknown } | null;
+        gaps: Array<{ part: string }>;
+      };
+      expect(data.probes).toMatchObject({ router: null, lookup: { result: 'failed' } });
+      expect(data.gaps.map((gap) => gap.part)).toContain('probes');
     }, 120_000);
 
     // c-win 192342 F3.
@@ -2560,6 +2576,31 @@ function Open-StartupKey {
         status: 'ok',
         data: {
           items: [{ source: 'packaged', name: 'One', state: 'on' }],
+          cut: ['packaged'],
+        },
+      });
+    }, 120_000);
+
+    // c-cor 181818 F3: a package whose tasks were not all read is not told as off.
+    it('does not tell an app as off when the cap came before all its startup tasks', () => {
+      const copy = withRows(`${ENTRIES}
+function Get-StartupFolderFiles { param([string]$Path, [int]$Max) return , @() }
+$script:MaxPackagedKeys = 2
+function Open-StartupKey {
+  param($Hive, $Path)
+  if ($Path -notlike '*\\AppModel\\SystemAppData*') { return $null }
+  $names = @()
+  if ($Path -like '*\\SystemAppData') { $names = @('Contoso.App_1') } elseif ($Path -like '*_1') { $names = @('Off', 'On') }
+  $key = [pscustomobject]@{ Names = $names; State = [int]($Path -like '*\\On') * 2 }
+  $key | Add-Member -MemberType ScriptMethod -Name GetSubKeyNames -Value { return , $this.Names }
+  $key | Add-Member -MemberType ScriptMethod -Name GetValue -Value { param($n) return $this.State }
+  $key | Add-Member -MemberType ScriptMethod -Name Dispose -Value { }
+  return $key
+}`);
+      expect(readingOf(startupRun(copy))).toMatchObject({
+        status: 'ok',
+        data: {
+          items: [{ source: 'packaged', name: 'App', state: 'unknown' }],
           cut: ['packaged'],
         },
       });

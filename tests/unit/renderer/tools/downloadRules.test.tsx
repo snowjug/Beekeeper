@@ -25,6 +25,7 @@ const INVOICES: DownloadRule = {
   nameContains: ['invoice', 'receipt'],
 };
 const SLIDES: DownloadRule = { folder: 'Slides', extensions: ['pptx', 'key'], nameContains: [] };
+const PAPERS: DownloadRule = { folder: 'Papers', extensions: ['pdf'], nameContains: [] };
 
 const withRules = (...rules: DownloadRule[]) =>
   makeView((view) => {
@@ -163,6 +164,40 @@ describe('Settings > Tools > Rules for Downloads', () => {
     ]);
     expect(screen.getByText('1. Slides')).toBeInTheDocument();
     expect(screen.getByText('2. Invoices')).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('keeps the keyboard focus on a rule that is moved, so that the same key moves it again', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ view: withRules(INVOICES, SLIDES, PAPERS) });
+    screen.getByRole('button', { name: 'Move the rule for Papers up' }).focus();
+    await user.keyboard(' ');
+    expect(screen.getByRole('button', { name: 'Move the rule for Papers up' })).toHaveFocus();
+    await user.keyboard(' ');
+    expect(h.main.view.tools.downloadRules).toEqual([PAPERS, INVOICES, SLIDES]);
+    // At the top there is nowhere to go: the button keeps the focus, which a disabled one would drop, and moves nothing.
+    const top = screen.getByRole('button', { name: 'Move the rule for Papers up' });
+    expect(top).toHaveFocus();
+    expect(top).toBeEnabled();
+    expect(top).toHaveAttribute('aria-disabled', 'true');
+    await user.keyboard(' ');
+    expect(h.main.view.tools.downloadRules).toEqual([PAPERS, INVOICES, SLIDES]);
+    // Once the focus has gone elsewhere it is the first rule's button as any other time.
+    await user.tab();
+    expect(top).toBeDisabled();
+    h.stop();
+  });
+
+  it('follows one of two equal rules up, past its twin and on', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ view: withRules(INVOICES, SLIDES, SLIDES) });
+    const ups = () => screen.getAllByRole('button', { name: 'Move the rule for Slides up' });
+    ups()[1]?.focus();
+    await user.keyboard(' ');
+    expect(ups()[0]).toHaveFocus();
+    await user.keyboard(' ');
+    expect(h.main.view.tools.downloadRules).toEqual([SLIDES, INVOICES, SLIDES]);
+    expect(ups()[0]).toHaveFocus();
     h.stop();
   });
 

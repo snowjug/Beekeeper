@@ -13,6 +13,7 @@ import {
   useCircleStore,
   type SelectionSource,
 } from './store';
+import type { BarPlace } from './translate/layout';
 import { otherTextOf, segmentsOf } from './translate/segments';
 
 const SHEET_COLLAPSED_RATIO = 0.42;
@@ -341,6 +342,13 @@ export class CircleController {
     const crowded = translations.filter((text, index) => text !== null && !boxes[index]).length;
     setTranslate({ ...translate, drawn: { boxes: drawn, crowded } });
     if (drawn.length === 0) this.showResults();
+  }
+
+  /** Where the translation bar stands, once it is measured over these boxes. */
+  translationBarPlaced(boxes: readonly Rect[], bar: BarPlace): void {
+    const { translate, setTranslate } = this.store.getState();
+    if (translate.status !== 'done' || translate.drawn?.boxes !== boxes) return;
+    setTranslate({ ...translate, drawn: { ...translate.drawn, bar } });
   }
 
   /** The results asked for from the translation bar, or in its place: the keyboard goes with them. */

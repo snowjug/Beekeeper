@@ -536,6 +536,50 @@ describe('PC doctor page', () => {
       h.stop();
     });
 
+    // c-cor 192159 F1: switching the history off and on again does not bring back what a check found with it.
+    it('lets go of what a check found when the history is switched off and on again', async () => {
+      const answers: Array<(value: unknown) => void> = [];
+      const { h } = await mount(
+        (view) => {
+          view.doctor.enabled = true;
+          view.doctor.history = true;
+        },
+        {
+          handlers: {
+            'doctor:check': () => new Promise((resolve) => answers.push(resolve as never)),
+          },
+        },
+      );
+      const found = {
+        ok: true,
+        takenAt: Date.now(),
+        headline: '1 warning or note',
+        findings: [{ severity: 'warning', title: 'Memory', summary: 'Often full, watched.' }],
+        figures: [],
+        unread: [],
+      };
+      const user = userEvent.setup();
+      const toggle = () =>
+        screen.getByRole('switch', { name: 'Keep a history of how busy this PC is' });
+      const check = () => screen.getByRole('button', { name: /Check now|Checking/ });
+
+      await user.click(check());
+      answers.shift()?.(found);
+      expect(await screen.findByText(/Often full, watched/)).toBeInTheDocument();
+      await user.click(toggle());
+      await user.click(toggle());
+      expect(screen.queryByText(/Often full, watched/)).toBeNull();
+
+      // Also an answer that was on its way while the switch turned.
+      await user.click(check());
+      await user.click(toggle());
+      await user.click(toggle());
+      answers.shift()?.(found);
+      await waitFor(() => expect(check()).toHaveTextContent('Check now'));
+      expect(screen.queryByText(/Often full, watched/)).toBeNull();
+      h.stop();
+    });
+
     it('lets go of what a check found when the memory is forgotten', async () => {
       const { h } = await mount(
         (view) => {

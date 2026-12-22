@@ -77,6 +77,16 @@ export const aiAgentShape = {
   agentDeveloper: z.boolean().default(false),
   /** A task may change the files of that folder too (AG-07b: `project_edit` and `project_create`, the Queen's). Off; only with `agentDeveloper`. Each change is shown line by line and confirmed. */
   agentDeveloperEdits: z.boolean().default(false),
+  /**
+   * The command that tests that folder (AG-07c: `project_test`, the Queen's), typed by the user; '' for none, which is off. It is run as they would type it in a terminal there, and only after the question
+   * that shows it.
+   */
+  developerTestCommand: z
+    .string()
+    .max(200)
+    .regex(/^[^\r\n\0]*$/)
+    .catch('')
+    .default(''),
   /** The folder that `agentDeveloper` reads, '' for none. It is chosen with a dialog of the main process; a window may only take it away. What may not be one (`folderProblem`) is read as none. */
   developerFolder: z
     .string()

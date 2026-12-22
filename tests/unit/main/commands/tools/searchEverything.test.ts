@@ -107,6 +107,7 @@ describe('the words that search everything', () => {
     'where can i find drivers on my computer',
     'tell me how to search my pc',
     'what is the best way to search for files on my computer',
+    'do i have drivers on my computer',
   ])('are not taken for them: "%s"', (text) => {
     expect(idFor(text)).not.toBe('search-everything');
   });
@@ -156,6 +157,12 @@ describe('the words that search everything', () => {
     'i was hoping you could quickly find the lease on my computer',
   ])('keep "%s" on this PC', (text) => {
     expect(idFor(text)).toBe('search-everything');
+  });
+
+  it('take "do a search" as a search, with nothing left undone', () => {
+    expect(
+      matchOf(searchEverythingCommand, 'do a search on my computer for the lease')?.slots,
+    ).toEqual({ query: 'lease' });
   });
 
   it('look up words in a folder of the user with the file search', () => {

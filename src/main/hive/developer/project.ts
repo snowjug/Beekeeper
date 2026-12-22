@@ -95,12 +95,14 @@ export type ProjectReason =
   | 'unwritable'
   /** Windows could not put the change in place and left the file that was there under another name, where it could not be moved back from. */
   | 'stranded'
+  /** Another program wrote to the file in the instant of the change, so it was undone and what that program wrote was kept. */
+  | 'conflict'
   /** A file that Beekeeper keeps while it changes another (`.bk-old-…`, `.bk-write-…`). */
   | 'scratch'
   /** Right before it was put in place, a switch, the folder or read-only mode said no. */
   | 'not-allowed';
 
-export type ChangeResult = { ok: true; path: string } | Refused;
+export type ChangeResult = { ok: true; path: string; left?: string } | Refused;
 
 export type Refused = { ok: false; reason: ProjectReason };
 
@@ -235,6 +237,9 @@ const byName = (a: string, b: string): number => {
   const [x, y] = [a.toLowerCase(), b.toLowerCase()];
   return x < y ? -1 : x > y ? 1 : 0;
 };
+
+const sameBytes = (read: Uint8Array | null, expected: Uint8Array): boolean =>
+  read !== null && Buffer.from(read).equals(Buffer.from(expected));
 
 /** The text of a file: by the byte order mark that begins it, or as UTF-8; null for what is not text. */
 function decode(data: Uint8Array): string | null {
@@ -634,6 +639,58 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     if (result !== 'moved') refuse('unwritable');
   }
 
+  /**
+   * The bytes of the file at `path` as it is now, or null when they cannot be read. What a change is held against once it is in place, so it is not cut short by the time or a stop.
+   */
+  async function contentsOf(path: string): Promise<Uint8Array | null> {
+    let file: ProjectFile;
+    try {
+      file = await disk.open(path);
+    } catch {
+      return null;
+    }
+    try {
+      return (await file.facts()).kind === 'file' ? await readAll(file, () => undefined) : null;
+    } catch {
+      return null;
+    } finally {
+      await file.close().catch(() => undefined);
+    }
+  }
+
+  /**
+   * A change that was put in place is what the user was asked about only when the file that it took the place of (`backup`) holds the text that they were shown, and the file the new one. Another
+   * program may have saved the file, or changed the new one, in the instant before the call: then what was there is put back, and what was written by another is kept beside, never removed (c-adv
+   * 181305 F1). Gives the name of the file of before when it could not be removed.
+   */
+  async function settle(
+    path: string,
+    backup: string,
+    before: Uint8Array,
+    after: Uint8Array,
+  ): Promise<string | undefined> {
+    const old = await contentsOf(backup);
+    const now = await contentsOf(path);
+    if (sameBytes(old, before) && sameBytes(now, after)) {
+      try {
+        await disk.unlink(backup);
+        return undefined;
+      } catch {
+        return paths.basename(backup);
+      }
+    }
+    const aside = paths.join(paths.dirname(path), `.bk-old-${nonce()}.tmp`);
+    const back =
+      now === null
+        ? await disk.createOnly(backup, path, () => true)
+        : await disk.replace(backup, path, aside, () => true);
+    if (back !== 'moved') refuse('stranded');
+    // The new text of this change needs no copy; any other text was written by another program and stays.
+    if (now !== null && !sameBytes(await contentsOf(aside), after)) refuse('conflict');
+    await disk.unlink(aside).catch(() => undefined);
+    return refuse('changed');
+  }
+
   async function editFile(
     root: string,
     at: string[],
@@ -661,6 +718,7 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
       if (!edited.ok) return refuse(edited.found === 0 ? 'no-such-lines' : 'many-places');
       const next = Buffer.concat([text.bom, Buffer.from(edited.text, 'utf8')]);
       if (next.length > limits.fileBytes) refuse('too-large');
+      const backup = paths.join(paths.dirname(found.path), `.bk-old-${nonce()}.tmp`);
       await staged(
         project,
         at.slice(0, -1),
@@ -676,10 +734,11 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
           if (there === null || there.id !== found.facts.id) refuse('changed');
           // Nothing of ours has it open when Windows puts the new text over it (closing it again below does nothing).
           await file.close();
-          await put(look, check, (proceed) => disk.replace(temp, found.path, proceed));
+          await put(look, check, (proceed) => disk.replace(temp, found.path, backup, proceed));
         },
       );
-      return { ok: true, path: relative(at) };
+      const left = await settle(found.path, backup, bytes, next);
+      return { ok: true, path: relative(at), ...(left === undefined ? {} : { left }) };
     } finally {
       await file.close().catch(() => undefined);
     }
@@ -706,6 +765,14 @@ export function createProjectReader(deps: ProjectDeps): ProjectReader {
     await staged(project, above, folder.path, data, check, look, (temp) =>
       put(look, check, (proceed) => disk.createOnly(temp, path, proceed)),
     );
+    // Not the text that the user was asked about (another program changed it as it was made): it is kept under a name that no task reads.
+    const made = await contentsOf(path);
+    if (!sameBytes(made, data)) {
+      if (made === null) refuse('changed');
+      const aside = paths.join(folder.path, `.bk-write-${nonce()}.tmp`);
+      await disk.createOnly(path, aside, () => true);
+      refuse('conflict');
+    }
     return { ok: true, path: relative(at) };
   }
 

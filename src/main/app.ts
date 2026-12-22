@@ -123,6 +123,7 @@ import type { WorkspacesFile } from '@shared/hive/tools/workspaces/model';
 import type { FocusView } from '@shared/hive/tools/focus/ipc';
 import { createSealedStorage } from './hive/tools/clipboard/sealed';
 import { createHiveTools } from './hive/tools/compose';
+import type { UserFolder } from './hive/tools/ports';
 import { focusView } from './hive/tools/focus/handlers';
 import { focusStop } from './hive/tools/focus/stop';
 import { createWebTools } from './hive/web/tools';
@@ -178,10 +179,11 @@ import { createLazyPlaceFile } from './system/placeFile';
 import { programName } from './system/programNames';
 import { flushWhenTheSessionEnds } from './system/sessionEnd';
 import { createElectronTrash } from './system/trash.electron';
+import { createCommandRunner } from './system/commandRunner';
 import { createLazyWindowPlacer } from './system/windowPlacer';
 import { createLazyPasteTarget } from './system/pasteTarget';
 import { createLazyWindowProbe } from './system/windowProbe';
-import { trackScreenUse } from './screenIndicator';
+import { trackCommandRuns, trackScreenUse } from './screenIndicator';
 import { readTaskbarTheme, TrayController } from './tray';
 import { TrayStateMachine } from './trayState';
 import { UpdateController } from './updater';
@@ -1256,10 +1258,18 @@ export function bootstrap(mainDir: string): AppContext {
   });
   // The Queen plans a request that no command understands and carries it out step by step; every step
   // goes through the Guardian above. She is off until the user turns her on in Settings > AI.
-  const userFolders = (): string[] =>
-    (['documents', 'desktop', 'downloads', 'pictures'] as const).flatMap((name) => {
+  // Each with the name that Windows knows it by, which it keeps when it is moved to a directory of another name.
+  const userFolders = (): UserFolder[] =>
+    (
+      [
+        ['documents', 'Documents'],
+        ['desktop', 'Desktop'],
+        ['downloads', 'Downloads'],
+        ['pictures', 'Pictures'],
+      ] as const
+    ).flatMap(([id, name]) => {
       try {
-        return [app.getPath(name)];
+        return [{ name, path: app.getPath(id) }];
       } catch {
         return [];
       }
@@ -1524,6 +1534,9 @@ export function bootstrap(mainDir: string): AppContext {
     permitted: () => settings.get().guardian.fileAccess !== 'deny',
     editable: () => settings.get().ai.agentDeveloperEdits,
     readOnly: readOnlyNow,
+    // The command that the user wrote for the tests of the folder: run only after the window that shows it, held so that all it starts can be ended, and shown in the tray while it runs.
+    runner: trackCommandRuns(createCommandRunner(), (running) => tray.setCommandRunning(running)),
+    testCommand: () => settings.get().ai.developerTestCommand,
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
@@ -1785,13 +1798,14 @@ export function bootstrap(mainDir: string): AppContext {
     ) {
       doctorHistory.modeChanged();
     }
-    // A switch of the everyday tools turned, or read-only mode or the permission to use files did: the clipboard history starts, stops, or forgets what it kept, now, and not at its next look, a
-    // search for copies that may not go on stops reading, and the windows that are being arranged or put back are ended (the service looks at the switch and at the mode again at every window,
-    // and this is what tells it at once).
+    // A switch of the everyday tools turned, or read-only mode, the permission to use files or "Keep questions on this PC" did: the clipboard history starts, stops, or forgets what it kept, now, and not at
+    // its next look, a search for copies that may not go on stops reading, a summary that a model may no longer write is ended, and the windows that are being arranged or put back are ended (the service
+    // looks at the switch and at the mode again at every window, and this is what tells it at once).
     if (
       JSON.stringify(next.tools) !== JSON.stringify(previous.tools) ||
       next.guardian.readOnly !== previous.guardian.readOnly ||
-      next.guardian.fileAccess !== previous.guardian.fileAccess
+      next.guardian.fileAccess !== previous.guardian.fileAccess ||
+      next.ai.localOnly !== previous.ai.localOnly
     ) {
       hiveTools.refresh();
     }

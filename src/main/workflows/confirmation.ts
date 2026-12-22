@@ -553,6 +553,40 @@ export function writeConfirmation(
   );
 }
 
+/**
+ * What the user is shown before the command of their project is run for a task (AG-07c): the question of Guardian, what the tool said of it, the folder it runs in, the command as it is written, and the
+ * files of the project that the task changed, which the command may run.
+ */
+export function commandConfirmation(
+  title: string,
+  detail: string,
+  preview: readonly string[],
+  ok: string,
+  folder: string,
+): Confirmation {
+  const [command = '', ...changed] = preview;
+  const shown = [folder, command, ...changed].map(shownPath);
+  const marked = shown.some((text, index) => text !== [folder, command, ...changed][index]);
+  const [where = '', line = '', ...files] = shown;
+  return paged(
+    [
+      ...plain(datumLines(title)),
+      ...(detail === '' ? [] : plain(datumLines(detail))),
+      ...plain([...said('It runs in:'), ...dataLines(where)]),
+      ...(marked ? plain(said(MARKS_SAID)) : []),
+      ...plain([...said('The command:'), ...dataLines(line)]),
+      ...(files.length === 0
+        ? []
+        : plain([
+            ...said('Files of the project that this task changed:'),
+            ...dataLines(files.join('\n')),
+          ])),
+    ],
+    'Let Beekeeper run a command?',
+    ok,
+  );
+}
+
 /** What is asked before a change that cannot be taken back. */
 export type DestructiveChange =
   | { readonly kind: 'delete'; readonly name: string }

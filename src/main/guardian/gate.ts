@@ -90,6 +90,8 @@ export interface ApprovalPrompt {
   preview?: readonly string[];
   /** For a step that writes lines: the whole path of the file, which the question shows apart. */
   file?: string;
+  /** The lines are a command and then the files that the task changed (`code.run`), not lines of a file. */
+  run?: true;
   confirmLabel: string;
   danger: boolean;
   /** Seconds the user may still cancel after clicking (power steps). */
@@ -410,6 +412,7 @@ function promptFor(action: ActionRequest, decision: Decision, agent?: string): A
       : {
           preview: action.preview,
           ...(action.target?.path === undefined ? {} : { file: action.target.path }),
+          ...(action.kind === 'code.run' ? { run: true as const } : {}),
         }),
     confirmLabel: 'Allow',
     danger: decision.risk === 'high' || decision.risk === 'critical',

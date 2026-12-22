@@ -9,8 +9,10 @@ export const MIN_FONT = 11;
 export const MAX_FONT = 40;
 /** A box is at most this many times as high as what it covers: a longer text is read in the results. */
 const MOST_GROWTH = 4;
-/** How far from the edge of the screen the translation bar stands (`bottom-6`, `top-6`). */
+/** How far from the edge of the screen the translation bar stands. */
 const BAR_OFFSET = 24;
+/** Room kept on each side of the bar for the words that it gains when pieces are left to the results. */
+const BAR_GROWTH = 120;
 const EPSILON = 0.01;
 
 /** A translation in one of the shapes that it can be drawn in, as measured. */
@@ -219,10 +221,49 @@ export function placeBoxes(
   return placed;
 }
 
-/** Whether the translation bar belongs at the top: a translation is where it would be at the bottom, none at the top. */
-export function barAtTop(bar: Size, boxes: readonly Rect[], viewport: Size): boolean {
+/** What is drawn of a translation over the screen. */
+export interface Drawn {
+  boxes: Rect[];
+  /** Pieces that could not be drawn so that they can be read. */
+  crowded: number;
+  bar?: BarPlace;
+}
+
+/** How many pieces are only in the results: those that did not fit, and those that the bar must cover. */
+export function onlyInResults(drawn: Drawn | undefined): number {
+  if (!drawn) return 0;
+  const band = drawn.bar?.band;
+  const covered = band ? drawn.boxes.filter((box) => rectIntersection(box, band)).length : 0;
+  return drawn.crowded + covered;
+}
+
+/** Where the translation bar stands, from the top of the screen. */
+export interface BarPlace {
+  top: number;
+  /** When no place is free: the part of the screen that the bar takes, under which no translation is drawn. */
+  band: Rect | null;
+}
+
+/**
+ * Where the translation bar goes: at the bottom, else at the top, else in the room between translations, as low as it can.
+ * When every place is taken it goes at the bottom, and what would be under it is left to the results.
+ */
+export function placeBar(bar: Size, boxes: readonly Rect[], viewport: Size): BarPlace {
   const x = (viewport.width - bar.width) / 2;
-  const covers = (y: number) =>
-    boxes.some((box) => rectIntersection(box, { x, y, width: bar.width, height: bar.height }));
-  return covers(viewport.height - BAR_OFFSET - bar.height) && !covers(BAR_OFFSET);
+  const bottom = viewport.height - BAR_OFFSET - bar.height;
+  const between = boxes
+    .flatMap((box) => [box.y - bar.height - PAD, box.y + box.height + PAD])
+    .filter((top) => top >= BAR_OFFSET && top <= bottom)
+    .sort((a, b) => b - a);
+  const free = [bottom, BAR_OFFSET, ...between].find(
+    (top) =>
+      !boxes.some((box) =>
+        rectIntersection(box, { x, y: top, width: bar.width, height: bar.height }),
+      ),
+  );
+  if (free !== undefined) return { top: free, band: null };
+  return {
+    top: bottom,
+    band: { x: x - BAR_GROWTH, y: bottom, width: bar.width + 2 * BAR_GROWTH, height: bar.height },
+  };
 }

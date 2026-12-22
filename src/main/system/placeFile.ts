@@ -1,11 +1,10 @@
 /**
  * A file that was written beside another is put in its place in one step, through koffi. Over a file that is there with kernel32's ReplaceFileW, which keeps what Windows knows of that file (its
- * permissions, attributes and other streams): it is given a name for the file that was there, so that when Windows cannot finish the step and leaves that file under it, it is moved back. Where
- * nothing is there with MoveFileExW and no flag, which never puts a file over another (see `noReplaceMove.ts`). Where there are no such calls (off Windows, or where the native module cannot be
- * loaded) nothing is put anywhere.
+ * permissions, attributes and other streams) and leaves the file that was there under a name that the caller gives, for the caller to look at before it takes it away; when Windows cannot finish the
+ * step and leaves that file there, it is moved back. Where nothing is there with MoveFileExW and no flag, which never puts a file over another (see `noReplaceMove.ts`). Where there are no such calls
+ * (off Windows, or where the native module cannot be loaded) nothing is put anywhere.
  */
-import { randomBytes } from 'node:crypto';
-import { stat, unlink } from 'node:fs/promises';
+import { stat } from 'node:fs/promises';
 import { win32 } from 'node:path';
 import { createLazyNoReplaceMove, type NoReplaceMove } from './noReplaceMove';
 import { loadKoffi, type KoffiLike, type KoffiLoader } from './win32';
@@ -15,7 +14,7 @@ export type PlaceResult = 'moved' | 'exists' | 'held' | 'stranded' | 'failed';
 
 export interface PlaceFile {
   /** Never rejects. `proceed` is asked right before the call of Windows, with nothing awaited in between. */
-  replace(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
+  replace(from: string, to: string, backup: string, proceed: () => boolean): Promise<PlaceResult>;
   createOnly(from: string, to: string, proceed: () => boolean): Promise<PlaceResult>;
 }
 
@@ -44,7 +43,6 @@ export function bindWin32Replace(koffi: KoffiLike): Win32Replace {
   };
 }
 
-export type RemoveFile = (path: string) => Promise<void>;
 export type FileIsThere = (path: string) => Promise<boolean>;
 
 const isThere: FileIsThere = (path) =>
@@ -55,14 +53,11 @@ const isThere: FileIsThere = (path) =>
 
 export function replaceOver(
   native: Win32Replace,
-  remove: RemoveFile = unlink,
-  nonce: () => string = () => randomBytes(12).toString('hex'),
   exists: FileIsThere = isThere,
 ): PlaceFile['replace'] {
-  return async (from, to, proceed) => {
-    if (from.includes('\0') || to.includes('\0')) return 'failed';
+  return async (from, to, backup, proceed) => {
+    if ([from, to, backup].some((path) => path.includes('\0'))) return 'failed';
     const long = (path: string): string => win32.toNamespacedPath(path);
-    const backup = win32.join(win32.dirname(to), `.bk-old-${nonce()}.tmp`);
     // Windows can leave the file that was there under the other name: it is moved back, and where that cannot be done the caller is told so.
     const restore = async (): Promise<PlaceResult> => {
       try {
@@ -81,8 +76,6 @@ export function replaceOver(
     } catch {
       return restore();
     }
-    // The file as it was before; its name is one that nothing else uses, and that is not read if it cannot be removed.
-    await remove(long(backup)).catch(() => undefined);
     return 'moved';
   };
 }
@@ -117,5 +110,8 @@ export function createLazyPlaceFile(options: LazyPlaceFileOptions = {}): PlaceFi
       .catch(() => none);
     return loading;
   };
-  return { replace: async (from, to, proceed) => (await port())(from, to, proceed), createOnly };
+  return {
+    replace: async (from, to, backup, proceed) => (await port())(from, to, backup, proceed),
+    createOnly,
+  };
 }

@@ -40,6 +40,32 @@ function world(history: TrendHistory | null = busyHistory()) {
 const signal = () => new AbortController().signal;
 
 describe('what kept happening, with a check of the PC', () => {
+  // c-cor 141559 F2: the rate that is said is the one that the days left are counted with, not the loss over all the days.
+  it('says how much the drive usually loses a day, which is the rate of its forecast', async () => {
+    const days = [100, 40, 38, 36, 34];
+    const falling: TrendHistory = {
+      version: TREND_VERSION,
+      buckets: days.map((free, index): TrendBucket => ({
+        at: START - (days.length - 1 - index) * 86_400_000,
+        looks: 10,
+        memory: 40,
+        memoryHigh: 0,
+        cpuLooks: 0,
+        cpu: 0,
+        cpuHigh: 0,
+        free: free * GIB,
+        size: 200 * GIB,
+      })),
+    };
+    const { s } = world(falling);
+    const found = await s.service.diagnose('task:task-1', signal());
+    if (!found.ok) throw new Error('no check');
+    const drive = s.service
+      .withTrends(found.diagnosis, false)
+      .findings.find((one) => one.rule === 'trend-disk');
+    expect(drive?.summary).toContain('usually about 2 GB a day. At that rate');
+  });
+
   it('adds the findings of the last day with their records, the worst first', async () => {
     const { s } = world();
     const found = await s.service.diagnose('task:task-1', signal());

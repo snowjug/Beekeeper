@@ -578,6 +578,23 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(['password:']);
   });
 
+  it('holds back a word that the overlay joins from a value once shown beside its label (c-adv 171426 F1)', async () => {
+    let shown = page(textAt(10, 100, 'Password:'), textAt(10, 130, 'antidisestablish-'));
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(
+      textAt(10, 300, 'This word is antidisestablish-'),
+      textAt(10, 326, 'mentarianism'),
+    );
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual(['This word is antidisestablishmentarianism']);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: false,
+    });
+    expect(asked).not.toHaveBeenCalled();
+  });
+
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(
       rows('this is the password:', 'Remember me', 'Winter2024!'),

@@ -3,7 +3,6 @@
  * given. Each feature has its own switch in Settings > Tools (all off), which its service looks at for every call, and which decides whether its
  * tools are offered to a task at all. Nothing here reaches past a port: `app.ts` hands in the ports that touch the PC.
  */
-import { win32 } from 'node:path';
 import { isOffLimits } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
@@ -36,6 +35,7 @@ import { createRoutines } from './routines/service';
 import { registerFocusHandlers } from './focus/handlers';
 import { createPcTools } from './pcTools';
 import type { DuplicatesService, FileChangesService, ToolsServices } from './services';
+import { directoryNameOf, foldersOf } from './userFolders';
 import type { MonitorsPort, WindowPlacerPort } from './windows/ports';
 import { createWindowArranger, type WindowArrangerDeps } from './windows/service';
 import { registerWorkspacesHandlers } from './workspaces/handlers';
@@ -229,7 +229,13 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
     ...(ports.audit === undefined ? {} : { audit: ports.audit }),
     oneAtATime,
   });
-  const folders = (): string[] => deps.files.roots().map((root) => win32.basename(root));
+  const userFolders = () => foldersOf(deps.files);
+  const folders = (): string[] => userFolders().map((folder) => folder.name);
+  // The engines find a folder by the name of its directory, which for a folder that was moved is not the name that a request says.
+  const onDisk = <R extends { folder: string }>(request: R): R => ({
+    ...request,
+    folder: directoryNameOf(userFolders(), request.folder),
+  });
   const holdCopies = holdOf(deps, 'duplicates');
   const copies =
     ports.copies === undefined
@@ -255,13 +261,33 @@ function createChanges(deps: HiveToolsDeps, ports: ChangesDeps): Changes {
   return {
     service: {
       ...engine,
+      plan: (request, owner, signal, asker) => {
+        const found = onDisk(request);
+        // The engine takes the rules for any directory that is called Downloads: only the folder of downloads may ask for them.
+        const another =
+          request.strategy === 'rules' &&
+          request.folder.toLowerCase() !== 'downloads' &&
+          found.folder.toLowerCase() === 'downloads';
+        return engine.plan(another ? request : found, owner, signal, asker);
+      },
+      planRename: (request, owner, signal, asker) =>
+        engine.planRename(onDisk(request), owner, signal, asker),
+      survey: (folder, signal) => engine.survey(directoryNameOf(userFolders(), folder), signal),
       unavailable: hold,
       folders,
       hasRules: () => deps.settings().tools.downloadRules.length > 0,
     },
     ...(copies === undefined
       ? {}
-      : { duplicates: { ...copies, unavailable: holdCopies, folders } }),
+      : {
+          duplicates: {
+            ...copies,
+            find: (request, owner, signal, asked) =>
+              copies.find(onDisk(request), owner, signal, asked),
+            unavailable: holdCopies,
+            folders,
+          },
+        }),
     refresh() {
       copies?.recheck();
     },
@@ -372,7 +398,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
         });
 
   // The tools that change the files of the user: always made (the kits of the bees name them, and a test names every tool that there is), offered only when the engine is there and the switch is on.
-  const changeTools = createFileChangeTools(changes?.service, () => deps.files.roots());
+  const changeTools = createFileChangeTools(changes?.service, () => foldersOf(deps.files));
   // The tools for windows, focus mode and workspaces, made and offered as those are.
   const pcTools = createPcTools({
     focusActive: () => focus?.status().active === true,
@@ -459,6 +485,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     refresh() {
       changes?.refresh();
+      summaries?.refresh();
       clipboard?.refresh();
       windows?.refresh();
       workspaces?.refresh();
