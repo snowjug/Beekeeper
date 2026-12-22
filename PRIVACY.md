@@ -262,7 +262,7 @@ Nothing that you copied is sent to a model or anywhere else.
 Arranging windows (Settings > Tools > Arrange my windows, off until you turn it on) moves, sizes and minimizes windows when you ask in the bar, and puts them back when you say so. While the switch is on,
 each time the bar comes up Beekeeper notes which window was in front, so that "this window" means it: that is kept in memory for ten minutes. What it did is kept in memory too (the last 10 arrangements, for half
 an hour: which windows, and where each stood before and after), and is gone when you switch it off, when a private session ends and when Beekeeper closes. It reads the names of the programs of your windows
-(and, to match a name that you said, their titles, which it never shows, keeps or logs) and never what is in them; nothing of this leaves this PC but what a task is told (below). A window that it remembers (to put it back, or that focus keeps minimized) carries
+(and, to match a name that you said, their titles, which it never shows, keeps or logs) and never what is in them; nothing of this leaves this PC but what a task is told (below). A window that it remembers (the one noted in front, one to put back, or one that focus keeps minimized) carries
 a small property that only tells it apart from a new window given the same number; it holds nothing of yours and is taken off when the window is forgotten. A task that you ask for can arrange the windows of programs that it
 names, and the model that plans it is told their names and what happened (never a title), as it is told anything else of the task (a model in the cloud gets it with the task).
 
