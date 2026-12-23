@@ -20,13 +20,14 @@ pub fn exactly<T>(exact: bool, read: impl FnOnce() -> T) -> T {
     result
 }
 
-/// Edit distance (insert, delete, substitute, swap neighbours); `max + 1` once it is more than `max`.
+/// Edit distance (insert, delete, substitute, swap neighbours) in UTF-16 units, as JavaScript counts (an emoji is two);
+/// `max + 1` once it is more than `max`.
 pub fn levenshtein(a: &str, b: &str, max: usize) -> usize {
     if a == b {
         return 0;
     }
-    let a: Vec<char> = a.chars().collect();
-    let b: Vec<char> = b.chars().collect();
+    let a: Vec<u16> = a.encode_utf16().collect();
+    let b: Vec<u16> = b.encode_utf16().collect();
     if a.len().abs_diff(b.len()) > max {
         return max.saturating_add(1);
     }
@@ -66,7 +67,7 @@ pub fn similarity(a: &str, b: &str) -> f64 {
     if a == b {
         return 1.0;
     }
-    let longest = a.chars().count().max(b.chars().count());
+    let longest = a.encode_utf16().count().max(b.encode_utf16().count());
     if longest == 0 {
         return 1.0;
     }
@@ -172,7 +173,7 @@ pub fn strip_articles(text: &str) -> &str {
     text.trim()
 }
 
-fn swapped(a: &[char], b: &[char]) -> bool {
+fn swapped(a: &[u16], b: &[u16]) -> bool {
     if a.len() != b.len() {
         return false;
     }
@@ -188,8 +189,8 @@ pub fn fuzzy_word(token: &str, word: &str) -> bool {
     if reads_exactly() {
         return false;
     }
-    let t: Vec<char> = token.chars().collect();
-    let w: Vec<char> = word.chars().collect();
+    let t: Vec<u16> = token.encode_utf16().collect();
+    let w: Vec<u16> = word.encode_utf16().collect();
     if w.len() <= 3 || t.len() < 3 || t[0] != w[0] || t.len().abs_diff(w.len()) > 1 {
         return false;
     }

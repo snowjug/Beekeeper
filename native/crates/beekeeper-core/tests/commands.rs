@@ -189,6 +189,20 @@ fn an_offered_app_is_picked_by_its_button() {
     }
 }
 
+/// Typos are counted as JavaScript counts them, in UTF-16 units: " 🚀" is three, too many for "print screen".
+#[test]
+fn an_emoji_is_two_characters_to_the_typo_budget() {
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    let read = |text: &str| commands::parse(text, &context).map(|intent| intent.id);
+    assert_eq!(read("print scren"), Some("screenshot"));
+    assert_eq!(read("print screen 🚀"), None);
+}
+
 /// "6.15" after "at" is a time, as "6:15" is; on its own it may be any number.
 #[test]
 fn a_dot_makes_a_time_after_a_word_that_says_one() {
