@@ -11,6 +11,7 @@ pub mod ipc;
 pub mod listener;
 pub mod processes;
 pub mod schema;
+pub mod scroll;
 pub mod security;
 pub mod settings;
 pub mod studio;
