@@ -1433,9 +1433,10 @@ describe('closeApp', () => {
       { pid: 100, name: 'steam', title: 'Steam' },
       { pid: 200, name: 'photoshop', title: 'Photoshop' },
       { pid: 300, name: 'notepad++', title: 'new 1 - Notepad++' },
+      { pid: 400, name: 'chrome', title: 'New Tab - Google Chrome' },
     ];
     const { api, calls } = setup({ windows });
-    for (const said of ['stream', 'photo', 'notepad']) {
+    for (const said of ['stream', 'photo', 'notepad', 'crow']) {
       expect(await api.closeApp(said, { exact: true })).toMatchObject({ status: 'not-running' });
     }
     expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
@@ -1443,6 +1444,8 @@ describe('closeApp', () => {
     expect(await api.closeApp('notepad plus plus', { exact: true })).toMatchObject({
       processes: [windows[2]],
     });
+    // Typed, the slip is still read as Chrome.
+    expect(await api.closeApp('crow')).toMatchObject({ processes: [windows[3]] });
   });
 
   it('keeps Notepad++ apart from Notepad when both run', async () => {

@@ -104,6 +104,15 @@ describe('close-app run', () => {
     expect(closeApp).toHaveBeenCalledWith('chrome', { exact: true, signal: harness.ctx.signal });
   });
 
+  it('calls a misheard name by what was heard, not by the app it sounds like', async () => {
+    const harness = createHarness({
+      system: { closeApp: () => Promise.resolve({ status: 'not-running', processes: [] }) },
+    });
+    const result = await runCommand(closeAppCommand, { query: 'crow', heard: true }, harness);
+
+    expect(result.cards[0]).toMatchObject({ title: "Crow isn't running" });
+  });
+
   it('uses the friendly app name from the alias table', async () => {
     const harness = createHarness({
       system: {

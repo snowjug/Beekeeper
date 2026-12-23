@@ -149,7 +149,7 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
         autoCloseMs: 1500,
       };
     }
-    const name = displayNameFor(query);
+    const name = displayNameFor(query, heard !== true);
     const checked = {
       ...(only === undefined ? {} : { only }),
       ...(heard === true ? { exact: true as const } : {}),
