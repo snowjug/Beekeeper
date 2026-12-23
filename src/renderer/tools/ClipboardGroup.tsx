@@ -72,10 +72,10 @@ function holdingWords(status: ClipboardStatus | null, on: boolean, unread: boole
   if (status.count === 0) return 'Nothing is kept yet. What you copy from now on is kept here.';
   const items = pluralize(status.count, 'item');
   if (!status.keepOnDisk) return `${items} kept in memory on this PC.`;
-  // A list that could not be written is not on the disk, whatever the switch says; files that could not be removed may still be there with what was kept before.
+  // A list that could not be written is not on the disk, whatever the switch says. When a file could not be removed either, it may hold any of the copies, the newest ones too.
   if (status.saveProblem) {
     return status.diskProblem
-      ? `${items} kept in memory on this PC. The latest changes are not on its disk.`
+      ? `${items} kept in memory on this PC. Saving them failed, and a file on its disk may hold copies.`
       : `${items} kept in memory on this PC, not on its disk yet.`;
   }
   return `${items} kept on this PC, sealed on its disk.`;
@@ -160,7 +160,7 @@ export function ClipboardGroup() {
               {saveProblem ? (
                 <InlineNotice tone="warning">
                   {problem
-                    ? 'Beekeeper could not save the latest changes of the list on your disk, and what it kept there before may still be in a file.'
+                    ? 'Beekeeper could not save the list on your disk, and a file there may hold copies, the newest or earlier ones.'
                     : 'Beekeeper could not keep the list on your disk, so it is in memory only for now.'}
                 </InlineNotice>
               ) : undefined}

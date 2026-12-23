@@ -145,9 +145,11 @@ async function pc(
       built.approvals.asked.map((one) => one.prompt),
       built.audit.recent(1_000),
     ]);
-  /** A private session begins or ends: the program, the history and the Queen see it at once. */
+  /** A private session begins or ends: the program, the history, the tools and the Queen see it at once. */
   const privateSession = (on: boolean): void => {
     privately = on;
+    // As the app does when a session ends.
+    if (!on) hive.endPrivateSession();
   };
   return { ...built, hive, clipboard, pasted, ask, told, asked, outside, privateSession };
 }
@@ -359,14 +361,19 @@ describe('the clipboard tools of the Queen', () => {
   });
 
   it.each([
-    ['paste_clipboard', { app: 'notepad' }],
-    ['rewrite_clipboard', { action: 'proofread' }],
+    ['paste_clipboard', { app: 'notepad' }, false],
+    ['rewrite_clipboard', { action: 'proofread' }, false],
+    ['paste_clipboard', { app: 'notepad' }, true],
+    ['rewrite_clipboard', { action: 'proofread' }, true],
   ])(
-    'does nothing with %s for a task asked in a private session that has ended (c-adv 015704 F1)',
-    async (tool, args) => {
+    'does nothing with %s for a task asked in a private session that has ended, also when another began: %s (c-adv 015704 F1, c-cor 023350 F1)',
+    async (tool, args, another) => {
       const world = await pc([turn(tool, args, 'c1'), last]);
       world.privateSession(true);
-      world.approvals.onAsk = () => world.privateSession(false);
+      world.approvals.onAsk = () => {
+        world.privateSession(false);
+        if (another) world.privateSession(true);
+      };
       await world.ask();
       expect(world.pasted).toEqual([]);
       expect(world.clipboard.writes).toEqual([]);
