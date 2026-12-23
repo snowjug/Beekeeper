@@ -23,7 +23,7 @@ const HELP: Readonly<Record<RenameProblem, { title: string; detail: string }>> =
   },
   folder: {
     title: 'Which folder should I rename files in?',
-    detail: 'Say Documents, Downloads, Pictures or Desktop. Nothing was changed.',
+    detail: 'For example: rename my files in Documents to lowercase. Nothing was changed.',
   },
   selection: {
     title: 'Which files should I rename?',
@@ -33,7 +33,7 @@ const HELP: Readonly<Record<RenameProblem, { title: string; detail: string }>> =
   steps: {
     title: 'What should I change in the names?',
     detail:
-      'For example: add "2026-" at the start. The ending of a name (.pdf) never changes. Nothing was changed.',
+      'For example: rename my files in downloads: add "2026-" at the start. The ending of a name (.pdf) never changes. Nothing was changed.',
   },
 };
 
