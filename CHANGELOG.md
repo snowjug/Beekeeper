@@ -881,7 +881,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A recording whose programs no installed app is found for is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again or discarded; a program that was left out for that is named in the window that asks about saving.
 - **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time of the day that has already passed in the new zone is still offered as it was due, once, however far the zones are apart.
 - **A time that a change of the zone moved later stays on its day** after a wake from sleep or a change of a setting, and is not offered a day early.
-- **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday.
+- **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday. A time that a
+  zone's skipped day shares with the next day is taken for the day that you chose.
 - **A new file in a folder of a trigger is not lost when the folder cannot be listed for a moment,** as on a network share: it is listed again, less and less often, until it can be.
 - **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes.**
 - **A folder of a trigger that changes all the time is still looked at,** at most half a minute after the first change, so that its offer comes.
