@@ -6,6 +6,7 @@ pub mod bar;
 pub mod commands;
 pub mod failure;
 pub mod gate;
+pub mod guardian;
 pub mod hotkeys;
 pub mod ipc;
 pub mod listener;

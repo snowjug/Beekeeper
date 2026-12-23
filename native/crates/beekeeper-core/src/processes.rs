@@ -24,12 +24,19 @@ struct Lists {
     /// May be asked to close, and is never ended.
     #[serde(rename = "noForce")]
     no_force: Vec<String>,
+    /// Never scrolled, whatever the rules say: secrets and shells.
+    blocked: Vec<String>,
 }
 
 static LISTS: LazyLock<Lists> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../generated/processes.json"))
         .expect("generated/processes.json is written by gen/generate.mjs")
 });
+
+/// Whether a program of this name (lower case, without ".exe") is on the built-in list of secrets and shells.
+pub fn is_blocked(name: &str) -> bool {
+    LISTS.blocked.iter().any(|blocked| blocked == name)
+}
 
 /// The programs of the system, which are never closed, the Finder of macOS among them.
 pub fn is_protected(name: &str) -> bool {

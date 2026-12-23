@@ -26,6 +26,7 @@ import {
 } from '../../src/main/system/processes';
 import type { InstalledApp } from '../../src/main/system/types';
 import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
+import { BUILTIN_BLOCKED_APPS } from '../../src/shared/guardian/policy';
 import phrases from './command-phrases.json';
 import keepsPhrases from './keeps-phrases.json';
 import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
@@ -245,7 +246,11 @@ export default {
   'known-sites': KNOWN_SITES,
   'builtin-apps': builtins,
   'app-cases': appCases(),
-  processes: { protected: [...PROTECTED_PROCESSES], noForce: [...NO_FORCE_PROCESSES] },
+  processes: {
+    protected: [...PROTECTED_PROCESSES],
+    noForce: [...NO_FORCE_PROCESSES],
+    blocked: [...BUILTIN_BLOCKED_APPS],
+  },
   'process-cases': processCases(),
   // The units of convert, which the Rust app reads from here.
   units: UNITS,

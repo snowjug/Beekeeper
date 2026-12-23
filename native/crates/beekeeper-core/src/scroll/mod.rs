@@ -3,3 +3,4 @@
 
 pub mod engine;
 pub mod stitch;
+pub mod target;
