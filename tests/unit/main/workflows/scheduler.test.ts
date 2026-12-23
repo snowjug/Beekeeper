@@ -774,6 +774,14 @@ describe('a change of the zone', () => {
     },
   );
 
+  it('offers a time of every few minutes as it was due after a change of the zone, for it knows no zone', () => {
+    const { clock, scheduler, offers, state } = setup({ zone: 'Asia/Tokyo' });
+    scheduler.set([every('e', 5)]);
+    state.zone = 'America/Los_Angeles';
+    clock.advanceTo(at('2026-06-10T05:05:00Z'));
+    expect(offers.map((offer) => offer.at)).toEqual([at('2026-06-10T05:05:00Z')]);
+  });
+
   it('offers nothing and does not stop when the zone is not one that is known', () => {
     const { clock, scheduler, offers, state } = setup();
     state.zone = 'Not/AZone';

@@ -871,8 +871,9 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- tray, hotkeys, updates -------------------------------------------------------------------
   const quit = (): void => app.quit();
 
+  // An end-to-end run of a packaged build must not update itself: it would install a newer release on quit.
   const updates = new UpdateController({
-    enabled: !dev && !portable,
+    enabled: !dev && !portable && !e2e,
     disabledReason: portable
       ? 'The portable build does not update itself. Download a new version from GitHub.'
       : 'Updates are disabled in development builds.',
@@ -1716,7 +1717,8 @@ export function bootstrap(mainDir: string): AppContext {
   // A key goes only to the address it was entered for: when an address moves to another host, its key is deleted.
   forgetKeysWhenAddressesMove({ settings, keys, env: azureEnv, logger });
   const applyLoginItem = (enabled: boolean): void => {
-    if (!app.isPackaged || portable) return;
+    // An end-to-end run must not change what starts with Windows: the build under test shares its name with the installed one.
+    if (!app.isPackaged || portable || e2e) return;
     app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] });
   };
   settings.onChange((next, previous) => {

@@ -1818,7 +1818,8 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 5. With a private session on at the time: no notification. Turn **Offer workflows when they are due** off: no notification, and the row says to turn it on.
 6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
 7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
-8. None of this has been seen on Windows: the tests use a fake clock and fake notices.
+8. `tests/e2e/time-zone.spec.ts` changes the time zone of a runner of CI and checks that the running app sees it, for the offers go by the clock of the zone you are in; it is skipped anywhere else.
+9. None of steps 1 to 7 has been seen on Windows: the tests use a fake clock and fake notices.
 
 ### LE-06: A voice command for a workflow
 
