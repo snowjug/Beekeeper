@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { describeHidden, hideSensitive } from '@main/guardian/mask';
+import {
+  describeHidden,
+  hideJoined,
+  hidePicture,
+  hideSensitive,
+  linesOfWrappedValues,
+} from '@main/guardian/mask';
 import { looksSecret } from '@shared/looksSecret';
 
 // The lines of a key are made here and not written out, so that no secret-like literal is committed.
@@ -740,5 +746,64 @@ describe('hideSensitive: text of every kind', () => {
     const started = Date.now();
     hideSensitive(text);
     expect(Date.now() - started).toBeLessThan(3000);
+  });
+});
+
+describe('hideSensitive: a name and its value on two lines, as JSON may be written', () => {
+  it.each([
+    ['{"password":\n"DemoPasswordOnly987"}', 'DemoPasswordOnly987'],
+    ['{"apiKey" :\r\n   "abc123def456ghi"}', 'abc123def456ghi'],
+    ['{\n  "db_password"\n  : "correct horse battery"\n}', 'horse'],
+    ['{"recovery phrase":\n"apple banana cherry"}', 'banana'],
+  ])('hides the value in %j', (text, value) => {
+    expect(hideSensitive(text).text).not.toContain(value);
+  });
+
+  it.each([
+    '{"password":\n"required"}',
+    '{"password":\n{"minLength": 8}}',
+    'Forgot your password:\nClick the link we send you.',
+  ])('leaves %j as it is', (text) => {
+    expect(hideSensitive(text).text).toBe(text);
+  });
+});
+
+describe('hidePicture', () => {
+  // c-adv 020100 F3: hiding the first lines of a key that the screen cut off took away what tells that the rest of it is one.
+  it('keeps the body of a private key that the screen cut off hidden', () => {
+    const body = 'AbCd1234'.repeat(8);
+    const text = [begin('PRIVATE KEY'), ...Array<string>(12).fill(body)].join('\n');
+
+    expect(hideJoined(text)).not.toContain(body);
+    expect(hideSensitive(hidePicture(text)).text).not.toContain(body);
+  });
+});
+
+describe('linesOfWrappedValues', () => {
+  // Built here, so that no file holds what looks like a key.
+  const key = `ghp_${'aB3'.repeat(12)}`;
+  const line = `token: ${key}`;
+
+  it('flags both lines of a key that is wrapped anywhere past a full line', () => {
+    for (let at = 12; at < line.length; at += 1) {
+      const lines = [line.slice(0, at), line.slice(at), 'then it was saved'];
+      expect([...linesOfWrappedValues(lines)].sort(), `wrapped at ${at}`).toEqual([0, 1]);
+    }
+  });
+
+  it('flags the three lines of a key that is wrapped twice', () => {
+    const lines = [line.slice(0, 20), line.slice(20, 33), line.slice(33), 'then it was saved'];
+    expect([...linesOfWrappedValues(lines)].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('flags nothing of ordinary lines, or of a value with more than one word under it', () => {
+    expect(
+      linesOfWrappedValues([
+        'The report of the month was sent on Monday',
+        'and the numbers of the last quarter were fine',
+        'password: hunter2swordfish',
+        'press the button to go on',
+      ]),
+    ).toEqual(new Set());
   });
 });

@@ -16,7 +16,7 @@ import { statusCard } from '../../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../../commands/types';
 import { codeSpan } from '../files/present';
 import { hiddenModule } from '../hidden';
-import { defineTool, type HiveTool } from '../types';
+import { defineTool, type HiveTool, type ToolContext } from '../types';
 import type { ClipboardHistory, ItemMeta } from './history';
 import type { ClipboardProbe } from './ports';
 import { ageText, failureCard, KIND_WORDS, refusalCard } from './present';
@@ -41,6 +41,8 @@ export interface ClipboardToolsDeps {
   write?: (text: string) => Promise<void>;
   /** Whether Guardian still lets tasks do this: asked again before each read, model and write, and right before the keys, for the leave may be taken back while a step runs. */
   allowed: (kind: ClipboardStep) => boolean;
+  /** Whether a private session is on now: a task that was asked in one that has ended does nothing more, as the tools for files do. */
+  isPrivate: () => boolean;
   now: () => number;
 }
 
@@ -68,15 +70,19 @@ const rewriteArgs = z
     }
   });
 
-interface ListSlots {
+/** Whether the private session that a step was asked in is over (never for a task that is not private). */
+interface Asked {
+  over: () => boolean;
+}
+interface ListSlots extends Asked {
   kind?: ClipboardKind;
   task: string;
 }
-interface CopySlots {
+interface CopySlots extends Asked {
   id: string;
   number: number;
 }
-interface PasteSlots {
+interface PasteSlots extends Asked {
   app: string;
   source: TransferSource;
   /** Where the clipboard stood when the question was made; null for an item of the history. */
@@ -84,12 +90,12 @@ interface PasteSlots {
   /** The warnings that the question said. */
   said: readonly string[];
 }
-interface RewriteSlots {
+interface RewriteSlots extends Asked {
   task: WritingTask;
   source: WritingSource;
   /** The copy that is rewritten; null for an item of the history. */
   sequence: number | null;
-  /** Where the clipboard stood when the question was made: what the result replaces. */
+  /** Where the clipboard stood when the question was made: what the result replaces. Null when Windows would not say. */
   replaces: number | null;
 }
 
@@ -171,8 +177,27 @@ function listCards(ctx: RunContext, items: readonly ItemMeta[]): Card[] {
 export function createClipboardTools(deps: ClipboardToolsDeps): {
   tools: readonly HiveTool[];
   modules: readonly AnyCommandModule[];
+  /** A task is looked at: the first time says which private session it began in. */
+  seen(task: string): void;
   endPrivateSession(): void;
 } {
+  /** How many private sessions have ended, and how many had when each task was first looked at: a private task whose session is over does nothing more, also once another one has begun. */
+  let sessionsEnded = 0;
+  const began = new Map<string, number>();
+  const firstLook = (task: string): number => {
+    const known = began.get(task);
+    if (known !== undefined) return known;
+    began.set(task, sessionsEnded);
+    const [oldest] = began.keys();
+    if (began.size > MAX_TASKS && oldest !== undefined) began.delete(oldest);
+    return sessionsEnded;
+  };
+  const sessionOver = (ctx: ToolContext): (() => boolean) => {
+    const first = firstLook(ctx.taskId ?? 'task');
+    const isPrivateTask = ctx.isPrivate ?? (() => false);
+    return () => isPrivateTask() && (first !== sessionsEnded || !deps.isPrivate());
+  };
+
   /** The ids of the items in the order in which each task was told of them. */
   const lists = new Map<string, readonly string[]>();
   const remember = (task: string, ids: readonly string[]): void => {
@@ -215,12 +240,19 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
   /** What is on the clipboard now, without its words; null while it cannot be told. */
   const onClipboard = (): { sequence: number; app: string | null } | null => {
     const sequence = deps.probe?.sequence() ?? null;
-    if (sequence === null) {
-      void deps.probe?.ready?.();
-      return null;
-    }
-    return { sequence, app: deps.probe?.owner()?.app ?? null };
+    return sequence === null ? null : { sequence, app: deps.probe?.owner()?.app ?? null };
   };
+
+  /** The module of the clipboard is loaded at its first look, which it cannot answer yet: it is waited for before a question that needs it. */
+  const loaded = async (): Promise<void> => {
+    await deps.probe?.ready?.();
+  };
+
+  /** Why a step of a task asked in a private session that has ended is not done. */
+  const dropped = (ctx: RunContext, asked: Asked): CommandResult | null =>
+    asked.over()
+      ? notWritten(ctx, 'The private session ended', 'What was asked in it was dropped.')
+      : null;
 
   /** What a paste or a rewrite is of, or why it cannot be told. */
   const wanted = (
@@ -278,6 +310,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       slots: {
         ...(args.kind === undefined ? {} : { kind: args.kind }),
         task: ctx.taskId ?? 'task',
+        over: sessionOver(ctx),
       } satisfies ListSlots,
       gate: {
         kind: 'clipboard.read',
@@ -299,7 +332,11 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       return {
         ok: true,
         command: 'tools-clipboard-copy',
-        slots: { id: found.item.id, number: item } satisfies CopySlots,
+        slots: {
+          id: found.item.id,
+          number: item,
+          over: sessionOver(ctx),
+        } satisfies CopySlots,
         gate: {
           kind: 'clipboard.put',
           summary: `Put item ${String(item)} of the clipboard list on your clipboard`,
@@ -316,6 +353,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     description:
       'Paste what is on the clipboard, or an item of the list of list_clipboard_history ("item"), into the window of a program named by its file without .exe (notepad, winword, chrome). The user is asked first, every time. You are not shown the text.',
     args: pasteArgs,
+    ready: loaded,
     plan: ({ app, item }, ctx) => {
       const found = wanted(ctx.taskId ?? 'task', item);
       if (!found.ok) return found;
@@ -324,7 +362,13 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       return {
         ok: true,
         command: 'tools-clipboard-paste',
-        slots: { app, source: found.source, sequence: found.sequence, said } satisfies PasteSlots,
+        slots: {
+          app,
+          source: found.source,
+          sequence: found.sequence,
+          said,
+          over: sessionOver(ctx),
+        } satisfies PasteSlots,
         gate: {
           kind: 'clipboard.transfer',
           summary: singleLine(`Paste ${found.what} into ${app}`, 280),
@@ -342,6 +386,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     description:
       'Summarize, proofread, rewrite (with a "tone") or translate (into "language") what is on the clipboard, or an item of the list of list_clipboard_history ("item"), with a model on this PC. The result is put on the clipboard; you are not shown the text. Paste it with paste_clipboard if the user wants it somewhere.',
     args: rewriteArgs,
+    ready: loaded,
     plan: (args, ctx) => {
       const found = wanted(ctx.taskId ?? 'task', args.item);
       if (!found.ok) return found;
@@ -354,6 +399,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           replaces: found.replaces,
+          over: sessionOver(ctx),
         } satisfies RewriteSlots,
         gate: {
           kind: 'clipboard.put',
@@ -379,6 +425,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         if (history === undefined) return failed(refusalCard(ctx, 'off'));
         if (!deps.allowed('clipboard.read')) return forbidden(ctx);
         const { kind, task } = slots as ListSlots;
+        const over = dropped(ctx, slots as ListSlots);
+        if (over !== null) return over;
         const kept = history.metadata();
         if (!kept.ok) return failed(failureCard(ctx, kept.reason));
         const items = kept.value
@@ -400,6 +448,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         if (history === undefined) return failed(refusalCard(ctx, 'off'));
         if (!deps.allowed('clipboard.put')) return forbidden(ctx);
         const { id, number } = slots as CopySlots;
+        const over = dropped(ctx, slots as CopySlots);
+        if (over !== null) return over;
         const held = ctx.holdEffect?.(ctx.signal);
         let done: Awaited<ReturnType<typeof history.recopy>>;
         try {
@@ -433,6 +483,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         const mayPaste = (): boolean => deps.allowed('clipboard.transfer');
         if (!mayPaste()) return forbidden(ctx);
         const { app, source, sequence, said } = slots as PasteSlots;
+        const over = dropped(ctx, slots as PasteSlots);
+        if (over !== null) return over;
         // What was asked about, and nothing that was copied since.
         const changed = (): boolean => sequence !== null && deps.probe?.sequence() !== sequence;
         const moved = (): CommandResult =>
@@ -469,6 +521,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
                 detail: `Look at ${app}: a part of the paste may have happened.`,
               }),
             ],
+            failed: true,
             sensitive: 'clipboard',
           };
         }
@@ -490,11 +543,19 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         const { task, source, sequence, replaces } = slots as RewriteSlots;
         const mayPut = (): boolean => deps.allowed('clipboard.put');
         if (!mayPut()) return forbidden(ctx);
+        const over = dropped(ctx, slots as RewriteSlots);
+        if (over !== null) return over;
         const moved = (): CommandResult =>
           failed(writingRefusalCard(ctx, { ok: false, reason: 'changed' }));
         if (sequence !== null && deps.probe?.sequence() !== sequence) return moved();
-        // The result replaces what was on the clipboard at the question: a copy made since (while the text is read or the model works) is not written over.
-        const before = replaces ?? deps.probe?.sequence() ?? null;
+        // The result replaces what was on the clipboard at the question: a copy made since (while the text is read or the model works) is not written over, and with no number of that moment nothing is.
+        if (replaces === null) {
+          return notWritten(
+            ctx,
+            'I cannot tell what is on your clipboard',
+            'So a result would not be put over it. Ask again in a moment.',
+          );
+        }
         const ready = await writing.prepare(task, source, { localOnly: true });
         if (ctx.signal.aborted) return { cards: [] };
         if (!ready.ok) {
@@ -531,7 +592,10 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
             return failed(writingRefusalCard(ctx, { ok: false, reason: 'stopped' }));
           }
           if (!mayPut()) return forbidden(ctx);
-          if (before === null || deps.probe?.sequence() !== before) {
+          const late = dropped(ctx, slots as RewriteSlots);
+          if (late !== null) return late;
+          // Electron commits the write during the call (a `ScopedClipboardWriter` that ends before the promise resolves), so nothing of this program can come between this check and the write.
+          if (deps.probe?.sequence() !== replaces) {
             return notWritten(
               ctx,
               'You copied something else meanwhile',
@@ -570,6 +634,10 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
   return {
     tools: [listHistory, copyItem, paste, rewrite] as HiveTool[],
     modules,
-    endPrivateSession: () => lists.clear(),
+    seen: (task) => void firstLook(task),
+    endPrivateSession: () => {
+      sessionsEnded += 1;
+      lists.clear();
+    },
   };
 }

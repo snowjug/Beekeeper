@@ -6,6 +6,7 @@ import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { buildBoxApps } from '../windows/tools2/boxApp';
 import { expect, launchApp, openAssistant, test } from './fixtures';
+import { startModel } from './model';
 
 /** How the window of a box app stands, as the app last wrote it down. */
 function standing(file: string) {
@@ -163,6 +164,93 @@ test.describe('assistant bar', () => {
         .toBe(words);
     } finally {
       await launched.close();
+      await apps.dispose();
+    }
+  });
+
+  // Wiring of the tools of the Queen for what was copied: a task lists, rewrites with a model on this PC and pastes, each step through the real gate, and the model that plans is never told a word of it.
+  test('[TO-04] [TO-05] [TO-18] a task rewrites what another program copied and pastes it, without being told a word of it', async () => {
+    test.skip(
+      process.platform !== 'win32',
+      'The programs that copy and are pasted into are compiled by Windows.',
+    );
+    const words = 'beekeeper e2e words that a task must not be told';
+    const rewritten = 'Beekeeper e2e words, rewritten for a task.';
+    const apps = buildBoxApps(['bkverifyfrom', 'bkverifyto']);
+    const source = apps.file('copy.txt');
+    const pasted = apps.file('pasted.txt');
+    writeFileSync(source, words, 'utf8');
+    const model = await startModel((asked) => {
+      // The rewrite is asked of the same model, with no tools: it must have been given the other program's words.
+      if (!('tools' in asked)) {
+        return JSON.stringify(asked.messages).includes(words) ? rewritten : 'the wrong source';
+      }
+      const results = asked.messages.filter((message) => message.role === 'tool').length;
+      if (results === 0) return { tool: 'list_clipboard_history' };
+      if (results === 1) {
+        return { tool: 'rewrite_clipboard', args: { action: 'proofread', item: 1 } };
+      }
+      if (results === 2) return { tool: 'paste_clipboard', args: { app: 'bkverifyto' } };
+      return 'All done.';
+    });
+    const launched = await launchApp({
+      settings: {
+        tools: { clipboardHistory: true, clipboardAi: true, transfer: true },
+        guardian: { clipboardAccess: 'allow' },
+        ai: {
+          agentEnabled: true,
+          llmProviders: [{ id: 'e2e', label: 'E2E model', baseUrl: model.url, model: 'e2e-model' }],
+        },
+      },
+    });
+    const clipboardText = () => launched.app.evaluate(({ clipboard }) => clipboard.readText());
+    try {
+      await sleep(3000);
+      apps.start('bkverifyfrom', 'beekeeper e2e copy', 'copy', source);
+      await expect.poll(clipboardText, { timeout: 30_000 }).toBe(words);
+      await sleep(2500);
+      await apps.stopAll();
+      await launched.app.evaluate(({ clipboard }) => clipboard.writeText('beekeeper e2e own copy'));
+      apps.start('bkverifyto', 'beekeeper e2e paste', 'paste', pasted);
+      await expect.poll(() => existsSync(`${pasted}.shown`), { timeout: 30_000 }).toBe(true);
+      const page = await openAssistant(launched.app);
+      const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await input.fill('take my last copy, fix its grammar and hand it to the box program');
+      await input.press('Enter');
+      const allow = async (question: RegExp): Promise<void> => {
+        await expect(page.getByText(question).first()).toBeVisible({ timeout: 30_000 });
+        const button = page.getByRole('button', { name: 'Allow', exact: true });
+        await expect(button).toHaveCount(1);
+        const asked = await button.elementHandle();
+        await asked?.click();
+        await asked?.waitForElementState('hidden');
+      };
+      await allow(/with a model on this PC and put the result on your clipboard/);
+      await expect(
+        page.getByText(/Paste what is on your clipboard into bkverifyto/).first(),
+      ).toBeVisible({
+        timeout: 30_000,
+      });
+      expect(await clipboardText()).toBe(rewritten);
+      await allow(/Paste what is on your clipboard into bkverifyto/);
+      await expect(page.getByText('All done.').first()).toBeVisible({ timeout: 60_000 });
+      for (const body of model.asked.filter((asked) => asked.includes('"tools"'))) {
+        expect(body).not.toContain('must not be told');
+      }
+      // Windows may not let the bar bring a window forward when a test, not a person, pressed the button.
+      test.skip(
+        model.asked.some((body) => body.includes('I could not bring bkverifyto to the front')),
+        'Windows did not bring the window forward.',
+      );
+      await expect
+        .poll(() => {
+          const got = existsSync(pasted) ? readFileSync(pasted, 'utf8') : '';
+          return got === rewritten ? got : `${JSON.stringify(got)}\n${apps.said(pasted)}`;
+        })
+        .toBe(rewritten);
+    } finally {
+      await launched.close();
+      model.close();
       await apps.dispose();
     }
   });

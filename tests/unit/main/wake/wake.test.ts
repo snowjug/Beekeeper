@@ -190,6 +190,21 @@ describe('worker reports', () => {
     expect(publish).toHaveBeenCalledWith({ state: 'error', message });
   });
 
+  // A page of the worker that is gone heard nothing more, though the tray went on saying that it listened.
+  it('clears the armed state when the page of the worker is gone, and says nothing over a reason already given', () => {
+    const { controller, publish, setArmed, update } = setup();
+    controller.handleStatus({ state: 'armed' });
+    controller.workerGone();
+    expect(setArmed).toHaveBeenLastCalledWith(false);
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'off' }));
+
+    update({ wakeWord: false });
+    controller.evaluate();
+    publish.mockClear();
+    controller.workerGone();
+    expect(publish).not.toHaveBeenCalled();
+  });
+
   it('dispose stops the worker and clears the armed state', () => {
     const { controller, stop, setArmed, update } = setup();
     update({ wakeWord: true });

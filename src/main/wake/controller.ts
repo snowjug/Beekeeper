@@ -26,6 +26,8 @@ export interface WakeWordDeps {
 
 const INVALID_PHRASE = 'The wake phrase is not valid. Choose another one in Settings > Voice.';
 const MICROPHONE_OFF = 'The microphone is switched off in Settings > Guardian.';
+const WORKER_GONE =
+  'The wake word stopped unexpectedly. Switch it off and on again in Settings > Voice.';
 
 /**
  * Decides when the wake-word worker runs (spec 4.3): only when the setting is on and the voice model
@@ -122,6 +124,13 @@ export class WakeWordController {
     if (detected.phrase !== undefined && detected.phrase !== this.phrase()) return;
     this.deps.logger.info('Wake word detected');
     this.deps.wake();
+  }
+
+  /** The page of the worker is gone (it crashed or was closed): what it listened with is gone with it. */
+  workerGone(): void {
+    if (['starting', 'armed', 'paused'].includes(this.reported.state)) {
+      this.publish({ state: 'off', message: WORKER_GONE });
+    }
   }
 
   dispose(): void {

@@ -93,29 +93,60 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
 const INSIDE_LENGTH = 3;
 /** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
 const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
-/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes here: the OCR reads one for another. */
-const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
+/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes and the minus sign here: the OCR reads one for another. */
+const BROKEN_VALUE = /[\p{Pd}\u2212][^\p{L}\p{N}]*$/u;
 /** A hyphen that begins the rest of a value, also after quotes or brackets. */
-const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
+const CONTINUES_VALUE = /^[^\p{L}\p{N}]*[\p{Pd}\u2212]/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 /** A piece or a word of a hyphen and no letter or number: punctuation may stand around it. */
-const LONE_HYPHEN = /^[^\p{L}\p{N}]*\p{Pd}[^\p{L}\p{N}]*$/u;
+const LONE_HYPHEN = /^[^\p{L}\p{N}]*[\p{Pd}\u2212][^\p{L}\p{N}]*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
-const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
+const unbroken = (text: string): string => text.replace(/[\s\p{Pd}\u2212]+/gu, '');
+/** A word broken with a hyphen at the end of a line, and what it goes on with: the overlay puts them together. */
+const BROKEN = /\p{L}-$/u;
+const GOES_ON = /^\p{Ll}/u;
 
 /** The most words that are tried in making up one value; past it every word of the pieces is held. */
 const CHAIN_NODES = 10_000;
+
+/** Whether the word is `part` with only marks around it. */
+function framed(word: string, part: string): boolean {
+  for (let at = word.indexOf(part); at >= 0; at = word.indexOf(part, at + 1)) {
+    if (!LETTER_OR_NUMBER.test(`${word.slice(0, at)}${word.slice(at + part.length)}`)) return true;
+  }
+  return false;
+}
 
 /**
  * The words (without spaces and hyphens) that make up a value between them in whatever order they are read, as columns are
  * read one between the other and a line of a column shares its piece with the next column: one that ends with the start of
  * the value, whole words that go on with it, and one that begins with its end, each used no more often than it is there.
+ * Each may have marks around its part of the value.
  */
 function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterable<string> {
   const words = [...counts.keys()];
+  // The words by what they are without their outer marks, to look up the parts between the first and the last.
+  const byCore = new Map<string, string[]>();
+  for (const word of words) {
+    const core = word.replace(AROUND, '');
+    const same = byCore.get(core);
+    if (same) same.push(word);
+    else byCore.set(core, [word]);
+  }
+  /** Whether the word ends with `part`, but for marks after it. */
+  const ends = (word: string, part: string): boolean => {
+    const at = word.lastIndexOf(part);
+    return at >= 0 && !LETTER_OR_NUMBER.test(word.slice(at + part.length));
+  };
+  /** Whether the word begins with `part`, but for marks before it. */
+  const begins = (word: string, part: string): boolean => {
+    const at = word.indexOf(part);
+    return at >= 0 && !LETTER_OR_NUMBER.test(word.slice(0, at));
+  };
   // The words that complete a value from the character at each index.
   const completing = Array.from({ length: value.length }, (_, at) =>
-    at === 0 ? [] : words.filter((word) => word.startsWith(value.slice(at))),
+    at === 0 ? [] : words.filter((word) => begins(word, value.slice(at))),
   );
   const left = new Map(counts);
   const path: string[] = [];
@@ -132,14 +163,16 @@ function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterabl
     }
     for (let next = end + 1; next < value.length; next += 1) {
       const middle = value.slice(end, next);
-      if ((left.get(middle) ?? 0) > 0) take(middle, next);
+      for (const each of byCore.get(middle.replace(AROUND, '')) ?? []) {
+        if (left.get(each)! > 0 && framed(each, middle)) take(each, next);
+      }
     }
     path.pop();
     left.set(word, left.get(word)! + 1);
   };
   for (const word of words) {
     for (let end = 1; end < value.length; end += 1) {
-      if (word.endsWith(value.slice(0, end))) take(word, end);
+      if (ends(word, value.slice(0, end))) take(word, end);
     }
   }
   // A screen that would take too long to search is held back whole.
@@ -154,14 +187,23 @@ interface Word {
   parts: string[];
 }
 
+/** Whether a hyphen stands on its own after the word at `at` (before it, with `step` -1), with only punctuation between. */
+function hyphenBeside(words: readonly string[], at: number, step: 1 | -1): boolean {
+  for (let next = at + step; ; next += step) {
+    const word = words[next];
+    if (word === undefined || LETTER_OR_NUMBER.test(word)) return false;
+    if (LONE_HYPHEN.test(word)) return true;
+  }
+}
+
 const shortWords = (pieces: readonly string[]): Word[] =>
   pieces.flatMap((piece, index) => {
     const words = wordsOf(piece);
     // A hyphen that stands as a word of its own shows that the words around it are broken apart.
     return words.map((word, at) => ({
       index,
-      broken: BROKEN_VALUE.test(word) || LONE_HYPHEN.test(words[at + 1] ?? ''),
-      continues: CONTINUES_VALUE.test(word) || LONE_HYPHEN.test(words[at - 1] ?? ''),
+      broken: BROKEN_VALUE.test(word) || hyphenBeside(words, at, 1),
+      continues: CONTINUES_VALUE.test(word) || hyphenBeside(words, at, -1),
       parts: unbroken(word).split(BETWEEN),
     }));
   });
@@ -200,6 +242,33 @@ export function wordsRead(readings: ReadonlyArray<ReadonlyArray<readonly string[
 }
 
 /**
+ * The words read that are in no piece: neither as they are, nor put together into one over the end of a line as the overlay
+ * does it (`segments.ts`).
+ */
+function leftOut(read: readonly string[], inPieces: readonly string[]): string[] {
+  const left = countsOf(read);
+  const take = (word: string): boolean => {
+    const count = left.get(word) ?? 0;
+    if (count > 0) left.set(word, count - 1);
+    return count > 0;
+  };
+  /** Takes the words that `word` was put together from, if there are such. */
+  const takeParts = (word: string): boolean => {
+    for (let at = 1; at < word.length; at += 1) {
+      const head = `${word.slice(0, at)}-`;
+      const rest = word.slice(at);
+      if (!BROKEN.test(head) || !GOES_ON.test(rest) || !take(head)) continue;
+      if (take(rest) || takeParts(rest)) return true;
+      left.set(head, left.get(head)! + 1);
+    }
+    return false;
+  };
+  const putTogether = inPieces.filter((word) => !take(word));
+  putTogether.forEach(takeParts);
+  return [...left].flatMap(([word, count]) => Array<string>(count).fill(word));
+}
+
+/**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
  * held back wherever it is repeated: with other marks around it, inside a longer word (the overlay joins a word broken
@@ -230,7 +299,7 @@ export function sensitivePieces(
   const plain = values.map(({ value }) => unbroken(value));
   const long = new Set(plain.filter((value) => value.length >= INSIDE_LENGTH));
   const short = new Set(plain.filter((value) => value.length < INSIDE_LENGTH));
-  const extra = beyond(read, pieces.flatMap(wordsOf));
+  const extra = leftOut(read, pieces.flatMap(wordsOf));
   const joined = pieces.map((piece) =>
     wordsOf(piece)
       .map(unbroken)
@@ -269,9 +338,6 @@ export function wordsByLine(reading: readonly OcrLineDto[]): string[][] {
 
 /** A line of fewer words does not wrap: the overlay puts nothing after it in a piece (`segments.ts`). */
 const WRAPPING_WORDS = 4;
-/** A word broken with a hyphen at the end of a line, and what it goes on with: the overlay puts them together. */
-const BROKEN = /\p{L}-$/u;
-const GOES_ON = /^\p{Ll}/u;
 
 /**
  * Whether a piece was read (VI-01): whether it is runs of words of the lines of one reading, put together as the overlay

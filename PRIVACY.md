@@ -118,7 +118,8 @@ words of what you wrote are its name. Words for new steps that you write while y
 **Work it out…** on a workflow's row is not a run: it gives the workflow to a task, which works out its own way to it, once you say yes in a window of Windows that shows the words of the task. Those words are the
 workflow's name, what it is for and each step with what it was given (the text of a note, an address, the words of a search; for a value that a run would ask for, its default). They go where your request to any task
 goes: to the model that plans it, to its fallbacks and the bees that help it, and to the model that checks its steps if you have one do that. With a model in the cloud they leave this PC; "Keep questions on this
-PC" keeps them here. The audit log keeps the first 200 characters of them, as of any request, and nothing is worked out in a private session.
+PC" keeps them here. The audit log keeps only a label of those words (that there was a text, how long, and a digest that is good for this run), for they have several lines; the steps that the task takes are recorded
+as those of any task. Nothing is worked out in a private session.
 While you record what you do (**Record what you do…**, after you allow it in a window of Windows), Beekeeper keeps in memory the names of the programs that you open and reads the volume, the brightness and dark
 mode at the start and the end; it records no key, click, screen, file or title of a window, sends nothing anywhere, and writes nothing to the disk unless you keep the steps as a workflow.
 A workflow that you give a time (**Offer it at a time…**, with **Offer workflows when they are due** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
@@ -291,10 +292,11 @@ Search everything (Settings > Tools > Search everything, one switch for each pla
 a button searches it in its own way. Nothing is indexed or kept, nothing leaves the PC, the results are not copied by "copy that", and the history holds what you asked and "Searched your things". Tasks cannot use it,
 and a request that names this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") is never sent to a search engine or a website, whatever else it says.
 
-A request about what is in your own files, notes or history ("... in my documents", "what did I write in my notes about ...") is not given to a search engine, a website or the chat model, unless it only asks for help
-(how to do something, why, what does not work), and it is not among the earlier requests that a later question tells a model. One that looks for something there, or asks what you wrote, goes to no task by itself either. When it
-goes on to do something with what is found ("... and send it to Sam") and tasks with several steps are on, the bar asks whether to start a task, shows your words and says that they go to the AI model that plans tasks, and gives
-them to it only after your yes. A request that says what to do with your files ("move the PDFs in my downloads to documents") is a task like any other, with the task's own approvals.
+A request about what is in your own files, notes or history ("... in my documents", "what did I write in my notes about ...") is not given to a search engine, a website or the chat model (one that begins by asking to search the
+web goes to the web), unless all it asks is how to manage files ("how do I organize photos in my pictures folder") or about a folder in trouble ("why is my downloads folder so big"), and it is not among the earlier requests that a
+later question tells a model. One that looks for something there, or asks what you wrote, goes to no task by itself either. When it goes on to do something with what is found ("... and send it to Sam") and tasks with several
+steps are on, the bar asks whether to start a task, shows your words and says that they go to the AI model that plans tasks, and gives them to it only after your yes; so does one that asks a task about what is in them ("check my
+files for the lease terms"). A request that only says what to do with files as such ("move the PDFs in my downloads to documents", with nothing of what is in them) is a task like any other, with the task's own approvals.
 
 The palette of the bar (Settings > Tools, **Suggest matches as you type**, off until you turn it on) looks, while you type there, at the names of commands, of pages of Settings, of your installed apps and workspaces and, with
 **Also suggest file names** (and **Look for files and folders**) on, of the files and folders in your Documents, Desktop, Downloads and Pictures folders. What you type is not kept, logged or sent by it; a private session
