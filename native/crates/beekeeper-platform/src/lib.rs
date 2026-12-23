@@ -10,6 +10,7 @@ pub mod parse;
 pub mod powershell;
 mod process;
 pub mod screen;
+mod system_info;
 pub mod typing;
 
 #[cfg(all(unix, not(target_os = "macos")))]
@@ -33,7 +34,7 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    Volume,
+    SystemInfo, Volume,
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
@@ -224,6 +225,10 @@ impl Platform for SystemPlatform {
 
     fn battery(&self) -> Result<Battery, SystemError> {
         os::battery(self)
+    }
+
+    fn system_info(&self) -> Result<SystemInfo, SystemError> {
+        system_info::read()
     }
 
     fn lock(&self) -> Result<(), SystemError> {

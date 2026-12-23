@@ -2,7 +2,7 @@
 
 use serde_json::{Value, json};
 
-use super::{Outcome, Run};
+use super::{Outcome, Run, steps};
 use crate::commands::this_pc;
 
 /// Keeps the encoded URL well below the 2048 character limit, even for non-Latin text.
@@ -192,6 +192,9 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
             cards: vec![card],
             ..Outcome::default()
         };
+    }
+    if let Some(outcome) = steps::search_only(query, run) {
+        return outcome;
     }
     if !run.platform.open_url(&url) {
         return run.browser_failure();

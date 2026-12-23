@@ -14,6 +14,7 @@ use serde_json::{Value, json};
 use super::web::encode_component;
 use super::{Outcome, Run};
 use crate::commands::Zone;
+use crate::commands::words::format_value;
 
 #[derive(Deserialize)]
 struct Place {
@@ -155,6 +156,127 @@ fn describe_duration(seconds: u64) -> String {
     }
     parts.truncate(2);
     parts.join(" and ")
+}
+
+/// `formatBytes`: "15.9 GB", "1.8 TB", "512 MB".
+fn format_bytes(bytes: u64) -> String {
+    const GIB: f64 = (1u64 << 30) as f64;
+    let bytes = bytes as f64;
+    if bytes >= 1024.0 * GIB {
+        format!("{} TB", format_value(bytes / (1024.0 * GIB), 1))
+    } else if bytes >= GIB {
+        format!("{} GB", format_value(bytes / GIB, 1))
+    } else {
+        format!("{} MB", format_value(bytes / f64::from(1 << 20), 0))
+    }
+}
+
+/// The share of `part` in `whole`, in percent to one decimal.
+fn percent_of(part: u64, whole: u64) -> f64 {
+    if whole == 0 {
+        0.0
+    } else {
+        (part as f64 / whole as f64 * 1000.0).round() / 10.0
+    }
+}
+
+pub(super) fn system_info(slots: &Value, run: &Run) -> Outcome {
+    let Ok(info) = run.platform.system_info() else {
+        return Outcome {
+            cards: vec![run.status(
+                "error",
+                "cpu",
+                "I couldn't read the system information",
+                Some(if cfg!(windows) {
+                    "Windows did not answer."
+                } else {
+                    "The system did not answer."
+                }),
+            )],
+            speech: Some("Sorry, I couldn't read the system information.".into()),
+            ..Outcome::default()
+        };
+    };
+    let memory_percent = percent_of(info.memory_used, info.memory_total);
+    let drive = if info.drive.ends_with(':') {
+        format!("drive {}", info.drive)
+    } else {
+        "the system drive".into()
+    };
+    let cpu = info.cpu_percent.round();
+    let memory = memory_percent.round();
+    let speech = match slots["focus"].as_str().unwrap_or("overview") {
+        "ram" => format!(
+            "You're using {} of {} of memory, about {memory} percent.",
+            format_bytes(info.memory_used),
+            format_bytes(info.memory_total)
+        ),
+        "cpu" => format!(
+            "CPU usage is {cpu} percent on your {}-core {}.",
+            info.cores, info.cpu_name
+        ),
+        "disk" => format!(
+            "You have {} free on {drive}, out of {}.",
+            format_bytes(info.disk_free),
+            format_bytes(info.disk_total)
+        ),
+        "uptime" => format!(
+            "Your PC has been on for {}.",
+            describe_duration(info.uptime_seconds)
+        ),
+        _ => format!(
+            "CPU {cpu} percent, memory {memory} percent, {} free on {drive}.",
+            format_bytes(info.disk_free)
+        ),
+    };
+    let copy_text = [
+        format!("OS: {}", info.os),
+        format!(
+            "CPU: {} ({} cores), {cpu}% in use",
+            info.cpu_name, info.cores
+        ),
+        format!(
+            "Memory: {} of {} used ({memory}%)",
+            format_bytes(info.memory_used),
+            format_bytes(info.memory_total)
+        ),
+        format!(
+            "Disk {}: {} free of {}",
+            info.drive,
+            format_bytes(info.disk_free),
+            format_bytes(info.disk_total)
+        ),
+        format!("Uptime: {}", describe_duration(info.uptime_seconds)),
+    ]
+    .join("\n");
+    let card = run.card(
+        "sysinfo",
+        json!({
+            "os": info.os,
+            "cpu": { "name": info.cpu_name, "cores": info.cores, "usagePercent": info.cpu_percent },
+            "memory": {
+                "totalBytes": info.memory_total,
+                "usedBytes": info.memory_used,
+                "usagePercent": memory_percent,
+            },
+            "disk": {
+                "drive": info.drive,
+                "totalBytes": info.disk_total,
+                "freeBytes": info.disk_free,
+                "usagePercent": percent_of(
+                    info.disk_total.saturating_sub(info.disk_free),
+                    info.disk_total,
+                ),
+            },
+            "uptimeSeconds": info.uptime_seconds,
+            "copyText": copy_text,
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(speech),
+        ..Outcome::default()
+    }
 }
 
 pub(super) fn battery(slots: &Value, run: &Run) -> Outcome {

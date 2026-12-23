@@ -24,7 +24,8 @@ static LEAD_WORD: LazyLock<Regex> = LazyLock::new(|| {
 
 /// Whether the words before "alarm" only say which one: its time, as the clock is read, and words such as "a" or "daily".
 fn says_which_alarm(words: &[String], context: &Context) -> bool {
-    let time = find_clock_time(words, context, Unmarked::Morning).map(|clock| clock.consumed);
+    let time =
+        find_clock_time(words, context, Unmarked::Morning, false).map(|clock| clock.consumed);
     words.iter().enumerate().all(|(at, word)| {
         time.as_ref().is_some_and(|time| time.contains(&at)) || is_match(&LEAD_WORD, word)
     })
@@ -99,7 +100,7 @@ pub(super) fn match_alarm(input: &Input, context: &Context) -> Option<Found> {
         if matches!(
             manage,
             Manage::Cancel(Target::Latest | Target::Duration(_) | Target::Label(_))
-        ) && let Some(clock) = find_clock_time(tokens, context, Unmarked::Morning)
+        ) && let Some(clock) = find_clock_time(tokens, context, Unmarked::Morning, false)
         {
             let at = context.zone.local(clock.at);
             let minute_of_day = at.hour() * 60 + at.minute();
@@ -116,9 +117,9 @@ pub(super) fn match_alarm(input: &Input, context: &Context) -> Option<Found> {
     };
 
     let rest = tokens.get(lead.from..).unwrap_or_default();
-    let time = find_schedule_time(rest, context, Unmarked::Morning).or_else(|| {
+    let time = find_schedule_time(rest, context, Unmarked::Morning, false).or_else(|| {
         let before = &tokens[lead.before.0..lead.before.1];
-        find_schedule_time(before, context, Unmarked::Morning)
+        find_schedule_time(before, context, Unmarked::Morning, false)
     });
     let Some(time) = time else {
         if !lead.explicit {

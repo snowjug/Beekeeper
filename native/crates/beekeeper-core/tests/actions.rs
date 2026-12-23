@@ -5,8 +5,8 @@ use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
-    Pending, Picture, Platform, Run, Stops, SystemError, Ticket, TimerBook, Volume, WeatherCache,
-    answer, confirm, submit,
+    Pending, Picture, Platform, Run, Stops, SystemError, SystemInfo, Ticket, TimerBook, Volume,
+    WeatherCache, answer, confirm, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -84,6 +84,20 @@ impl Platform for Fake {
             charging: false,
             on_ac: false,
             minutes_remaining: Some(135),
+        })
+    }
+    fn system_info(&self) -> Result<SystemInfo, SystemError> {
+        Ok(SystemInfo {
+            os: "Windows 11 Pro (build 26100)".into(),
+            cpu_name: "Test CPU".into(),
+            cores: 8,
+            cpu_percent: 12.4,
+            memory_total: 16 << 30,
+            memory_used: 13 << 29,
+            drive: "C:".into(),
+            disk_total: 2 << 40,
+            disk_free: 512 << 30,
+            uptime_seconds: 3 * 86_400 + 4 * 3600 + 59,
         })
     }
     fn lock(&self) -> Result<(), SystemError> {
@@ -549,6 +563,75 @@ fn new_capture_writes_nothing_once_ended_or_read_only() {
     assert_eq!(
         *fake.log.borrow(),
         ["capture", "save Shot", "remove /pictures/Shot.png"]
+    );
+}
+
+#[test]
+fn system_info_says_what_was_asked() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let ask = |text: &str| send(&fake, &kept, text, &json!({}));
+    let overview = ask("system info");
+    assert_eq!(
+        overview["speech"],
+        "CPU 12 percent, memory 41 percent, 512 GB free on drive C:."
+    );
+    let card = &overview["cards"][0];
+    assert_eq!(card["kind"], "sysinfo");
+    assert_eq!(card["memory"]["usagePercent"], 40.6);
+    assert_eq!(card["disk"]["usagePercent"], 75.0);
+    assert_eq!(
+        ask("how much ram do i have")["speech"],
+        "You're using 6.5 GB of 16 GB of memory, about 41 percent."
+    );
+    assert_eq!(
+        ask("how much disk space is free")["speech"],
+        "You have 512 GB free on drive C:, out of 2 TB."
+    );
+    assert_eq!(
+        ask("cpu usage")["speech"],
+        "CPU usage is 12 percent on your 8-core Test CPU."
+    );
+    assert_eq!(
+        ask("how long has my pc been on")["speech"],
+        "Your PC has been on for 3 days and 4 hours."
+    );
+}
+
+#[test]
+fn a_search_and_a_step_are_both_done() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let both = send(
+        &fake,
+        &kept,
+        "Search for cats and set a timer for 5 minutes",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[0],
+        "open https://www.bing.com/search?q=cats"
+    );
+    assert_eq!(both["cards"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        both["speech"],
+        "Searching Bing for cats. Timer set for 5 minutes"
+    );
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    // Nothing here emails, and no command takes the whole: the search is made, and the rest is said not to be done.
+    let searched = send(
+        &fake,
+        &kept,
+        "open google and search for dogs and email them to sam",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[1],
+        "open https://www.google.com/search?q=dogs"
+    );
+    assert_eq!(
+        searched["cards"][1]["detail"],
+        "I did not do \"email them to sam\". Ask for it on its own."
     );
 }
 

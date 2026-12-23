@@ -457,11 +457,13 @@ pub struct ClockTime {
     pub consumed: Vec<usize>,
 }
 
-/// A clock time inside a sentence, with an optional day word.
+/// A clock time inside a sentence, with an optional day word. `subjects`: the words may go on to say what a reminder
+/// is about, so a misheard length that opens them may be its subject.
 pub fn find_clock_time(
     tokens: &[String],
     context: &Context,
     unmarked: Unmarked,
+    subjects: bool,
 ) -> Option<ClockTime> {
     let pieces = to_pieces(tokens);
     let words: Vec<String> = pieces.iter().map(|piece| piece.word.clone()).collect();
@@ -506,7 +508,7 @@ pub fn find_clock_time(
         day = Some(after);
         end += 1;
     }
-    if half_heard(&misheard_lengths(&words), &words, core_start, end) {
+    if half_heard(&misheard_lengths(&words, subjects), &words, core_start, end) {
         return None;
     }
 
