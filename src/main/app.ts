@@ -1547,6 +1547,7 @@ export function bootstrap(mainDir: string): AppContext {
     // The command that the user wrote for the tests of the folder: run only after the window that shows it, held so that all it starts can be ended, and shown in the tray while it runs.
     runner: trackCommandRuns(createCommandRunner(), (running) => tray.setCommandRunning(running)),
     testCommand: () => settings.get().ai.developerTestCommand,
+    changes: (listener) => settings.onChange(listener),
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({
