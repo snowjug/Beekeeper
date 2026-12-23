@@ -310,9 +310,10 @@ const TROUBLE = new RegExp(
 );
 const HELP: readonly RegExp[] = [UPKEEP_HELP, WHY_SO, TROUBLE, SEE_WHAT];
 
-/** "my notes about …", "my documents mentioning …": what is in them, with no word for where. */
-const MY_CONTENT =
-  /\bmy\s+(?:(?:latest|last|recent|old|new|onedrive)\s+)?(?:documents?|docs?|notes?|files?|downloads?|history|clipboard)\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from)\b/;
+/** "my notes about …", "my personal documents mentioning …", "my photos of …": what is in them, with no word for where. */
+const MY_CONTENT = new RegExp(
+  String.raw`\bmy\s+(?:(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)\s+)?(?:${OWN_NOUN}|videos|music)\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b`,
+);
 
 /**
  * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). One that
@@ -333,11 +334,19 @@ function asksAboutMine(plain: string): boolean {
 const MANAGES =
   /^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)\b/;
 
-/** Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. */
+/**
+ * Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. What says what to do with them asks about
+ * what is in them too when it names that ("copy my notes about …") or hands on what it finds ("… and email them to sam").
+ */
 export function asksAboutContent(text: string): boolean {
-  return partsOf(maskQuotes(text))
+  const mine = partsOf(maskQuotes(text))
     .flatMap((part) => part.split(NEXT_CLAUSE))
-    .some((clause) => asksAboutMine(clause) && !MANAGES.test(clause.trim()));
+    .filter(asksAboutMine);
+  if (mine.length === 0) return false;
+  return (
+    handsOnWhatIsFound(text) ||
+    mine.some((clause) => !MANAGES.test(clause.trim()) || MY_CONTENT.test(clause))
+  );
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */

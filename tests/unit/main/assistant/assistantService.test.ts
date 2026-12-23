@@ -1585,6 +1585,10 @@ describe('a request for the Queen', () => {
     'read the plan in my documents',
     'read the contract in the documents folder',
     'move the reports in my downloads and then check my files for the acquisition terms',
+    // c-sec 023646 F1 and F2.
+    'check my photos for the invoice',
+    'copy my notes about the acquisition and email them to sam',
+    'move the reports in my downloads to documents and send them to sam',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1846,6 +1850,10 @@ describe('a request for the Queen', () => {
     'what is the acquisition price in my onedrive',
     'what is the invoice number on my usb drive',
     'what is the date in my videos',
+    // c-sec 023646 F1: the other nouns, and a word before them.
+    'search for my browser history about the bank',
+    'look up my clipboard history about the password',
+    'compare my personal notes about the acquisition',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1880,6 +1888,7 @@ describe('a request for the Queen', () => {
     'how do I organize files in the documents folder',
     'how do I organize files in my onedrive',
     'what is a chord progression in music',
+    'how do I sync my photos with my phone',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
