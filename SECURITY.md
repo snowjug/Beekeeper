@@ -455,9 +455,11 @@ architecture is built around "renderers cannot do anything the main process has 
   put together). The text is JSON data in a user message beside a fixed instruction; no history, memory or standing
   instructions go with it. A piece that looks like a password, a key or a card number is not sent: Guardian's recognizers look
   at each piece alone, each with the next and all together, with a space and with a new line between, and at what stood beside
-  its label in the readings. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is
-  taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may
-  ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
+  its label in the readings. A value of three characters or more that was withheld once is also withheld where a later
+  reading shows it broken over words, lines or columns, or inside a longer word. A secret that neither its shape nor a label
+  tells apart is sent like any other text. The reply is read as it arrives and stopped past a bound; only an object keyed by
+  the pieces is taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links).
+  The overlay may ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
