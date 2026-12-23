@@ -206,7 +206,7 @@ function pieceEnd(text: string, from: number, to: number): number {
 }
 
 /** Text that is cut at a number of characters, not in the middle of a character of two units. */
-function cut(text: string, limit: number): string {
+export function cut(text: string, limit: number): string {
   if (text.length <= limit) return text;
   const end = /[\ud800-\udbff]/.test(text[limit - 1] ?? '') ? limit - 1 : limit;
   return text.slice(0, end);
@@ -591,6 +591,17 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
   let preDepth = 0;
   let links = 0;
   let title: string | null = null;
+  // What is hidden from a title or the words of a picture is checked for orders as it was: masking must not keep an order from the check.
+  const hiddenRaw = new Unseen();
+  const mask = options.hide;
+  const hide =
+    mask === undefined
+      ? undefined
+      : (text: string): string => {
+          const told = mask(text);
+          if (told !== text) hiddenRaw.add(text);
+          return told;
+        };
 
   const show = (raw: string): void => {
     if (hiddenFrom >= 0) {
@@ -710,7 +721,7 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
       if (title === null) {
         // The whole title: a cut in the markup, before the blanks are collapsed and the secrets hidden, can leave the first digits of a card number.
         const inner = source.slice(at, closing.from);
-        title = oneLine(decodeEntities(inner), MAX_TITLE_CHARS, options.hide);
+        title = oneLine(decodeEntities(inner), MAX_TITLE_CHARS, hide);
       }
       at = closing.after;
       continue;
@@ -803,14 +814,14 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
       if (tag.name === 'img') unseen.add(tag.attributes.get('alt') ?? '');
       continue;
     }
-    startBlock(tag, writer, options.hide);
+    startBlock(tag, writer, hide);
   }
 
   popTo(0);
   return {
     title: title ?? '',
     text: writer.result(),
-    unseen: unseen.toString(),
+    unseen: [unseen.toString(), hiddenRaw.toString()].filter((part) => part !== '').join(' '),
     truncated: markupCut || writer.truncated,
   };
 }
