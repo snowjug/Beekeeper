@@ -1,0 +1,41 @@
+/* A turning ring of colour round a pill while Beekeeper listens. It reaches 2px past the pill. */
+.bk-ring {
+  position: absolute;
+  inset: -2px;
+  overflow: hidden;
+  border-radius: 34px;
+}
+
+.bk-ring::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 900px;
+  height: 900px;
+  margin: -450px 0 0 -450px;
+  /* Amber only ever meets pink: with green or cyan it would turn olive. */
+  background: conic-gradient(
+    #ffb300,
+    #ff4f9a,
+    #9b5cff,
+    #4f7cff,
+    #00c2d8,
+    #9b5cff,
+    #ff4f9a,
+    #ffb300
+  );
+  animation: bk-turn 4s linear infinite;
+}
+
+@keyframes bk-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bk-ring::before {
+    animation: none;
+  }
+}
