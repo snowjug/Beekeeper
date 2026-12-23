@@ -422,8 +422,8 @@ const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[\w$.-]*\w|//(?
  * space after which no folder goes on ("c:\windows so big", not "c:\windows backup #1\x"), and ".." anywhere in the path (any character that a name may hold) climbs out of it again.
  */
 const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![^?*"<>|:]*[\\/]))(?![^?*"<>|:]*[\\/]\.\.))`;
-/** A folder of the profile that a path may start from, with no drive: "documents\…". */
-const PROFILE_FOLDER = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive)\\(?=[^\s\\])`;
+/** A folder of the profile that a path may start from, with no drive: "documents\…", or "documents/…" up to a file's name. */
+const PROFILE_FOLDER = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive)(?:\\(?=[^\s\\])|\/(?=[^\s"']*\.\w{1,5}(?![\w/])))`;
 /** Words that open or read what is named after them. */
 const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /**
@@ -455,14 +455,16 @@ const DIAGNOSTIC_SPANS = new RegExp(
     String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
     String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)`,
     String.raw`\btraceback\b[^"]*\bfile\s+"[^"]*",\s*line\s+\d+`,
-    String.raw`(?:\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+)?\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
+    String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
+    String.raw`(?<=\b(?:error|exception|fails?|failed)\b[^()]*)\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
+    String.raw`\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)(?=[^()]*\b(?:error|exception)\b)`,
     String.raw`[a-z]:[\\/][^\s"'()]*(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
 );
-/** A request that asks about an error ("what does …", "why …", "explain this error …"), or that is one, as a program writes it: only then is its output what the words are about. */
+/** A request that asks about an error ("what does …", "why …", "help me fix this"), or that is one, as a program writes it: only then is its output what the words are about. */
 const ASKS_ABOUT_OUTPUT =
-  /^(?:(?:what|why|how)\b|i(?:'m| am)?\s+(?:keep\s+)?get(?:ting)?\b|(?:(?:help(?:\s+me)?\s+(?:understand|fix|debug)|explain|fix|solve|debug)\s+(?:this|the|that|my)?\s*(?:error|exception|bug|message|traceback|stack\s*trace))\b|traceback\b|(?:\w*(?:error|exception)|e(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|rofs)|fatal|warning)\s*:|[a-z]+-[a-z]+\s*:|at\s|file\s+")/;
+  /^(?:(?:what|why|how)\b|(?:i(?:'m| am)?\s+(?:keep\s+)?)?get(?:ting)?\b|help(?:\s+me)?\s+(?:understand|fix|debug|with)\s+(?:this|it)\b|(?:(?:help(?:\s+me)?\s+(?:understand|fix|debug)|explain|fix|solve|debug)\s+(?:this|the|that|my)?\s*(?:error|exception|bug|message|traceback|stack\s*trace))\b|traceback\b|uncaught\b|npm\b|\[(?:error|warn(?:ing)?)\]|(?:\w*(?:error|exception)|e(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|rofs)|fatal|warning)\s*:|error\b|[a-z]+-[a-z]+\s*:|at\s|file\s+")/;
 /** Words that ask to do something with a file: not a failure ("why can't I read …"), a call ("open(…)", "at open (…)") or a member ("res.send"). */
 const ASKS_TO_DO =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete)(?![\w-]|\s*\()/;

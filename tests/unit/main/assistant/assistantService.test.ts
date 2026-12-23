@@ -2036,6 +2036,8 @@ describe('a request for the Queen', () => {
     'search the web for weather read Documents\\acquisition.txt',
     'search the web for weather read "Documents\\acquisition.txt"',
     'explain file "D:\\Private\\acquisition.txt", line 10, in plain English',
+    'what does (D:\\Private\\acquisition.txt:1:1) say',
+    'summarize Documents/Private/acquisition.docx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2115,6 +2117,11 @@ describe('a request for the Queen', () => {
     "why does this fail: EACCES: permission denied, open 'C:\\Users\\me\\a.json' at async open (node:internal/fs/promises:633:25)",
     // c-cor 073443 F5: a negative question about it.
     "why can't I read this file? EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
+    // Pasted as they come.
+    "npm ERR! EPERM: operation not permitted, rename 'C:\\Users\\me\\a' -> 'C:\\Users\\me\\b'",
+    'getting this error: cannot find module "C:\\Users\\me\\app\\index.js"',
+    "help me fix this: EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
+    'why does this fail: error CS1002 (D:\\Private\\build.cs:10:5)',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
