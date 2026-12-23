@@ -1,0 +1,169 @@
+//! The logic around the speech models, against the Electron app's (generated/speech-cases.json).
+
+use std::fs;
+use std::path::PathBuf;
+
+use beekeeper_core::speech::{
+    detect_language, hearable, pack_ready, packs, split_for_whisper, transcribe, trim_silence,
+    voice_sid, whisper_size,
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Cases {
+    split: Vec<Split>,
+    trim: Vec<Trim>,
+    languages: Vec<(String, String)>,
+}
+
+#[derive(Deserialize)]
+struct Split {
+    stretches: Vec<(f64, f64)>,
+    lengths: Vec<usize>,
+}
+
+#[derive(Deserialize)]
+struct Trim {
+    rate: u32,
+    stretches: Vec<(f64, f64)>,
+    from: usize,
+    length: usize,
+}
+
+fn cases() -> Cases {
+    serde_json::from_str(include_str!("../generated/speech-cases.json")).expect("the cases")
+}
+
+/// As gen/contract.ts makes it: `[seconds, amplitude]` stretches, the samples alternating in sign.
+fn signal(stretches: &[(f64, f64)], rate: u32) -> Vec<f32> {
+    let mut samples = Vec::new();
+    for &(seconds, level) in stretches {
+        for _ in 0..(seconds * f64::from(rate)).round() as usize {
+            let level = level as f32;
+            samples.push(if samples.len() % 2 == 0 {
+                level
+            } else {
+                -level
+            });
+        }
+    }
+    samples
+}
+
+#[test]
+fn cuts_and_trims_as_the_electron_app_does() {
+    for case in cases().split {
+        let samples = signal(&case.stretches, 16_000);
+        let lengths: Vec<_> = split_for_whisper(&samples)
+            .iter()
+            .map(|c| c.len())
+            .collect();
+        assert_eq!(lengths, case.lengths, "{:?}", case.stretches);
+    }
+    for case in cases().trim {
+        let samples = signal(&case.stretches, case.rate);
+        let kept = trim_silence(&samples, case.rate);
+        let from = (kept.as_ptr() as usize - samples.as_ptr() as usize) / 4;
+        assert_eq!(
+            (from, kept.len()),
+            (case.from, case.length),
+            "{:?}",
+            case.stretches
+        );
+    }
+}
+
+#[test]
+fn takes_the_language_that_the_electron_app_does() {
+    for (text, lang) in cases().languages {
+        assert_eq!(detect_language(&text), lang, "{text:?}");
+    }
+}
+
+/// What the models were asked: the window's length and the language.
+fn heard_as(
+    samples: &[f32],
+    requested: &str,
+    answers: &[(&str, &str)],
+) -> (Vec<(usize, String)>, (String, String)) {
+    let mut answers = answers.iter();
+    let mut asked = Vec::new();
+    let said = transcribe::<()>(samples, requested, |chunk, language| {
+        asked.push((chunk.len(), language.to_string()));
+        let (text, lang) = answers.next().expect("an answer");
+        Ok((text.to_string(), lang.to_string()))
+    })
+    .expect("heard");
+    (asked, said)
+}
+
+#[test]
+fn hears_an_accent_as_english_and_keeps_to_the_first_language() {
+    let long = vec![0.1; 16_000 * 40];
+    let (asked, said) = heard_as(
+        &long,
+        "auto",
+        &[
+            ("Offne die Tur", "de"),
+            (" Open the", "en"),
+            ("door ", "en"),
+        ],
+    );
+    let languages: Vec<_> = asked.iter().map(|(_, l)| l.as_str()).collect();
+    assert_eq!(languages, ["", "en", "en"]);
+    assert_eq!(asked[0].0, asked[1].0);
+    assert_eq!(said, ("Open the door".into(), "en".into()));
+
+    let (asked, said) = heard_as(&long, "auto", &[("दरवाज़ा", "hi"), ("खोलो", "hi")]);
+    assert_eq!(asked[1].1, "hi");
+    assert_eq!(said, ("दरवाज़ा खोलो".into(), "hi".into()));
+}
+
+#[test]
+fn hears_in_the_asked_language() {
+    let short = vec![0.1; 16_000];
+    let (asked, said) = heard_as(&short, "hi", &[("", "de")]);
+    assert_eq!(asked, [(16_000, "hi".to_string())]);
+    assert_eq!(said, (String::new(), "hi".into()));
+}
+
+#[test]
+fn says_which_packs_are_there() {
+    let root = std::env::temp_dir().join(format!("beekeeper-packs-{}", std::process::id()));
+    let folder: PathBuf = root.join("whisper-base");
+    fs::create_dir_all(&folder).expect("a folder");
+    assert!(packs().any(|pack| pack == "whisper-base"));
+    assert!(!pack_ready(&root, "whisper-base"));
+    // Sparse files of the real sizes.
+    for (name, bytes) in [
+        ("base-encoder.int8.onnx", 29_120_534),
+        ("base-decoder.int8.onnx", 130_672_026),
+        ("base-tokens.txt", 816_730),
+    ] {
+        fs::File::create(folder.join(name))
+            .and_then(|file| file.set_len(bytes))
+            .expect("a file");
+    }
+    assert!(!pack_ready(&root, "whisper-base"), "no marker yet");
+    fs::write(folder.join("pack.json"), "{}").expect("the marker");
+    assert!(pack_ready(&root, "whisper-base"));
+    assert!(!pack_ready(&root, "whisper-small"));
+    assert!(!pack_ready(&root, "nothing"));
+    fs::write(folder.join("base-tokens.txt"), "cut off").expect("a change");
+    assert!(!pack_ready(&root, "whisper-base"));
+    fs::remove_dir_all(&root).expect("removed");
+}
+
+#[test]
+fn picks_the_model_and_the_voice() {
+    assert_eq!(whisper_size("small", |_| true), Some("small"));
+    assert_eq!(
+        whisper_size("small", |pack| pack == "whisper-base"),
+        Some("base")
+    );
+    assert_eq!(whisper_size("base", |_| true), Some("base"));
+    assert_eq!(whisper_size("base", |_| false), None);
+    assert_eq!(voice_sid("meera"), 3);
+    assert_eq!(voice_sid("nobody"), 0);
+    assert!(!hearable(1599) && hearable(1600) && hearable(960_000) && !hearable(960_001));
+}

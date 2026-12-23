@@ -9,6 +9,8 @@ use std::sync::Arc;
 use beekeeper_core::listener::{Engine, Recognizer as Recognize};
 use libloading::Library;
 
+use crate::library;
+
 pub use beekeeper_core::listener::{Heard, Word};
 
 /// The file of the library on this system.
@@ -55,58 +57,17 @@ struct Api {
     _library: Library,
 }
 
-/// Loads libvosk; why not, with the file that would not load.
-fn open(path: &Path) -> Result<Library, String> {
-    #[cfg(windows)]
-    {
-        use libloading::os::windows;
-        // The DLLs that it is built on lie beside it. Loaded first by their whole paths (which needs backslashes), so
-        // that whether Windows' search finds them does not matter.
-        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        let load = |file: &Path| {
-            // SAFETY: loading libvosk and its DLLs runs no code of ours; their initialisers are those of the C++
-            // runtime.
-            unsafe {
-                windows::Library::load_with_flags(file, windows::LOAD_WITH_ALTERED_SEARCH_PATH)
-            }
-            .map(Library::from)
-            .map_err(|error| unloaded(&error, file))
-        };
-        let _dependencies = path
-            .parent()
-            .into_iter()
-            .flat_map(|folder| {
-                [
-                    "libwinpthread-1.dll",
-                    "libgcc_s_seh-1.dll",
-                    "libstdc++-6.dll",
-                ]
-                .map(|name| folder.join(name))
-            })
-            .filter(|file| file.is_file())
-            .map(|file| load(&file))
-            .collect::<Result<Vec<_>, _>>()?;
-        load(&path)
-    }
-    #[cfg(not(windows))]
-    {
-        // SAFETY: as above.
-        unsafe { Library::new(path) }.map_err(|error| unloaded(&error, path))
-    }
-}
-
-/// The system's error is the source: without it "LoadLibraryExW failed" says nothing.
-fn unloaded(error: &libloading::Error, file: &Path) -> String {
-    let why =
-        std::error::Error::source(error).map_or_else(String::new, |source| format!(": {source}"));
-    let there = if file.is_file() { "" } else { ", not found" };
-    format!("{error}{why} ({}{there})", file.display())
-}
+/// The DLLs that libvosk is built on, which lie beside it on Windows.
+const BESIDE: &[&str] = &[
+    "libwinpthread-1.dll",
+    "libgcc_s_seh-1.dll",
+    "libstdc++-6.dll",
+];
 
 impl Api {
     fn load(path: &Path) -> Result<Api, String> {
-        let library = open(path)?;
-        let symbol = |error| unloaded(&error, path);
+        let library = library::open(path, BESIDE)?;
+        let symbol = |error| library::unloaded(&error, path);
         // SAFETY: the names and signatures are those of vosk_api.h.
         unsafe {
             Ok(Api {

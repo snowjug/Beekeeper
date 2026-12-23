@@ -1,0 +1,105 @@
+{
+  "packs": {
+    "supertonic-3": [
+      {
+        "name": "duration_predictor.int8.onnx",
+        "bytes": 3700147
+      },
+      {
+        "name": "text_encoder.int8.onnx",
+        "bytes": 36416150
+      },
+      {
+        "name": "vector_estimator.int8.onnx",
+        "bytes": 78400833
+      },
+      {
+        "name": "vocoder.int8.onnx",
+        "bytes": 25991073
+      },
+      {
+        "name": "tts.json",
+        "bytes": 8253
+      },
+      {
+        "name": "unicode_indexer.bin",
+        "bytes": 262144
+      },
+      {
+        "name": "voice.bin",
+        "bytes": 517168
+      }
+    ],
+    "whisper-small": [
+      {
+        "name": "small-encoder.int8.onnx",
+        "bytes": 112442483
+      },
+      {
+        "name": "small-decoder.int8.onnx",
+        "bytes": 262226114
+      },
+      {
+        "name": "small-tokens.txt",
+        "bytes": 816730
+      }
+    ],
+    "whisper-base": [
+      {
+        "name": "base-encoder.int8.onnx",
+        "bytes": 29120534
+      },
+      {
+        "name": "base-decoder.int8.onnx",
+        "bytes": 130672026
+      },
+      {
+        "name": "base-tokens.txt",
+        "bytes": 816730
+      }
+    ]
+  },
+  "voices": [
+    {
+      "id": "asha",
+      "sid": 0
+    },
+    {
+      "id": "anaya",
+      "sid": 1
+    },
+    {
+      "id": "meera",
+      "sid": 3
+    },
+    {
+      "id": "diya",
+      "sid": 2
+    },
+    {
+      "id": "kavya",
+      "sid": 4
+    },
+    {
+      "id": "arjun",
+      "sid": 5
+    },
+    {
+      "id": "vihaan",
+      "sid": 8
+    },
+    {
+      "id": "rohan",
+      "sid": 7
+    },
+    {
+      "id": "kabir",
+      "sid": 6
+    },
+    {
+      "id": "dev",
+      "sid": 9
+    }
+  ],
+  "maxTranscribeSeconds": 60
+}
