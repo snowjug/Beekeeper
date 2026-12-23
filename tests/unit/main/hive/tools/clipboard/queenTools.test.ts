@@ -498,6 +498,19 @@ describe('the clipboard tools of the Queen', () => {
     },
   );
 
+  it('says that an item may be on the clipboard when its paste is dropped after it was put there (c-cor 090433 F1)', async () => {
+    const world: Awaited<ReturnType<typeof pc>> = await pc(
+      [list, turn('paste_clipboard', { app: 'notepad', item: 1 }, 'c2'), last],
+      { onKeys: () => changedInPrivate(world) },
+    );
+    await world.ask();
+    expect(world.pasted).toEqual([]);
+    expect(world.clipboard.writes).toEqual([COPIED]);
+    expect(world.told()[1]).toContain(
+      'The private session ended. Nothing was pasted. The item may be on your clipboard.',
+    );
+  });
+
   it('notes a rewrite without words once its task turned private while the model worked (c-adv 074147 F2)', async () => {
     const world: Awaited<ReturnType<typeof pc>> = await pc(
       [turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last],

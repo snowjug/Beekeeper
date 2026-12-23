@@ -21,7 +21,7 @@ import type { ClipboardHistory, ItemMeta } from './history';
 import type { ClipboardProbe } from './ports';
 import { ageText, failureCard, KIND_WORDS, refusalCard } from './present';
 import { BROWSER_WARNING, type TransferSource } from './transfer';
-import { transferredCard, transferRefusalCard } from './transferPresent';
+import { ITEM_LEFT, transferredCard, transferRefusalCard } from './transferPresent';
 import type { WritingSource } from './writing';
 import { writingRefusalCard, writingWords } from './writingPresent';
 
@@ -547,7 +547,9 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           };
         }
         if (!done.ok) {
-          return dropped(ctx, asked) ?? failed(transferRefusalCard(ctx, done));
+          // A history item that was put on the clipboard for the keys stays there, though nothing was pasted.
+          const left = done.put === true ? ITEM_LEFT : undefined;
+          return dropped(ctx, asked, left) ?? failed(transferRefusalCard(ctx, done));
         }
         // What was pasted can be read back off the window: the task asks before what it does next.
         const late = dropped(ctx, asked, `The text may be in ${app}.`);
