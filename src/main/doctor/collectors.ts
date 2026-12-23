@@ -27,9 +27,12 @@ import {
 
 /** How long the processors and the processes are watched: long enough that a percentage means something, short enough to be waited for. */
 export const SAMPLE_MS = 1000;
-/** The longest that a helper may take (PowerShell takes a while to start, and the first use of a helper compiles what it uses): one that takes longer is stuck. */
-const HEALTH_TIMEOUT_MS = 25_000;
-const PROGRAMS_TIMEOUT_MS = 30_000;
+/**
+ * The longest that a helper may take (PowerShell takes a while to start, and the first use of a helper compiles what it uses): one that takes longer is stuck. A check is asked for
+ * when the PC is slow, where Windows PowerShell alone can take tens of seconds to start.
+ */
+const HEALTH_TIMEOUT_MS = 45_000;
+const PROGRAMS_TIMEOUT_MS = 45_000;
 const NETWORK_TIMEOUT_MS = 25_000;
 /** The internet checks take longer: the router is asked four times, a name is looked up for up to five seconds and a page is fetched for up to as long. */
 const INTERNET_TIMEOUT_MS = 45_000;

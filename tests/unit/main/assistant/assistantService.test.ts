@@ -1610,6 +1610,14 @@ describe('a request for the Queen', () => {
     'go over my notes about the acquisition and then tell me how many there are',
     // c-adv 043056 F1.
     'copy the acquisition-917 price from my private documents into an email to sam',
+    // c-sec 051153 F1.
+    'copy the acquisition-917 price from my top secret merger planning documents into an email to sam',
+    'move "D:\\Acquisition\\bids" to documents',
+    // c-sec 060602 F2.
+    'copy the acquisition-917 price from my old but important documents into an email to sam',
+    // c-adv 061246 F1, F2.
+    'read the error log "D:\\Private\\acquisition.txt"',
+    'read the contents of D:\\Private\\acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1805,6 +1813,9 @@ describe('a request for the Queen', () => {
     'compare my note about confidential-acquisition-917',
     'compare my document about confidential-acquisition-917',
     'what is the acquisition price in my document',
+    // c-sec 051153 F2: any words after their things are named.
+    'search google for how to open a document in my documents then tell me what it says about acquisition-917',
+    'how do I open a document in my documents? tell me what it says about acquisition-917',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1947,6 +1958,52 @@ describe('a request for the Queen', () => {
     'search the web for weather and how do I organize files in my documents then read their contents for acquisition-917',
     'how do I organize files in my documents? read their contents for acquisition-917',
     'search google for how to print the labels in my documents and then send it to sam',
+    // c-cor 045605 F1: the reviewer's words.
+    'what is the price in d:',
+    'search the web for weather and the price in d:',
+    // c-cor 045605 F2: a thing of the user's named after a web search, with no preposition.
+    'search the web for weather share my notes',
+    'search the web for weather save my documents',
+    'search the web for weather email me my files',
+    'search the web for weather as well as my notes',
+    // c-sec 051153 F1: any number of words before the noun.
+    'what is the acquisition-917 price in my top secret merger planning documents',
+    'read my very private top secret merger planning notes',
+    'what is the acquisition-917 price in my r&d documents',
+    // c-win 050612: paths with no word of where, Copy as path quotes, verbatim prefixes.
+    'read \\\\fileserver\\hr\\salaries.xlsx',
+    'search the web for weather and open D:\\Users\\me\\secret.txt',
+    'what is the invoice in "\\\\server\\share\\budget.xlsx"',
+    '"D:\\Users\\me\\secret.txt" what is the total',
+    'what is in \\\\?\\C:\\Users\\me\\secret.xlsx',
+    'what is the invoice on drive i:',
+    // c-cor 055206 F1, F2.
+    'what is the total in "C:\\Windows Reports\\acquisition.xlsx"',
+    'read C:\\Windows\\..\\Users\\me\\acquisition.txt',
+    'how do I open a document in my documents? search the web for what it says about acquisition-917',
+    'search google for weather. open D:\\Users\\me\\acquisition.txt',
+    // c-sec 060602 F1: a sentence of its own after a web search.
+    'search the web for weather. share my notes',
+    'search the web for weather? email me my files',
+    'search the web for weather; save my documents',
+    'search the web for weather: as well as my notes',
+    'search the web for weather or my notes',
+    // c-sec 060602 F2: joiners and prepositions inside the phrase.
+    'what is the acquisition-917 price in my old but important documents',
+    'what is the acquisition-917 price in my proof of purchase documents',
+    'what is the acquisition-917 price in my soon to be deleted files',
+    'what is the acquisition-917 price in my end of the year documents',
+    // c-sec 060602 F3, F4, F5.
+    '"c:\\programdata\\..\\users\\me\\secret.txt" what is the total',
+    'read \\\\.\\C:\\Users\\me\\secret.txt',
+    '"\\\\.\\C:\\Users\\me\\secret.txt" what is the total',
+    'what is the invoice in "file \\\\server\\share\\budget.xlsx"',
+    "'\\\\server\\share\\budget.xlsx' what is the total",
+    // c-adv 061246 F1, F2.
+    'search the web for error handling then read D:\\Private\\acquisition.txt',
+    'read the error log "D:\\Private\\acquisition.txt"',
+    'read the contents of D:\\Private\\acquisition.txt',
+    'read the file at D:\\Private\\acquisition.txt',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1998,6 +2055,18 @@ describe('a request for the Queen', () => {
     // c-adv 043056 F4.
     'how do I copy and paste files in my documents',
     'how do I organize files in my work documents',
+    'how do I back up photos in my pictures folder or the cloud',
+    // A path in an error message, and the Windows folder, are no file of the user's.
+    'what does this error mean: cannot find module C:\\Users\\me\\app\\index.js',
+    'why is C:\\Windows\\WinSxS so big',
+    // c-cor 055206 F3: what a program wrote is asked about.
+    "what does this error mean: EACCES: permission denied, open 'C:\\Users\\me\\project\\package.json'",
+    'why did this fail: File "C:\\Users\\me\\project\\main.py", line 10, in <module>',
+    // c-wire 054802: a quoted path in an error message.
+    'what does this error mean: cannot find module "C:\\Users\\me\\app\\index.js"',
+    // A pattern's backslashes and a web address are no path.
+    'what does \\\\d\\\\s mean in a pattern',
+    'why does https://example.com/path load slowly',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2013,6 +2082,9 @@ describe('a request for the Queen', () => {
     'search the web for how to organize and sort files in my downloads',
     'search google for how to copy and paste files in my documents',
     'search google for how to add headers and footers in my documents',
+    'search google for "D:\\Reports\\report.txt" file not found',
+    'search the web for "C:\\Users\\Public\\Documents"',
+    'search the web for how to open "D:\\Private\\acquisition.txt"',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
