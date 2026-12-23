@@ -61,7 +61,8 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
       ].join('\n'),
     );
   });
-  afterAll(() => rmSync(folder, { recursive: true, force: true }));
+  // The processes that the job ended let go of the folder, their working one, a moment after the command has returned.
+  afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 
   it.each([
     ["node -e \"console.log('out'); console.error('err')\"", 0],
