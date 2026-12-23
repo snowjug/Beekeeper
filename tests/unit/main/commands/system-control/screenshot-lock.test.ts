@@ -40,6 +40,10 @@ describe('screenshot matching', () => {
     'take a photo of my display',
     'take a snapshot of the monitor',
     'screenshot the screen',
+    'screenshot this',
+    'take a screenshot of this window',
+    'capture this window',
+    'screenshot this page',
     'Hey Beekeeper, take a screenshot please',
   ])('recognises "%s"', (text) => {
     expect(scoreOf(screenshotCommand, text)).toBe(0.95);

@@ -72,6 +72,7 @@ export function browserMatches(browser: string, matches: readonly AppMatch[]): A
 }
 
 const OPEN_VERBS = ['open', 'launch', 'start', 'run', 'fire up', 'boot up', 'bring up', 'load'];
+const GO_VERBS = ['go to', 'take me to'];
 /** "start" and "run" are used for many other things ("start a timer", "run a check"). */
 const AMBIGUOUS_VERBS: ReadonlySet<string> = new Set(['start', 'run']);
 const MAX_QUERY_WORDS = 4;
@@ -178,6 +179,18 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
   ],
 
   match(input, ctx) {
+    // "Calculator" said on its own is the app, not a sum.
+    if (/^(?:calculator|calc)$/.test(input.text)) {
+      return { slots: { query: 'calculator' }, score: 0.8 };
+    }
+    // "go to downloads" goes to a folder; "go to sleep" and "go to youtube" are for others.
+    const going = matchLeadingVerb(input.text, GO_VERBS);
+    if (going?.exact === true) {
+      const place = cleanQuery(going.rest);
+      return matchAliases(queryVariants(place)).some(({ alias }) => alias.place === true)
+        ? { slots: { query: place }, score: 0.93 }
+        : null;
+    }
     const verb = matchLeadingVerb(input.text, OPEN_VERBS);
     if (verb === null) return null;
     const query = cleanQuery(verb.rest);
