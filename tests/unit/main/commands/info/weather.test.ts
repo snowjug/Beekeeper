@@ -293,7 +293,7 @@ describe('weather: answers', () => {
     expect(card.copyText).toBe(
       'Weather in Paris, France: 18°C, partly cloudy (feels like 17°C)\nToday: partly cloudy, high 21°C, low 12°C, 10% chance of rain',
     );
-    expect(result.speech).toBe("It's 18 degrees and partly cloudy in Paris. Today's high is 21.");
+    expect(result.speech).toBe("It's 18 degrees and partly cloudy in Paris.");
     expect(result.context).toEqual({ focusDay: 0, focusDate: sampleForecast().days[0]?.date });
   });
 
@@ -329,32 +329,30 @@ describe('weather: answers', () => {
     const { result, card } = await run({ place: 'paris', day: 1, question: 'rain' });
     expect(card.focusDay).toBe(1);
     expect(card.verdict).toBe('Yes — rain is likely tomorrow (80%)');
-    expect(result.speech).toBe(
-      "Yes, rain is likely tomorrow in Paris. There's an 80 percent chance.",
-    );
+    expect(result.speech).toBe('Yes: an 80 percent chance of rain tomorrow in Paris.');
   });
 
   it.each([
     [
       0,
       'Probably not — only a 10% chance of rain today',
-      'Probably not. Only a 10 percent chance of rain today in Paris.',
+      'Probably not: only a 10 percent chance of rain today in Paris.',
     ],
     [
       2,
       'Probably not — only a 20% chance of rain on Thursday',
-      'Probably not. Only a 20 percent chance of rain on Thursday in Paris.',
+      'Probably not: only a 20 percent chance of rain on Thursday in Paris.',
     ],
     [3, "No — rain isn't expected on Friday (0%)", "No, rain isn't expected on Friday in Paris."],
     [
       4,
       "Possibly — there's a 45% chance of rain on Saturday",
-      "Possibly. In Paris, there's a 45 percent chance of rain on Saturday.",
+      'Possibly: a 45 percent chance of rain on Saturday in Paris.',
     ],
     [
       5,
       'Yes — snow is likely on Sunday (70%)',
-      "Yes, snow is likely on Sunday in Paris. There's a 70 percent chance.",
+      'Yes: a 70 percent chance of snow on Sunday in Paris.',
     ],
   ])('rain verdict for day %s', async (day, verdict, speech) => {
     const { result, card } = await run({ day, question: 'rain' });
@@ -379,9 +377,7 @@ describe('weather: answers', () => {
 
   it('answers temperature questions', async () => {
     const today = await run({ day: 0, question: 'temperature' });
-    expect(today.result.speech).toBe(
-      "It's 18 degrees in Paris, feels like 17. Today's high is 21 and the low is 12.",
-    );
+    expect(today.result.speech).toBe("It's 18 degrees in Paris, feels like 17.");
     const tomorrow = await run({ day: 1, question: 'temperature' });
     expect(tomorrow.result.speech).toBe('Tomorrow in Paris, the high is 17 and the low is 11.');
     const saturday = await run({ day: 4, question: 'temperature' });
@@ -433,7 +429,7 @@ describe('weather: answers', () => {
     it('explains a missing connection', async () => {
       const { result, card, logger } = await failWith('no-network');
       expect(card).toMatchObject({ kind: 'status', tone: 'error', icon: 'wifi' });
-      expect(result.speech).toBe("I couldn't reach the weather service. Check your connection.");
+      expect(result.speech).toBe("I couldn't reach the weather service.");
       expect(logger.warn).toHaveBeenCalled();
     });
 
@@ -473,9 +469,7 @@ describe('weather: answers', () => {
     it('apologises for a garbled answer', async () => {
       const { result, card } = await failWith('bad-response');
       expect(card.tone).toBe('error');
-      expect(result.speech).toBe(
-        'The weather service had a problem. Please try again in a moment.',
-      );
+      expect(result.speech).toBe('The weather service had a problem.');
     });
 
     it('lets unexpected errors reach the runner', async () => {

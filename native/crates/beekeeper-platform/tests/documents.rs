@@ -1,0 +1,46 @@
+use std::fs;
+use std::path::PathBuf;
+
+use beekeeper_core::actions::NoteBook;
+use beekeeper_platform::documents::{self, Document};
+
+fn folder(name: &str) -> PathBuf {
+    let dir = std::env::temp_dir().join(format!("bk-documents-{}-{name}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    dir
+}
+
+fn open(path: &std::path::Path, earlier: Option<&std::path::Path>) -> NoteBook {
+    documents::open(path, earlier, 7, NoteBook::load, NoteBook::unreadable)
+}
+
+#[test]
+fn a_missing_document_takes_the_electron_apps_once() {
+    let dir = folder("import");
+    let ours = dir.join("rust").join("notes.json");
+    let earlier = dir.join("notes.json");
+    let text = r#"{"version":1,"notes":[{"id":"a","text":"milk","createdAt":1}]}"#;
+    fs::write(&earlier, text).unwrap();
+    let book = open(&ours, Some(&earlier));
+    assert_eq!(book.list(None, 10).1, 1);
+    assert_eq!(documents::read(&ours), Document::Text(text.to_string()));
+    fs::write(&earlier, r#"{"version":1,"notes":[]}"#).unwrap();
+    assert_eq!(open(&ours, Some(&earlier)).list(None, 10).1, 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
+fn a_broken_document_is_put_aside() {
+    let dir = folder("broken");
+    let path = dir.join("notes.json");
+    documents::write(&path, "not json").unwrap();
+    assert!(!dir.join("notes.tmp").exists());
+    assert_eq!(open(&path, None).list(None, 10).1, 0);
+    assert_eq!(documents::read(&path), Document::Missing);
+    assert_eq!(
+        fs::read_to_string(dir.join("notes.json.corrupt-7")).unwrap(),
+        "not json"
+    );
+    fs::remove_dir_all(dir).unwrap();
+}

@@ -15,6 +15,8 @@ export interface CapturedScreen {
   png: Buffer;
   width: number;
   height: number;
+  /** The display that the picture was taken of, when it is told. */
+  display?: number;
 }
 
 export interface ScreenshotOptions {
@@ -159,7 +161,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
       }
       // The screen was captured while the task could have been stopped: nothing is saved after that.
       signal?.throwIfAborted();
-      const { png, width, height } = captured;
+      const { png, width, height, display } = captured;
       if (png.length === 0 || !Number.isInteger(width) || !Number.isInteger(height)) {
         throw new SystemError('failed', 'The screen capture was empty.');
       }
@@ -202,7 +204,7 @@ export function createScreenshotApi(options: ScreenshotOptions): ScreenshotApi {
           await takeAway(fs, path, fingerprintOf(png), kept);
           signal.throwIfAborted();
         }
-        return { path, width, height };
+        return { path, width, height, display };
       }
       throw new SystemError('failed', 'Could not find a free file name for the screenshot.');
     },

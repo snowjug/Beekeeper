@@ -41,7 +41,7 @@ export const dictateCommand = defineCommand<NoSlots>({
       tone: 'neutral',
       icon: 'mic',
       title: 'Dictation',
-      detail: 'Speak and I will type it where your cursor is. Press the hotkey or Esc to stop.',
+      detail: 'Speak; press Esc to stop.',
     });
     return { cards: [card], closeNow: true };
   },

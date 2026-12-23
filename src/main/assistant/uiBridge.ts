@@ -18,7 +18,12 @@ export interface UiBridgeDeps {
   getAssistant: () => AssistantService;
   startCircle: () => void;
   startCapture: (source: 'hotkey' | 'voice' | 'tray' | 'ui') => void;
-  openCaptureStudio: (shot: { path: string; width: number; height: number }) => void;
+  openCaptureStudio: (shot: {
+    path: string;
+    width: number;
+    height: number;
+    display?: number;
+  }) => void;
   startDictation: () => void;
   logger: Logger;
 }

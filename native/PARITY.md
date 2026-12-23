@@ -8,7 +8,7 @@ settings file and changes nothing in it.
 | 1    | Assistant bar: shortcut, tray, second launch    | done    |
 | 1    | Bar on the pointer's screen; hides on Esc, blur | done    |
 | 1    | Wake word                                       | done    |
-| 2    | Commands (typed or spoken)                      | not yet |
+| 2    | Commands (typed or spoken)                      | partly  |
 | 3    | Screenshot, Capture Studio, scroll capture      | not yet |
 | 4    | Speech in and out, push-to-talk, dictation      | not yet |
 | 5    | Settings window, first-run tour                 | not yet |
@@ -20,6 +20,22 @@ The wake word wakes as often as the Electron app's on the same audio (97% of say
 hour of noise). It opens the bar, which does not listen for a command yet (step 4). It needs the speech model that the
 Electron app downloads, `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it
 does not pause in battery saver.
+
+## Commands
+
+The Rust engine reads requests as the Electron app's does (checked on thousands of sentences). Typed requests that no
+command takes are searched on the web; spoken ones show the words with a Search button.
+
+| Commands                                                     | State                                 |
+| ------------------------------------------------------------ | ------------------------------------- |
+| Time and date, battery, volume, brightness, lock, stop       | done                                  |
+| Weather                                                      | done                                  |
+| Web search, YouTube, websites                                | answered; their matchers are next     |
+| Timers, alarms, reminders, notes, open and close             | read, answered "Not in this version"  |
+| Screenshot                                                   | step 3                                |
+| Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
+
+Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none.
 
 ## What differs per system
 

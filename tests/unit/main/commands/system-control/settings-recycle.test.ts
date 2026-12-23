@@ -192,7 +192,7 @@ describe('recycle bin run', () => {
       danger: true,
     });
     expect(result.pin).toBe(true);
-    expect(result.speech).toContain('Empty the Recycle Bin?');
+    expect(result.speech).toContain('Empty the Recycle Bin for good?');
 
     // The signal is the one that the confirmation service ends with its stop while the Recycle Bin is being emptied.
     const stop = new AbortController();

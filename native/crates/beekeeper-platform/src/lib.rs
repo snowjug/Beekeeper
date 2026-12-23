@@ -3,6 +3,8 @@
 //! tools of the system.
 
 mod clipboard;
+pub mod documents;
+mod http;
 pub mod parse;
 pub mod powershell;
 mod process;
@@ -15,10 +17,13 @@ mod macos;
 mod windows;
 
 use std::path::PathBuf;
+use std::time::Duration;
 
-use beekeeper_core::actions::{Battery, ErrorKind, Platform, SystemError, Volume};
+use beekeeper_core::actions::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
 
 pub use clipboard::copy_text;
+#[cfg(windows)]
+pub use windows::borderless;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -53,6 +58,10 @@ impl Platform for SystemPlatform {
     fn open_url(&self, url: &str) -> bool {
         let web = url.starts_with("https://") || url.starts_with("http://");
         web && !url.chars().any(char::is_control) && os::open_url(url)
+    }
+
+    fn get_json(&self, url: &str, timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
+        http::get_json(url, Duration::from_millis(timeout_ms))
     }
 
     fn volume(&self) -> Result<Volume, SystemError> {

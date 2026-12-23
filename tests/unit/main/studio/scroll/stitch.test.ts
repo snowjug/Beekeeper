@@ -294,6 +294,61 @@ describe('the long picture', () => {
     ).toBe(true);
   });
 
+  it('keeps a footer that takes more than half the window once, and every line once', () => {
+    // A cookie banner of 260 of the 480 rows, with room above its first line.
+    const banner = render(
+      WIDTH,
+      260,
+      `<rect width="100%" height="100%" fill="#374151"/>${Array.from(
+        { length: 9 },
+        (_, at) =>
+          `<text x="16" y="${40 + at * 25}" font-family="sans-serif" font-size="14" fill="#ffffff">Cookie choice ${at + 1}</text>`,
+      ).join('')}`,
+    );
+    const frame = (at: number): Frame => {
+      const shown = screenshot(at, { header: true });
+      put(shown, banner, 0, VIEW.height - banner.height);
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0));
+    for (let at = 48; at <= 480; at += 48) {
+      expect(stitcher.add(frame(at), 48)).toEqual({ status: 'moved', offset: 48 });
+    }
+    const result = stitcher.result();
+    const content = VIEW.height - VIEW.top - banner.height + 480;
+    expect(result.height).toBe(VIEW.top + content + banner.height);
+    expect(
+      rows(result, VIEW.top, VIEW.top + content, 0, page.width).equals(rows(page, 0, content)),
+    ).toBe(true);
+    expect(rows(result, VIEW.top + content, result.height).equals(rows(banner, 0, 260))).toBe(true);
+  });
+
+  it('leaves the scroll bar out of what is added, though its thumb is small and goes slowly', () => {
+    // As Edge draws it at the right of a long page of short lines: a small thumb that goes a sixth as far as the page.
+    const frame = (at: number): Frame => {
+      const shown = screenshot(at, { header: true, footer: true });
+      const thumb = VIEW.top + 6 + Math.round(at * 0.155);
+      for (let y = VIEW.top; y < VIEW.height - VIEW.bottom; y += 1) {
+        const value = y >= thumb && y < thumb + 30 ? 0x8b : 0xfc;
+        shown.data.fill(
+          Buffer.from([value, value, value, 0xff]),
+          (y * WIDTH + WIDTH - 12) * 4,
+          (y * WIDTH + WIDTH - 3) * 4,
+        );
+      }
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0));
+    for (let at = 200; at <= 1400; at += 200) stitcher.add(frame(at), 200);
+    const result = stitcher.result();
+    expect(result.height).toBe(VIEW.height + 1400);
+    const thumbRows = Array.from({ length: result.height }, (_, y) => y).filter(
+      (y) => result.data[(y * WIDTH + WIDTH - 8) * 4] === 0x8b,
+    );
+    // Only where the first screen showed it.
+    expect(thumbRows.filter((y) => y >= VIEW.height)).toEqual([]);
+  });
+
   it('keeps what a side bar shows at its bottom, at the end', () => {
     const withMore = render(
       VIEW.side,

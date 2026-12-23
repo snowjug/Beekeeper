@@ -215,8 +215,7 @@ function startTimer(
           tone: 'warning',
           icon: 'timer',
           title: "That's too long for a timer",
-          detail:
-            'Timers can run for up to 24 hours. For longer waits, try a reminder such as "remind me in 2 days to renew the ticket".',
+          detail: 'For longer waits, set a reminder.',
         }),
       ],
       speech: 'Timers can run for up to 24 hours.',

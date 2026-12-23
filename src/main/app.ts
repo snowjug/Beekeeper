@@ -433,18 +433,28 @@ export function bootstrap(mainDir: string): AppContext {
       () => screen.dipToScreenRect(null, display.bounds),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
     );
-  const captureWithoutOverlays = async (): Promise<{
+  const captureWithoutOverlays = async (
+    displayId?: number,
+  ): Promise<{
     png: Buffer;
     width: number;
     height: number;
+    display: number;
   }> => {
     const barHidden = assistant.suspend();
     const glowHidden = edgeGlow.suspend();
     try {
       // DWM needs a frame or two before the hidden windows are gone from the desktop composition.
       if (barHidden || glowHidden) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await takePicture(displayUnderCursor());
-      return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
+      const display =
+        screen.getAllDisplays().find((each) => each.id === displayId) ?? displayUnderCursor();
+      const capture = await takePicture(display);
+      return {
+        png: capture.image.toPNG(),
+        width: capture.width,
+        height: capture.height,
+        display: display.id,
+      };
     } finally {
       edgeGlow.resume();
       assistant.resume();

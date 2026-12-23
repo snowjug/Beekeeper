@@ -678,5 +678,159 @@
         "customBees": []
       }
     }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "relative",
+        "localOnly": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": true,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "C:\\Projects\\app",
+        "localOnly": true
+      }
+    },
+    "read": {
+      "ai": {
+        "useAzureSpeech": false,
+        "speechRegion": "",
+        "useAzureOpenAi": false,
+        "openAiEndpoint": "",
+        "openAiDeployment": "",
+        "openAiApiVersion": "2024-10-21",
+        "azureTier": "balanced",
+        "azureVision": true,
+        "azurePrice": null,
+        "llmProviders": [],
+        "answerMode": "fast",
+        "preferredFast": "",
+        "preferredDeliberate": "",
+        "localOnly": true,
+        "monthlyLimitUsd": null,
+        "personality": "balanced",
+        "instructions": "",
+        "agentEnabled": false,
+        "driveEnabled": false,
+        "agentActiveContext": false,
+        "agentMaxSteps": 24,
+        "agentMaxMinutes": 10,
+        "agentMode": "deliberate",
+        "agentTeamEnabled": false,
+        "agentReadPages": false,
+        "agentPlugins": false,
+        "agentDeveloper": false,
+        "agentDeveloperEdits": false,
+        "developerTestCommand": "",
+        "developerFolder": "C:\\Projects\\app",
+        "guardianReview": "off",
+        "guardianReviewRequired": false,
+        "customBees": []
+      }
+    }
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "C:\\"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "C:\\Users\\me\\.SSH"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\code\\NUL.txt"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\PROGRA~1\\app"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\code\\app."
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\co​de"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "D:\\com¹\\x"
+      }
+    },
+    "read": {}
+  },
+  {
+    "stored": {
+      "ai": {
+        "developerFolder": "\\\\server\\share\\app"
+      }
+    },
+    "read": {}
   }
 ]

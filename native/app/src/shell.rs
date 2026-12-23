@@ -20,6 +20,7 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::desk::{self, Desk};
 use crate::wake;
 
 pub const ASSISTANT: &str = "assistant";
@@ -137,7 +138,7 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         ASSISTANT,
         WebviewUrl::App("assistant/index.html".into()),
@@ -157,7 +158,11 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .build()
+    .build()?;
+    // Else Windows 11 draws a box around the see-through window.
+    #[cfg(windows)]
+    beekeeper_platform::borderless(window.hwnd()?.0 as isize);
+    Ok(window)
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -353,10 +358,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
+    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
     app.manage(SystemPlatform::new(data));
+    app.manage(desk);
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;
+    desk::run_clock(app.clone(), wake_clock);
     wake::start(app, &app.state::<Shell>().settings(), electron_data());
     Ok(())
 }

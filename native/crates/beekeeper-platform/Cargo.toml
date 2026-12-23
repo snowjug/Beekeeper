@@ -11,9 +11,12 @@ publish.workspace = true
 arboard = { version = "3", default-features = false }
 beekeeper-core = { path = "../beekeeper-core" }
 serde_json.workspace = true
+# The system's TLS and certificates, with no C to compile.
+ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
+  "Win32_Graphics_Dwm",
   "Win32_System_Power",
   "Win32_System_Shutdown",
   "Win32_UI_Shell",

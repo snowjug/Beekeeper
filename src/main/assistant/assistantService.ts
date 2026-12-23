@@ -16,7 +16,8 @@ import {
   keepsWords,
   looksThroughMine,
 } from '../commands/lib/thisPc';
-import { normalizeInput } from '../commands/text';
+import { normalizeInput, readExactly } from '../commands/text';
+import { hasDevanagari } from '../commands/hindi/script';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
 import { incompleteStopNotice } from '../guardian/stopReport';
@@ -566,7 +567,11 @@ export class AssistantService {
     const fromMemory = await this.answerFromMemory(text, now);
     if (fromMemory !== null) return fromMemory;
     const privateAtStart = this.deps.isPrivate?.() ?? false;
-    const spoken = normalizeUtterance(text);
+    // Latin words that were heard are not rewritten by their likeness to a Hindi word. Devanagari keeps the slack: a
+    // recognizer often spells a Hindi word a letter off.
+    const spoken = readExactly(source === 'voice' && !hasDevanagari(text), () =>
+      normalizeUtterance(text),
+    );
     const matched = this.matchOf(text, spoken, now, this.turns, source === 'voice');
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
     const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;

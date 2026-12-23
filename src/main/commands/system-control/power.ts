@@ -66,19 +66,19 @@ const COPY: Readonly<
     title: 'Shut down this PC?',
     verb: 'shuts down',
     label: 'Shut down',
-    speech: 'Shut down your PC? Please confirm.',
+    speech: 'Shut down your PC?',
   },
   restart: {
     title: 'Restart this PC?',
     verb: 'restarts',
     label: 'Restart',
-    speech: 'Restart your PC? Please confirm.',
+    speech: 'Restart your PC?',
   },
   sleep: {
     title: 'Put this PC to sleep?',
     verb: 'goes to sleep',
     label: 'Sleep',
-    speech: 'Put your PC to sleep? Please confirm.',
+    speech: 'Put your PC to sleep?',
   },
 };
 const COUNTDOWN_SECONDS = 10;

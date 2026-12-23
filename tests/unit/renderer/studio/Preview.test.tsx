@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useToastStore } from '@renderer/components/Toast';
-import { renderStudio } from './support';
+import { EDITED_BYTES, fakeImage, gate, renderStudio } from './support';
 
 afterEach(() => {
   useToastStore.setState({ toasts: [] });
@@ -113,5 +113,78 @@ describe('the edges of the preview', () => {
     await renderStudio({ image: { width: 1000, height: 9000 } });
     expect(screen.getByTestId('studio-tall')).toContainElement(picture());
     expect(screen.queryByTestId('resize-surface')).not.toBeInTheDocument();
+  });
+
+  it('stay when a narrow cut is taller than wide, so that it can be widened again', async () => {
+    const studio = await renderStudio();
+    studio.decode.mockResolvedValueOnce(fakeImage(250, 1080));
+    await drag([1920, 540], [250, 540]);
+    await waitFor(() => expect(picture()).toHaveAttribute('src', 'blob:edited-1'));
+    expect(screen.queryByTestId('studio-tall')).not.toBeInTheDocument();
+    expect(surface()).toBeInTheDocument();
+  });
+
+  it('move with the arrow keys too', async () => {
+    const studio = await renderStudio();
+    const right = screen.getByRole('slider', { name: 'Right edge' });
+    expect(right).toHaveAttribute('aria-valuenow', '1920');
+    right.focus();
+    await studio.user.keyboard('{Shift>}{ArrowLeft}{/Shift}{ArrowLeft}');
+    await waitFor(() =>
+      expect(lastCrop(studio.flatten)).toEqual({ x: 0, y: 0, width: 1810, height: 1080 }),
+    );
+    expect(right).toHaveAttribute('aria-valuenow', '1810');
+    expect(right).toHaveAttribute('aria-valuetext', '1810 × 1080');
+  });
+
+  it('give an export that comes while the picture is cut the cut picture', async () => {
+    const studio = await renderStudio();
+    const made = gate();
+    studio.flatten.mockImplementationOnce(() => made.promise.then(() => EDITED_BYTES));
+    await drag([1920, 540], [960, 540]);
+    await studio.user.keyboard('{Control>}c{/Control}');
+    expect(studio.inputsOf('studio:copy')).toEqual([]);
+    await act(async () => {
+      made.open();
+      await made.promise;
+    });
+    await waitFor(() =>
+      expect(studio.inputsOf('studio:copy')).toEqual([
+        { sessionId: 'session-1', png: EDITED_BYTES },
+      ]),
+    );
+  });
+
+  it('keep Photo assist from looking at a picture that is changing, and drop what it found', async () => {
+    const studio = await renderStudio({
+      handlers: {
+        'studio:assist': () => ({
+          ok: true,
+          task: 'sensitive',
+          regions: [{ rect: { x: 10, y: 80, width: 300, height: 30 }, kind: 'email', label: 'a' }],
+        }),
+      },
+    });
+    const made = gate();
+    studio.flatten.mockImplementationOnce(() => made.promise.then(() => EDITED_BYTES));
+    await drag([1920, 540], [960, 540]);
+    expect(screen.getByRole('button', { name: 'Photo assist' })).toBeDisabled();
+    await act(async () => {
+      await studio.controller.hideSensitive();
+    });
+    expect(studio.inputsOf('studio:assist')).toEqual([]);
+    await act(async () => {
+      made.open();
+      await made.promise;
+    });
+
+    await act(async () => {
+      await studio.controller.hideSensitive();
+    });
+    expect(studio.store.getState().redaction.status).toBe('review');
+    await act(async () => {
+      await studio.controller.resize({ x: 0, y: 0, width: 1920, height: 540 });
+    });
+    expect(studio.store.getState().redaction).toEqual({ status: 'idle', boxes: [] });
   });
 });

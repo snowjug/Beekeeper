@@ -70,6 +70,21 @@ async function applied(studio: Studio): Promise<EditState> {
 }
 
 describe('the editing screen', () => {
+  it('works on a long picture at its width, scrolled in, where it is pointed at', async () => {
+    const studio = await renderStudio({ image: { width: 1000, height: 9000 } });
+    await studio.user.click(screen.getByRole('button', { name: 'Edit' }));
+    expect(await screen.findByTestId('editor-tall')).toContainElement(surface());
+    // Not fitted into the window's height, where it would be a sliver: beside its scroll bar.
+    const width = shownSize().width - 10;
+    expect(width).toBeGreaterThan(400);
+    await studio.user.click(byName('Rectangle'));
+    const at = (x: number, y: number): [number, number] => [(x * width) / 1000, (y * width) / 1000];
+    drag([at(100, 5000), at(400, 5200)]);
+    const [op] = (await applied(studio)).ops;
+    expect(op).toMatchObject({ kind: 'rect' });
+    expect(op?.kind === 'rect' && Math.round(op.rect.y)).toBe(5000);
+  });
+
   it('shows the tools, the picture and the footer in place of the preview', async () => {
     await openEditor();
     expect(screen.queryByTestId('studio-stage')).toBeNull();

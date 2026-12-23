@@ -13,9 +13,9 @@ function route(text: string): string | null {
 }
 
 describe('command registration', () => {
-  it('registers commands 1-5 and 18-25 with unique ids and numbers', () => {
+  it('registers commands 1-5, 18-25 and the media keys with unique ids and numbers', () => {
     expect(modules.map((module) => module.number)).toEqual([
-      1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23, 24, 25,
+      1, 2, 3, 4, 5, 18, 19, 20, 21, 22, 23, 24, 25, 70,
     ]);
     expect(new Set(modules.map((module) => module.id)).size).toBe(modules.length);
   });

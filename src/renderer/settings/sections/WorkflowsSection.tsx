@@ -8,6 +8,7 @@ import type { WorkflowChangeAnswer, WorkflowItem } from '@shared/hive/workflowPa
 import type { ScheduleRule } from '@shared/hive/workflowSchedule';
 import { Button } from '@renderer/components/Button';
 import { SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import { useController, useSettingsStore, useView } from '../context';
 import { useWorkflowsView } from '../hooks/useWorkflowsView';
 import { pluralize } from '../lib/format';
@@ -674,21 +675,16 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
   return (
     <div className="flex flex-col gap-3">
       {enabled ? null : (
-        <InlineNotice>
-          Workflows are off: none is run, kept, exported or imported. What was kept before is listed
-          here, and you can delete it.
-        </InlineNotice>
+        <InlineNotice>Workflows are off. You can still delete what was kept.</InlineNotice>
       )}
       {view.offersPaused && offering && enabled ? (
         <InlineNotice tone="warning">
-          An emergency stop holds back the offers. Turn{' '}
-          <strong>Offer workflows when they are due</strong> off and on again to be told again.
+          An emergency stop holds back the offers: turn them off and on again.
         </InlineNotice>
       ) : null}
       {view.private ? (
         <InlineNotice icon="lock">
-          A private session is on. Nothing is run, kept or deleted in it, and the list below is what
-          was kept before.
+          A private session is on: nothing is run, kept or deleted.
         </InlineNotice>
       ) : null}
       {view.state === 'damaged' ? (
@@ -743,11 +739,14 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       {forms && imported?.at === 'record' ? <Revealed said={imported} /> : null}
       {forms ? (
         <div className="flex items-center gap-3">
-          <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
-            A workflow can be taken to another PC as a file. A file that you bring in is not
-            trusted: you see every step, and every text and number that a step is given, in a window
-            of Windows before it is kept.
-          </p>
+          <div className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
+            You check every step of an imported file.
+            <More about="importing">
+              A workflow can be taken to another PC as a file. A file that you bring in is not
+              trusted: you see every step, and every text and number that a step is given, in a
+              window of Windows before it is kept.
+            </More>
+          </div>
           <Button
             ref={importButton}
             size="sm"
@@ -784,9 +783,17 @@ function WorkflowsBody({ enabled, offering }: { enabled: boolean; offering: bool
       {view.state === 'ready' && view.workflows.length === 0 ? (
         <div ref={empty} tabIndex={-1} className="outline-none">
           <InlineNotice>
-            {enabled
-              ? 'No workflow is kept yet. When a task goes well, a button on its card keeps it as one: you see every step in a window of Windows first, and a workflow never runs without you.'
-              : 'No workflow is kept.'}
+            {enabled ? (
+              <>
+                No workflow is kept yet. Keep one from a task’s card.
+                <More about="keeping a workflow">
+                  When a task goes well, a button on its card keeps it as one: you see every step in
+                  a window of Windows first, and a workflow never runs without you.
+                </More>
+              </>
+            ) : (
+              'No workflow is kept.'
+            )}
           </InlineNotice>
         </div>
       ) : null}
@@ -881,14 +888,16 @@ export function WorkflowsSection() {
       <SettingsGroup>
         <ToggleRow
           label="Keep tasks as workflows, and run them"
-          description="Off until you turn it on. When it is on, a button on the card of a task that went well keeps its steps as a workflow, and a workflow runs only after you confirm every step in a window of Windows."
+          description="A workflow runs only when you confirm it."
+          more="Off until you turn it on. When it is on, a button on the card of a task that went well keeps its steps as a workflow, and a workflow runs only after you confirm every step in a window of Windows."
           checked={workflows.enabled}
           onChange={keep.change}
           below={keep.notice}
         />
         <ToggleRow
           label="Keep a history of the runs"
-          description="Which workflow ran, when, how long it took and how each step went, and nothing of what a step said. Turn it off and nothing more is kept."
+          description="What ran and when, not what it said."
+          more="Which workflow ran, when, how long it took and how each step went, and nothing of what a step said. Turn it off and nothing more is kept."
           checked={workflows.history}
           disabled={!workflows.enabled}
           onChange={history.change}
@@ -896,7 +905,8 @@ export function WorkflowsSection() {
         />
         <ToggleRow
           label="Offer workflows when they are due"
-          description="At its time, or when its trigger happens, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
+          description="Says when one is due. Nothing runs by itself."
+          more="At its time, or when its trigger happens, a notification says that a workflow is due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself."
           checked={workflows.offers}
           disabled={!workflows.enabled}
           onChange={offers.change}

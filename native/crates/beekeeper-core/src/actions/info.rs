@@ -50,7 +50,7 @@ fn resolve(place: &str) -> Option<&'static Place> {
     PLACES.get(name)
 }
 
-fn title_case(text: &str) -> String {
+pub(super) fn title_case(text: &str) -> String {
     let mut capital = true;
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
