@@ -155,6 +155,49 @@ describe('the edges of the preview', () => {
     );
   });
 
+  it('let nothing leave while an edge is held, nor the old picture when the cut fails', async () => {
+    const studio = await renderStudio();
+    const k = scale();
+    /** Takes the right edge, which is at `from`, and drags it to `to`, without letting go. */
+    const hold = async (from: number, to: number): Promise<void> => {
+      await act(async () => {
+        fireEvent.pointerDown(surface(), {
+          pointerId: 1,
+          button: 0,
+          clientX: from * k,
+          clientY: 540 * k,
+        });
+        fireEvent.pointerMove(surface(), { pointerId: 1, clientX: to * k, clientY: 540 * k });
+        await Promise.resolve();
+      });
+    };
+    const letGo = async (): Promise<void> => {
+      await act(async () => {
+        fireEvent.pointerUp(surface(), { pointerId: 1 });
+        await Promise.resolve();
+      });
+    };
+
+    await hold(1920, 960);
+    await studio.user.keyboard('{Control>}c{/Control}');
+    expect(studio.inputsOf('studio:copy')).toEqual([]);
+    await letGo();
+    await waitFor(() =>
+      expect(studio.inputsOf('studio:copy')).toEqual([
+        { sessionId: 'session-1', png: EDITED_BYTES },
+      ]),
+    );
+
+    // The next cut cannot be made: what waited for it is not sent.
+    studio.flatten.mockRejectedValueOnce(new Error('out of memory'));
+    await hold(lastCrop(studio.flatten)!.width, 480);
+    await studio.user.keyboard('{Control>}s{/Control}');
+    await letGo();
+    await waitFor(() => expect(studio.store.getState().actions.save).not.toBe('busy'));
+    expect(studio.flatten).toHaveBeenCalledTimes(2);
+    expect(studio.inputsOf('studio:save')).toEqual([]);
+  });
+
   it('keep Photo assist from looking at a picture that is changing, and drop what it found', async () => {
     const studio = await renderStudio({
       handlers: {
