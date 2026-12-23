@@ -32,18 +32,18 @@ export function describeModelCopy(
         headline: 'Not downloaded yet',
         detail:
           kind === 'speech'
-            ? 'Download it now, or skip — you can always type your commands, and the Windows voice keeps reading answers.'
-            : 'Download it now, or skip — you can always type your commands instead.',
+            ? 'Or skip: you can type, and the Windows voice keeps reading answers.'
+            : 'Download it now, or skip and type your commands instead.',
       };
     case 'partial':
       return {
         headline: paused ? 'Paused' : 'Download not finished',
-        detail: `${view.percent}% is already on your PC. Resume to pick up where it stopped.`,
+        detail: `${view.percent}% is already on your PC.`,
       };
     case 'downloading':
       return {
         headline: 'Downloading…',
-        detail: 'You can continue — the download keeps going in the background.',
+        detail: 'It keeps going in the background.',
       };
     case 'verifying':
       return {
