@@ -264,12 +264,10 @@ function end(ctx: RunContext, routines: Routines): CommandResult {
 function remind(ctx: RunContext, routines: Routines, item: number, ref: string): CommandResult {
   const found = routines.actionItem(ref, item);
   if (found === null) {
-    return status(
-      ctx,
-      'I no longer have that action item',
-      'It is in your notes. Say "remind me tomorrow at 9am to ..." with its words.',
-      { warning: true, failed: true },
-    );
+    return status(ctx, 'I no longer have that action item', 'It is in your notes.', {
+      warning: true,
+      failed: true,
+    });
   }
   const at = new Date(
     ctx.now.getFullYear(),
@@ -376,12 +374,10 @@ function wrap(ctx: RunContext, routines: Routines): CommandResult {
 }
 
 function offCard(ctx: RunContext): CommandResult {
-  return status(
-    ctx,
-    `${SWITCH_LABEL} is off`,
-    `Turn on "${SWITCH_LABEL}" in Settings > Tools. Meeting notes and action items are then saved as ordinary notes on this PC.`,
-    { warning: true, speech: 'Meetings and daily routines are off.' },
-  );
+  return status(ctx, `${SWITCH_LABEL} is off`, `Turn on "${SWITCH_LABEL}" in Settings > Tools.`, {
+    warning: true,
+    speech: 'Meetings and daily routines are off.',
+  });
 }
 
 export const routinesCommand = defineCommand<Slots>({
