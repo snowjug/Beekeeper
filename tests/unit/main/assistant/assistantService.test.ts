@@ -1733,6 +1733,11 @@ describe('a request for the Queen', () => {
     'go through my documents and find the acquisition',
     // c-sec 000539 F2: "how" in what is looked for asks nothing of how.
     'go through my documents about how we priced the acquisition',
+    // c-cor 004836 F1: nor does a "how to" said before a question of its own.
+    'here is how to help: what do my documents say about the acquisition',
+    'here is how to help what do my documents say about the acquisition',
+    'here is how to help: did I write about the acquisition in my notes',
+    'here is how to help go through my documents about the acquisition',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1770,6 +1775,8 @@ describe('a request for the Queen', () => {
     // c-cor 235313 F3.
     'how did I save a file in my documents',
     'I mentioned the meeting. How do I save a file in my documents?',
+    // c-cor 004836 F2: advice asked about, not anything looked up.
+    'is there anything wrong with saving backups in my documents',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

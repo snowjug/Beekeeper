@@ -204,36 +204,42 @@ export function asksThisPc(text: string): boolean {
   );
 }
 
-/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it. */
+/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it, and nor does "is there anything wrong with …". */
 const I_KEPT =
-  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b/;
+  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+(?:wrong|bad|risky|unsafe|dangerous|harmful|problematic)\b)/g;
 /** "what's in my notes", "what did my documents say", "does my history mention …", "which of my documents …". */
 const MINE_SAYS = new RegExp(
   String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
 );
 /** "go through my documents and …" looks through them. */
-const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\b`);
+const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\b`, 'g');
 /** "in my notes", "from my documents": anywhere in a sentence, at its start as well. */
 const MY_PLACE = new RegExp(
   String.raw`(?:^|\s)(?:on|in|through|across|from)\s+${OWN_THINGS}(?=[\s,;.?!]|$)`,
 );
-/** How something is done: "how do I …", "how did I …", "the best way to …". */
-const HOW_TO =
-  /\bhow\s+(?:to|do|can|could|should|would|does|did)\b|\b(?:best\s+)?ways?\s+(?:to|of)\b/;
+/**
+ * A question of how it is done, up to its verb: "how do I save", "how did I keep", "the best way to go through". Only the words of keeping or of looking through that it holds are part of
+ * it: "here is how to help: what do my documents say …" asks nothing of how of what the documents say.
+ */
+const HOW_IT_IS_DONE =
+  /\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?(?:\w+ly\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b/g;
 
 /**
  * A question about what is in the user's own things, or a look through them by other words, in one sentence: "what did I write in my notes about …", "in my notes what did I write …",
- * "go through my documents and …". A question of how it is done asks that before it says any of it; "go through my documents about how we priced it" does not.
+ * "go through my documents and …". A question of how it is done ("how did I save …") is not one.
  */
 function recallsMine(plain: string): boolean {
   return plain.split(/[.?!;]+(?=\s|$)/).some((sentence) => {
-    const kept = MY_PLACE.test(sentence) ? I_KEPT.exec(sentence) : null;
-    const at = [MINE_SAYS.exec(sentence), GO_THROUGH.exec(sentence), kept].flatMap((found) =>
-      found === null ? [] : [found.index],
+    if (MINE_SAYS.test(sentence)) return true;
+    const found = [
+      ...sentence.matchAll(GO_THROUGH),
+      ...(MY_PLACE.test(sentence) ? sentence.matchAll(I_KEPT) : []),
+    ];
+    if (found.length === 0) return false;
+    const asked = [...sentence.matchAll(HOW_IT_IS_DONE)];
+    return found.some(
+      ({ index }) => !asked.some((how) => index >= how.index && index < how.index + how[0].length),
     );
-    if (at.length === 0) return false;
-    const how = HOW_TO.exec(sentence);
-    return how === null || how.index > Math.min(...at);
   });
 }
 
