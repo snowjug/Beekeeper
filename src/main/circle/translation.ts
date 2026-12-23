@@ -98,8 +98,8 @@ const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
 /** A hyphen that begins the rest of a value, also after quotes or brackets. */
 const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
-/** A piece or a word that is only a hyphen. */
-const LONE_HYPHEN = /^\s*\p{Pd}+\s*$/u;
+/** A piece or a word of a hyphen and no letter or number: punctuation may stand around it. */
+const LONE_HYPHEN = /^[^\p{L}\p{N}]*\p{Pd}[^\p{L}\p{N}]*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
 const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
 
