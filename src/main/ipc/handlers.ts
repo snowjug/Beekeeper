@@ -296,7 +296,8 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
   });
 
   router.handle('glow:set', ({ active }) => {
-    if (active) ctx.edgeGlow.show(displayUnderCursor());
+    // On the screen of the bar that listens, which a follow-up may hear while the pointer works on another one.
+    if (active) ctx.edgeGlow.show(ctx.assistant.display() ?? displayUnderCursor());
     else ctx.edgeGlow.hide();
   });
 
