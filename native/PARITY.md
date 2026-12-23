@@ -36,6 +36,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Web search, YouTube, websites                                | done                                  |
 | Open apps                                                    | done                                  |
 | Close apps                                                   | done (asks before force closing)      |
+| Play, pause, next, previous, stop                            | done                                  |
+| Switch to an app, close this window                          | done (macOS: switching only)          |
 | System info, daily briefing, copy that, repeat, task status  | read, answered "Not in this version"  |
 | Empty the Recycle Bin, dark mode                             | read, answered "Not in this version"  |
 | Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
@@ -44,7 +46,8 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
-needs `wmctrl` on Linux (X11); macOS asks once for permission to control other apps.
+and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
+asks once for permission to control other apps; its media keys reach Spotify and Music only.
 
 ## What differs per system
 

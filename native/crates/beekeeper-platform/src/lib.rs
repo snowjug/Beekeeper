@@ -21,7 +21,9 @@ use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+use beekeeper_core::actions::{
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Platform, SystemError, Volume,
+};
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
 
@@ -56,10 +58,25 @@ fn read_apps(data_dir: &Path) -> AppList {
     }
 }
 
+/// How long the window noted at the bar's opening is "this window" (`NOTE_LIFETIME_MS`).
+const NOTE_LIFETIME: Duration = Duration::from_secs(600);
+
+/// The window that was in front when the bar was opened.
+pub(crate) struct Front {
+    /// The window of Windows or X11.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub id: u64,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub pid: u32,
+    /// Its program's name.
+    pub name: String,
+}
+
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
     data_dir: PathBuf,
     apps: Arc<Mutex<Option<AppList>>>,
+    front: Mutex<Option<(Front, Instant)>>,
 }
 
 impl SystemPlatform {
@@ -67,6 +84,7 @@ impl SystemPlatform {
         Self {
             data_dir,
             apps: Arc::default(),
+            front: Mutex::default(),
         }
     }
 }
@@ -133,6 +151,37 @@ impl Platform for SystemPlatform {
 
     fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
         os::end_process(program)
+    }
+
+    fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
+        os::control_media(self, action)
+    }
+
+    fn note_front(&self) {
+        let noted = os::front_window().map(|front| (front, Instant::now()));
+        *self.front.lock().unwrap_or_else(PoisonError::into_inner) = noted;
+    }
+
+    fn close_noted(&self) -> Result<String, SystemError> {
+        if cfg!(target_os = "macos") {
+            return Err(unsupported("Closing this window isn't here on macOS yet."));
+        }
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((front, _)) = front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+        else {
+            return Err(SystemError::new(
+                ErrorKind::NotFound,
+                "I do not know which window.",
+            ));
+        };
+        os::close_front(front)?;
+        Ok(front.name.trim_end_matches(".exe").to_string())
+    }
+
+    fn activate(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        os::activate(self, program)
     }
 
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {

@@ -78,6 +78,12 @@ pub fn is_dock_or_desktop(out: &str) -> bool {
     out.contains("_NET_WM_WINDOW_TYPE_DOCK") || out.contains("_NET_WM_WINDOW_TYPE_DESKTOP")
 }
 
+/// An X11 window id as `wmctrl` and `xprop` print it ("0x02000003", "0x2000003"); None for none ("0x0").
+pub fn x_window(text: &str) -> Option<u64> {
+    let digits = text.trim_end_matches(',').strip_prefix("0x")?;
+    u64::from_str_radix(digits, 16).ok().filter(|&id| id > 0)
+}
+
 /// `pmset -g batt`.
 pub fn pmset(out: &str) -> Battery {
     let on_ac = out.contains("'AC Power'");
