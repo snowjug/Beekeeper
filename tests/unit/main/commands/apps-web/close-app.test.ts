@@ -55,6 +55,10 @@ describe('close-app matching', () => {
     'close that',
     'close this window',
     'close the window',
+    // The "window" is taken off the name before it is judged: these would close any window with the word in its title.
+    'close the current window',
+    'close the active window',
+    'close the focused window',
     'close all windows',
     'close everything',
     'close this tab',
