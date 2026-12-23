@@ -319,6 +319,17 @@ function asksAboutMine(plain: string): boolean {
     );
 }
 
+/** A clause that says what to do with files ("move the PDFs in my downloads to documents"): it asks nothing about what is in them. */
+const MANAGES =
+  /^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)\b/;
+
+/** Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. */
+export function asksAboutContent(text: string): boolean {
+  return partsOf(maskQuotes(text))
+    .flatMap((part) => part.split(NEXT_CLAUSE))
+    .some((clause) => asksAboutMine(clause) && !MANAGES.test(clause.trim()));
+}
+
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
 export function keepsWords(text: string): boolean {
   return looksThroughMine(text) || asksAboutMine(maskQuotes(text));

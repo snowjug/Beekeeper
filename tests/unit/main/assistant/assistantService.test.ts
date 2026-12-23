@@ -1579,6 +1579,32 @@ describe('a request for the Queen', () => {
     expect(question?.outcome?.()).toMatchObject({ kind: 'task' });
   });
 
+  // c-wire 020810 F1: a question about what is in the user's things that begins with a verb of a task is hers only on the yes too.
+  it.each([
+    'check my files for the acquisition terms',
+    'read the plan in my documents',
+    'move the reports in my downloads and then check my files for the acquisition terms',
+  ])('asks before it gives "%s" to the Queen', async (text) => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const built = setup({ queen: port });
+    const result = await built.service.submit(text, 'text');
+    expect(result.cards).toMatchObject([{ kind: 'confirm', action: 'start-task' }]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'move the PDFs in my downloads to documents',
+    // The TO-07 check of a task that renames.
+    'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
+  ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).toHaveBeenCalledWith(text);
+  });
+
   it.each<[string, (built: ReturnType<typeof setup>, port: QueenPort) => void]>([
     // What was said in a private session must not become a task after it.
     ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
