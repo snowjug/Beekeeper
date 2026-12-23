@@ -416,26 +416,28 @@ const REPORTS =
   /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
 /** A server's folder or a device, said anywhere: "\\server\…", "\\a\share", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
-const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[\w$.-]*\w|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[\w$.-]*\w)`;
+const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[^\s\\/"'*?<>|:]*\w|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[^\s\\/"'*?<>|:]*\w)`;
 /**
  * A path on a drive, but not into the Windows or program folders, which hold nothing of the user's. The folder is judged by the whole path: it ends at a separator, a quote, the end, or a
  * space after which no folder goes on ("c:\windows so big", not "c:\windows backup #1\x"), and ".." anywhere in the path (any character that a name may hold) climbs out of it again.
  */
 const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![^?*"<>|:]*[\\/]))(?![^?*"<>|:]*[\\/]\.\.))`;
-/** A folder of the profile that a path may start from, with no drive: "documents\…", or "documents/…" up to a file's name. */
-const PROFILE_FOLDER = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive)(?:\\(?=[^\s\\])|\/(?=[^\s"']*\.\w{1,5}(?![\w/])))`;
+/** A folder of the profile that a path may start from with no drive. */
+const PROFILE = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive)`;
+/** A path from where one is, with no drive: ".\notes.txt", "..\…", "./documents/…", "documents\…", or "documents/…" up to a file's name. */
+const RELATIVE_PATH = String.raw`(?:\.{1,2}\\(?=[^\s\\])|(?:\.{1,2}[\\/])+${PROFILE}[\\/]|${PROFILE}(?:\\(?=[^\s\\])|\/(?=[^\s"']*\.\w{1,5}(?![\w/]))))`;
 /** Words that open or read what is named after them. */
 const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /**
- * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…",
- * "documents\…"), or a server's name alone after a word that opens or reads it, or said first.
+ * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
+ * path, or a system variable's that climbs out of it), or a server's name alone after a word that opens or reads it, or said first.
  */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,3}(?:${DRIVE_PATH}|[\w.$-]+\/)|%(?!(?:programfiles(?:\(x86\))?|programdata|windir|systemroot)%)[\w()]+%[\\/]|(?<![\w\\/.])(?:~[\\/]|${PROFILE_FOLDER})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|[\w.$-]+\/)|%(?!(?:programfiles(?:\(x86\))?|programdata|windir|systemroot)%)[\w()]+%[\\/]|%(?:programfiles(?:\(x86\))?|programdata|windir|systemroot)%(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
 );
 /** A path said after a word that opens or reads it: after a web search, it is asked after it, with nothing said between too ("… weather open d:\…"). */
 const OPENS_A_PATH = new RegExp(
-  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:|%\w+%|~[\\/]|${PROFILE_FOLDER}))`,
+  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))`,
   'g',
 );
 /** A path as a program writes it: quoted, or up to a space. */

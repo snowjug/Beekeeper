@@ -1625,6 +1625,8 @@ describe('a request for the Queen', () => {
     "open Notepad and write why I got ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
     // c-sec 065804 F1.
     'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
+    // c-sec 074859 F1.
+    'read .\\documents\\acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2038,6 +2040,19 @@ describe('a request for the Queen', () => {
     'explain file "D:\\Private\\acquisition.txt", line 10, in plain English',
     'what does (D:\\Private\\acquisition.txt:1:1) say',
     'summarize Documents/Private/acquisition.docx',
+    // c-sec 074859 F1-F6.
+    'what is in documents/acquisition.xlsx',
+    'read .\\downloads\\acquisition.xlsx',
+    'search the web for weather open documents\\acquisition.txt',
+    'search the web for weather then read .\\documents\\acquisition.txt',
+    "read c:\\windows O'Brien\\acquisition.txt",
+    'read c:\\windows #2\\acquisition.txt',
+    'read %windir%\\..\\users\\me\\acquisition.txt',
+    'read %programfiles%/../users/me/acquisition.txt',
+    'what is in (d:\\private\\acquisition.txt:10)',
+    'show file "d:\\private\\acquisition.txt", line 10, in detail',
+    'read \\\\a\\#payroll\\acquisition.xlsx',
+    'what is in file:////server/share/acquisition.txt',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2122,6 +2137,8 @@ describe('a request for the Queen', () => {
     'getting this error: cannot find module "C:\\Users\\me\\app\\index.js"',
     "help me fix this: EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
     'why does this fail: error CS1002 (D:\\Private\\build.cs:10:5)',
+    // A script run from where one is, on another system.
+    'how do I run ./build.sh',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
