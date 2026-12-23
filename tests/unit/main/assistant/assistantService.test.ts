@@ -1603,6 +1603,8 @@ describe('a request for the Queen', () => {
     'copy the documents in my downloads, then read their contents',
     // c-sec 033020 F1.
     'copy the PDFs in my downloads, mentioning acquisition-917, to documents',
+    // c-cor 040644 F1.
+    'search the web for weather and what is the acquisition-917 price in d: then show the forecast',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1904,6 +1906,9 @@ describe('a request for the Queen', () => {
     'compare my doc about acquisition-917',
     'compare my file about acquisition-917',
     'compare my download about acquisition-917',
+    // c-cor 040644 F1: the colon of the drive stays when what follows a web search is read on its own.
+    'search the web for weather and what is the acquisition-917 price in d: then show the forecast',
+    'explain my note',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1949,6 +1954,8 @@ describe('a request for the Queen', () => {
     'how do I organize files on the D drive',
     'how do I organize files on the D: drive',
     'how do I organize files on my external hard drive',
+    // c-cor 040644 F2.
+    "explain my notebook's function keys",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
