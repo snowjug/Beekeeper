@@ -23,14 +23,18 @@ function world(options: { identities?: boolean } = {}) {
   let now = 1_000_000;
   const timers = new Map<number, { at: number; run: () => void }>();
   let ids = 0;
-  /** The folders that are watched, with what tells the watch of a change and of its failure. */
-  const watched = new Map<string, { happened: () => void; failed: () => void }>();
+  /** The folders that are watched, with what tells the watch of a change and of its failure, and the folder that the watch was opened on. */
+  const watched = new Map<
+    string,
+    { happened: () => void; failed: () => void; of: string | undefined }
+  >();
   const files = new Map<string, string[]>();
   /** What the listing of each folder cannot ask about. */
   const unsure = new Map<string, string[]>();
   const broken = { watch: new Set<string>(), list: new Set<string>(), identity: new Set<string>() };
-  /** What tells the folder at each path from another one. */
+  /** What tells the folder at each path from another one, and what the answer of it waits for. */
   const identities = new Map<string, string>();
+  const asking = { wait: null as Promise<void> | null };
   /** What a listing waits for before it answers, with what the folder held when it was asked. */
   const listing = { wait: null as Promise<void> | null };
   const screen = {
@@ -52,8 +56,11 @@ function world(options: { identities?: boolean } = {}) {
     clearTimer: (handle) => void timers.delete(handle as number),
     watchFolder: (path, happened, failed) => {
       if (broken.watch.has(path)) throw new Error('ENOENT: C:\\secret');
-      watched.set(path, { happened, failed });
-      return () => void watched.delete(path);
+      const entry = { happened, failed, of: identities.get(path) };
+      watched.set(path, entry);
+      return () => {
+        if (watched.get(path) === entry) watched.delete(path);
+      };
     },
     filesIn: async (path, cannotTell) => {
       if (broken.list.has(path)) throw new Error('EPERM');
@@ -75,9 +82,10 @@ function world(options: { identities?: boolean } = {}) {
     ...(options.identities === true
       ? {
           folderAt: (path: string) =>
-            broken.identity.has(path)
-              ? Promise.reject(new Error('EBUSY'))
-              : Promise.resolve(identities.get(path) ?? null),
+            (asking.wait ?? Promise.resolve()).then(() => {
+              if (broken.identity.has(path)) throw new Error('EBUSY');
+              return identities.get(path) ?? null;
+            }),
         }
       : {}),
   });
@@ -95,10 +103,11 @@ function world(options: { identities?: boolean } = {}) {
     }
     now = to;
   };
-  /** A file appears in a folder, and the watch of it says so. */
+  /** A file appears in a folder, and a watch that is on that folder says so. */
   const put = async (path: string, name: string): Promise<void> => {
     files.set(path, [...(files.get(path) ?? []), name]);
-    watched.get(path)?.happened();
+    const entry = watched.get(path);
+    if (entry !== undefined && entry.of === identities.get(path)) entry.happened();
     await pass(FOLDER_SETTLE_MS);
   };
   return {
@@ -110,6 +119,7 @@ function world(options: { identities?: boolean } = {}) {
     unsure,
     broken,
     identities,
+    asking,
     listing,
     screen,
     told,
@@ -219,6 +229,38 @@ describe('a folder of a trigger', () => {
     await w.pass(FOLDER_CHECK_MS);
     expect(w.watched.get('/in')).not.toBe(first);
     await w.put('/in', 'new.pdf');
+    expect(w.told).toEqual(['wf-1']);
+  });
+
+  it('watches the folder that is there when it was replaced before it could first be told (c-adv 081419 F1)', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    let release = (): void => undefined;
+    w.asking.wait = new Promise<void>((resolve) => (release = resolve));
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.identities.set('/in', 'two');
+    w.asking.wait = null;
+    release();
+    await w.pass(FOLDER_CHECK_MS);
+    await w.put('/in', 'new.txt');
+    expect(w.told).toEqual(['wf-1']);
+  });
+
+  it('keeps what it knew when the watch that took a folder over fails before it listed it (c-adv 081419 F2)', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.identities.set('/in', 'two');
+    w.files.set('/in', ['new.txt']);
+    let release = (): void => undefined;
+    w.listing.wait = new Promise<void>((resolve) => (release = resolve));
+    await w.pass(FOLDER_CHECK_MS);
+    w.watched.get('/in')?.failed();
+    w.listing.wait = null;
+    release();
+    await w.pass(FOLDER_RETRY_MS);
     expect(w.told).toEqual(['wf-1']);
   });
 

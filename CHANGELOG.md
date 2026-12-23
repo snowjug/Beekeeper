@@ -894,6 +894,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A recording that is thrown away while it is read, as when workflows are switched off, reads nothing more of the PC.**
 - **The history's list of steps that did not work counts only the runs of each workflow as it is now,** so that after an edit it no longer names a step that was removed or moved.
 - **A trigger folder that is renamed and made again is watched again,** within a minute, on a drive that numbers no folder (a FAT stick, some servers) as well: the watch used to stay with the renamed one.
+- **A new file that arrives while the watch of a trigger folder fails,** as when a network share drops, is offered once the folder is watched again.
 - **A new file of a trigger folder is not lost while the folder is slow to list,** as on a network share: it is listed once at a time, and once more after a change heard meanwhile.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
