@@ -128,7 +128,7 @@ export class WakeWordController {
 
   /** The page of the worker is gone (it crashed or was closed): what it listened with is gone with it. */
   workerGone(): void {
-    if (['starting', 'armed', 'paused'].includes(this.reported.state)) {
+    if (['loading', 'armed', 'paused'].includes(this.reported.state)) {
       this.publish({ state: 'off', message: WORKER_GONE });
     }
   }

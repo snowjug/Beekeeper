@@ -30,7 +30,6 @@ import {
   sensitivePieces,
   spaced,
   wordsByLine,
-  wordsRead,
 } from './translation';
 
 /** The slice of Electron's NativeImage the service needs (fakes implement it in unit tests). */
@@ -211,10 +210,11 @@ export class CircleService {
       this.deps.logger.warn('A translation was asked of text that Circle to Search did not read');
       return { ok: false, message: 'That text was not read from this selection: select it again.' };
     }
-    const held = sensitivePieces(
-      texts,
-      [...this.secrets, ...secretsOfPieces(texts)],
-      wordsRead(from),
+    const secrets = [...this.secrets, ...secretsOfPieces(texts)];
+    // Each of those readings is looked at by itself: the words of two together could make up what neither shows.
+    const reads = new Map(from.map((lines) => [JSON.stringify(lines), lines.flat()]));
+    const held = new Set(
+      [...reads.values()].flatMap((read) => [...sensitivePieces(texts, secrets, read)]),
     );
     const sent = texts.filter((_, index) => !held.has(index));
     if (sent.length === 0) {

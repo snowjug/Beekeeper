@@ -40,12 +40,12 @@ describe('what a step of the brightness leaves', () => {
     const world = createWorld();
     world.state.brightness = null;
     expect(await brightnessUndo.before(world.services, signal)).toBeNull();
-    expect(await brightnessUndo.receipt(60, world.services, signal)).toBeNull();
+    expect(await brightnessUndo.receipt({ was: 60 }, world.services, signal)).toBeNull();
   });
 
   it('makes a receipt of the change, and none when nothing changed', async () => {
     const world = createWorld();
-    const before = (await brightnessUndo.before(world.services, signal)) ?? 0;
+    const before = (await brightnessUndo.before(world.services, signal)) ?? { was: 0 };
     expect(await brightnessUndo.receipt(before, world.services, signal)).toBeNull();
     world.state.brightness = 20;
     expect(await brightnessUndo.receipt(before, world.services, signal)).toEqual({
