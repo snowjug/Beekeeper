@@ -50,9 +50,9 @@ export function partsOf(text: string): string[] {
   return parts;
 }
 
-/** Where another question or request may begin: punctuation, or an "or" or "but" before one ("how do I open it or what is in …"; "by name or date" goes on). */
+/** Where another question or request may begin: punctuation (not the colon of "d: drive"), or an "or" or "but" before one ("how do I open it or what is in …"; "by name or date" goes on). */
 const NEXT_CLAUSE =
-  /[.?!;:]+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)/;
+  /(?:[.?!;]|(?<!\b[a-z]):)+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)/;
 
 /** The clauses after the first, each on its own as a request: what a later one asks counts too ("here is how to help: find … on my pc"). */
 const laterClauses = (text: string): string[] =>
@@ -230,8 +230,8 @@ const MINE_SAYS = new RegExp(
 );
 /** Videos and music as folders, not as arts or apps ("in my music app"). */
 const MEDIA = String.raw`(?:videos|music(?!\s+(?:app|player|service|account|subscription|theory|taste)\b))`;
-/** OneDrive and a drive of the user's ("my usb drive", "the d drive"), not the drive to work. */
-const DRIVE = String.raw`(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|[a-z])\s+)?drive(?!\s+(?:to|home|there|back)\b))`;
+/** OneDrive and a drive of the user's ("my usb drive", "my external hard drive", "the d: drive"), not the drive to work. */
+const DRIVE = String.raw`(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|removable|backup)\s+){0,2}(?:[a-z]:?\s+)?drive(?!\s+(?:to|home|there|back)\b))`;
 /** "how do I see what's in my clipboard": a question of how to look, with nothing more asked of what is there. */
 const SEE_WHAT = new RegExp(
   String.raw`^how\s+(?:to|(?:do|can|could|would|should)\s+(?:i|you|we))\s+(?:see|check|find\s+out|view|tell|list)\s+what(?:'?s|\s+is)\s+(?:in|on|inside|within)\s+(?:(?:my|your|the|this)\s+)?(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?\s*[?.!]*$`,
@@ -242,7 +242,7 @@ const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\
  * A folder or a drive of the user's, anywhere in a sentence, however it is named: "in my notes", "in the documents folder", "from your downloads", "on my usb drive", "in onedrive".
  */
 const MY_PLACE = new RegExp(
-  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:usb|external|[a-z])\s+drive)(?=[\s,;.?!']|$)`,
+  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:my|the|your)\s+)?[a-z]:)(?=[\s\\,;.?!']|$)`,
 );
 /**
  * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
@@ -316,24 +316,30 @@ const QUALIFIER = String.raw`(?:(?:latest|last|recent|old|new|onedrive|personal|
 const MY_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${QUALIFIER}(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?|(?:the|this|that)\s+(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder)`;
 /**
  * "my notes about …", "the documents folder for …", "my photos of …": what is in them, with no word for where; or words that read one of them ("check my usb drive …", "read my documents
- * folder and …").
+ * folder and …", "a summary of my clipboard history").
  */
 const MY_CONTENT = new RegExp(
-  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in))\s+${MY_OBJECT}`,
+  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}`,
 );
+/** Where another request may follow a web search: a comma, or "and" or "then" before a verb or a question. */
+const THEN_ASKS =
+  /\s*[,;]\s*|\s+(?:and\s+then|and|then|after\s+that)\s+(?=(?:check|read|find|search|look|tell|show|list|open|summari[sz]e|compare|copy|move|send|e-?mail|explain|analy[sz]e|review|scan|translate|give|get|what|which|who|where|when|how|why|is|are|do|does|did)\b)/;
 
 /**
- * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). One that
- * begins by naming the web ("search the web for …") is the web's, as a search of this PC is told apart.
+ * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). A web
+ * search ("search the web for …") is the web's, as a search of this PC is told apart, but not what is asked after it.
  */
 function asksAboutMine(plain: string): boolean {
   return plain
     .split(NEXT_CLAUSE)
+    .flatMap((clause) =>
+      WEB_FIRST.test(clause.trim()) ? clause.trim().split(THEN_ASKS).slice(1) : [clause],
+    )
     .some(
-      (clause) =>
-        (MY_PLACE.test(clause) || MY_CONTENT.test(clause)) &&
-        !WEB_FIRST.test(clause.trim()) &&
-        !HELP.some((help) => help.test(clause.trim())),
+      (step) =>
+        (MY_PLACE.test(step) || MY_CONTENT.test(step)) &&
+        !WEB_FIRST.test(step.trim()) &&
+        !HELP.some((help) => help.test(step.trim())),
     );
 }
 
