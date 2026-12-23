@@ -27,9 +27,10 @@ interface Options {
   answer?: string;
   finish?: 'stop' | 'length';
   autoAnswer?: 'approved' | 'declined' | null;
-  /** What happens as the window comes forward, or while the model rewrites. */
+  /** What happens as the window comes forward, or while the model rewrites, or while the keys wait to be let go of. */
   onActivate?: (settings: Settings) => void;
   onModel?: (settings: Settings) => void;
+  onKeys?: () => void;
   /** What Windows makes of the keys of a paste. */
   keys?: 'refused';
 }
@@ -53,6 +54,8 @@ async function pc(
     own: false,
   };
   const pasted: string[] = [];
+  /** What the writing and the paste told the audit log: a note that says it is private is written there without words. */
+  const notes: Array<{ phase: string; private?: boolean }> = [];
   /** Whether a private session is on. */
   let privately = false;
   let id = 0;
@@ -80,7 +83,10 @@ async function pc(
           yield { type: 'done', reason: options.finish ?? 'stop' } as const;
         },
       },
-      audit: () => true,
+      audit: (note) => {
+        notes.push(note);
+        return true;
+      },
     },
     transfer: {
       windows: {
@@ -95,6 +101,7 @@ async function pc(
         blocksInput: () => false,
       },
       pasteKeys: (guard) => {
+        options.onKeys?.();
         if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' } as const);
         pasted.push(clipboard.content);
         return Promise.resolve(
@@ -106,7 +113,10 @@ async function pc(
       copyKeys: () => Promise.resolve({ status: 'ok' } as const),
       programsOfName: () => [],
       mayPaste: pasteRules({ guardian: () => settings.guardian }),
-      audit: () => true,
+      audit: (note) => {
+        notes.push(note);
+        return true;
+      },
     },
   });
   hive.refresh();
@@ -151,7 +161,14 @@ async function pc(
     // As app.ts does when a session ends.
     if (!on) hive.endPrivateSession(built.queen.manager.overview());
   };
-  return { ...built, hive, clipboard, pasted, ask, told, asked, outside, privateSession };
+  return { ...built, hive, clipboard, pasted, notes, ask, told, asked, outside, privateSession };
+}
+
+/** The request is changed in a private session, which then ends, while a step of the task runs. */
+function changedInPrivate(world: Awaited<ReturnType<typeof pc>>): void {
+  world.privateSession(true);
+  world.queen.manager.amend(world.queen.manager.current()?.id ?? '', 'the other notepad');
+  world.privateSession(false);
 }
 
 const turn = (name: string, args: unknown, id: string) => [call(name, args, id), done];
@@ -441,18 +458,30 @@ describe('the clipboard tools of the Queen', () => {
     expect(world.told()[0]).toContain('The private session ended');
   });
 
-  it('pastes nothing when the request is changed in private and the session ends while the window comes forward (c-cor 073628 F1)', async () => {
-    const world = await pc([turn('paste_clipboard', { app: 'notepad' }, 'c1'), last], {
-      // The window comes forward only once the task runs, when the world is there.
-      onActivate: () => {
-        world.privateSession(true);
-        world.queen.manager.amend(world.queen.manager.current()?.id ?? '', 'the other notepad');
-        world.privateSession(false);
-      },
-    });
+  it.each(['as the window comes forward', 'while the keys wait'])(
+    'pastes nothing when the request is changed in private and the session ends %s (c-cor 073628 F1, c-adv 074147 F1)',
+    async (when) => {
+      const change = (): void => changedInPrivate(world);
+      const world: Awaited<ReturnType<typeof pc>> = await pc(
+        [turn('paste_clipboard', { app: 'notepad' }, 'c1'), last],
+        when === 'while the keys wait' ? { onKeys: change } : { onActivate: change },
+      );
+      await world.ask();
+      expect(world.pasted).toEqual([]);
+      expect(world.told()[0]).toContain('The private session ended');
+      // What is noted of it from then on has no words.
+      expect(world.notes.at(-1)).toMatchObject({ phase: 'end', private: true });
+    },
+  );
+
+  it('notes a rewrite without words once its task turned private while the model worked (c-adv 074147 F2)', async () => {
+    const world: Awaited<ReturnType<typeof pc>> = await pc(
+      [turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last],
+      { onModel: () => changedInPrivate(world) },
+    );
     await world.ask();
-    expect(world.pasted).toEqual([]);
-    expect(world.told()[0]).toContain('The private session ended');
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.notes.at(-1)).toMatchObject({ phase: 'end', private: true });
   });
 
   it('refuses a task that began in a session which ended before its first look at the tools, though another has begun (c-sec 073559 F1)', async () => {

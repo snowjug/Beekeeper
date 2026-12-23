@@ -70,8 +70,9 @@ const rewriteArgs = z
     }
   });
 
-/** Whether the private session that a step was asked in is over (never for a task that is not private). */
+/** How a step was asked: whether its task is private now, and whether the private session that it was asked in is over (never for a task that is not private). */
 interface Asked {
+  privately: () => boolean;
   over: () => boolean;
 }
 interface ListSlots extends Asked {
@@ -189,10 +190,10 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       expired.delete(task);
     }
   };
-  const sessionOver = (ctx: ToolContext): (() => boolean) => {
+  const askedIn = (ctx: ToolContext): Asked => {
     const task = ctx.taskId ?? 'task';
-    const isPrivateTask = ctx.isPrivate ?? (() => false);
-    return () => isPrivateTask() && (expired.has(task) || !deps.isPrivate());
+    const privately = ctx.isPrivate ?? (() => false);
+    return { privately, over: () => privately() && (expired.has(task) || !deps.isPrivate()) };
   };
 
   /** The ids of the items in the order in which each task was told of them. */
@@ -308,15 +309,15 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       'List what the user copied lately, newest first after the pinned items: for each its number, kind, length, the program it came from and its age. The text is never shown to you. Use the numbers with copy_clipboard_item, paste_clipboard and rewrite_clipboard.',
     args: listArgs,
     plan: (args, ctx) => {
-      const over = sessionOver(ctx);
-      if (over()) return ENDED;
+      const when = askedIn(ctx);
+      if (when.over()) return ENDED;
       return {
         ok: true,
         command: 'tools-clipboard-list',
         slots: {
           ...(args.kind === undefined ? {} : { kind: args.kind }),
           task: ctx.taskId ?? 'task',
-          over,
+          ...when,
         } satisfies ListSlots,
         gate: {
           kind: 'clipboard.read',
@@ -334,14 +335,14 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       'Put an item of the list of list_clipboard_history back on the clipboard. You are not shown its text.',
     args: copyArgs,
     plan: ({ item }, ctx) => {
-      const over = sessionOver(ctx);
-      if (over()) return ENDED;
+      const when = askedIn(ctx);
+      if (when.over()) return ENDED;
       const found = named(ctx.taskId ?? 'task', item);
       if (!found.ok) return found;
       return {
         ok: true,
         command: 'tools-clipboard-copy',
-        slots: { id: found.item.id, number: item, over } satisfies CopySlots,
+        slots: { id: found.item.id, number: item, ...when } satisfies CopySlots,
         gate: {
           kind: 'clipboard.put',
           summary: `Put item ${String(item)} of the clipboard list on your clipboard`,
@@ -360,8 +361,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     args: pasteArgs,
     ready: loaded,
     plan: ({ app, item }, ctx) => {
-      const over = sessionOver(ctx);
-      if (over()) return ENDED;
+      const when = askedIn(ctx);
+      if (when.over()) return ENDED;
       const found = wanted(ctx.taskId ?? 'task', item);
       if (!found.ok) return found;
       const said = isBrowser(app) ? [BROWSER_WARNING] : [];
@@ -374,7 +375,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           said,
-          over,
+          ...when,
         } satisfies PasteSlots,
         gate: {
           kind: 'clipboard.transfer',
@@ -395,8 +396,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     args: rewriteArgs,
     ready: loaded,
     plan: (args, ctx) => {
-      const over = sessionOver(ctx);
-      if (over()) return ENDED;
+      const when = askedIn(ctx);
+      if (when.over()) return ENDED;
       const found = wanted(ctx.taskId ?? 'task', args.item);
       if (!found.ok) return found;
       const { task, verb } = writingTaskOf(args);
@@ -408,7 +409,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           replaces: found.replaces,
-          over,
+          ...when,
         } satisfies RewriteSlots,
         gate: {
           kind: 'clipboard.put',
@@ -516,7 +517,10 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         const held = ctx.holdEffect?.(ctx.signal);
         let done: Awaited<ReturnType<typeof transfer.run>>;
         try {
-          done = await transfer.run(prepared, held?.signal ?? ctx.signal, mayPaste);
+          done = await transfer.run(prepared, held?.signal ?? ctx.signal, {
+            allowed: mayPaste,
+            privately: asked.privately,
+          });
         } finally {
           held?.release();
         }
@@ -588,7 +592,11 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         const held = ctx.holdEffect?.(ctx.signal);
         const signal = held?.signal ?? ctx.signal;
         try {
-          const written = await writing.run(ready.prepared, signal);
+          const written = await writing.run(
+            ready.prepared,
+            signal,
+            (slots as RewriteSlots).privately,
+          );
           if (!written.ok) return failed(writingRefusalCard(ctx, written));
           if (written.cutAnswer) {
             return notWritten(ctx, 'The answer was cut short', 'So it was not copied.');

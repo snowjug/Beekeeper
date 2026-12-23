@@ -115,7 +115,12 @@ export interface ClipboardWriting {
     /** Only a model on this PC may be asked, whatever Settings allows. */
     options?: { localOnly?: boolean },
   ): Promise<{ ok: true; prepared: PreparedWriting } | Refused>;
-  run(prepared: PreparedWriting, signal: AbortSignal): Promise<Written | Refused>;
+  /** `privately` says whether the task that asked is private by now: each note is made without words once it is. */
+  run(
+    prepared: PreparedWriting,
+    signal: AbortSignal,
+    privately?: () => boolean,
+  ): Promise<Written | Refused>;
   endPrivateSession(): void;
 }
 
@@ -240,7 +245,7 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
       };
     },
 
-    async run(prepared, signal) {
+    async run(prepared, signal, privately) {
       if (!deps.enabled()) return refused('off');
       if (privateSessionOver(prepared)) return refused('session-ended');
       const { model, task, text, source } = prepared;
@@ -265,7 +270,7 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
             model: model.model,
             chars: text.length,
             ...(ok === undefined ? {} : { ok }),
-            ...(prepared.private ? { private: true } : {}),
+            ...(prepared.private || privately?.() === true ? { private: true } : {}),
           });
         } catch {
           return false;
