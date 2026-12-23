@@ -36,8 +36,8 @@ export interface DoctorHandlerDeps {
 
 export interface DoctorHandlers {
   /**
-   * What the check under way, or the last one, may hold has been deleted or may no longer be shown (a switch of the doctor turned, a private session began or ended): a page that asks
-   * for it later is given nothing of it. A check goes on when its page is left or its window closed.
+   * What the check under way, or the last one, may hold has been deleted or may no longer be shown (a switch of the doctor turned, a private session began or ended): neither the page
+   * that asked for it nor one that asks later is given anything of it. A check goes on when its page is left or its window closed.
    */
   letGo(): void;
 }
@@ -106,7 +106,9 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
     running = mine;
     try {
       const result = await mine.result;
-      if (!mine.letGo) keep(result);
+      // What was let go of while it was read is not told to the one who asked for it either (c-sec 003626 F1).
+      if (mine.letGo) return { ok: false, reason: 'stopped' };
+      keep(result);
       return result;
     } finally {
       running = null;
