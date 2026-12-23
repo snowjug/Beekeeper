@@ -1643,6 +1643,9 @@ describe('a request for the Queen', () => {
     'read all of documents/photos',
     // c-sec 141035.
     'read only the documents/photos about acquisition-917',
+    // c-sec 145742, c-adv 150053.
+    'email the search report from documents/photos',
+    'read the files in the folder "desktop/mobile apps" about acquisition-917',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2203,6 +2206,20 @@ describe('a request for the Queen', () => {
     'read just my documents/photos',
     'read the report about the acquisition in documents/photos',
     'copy the files for tax season and the receipts from documents/photos',
+    // c-cor 142037: a request after a literal's path, and an import quoted by hand.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in documents/photos'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x, %userprofile%\\secret.txt'",
+    'why does this fail: C:\\work\\x.ts(1,1): error TS2345: \'import("D:\\Private\\payroll.csv")\'',
+    // c-sec 145742, c-adv 150053: no word between hides a folder, and one called a folder is no software.
+    'read about the secret project in documents/photos',
+    'search the web for weather read about the deal in documents/photos',
+    'email the search report from documents/photos',
+    'copy the invoices then documents/photos to the accountant',
+    'forward the google backup from documents/photos',
+    'show how documents/photos of the merger are filed',
+    'show the difference in documents/photos of the two contracts',
+    'read the files in the folder "desktop/mobile apps" about acquisition-917',
+    'read the search results in documents/photos about acquisition-917',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2335,6 +2352,14 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\My Documents\\a.py", line 3, in <module>\n    main()\nKeyError: \'x\'',
     // c-cor 133239 F3: a loop that awaits.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 3, in main\n    async for row in d:\nTypeError: \'async for\' requires an object with __aiter__ method, got list',
+    // c-cor 142037 F3: the expected path named after a word.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == "expected d:\\data\\input.csv"\nAssertionError',
+    // c-adv 150053 F3: a loop with its body or a comment on the same line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d: pass\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # every row\nTypeError: \'NoneType\' object is not iterable',
+    // Talk of a pair just before it is no folder.
+    'show me the difference between music/videos',
+    'show me how to organize music/videos',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2364,6 +2389,9 @@ describe('a request for the Queen', () => {
     'search google for open source desktop/web frameworks',
     'search google for read about desktop/web',
     'search google for new features to share in desktop/mobile apps',
+    // c-adv 150053 F4: a topic said with more words.
+    'search google for where to read more about desktop/web',
+    'search google for articles to read more about music/videos',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
@@ -2747,6 +2775,11 @@ describe('a request for the Queen', () => {
       ['and then we went to the market', true, 'status'],
       ['I told him it was fine', true, 'status'],
       ['who wrote hamlet', true, 'answer'],
+      ['um who wrote hamlet', true, 'answer'],
+      ['I need help understanding recursion', true, 'answer'],
+      ['I would like you to explain gravity', true, 'answer'],
+      ['Hey Bee Keeper, why is the sky blue', true, 'answer'],
+      ['just tell me a joke', true, 'answer'],
       ['tell me a joke', true, 'answer'],
       ['hamlet was written by whom?', true, 'answer'],
       ['and then we went to the market', false, 'answer'],
@@ -2764,6 +2797,20 @@ describe('a request for the Queen', () => {
       },
     );
 
+    it.each([
+      ['read-only mode', { readOnly: true }],
+      ['questions kept on this PC', { localOnly: true }],
+    ])(
+      'shows the words of talk after a wake with no Search button, and says nothing, with %s',
+      async (_mode, options) => {
+        const { service } = setup({ ...options, takeWake: () => true });
+        const result = await service.submit('we went to the market', 'voice');
+        expect(result.speech).toBeUndefined();
+        expect(result.cards).toMatchObject([{ kind: 'status', title: '“we went to the market”' }]);
+        expect(result.cards[0]).not.toHaveProperty('actions');
+      },
+    );
+
     // What the bar asks before it takes a spoken answer such as "Subscribe" for noise.
     it('says that an answer is awaited while a command has asked for one', async () => {
       const { service } = setup();
@@ -2772,6 +2819,17 @@ describe('a request for the Queen', () => {
       expect(service.awaitsAnswer()).toBe(true);
       await service.submit('buy milk', 'voice');
       expect(service.awaitsAnswer()).toBe(false);
+    });
+
+    it('saves an answer of politeness only as the note that was asked for, and sends it nowhere', async () => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+      });
+      await service.submit('take a note', 'voice');
+      await service.submit('Thank you.', 'voice');
+      expect(effects).toContain('notes.add');
+      expect(stream).not.toHaveBeenCalled();
     });
 
     it('asks before it begins a task, and begins it after the yes', async () => {

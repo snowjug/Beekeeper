@@ -14,8 +14,15 @@ export class FakeBarWindow {
   readonly focus = vi.fn(() => {
     this.focused = true;
   });
-  readonly setBounds = vi.fn();
+  bounds = { x: 0, y: 0, width: 0, height: 0 };
+  readonly setBounds = vi.fn((bounds: { x: number; y: number; width: number; height: number }) => {
+    this.bounds = bounds;
+  });
   readonly setAlwaysOnTop = vi.fn();
+
+  getBounds(): { x: number; y: number; width: number; height: number } {
+    return this.bounds;
+  }
 
   on(event: string, listener: () => void): this {
     this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);

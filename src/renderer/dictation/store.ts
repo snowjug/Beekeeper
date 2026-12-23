@@ -7,7 +7,7 @@ export interface PillState {
   phase: DictationPhase;
   /** The microphone is still opening: words said now would not be heard. */
   preparing: boolean;
-  /** The speaker has said something: the waveform replaces the "speak now" prompt. */
+  /** The speaker has said something: the waveform appears. */
   speaking: boolean;
   language: DictationStart['language'];
   hotkey: string | null;

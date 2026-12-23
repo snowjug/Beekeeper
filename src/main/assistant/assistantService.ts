@@ -143,12 +143,17 @@ const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or 
  * woke Beekeeper by mistake mostly does not: they begin as a question or a request, or end with a question mark.
  */
 const ASKS =
-  /^\W*(?:(?:please|hey|ok|okay|so|beekeeper)\W+)*(?:what|whats|who|whos|whom|whose|how|hows|why|when|where|which|is|are|am|was|were|can|could|would|will|should|do|does|did|has|have|tell|explain|write|give|show|help|find|make|translate|summarize|summarise|suggest|list|describe|compare|define|recommend|draft|create)\b|\?\W*$|क्या|कौन|कैसे|कब|कहाँ|कहां|क्यों|बताओ|बताइए|बता दो|\b(?:kya|kaise|kab|kahan|kyu|kyun|batao)\b/i;
+  /^\W*(?:(?:please|hey|ok|okay|so|beekeeper)\W+)*(?:what|whats|who|whos|whom|whose|how|hows|why|when|where|which|is|are|am|was|were|can|could|would|will|should|do|does|did|has|have|tell|explain|write|give|show|help|find|make|translate|summarize|summarise|suggest|list|describe|compare|define|recommend|draft|create|i wonder|i(?:'d| would)? (?:like to know|want to know|need help))\b|\?\W*$|क्या|कौन|कैसे|कब|कहाँ|कहां|क्यों|बताओ|बताइए|बता दो|\b(?:kya|kaise|kab|kahan|kyu|kyun|batao)\b/i;
 
 /** The words as the commands may read them: as said, and as the Hindi pipeline rewrites them. */
 function readings(text: string): string[] {
   const spoken = normalizeUtterance(text);
   return (spoken.changed ? [text, spoken.text] : [text]).map((said) => normalizeInput(said).text);
+}
+
+/** Whether the words ask for something (`ASKS`), as they were heard or as the commands read them: a leading "um" or "just" is no part of a question. */
+function asksSomething(text: string): boolean {
+  return ASKS.test(text) || readings(text).some((read) => ASKS.test(read));
 }
 
 /**
@@ -991,11 +996,14 @@ export class AssistantService {
     // The user's own things: no model and no browser is given the words, and the answer says so.
     const own = readings(text).find((read) => keepsWords(read));
     if (own !== undefined) return webSearchFallback(own, context);
+    // A television can wake the bar: right after the wake word, words that ask nothing go to no model and are only shown, with a button to search for them where a search is let.
+    if (woken && !asksSomething(text)) {
+      return heardFallback(text, context, !(settings.ai.localOnly || settings.guardian.readOnly));
+    }
     const streamer = this.deps.streamer;
     // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
     // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.
-    // A television can wake the bar: right after the wake word, words that ask nothing go to no model.
-    if (streamer?.isConfigured() && !(woken && !ASKS.test(text))) {
+    if (streamer?.isConfigured()) {
       const cardId = this.deps.newId();
       const card: AnswerCard = {
         kind: 'answer',

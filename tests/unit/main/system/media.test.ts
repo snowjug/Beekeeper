@@ -25,7 +25,7 @@ describe('the media controls', () => {
     ['previous', 0xb1],
   ] as const)('presses and lets go of the %s key, as an extended key', async (action, vk) => {
     const { api, sent, run } = media();
-    expect(await api.controlMedia(action)).toBe(true);
+    expect(await api.controlMedia(action)).toBe('done');
     expect(sent).toHaveLength(1);
     expect(eventsOf(sent[0]!.inputs)).toEqual([
       { vk, flags: 1 },
@@ -38,14 +38,20 @@ describe('the media controls', () => {
     'asks the media session to %s, and presses no key, which would only toggle',
     async (action) => {
       const { api, run, sent } = media();
-      expect(await api.controlMedia(action)).toBe(true);
+      expect(await api.controlMedia(action)).toBe('done');
       expect(run).toHaveBeenCalledWith('media-session', { Action: action }, {});
       expect(sent).toEqual([]);
-      expect(await media('win32', { done: false }).api.controlMedia(action)).toBe(false);
+      const none = media('win32', { done: false, reason: 'none' });
+      expect(await none.api.controlMedia(action)).toBe('nothing');
+      expect(await media('win32', { done: false }).api.controlMedia(action)).toBe('refused');
     },
   );
 
-  it('says so when Windows takes no key, and does nothing after a stop or on another system', async () => {
+  it('lets go of a key that Windows took only the press of, and does nothing after a stop or on another system', async () => {
+    const half = media('win32', null, 1);
+    await expect(half.api.controlMedia('next')).rejects.toThrow('did not take');
+    expect(half.sent).toHaveLength(2);
+    expect(eventsOf(half.sent[1]!.inputs)).toEqual([{ vk: 0xb0, flags: 3 }]);
     await expect(media('win32', null, 0).api.controlMedia('next')).rejects.toThrow('did not take');
 
     const { api, run, sent } = media();

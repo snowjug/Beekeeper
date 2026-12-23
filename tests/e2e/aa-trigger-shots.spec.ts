@@ -17,28 +17,42 @@ const GREY = '#6b6b6b';
 test.skip(process.platform !== 'win32' && !process.env['BEEKEEPER_SHOTS'], 'Windows screen.');
 
 /**
+ * On Windows a forced scale factor zooms the pages but takes the sizes of windows, which are in points, as pixels. A real
+ * scale factor gives a window this many pixels per point; elsewhere the forced one does too.
+ */
+const pixelsPerPoint = (scale: number): number => (process.platform === 'win32' ? scale : 1);
+
+/**
  * A plain window over the whole screen, so that what Beekeeper draws is all that differs between two pictures. It reaches a
  * little past the screen: at 200% its own edge left the first column of pixels lighter than the rest.
  */
-async function plainBackground(app: ElectronApplication): Promise<void> {
-  await app.evaluate(async ({ BrowserWindow, screen }, colour) => {
-    const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
-    const bounds = { x: x - 8, y: y - 8, width: width + 16, height: height + 16 };
-    const back = new BrowserWindow({
-      ...bounds,
-      frame: false,
-      show: false,
-      skipTaskbar: true,
-      focusable: false,
-      enableLargerThanScreen: true,
-      backgroundColor: colour,
-    });
-    await back.loadURL(
-      `data:text/html,${encodeURIComponent(`<body style="margin:0;background:${colour}">`)}`,
-    );
-    back.setBounds(bounds);
-    back.showInactive();
-  }, GREY);
+async function plainBackground(app: ElectronApplication, factor = 1): Promise<void> {
+  await app.evaluate(
+    async ({ BrowserWindow, screen }, { colour, times }) => {
+      const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+      const bounds = {
+        x: x - 8,
+        y: y - 8,
+        width: Math.ceil((width + 16) * times),
+        height: Math.ceil((height + 16) * times),
+      };
+      const back = new BrowserWindow({
+        ...bounds,
+        frame: false,
+        show: false,
+        skipTaskbar: true,
+        focusable: false,
+        enableLargerThanScreen: true,
+        backgroundColor: colour,
+      });
+      await back.loadURL(
+        `data:text/html,${encodeURIComponent(`<body style="margin:0;background:${colour}">`)}`,
+      );
+      back.setBounds(bounds);
+      back.showInactive();
+    },
+    { colour: GREY, times: factor },
+  );
   await new Promise((done) => setTimeout(done, 500));
 }
 
@@ -123,7 +137,8 @@ for (const scale of [1, 1.5, 2]) {
     try {
       const { app } = launched;
       const [before, after] = [`glow-${scale * 100}-before`, `glow-${scale * 100}`];
-      await plainBackground(app);
+      const times = pixelsPerPoint(scale);
+      await plainBackground(app, times);
       await picture(app, before);
       await app.evaluate(({ screen }) => {
         const hooks = globalThis as unknown as {
@@ -131,19 +146,31 @@ for (const scale of [1, 1.5, 2]) {
         };
         hooks.__beekeeper.ctx.edgeGlow.show(screen.getPrimaryDisplay());
       });
-      await new Promise((done) => setTimeout(done, 2000));
+      await new Promise((done) => setTimeout(done, 1500));
+      // The size that the app gave its window, in the pixels that a real scale factor would give it: a window that the
+      // app made too small stays too small.
+      await app.evaluate(({ BrowserWindow }, factor) => {
+        const glow = BrowserWindow.getAllWindows().find((window) =>
+          window.webContents.getURL().includes('/edge-glow/'),
+        )!;
+        const { x, y, width, height } = glow.getBounds();
+        glow.setBounds({
+          x,
+          y,
+          width: Math.ceil(width * factor),
+          height: Math.ceil(height * factor),
+        });
+      }, times);
+      await new Promise((done) => setTimeout(done, 1000));
       await picture(app, after);
 
-      // The window as it is drawn: the light runs along its top and left edges. A forced scale factor zooms the page,
-      // but Windows sizes the window with the same numbers as pixels, so it then covers only a part of the screen.
+      // The light runs along the whole of the screen: its top and left edges, and it reaches the right and bottom ones.
       const shown = await pictureSize(app, after);
       const along = async (points: Array<[number, number]>) =>
         litLength(await changes(app, before, after, points));
       const width = await along(Array.from({ length: shown.width }, (_, x) => [x, 1]));
       const height = await along(Array.from({ length: shown.height }, (_, y) => [1, y]));
-      if (scale === 1) expect({ width, height }).toEqual(shown);
-      expect(width).toBeGreaterThan(shown.width / 3);
-      expect(height).toBeGreaterThan(shown.height / 3);
+      expect({ width, height }).toEqual(shown);
 
       const [middleX, middleY] = [Math.round(width / 2), Math.round(height / 2)];
       const [right, bottom, centre] = await changes(app, before, after, [
@@ -154,7 +181,7 @@ for (const scale of [1, 1.5, 2]) {
       expect(right).toBeGreaterThan(40);
       expect(bottom).toBeGreaterThan(40);
       expect(centre).toBeLessThan(8);
-      // A line into the window from the left edge, past where the light ends.
+      // A line into the screen from the left edge, past where the light ends.
       const inward = Array.from({ length: Math.floor(width / 3) }, (_, x) => [x, middleY] as const);
       const line = await changes(app, before, after, inward);
       // A box has a step where its edge is; a soft light only fades, from the very first pixel on.
@@ -231,6 +258,36 @@ for (const theme of ['dark', 'light'] as const) {
       await picture(app, `listening-${theme}`);
       await expect(page.getByTestId('transcript')).toBeVisible({ timeout: 30_000 });
       await picture(app, `listening-${theme}-words`);
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test(`the dictation pill, ${theme}`, async () => {
+    const launched = await launchApp({
+      settings: { general: { theme }, dictation: { silenceSeconds: 8 } },
+      fakeMic: speechWav('hello world', 1500),
+    });
+    try {
+      const { app } = launched;
+      await plainBackground(app);
+      await app.evaluate(() => {
+        const hooks = globalThis as unknown as {
+          __beekeeper: { features: { dictation: { toggle: (source: string) => void } } };
+        };
+        hooks.__beekeeper.features.dictation.toggle('hotkey');
+      });
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (window) => window.webContents.getURL().includes('/dictation/') && window.isVisible(),
+            ),
+          ),
+        )
+        .toBe(true);
+      await new Promise((done) => setTimeout(done, 2500));
+      await picture(app, `dictation-${theme}`);
     } finally {
       await launched.close();
     }

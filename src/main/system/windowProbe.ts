@@ -125,6 +125,8 @@ const WS_EX_LAYERED = 0x80000;
 const WS_EX_TOPMOST = 0x8;
 const DWMWA_EXTENDED_FRAME_BOUNDS = 9;
 const DWMWA_CLOAKED = 14;
+/** What DWMWA_CLOAKED says of a window that the shell hides, as it hides the windows of another virtual desktop. */
+const DWM_CLOAKED_SHELL = 2;
 const PROCESS_QUERY_LIMITED_INFORMATION = 0x1000;
 export const MAX_TITLE_CHARS = 300;
 const MAX_PATH_CHARS = 1024;
@@ -351,6 +353,15 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
     return true;
   };
 
+  /** Whether the shell hides a window: it is on another virtual desktop. */
+  const onAnotherDesktop = (handle: number): boolean => {
+    const cloaked = Buffer.alloc(4);
+    return (
+      win32.dwmGetWindowAttribute(handle, DWMWA_CLOAKED, cloaked, 4) === 0 &&
+      (cloaked.readUInt32LE(0) & DWM_CLOAKED_SHELL) !== 0
+    );
+  };
+
   /** The window in front, as the keys have it now: null when none has them or when it cannot be told. The calls of Windows are made at once, with nothing awaited. */
   const frontNow = (): ProbedWindow | null => {
     try {
@@ -404,7 +415,9 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
           if (!shown(handle)) {
             // One that cannot be told is left out: unlike a list of what is on the screen, this is no list to trust or to distrust, it only tells what a program put away.
             const window = inspect(handle, known, ownImages, wanted);
-            if (window !== null && window !== 'none') found.push(window);
+            if (window !== null && window !== 'none') {
+              found.push(onAnotherDesktop(handle) ? { ...window, otherDesktop: true } : window);
+            }
           }
           handle = win32.getWindow(handle, GW_HWNDNEXT);
         }
@@ -421,7 +434,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
 
     foregroundNow: frontNow,
 
-    activate(window, signal) {
+    activate(window, signal, stillThere) {
       try {
         // A task that was stopped gives the keys to no window, however late the question reaches Windows.
         if (signal.aborted) return Promise.resolve(false);
@@ -433,6 +446,8 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
         if (now === null || now.pid !== window.pid || now.app !== window.app) {
           return Promise.resolve(false);
         }
+        // What else tells the caller's window from another is asked last, after every wait.
+        if (stillThere !== undefined && !stillThere()) return Promise.resolve(false);
         win32.setForegroundWindow(handle);
         // Windows may say yes and leave the keys where they were (the process that asks is not the one that has them):
         // what counts is the window that has them now.
@@ -513,7 +528,8 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
       }
       return loaded.foregroundNow?.() ?? null;
     },
-    activate: async (window, signal) => (await probe()).activate(window, signal),
+    activate: async (window, signal, stillThere) =>
+      (await probe()).activate(window, signal, stillThere),
     program: async (pid, signal, since) => (await probe()).program?.(pid, signal, since) ?? null,
   };
 }

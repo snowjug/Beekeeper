@@ -121,12 +121,13 @@ describe('toolbar buttons', () => {
     });
     await harness.user.click(screen.getByRole('button', { name: 'Scroll capture' }));
     expect(harness.inputsOf('studio:scroll')).toEqual([{ sessionId: 'session-1' }]);
-    expect(await inToasts().findByText('Nothing to scroll')).toBeInTheDocument();
+    expect(await screen.findByTestId('studio-note')).toHaveTextContent('Nothing to scroll');
 
     await act(() =>
       harness.controller.onSession(makeSession({ id: 'session-2', scrollable: false })),
     );
     expect(screen.queryByRole('button', { name: 'Scroll capture' })).not.toBeInTheDocument();
+    expect(screen.queryByTestId('studio-note')).not.toBeInTheDocument();
   });
 
   it('Edit opens the editor', async () => {

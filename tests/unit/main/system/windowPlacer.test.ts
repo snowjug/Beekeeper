@@ -1939,6 +1939,13 @@ describe('the assistant bar, while a window is changed in a way that gives it th
     ]);
   });
 
+  // "Switch to" goes to the window: a bar that was held would take the keys back a moment later (c-cor 133119 F1).
+  it('is not held for a window that is unminimized to be gone to', async () => {
+    const { placer, log } = barScene({ window: { show: SW_SHOWMINIMIZED } });
+    expect(await placer.place(KEY, { state: 'unminimize' }, signal)).toMatchObject({ ok: true });
+    expect(log).toEqual(['showWindowAsync']);
+  });
+
   it('is held for the restore of a window that is put in a place, and not for the putting of it', async () => {
     const { placer, log } = barScene({ window: { show: SW_SHOWMAXIMIZED } });
     expect(await placer.place(KEY, { rect: LEFT_HALF }, signal)).toMatchObject({ ok: true });

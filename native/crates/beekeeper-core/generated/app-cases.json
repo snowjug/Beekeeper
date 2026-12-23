@@ -1,0 +1,1685 @@
+{
+  "apps": [
+    [
+      "Notepad",
+      "builtin",
+      "notepad.exe",
+      false
+    ],
+    [
+      "Calculator",
+      "builtin",
+      "calc.exe",
+      false
+    ],
+    [
+      "File Explorer",
+      "builtin",
+      "explorer.exe",
+      false
+    ],
+    [
+      "Task Manager",
+      "builtin",
+      "taskmgr.exe",
+      false
+    ],
+    [
+      "Settings",
+      "builtin",
+      "ms-settings:",
+      false
+    ],
+    [
+      "Paint",
+      "builtin",
+      "mspaint.exe",
+      false
+    ],
+    [
+      "Snipping Tool",
+      "builtin",
+      "snippingtool.exe",
+      false
+    ],
+    [
+      "Command Prompt",
+      "builtin",
+      "cmd.exe",
+      false
+    ],
+    [
+      "Windows PowerShell",
+      "builtin",
+      "powershell.exe",
+      false
+    ],
+    [
+      "Control Panel",
+      "builtin",
+      "control.exe",
+      false
+    ],
+    [
+      "Device Manager",
+      "builtin",
+      "devmgmt.msc",
+      false
+    ],
+    [
+      "Registry Editor",
+      "builtin",
+      "regedit.exe",
+      false
+    ],
+    [
+      "System Information",
+      "builtin",
+      "msinfo32.exe",
+      false
+    ],
+    [
+      "Resource Monitor",
+      "builtin",
+      "resmon.exe",
+      false
+    ],
+    [
+      "Remote Desktop Connection",
+      "builtin",
+      "mstsc.exe",
+      false
+    ],
+    [
+      "Disk Cleanup",
+      "builtin",
+      "cleanmgr.exe",
+      false
+    ],
+    [
+      "On-Screen Keyboard",
+      "builtin",
+      "osk.exe",
+      false
+    ],
+    [
+      "Magnifier",
+      "builtin",
+      "magnify.exe",
+      false
+    ],
+    [
+      "Character Map",
+      "builtin",
+      "charmap.exe",
+      false
+    ],
+    [
+      "Event Viewer",
+      "builtin",
+      "eventvwr.msc",
+      false
+    ],
+    [
+      "Downloads",
+      "builtin",
+      "shell:Downloads",
+      false
+    ],
+    [
+      "Documents",
+      "builtin",
+      "shell:Personal",
+      false
+    ],
+    [
+      "Pictures",
+      "builtin",
+      "shell:My Pictures",
+      false
+    ],
+    [
+      "Desktop",
+      "builtin",
+      "shell:Desktop",
+      false
+    ],
+    [
+      "Music Folder",
+      "builtin",
+      "shell:My Music",
+      false
+    ],
+    [
+      "Videos Folder",
+      "builtin",
+      "shell:My Video",
+      false
+    ],
+    [
+      "This PC",
+      "builtin",
+      "shell:MyComputerFolder",
+      false
+    ],
+    [
+      "Recycle Bin",
+      "builtin",
+      "shell:RecycleBinFolder",
+      false
+    ],
+    [
+      "Google Chrome",
+      "shortcut",
+      "C:\\ProgramData\\Google Chrome.lnk",
+      true
+    ],
+    [
+      "Chrome Remote Desktop",
+      "shortcut",
+      "C:\\ProgramData\\Chrome Remote Desktop.lnk",
+      false
+    ],
+    [
+      "Microsoft Edge",
+      "shortcut",
+      "C:\\ProgramData\\Microsoft Edge.lnk",
+      false
+    ],
+    [
+      "Firefox",
+      "shortcut",
+      "C:\\ProgramData\\Firefox.lnk",
+      false
+    ],
+    [
+      "Brave",
+      "shortcut",
+      "C:\\ProgramData\\Brave.lnk",
+      false
+    ],
+    [
+      "Opera Browser",
+      "shortcut",
+      "C:\\ProgramData\\Opera Browser.lnk",
+      false
+    ],
+    [
+      "Visual Studio Code",
+      "shortcut",
+      "C:\\Users\\a\\Visual Studio Code.lnk",
+      false
+    ],
+    [
+      "Visual Studio 2022",
+      "shortcut",
+      "C:\\ProgramData\\Visual Studio 2022.lnk",
+      false
+    ],
+    [
+      "Visual Studio Installer",
+      "shortcut",
+      "C:\\ProgramData\\Visual Studio Installer.lnk",
+      false
+    ],
+    [
+      "Word",
+      "shortcut",
+      "C:\\ProgramData\\Word.lnk",
+      false
+    ],
+    [
+      "Excel",
+      "shortcut",
+      "C:\\ProgramData\\Excel.lnk",
+      false
+    ],
+    [
+      "PowerPoint",
+      "shortcut",
+      "C:\\ProgramData\\PowerPoint.lnk",
+      false
+    ],
+    [
+      "OneNote",
+      "shortcut",
+      "C:\\ProgramData\\OneNote.lnk",
+      false
+    ],
+    [
+      "Outlook (classic)",
+      "shortcut",
+      "C:\\ProgramData\\Outlook (classic).lnk",
+      false
+    ],
+    [
+      "Notepad++",
+      "shortcut",
+      "C:\\ProgramData\\Notepad++.lnk",
+      false
+    ],
+    [
+      "Spotify",
+      "shortcut",
+      "C:\\Users\\a\\Spotify.lnk",
+      false
+    ],
+    [
+      "VLC media player",
+      "shortcut",
+      "C:\\ProgramData\\VLC media player.lnk",
+      false
+    ],
+    [
+      "7-Zip File Manager",
+      "shortcut",
+      "C:\\ProgramData\\7-Zip File Manager.lnk",
+      false
+    ],
+    [
+      "Discord",
+      "shortcut",
+      "C:\\Users\\a\\Discord.lnk",
+      false
+    ],
+    [
+      "Steam",
+      "shortcut",
+      "C:\\ProgramData\\Steam.lnk",
+      false
+    ],
+    [
+      "Zoom Workplace",
+      "shortcut",
+      "C:\\Users\\a\\Zoom Workplace.lnk",
+      false
+    ],
+    [
+      "Slack",
+      "shortcut",
+      "C:\\Users\\a\\Slack.lnk",
+      false
+    ],
+    [
+      "OBS Studio (64bit)",
+      "shortcut",
+      "C:\\ProgramData\\OBS Studio (64bit).lnk",
+      false
+    ],
+    [
+      "WhatsApp",
+      "shortcut",
+      "C:\\Users\\a\\WhatsApp.lnk",
+      false
+    ],
+    [
+      "Telegram Desktop",
+      "shortcut",
+      "C:\\Users\\a\\Telegram Desktop.lnk",
+      false
+    ],
+    [
+      "GitHub Desktop",
+      "shortcut",
+      "C:\\Users\\a\\GitHub Desktop.lnk",
+      false
+    ],
+    [
+      "Git Bash",
+      "shortcut",
+      "C:\\ProgramData\\Git Bash.lnk",
+      false
+    ],
+    [
+      "Python 3.12 (64-bit)",
+      "shortcut",
+      "C:\\ProgramData\\Python 3.12 (64-bit).lnk",
+      false
+    ],
+    [
+      "IDLE (Python 3.12 64-bit)",
+      "shortcut",
+      "C:\\ProgramData\\IDLE (Python 3.12 64-bit).lnk",
+      false
+    ],
+    [
+      "Docker Desktop",
+      "shortcut",
+      "C:\\ProgramData\\Docker Desktop.lnk",
+      false
+    ],
+    [
+      "Postman",
+      "shortcut",
+      "C:\\Users\\a\\Postman.lnk",
+      false
+    ],
+    [
+      "Windows PowerShell ISE",
+      "shortcut",
+      "C:\\ProgramData\\Windows PowerShell ISE.lnk",
+      false
+    ],
+    [
+      "Node.js command prompt",
+      "shortcut",
+      "C:\\ProgramData\\Node.js command prompt.lnk",
+      false
+    ],
+    [
+      "Google Docs",
+      "shortcut",
+      "C:\\Users\\a\\Google Docs.lnk",
+      false
+    ],
+    [
+      "Microsoft Store",
+      "uwp",
+      "Microsoft.WindowsStore_8wekyb3d8bbwe!App",
+      false
+    ],
+    [
+      "Photos",
+      "uwp",
+      "Microsoft.Windows.Photos_8wekyb3d8bbwe!App",
+      false
+    ],
+    [
+      "Camera",
+      "uwp",
+      "Microsoft.WindowsCamera_8wekyb3d8bbwe!App",
+      false
+    ],
+    [
+      "Clock",
+      "uwp",
+      "Microsoft.WindowsAlarms_8wekyb3d8bbwe!App",
+      false
+    ],
+    [
+      "Terminal",
+      "uwp",
+      "Microsoft.WindowsTerminal_8wekyb3d8bbwe!App",
+      false
+    ],
+    [
+      "Microsoft Teams",
+      "uwp",
+      "MSTeams_8wekyb3d8bbwe!MSTeams",
+      false
+    ],
+    [
+      "Outlook (new)",
+      "uwp",
+      "Microsoft.OutlookForWindows_8wekyb3d8bbwe!Microsoft.OutlookforWindows",
+      false
+    ],
+    [
+      "Xbox",
+      "uwp",
+      "Microsoft.GamingApp_8wekyb3d8bbwe!Microsoft.Xbox.App",
+      false
+    ],
+    [
+      "Sticky Notes",
+      "uwp",
+      "Microsoft.MicrosoftStickyNotes_8wekyb3d8bbwe!App",
+      false
+    ],
+    [
+      "Media Player",
+      "uwp",
+      "Microsoft.ZuneMusic_8wekyb3d8bbwe!Microsoft.ZuneMusic",
+      false
+    ]
+  ],
+  "keys": [
+    [
+      "Visual Studio Code",
+      "visual studio code",
+      false
+    ],
+    [
+      "Notepad++",
+      "notepad plus plus",
+      false
+    ],
+    [
+      "C# Interactive",
+      "c sharp interactive",
+      false
+    ],
+    [
+      "AT&T Connect",
+      "at and t connect",
+      false
+    ],
+    [
+      "  Café  Zürich (x64) ",
+      "cafe zurich x64",
+      false
+    ],
+    [
+      "IDLE (Python 3.12 64-bit)",
+      "idle python 3 12 64 bit",
+      false
+    ],
+    [
+      "ｆｕｌｌ ｗｉｄｔｈ",
+      "full width",
+      false
+    ],
+    [
+      "ポケット",
+      "ポケット",
+      false
+    ],
+    [
+      "हिन्दी लेखक",
+      "हिन्दी लेखक",
+      false
+    ],
+    [
+      "Uninstall Spotify",
+      "uninstall spotify",
+      true
+    ],
+    [
+      "Spotify Uninstaller",
+      "spotify uninstaller",
+      true
+    ],
+    [
+      "Read Me",
+      "read me",
+      true
+    ],
+    [
+      "README",
+      "readme",
+      true
+    ],
+    [
+      "Node.js documentation",
+      "node js documentation",
+      true
+    ],
+    [
+      "Python 3.12 Manuals (64-bit)",
+      "python 3 12 manuals 64 bit",
+      true
+    ],
+    [
+      "Website",
+      "website",
+      true
+    ],
+    [
+      "Helper",
+      "helper",
+      false
+    ],
+    [
+      "Help and Support",
+      "help and support",
+      true
+    ],
+    [
+      "Licences",
+      "licences",
+      true
+    ],
+    [
+      "***",
+      "",
+      false
+    ]
+  ],
+  "queries": [
+    [
+      "notepad",
+      [
+        [
+          "notepad",
+          1
+        ],
+        [
+          "notepad plus plus",
+          0.9011764705882352
+        ]
+      ],
+      "launch",
+      "notepad"
+    ],
+    [
+      "note pad",
+      [
+        [
+          "notepad",
+          0.98
+        ],
+        [
+          "notepad plus plus",
+          0.8831529411764705
+        ]
+      ],
+      "launch",
+      "notepad"
+    ],
+    [
+      "notepad plus plus",
+      [
+        [
+          "notepad plus plus",
+          1
+        ],
+        [
+          "notepad",
+          0.8211764705882353
+        ]
+      ],
+      "launch",
+      "notepad plus plus"
+    ],
+    [
+      "calc",
+      [
+        [
+          "calculator",
+          0.98
+        ]
+      ],
+      "launch",
+      "calculator"
+    ],
+    [
+      "calculator",
+      [
+        [
+          "calculator",
+          1
+        ]
+      ],
+      "launch",
+      "calculator"
+    ],
+    [
+      "calculater",
+      [
+        [
+          "calculator",
+          0.9
+        ]
+      ],
+      "launch",
+      "calculator"
+    ],
+    [
+      "the calculator app",
+      [
+        [
+          "calculator",
+          1
+        ]
+      ],
+      "launch",
+      "calculator"
+    ],
+    [
+      "chrome",
+      [
+        [
+          "google chrome",
+          0.98
+        ],
+        [
+          "chrome remote desktop",
+          0.8885714285714286
+        ]
+      ],
+      "launch",
+      "google chrome"
+    ],
+    [
+      "google chrome",
+      [
+        [
+          "google chrome",
+          1
+        ],
+        [
+          "chrome remote desktop",
+          0.8708
+        ]
+      ],
+      "launch",
+      "google chrome"
+    ],
+    [
+      "chrom",
+      [
+        [
+          "google chrome",
+          0.98
+        ],
+        [
+          "chrome remote desktop",
+          0.8708
+        ]
+      ],
+      "launch",
+      "google chrome"
+    ],
+    [
+      "chorme",
+      [
+        [
+          "google chrome",
+          0.9
+        ],
+        [
+          "chrome remote desktop",
+          0.7997142857142857
+        ]
+      ],
+      "launch",
+      "google chrome"
+    ],
+    [
+      "crow",
+      [
+        [
+          "google chrome",
+          0.98
+        ],
+        [
+          "chrome remote desktop",
+          0.8708
+        ]
+      ],
+      "launch",
+      "google chrome"
+    ],
+    [
+      "chrome remote desktop",
+      [
+        [
+          "chrome remote desktop",
+          1
+        ],
+        [
+          "desktop",
+          0.8133333333333334
+        ]
+      ],
+      "launch",
+      "chrome remote desktop"
+    ],
+    [
+      "edge",
+      [
+        [
+          "microsoft edge",
+          0.98
+        ]
+      ],
+      "launch",
+      "microsoft edge"
+    ],
+    [
+      "microsoft edge",
+      [
+        [
+          "microsoft edge",
+          1
+        ],
+        [
+          "excel",
+          0.9
+        ]
+      ],
+      "launch",
+      "microsoft edge"
+    ],
+    [
+      "firefox",
+      [
+        [
+          "firefox",
+          1
+        ]
+      ],
+      "launch",
+      "firefox"
+    ],
+    [
+      "fire fox",
+      [
+        [
+          "firefox",
+          0.98
+        ]
+      ],
+      "launch",
+      "firefox"
+    ],
+    [
+      "brave",
+      [
+        [
+          "brave",
+          1
+        ]
+      ],
+      "launch",
+      "brave"
+    ],
+    [
+      "brave browser",
+      [
+        [
+          "brave",
+          1
+        ]
+      ],
+      "launch",
+      "brave"
+    ],
+    [
+      "opera",
+      [
+        [
+          "opera browser",
+          0.8984615384615384
+        ]
+      ],
+      "launch",
+      "opera browser"
+    ],
+    [
+      "vs code",
+      [
+        [
+          "visual studio code",
+          0.98
+        ]
+      ],
+      "launch",
+      "visual studio code"
+    ],
+    [
+      "vscode",
+      [
+        [
+          "visual studio code",
+          0.98
+        ]
+      ],
+      "launch",
+      "visual studio code"
+    ],
+    [
+      "code",
+      [
+        [
+          "visual studio code",
+          0.98
+        ]
+      ],
+      "launch",
+      "visual studio code"
+    ],
+    [
+      "visual studio",
+      [
+        [
+          "visual studio 2022",
+          0.9322222222222222
+        ],
+        [
+          "visual studio code",
+          0.9322222222222222
+        ],
+        [
+          "visual studio installer",
+          0.9165217391304348
+        ]
+      ],
+      "choose",
+      [
+        "visual studio 2022",
+        "visual studio code",
+        "visual studio installer"
+      ]
+    ],
+    [
+      "vis stu",
+      [
+        [
+          "visual studio 2022",
+          0.6875
+        ],
+        [
+          "visual studio code",
+          0.6875
+        ],
+        [
+          "visual studio installer",
+          0.6714285714285714
+        ]
+      ],
+      "choose",
+      [
+        "visual studio 2022",
+        "visual studio code",
+        "visual studio installer"
+      ]
+    ],
+    [
+      "visual studio installer",
+      [
+        [
+          "visual studio installer",
+          1
+        ]
+      ],
+      "launch",
+      "visual studio installer"
+    ],
+    [
+      "word",
+      [
+        [
+          "word",
+          1
+        ]
+      ],
+      "launch",
+      "word"
+    ],
+    [
+      "ms word",
+      [
+        [
+          "word",
+          0.98
+        ]
+      ],
+      "launch",
+      "word"
+    ],
+    [
+      "excel",
+      [
+        [
+          "excel",
+          1
+        ]
+      ],
+      "launch",
+      "excel"
+    ],
+    [
+      "exel",
+      [
+        [
+          "excel",
+          0.9
+        ]
+      ],
+      "launch",
+      "excel"
+    ],
+    [
+      "power point",
+      [
+        [
+          "powerpoint",
+          0.98
+        ]
+      ],
+      "launch",
+      "powerpoint"
+    ],
+    [
+      "powerpoint",
+      [
+        [
+          "powerpoint",
+          1
+        ]
+      ],
+      "launch",
+      "powerpoint"
+    ],
+    [
+      "ppt",
+      [
+        [
+          "powerpoint",
+          0.98
+        ]
+      ],
+      "launch",
+      "powerpoint"
+    ],
+    [
+      "one note",
+      [
+        [
+          "onenote",
+          0.98
+        ]
+      ],
+      "launch",
+      "onenote"
+    ],
+    [
+      "outlook",
+      [
+        [
+          "outlook new",
+          0.98
+        ],
+        [
+          "outlook classic",
+          0.9066666666666666
+        ]
+      ],
+      "launch",
+      "outlook new"
+    ],
+    [
+      "outlook web",
+      [
+        [
+          "outlook new",
+          0.8
+        ]
+      ],
+      "site",
+      "Outlook on the web"
+    ],
+    [
+      "teams",
+      [
+        [
+          "microsoft teams",
+          0.98
+        ]
+      ],
+      "launch",
+      "microsoft teams"
+    ],
+    [
+      "microsoft teams",
+      [
+        [
+          "microsoft teams",
+          1
+        ]
+      ],
+      "launch",
+      "microsoft teams"
+    ],
+    [
+      "spotify",
+      [
+        [
+          "spotify",
+          1
+        ]
+      ],
+      "launch",
+      "spotify"
+    ],
+    [
+      "spotfy",
+      [
+        [
+          "spotify",
+          0.9
+        ]
+      ],
+      "launch",
+      "spotify"
+    ],
+    [
+      "spotify music",
+      [
+        [
+          "spotify",
+          0.98
+        ]
+      ],
+      "launch",
+      "spotify"
+    ],
+    [
+      "vlc",
+      [
+        [
+          "vlc media player",
+          0.87875
+        ]
+      ],
+      "launch",
+      "vlc media player"
+    ],
+    [
+      "7 zip",
+      [
+        [
+          "7 zip file manager",
+          0.8877777777777778
+        ]
+      ],
+      "launch",
+      "7 zip file manager"
+    ],
+    [
+      "discord",
+      [
+        [
+          "discord",
+          1
+        ]
+      ],
+      "launch",
+      "discord"
+    ],
+    [
+      "steam",
+      [
+        [
+          "steam",
+          1
+        ]
+      ],
+      "launch",
+      "steam"
+    ],
+    [
+      "zoom",
+      [
+        [
+          "zoom workplace",
+          0.8885714285714286
+        ]
+      ],
+      "launch",
+      "zoom workplace"
+    ],
+    [
+      "slack",
+      [
+        [
+          "slack",
+          1
+        ]
+      ],
+      "launch",
+      "slack"
+    ],
+    [
+      "obs",
+      [
+        [
+          "obs studio 64bit",
+          0.87875
+        ]
+      ],
+      "launch",
+      "obs studio 64bit"
+    ],
+    [
+      "whatsapp",
+      [
+        [
+          "whatsapp",
+          1
+        ]
+      ],
+      "launch",
+      "whatsapp"
+    ],
+    [
+      "telegram",
+      [
+        [
+          "telegram desktop",
+          0.91
+        ]
+      ],
+      "launch",
+      "telegram desktop"
+    ],
+    [
+      "github",
+      [
+        [
+          "github desktop",
+          0.9028571428571428
+        ]
+      ],
+      "site",
+      "GitHub"
+    ],
+    [
+      "github desktop",
+      [
+        [
+          "github desktop",
+          1
+        ],
+        [
+          "desktop",
+          0.8300000000000001
+        ]
+      ],
+      "launch",
+      "github desktop"
+    ],
+    [
+      "git bash",
+      [
+        [
+          "git bash",
+          1
+        ]
+      ],
+      "launch",
+      "git bash"
+    ],
+    [
+      "python",
+      [
+        [
+          "python 3 12 64 bit",
+          0.8933333333333333
+        ],
+        [
+          "idle python 3 12 64 bit",
+          0.726086956521739
+        ]
+      ],
+      "launch",
+      "python 3 12 64 bit"
+    ],
+    [
+      "idle",
+      [
+        [
+          "idle python 3 12 64 bit",
+          0.8773913043478261
+        ]
+      ],
+      "launch",
+      "idle python 3 12 64 bit"
+    ],
+    [
+      "docker",
+      [
+        [
+          "docker desktop",
+          0.9028571428571428
+        ]
+      ],
+      "launch",
+      "docker desktop"
+    ],
+    [
+      "postman",
+      [
+        [
+          "postman",
+          1
+        ]
+      ],
+      "launch",
+      "postman"
+    ],
+    [
+      "powershell",
+      [
+        [
+          "windows powershell",
+          0.98
+        ],
+        [
+          "windows powershell ise",
+          0.9229818181818181
+        ]
+      ],
+      "launch",
+      "windows powershell"
+    ],
+    [
+      "command prompt",
+      [
+        [
+          "command prompt",
+          1
+        ],
+        [
+          "node js command prompt",
+          0.7636363636363636
+        ]
+      ],
+      "launch",
+      "command prompt"
+    ],
+    [
+      "terminal",
+      [
+        [
+          "terminal",
+          1
+        ]
+      ],
+      "launch",
+      "terminal"
+    ],
+    [
+      "settings",
+      [
+        [
+          "settings",
+          1
+        ]
+      ],
+      "launch",
+      "settings"
+    ],
+    [
+      "windows settings",
+      [
+        [
+          "settings",
+          0.98
+        ]
+      ],
+      "launch",
+      "settings"
+    ],
+    [
+      "task manager",
+      [
+        [
+          "task manager",
+          1
+        ]
+      ],
+      "launch",
+      "task manager"
+    ],
+    [
+      "taskmgr",
+      [
+        [
+          "task manager",
+          0.98
+        ]
+      ],
+      "launch",
+      "task manager"
+    ],
+    [
+      "explorer",
+      [
+        [
+          "file explorer",
+          0.98
+        ]
+      ],
+      "launch",
+      "file explorer"
+    ],
+    [
+      "file explorer",
+      [
+        [
+          "file explorer",
+          1
+        ]
+      ],
+      "launch",
+      "file explorer"
+    ],
+    [
+      "files",
+      [
+        [
+          "file explorer",
+          0.98
+        ]
+      ],
+      "launch",
+      "file explorer"
+    ],
+    [
+      "my files",
+      [
+        [
+          "file explorer",
+          0.98
+        ]
+      ],
+      "launch",
+      "file explorer"
+    ],
+    [
+      "downloads",
+      [
+        [
+          "downloads",
+          1
+        ]
+      ],
+      "launch",
+      "downloads"
+    ],
+    [
+      "documents folder",
+      [
+        [
+          "documents",
+          0.98
+        ]
+      ],
+      "launch",
+      "documents"
+    ],
+    [
+      "music",
+      [
+        [
+          "music folder",
+          0.98
+        ]
+      ],
+      "launch",
+      "music folder"
+    ],
+    [
+      "recycle bin",
+      [
+        [
+          "recycle bin",
+          1
+        ]
+      ],
+      "launch",
+      "recycle bin"
+    ],
+    [
+      "this pc",
+      [
+        [
+          "this pc",
+          1
+        ]
+      ],
+      "launch",
+      "this pc"
+    ],
+    [
+      "photos",
+      [
+        [
+          "photos",
+          1
+        ]
+      ],
+      "launch",
+      "photos"
+    ],
+    [
+      "camera",
+      [
+        [
+          "camera",
+          1
+        ]
+      ],
+      "launch",
+      "camera"
+    ],
+    [
+      "clock",
+      [
+        [
+          "clock",
+          1
+        ]
+      ],
+      "launch",
+      "clock"
+    ],
+    [
+      "paint",
+      [
+        [
+          "paint",
+          1
+        ]
+      ],
+      "launch",
+      "paint"
+    ],
+    [
+      "snipping tool",
+      [
+        [
+          "snipping tool",
+          1
+        ]
+      ],
+      "launch",
+      "snipping tool"
+    ],
+    [
+      "sticky notes",
+      [
+        [
+          "sticky notes",
+          1
+        ]
+      ],
+      "launch",
+      "sticky notes"
+    ],
+    [
+      "media player",
+      [
+        [
+          "media player",
+          1
+        ],
+        [
+          "vlc media player",
+          0.7749999999999999
+        ]
+      ],
+      "launch",
+      "media player"
+    ],
+    [
+      "xbox",
+      [
+        [
+          "xbox",
+          1
+        ]
+      ],
+      "launch",
+      "xbox"
+    ],
+    [
+      "store",
+      [
+        [
+          "microsoft store",
+          0.98
+        ]
+      ],
+      "launch",
+      "microsoft store"
+    ],
+    [
+      "control panel",
+      [
+        [
+          "control panel",
+          1
+        ]
+      ],
+      "launch",
+      "control panel"
+    ],
+    [
+      "device manager",
+      [
+        [
+          "device manager",
+          1
+        ]
+      ],
+      "launch",
+      "device manager"
+    ],
+    [
+      "registry",
+      [
+        [
+          "registry editor",
+          0.9133333333333333
+        ]
+      ],
+      "launch",
+      "registry editor"
+    ],
+    [
+      "windows",
+      [
+        [
+          "windows powershell",
+          0.8988888888888888
+        ],
+        [
+          "windows powershell ise",
+          0.8918181818181818
+        ]
+      ],
+      "choose",
+      [
+        "windows powershell",
+        "windows powershell ise"
+      ]
+    ],
+    [
+      "google",
+      [
+        [
+          "google docs",
+          0.9145454545454546
+        ],
+        [
+          "google chrome",
+          0.9061538461538461
+        ]
+      ],
+      "site",
+      "Google"
+    ],
+    [
+      "google docs",
+      [
+        [
+          "google docs",
+          1
+        ]
+      ],
+      "launch",
+      "google docs"
+    ],
+    [
+      "google maps",
+      [],
+      "site",
+      "Google Maps"
+    ],
+    [
+      "youtube",
+      [],
+      "site",
+      "YouTube"
+    ],
+    [
+      "you tube",
+      [],
+      "site",
+      "YouTube"
+    ],
+    [
+      "gmail",
+      [],
+      "site",
+      "Gmail"
+    ],
+    [
+      "reddit website",
+      [],
+      "site",
+      "Reddit"
+    ],
+    [
+      "the reddit site",
+      [],
+      "site",
+      "Reddit"
+    ],
+    [
+      "netflix",
+      [],
+      "site",
+      "Netflix"
+    ],
+    [
+      "x",
+      [],
+      "site",
+      "X"
+    ],
+    [
+      "bing",
+      [],
+      "site",
+      "Bing"
+    ],
+    [
+      "photoshop",
+      [],
+      "none",
+      null
+    ],
+    [
+      "zzqxvmissing",
+      [],
+      "none",
+      null
+    ],
+    [
+      "a",
+      [],
+      "none",
+      null
+    ],
+    [
+      "",
+      [],
+      "none",
+      null
+    ]
+  ]
+}

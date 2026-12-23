@@ -278,7 +278,9 @@ dependencies = [
  "beekeeper-platform",
  "beekeeper-speech",
  "chrono",
+ "gtk",
  "iana-time-zone",
+ "objc2",
  "serde",
  "serde_json",
  "tauri",
@@ -286,6 +288,7 @@ dependencies = [
  "tauri-plugin-global-shortcut",
  "tauri-plugin-notification",
  "tauri-plugin-single-instance",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
