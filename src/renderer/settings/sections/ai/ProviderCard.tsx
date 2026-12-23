@@ -54,7 +54,6 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
     <SettingsGroup title={provider.label}>
       <ToggleRow
         label="Use this model"
-        description="Only models that are switched on are asked."
         checked={provider.enabled}
         onChange={(enabled) => change({ enabled })}
         status={
@@ -66,7 +65,7 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
           missing ? <InlineNotice tone={missing.tone}>{missing.text}</InlineNotice> : undefined
         }
       />
-      <SettingRow label="Name" description="How it is called in Settings and in messages.">
+      <SettingRow label="Name">
         <TextField
           label={`Name of ${provider.label}`}
           value={provider.label}
@@ -77,7 +76,8 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
       <SettingRow
         stacked
         label="Address"
-        description="Where the server listens. Use https, or http for a server on this PC. A server on this PC keeps your questions on this PC, except for a model that it passes on to the cloud (Ollama's cloud models, which end in -cloud or :cloud)."
+        description="https, or http for a server on this PC."
+        more="Where the server listens. Use https, or http for a server on this PC. A server on this PC keeps your questions on this PC, except for a model that it passes on to the cloud (Ollama's cloud models, which end in -cloud or :cloud)."
       >
         <TextField
           fullWidth
@@ -90,7 +90,7 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
           onCommit={(baseUrl) => change({ baseUrl })}
         />
       </SettingRow>
-      <SettingRow label="Model" description="The model name the server knows.">
+      <SettingRow label="Model">
         <TextField
           mono
           label={`Model of ${provider.label}`}
@@ -105,8 +105,8 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
         label="API key"
         description={
           ownServer
-            ? 'Only if your server asks for one. Stored encrypted on this PC; never shown again.'
-            : 'Stored encrypted on this PC. It is never shown again.'
+            ? 'Only if your server asks for one. Stored encrypted.'
+            : 'Stored encrypted. Never shown again.'
         }
       >
         <SecretField
@@ -131,12 +131,9 @@ export function ProviderCard({ provider }: { provider: LlmProvider }) {
         canTest={provider.enabled && (ownServer || keyHint !== null)}
         missingHint="Switch the model on, and add its key if it is in the cloud, to test it."
         signature={`${provider.baseUrl}|${provider.model}|${provider.enabled}|${keyHint ?? ''}`}
-        description="Asks it one tiny question with the saved settings."
+        description="Asks one tiny question."
       />
-      <SettingRow
-        label="Remove this model"
-        description="Forgets its settings and deletes its key from this PC."
-      >
+      <SettingRow label="Remove this model" description="Also deletes its key.">
         <ConfirmButton
           label="Remove model"
           confirmLabel="Yes, remove the model"

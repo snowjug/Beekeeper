@@ -1,5 +1,6 @@
 import { useEffect, useId, useRef, useState } from 'react';
 import { Button } from '@renderer/components/Button';
+import { More } from '@renderer/components/More';
 import type { LearnedView } from '@shared/hive/extras/learned';
 import { howLongAgo, isoOf } from '@renderer/settings/lib/memory';
 import { InlineConfirm } from '@renderer/settings/sections/memory/InlineConfirm';
@@ -57,13 +58,18 @@ export function TidyUp({ tidy, now, off, disabled, onTidy, onClear }: TidyUpProp
       <h3 id={headingId} className="text-[12px] font-semibold text-fg-muted">
         Tidying up
       </h3>
-      <p className="text-[12px] leading-[18px] text-fg-muted">
-        Once a day, while learning is on, Beekeeper folds the tasks that ended more than {FOLD_DAYS}{' '}
-        days before the newest thing that it kept (a task, an app, a folder or a pick) into totals
-        for their month, and forgets the apps, folders and picks that you used more than{' '}
-        {EXPIRE_DAYS} days before it. It uses no model, and it never changes a memory that you asked
-        it to keep.
-      </p>
+      <div>
+        <p className="text-[12px] leading-[18px] text-fg-muted">
+          Old records are folded into totals once a day.
+        </p>
+        <More about="tidying up">
+          Once a day, while learning is on, Beekeeper folds the tasks that ended more than{' '}
+          {FOLD_DAYS} days before the newest thing that it kept (a task, an app, a folder or a pick)
+          into totals for their month, and forgets the apps, folders and picks that you used more
+          than {EXPIRE_DAYS} days before it. It uses no model, and it never changes a memory that
+          you asked it to keep.
+        </More>
+      </div>
       {off ? (
         <p className="text-[13px] leading-5 text-fg-muted">
           Learning is off, so nothing is tidied.
