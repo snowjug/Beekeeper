@@ -84,6 +84,8 @@ function setup(
     workflowPhrase?: (said: string) => CommandResult | null;
     /** Told when the service changes the saved requests by itself. */
     historyChanged?: () => void;
+    /** Whether the wake word opened the bar for the request. */
+    takeWake?: () => boolean;
     /** Told when the turns of the conversation change (LV-14). */
     conversationChanged?: () => void;
     /** The confirmations that are asked for, in place of the fake ones. */
@@ -133,6 +135,7 @@ function setup(
     ...(options.notify === undefined ? {} : { notify: options.notify }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.workflowPhrase === undefined ? {} : { workflowPhrase: options.workflowPhrase }),
+    ...(options.takeWake === undefined ? {} : { takeWake: options.takeWake }),
     ...(options.historyChanged === undefined ? {} : { historyChanged: options.historyChanged }),
     ...(options.conversationChanged === undefined
       ? {}
@@ -2689,6 +2692,28 @@ describe('a request for the Queen', () => {
         },
       ]);
     });
+
+    // With a model, what asks something is answered; right after the wake word, talk that asks nothing is only shown.
+    it.each([
+      ['and then we went to the market', true, 'status'],
+      ['I told him it was fine', true, 'status'],
+      ['who wrote hamlet', true, 'answer'],
+      ['tell me a joke', true, 'answer'],
+      ['hamlet was written by whom?', true, 'answer'],
+      ['and then we went to the market', false, 'answer'],
+    ])(
+      'asks a model about %j (woken by the wake word: %s) only when it asks something',
+      async (said, woken, kind) => {
+        const stream = vi.fn(() => Promise.resolve());
+        const { service } = setup({
+          streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+          takeWake: () => woken,
+        });
+        const result = await service.submit(said, 'voice');
+        expect(result.cards).toMatchObject([{ kind }]);
+        expect(stream).toHaveBeenCalledTimes(kind === 'answer' ? 1 : 0);
+      },
+    );
 
     it('asks before it begins a task, and begins it after the yes', async () => {
       const { port, start } = queen();

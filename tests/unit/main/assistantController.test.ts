@@ -83,6 +83,16 @@ describe('AssistantController', () => {
     expect(win.hide).toHaveBeenCalledOnce();
   });
 
+  it('says once that the wake word opened the bar, for the request that follows it', () => {
+    const { controller } = setup();
+    controller.show({ listen: true, source: 'wake' });
+    expect(controller.takeWake()).toBe(true);
+    expect(controller.takeWake()).toBe(false);
+    controller.hide('api');
+    controller.show({ listen: true, source: 'hotkey' });
+    expect(controller.takeWake()).toBe(false);
+  });
+
   it('keeps the bar when it is shown again before the exit animation ends', () => {
     const { controller, win } = setup();
     controller.show({ listen: false, source: 'api' });

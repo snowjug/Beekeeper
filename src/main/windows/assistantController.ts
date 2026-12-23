@@ -48,6 +48,7 @@ export interface AssistantControllerDeps {
 export class AssistantController {
   private visible = false;
   private pinned = false;
+  private woken = false;
   private suspended = false;
   private shownAt = 0;
   private hideTimer: NodeJS.Timeout | null = null;
@@ -153,11 +154,19 @@ export class AssistantController {
     this.clearHideTimer();
     this.visible = true;
     this.pinned = false;
+    this.woken = event.source === 'wake';
     this.shownAt = Date.now();
     win.show();
     win.focus();
     this.deps.windows.send('assistant', 'assistant:show', event);
     this.notifyVisibility(true);
+  }
+
+  /** Whether the wake word opened the bar and no request has been made since: true once, for the request that asks. */
+  takeWake(): boolean {
+    const woken = this.woken;
+    this.woken = false;
+    return woken;
   }
 
   private beforeShow(): void {
