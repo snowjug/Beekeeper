@@ -758,6 +758,30 @@ describe('a change of the zone', () => {
     },
   );
 
+  it.each([
+    // Sixteen hours ahead: eight of that day is long past in Tokyo, so it is offered as it was due.
+    ['America/Los_Angeles', 'Asia/Tokyo', '2026-06-10T15:00:00Z'],
+    // Sixteen hours behind: eight of that day is still to come in Los Angeles, and is waited for.
+    ['Asia/Tokyo', 'America/Los_Angeles', '2026-06-11T15:00:00Z'],
+  ])(
+    'keeps to the day of a time after a move of more than half a day, from %s to %s (c-win 225700 F1)',
+    (from, to, offeredAt) => {
+      const { clock, scheduler, offers, state } = setup({ zone: from });
+      scheduler.set([daily('a', '08:00')]);
+      state.zone = to;
+      clock.advanceTo(at(offeredAt));
+      expect(offers.map((offer) => offer.at)).toEqual([at(offeredAt)]);
+    },
+  );
+
+  it('offers a time of every few minutes as it was due after a change of the zone, for it knows no zone', () => {
+    const { clock, scheduler, offers, state } = setup({ zone: 'Asia/Tokyo' });
+    scheduler.set([every('e', 5)]);
+    state.zone = 'America/Los_Angeles';
+    clock.advanceTo(at('2026-06-10T05:05:00Z'));
+    expect(offers.map((offer) => offer.at)).toEqual([at('2026-06-10T05:05:00Z')]);
+  });
+
   it('offers nothing and does not stop when the zone is not one that is known', () => {
     const { clock, scheduler, offers, state } = setup();
     state.zone = 'Not/AZone';

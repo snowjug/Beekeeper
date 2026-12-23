@@ -57,6 +57,9 @@ interface Folder {
   known: Set<string> | null;
   /** The handle of the wait for the folder to be quiet, or null. */
   settle: unknown;
+  /** While a new name cannot be asked about: the handle of the wait for the next look (or null), and how long the one after it is. */
+  again: unknown;
+  againMs: number;
 }
 
 export class TriggerWatch {
@@ -121,7 +124,13 @@ export class TriggerWatch {
   }
 
   private watchOne(path: string): void {
-    const folder: Folder = { close: () => undefined, known: null, settle: null };
+    const folder: Folder = {
+      close: () => undefined,
+      known: null,
+      settle: null,
+      again: null,
+      againMs: FOLDER_RETRY_MS,
+    };
     try {
       folder.close = this.deps.watchFolder(
         path,
@@ -174,6 +183,7 @@ export class TriggerWatch {
     if (this.folders.get(path) !== folder) return;
     this.folders.delete(path);
     if (folder.settle !== null) this.deps.clearTimer(folder.settle);
+    if (folder.again !== null) this.deps.clearTimer(folder.again);
     folder.close();
   }
 
@@ -188,15 +198,42 @@ export class TriggerWatch {
 
   private async compare(path: string, folder: Folder): Promise<void> {
     const listed = await this.listOf(path);
-    if (listed === null || this.folders.get(path) !== folder) return;
+    if (this.folders.get(path) !== folder) return;
+    if (listed === null) {
+      // A look again that could not list the folder is made again.
+      if (folder.again === null && folder.againMs > FOLDER_RETRY_MS) {
+        this.lookAgain(path, folder, true);
+      }
+      return;
+    }
     const before = folder.known;
     // What cannot be asked about now stays as it was: there if it was there, and not if it was not.
     const kept = listed.unsure.filter((name) => before === null || before.has(name));
     folder.known = new Set([...listed.files, ...kept]);
     // Without a first look, what was there before cannot be told from what is new.
     if (before === null) return;
+    // A new name that cannot be asked about yet is looked at again: when it can be, the folder need not change.
+    this.lookAgain(
+      path,
+      folder,
+      listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
+    );
     if (!listed.files.some((name) => !before.has(name) && !UNFINISHED.test(name))) return;
     this.tell((trigger) => trigger.kind === 'folder' && trigger.folder === path);
+  }
+
+  private lookAgain(path: string, folder: Folder, wanted: boolean): void {
+    if (folder.again !== null) this.deps.clearTimer(folder.again);
+    folder.again = null;
+    if (!wanted) {
+      folder.againMs = FOLDER_RETRY_MS;
+      return;
+    }
+    folder.again = this.deps.setTimer(() => {
+      folder.again = null;
+      void this.compare(path, folder);
+    }, folder.againMs);
+    folder.againMs = Math.min(folder.againMs * 2, FOLDER_RETRY_MOST_MS);
   }
 
   private async listOf(

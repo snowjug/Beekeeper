@@ -871,8 +871,9 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- tray, hotkeys, updates -------------------------------------------------------------------
   const quit = (): void => app.quit();
 
+  // An end-to-end run of a packaged build must not update itself: it would install a newer release on quit.
   const updates = new UpdateController({
-    enabled: !dev && !portable,
+    enabled: !dev && !portable && !e2e,
     disabledReason: portable
       ? 'The portable build does not update itself. Download a new version from GitHub.'
       : 'Updates are disabled in development builds.',
@@ -1714,7 +1715,8 @@ export function bootstrap(mainDir: string): AppContext {
   // A key goes only to the address it was entered for: when an address moves to another host, its key is deleted.
   forgetKeysWhenAddressesMove({ settings, keys, env: azureEnv, logger });
   const applyLoginItem = (enabled: boolean): void => {
-    if (!app.isPackaged || portable) return;
+    // An end-to-end run must not change what starts with Windows: the build under test shares its name with the installed one.
+    if (!app.isPackaged || portable || e2e) return;
     app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] });
   };
   settings.onChange((next, previous) => {
@@ -1726,7 +1728,12 @@ export function bootstrap(mainDir: string): AppContext {
     }
     live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
-    if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    if (!previous.guardian.readOnly && next.guardian.readOnly) {
+      confirmations.cancelChanges();
+      // Nothing is pointed out in read-only mode (ME-14): what was offered is void, and the bar drops its card.
+      learned.suggest.switched();
+      windows.send('assistant', 'suggestions:withdrawn', null);
+    }
     // The microphone was switched off (GU-01): what records lets go of it, and whatever a page says or does, what may still hold it is destroyed. (The bar's own settings
     // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {

@@ -43,7 +43,7 @@ export function IdleHome() {
   const controller = useController();
   const privateSession = useAssistantStore((state) => state.privateSession);
   const voids = useAssistantStore((state) => state.suggestionVoids);
-  // What was offered, and how often learning or the suggestions had been switched off when it was asked for: after one more switch-off it is void (a click on its card would keep nothing), also when they are on again since.
+  // What was offered, and how often it had been withdrawn (learning or the suggestions switched off, read-only mode begun, a private session) when it was asked for: after one more it is void (a click on its card would keep nothing), also when it is allowed again since.
   const [offered, setOffered] = useState<{ offer: SuggestionOffer; voids: number } | null>(null);
   const offer = offered?.voids === voids ? offered.offer : null;
   const card = useRef<HTMLDivElement>(null);

@@ -306,6 +306,13 @@ function instantAtWall(clock: Intl.DateTimeFormat, wall: number): number {
   return high;
 }
 
+/** The instant at which the clock of the zone `to` shows what the clock of the zone `from` showed at `at`, or null when a zone is not one that the language knows. */
+export function atSameWallTime(at: number, from: string, to: string): number | null {
+  const left = clockOf(from);
+  const right = clockOf(to);
+  return left === null || right === null ? null : instantAtWall(right, wallAt(left, at));
+}
+
 /**
  * The first instant strictly after `after` (epoch milliseconds) at which the schedule is due, for the clock of the zone, or null when there is none: the schedule is not valid
  * (a copy is read again here, so that a list that was never checked cannot make an offer storm), the zone is not one that the language knows, or `after` is not a time
