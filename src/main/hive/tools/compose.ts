@@ -485,9 +485,9 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
         ...clipboardTools.modules,
       ],
       visible: (tool, scope) => {
-        // Asked at every look of a task: the clipboard's tools note which private session a private one belongs to.
-        if (scope.taskId !== undefined && scope.isPrivate === true) {
-          clipboardTools.seenPrivate(scope.taskId);
+        // Asked at every look of a task: the clipboard's tools watch the tasks, to know which are private when a private session ends.
+        if (scope.taskId !== undefined && scope.isPrivate !== undefined) {
+          clipboardTools.watch(scope.taskId, scope.isPrivate);
         }
         const feature = switchOf.get(tool.name);
         if (feature === undefined) return false;
