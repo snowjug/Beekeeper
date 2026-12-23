@@ -455,18 +455,18 @@ const CALLED_A_FOLDER = String.raw`(?:files?|folders?|director(?:y|ies))\s+(?:(?
  * between, up to the end of a sentence, and only talk of the pair just before it makes it none. A quoted pair is a path's.
  */
 const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:${CALLED_A_FOLDER}['"]?|['"](?<!${TOPIC_OF})|(?<!['"])(?<!${TOPIC_OF})(?!${SOFTWARE_PAIR}))${PROFILE}[\\/](?=[^\s\\/])`;
+/** The characters of a file's or a folder's name at a root, which no pattern's ("\d+", "\s*") holds. */
+const ROOT_NAME = String.raw`[^"'?*<>|\\/+{}()^$=\[\]]`;
 /**
- * A path from the root or a drive that names a file or a folder within: "\users\jane doe\x.pdf", "\id_rsa", "\a\x.csv", "/private-report.txt" (not a pattern's "\d+" or "\s*").
+ * A path from a root that names a file or a folder within: Windows' "\" with any name ("\users\jane doe\x.pdf", "\id_rsa", "\a\x.csv"), "/" with a file's name or a folder of people's files
+ * ("/private-report.txt", "/etc/hosts", not "/dev/null").
  */
-const ROOT_FILE = String.raw`[\\/](?![\\/\s])(?:[^"'?*<>|\\/+{}()^$=\[\]]{2,}(?![+*{}^$=\[\]|])|[a-z0-9_][\\/](?=[^\s\\/"'?*<>|+{}()^$=\[\]]{2,})|[^"'?*<>|\\/]*?\.\w{1,8}\b)`;
+const ROOT_FILE = String.raw`(?:\\(?![\\/\s])(?:${ROOT_NAME}{2,}(?![+*{}^$=\[\]|])|[a-z0-9_][\\/](?=[^\s\\/"'?*<>|+{}()^$=\[\]]{2,})|[^"'?*<>|\\/]*?\.\w{1,8}\b)|\/(?![\\/\s])(?:(?:etc|home|users|root)\/|(?:${ROOT_NAME}*\/)*?[^"'?*<>|\\/]*?\.\w{1,8}\b))`;
 /**
- * A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root, or one in a system folder, which the rest of the gate leaves out ("read
- * c:\programdata\…\notes.json"). After a word that opens or reads it, any form counts; after one that asks what is in it, the form must name a file.
+ * A file that a word for reading it or asking what is in it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root, or one in a system folder, which the rest of the
+ * gate leaves out ("read c:\programdata\…\notes.json").
  */
-const READ_A_FILE = [
-  String.raw`\b(?:${OPENERS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`,
-  String.raw`\b(?:${READS})\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:file\s+)?['"]?(?:(?:[a-z]:[\\/]|%[\w()]+%[\\/])[^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']+|${ROOT_FILE})`,
-].join('|');
+const READ_A_FILE = String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
