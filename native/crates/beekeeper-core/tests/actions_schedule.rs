@@ -73,6 +73,7 @@ impl Desk {
             zone_name: "UTC",
             read_only: &|| false,
             local_only: false,
+            cover_captures: false,
             platform: &Untouched,
             new_id: &|| {
                 self.ids.set(self.ids.get() + 1);
@@ -91,6 +92,7 @@ impl Desk {
             slots: intent.map_or(Value::Null, |intent| intent.slots),
             context: outcome.context.clone().unwrap_or_default(),
             at: now,
+            ..Turn::default()
         });
         outcome
     }

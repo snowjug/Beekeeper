@@ -1,6 +1,6 @@
 //! Requests and the buttons of cards: they can take a while, so they run off the main thread.
 
-use beekeeper_core::actions::{self, Machine, Platform};
+use beekeeper_core::actions::{self, Machine, Platform, Ticket};
 use beekeeper_core::security::safe_url;
 use beekeeper_platform::{SystemPlatform, copy_text, stopping};
 use chrono::{Local, Utc};
@@ -9,8 +9,10 @@ use tauri::{AppHandle, Manager};
 
 use crate::desk::{self, Desk};
 use crate::shell::Shell;
+use crate::studio;
 
-fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
+/// Answers with the app's machine; `ticket` ends what runs, its helpers too.
+fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machine) -> T) -> T {
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     let platform = app.state::<SystemPlatform>();
     let desk = app.state::<Desk>();
@@ -18,8 +20,6 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     let save = || desk.save();
     let shell = app.state::<Shell>();
     let read_only_now = || shell.read_only();
-    // A newer request, Esc or "stop" ends this one.
-    let ticket = desk.stops.request();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -33,17 +33,22 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,
-        ticket: &ticket,
+        ticket,
     };
     desk.reread();
     let running = ticket.clone();
-    let result = stopping(
-        move || running.ended(),
-        || actions::submit(input, &shell.settings(), &machine),
-    );
+    let result = stopping(move || running.ended(), || answer(&machine));
     // The answer saved what it says it saved; the clock looks at the new times.
     desk.wake_clock();
     result
+}
+
+fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
+    // A newer request, Esc or "stop" ends this one.
+    let ticket = app.state::<Desk>().stops.request();
+    with_machine(app, &ticket, |machine| {
+        actions::submit(input, &app.state::<Shell>().settings(), machine)
+    })
 }
 
 /// Opens an address that the app would open.
@@ -71,10 +76,9 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             let id = input["confirmId"]
                 .as_str()
                 .ok_or("Invalid input for assistant:confirm")?;
-            let shell = app.state::<Shell>();
-            let platform = app.state::<SystemPlatform>();
-            app.state::<Desk>()
-                .confirm(id, &|| shell.read_only(), platform.inner())
+            // The yes to a question: only a stop ends it.
+            let ticket = app.state::<Desk>().stops.confirmed();
+            with_machine(app, &ticket, |machine| actions::confirm(id, machine))
         }
         "assistant:cancelPending" => {
             let cancelled = app
@@ -83,10 +87,20 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             json!({ "cancelled": cancelled })
         }
         "app:openExternal" => json!(open(app, input["url"].as_str())),
-        // "command" buttons are submitted by the page; files come with screenshots.
+        channel if channel.starts_with("studio:") || channel == "capture:start" => {
+            studio::answer(app, channel, input)?
+        }
+        // "command" buttons are submitted by the page; "path" ones open or show a picture that was taken.
         "assistant:cardAction" => {
             let action = &input["action"];
-            json!(action["type"] == "url" && open(app, action["url"].as_str()))
+            json!(match action["type"].as_str() {
+                Some("url") => open(app, action["url"].as_str()),
+                Some("path") => action["path"].as_str().is_some_and(|path| {
+                    app.state::<SystemPlatform>()
+                        .show_picture(path, action["mode"] == "reveal")
+                }),
+                _ => false,
+            })
         }
         "app:copyText" => {
             let text = input["text"]

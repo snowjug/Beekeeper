@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use super::domain::parse_website;
 use super::js::{self, patterns};
 use crate::apps::{is_known_app, known_site, match_aliases, query_variants};
-use crate::commands::words::{match_leading_verb, match_phrase, strip_articles};
+use crate::commands::words::{match_leading_verb, match_phrase, reads_exactly, strip_articles};
 use crate::commands::{Context, Found, Input, Turn};
 use crate::text::as_read;
 
@@ -343,8 +343,11 @@ pub fn close_app(input: &Input, _context: &Context) -> Option<Found> {
     } else {
         0.62
     };
-    Some(Found {
-        score,
-        slots: json!({ "query": query }),
-    })
+    // Said aloud, only an app of exactly that name is closed.
+    let slots = if reads_exactly() {
+        json!({ "query": query, "heard": true })
+    } else {
+        json!({ "query": query })
+    };
+    Some(Found { score, slots })
 }

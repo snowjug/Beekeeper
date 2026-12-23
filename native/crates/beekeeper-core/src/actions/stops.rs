@@ -2,7 +2,7 @@
 //! in the app. What an ended request has not yet done, it does not do.
 
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 #[derive(Debug, Default)]
 struct Counts {
@@ -35,6 +35,7 @@ impl Stops {
             stops: self.clone(),
             at: self.0.stops.load(Ordering::SeqCst),
             request: None,
+            cancelled: Arc::default(),
         }
     }
 }
@@ -44,16 +45,29 @@ pub struct Ticket {
     stops: Stops,
     at: u64,
     request: Option<u64>,
+    /// The user cancelled this one (the card's Cancel while its yes runs).
+    cancelled: Arc<AtomicBool>,
 }
 
 impl Ticket {
     /// Whether it was ended: nothing more is done for it.
     pub fn ended(&self) -> bool {
         let counts = &self.stops.0;
-        counts.stops.load(Ordering::SeqCst) != self.at
+        self.cancelled.load(Ordering::SeqCst)
+            || counts.stops.load(Ordering::SeqCst) != self.at
             || self
                 .request
                 .is_some_and(|request| counts.requests.load(Ordering::SeqCst) != request)
+    }
+
+    /// The number of the request among the requests; 0 for a yes, which is none.
+    pub fn number(&self) -> u64 {
+        self.request.unwrap_or_default()
+    }
+
+    /// Ends this one alone.
+    pub fn cancel(&self) {
+        self.cancelled.store(true, Ordering::SeqCst);
     }
 
     /// Ends everything, as the "stop" command does.

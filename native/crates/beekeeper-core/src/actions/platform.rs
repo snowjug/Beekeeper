@@ -123,6 +123,51 @@ pub trait Platform {
             "I cannot switch windows here yet.",
         ))
     }
+    /// The screen under the pointer, without Beekeeper's own windows.
+    fn capture_screen(&self) -> Result<Picture, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Writes a new picture file named `stem` (with a number if that is taken) into Pictures/Beekeeper: its path.
+    fn save_picture(&self, _stem: &str, _png: &[u8]) -> Result<String, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Takes away a picture that `save_picture` wrote.
+    fn remove_picture(&self, _path: &str) -> Result<(), SystemError> {
+        Ok(())
+    }
+    /// Puts a PNG on the clipboard.
+    fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Pictures can't be copied here yet.",
+        ))
+    }
+    /// Replaces the content of a picture of Pictures/Beekeeper.
+    fn overwrite_picture(&self, _path: &str, _png: &[u8]) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Moves a picture of Pictures/Beekeeper to the bin; one that is gone is done.
+    fn trash_picture(&self, _path: &str) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Opens a picture of Pictures/Beekeeper, or shows it in its folder; false for any other path.
+    fn show_picture(&self, _path: &str, _reveal: bool) -> bool {
+        false
+    }
+    /// The picture that a request took and saved at `path`, to be previewed.
+    fn preview_picture(&self, _picture: &Picture, _path: &str) {}
     /// Opens an app of `installed_apps`.
     fn launch_app(&self, _app: &InstalledApp) -> Result<(), SystemError> {
         Err(SystemError::new(
@@ -130,6 +175,14 @@ pub trait Platform {
             "Apps can't be opened here yet.",
         ))
     }
+}
+
+/// A screen as a PNG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

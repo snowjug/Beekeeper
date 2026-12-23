@@ -1,5 +1,5 @@
-//! The listening glow: a see-through window over the pointer's screen that clicks pass through, showing the app's
-//! edge-glow page (the same as the Electron app's). Showing it never takes the keyboard: the bar hides when it loses it.
+//! The listening glow: a see-through window over the bar's screen (the pointer's while the bar is away) that clicks
+//! pass through, showing the app's edge-glow page. Showing it never takes the keyboard: the bar hides when it loses it.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -8,7 +8,7 @@ use beekeeper_core::bar::{Rect, pick_screen};
 use beekeeper_core::security::own_page;
 use serde_json::json;
 use tauri::webview::NewWindowResponse;
-use tauri::{AppHandle, Manager, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
+use tauri::{AppHandle, Manager, Monitor, Theme, WebviewUrl, WebviewWindow, WebviewWindowBuilder};
 
 use crate::shell::{self, Shell};
 
@@ -57,7 +57,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     system::prepare(&window)
 }
 
-/// Turns the glow on over the screen that the pointer is on, or off.
+/// Turns the glow on over the bar's screen (the pointer's while the bar is away), or off.
 pub fn set(app: &AppHandle, active: bool) {
     let Some(window) = app.get_webview_window(GLOW) else {
         return;
@@ -101,10 +101,30 @@ fn finish_fade(app: &AppHandle, turn: u64) {
     }
 }
 
-/// Over the whole of the screen that the pointer is on, or nearest to it.
+/// Over the whole of the screen that the bar is on (a follow-up may listen while the pointer works on another one), or,
+/// with the bar away, of the screen that the pointer is on or nearest to.
 fn cover(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
+    let Some(monitor) = screen(app)? else {
+        return Ok(());
+    };
+    let (position, size) = (*monitor.position(), *monitor.size());
+    // Twice: a move to a screen of another scaling takes two passes on Windows.
+    for _ in 0..2 {
+        window.set_position(position)?;
+        window.set_size(size)?;
+    }
+    Ok(())
+}
+
+fn screen(app: &AppHandle) -> tauri::Result<Option<Monitor>> {
+    if let Some(bar) = app.get_webview_window(shell::ASSISTANT)
+        && bar.is_visible()?
+        && let Some(monitor) = bar.current_monitor()?
+    {
+        return Ok(Some(monitor));
+    }
     let cursor = app.cursor_position()?;
-    let monitors = app.available_monitors()?;
+    let mut monitors = app.available_monitors()?;
     let screens: Vec<Rect> = monitors
         .iter()
         .map(|monitor| {
@@ -117,16 +137,7 @@ fn cover(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
             }
         })
         .collect();
-    let Some(at) = pick_screen(&screens, cursor.x, cursor.y) else {
-        return Ok(());
-    };
-    let (position, size) = (*monitors[at].position(), *monitors[at].size());
-    // Twice: a move to a screen of another scaling takes two passes on Windows.
-    for _ in 0..2 {
-        window.set_position(position)?;
-        window.set_size(size)?;
-    }
-    Ok(())
+    Ok(pick_screen(&screens, cursor.x, cursor.y).map(|at| monitors.swap_remove(at)))
 }
 
 fn theme(app: &AppHandle, window: &WebviewWindow) -> &'static str {

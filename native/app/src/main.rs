@@ -8,6 +8,7 @@ mod bridge;
 mod desk;
 mod glow;
 mod shell;
+mod studio;
 mod wake;
 mod watch;
 

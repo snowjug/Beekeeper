@@ -17,6 +17,8 @@ test = false
 tauri-build = { version = "2", features = [] }
 
 [dependencies]
+# The picture that Capture Studio shows is handed to its page as a data: URL.
+base64 = "0.23"
 beekeeper-core = { path = "../crates/beekeeper-core" }
 beekeeper-platform = { path = "../crates/beekeeper-platform" }
 beekeeper-speech = { path = "../crates/beekeeper-speech" }

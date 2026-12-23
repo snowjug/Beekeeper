@@ -1,10 +1,11 @@
 //! Closing apps (`commands/apps-web/close-app.ts`): the windows of the program are asked to close, as their close
 //! button asks; one that does not is ended only after a yes.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{Outcome, Pending, Run};
 use crate::apps::display_name;
+use crate::commands::words;
 use crate::processes::{RunningProcess, match_processes};
 
 pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
@@ -15,7 +16,9 @@ pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
         Ok(windows) => windows,
         Err(error) => return run.failure(&action, &error),
     };
-    let found = match_processes(query, &windows, std::process::id());
+    let found = words::exactly(slots["heard"] == true, || {
+        match_processes(query, &windows, std::process::id())
+    });
     if found.matches.is_empty() {
         if found.protected.is_some() {
             let title = format!("{name} is part of the system");
@@ -54,30 +57,15 @@ pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
             1500,
         );
     }
-    let confirm_id = (run.new_id)();
-    let card = run.card(
-        "confirm",
-        json!({
-            "confirmId": confirm_id,
-            "action": "force-close",
-            "title": format!("{name} didn't close"),
-            "detail": "It may be asking you to save your work. Force closing loses it.",
-            "confirmLabel": "Force close",
-            "danger": true,
-        }),
-    );
-    super::lock(run.confirms).ask(
-        confirm_id,
-        run.context.now,
+    run.ask_first(
         Pending::ForceClose {
             name: name.clone(),
             targets: still,
         },
-    );
-    Outcome {
-        cards: vec![card],
-        speech: Some(format!("{name} didn't close. Force close it?")),
-        pin: true,
-        ..Outcome::default()
-    }
+        "force-close",
+        &format!("{name} didn't close"),
+        Some("It may be asking you to save your work. Force closing loses it."),
+        "Force close",
+        format!("{name} didn't close. Force close it?"),
+    )
 }

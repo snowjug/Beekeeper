@@ -9,6 +9,7 @@ mod http;
 pub mod parse;
 pub mod powershell;
 mod process;
+pub mod screen;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
@@ -18,11 +19,12 @@ mod macos;
 mod windows;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Platform, SystemError, Volume,
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
+    Volume,
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
@@ -72,20 +74,58 @@ pub(crate) struct Front {
     pub name: String,
 }
 
+/// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
+type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
+/// The app's preview of a picture that was taken and saved at the path.
+type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
+
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
     data_dir: PathBuf,
+    /// Pictures/Beekeeper.
+    pictures: Option<PathBuf>,
+    aside: OnceLock<StepAside>,
+    preview: OnceLock<Preview>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
 
 impl SystemPlatform {
-    pub fn new(data_dir: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
         Self {
             data_dir,
+            pictures,
+            aside: OnceLock::new(),
+            preview: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
+    }
+
+    /// Set once, by the app that has windows to take off the screen.
+    pub fn step_aside_for_pictures(
+        &self,
+        aside: impl Fn() -> Box<dyn FnOnce()> + Send + Sync + 'static,
+    ) {
+        let _ = self.aside.set(Box::new(aside));
+    }
+
+    /// Set once, by the app that shows a preview.
+    pub fn preview_with(&self, preview: impl Fn(&Picture, &str) + Send + Sync + 'static) {
+        let _ = self.preview.set(Box::new(preview));
+    }
+
+    /// Opens the folder of the pictures, made if it is not there yet.
+    pub fn open_pictures(&self) -> bool {
+        self.pictures
+            .as_deref()
+            .is_some_and(|folder| std::fs::create_dir_all(folder).is_ok() && os::open_file(folder))
+    }
+
+    fn pictures(&self) -> Result<&Path, SystemError> {
+        self.pictures
+            .as_deref()
+            .ok_or_else(|| unsupported("There is no Pictures folder."))
     }
 }
 
@@ -202,6 +242,74 @@ impl Platform for SystemPlatform {
             });
         }
         Ok(known.apps.clone())
+    }
+
+    fn capture_screen(&self) -> Result<Picture, SystemError> {
+        let back = self.aside.get().map(|aside| aside());
+        let picture = os::capture();
+        if let Some(back) = back {
+            back();
+        }
+        picture
+    }
+
+    fn save_picture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
+        screen::save(self.pictures()?, stem, png).map(|path| path.to_string_lossy().into_owned())
+    }
+
+    fn overwrite_picture(&self, path: &str, png: &[u8]) -> Result<(), SystemError> {
+        screen::overwrite(self.pictures()?, Path::new(path), png)
+    }
+
+    fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
+        let path = Path::new(path);
+        if !path.exists() {
+            return Ok(());
+        }
+        let ours = screen::inside(self.pictures()?, path);
+        if ours && trash::delete(path).is_ok() {
+            Ok(())
+        } else {
+            Err(screen::failed("Could not move the screenshot to the bin."))
+        }
+    }
+
+    fn show_picture(&self, path: &str, reveal: bool) -> bool {
+        let path = Path::new(path);
+        let ours = self
+            .pictures
+            .as_deref()
+            .is_some_and(|folder| screen::inside(folder, path));
+        ours && if reveal {
+            os::reveal(path)
+        } else {
+            os::open_file(path)
+        }
+    }
+
+    fn copy_image(&self, png: &[u8]) -> Result<(), SystemError> {
+        let copied = screen::rgba(png)
+            .is_some_and(|(width, height, pixels)| clipboard::copy_pixels(width, height, pixels));
+        if copied {
+            Ok(())
+        } else {
+            Err(screen::failed("Could not copy the screenshot."))
+        }
+    }
+
+    fn preview_picture(&self, picture: &Picture, path: &str) {
+        if let Some(preview) = self.preview.get() {
+            preview(picture, path);
+        }
+    }
+
+    fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(screen::failed("The screenshot could not be removed."))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {

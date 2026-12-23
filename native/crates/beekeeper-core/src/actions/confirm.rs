@@ -1,12 +1,13 @@
 //! Questions before what cannot be undone (`services/confirmation.ts`): the button runs the action once, within two
 //! minutes, and never while read-only mode is on.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Platform, SystemError, Ticket};
+use super::{Machine, Run, Ticket, TimerKind, notes, scheduled};
+use crate::commands::Context;
 use crate::processes::{RunningProcess, may_end};
 
 const TTL_MS: i64 = 120_000;
@@ -23,6 +24,10 @@ pub enum Pending {
         name: String,
         targets: Vec<RunningProcess>,
     },
+    /// The note that was the newest when it was asked.
+    DeleteNote { id: String },
+    /// The timers, alarms or reminders that ran when it was asked: one set later stays.
+    CancelTimers { kind: TimerKind, ids: Vec<String> },
 }
 
 impl Pending {
@@ -30,54 +35,82 @@ impl Pending {
     fn phrase(&self) -> &'static str {
         match self {
             Pending::ForceClose { .. } => "close that app",
+            Pending::DeleteNote { .. } => "delete the note",
+            Pending::CancelTimers { .. } => "cancel them",
         }
     }
 
-    /// What it comes to, unless the ticket ends it first: it looks before each program.
-    fn run(&self, platform: &dyn Platform, ticket: &Ticket) -> Done {
+    fn stopped(&self) -> &'static str {
         match self {
-            Pending::ForceClose { name, targets } => {
-                let ended: Vec<&RunningProcess> = targets
-                    .iter()
-                    .filter(|target| may_end(&target.name))
-                    .collect();
-                if ended.is_empty() {
-                    return Done::Failed(format!(
-                        "{name} is part of the system, so it can't be force closed."
-                    ));
-                }
-                let mut failed: Vec<&str> = Vec::new();
-                for target in ended {
-                    if ticket.ended() {
-                        return Done::Stopped;
-                    }
-                    let result: Result<(), SystemError> = platform.end_process(target);
-                    if result.is_err() {
-                        failed.push(&target.name);
-                    }
-                }
-                if failed.is_empty() {
-                    Done::Executed
-                } else {
-                    Done::Failed(format!("The system would not end {}.", failed.join(", ")))
-                }
-            }
+            Pending::ForceClose { .. } => "Nothing more was closed.",
+            _ => "Nothing was changed.",
+        }
+    }
+
+    /// What it comes to, unless the ticket ends it first: it looks before each change.
+    fn run(&self, run: &Run) -> Done {
+        match self {
+            Pending::ForceClose { name, targets } => force_close(name, targets, run),
+            Pending::DeleteNote { id } => notes::delete_asked(id, run),
+            Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
         }
     }
 }
 
-enum Done {
-    Executed,
+fn force_close(name: &str, targets: &[RunningProcess], run: &Run) -> Done {
+    let ended: Vec<&RunningProcess> = targets
+        .iter()
+        .filter(|target| may_end(&target.name))
+        .collect();
+    if ended.is_empty() {
+        return Done::Failed(format!(
+            "{name} is part of the system, so it can't be force closed."
+        ));
+    }
+    let mut failed: Vec<&str> = Vec::new();
+    for target in ended {
+        if run.ticket.ended() {
+            return Done::Stopped;
+        }
+        // Read-only mode may be switched on while programs are ended: no more are then.
+        if (run.read_only)() {
+            return Done::Failed("Read-only mode is on, so nothing more was closed.".to_string());
+        }
+        if run.platform.end_process(target).is_err() {
+            failed.push(&target.name);
+        }
+    }
+    if failed.is_empty() {
+        Done::Executed(None)
+    } else {
+        Done::Failed(format!("The system would not end {}.", failed.join(", ")))
+    }
+}
+
+pub(super) enum Done {
+    /// The card that takes the question's place, instead of "Done".
+    Executed(Option<Value>),
     Failed(String),
     Stopped,
+}
+
+impl Run<'_> {
+    /// Asked again for a yes once what it changes is held, right before the change: it may have waited for it while the
+    /// user pressed Esc or switched read-only mode on.
+    pub(super) fn refused_yes(&self) -> Option<Done> {
+        if self.ticket.ended() {
+            return Some(Done::Stopped);
+        }
+        (self.read_only)().then(|| Done::Failed(READ_ONLY.to_string()))
+    }
 }
 
 struct Entry {
     id: String,
     expires: i64,
     pending: Pending,
-    /// It is being run: no stop or new question drops it until it is answered.
-    running: bool,
+    /// The ticket it is being run with: no stop or new question drops it until it is answered.
+    running: Option<Ticket>,
     /// The answer that the button got, and when.
     done: Option<(i64, Value)>,
 }
@@ -102,7 +135,7 @@ impl Confirmations {
             id,
             expires: now + TTL_MS,
             pending,
-            running: false,
+            running: None,
             done: None,
         });
     }
@@ -110,11 +143,11 @@ impl Confirmations {
     fn drop_stale(&mut self, now: i64) {
         self.entries.retain(|entry| match &entry.done {
             Some((at, _)) => now - at < KEPT_MS,
-            None => entry.running || now < entry.expires,
+            None => entry.running.is_some() || now < entry.expires,
         });
     }
 
-    fn take(&mut self, id: &str, now: i64) -> Found {
+    fn take(&mut self, id: &str, now: i64, ticket: &Ticket) -> Found {
         self.drop_stale(now);
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) else {
             return Found::Unknown;
@@ -122,44 +155,52 @@ impl Confirmations {
         if let Some((_, answer)) = &entry.done {
             return Found::Answered(answer.clone());
         }
-        if entry.running {
+        if entry.running.is_some() {
             return Found::Running;
         }
-        entry.running = true;
+        entry.running = Some(ticket.clone());
         Found::Run(entry.pending.clone())
     }
 
     fn answered(&mut self, id: &str, now: i64, answer: &Value) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
-            entry.running = false;
+            entry.running = None;
             entry.done = Some((now, answer.clone()));
         }
     }
 
-    /// Drops the question `id`, or all of them; how many that was. One that is being run is ended by its ticket.
+    /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
-        let before = self.entries.len();
+        let mut cancelled = 0;
         self.entries.retain(|entry| {
-            entry.done.is_some() || entry.running || id.is_some_and(|id| entry.id != id)
+            if entry.done.is_some() || id.is_some_and(|id| entry.id != id) {
+                return true;
+            }
+            cancelled += 1;
+            // What a running one has not done yet, it does not do.
+            entry.running.as_ref().is_some_and(|ticket| {
+                ticket.cancel();
+                true
+            })
         });
-        before - self.entries.len()
+        cancelled
     }
 }
 
 /// The yes: the action runs once, outside the lock so that a stop is heard while it runs, unless the question expired,
 /// read-only mode is on by now or the user stopped it. A second yes gets the same answer. `assistant:confirm`'s answer.
-pub fn confirm(
-    confirms: &Mutex<Confirmations>,
-    id: &str,
-    now: i64,
-    read_only: &dyn Fn() -> bool,
-    ticket: &Ticket,
-    platform: &dyn Platform,
-) -> Value {
-    let lock = || confirms.lock().unwrap_or_else(PoisonError::into_inner);
+/// The machine's ticket is `Stops::confirmed`'s.
+pub fn confirm(id: &str, machine: &Machine) -> Value {
+    let lock = || {
+        machine
+            .confirms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    };
+    let now = machine.now;
     let started = Instant::now();
     let pending = loop {
-        let found = lock().take(id, now);
+        let found = lock().take(id, now, machine.ticket);
         match found {
             Found::Unknown => return json!({ "status": "unknown" }),
             Found::Answered(answer) => return answer,
@@ -170,20 +211,38 @@ pub fn confirm(
             Found::Running => return json!({ "status": "unknown" }),
         }
     };
-    let done = if ticket.ended() {
+    let context = Context {
+        now,
+        zone: machine.zone,
+        heard: false,
+        turns: &[],
+    };
+    let run = machine.run(&context, machine.read_only_now, &Value::Null);
+    let before = machine.revisions();
+    let done = if machine.ticket.ended() {
         Done::Stopped
-    } else if read_only() {
+    } else if (machine.read_only_now)() {
         Done::Failed(READ_ONLY.to_string())
     } else {
-        pending.run(platform, ticket)
+        pending.run(&run)
     };
     let answer = match done {
-        Done::Executed => json!({ "status": "executed" }),
+        Done::Executed(card) => {
+            let card = if machine.keep(before) {
+                card
+            } else {
+                Some(run.not_saved_card())
+            };
+            match card {
+                Some(card) => json!({ "status": "executed", "card": card }),
+                None => json!({ "status": "executed" }),
+            }
+        }
         Done::Failed(reason) => json!({
             "status": "failed",
             "message": format!("I couldn't {}. {reason}", pending.phrase()),
         }),
-        Done::Stopped => json!({ "status": "stopped", "message": "Nothing more was closed." }),
+        Done::Stopped => json!({ "status": "stopped", "message": pending.stopped() }),
     };
     lock().answered(id, now, &answer);
     answer

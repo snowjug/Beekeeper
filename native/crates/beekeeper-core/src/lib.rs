@@ -13,6 +13,7 @@ pub mod processes;
 pub mod schema;
 pub mod security;
 pub mod settings;
+pub mod studio;
 pub mod text;
 pub mod wake;
 pub mod wake_model;

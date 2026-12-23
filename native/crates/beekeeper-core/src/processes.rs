@@ -6,7 +6,7 @@ use fancy_regex::Regex;
 use serde::{Deserialize, Serialize};
 
 use crate::apps::{match_aliases, normalize_app_name, query_variants};
-use crate::commands::words::{levenshtein, similarity, typo_budget};
+use crate::commands::words::{levenshtein, reads_exactly, similarity, typo_budget};
 
 /// A program that has a window.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -102,7 +102,8 @@ pub fn match_processes(query: &str, windows: &[RunningProcess], self_pid: u32) -
                 best = 1.0;
             }
             let long = said.chars().count() >= 5;
-            if long && image.starts_with(&said) {
+            // Heard words that only begin a program's name are another word.
+            if long && !reads_exactly() && image.starts_with(&said) {
                 best = best.max(0.88);
             }
             let budget = typo_budget(image.chars().count());

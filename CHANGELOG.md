@@ -10,9 +10,10 @@ All notable changes to Beekeeper are documented here. The format follows
 
 - **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
   shortcut, the tray, the bar, the wake word and the first typed commands (time, weather, calculations, unit
-  conversions, volume, brightness, media keys, timers, alarms, reminders, notes, opening, closing and switching apps,
-  and websites). Much is not ported yet, and the installer still ships the app as before; what works and what does not
-  is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
+  conversions, volume, brightness, media keys, screenshots with Capture Studio, timers, alarms, reminders, notes,
+  opening, closing and switching apps, and websites). Much is not ported yet, and the installer still ships the app as
+  before; what works and what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on
+  Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
@@ -894,6 +895,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A minimized app from the Microsoft Store, such as Calculator or Windows Settings, closes** instead of being called part of Windows.
 - **"Go to YouTube", "open Google and search for …", "screenshot this" and "calculator" do what they say** instead of searching the web for those words or failing a sum.
 - **"Wake me up at 6.15 p m" rings in the evening,** not in the morning.
+- **A screenshot of one window or page is no longer a picture of the whole screen.** "Take a screenshot of this window" says that only the whole screen can be taken here and offers **Whole screen**; nothing is saved until you press it.
+- **The "Which one did you mean?" buttons work for an app with a long name and for one called Settings.**
+- **"…and close Discord", "…and set a five minute timer" and "…and share my documents" after a search are a second step,** not words to search for; "hotels and check availability" is still one search.
 - **The microphone indicators stay true.** A dictation that ends while the assistant still listens no longer turns the tray's listening icon off; a screenshot or Circle to Search takes the glow off for the picture and puts it back; and a page of Beekeeper that stops working no longer leaves the icon and the glow on.
 - **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, dictation switched off, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, "no history", screenshots not saved by themselves, questions kept on this PC, the spending limit, the Guardian Bee and lower limits of a task stay as you set them.
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.

@@ -322,7 +322,8 @@ test.describe('Capture Studio: scroll capture', () => {
           expectEveryRow(numbers, rows);
           await kill(editor);
           editor = undefined;
-          expect(await notepads('*beekeeper-work-notes*')).toContain(theirs);
+          // By its number: in the tabbed Notepad, its title is the test's file by now.
+          expect(await notepads('*')).toContain(theirs);
         });
       } finally {
         // Only what the test's command lines started: a Notepad of the user's with tabs, where the test's file opened in

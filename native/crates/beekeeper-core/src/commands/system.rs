@@ -71,6 +71,8 @@ static VERB_FORM: LazyLock<Regex> = LazyLock::new(|| {
         r"^(?:capture|snap|grab|shoot|screenshot|take\s+a\s+(?:picture|photo|snapshot)\s+of)\s+(?:(?:the\s+|my\s+|this\s+)?(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)|this\s+(?:window|page))$",
     )
 });
+/// A part of the screen, which cannot be taken on its own: a picture of the whole screen would keep what is beside it.
+static OF_A_PART: LazyLock<Regex> = LazyLock::new(|| regex(r"\s(?:window|page|app)$"));
 /// Reached when a word is garbled ("take a screnshot").
 const SCREENSHOT_PHRASES: [&str; 10] = [
     "take a screenshot",
@@ -87,7 +89,12 @@ const SCREENSHOT_PHRASES: [&str; 10] = [
 
 fn screenshot(input: &Input, _: &Context) -> Option<Found> {
     if matches(&NOUN_FORM, &input.text) || matches(&VERB_FORM, &input.text) {
-        return Some(found(0.95, json!({})));
+        let slots = if matches(&OF_A_PART, &input.text) {
+            json!({ "part": true })
+        } else {
+            json!({})
+        };
+        return Some(found(0.95, slots));
     }
     words::match_phrase(&input.text, &SCREENSHOT_PHRASES).map(|_| found(0.85, json!({})))
 }

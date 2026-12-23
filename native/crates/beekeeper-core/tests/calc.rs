@@ -80,6 +80,7 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         zone_name: "UTC",
         read_only: &|| true,
         local_only: false,
+        cover_captures: false,
         platform: &NoPlatform,
         new_id: &|| "id".to_string(),
         general: &Value::Null,

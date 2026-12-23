@@ -1,6 +1,6 @@
 //! Durations: "5 minutes", "an hour and a half", "1h30m".
 
-use super::{is_js_space, number_at, to_pieces, word_at};
+use super::{is_js_space, is_numberish, number_at, to_pieces, word_at, word_before};
 use crate::commands::words::{levenshtein, reads_exactly};
 
 const SECOND: f64 = 1_000.0;
@@ -172,48 +172,161 @@ pub struct DurationMatch {
     pub end: usize,
 }
 
-/// A unit that was heard a letter or two off ("minuses", "secants").
+const SHORT_UNITS: [&str; 3] = ["mins", "secs", "hrs"];
+
+/// A unit that was heard a letter or two off ("minuses", "secants", "mints").
 fn near_unit(word: &str) -> bool {
     let length = word.encode_utf16().count();
     if length < 4 || unit_ms(word).is_some() {
         return false;
     }
+    let first = word.chars().next();
+    // The short forms are read a letter off only with their first letter ("mints" is "mins", "tins" is no unit).
+    if SHORT_UNITS
+        .iter()
+        .any(|name| first == name.chars().next() && levenshtein(word, name, 1) <= 1)
+    {
+        return true;
+    }
     FUZZY_UNITS.iter().any(|(name, _)| {
         let distance = levenshtein(word, name, 2);
         // Two off is a likeness only for a long word ("house" is no "hours").
-        distance <= 1
-            || (distance == 2 && length >= 6 && word.chars().next() == name.chars().next())
+        distance <= 1 || (distance == 2 && length >= 6 && first == name.chars().next())
     })
 }
 
-/// Whether words that were heard hold a length that was not understood: a number with a unit that was heard off
-/// ("5 minuses"). No length and no time of such words is taken, as any part of them may be wrong: it is asked for.
-pub(super) fn half_heard(words: &[String]) -> bool {
-    reads_exactly()
-        && (1..words.len())
-            .any(|index| near_unit(word_at(words, index)) && number_at(words, index - 1).is_some())
+/// A word that may stand between a misheard length and what belongs to it ("a minuet and 30 seconds").
+const JOINERS: [&str; 8] = ["and", "plus", "then", "or", "uh", "um", "er", "hmm"];
+
+/// Words said before a length or a time that change nothing of it ("and about", "and another").
+const MODIFIERS: [&str; 9] = [
+    "about",
+    "around",
+    "roughly",
+    "approximately",
+    "another",
+    "also",
+    "just",
+    "like",
+    "maybe",
+];
+
+/// Prepositions that, like the modifiers, join a misheard length said as a time to what follows it ("and for", "at").
+const TIME_PREPOSITIONS: [&str; 7] = ["for", "in", "after", "at", "by", "on", "within"];
+
+/// The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints").
+const BEFORE_A_TIME: [&str; 12] = [
+    "for", "in", "after", "at", "by", "within", "set", "timer", "alarm", "reminder", "am", "pm",
+];
+
+/// A word of how much of a unit was said ("5", "a", "half an", "and a half"), or a filler before the unit.
+fn is_quantity_word(word: &str) -> bool {
+    is_numberish(word) || fraction(word).is_some() || word == "of" || JOINERS.contains(&word)
+}
+
+/// The words from `start` to `end` of a length that was heard off.
+pub(super) struct Misheard {
+    start: usize,
+    end: usize,
+    /// Said as a time ("for 5 minuses") and not as a thing ("3 mints").
+    timed: bool,
+}
+
+/// The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a
+/// minuet"). Only what was heard is read so.
+pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
+    if !reads_exactly() {
+        return Vec::new();
+    }
+    (0..words.len())
+        .filter(|&index| near_unit(word_at(words, index)))
+        .filter_map(|index| {
+            let mut start = index;
+            while start > 0 && is_quantity_word(word_at(words, start - 1)) {
+                start -= 1;
+            }
+            let said_how_much = words[start..index]
+                .iter()
+                .any(|part| part != "of" && !JOINERS.contains(&part.as_str()));
+            if !said_how_much {
+                return None;
+            }
+            let mut after = start;
+            while JOINERS.contains(&word_before(words, after))
+                || MODIFIERS.contains(&word_before(words, after))
+            {
+                after -= 1;
+            }
+            let said = word_before(words, after);
+            Some(Misheard {
+                start,
+                end: index + 1,
+                timed: after == 0 || BEFORE_A_TIME.contains(&said) || unit_ms(said).is_some(),
+            })
+        })
+        .collect()
+}
+
+/// Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it,
+/// or joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds"). No part of it is taken then, as any part
+/// may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "book two tours at 6 pm")
+/// is no part of it.
+pub(super) fn half_heard(
+    misheard: &[Misheard],
+    words: &[String],
+    start: usize,
+    end: usize,
+) -> bool {
+    misheard.iter().any(|length| {
+        if length.start < end && length.end > start {
+            return true;
+        }
+        let between = if length.end <= start {
+            &words[length.end..start]
+        } else {
+            &words[end..length.start]
+        };
+        between.iter().all(|word| {
+            let word = word.as_str();
+            JOINERS.contains(&word)
+                || (length.timed
+                    && (TIME_PREPOSITIONS.contains(&word) || MODIFIERS.contains(&word)))
+        })
+    })
 }
 
 /// The first duration at or after token `from`.
 pub fn find_duration(tokens: &[String], from: usize) -> Option<DurationMatch> {
     let pieces = to_pieces(tokens);
     let words: Vec<String> = pieces.iter().map(|piece| piece.word.clone()).collect();
-    if half_heard(&words) {
-        return None;
+    let mut misheard = misheard_lengths(&words);
+    let mut index = 0;
+    while let Some(piece) = pieces.get(index) {
+        let found = (piece.first >= from)
+            .then(|| scan_duration(&words, index))
+            .flatten();
+        if let Some((ms, end)) = found
+            && let Some(last) = end.checked_sub(1).and_then(|at| pieces.get(at))
+        {
+            if !half_heard(&misheard, &words, index, end) {
+                return Some(DurationMatch {
+                    ms,
+                    start: piece.first,
+                    end: last.last + 1,
+                });
+            }
+            // What joins this one is half heard as well; one that stands apart from both is still found.
+            misheard.push(Misheard {
+                start: index,
+                end,
+                timed: true,
+            });
+            index = end;
+            continue;
+        }
+        index += 1;
     }
-    pieces
-        .iter()
-        .enumerate()
-        .filter(|(_, piece)| piece.first >= from)
-        .find_map(|(index, piece)| {
-            let (ms, end) = scan_duration(&words, index)?;
-            let last = pieces.get(end.checked_sub(1)?)?;
-            Some(DurationMatch {
-                ms,
-                start: piece.first,
-                end: last.last + 1,
-            })
-        })
+    None
 }
 
 /// A whole text that is a duration ("5 minutes", "90 secs", "1h30m"), in milliseconds.

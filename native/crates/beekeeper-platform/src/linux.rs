@@ -1,18 +1,79 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Battery, ErrorKind, MediaAction, MediaOutcome, SystemError, Volume};
+use beekeeper_core::actions::{
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+};
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
+use x11rb::connection::Connection;
+use x11rb::protocol::randr::ConnectionExt as _;
+use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, ImageOrder};
 
 use crate::process::{run, start};
-use crate::{Front, SystemPlatform, apps, parse, step, unsupported};
+use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
 pub(crate) fn open_url(url: &str) -> bool {
     start("xdg-open", &[url])
+}
+
+pub(crate) fn open_file(path: &Path) -> bool {
+    path.to_str().is_some_and(|path| start("xdg-open", &[path]))
+}
+
+/// Shows the folder of the file: there is no common way to mark the file in it.
+pub(crate) fn reveal(path: &Path) -> bool {
+    path.parent().is_some_and(open_file)
+}
+
+/// The screen under the pointer, read from the X server.
+pub(crate) fn capture() -> Result<Picture, SystemError> {
+    // A Wayland session shows X programs an empty screen.
+    if std::env::var_os("XDG_SESSION_TYPE").is_some_and(|kind| kind == "wayland") {
+        return Err(unsupported("Screenshots need an X11 session for now."));
+    }
+    let (width, height, pixels) = x_pixels().ok_or_else(screen::not_captured)?;
+    screen::from_bgrx(width, height, &pixels)
+}
+
+fn x_pixels() -> Option<(u32, u32, Vec<u8>)> {
+    let (connection, number) = x11rb::connect(None).ok()?;
+    let setup = connection.setup();
+    let root = setup.roots.get(number)?;
+    let pointer = connection.query_pointer(root.root).ok()?.reply().ok()?;
+    let monitors = connection
+        .randr_get_monitors(root.root, true)
+        .ok()
+        .and_then(|asked| asked.reply().ok())
+        .map(|reply| reply.monitors)
+        .unwrap_or_default();
+    let (at_x, at_y) = (i32::from(pointer.root_x), i32::from(pointer.root_y));
+    let under = monitors.iter().find(|monitor| {
+        let (x, y) = (i32::from(monitor.x), i32::from(monitor.y));
+        (x..x + i32::from(monitor.width)).contains(&at_x)
+            && (y..y + i32::from(monitor.height)).contains(&at_y)
+    });
+    let (x, y, width, height) = under
+        .or_else(|| monitors.iter().find(|monitor| monitor.primary))
+        .map_or(
+            (0, 0, root.width_in_pixels, root.height_in_pixels),
+            |monitor| (monitor.x, monitor.y, monitor.width, monitor.height),
+        );
+    let image = connection
+        .get_image(ImageFormat::Z_PIXMAP, root.root, x, y, width, height, !0)
+        .ok()?
+        .reply()
+        .ok()?;
+    // Four bytes a pixel, blue first, as a 24-bit screen of a little-endian server gives.
+    let format = setup
+        .pixmap_formats
+        .iter()
+        .find(|format| format.depth == image.depth)?;
+    (format.bits_per_pixel == 32 && setup.image_byte_order == ImageOrder::LSB_FIRST)
+        .then(|| (u32::from(width), u32::from(height), image.data))
 }
 
 /// The desktop entries of the user, then of the system (with Flatpak's and Snap's).
