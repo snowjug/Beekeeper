@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { NoteItem } from '@shared/cards';
+import type { TimerRecord } from '@main/commands/types';
 import {
   brightnessUndo,
   noteAddedUndo,
@@ -55,23 +56,31 @@ describe('what a step of the brightness leaves', () => {
 });
 
 describe('what a step that sets a timer leaves', () => {
-  it('makes a receipt of the one timer that is new', async () => {
+  /** The services as the step is given them: what its own calls set is seen, and the receipt is made from that. */
+  const stepOf = (world: ReturnType<typeof createWorld>, before: { made: TimerRecord[] }) =>
+    timerUndo.watch?.(before, world.services) ?? world.services;
+
+  it('makes a receipt of the timer that its own call set, though the user set another meanwhile', async () => {
     const world = createWorld();
     world.services.timers.startTimer({ durationMs: 1000 });
-    const before = (await timerUndo.before(world.services, signal)) ?? new Set<string>();
-    const added = world.services.timers.startTimer({ durationMs: 5000 });
+    const before = (await timerUndo.before(world.services, signal)) ?? { made: [] };
+    const step = stepOf(world, before);
+    world.services.timers.startTimer({ durationMs: 3000 });
+    const added = step.timers.schedule({ at: 1_900_000_000_000, label: 'Alarm', type: 'alarm' });
     expect(await timerUndo.receipt(before, world.services, signal)).toEqual({
       kind: 'timer-started',
       data: { timerId: added.id },
     });
   });
 
-  it('makes none when no timer is new, or when more than one is (it cannot be told which was this step\u2019s)', async () => {
+  it('makes none when its call set no timer (it did not work), though another appeared, or when it set more than one', async () => {
     const world = createWorld();
-    const before = (await timerUndo.before(world.services, signal)) ?? new Set<string>();
-    expect(await timerUndo.receipt(before, world.services, signal)).toBeNull();
+    const before = (await timerUndo.before(world.services, signal)) ?? { made: [] };
+    const step = stepOf(world, before);
     world.services.timers.startTimer({ durationMs: 1000 });
-    world.services.timers.startTimer({ durationMs: 2000 });
+    expect(await timerUndo.receipt(before, world.services, signal)).toBeNull();
+    step.timers.startTimer({ durationMs: 2000 });
+    step.timers.startTimer({ durationMs: 3000 });
     expect(await timerUndo.receipt(before, world.services, signal)).toBeNull();
   });
 });

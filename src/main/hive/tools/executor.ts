@@ -23,6 +23,7 @@ import type {
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
 import type { RollbackOrigin, RollbackRegistry } from '../../guardian/rollback';
+import { scanPieces } from '../../guardian/untrusted';
 import { isBrowserRequest, type BrowserPreference } from '../../memory/typed';
 import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
@@ -509,6 +510,7 @@ function stepRunner(
     if (!parsed.success) {
       return outcome(name, 'refused', `${name}: bad arguments`, describeArgsProblem(parsed.error));
     }
+    await tool.ready?.();
     const planned = tool.plan(parsed.data, {
       now: now(),
       taskId: task.taskId,
@@ -591,8 +593,9 @@ function stepRunner(
     const lastWord: BeforeHandoff = async () => (await stillTheSame()) && readOnly.holds();
     // A tool that makes its receipt from what its own call did (the note that it wrote or took away) is given the services with that noted (`ToolUndo.watch`), on top of the guards, so that
     // only a call that went through them and returned is told. A step that is not asked about as undoable (nothing was read before it) is told of nothing.
+    let baseline = before;
     const watched = (given: CommandServices): CommandServices =>
-      before === null ? given : (planned.undo?.watch?.(before.value, given) ?? given);
+      baseline === null ? given : (planned.undo?.watch?.(baseline.value, given) ?? given);
     const work = async (signal: AbortSignal): Promise<CommandResult> => {
       const notWhatWasAllowed = (): CommandResult => ({
         cards: [
@@ -610,6 +613,9 @@ function stepRunner(
         failed: true,
       });
       if (!(await stillTheSame())) return notWhatWasAllowed();
+      if (baseline !== null && planned.undo?.rereadAtStart === true) {
+        baseline = await readBefore(planned.undo, deps.services(), signal);
+      }
       const ctx: RunContext = {
         now: now(),
         turns: deps.turns(),
@@ -651,7 +657,7 @@ function stepRunner(
     // changed, so a step that reported that it did not work, after it had changed something, leaves what it did change, and one that changed nothing leaves nothing.
     const leaveReceipt = async (): Promise<void> => {
       if (
-        before === null ||
+        baseline === null ||
         deps.rollback === undefined ||
         origin === undefined ||
         planned.undo === undefined ||
@@ -659,17 +665,25 @@ function stepRunner(
       ) {
         return;
       }
-      await keepReceipt({
-        undo: planned.undo,
-        before: before.value,
-        services: deps.services(),
-        taskId: task.taskId,
-        isPrivate: task.tree.isPrivate,
-        origin,
-        signal: task.signal,
-        rollback: deps.rollback,
-        logger: deps.logger,
-      });
+      // A stop does not wait for a slow reading: what the step changed is kept all the same, when the reading comes.
+      const rollback = deps.rollback;
+      const undo = planned.undo;
+      const kept = baseline.value;
+      await untilStopped(
+        () =>
+          keepReceipt({
+            undo,
+            before: kept,
+            services: deps.services(),
+            taskId: task.taskId,
+            isPrivate: task.tree.isPrivate,
+            origin,
+            signal: task.signal,
+            rollback,
+            logger: deps.logger,
+          }),
+        task.signal,
+      );
     };
     let result: CommandResult;
     if (gate !== null) {
@@ -760,13 +774,11 @@ function stepRunner(
               MAX_LARGE_OBSERVATION_CHARS,
             ),
           }).text;
-    // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints.
+    // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints. All of them are, however long.
     if (result.scanText !== undefined && result.scanText !== '') {
-      task.observe(result.scanText, {
-        source: planned.reads ?? 'screen',
-        label: name,
-        maxChars: 0,
-      });
+      for (const piece of scanPieces(result.scanText)) {
+        task.observe(piece, { source: planned.reads ?? 'screen', label: name, maxChars: 0 });
+      }
     }
     const observation = [...lines, data].filter((part) => part !== '').join('\n');
     const finished = outcome(

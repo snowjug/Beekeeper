@@ -37,12 +37,17 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
   const transcript = useAssistantStore((state) => state.transcript);
   const view = useAssistantStore((state) => state.view);
   const showCount = useAssistantStore((state) => state.showCount);
-  const focusAsked = useAssistantStore((state) => state.focusAsked);
+  const focusLost = useAssistantStore((state) => state.focusLost);
   const field = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (showCount > 0 || focusAsked > 0) field.current?.focus();
-  }, [showCount, focusAsked]);
+    if (showCount > 0) field.current?.focus();
+  }, [showCount]);
+
+  // What held the focus went away: the input takes it, unless what came in its place (an approval, a question) did.
+  useEffect(() => {
+    if (focusLost > 0 && document.activeElement === document.body) field.current?.focus();
+  }, [focusLost]);
 
   // The rows are listed while the person types, never while the bar listens, works or shows the History.
   const rows = useAssistantStore(shownPalette);

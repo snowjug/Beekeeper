@@ -591,15 +591,15 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
   let preDepth = 0;
   let links = 0;
   let title: string | null = null;
-  // What is hidden from a title or the words of a picture is checked for orders as it was: masking must not keep an order from the check.
-  const hiddenRaw = new Unseen();
+  // What is hidden from a title or the words of a picture is checked for orders as it was, all of it: masking must not keep an order from the check.
+  const hiddenRaw: string[] = [];
   const mask = options.hide;
   const hide =
     mask === undefined
       ? undefined
       : (text: string): string => {
           const told = mask(text);
-          if (told !== text) hiddenRaw.add(text);
+          if (told !== text) hiddenRaw.push(text);
           return told;
         };
 
@@ -821,7 +821,7 @@ export function htmlToText(html: string, options: HtmlOptions = {}): PageText {
   return {
     title: title ?? '',
     text: writer.result(),
-    unseen: [unseen.toString(), hiddenRaw.toString()].filter((part) => part !== '').join(' '),
+    unseen: [unseen.toString(), ...hiddenRaw].filter((part) => part !== '').join(' '),
     truncated: markupCut || writer.truncated,
   };
 }

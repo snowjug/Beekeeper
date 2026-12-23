@@ -1667,7 +1667,7 @@ Set-up: as LE-14, with workflow A of three steps whose second step fails (LE-14,
 2. Press **Edit steps…**: step 2 says `Step 2 did not work in its last 2 runs. Change it, or remove it.`; the other steps say nothing.
 3. Remove step 2 and press **Save changes…**, then **Save changes** in the window: the row says nothing of a step that did not work (the runs of the workflow as it was are not counted).
 4. With the history off, run a workflow that fails: nothing is pointed out (no run is kept).
-5. `tests/e2e/workflows.spec.ts` runs steps 1 and 2 in the built app, with a workflow of two steps whose second opens an app that is not installed. Steps 3 and 4 are for a person.
+5. `tests/e2e/workflows.spec.ts` runs steps 1 to 3 in the built app, with a workflow of two steps whose second opens an app that is not installed. Step 4 is for a person.
 
 ### LE-12: Take a workflow out to a file, and bring one in
 
@@ -1793,7 +1793,8 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
    shows the new step with `60` listed as not from your words.
 3. Edit it, press Escape: nothing changes. Edit it, delete the workflow from another window of Settings (or keep another task) before you save: the change is kept only if this workflow itself was not changed.
 4. With a private session on, **Edit steps…** is off.
-5. None of this has been seen on Windows: the tests use fake windows and a fake model.
+5. `tests/e2e/workflows.spec.ts` changes the name of a workflow, and removes a step of another, in the built app and saves them on a yes in the window, which the test answers. Moving steps and new steps from words are for a person.
+6. None of steps 1 to 4 has been seen on Windows: the tests use fake windows and a fake model.
 
 ### LE-08: A workflow offered when something happens
 
@@ -1807,7 +1808,8 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
    Notepad and restore it: none.
 4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
 5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
-6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. The notice itself and the window of the steps are for a person: none of steps 1 to 5 has been seen on Windows.
+6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
+   file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen on Windows.
 
 ### LE-07: A workflow offered at its time
 
@@ -2031,7 +2033,7 @@ checks on the real file system that a junction, a hidden file and a file with tw
 9. In the folder put a small test: `package.json` with `"scripts": { "test": "node test.js" }` and `test.js` that prints a line and ends with `process.exit(1)`. Under the folder type `npm test` in **Test command**, then ask
    `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
    `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
-   Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
+   Manager shows no `node.exe` of it left. Allow it once more and switch **Let tasks read a project folder** off: the run is stopped. Switch it on, ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
    Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system, and `tests/e2e/bees.spec.ts`
    runs a test command once in the built app, the window answered by the test.
 
@@ -2617,6 +2619,8 @@ This covers what a task that works the screen shows. Same set-up as DR-02.
    right-clicking it has **Stop the task that is using your screen** at the top: choose it and the task stops, the dot goes and the item is gone. The dot also stays while the icon animates for the microphone.
 6. Ask `look at my screen and tell me what is open`. When the task has answered, its card says "This task looked at your screen." under the answer, and a task that did not look (`what time is it`) says
    nothing of the kind.
+7. Start a live conversation (or push to talk), and while it listens take a screenshot with the capture shortcut: the glow around the screen is not in the picture, and it is back once the picture is taken. The same
+   with Circle to Search.
 
 ### GU-04: Emergency stop independent of AI reasoning
 

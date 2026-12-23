@@ -189,6 +189,22 @@ interface Turn {
   fromMemories: boolean;
 }
 
+/** How long past the time of a task a model may still be answering before the request is ended. */
+const OVERRUN_MS = 30_000;
+
+/** A signal that ends a request once the active time of the task is `OVERRUN_MS` past what it may take: looked at again for as long as it is not (a pause is not counted). */
+function deadline(elapsed: () => number, maxMillis: number): { signal: AbortSignal; done(): void } {
+  const over = new AbortController();
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const look = (): void => {
+    const left = maxMillis + OVERRUN_MS - elapsed();
+    if (left <= 0) over.abort();
+    else timer = setTimeout(look, Math.min(left, 60_000));
+  };
+  look();
+  return { signal: over.signal, done: () => clearTimeout(timer) };
+}
+
 async function collectTurn(
   deps: PlannerDeps,
   request: ChatRequest,
@@ -438,9 +454,9 @@ export async function runPlan(
     }
   };
   /**
-   * The user changed the request. Whatever was drafted, checked or refused belonged to the request as it was: a check that is
-   * open is dropped (the task is checked again before it may end, after the change), the checks that it used are given back,
-   * what the last check found missing is no longer known, and the user may be asked again what they said no to.
+   * The user changed the request. Whatever was drafted or checked belonged to the request as it was: a check that is open is dropped (the task is checked again before it may end,
+   * after the change), the checks that it used are given back, and what the last check found missing is no longer known. (What the user said no to was forgotten as the change was
+   * made, see `TaskManager.amend`.)
    */
   const revise = (changes: readonly string[]): void => {
     if (changes.length === 0) return;
@@ -452,8 +468,6 @@ export async function runPlan(
     checks = 0;
     missing = null;
     failedCalls.clear();
-    // What the user said no to was said to the request as it was: no agent of it holds a no against the request as it is now.
-    task.tree.forgetDeclines();
     absorb(changes);
   };
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
@@ -464,6 +478,13 @@ export async function runPlan(
       'failed',
       'I ran out of the time I am allowed for one task, so I stopped. Say what to do next.',
     );
+  /** The time is up while a model answers: a task that was only being checked was done as far as the model said. */
+  const tooLate = (): PlanResult => {
+    if (check === null) return outOfTime();
+    const { draft } = check;
+    endCheck('unchecked');
+    return finish('succeeded', `${draft}\n\n(I could not check the result.)`);
+  };
   const outOfSteps = (turns: number): PlanResult =>
     finish(
       'failed',
@@ -531,6 +552,7 @@ export async function runPlan(
             return [...messages];
           };
     let turn: Turn;
+    const late = deadline(() => control.elapsedMs(), budget.maxMillis);
     try {
       turn = await collectTurn(
         deps,
@@ -545,7 +567,7 @@ export async function runPlan(
           ...(behind === undefined ? {} : { memoryDerived: behind }),
           ...(refresh === undefined ? {} : { refresh }),
         },
-        task.signal,
+        AbortSignal.any([task.signal, late.signal]),
         options,
         emit,
         (info) => {
@@ -557,8 +579,9 @@ export async function runPlan(
         sent,
       );
     } catch (error) {
-      if (task.signal.aborted || (error instanceof AiError && error.kind === 'aborted'))
-        return stopped();
+      if (task.signal.aborted) return stopped();
+      if (late.signal.aborted) return tooLate();
+      if (error instanceof AiError && error.kind === 'aborted') return stopped();
       // The user changed the request while the model was answering: whatever went wrong with that answer was for the request
       // as it was, and the model is asked again with the change in front of it.
       const meanwhile = control.amendments();
@@ -573,6 +596,8 @@ export async function runPlan(
         return finish('succeeded', `${check.draft}\n\n(I could not check the result.)`);
       }
       return finish('failed', describeFailure(error));
+    } finally {
+      late.done();
     }
     // What the model said, if it was given the memories, is in the conversation from the next request on: even a turn that is not taken as
     // an answer (it was cut off, or the user changed the request meanwhile) may have asked something that carries them.
@@ -583,6 +608,8 @@ export async function runPlan(
     // A model that went on to the end though the user cancelled (a stream that is cleaned up on its own time does not
     // stop at the signal) did not finish anything: what it brought is not an answer to take as done.
     if (task.signal.aborted) return stopped();
+    // Nor is what a model brought that went on to the end though the time of the task was long up.
+    if (late.signal.aborted) return tooLate();
     // A turn that the model did not finish is not an answer, and nothing in it is run: a call that was cut off is no
     // call, and a text that was cut off is not "done".
     if (turn.finish === 'length' || turn.finish === 'filtered') {

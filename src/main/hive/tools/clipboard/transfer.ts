@@ -327,8 +327,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         return refused(signal.aborted ? 'stopped' : 'not-activated', { app });
       }
       await sleep(ACTIVATE_SETTLE_MS);
+      // Null in a session in which nothing was copied yet (Windows says 0 then): the copy of these keys is the first change.
       const before = deps.probe.sequence();
-      if (before === null) return refused('unreadable');
       pressed = now();
       let mine: OwedCopy | null = null;
       const outcome = await deps.copyKeys(() => {
