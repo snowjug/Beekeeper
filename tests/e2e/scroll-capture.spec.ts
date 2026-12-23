@@ -277,6 +277,8 @@ test.describe('Capture Studio: scroll capture', () => {
         mkdirSync(join(work, 'shots'), { recursive: true });
         bystander = openNotepad(other, '/min');
         await windowShown('notepad', 'beekeeper-other-notes');
+        // The process that shows the user's notes: it must outlive the test's cleanup.
+        const [theirs] = await notepads('*beekeeper-other-notes*');
         editor = openNotepad(file, '/max');
         await windowShown('notepad', 'beekeeper-scroll-notes');
         const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
@@ -284,7 +286,7 @@ test.describe('Capture Studio: scroll capture', () => {
         expectEveryRow(numbers, rows);
         await kill(editor);
         editor = undefined;
-        expect(await notepads()).not.toEqual([]);
+        expect(await notepads()).toContain(theirs);
       } finally {
         if (editor) await kill(editor);
         if (bystander) await kill(bystander);
