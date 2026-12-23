@@ -121,7 +121,7 @@ impl Watched<'_> {
     fn excluded(&self, window: &ScreenWindow) -> bool {
         window.app.is_empty()
             || window.app.eq_ignore_ascii_case(UNKNOWN_HOST)
-            || off_limits(self.settings, &window.app, &window.title)
+            || off_limits(self.settings, &window.app, &window.title, window.title_cut)
     }
 
     /// The wheel goes to the window under the pointer or, on a system set up so, to the one in front: both must be it.

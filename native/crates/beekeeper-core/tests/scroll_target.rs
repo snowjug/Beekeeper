@@ -12,6 +12,7 @@ fn window(id: u64, bounds: (i32, i32, i32, i32)) -> ScreenWindow {
         pid: id as u32,
         app: "notepad".to_string(),
         title: "Untitled".to_string(),
+        title_cut: false,
         bounds: Area {
             x,
             y,
@@ -78,7 +79,7 @@ fn secrets_shells_and_never_rules_are_never_scrolled() {
         { "app": "Google Chrome", "title": "Bank", "access": "never" },
         { "app": "notepad.exe", "access": "ask" },
     ] } });
-    let off = |app, title| off_limits(&settings, app, title);
+    let off = |app, title| off_limits(&settings, app, title, false);
     assert!(off("KeePassXC", "vault"));
     assert!(off("powershell", ""));
     assert!(off("chrome", "My bank - Google Chrome"));

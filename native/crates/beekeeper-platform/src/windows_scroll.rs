@@ -26,7 +26,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
     WS_EX_TOPMOST, WS_EX_TRANSPARENT,
 };
 
-use crate::windows::{app_pid, class_name, pixels_of, process_name, window_text};
+use crate::windows::{app_pid, class_name, pixels_of, process_name, window_title};
 
 const WHEEL_DELTA: f64 = 120.0;
 /// The virtual keys: the mouse buttons and every key of the keyboard.
@@ -133,11 +133,13 @@ fn screen_window(window: HWND) -> Option<ScreenWindow> {
         || (app.eq_ignore_ascii_case("explorer")
             && class != "CabinetWClass"
             && class != "ExploreWClass");
+    let (title, title_cut) = window_title(window);
     Some(ScreenWindow {
         id: window as u64,
         pid,
         app,
-        title: window_text(window),
+        title,
+        title_cut,
         bounds,
         own: pid == std::process::id(),
         click_through: style & WS_EX_TRANSPARENT != 0,

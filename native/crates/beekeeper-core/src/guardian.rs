@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use crate::apps::normalize_app_name;
 use crate::processes::is_blocked;
+use crate::text::as_matched;
 
 /// "C:\Program Files\Notepad\Notepad.EXE" -> "notepad".
 fn program(value: &str) -> String {
@@ -13,14 +14,19 @@ fn program(value: &str) -> String {
     base.strip_suffix(".exe").unwrap_or(&base).to_string()
 }
 
+/// A title, or the words of a rule, as they are matched: nothing unseen, no look-alike forms, lower case.
+fn words(text: &str) -> String {
+    as_matched(text).to_lowercase()
+}
+
 /// Whether the window of `app` with `title` is one that is never touched. A rule with words of a title that cannot be
-/// read holds: it only makes things stricter.
-pub fn off_limits(settings: &Value, app: &str, title: &str) -> bool {
+/// read, or not in full (`title_cut`), holds: it only makes things stricter.
+pub fn off_limits(settings: &Value, app: &str, title: &str, title_cut: bool) -> bool {
     let name = program(app);
     if is_blocked(&name) {
         return true;
     }
-    let title = normalize_app_name(title);
+    let title = words(title);
     let rules = settings["guardian"]["appRules"].as_array();
     rules.into_iter().flatten().any(|rule| {
         if rule["access"] != "never" {
@@ -31,7 +37,7 @@ pub fn off_limits(settings: &Value, app: &str, title: &str) -> bool {
             // "Google Chrome" holds for "chrome", and File Explorer draws the Control Panel.
             || crate::apps::programs_of(ruled).iter().any(|other| program(other) == name)
             || (name == "explorer" && normalize_app_name(ruled).starts_with("control"));
-        let words = normalize_app_name(rule["title"].as_str().unwrap_or_default());
-        named && (words.is_empty() || title.is_empty() || title.contains(&words))
+        let wanted = words(rule["title"].as_str().unwrap_or_default());
+        named && (wanted.is_empty() || title.is_empty() || title_cut || title.contains(&wanted))
     })
 }
