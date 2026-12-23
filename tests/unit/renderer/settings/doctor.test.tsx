@@ -1,6 +1,6 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
 import { registerDoctorHandlers } from '@main/doctor/handlers';
 import type { DiagnoseResult } from '@main/hive/doctor/service';
@@ -717,6 +717,28 @@ describe('PC doctor page', () => {
       expect(await screen.findByText(/Still full after all/)).toBeInTheDocument();
       expect(check()).toBeEnabled();
       h.stop();
+    });
+
+    // c-ui 000740 F1: the page does not show a check for longer than the half hour that it says it is kept, one given back to it too.
+    it('drops what a check found from the open page when the half hour is over', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        const main = mainCheck();
+        const { h, unmount } = await mount(on, { handlers: main.handlers });
+        const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime });
+        await user.click(screen.getByRole('button', { name: 'Check now' }));
+        main.finish('Found before the half hour.');
+        expect(await screen.findByText(/Found before the half hour/)).toBeInTheDocument();
+        await act(() => vi.advanceTimersByTimeAsync(29 * 60_000));
+        unmount();
+        renderWithController(<DoctorSection />, h.controller);
+        expect(await screen.findByText(/Found before the half hour/)).toBeInTheDocument();
+        await act(() => vi.advanceTimersByTimeAsync(60_000));
+        expect(screen.queryByText(/Found before the half hour/)).toBeNull();
+        h.stop();
+      } finally {
+        vi.useRealTimers();
+      }
     });
 
     // c-cor 225536 F1: a check that ends while its page is closed is still shown when the page comes back.

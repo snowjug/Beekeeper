@@ -10,6 +10,7 @@ import type {
   LiveAnswer,
   LiveHealth,
 } from '@shared/hive/doctor/health';
+import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
@@ -158,6 +159,16 @@ function useCheck() {
     };
     showWhatWasChecked().catch((error: unknown) => controller.report('doctor:pendingCheck', error));
   }, [controller]);
+
+  // Kept on the page no longer than the main process keeps it, also one that the page was given back (c-ui 000740 F1).
+  useEffect(() => {
+    if (check === null || !check.result.ok) return;
+    const timer = window.setTimeout(
+      () => setCheck(null),
+      check.result.takenAt + THRESHOLDS.offerMs - Date.now(),
+    );
+    return () => window.clearTimeout(timer);
+  }, [check]);
 
   const run = async (): Promise<void> => {
     setChecking(true);

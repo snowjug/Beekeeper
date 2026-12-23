@@ -47,10 +47,20 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
   const clock = deps.now ?? Date.now;
   let running: { result: Promise<HealthCheck>; letGo: boolean } | null = null;
   // The last check, for a page that is opened again after it ended: kept no longer than a task keeps what it found.
-  let last: { result: HealthCheck; until: number } | null = null;
+  let last: { result: HealthCheck; until: number; drop: NodeJS.Timeout } | null = null;
+  const forget = (): void => {
+    if (last !== null) clearTimeout(last.drop);
+    last = null;
+  };
+  const keep = (result: HealthCheck): void => {
+    forget();
+    // The page drops what it shows at the same time (c-ui 000740 F1).
+    const until = (result.ok ? result.takenAt : clock()) + THRESHOLDS.offerMs;
+    last = { result, until, drop: setTimeout(forget, until - clock()).unref() };
+  };
   const letGo = (): void => {
     if (running !== null) running.letGo = true;
-    last = null;
+    forget();
   };
 
   const refusal = (): HealthRefusal | null => {
@@ -96,7 +106,7 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
     running = mine;
     try {
       const result = await mine.result;
-      if (!mine.letGo) last = { result, until: clock() + THRESHOLDS.offerMs };
+      if (!mine.letGo) keep(result);
       return result;
     } finally {
       running = null;
@@ -112,7 +122,7 @@ export function registerDoctorHandlers(deps: DoctorHandlerDeps): DoctorHandlers 
       const result = await mine.result;
       return mine.letGo || refusal() !== null ? null : result;
     }
-    if (last !== null && clock() >= last.until) last = null;
+    if (last !== null && clock() >= last.until) forget();
     return last === null || refusal() !== null ? null : last.result;
   });
 
