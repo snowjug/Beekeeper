@@ -871,6 +871,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **"Open downloads", "open documents", "open this PC" and "open recycle bin" open the folder** instead of saying that it cannot be found, and closing one of them by name never closes every folder window with it.
+- **"Close the current window" no longer closes whatever window has "current" in its title.**
+- **A shortcut that another app already has is said in a notice** that opens Settings > Hotkeys, instead of its keys doing nothing.
 - **The microphone indicators stay true.** A dictation that ends while the assistant still listens no longer turns the tray's listening icon off; a screenshot or Circle to Search takes the glow off for the picture and puts it back; and a page of Beekeeper that stops working no longer leaves the icon and the glow on.
 - **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, dictation switched off, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, "no history", screenshots not saved by themselves, questions kept on this PC, the spending limit, the Guardian Bee and lower limits of a task stay as you set them.
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
