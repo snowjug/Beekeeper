@@ -75,14 +75,17 @@ const notes = (launched: Launched): string => {
  * Guardian asks about each step that changes something (its default level): the question is a card in the bar, which a run brings up. An answered card leaves
  * the bar with an animation, so the answer is given to the one question that is there, and the next is looked for once that card is gone.
  */
-async function allowStep(app: ElectronApplication): Promise<void> {
+async function allowStep(app: ElectronApplication, timeout = 15_000): Promise<void> {
   const bar = await pageFor(app, 'assistant');
   const allow = bar.getByRole('button', { name: 'Allow', exact: true });
-  await expect(allow).toHaveCount(1);
+  await expect(allow).toHaveCount(1, { timeout });
   const asked = await allow.elementHandle();
   await asked?.click();
   await asked?.waitForElementState('hidden');
 }
+
+/** Before an app that no list has is asked about, the list of packaged apps is waited for to its end: up to 30 s on a PC that has just started. */
+const APP_LOOKUP_MS = 45_000;
 
 /** A user-data folder in which the workflow is kept already, as one that the user wrote, and not as one that came from a file (which is never offered). */
 function keptAlready(workflow: object = WORKFLOW, settings: object = {}): string {
@@ -442,6 +445,8 @@ test.describe('workflows', () => {
       ],
     });
     const launched = await launchApp({ userData });
+    // Its second step opens an app that is nowhere, which may take the list of apps each time.
+    test.setTimeout(180_000);
     try {
       await answerWindows(launched.app);
       const page = await openWorkflows(launched.app);
@@ -450,7 +455,7 @@ test.describe('workflows', () => {
         await page.getByRole('button', { name: 'Run: E2E note' }).click();
         await allowStep(launched.app);
         await expect.poll(() => noted(launched, 'before the app')).toBe(round);
-        await allowStep(launched.app);
+        await allowStep(launched.app, APP_LOOKUP_MS);
         await expect(runs.getByText(/1 of 2 steps done/)).toHaveCount(round);
       }
       await expect(page.getByText('Step 2 did not work in its last 2 runs.')).toBeVisible();
