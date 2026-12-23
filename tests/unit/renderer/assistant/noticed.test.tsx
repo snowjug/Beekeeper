@@ -401,6 +401,20 @@ describe('the card in the bar that points out that something was noticed about a
     },
   );
 
+  it('gives the input the focus back when the offer is withdrawn while a button of the card holds it (c-adv 001929 F3)', async () => {
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    within(await card())
+      .getByRole('button', { name: 'Not again' })
+      .focus();
+
+    fake.emit('suggestions:withdrawn', null);
+
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+    off();
+  });
+
   it('asks for nothing while a private session is on, and asks again, once, when it ends', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => null });
     await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));
