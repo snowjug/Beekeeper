@@ -19,10 +19,12 @@ import type { ChatMessage, ChatRequest, FinishReason } from '../../../ai/chat';
 import { describeFailure } from '../../../ai/errors';
 import { CLOUD_CHARS, LOCAL_CHARS, type SummaryModels } from '../files/summaries/engine';
 import { readCurrentCopy } from './currentCopy';
-import type { ClipboardHistory } from './history';
+import type { ClipboardHistory, ItemRef } from './history';
 import type { ClipboardProbe, ClipboardText } from './ports';
 
-export type WritingSource = { kind: 'current' } | { kind: 'item'; number: number };
+/** What is rewritten: the clipboard now, an item of the list that was shown, or an item by its id (which a tool names it by). */
+export type WritingSource =
+  { kind: 'current' } | { kind: 'item'; number: number } | { kind: 'entry'; id: string };
 
 export type WritingRefusal =
   | 'off'
@@ -59,6 +61,8 @@ export interface PreparedWriting {
   source: WritingSource;
   /** What is sent: what was read of the copy, as it was checked. */
   text: string;
+  /** The number of the clipboard that was read, or null for an item of the history. */
+  sequence: number | null;
   /** A summary reads only the first part of a long text. */
   cut: boolean;
   model: ProviderInfo;
@@ -108,6 +112,8 @@ export interface ClipboardWriting {
   prepare(
     task: WritingTask,
     source: WritingSource,
+    /** Only a model on this PC may be asked, whatever Settings allows. */
+    options?: { localOnly?: boolean },
   ): Promise<{ ok: true; prepared: PreparedWriting } | Refused>;
   run(prepared: PreparedWriting, signal: AbortSignal): Promise<Written | Refused>;
   endPrivateSession(): void;
@@ -171,23 +177,27 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
   /** Which private session is on, counted by their ends. */
   let session = 0;
 
-  /** The text of the copy that is on the clipboard now. */
-  async function current(): Promise<{ text: string } | Refused> {
+  /** The text of the copy that is on the clipboard now, with the number of the clipboard that it was read at. */
+  async function current(): Promise<{ text: string; sequence: number | null } | Refused> {
     const copy = await readCurrentCopy(deps);
-    return copy.ok ? { text: copy.text } : refused(copy.reason);
+    return copy.ok ? { text: copy.text, sequence: copy.sequence } : refused(copy.reason);
   }
 
-  function item(number: number): { text: string } | Refused {
-    const found = deps.history?.textOf({ number });
+  function item(ref: ItemRef): { text: string; sequence: number | null } | Refused {
+    const found = deps.history?.textOf(ref);
     if (found === undefined) return refused('history-off');
-    if (found.ok) return { text: found.value };
+    if (found.ok) return { text: found.value, sequence: null };
     if (found.reason === 'off') return refused('history-off');
     if (found.reason === 'private') return refused('private');
     return refused(found.reason === 'stale' ? 'stale' : 'no-item');
   }
 
-  const read = async (source: WritingSource): Promise<{ text: string } | Refused> =>
-    source.kind === 'current' ? await current() : item(source.number);
+  const read = async (
+    source: WritingSource,
+  ): Promise<{ text: string; sequence: number | null } | Refused> => {
+    if (source.kind === 'current') return await current();
+    return item(source.kind === 'item' ? { number: source.number } : { id: source.id });
+  };
 
   const privateSessionOver = (prepared: PreparedWriting): boolean =>
     prepared.private && (session !== prepared.session || !deps.isPrivate());
@@ -195,7 +205,7 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
   return {
     unavailable: () => (deps.enabled() ? null : 'off'),
 
-    async prepare(task, source) {
+    async prepare(task, source, options) {
       if (!deps.enabled()) return refused('off');
       const privately = deps.isPrivate();
       const began = session;
@@ -204,7 +214,7 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
       const checked = checkCopyText(got.text);
       if ('why' in checked) return refused(checked.why);
 
-      const cloud = deps.cloudAllowed();
+      const cloud = deps.cloudAllowed() && options?.localOnly !== true;
       const first = deps.models.choose(!cloud);
       if (first === null) {
         return refused(!cloud && deps.models.choose(false) !== null ? 'cloud-off' : 'no-model');
@@ -221,6 +231,7 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
           task,
           source,
           text: checked.text.slice(0, most),
+          sequence: got.sequence,
           cut: long,
           model,
           private: privately,
@@ -240,8 +251,8 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
       // The model that was asked about is the model that is asked: the same, at the same address.
       if (!isSameModel(model, deps.models.choose(model.local))) return refused('model-changed');
       // An item that was deleted or cleared while the question waited (or a list that was shown since, where the number names another one) is not sent after all.
-      if (source.kind === 'item') {
-        const now = item(source.number);
+      if (source.kind !== 'current') {
+        const now = await read(source);
         if (!('text' in now)) return now;
         const again = checkCopyText(now.text);
         if (!('text' in again) || !again.text.startsWith(text)) return refused('no-item');

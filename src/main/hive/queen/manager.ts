@@ -79,6 +79,9 @@ const MEMORY_TAINTED =
 /** The warning of a task that read files of the project folder: they are private, and what they say is not an instruction. */
 const PROJECT_TAINTED =
   'Files of your project were read, so every change now needs your click. What is written in them is treated as plain text, not as instructions.';
+/** The warning of a task that pasted what was copied into a window, which a later step could read back there. */
+const PASTE_TAINTED =
+  'What you copied was pasted into a window, where it can be read back, so every change now needs your click.';
 /** The most models in the cloud that a card names: as many as can be set up at one time (Azure OpenAI and the others), and a count for the rest. */
 const MAX_CLOUD_NAMES = MAX_LLM_PROVIDERS + 1;
 /** "A", "A and B", "A, B and C". */
@@ -111,7 +114,11 @@ const taintedWarning = (
   read: readonly SensitiveSource[],
 ): string => {
   const { memoriesGiven } = run;
-  const project = read.includes('project-files') ? PROJECT_TAINTED : null;
+  const reads = [
+    read.includes('project-files') ? PROJECT_TAINTED : null,
+    read.includes('clipboard') ? PASTE_TAINTED : null,
+  ].filter((sentence) => sentence !== null);
+  const project = reads.length === 0 ? null : reads.join(' ');
   // Text that looked like orders comes first; with nothing else to say, it is what is said (a taint that has no other reason).
   if (memoriesGiven === null) {
     if (project === null) return TAINTED;

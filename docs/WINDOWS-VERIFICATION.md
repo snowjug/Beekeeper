@@ -1583,6 +1583,7 @@ in the bar, which a run brings to the front: press **Allow** there after the win
 workflow, and was left out.`
 6. Leave the Settings window open on Workflows and press **Keep as a workflow** on the card of a task that is not kept yet: the window of Windows belongs to the bar, so Settings can still be used. Turn **Keep tasks as workflows, and run them** off there:
    the window closes by itself and nothing is kept. Turn it on again, open the window once more and say `stop`: it closes and nothing is kept.
+7. `tests/e2e/workflows.spec.ts` keeps a task of a scripted model that wrote a note as a workflow from its card, in the built app, and runs it; the windows of Windows are answered by the test.
 
 ### LE-03: Running a workflow, and what a long one looks like
 
@@ -1665,7 +1666,7 @@ Set-up: as LE-14, with workflow A of three steps whose second step fails (LE-14,
 2. Press **Edit steps…**: step 2 says `Step 2 did not work in its last 2 runs. Change it, or remove it.`; the other steps say nothing.
 3. Remove step 2 and press **Save changes…**, then **Save changes** in the window: the row says nothing of a step that did not work (the runs of the workflow as it was are not counted).
 4. With the history off, run a workflow that fails: nothing is pointed out (no run is kept).
-5. None of this has been seen on Windows: the tests use a fake history.
+5. `tests/e2e/workflows.spec.ts` runs steps 1 and 2 in the built app, with a workflow of two steps whose second opens an app that is not installed. Steps 3 and 4 are for a person.
 
 ### LE-12: Take a workflow out to a file, and bring one in
 
@@ -1767,7 +1768,7 @@ Set-up: **Keep tasks as workflows, and run them** and the agent (Settings > AI) 
 2. Make a step impossible as written (rename the app's shortcut, or keep a workflow that opens a page that has moved) and press **Work it out…** again: the task looks for another way and says what it did
    differently, asking before anything risky.
 3. With the agent off: the row says that no model that can plan is ready, and nothing starts.
-4. None of this has been seen on Windows: the tests use a fake planner.
+4. `tests/e2e/workflows.spec.ts` hands a kept workflow to a scripted model with **Work it out…** in the built app. No real model has done it on Windows.
 
 ### LE-01, LE-02: A workflow recorded from what you do
 
@@ -3355,6 +3356,9 @@ into, and pastes a copy and a selection from one small app of its own into anoth
 10. A selection: select a sentence in the browser, open the bar over it and type `copy the selected text into Notepad`: the browser stays selected, the bar stays, the card says "selected in chrome" and that your clipboard now holds it; **Paste** puts it in
     Notepad. `copy the selected text from Word into Notepad` with text selected in a Word window behind others does the same. With nothing selected: "Nothing was copied". In VS Code and in a Command Prompt: nothing is pressed (a running
     command keeps running).
+11. A task (TO-04, TO-05, TO-18). With the Queen on (Settings > AI > **Plan tasks**), a model that can use tools, **Remember what I copy**, **Rewrite and translate what I copied** and **Paste into other apps** on, a model on this PC and Settings > Guardian > Clipboard
+    on "Ask for each task", copy two sentences and ask the bar `summarize the second thing I copied and put it into Notepad`: Guardian asks to use the clipboard, then to summarize item 2 onto it, then to paste into `notepad` (no question shows the text), and the
+    summary is in Notepad. Ask with the clipboard permission on Never: the task says it may not. Read the task's card and History: nothing that was copied is in them.
 
 ### TO-10: Window management and arrangement
 
