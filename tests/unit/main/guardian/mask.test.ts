@@ -743,6 +743,25 @@ describe('hideSensitive: text of every kind', () => {
   });
 });
 
+describe('hideSensitive: a name and its value on two lines, as JSON may be written', () => {
+  it.each([
+    ['{"password":\n"DemoPasswordOnly987"}', 'DemoPasswordOnly987'],
+    ['{"apiKey" :\r\n   "abc123def456ghi"}', 'abc123def456ghi'],
+    ['{\n  "db_password"\n  : "correct horse battery"\n}', 'horse'],
+    ['{"recovery phrase":\n"apple banana cherry"}', 'banana'],
+  ])('hides the value in %j', (text, value) => {
+    expect(hideSensitive(text).text).not.toContain(value);
+  });
+
+  it.each([
+    '{"password":\n"required"}',
+    '{"password":\n{"minLength": 8}}',
+    'Forgot your password:\nClick the link we send you.',
+  ])('leaves %j as it is', (text) => {
+    expect(hideSensitive(text).text).toBe(text);
+  });
+});
+
 describe('linesOfWrappedValues', () => {
   // Built here, so that no file holds what looks like a key.
   const key = `ghp_${'aB3'.repeat(12)}`;

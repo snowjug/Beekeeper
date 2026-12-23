@@ -270,6 +270,13 @@ const hideAfterNames: Pass = (text, hide) => hideAfterNamesOf(AFTER_A_NAME, text
 const hideAfterPhraseNames: Pass = (text, hide) =>
   hideAfterNamesOf(AFTER_A_PHRASE_NAME, text, hide);
 
+/** A name and its value as JSON has them, which may stand on two lines: both are in quotes, so nothing else can be taken for the value. */
+const AFTER_A_JSON_NAME = new RegExp(
+  `(${PASSWORD_NAME}|${KEY_NAME}|${PHRASE_NAME})(["']\\s*:\\s*)(["'])(${IN_QUOTES(3)}+)(\\3)`,
+  'gi',
+);
+const hideAfterJsonNames: Pass = (text, hide) => hideAfterNamesOf(AFTER_A_JSON_NAME, text, hide);
+
 function hideSaidPasswords(text: string, hide: Hide): string {
   return rewrite(text, SAID_PASSWORD, (found) => {
     const [, name = '', said = '', double, curly, bare] = found;
@@ -490,6 +497,7 @@ const PASSES: ReadonlyArray<Pass> = [
     text.replace(ADDRESS_PASSWORD, (_whole, start: string) => `${start}:${hide('password')}@`),
   hideAfterNames,
   hideAfterPhraseNames,
+  hideAfterJsonNames,
   hideSaidPasswords,
   (text, hide) => {
     const ranges = cardRanges(text);
