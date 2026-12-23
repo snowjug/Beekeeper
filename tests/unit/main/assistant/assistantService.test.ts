@@ -2136,6 +2136,15 @@ describe('a request for the Queen', () => {
     'read \\\\a\\---\\payroll.xlsx',
     'whats in documents/photos',
     'TypeError: x\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)\nwhat is in D:\\Private\\acquisition.txt?',
+    // c-sec 103314 F1-F3: a folder read after a web search; words between a traceback's frame and a call; a quoted second path.
+    'search google for weather read documents/photos about acquisition-917',
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main\nread my documents about acquisition-917\nprint("x")',
+    'why does this fail: at App.Run(read "documents/acquisition.txt") in D:\\Public\\a.cs:line 3',
+    // c-cor 103320 F1: a thing of theirs after a compiler's line or a traceback, by the gate's own words for one.
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: the downloads folder about the acquisition',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of the downloads folder',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nexplain the downloads folder',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d:',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2253,6 +2262,8 @@ describe('a request for the Queen', () => {
     // c-adv 094720 F6: V8's frames of a promise, and a folder of Windows' older name.
     'TypeError: Cannot read properties of undefined\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)',
     'why does this fail: TypeError: x\n    at new Promise (<anonymous>)\n    at run (C:\\Users\\me\\My Documents\\app.js:10:5)',
+    // c-sec 103314 F2: a call with a path on a frame's source line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    df = pd.read_csv(r"C:\\Users\\me\\data.csv")\nKeyError: \'x\'',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2275,6 +2286,8 @@ describe('a request for the Queen', () => {
     'search google for "cannot open D:\\Private\\acquisition.txt"',
     // c-adv 080413 F3.
     "search google for EACCES: permission denied, open 'D:\\Private\\app.json'",
+    // c-sec 103314 F1: a question of how is one search.
+    'search google for how do i share music/videos',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
