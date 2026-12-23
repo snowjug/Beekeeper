@@ -313,6 +313,30 @@ describe('parseStoredSettings', () => {
     });
   });
 
+  // c-sec 022449 F2, F3: the limits and the other switches that hold the app back were dropped with a section all the same.
+  it('keeps the limits and the switches that hold the app back in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      ai: {
+        monthlyLimitUsd: 5,
+        guardianReview: 'every',
+        guardianReviewRequired: true,
+        agentMaxSteps: 999,
+        agentMaxMinutes: 2,
+      },
+      dictation: { enabled: false, silenceSeconds: 0 },
+      capture: { autoSave: false, dismissAfterSeconds: -1 },
+    });
+    expect(restored.ai).toEqual({
+      ...DEFAULT_SETTINGS.ai,
+      monthlyLimitUsd: 5,
+      guardianReview: 'every',
+      guardianReviewRequired: true,
+      agentMaxMinutes: 2,
+    });
+    expect(restored.dictation).toEqual({ ...DEFAULT_SETTINGS.dictation, enabled: false });
+    expect(restored.capture).toEqual({ ...DEFAULT_SETTINGS.capture, autoSave: false });
+  });
+
   it('keeps nothing that opens more than the default in a section that it has to reset', () => {
     const restored = parseStoredSettings({
       voice: { microphoneAllowed: true, ttsRate: 99 },
@@ -379,7 +403,7 @@ describe('parseStoredSettings', () => {
       );
     });
 
-    it('does not hide another fault of the section: that still resets the whole section', () => {
+    it('does not hide another fault of the section: that still resets the section, but for its spending limit', () => {
       const restored = parseStoredSettings({
         ai: {
           openAiEndpoint: 'https://my.openai.azure.com/?api-version=2024-10-21',
@@ -387,7 +411,8 @@ describe('parseStoredSettings', () => {
           monthlyLimitUsd: 5,
         },
       });
-      expect(restored.ai).toEqual(DEFAULT_SETTINGS.ai);
+      // c-sec 022449 F2: a limit that can be read is kept, so that the reset lets nothing spend more.
+      expect(restored.ai).toEqual({ ...DEFAULT_SETTINGS.ai, monthlyLimitUsd: 5 });
     });
   });
 });
