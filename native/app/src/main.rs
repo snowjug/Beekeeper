@@ -3,17 +3,23 @@
 // No console window on Windows in a release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ask;
 mod bridge;
 mod shell;
+mod wake;
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            shell::show(app, "second-instance");
+            shell::on_main(app, |app| shell::show(app, "second-instance"));
         }))
         .plugin(shell::shortcuts())
         .manage(shell::Shell::new())
-        .invoke_handler(tauri::generate_handler![bridge::ipc, bridge::bridge_ready])
+        .invoke_handler(tauri::generate_handler![
+            bridge::ipc,
+            bridge::ipc_slow,
+            bridge::bridge_ready
+        ])
         .setup(|app| {
             shell::setup(app.handle())?;
             Ok(())

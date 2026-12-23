@@ -31,9 +31,7 @@ describe('Privacy section', () => {
 
   it('states there is no telemetry and lists what can use the network', async () => {
     const { h } = await mount(<PrivacySection />, { handlers: { 'assistant:history': history } });
-    expect(
-      screen.getByText(/no telemetry: nothing is collected or sent about you/),
-    ).toBeInTheDocument();
+    expect(screen.getByText('No telemetry. Nothing about you is collected.')).toBeInTheDocument();
     // The page says that it lists all of it, so it must not call the list a few things (c-docs 112251 F2).
     expect(
       screen.getByText(/It works offline; everything that can use the internet is listed below\./),
@@ -111,7 +109,8 @@ describe('Privacy section', () => {
     expect(
       await screen.findByText(/could not keep the last conversation on this PC/),
     ).toBeInTheDocument();
-
+    // Not only the disk: a file that another program holds, or a damaged one, fails the same way (c-cor 115734 F3).
+    expect(screen.getByText(/another program may be using its files/)).toBeInTheDocument();
     // Off, and nothing is to be kept: no word of the failure, also while the app still says it of the last write.
     const keeping = screen.getByRole('switch', {
       name: 'Keep the last conversation after a restart',

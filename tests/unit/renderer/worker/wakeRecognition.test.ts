@@ -19,12 +19,21 @@ class FakeKaldi {
     FakeKaldi.made.push(this);
   }
 
+  words = false;
+  /** What it was fed, whole, for the tests of the second look. */
+  readonly audio: Float32Array[] = [];
+
+  setWords(words: boolean): void {
+    this.words = words;
+  }
+
   on(event: string, listener: Listener): void {
     this.listeners.set(event, listener);
   }
 
   acceptWaveformFloat(samples: Float32Array): void {
     this.calls.push(`audio:${samples.length}`);
+    this.audio.push(samples);
   }
 
   retrieveFinalResult(): void {
@@ -77,11 +86,13 @@ describe('WakeRecognition', () => {
     expect(kaldi()?.sampleRate).toBe(16_000);
   });
 
-  it('hands on the text of a result that is final, trimmed', async () => {
+  it('hands on the text of a result that is final, trimmed, with its words and their sureness', async () => {
     const { onFinal, kaldi } = setup();
     await settled();
-    kaldi()?.say('result', { result: { text: '  hey beekeeper ' } });
-    expect(onFinal).toHaveBeenCalledExactlyOnceWith('hey beekeeper');
+    expect(kaldi()?.words).toBe(true);
+    const words = [{ word: 'hey', conf: 1, start: 0.5, end: 0.7 }];
+    kaldi()?.say('result', { result: { text: '  hey beekeeper ', result: words } });
+    expect(onFinal).toHaveBeenCalledExactlyOnceWith('hey beekeeper', words);
   });
 
   it('never hands on a partial result, whatever it says', async () => {
@@ -180,6 +191,68 @@ describe('WakeRecognition', () => {
     load.settle(model);
     await settled();
     expect(kaldi()).toBeUndefined();
+  });
+
+  /** A recognition that was fed `seconds` of audio whose samples count the seconds (0.1 per second). */
+  async function fed(seconds: number) {
+    const world = setup();
+    await settled();
+    for (let second = 0; second < seconds; second += 1) {
+      world.recognition.feed(audio(1).fill(second / 10), 16_000);
+    }
+    return world;
+  }
+
+  it('hears the audio around two times again, with silence around it, by a recognizer of its own', async () => {
+    const { recognition } = await fed(3);
+    const heard = recognition.hearAgain(1.35, 1.65, '["x","[unk]"]');
+    const second = FakeKaldi.made[1];
+    expect(second?.grammar).toBe('["x","[unk]"]');
+    // 1.0 s to 2.0 s (0.35 s on either side of the times), between 0.2 s of silence.
+    const [segment] = second?.audio ?? [];
+    expect(segment?.length).toBe(1.4 * 16_000);
+    expect(segment?.[0]).toBe(0);
+    expect(segment?.[0.2 * 16_000]).toBeCloseTo(0.1);
+    expect(segment?.[1.2 * 16_000 - 1]).toBeCloseTo(0.1);
+    expect(segment?.[1.2 * 16_000]).toBe(0);
+    expect(second?.calls.at(-1)).toBe('final');
+    second?.say('partialresult', { result: { partial: 'hey' } });
+    second?.say('result', { result: { text: 'hey beekeeper' } });
+    await expect(heard).resolves.toBe('hey beekeeper');
+    expect(second?.removed).toBe(1);
+  });
+
+  it('gathers what the second look heard before and after it found the end of an utterance', async () => {
+    const { recognition } = await fed(1);
+    const heard = recognition.hearAgain(0.2, 0.8, '["x"]');
+    FakeKaldi.made[1]?.say('result', { result: { text: 'hey' } });
+    FakeKaldi.made[1]?.say('result', { result: { text: 'beekeeper' } });
+    await expect(heard).resolves.toBe('hey beekeeper');
+  });
+
+  it('hears nothing again of audio that is no longer kept, or after it was closed', async () => {
+    const { recognition } = await fed(20);
+    await expect(recognition.hearAgain(1, 2, '["x"]')).resolves.toBe('');
+    recognition.close();
+    await expect(recognition.hearAgain(18, 19, '["x"]')).resolves.toBe('');
+    expect(FakeKaldi.made).toHaveLength(1);
+  });
+
+  it('gives up a second look that fails or that does not answer', async () => {
+    const { recognition } = await fed(1);
+    const failed = recognition.hearAgain(0.2, 0.8, '["x"]');
+    FakeKaldi.made[1]?.say('error', { error: 'broken' });
+    await expect(failed).resolves.toBe('');
+
+    vi.useFakeTimers();
+    try {
+      const slow = recognition.hearAgain(0.2, 0.8, '["x"]');
+      await vi.advanceTimersByTimeAsync(3000);
+      await expect(slow).resolves.toBe('');
+      expect(FakeKaldi.made[2]?.removed).toBe(1);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('says what the recognizer says went wrong', async () => {

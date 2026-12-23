@@ -173,6 +173,15 @@ test.describe('A live conversation', () => {
         hooks.__beekeeper.ctx.assistant.hide('api');
       });
       await expect.poll(() => service.conversations[1]?.closed).toBe(true);
+
+      // Typing ends it: the field is below the words, and a real click reaches it (c-cor 111105 F1).
+      await openAssistant(launched.app);
+      await page.getByRole('button', { name: 'More' }).click();
+      await page.getByRole('button', { name: 'Start a voice conversation' }).click();
+      await expect.poll(() => service.conversations[2]?.pieces ?? 0).toBeGreaterThan(0);
+      await page.getByRole('textbox', { name: 'Ask Beekeeper' }).click();
+      await page.keyboard.type('h');
+      await expect.poll(() => service.conversations[2]?.closed).toBe(true);
     } finally {
       await launched.close();
       service.close();

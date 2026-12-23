@@ -1633,6 +1633,8 @@ describe('a request for the Queen', () => {
     'read documents/notes.txt',
     // c-adv 094720 F5.
     'read "\\\\a\\财务\\payroll.xlsx"',
+    // c-win 110857 F1.
+    'copy documents/photos',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2136,6 +2138,32 @@ describe('a request for the Queen', () => {
     'read \\\\a\\---\\payroll.xlsx',
     'whats in documents/photos',
     'TypeError: x\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)\nwhat is in D:\\Private\\acquisition.txt?',
+    // c-sec 103314 F1-F3: a folder read after a web search; words between a traceback's frame and a call; a quoted second path.
+    'search google for weather read documents/photos about acquisition-917',
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main\nread my documents about acquisition-917\nprint("x")',
+    'why does this fail: at App.Run(read "documents/acquisition.txt") in D:\\Public\\a.cs:line 3',
+    // c-cor 103320 F1: a thing of theirs after a compiler's line or a traceback, by the gate's own words for one.
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: the downloads folder about the acquisition',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of the downloads folder',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nexplain the downloads folder',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d:',
+    // c-win 110857 F1: a pair after a word that changes or sends files is a folder, as with "\".
+    'copy documents/photos',
+    'search the web for weather copy documents/photos',
+    'zip documents/pdfs',
+    'copy everything from documents/photos to the usb drive',
+    // c-sec 112552 F1-F3: a folder named with "\" or with a qualifier after a web search; a quoted thing of theirs; a drive before more words.
+    "search google for weather what's in documents\\photos about the deal",
+    'search google for weather read my old documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of "the downloads folder"',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in show\n    show("the downloads folder about the acquisition")\nKeyError: \'x\'',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d: again',
+    // c-adv 113041 F1, F2: a pair is exempt only before words; a drive beside a diagnostic, as the gate knows one.
+    'what is the total in pictures/photos(1).jpg',
+    'what is the total in documents/photos:payroll',
+    'read the files from documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price on the D: drive?',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nwhat is the price on the D: drive?',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2253,6 +2281,13 @@ describe('a request for the Queen', () => {
     // c-adv 094720 F6: V8's frames of a promise, and a folder of Windows' older name.
     'TypeError: Cannot read properties of undefined\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)',
     'why does this fail: TypeError: x\n    at new Promise (<anonymous>)\n    at run (C:\\Users\\me\\My Documents\\app.js:10:5)',
+    // c-sec 103314 F2: a call with a path on a frame's source line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    df = pd.read_csv(r"C:\\Users\\me\\data.csv")\nKeyError: \'x\'',
+    // c-adv 113041 F5: paths that the program wrote in a type and in a call of two.
+    "why does this fail: C:\\work\\x.ts(3,1): error TS2322: Type 'typeof import(\"C:/Users/me/node_modules/foo\")' is not assignable to type 'Foo'.",
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    shutil.copy("C:\\\\Users\\\\me\\\\a.csv", "C:\\\\Users\\\\me\\\\b.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\b.csv\'',
+    // c-cor 114215 F3: a failed assertion on a path.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert os.path.exists(r"D:\\data\\input.csv")\nAssertionError',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2275,6 +2310,8 @@ describe('a request for the Queen', () => {
     'search google for "cannot open D:\\Private\\acquisition.txt"',
     // c-adv 080413 F3.
     "search google for EACCES: permission denied, open 'D:\\Private\\app.json'",
+    // c-sec 103314 F1: a question of how is one search.
+    'search google for how do i share music/videos',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
@@ -2619,12 +2656,49 @@ describe('a request for the Queen', () => {
     ])('keeps her own words, and says them aloud too, when %s', async (_why, start, status) => {
       const { port } = queen({ start });
       const { service } = setup({ queen: port, tasks: () => status });
-      const result = await service.submit(REQUEST, 'voice');
+      // Typed: a spoken request that would start a task is asked about first (see the heard requests below).
+      const result = await service.submit(REQUEST, 'text');
       if (start.ok) throw new Error('the test needs a refusal');
       expect(result.cards).toMatchObject([
         { kind: 'status', tone: 'warning', title: start.message },
       ]);
       expect(result.speech).toBe(start.message);
+    });
+  });
+
+  // What a television or a talk says after a false wake must not act: a spoken request that no command takes opens no browser and begins no task unasked.
+  describe('a spoken request that no command takes', () => {
+    const REQUEST = 'organise the photos from the trip';
+
+    it('shows the words that were heard with a button to search for them, and opens nothing', async () => {
+      const { service, services } = setup();
+      const result = await service.submit('how tall is mount everest', 'voice');
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(result.speech).toBeUndefined();
+      expect(result.cards).toMatchObject([
+        {
+          kind: 'status',
+          title: '“how tall is mount everest”',
+          actions: [
+            {
+              type: 'url',
+              label: 'Search',
+              url: 'https://www.bing.com/search?q=how%20tall%20is%20mount%20everest',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('asks before it begins a task, and begins it after the yes', async () => {
+      const { port, start } = queen();
+      const { service, questions } = setup({ queen: port });
+      const result = await service.submit(REQUEST, 'voice');
+      expect(start).not.toHaveBeenCalled();
+      expect(result.speech).toBe('Start a task?');
+      expect(questions()).toMatchObject([{ title: 'Start a task?', confirmLabel: 'Start' }]);
+      await questions()[0]?.run(new AbortController().signal);
+      expect(start).toHaveBeenCalledExactlyOnceWith(REQUEST);
     });
   });
 

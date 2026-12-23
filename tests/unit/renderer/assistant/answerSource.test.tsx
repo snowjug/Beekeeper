@@ -137,6 +137,18 @@ describe('the answer card', () => {
     expect(screen.getByRole('heading', { name: 'Answer - llama3.2' })).toBeInTheDocument();
   });
 
+  it('shows the model to the eye too, not only to a screen reader (c-wire 112159 F2)', () => {
+    show({ ...ANSWER, model: 'llama3.2', streaming: false, markdown: 'Done.' });
+    expect(screen.getByText('llama3.2').closest('.sr-only')).toBeNull();
+  });
+
+  it('breaks a long model name under the answer, so that the card does not cut it off (c-cor 121314 F1)', () => {
+    // As long as the settings take a model name to be, with nothing in it that a line may break at.
+    const model = 'abcdefghij'.repeat(10);
+    show({ ...ANSWER, model, streaming: false, markdown: 'Done.' });
+    expect(screen.getByText(model)).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
   it('tells the user why another model answered, above the answer', () => {
     show({
       ...ANSWER,

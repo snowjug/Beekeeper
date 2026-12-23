@@ -1,0 +1,290 @@
+[
+  {
+    "id": "open-app",
+    "number": 1,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "close-app",
+    "number": 2,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "web-search",
+    "number": 3,
+    "priority": 0,
+    "sendsWords": true
+  },
+  {
+    "id": "youtube",
+    "number": 4,
+    "priority": 0,
+    "sendsWords": true
+  },
+  {
+    "id": "open-website",
+    "number": 5,
+    "priority": 0,
+    "sendsWords": true
+  },
+  {
+    "id": "datetime",
+    "number": 6,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "weather",
+    "number": 7,
+    "priority": 0,
+    "sendsWords": true
+  },
+  {
+    "id": "battery",
+    "number": 8,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "system-info",
+    "number": 9,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "calculate",
+    "number": 10,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "convert",
+    "number": 11,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "define",
+    "number": 12,
+    "priority": 0,
+    "sendsWords": true
+  },
+  {
+    "id": "timer",
+    "number": 13,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "reminder",
+    "number": 14,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "alarm",
+    "number": 15,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "notes",
+    "number": 16,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "copy-that",
+    "number": 17,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "volume",
+    "number": 18,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "brightness",
+    "number": 19,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "screenshot",
+    "number": 20,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "lock",
+    "number": 21,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "settings-pages",
+    "number": 22,
+    "priority": 5,
+    "sendsWords": false
+  },
+  {
+    "id": "recycle-bin",
+    "number": 23,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "power",
+    "number": 24,
+    "priority": 10,
+    "sendsWords": false
+  },
+  {
+    "id": "dark-mode",
+    "number": 25,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "circle-to-search",
+    "number": 26,
+    "priority": 10,
+    "sendsWords": false
+  },
+  {
+    "id": "settings-and-help",
+    "number": 27,
+    "priority": 10,
+    "sendsWords": false
+  },
+  {
+    "id": "stop",
+    "number": 28,
+    "priority": 10,
+    "sendsWords": false
+  },
+  {
+    "id": "dictate",
+    "number": 29,
+    "priority": 10,
+    "sendsWords": false
+  },
+  {
+    "id": "briefing",
+    "number": 40,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "repeat",
+    "number": 41,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "task-status",
+    "number": 42,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "search-files",
+    "number": 50,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "found-file",
+    "number": 51,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "organize-files",
+    "number": 52,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "undo-file-changes",
+    "number": 53,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "rename-files",
+    "number": 54,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "suggest-organization",
+    "number": 55,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "find-duplicates",
+    "number": 56,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "clipboard-history",
+    "number": 60,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "clipboard-writing",
+    "number": 61,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "paste-into",
+    "number": 62,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "arrange-windows",
+    "number": 63,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "workspace",
+    "number": 64,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "focus",
+    "number": 65,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "summarize-document",
+    "number": 66,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "search-everything",
+    "number": 67,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "routines",
+    "number": 68,
+    "priority": 0,
+    "sendsWords": false
+  }
+]

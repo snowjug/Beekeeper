@@ -10,6 +10,7 @@ import type {
   VoiceModelState,
 } from '@shared/ipc/types';
 import { SPEECH_PACK_IDS, whisperPackFor, type SpeechPackId } from '@shared/speech/packs';
+import { isJunkRequest } from '@shared/speech/junk';
 import { bargeInAvailable, resolveEngines, type EngineAvailability } from '@shared/voiceEngines';
 import {
   EndpointDetector,
@@ -83,6 +84,8 @@ export interface VoiceSystemDeps {
   submit: (text: string, superseded: () => boolean) => Promise<VoiceReply>;
   /** Gives the words that the user said to the question of a task, and says whether the task took them. */
   answer: (taskId: string, questionId: number, text: string) => Promise<boolean>;
+  /** Closes a bar that the wake word opened and that heard no request; without it, the bar says that it heard nothing. */
+  dismiss?: () => void;
   /** What a voice over the answer that is said is told from the answer by; none: nothing listens over an answer. */
   barge?: BargeSupport;
   /**
@@ -246,6 +249,7 @@ export function createVoiceSystem({
   bridge,
   submit,
   answer,
+  dismiss,
   barge,
   live: makeLive,
 }: VoiceSystemDeps): VoiceSystem {
@@ -639,12 +643,15 @@ export function createVoiceSystem({
   const decode = async (session: ListeningSession): Promise<void> => {
     // Whisper decodes the finished recording: show the "thinking" orb while it does.
     if (session.engine === 'whisper') store.getState().setOrb('thinking');
-    const text = session.recognition ? await session.recognition.finish() : '';
+    const heard = session.recognition ? await session.recognition.finish() : '';
     session.recognition?.close();
     // A session that was abandoned during the decode is no longer the active one: the next may be.
     if (active === session) active = null;
     models.scheduleRelease();
     if (session.cancelled) return;
+    // Noise and the lines of videos are no request; the answer to a question is judged by the recognizer itself.
+    const answering = route !== null && route.epoch === session.epoch;
+    const text = !answering && isJunkRequest(heard) ? '' : heard;
     if (text.trim().length > 0) store.getState().setTranscript({ partial: '', final: text });
     dispatch({ type: 'heard', epoch: session.epoch, text });
   };
@@ -812,6 +819,11 @@ export function createVoiceSystem({
         // A microphone that could not be opened is told, in words of its own, where it failed.
         if (effect.kind === 'mic-failed') return;
         quiet();
+        // The wake word opened the bar and nothing was asked (a sound that was not it, or a television): the bar goes away again.
+        if (effect.kind === 'nothing-heard' && startedBy === 'wake' && dismiss) {
+          dismiss();
+          return;
+        }
         store.getState().setNotice({ text: NOTICES[effect.kind] });
         return;
     }

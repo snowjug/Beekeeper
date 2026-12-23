@@ -7,6 +7,7 @@ import {
   parseStartApps,
   scanStartMenu,
   startMenuRoots,
+  UWP_RETRY_MS,
 } from '@main/system/appIndex';
 import { builtinApps, isUriTarget } from '@main/system/builtinApps';
 import { programOfShortcutTarget } from '@main/system/appPrograms';
@@ -350,6 +351,34 @@ describe('AppIndex', () => {
     expect(index.isUwpLoaded).toBe(true);
     expect(names(apps)).toContain('Spotify');
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for packaged apps soon after the list could not be read, and waits for it', async () => {
+    let clock = 0;
+    const replies: Array<() => Promise<unknown>> = [
+      () => Promise.reject(new SystemError('timeout', 'too slow')),
+      () => Promise.resolve(UWP_REPLY),
+    ];
+    const { runner, calls } = fakeRunner(() => (replies.shift() ?? (() => Promise.resolve([])))());
+    const index = new AppIndex({
+      runner,
+      fs: createMemoryFs(SHORTCUTS),
+      env: ENV,
+      logger: silentLogger,
+      now: () => clock,
+      sleep: () => new Promise<void>(() => undefined),
+    });
+    await index.snapshot();
+    await index.waitForUwp(1000);
+    clock = UWP_RETRY_MS;
+    await index.snapshot();
+    expect(calls).toHaveLength(1);
+
+    clock = UWP_RETRY_MS + 1;
+    await index.snapshot();
+    expect(index.isUwpLoaded).toBe(false);
+    await index.waitForUwp(1000);
+    expect(names(await index.snapshot())).toContain('Photos');
   });
 
   it('does not rescan within the TTL, then refreshes in the background while serving the old list', async () => {

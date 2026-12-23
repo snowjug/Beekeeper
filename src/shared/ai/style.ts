@@ -19,25 +19,23 @@ export interface PersonalityInfo {
 export const PERSONALITY_INFO: Readonly<Record<Personality, PersonalityInfo>> = {
   balanced: {
     label: 'Balanced',
-    description:
-      'Short, direct answers in plain words. This is how Beekeeper answers without a choice.',
+    description: 'Short, plain answers. The default.',
   },
   brief: {
     label: 'Brief',
-    description: 'One or two sentences, unless you ask for more.',
+    description: 'One or two sentences.',
   },
   friendly: {
     label: 'Friendly',
-    description: 'Warm and conversational, like a helpful friend, and still short.',
+    description: 'Warm, like a friend, and short.',
   },
   formal: {
     label: 'Formal',
-    description: 'A polite, professional tone in complete sentences, without slang or emoji.',
+    description: 'Polite and professional.',
   },
   teacher: {
     label: 'Teacher',
-    description:
-      'Explains step by step in plain language, with an example when it helps. Answers run a little longer.',
+    description: 'Step by step, a little longer.',
   },
 };
 

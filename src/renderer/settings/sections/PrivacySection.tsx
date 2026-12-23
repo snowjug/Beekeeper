@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import { showToast } from '@renderer/components/Toast';
 import { isTaskFinished } from '@shared/hive/task';
 import { useController, useSetter, useView } from '../context';
@@ -118,11 +119,10 @@ export function PrivacySection() {
         </span>
         <div>
           <p className="text-[14px] leading-5 font-semibold text-fg">
-            Beekeeper has no telemetry: nothing is collected or sent about you.
+            No telemetry. Nothing about you is collected.
           </p>
           <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
-            No analytics, no crash reports, no accounts. It works offline; everything that can use
-            the internet is listed below.
+            It works offline; everything that can use the internet is listed below.
           </p>
         </div>
       </div>
@@ -130,21 +130,26 @@ export function PrivacySection() {
       <SettingsGroup title="Your data">
         <ToggleRow
           label="Save conversation history"
-          description="Keeps your last 200 requests on this PC so the Up arrow can recall them, and, for a request that started a task, whether the task was done and how many steps it took. Turn off to stop saving new ones. It also lets Beekeeper keep the numbers of how each task went, until Beekeeper closes (Settings > Hive)."
+          description="Your last 200 requests, on this PC."
+          more="Keeps your last 200 requests on this PC so the Up arrow can recall them, and, for a request that started a task, whether the task was done and how many steps it took. Turn off to stop saving new ones. It also lets Beekeeper keep the numbers of how each task went, until Beekeeper closes (Settings > Hive)."
           checked={privacy.saveHistory}
           onChange={(on) => setPrivacy('saveHistory', on)}
         />
         <ToggleRow
           label="Keep the last conversation after a restart"
-          description="After a restart, your last few requests from the past 30 minutes (also ones Beekeeper answered itself) are sent with your next question or task to your AI model, also one in the cloud. Weather follow-ups, and “undo” of a sorting or renaming, work too. Kept sealed on this PC; needs the history to be saved."
+          description="Recent requests go to your AI model with your next one."
+          more="After a restart, your last few requests from the past 30 minutes (also ones Beekeeper answered itself) are sent with your next question or task to your AI model, also one in the cloud. Weather follow-ups, and “undo” of a sorting or renaming, work too. Kept sealed on this PC; needs the history to be saved."
           checked={keeping}
           disabled={!privacy.saveHistory}
           onChange={(on) => setPrivacy('keepConversation', on)}
           below={
             unkept ? (
               <InlineNotice tone="danger">
-                Beekeeper could not keep the last conversation on this PC, so it will not be there
-                after a restart. The disk may be full, or another program may be using its files.
+                Beekeeper could not keep the last conversation on this PC.
+                <More about="the conversation that was not kept">
+                  It will not be there after a restart. The disk may be full, or another program may
+                  be using its files.
+                </More>
               </InlineNotice>
             ) : undefined
           }
@@ -168,10 +173,7 @@ export function PrivacySection() {
             onConfirm={clearHistory}
           />
         </SettingRow>
-        <SettingRow
-          label="Clear notes"
-          description="Deletes every note you asked Beekeeper to take."
-        >
+        <SettingRow label="Clear notes">
           <ConfirmButton
             label="Clear notes"
             confirmLabel="Yes, clear them"
@@ -179,10 +181,7 @@ export function PrivacySection() {
             onConfirm={clearNotes}
           />
         </SettingRow>
-        <SettingRow
-          label="Logs"
-          description="A small rotating log on this PC helps fix problems. Keys and tokens are never written to it."
-        >
+        <SettingRow label="Logs" description="Keys and tokens are never written to them.">
           <Button
             size="sm"
             icon="external"

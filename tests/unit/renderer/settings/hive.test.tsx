@@ -674,9 +674,12 @@ describe('the notices about what is kept', () => {
     h.stop();
   });
 
-  it('says that a private session keeps nothing, and not that the history is off', async () => {
-    const h = await open(snap({ recording: false, private: true }));
-    expect(await screen.findByText(/A private session is on/)).toBeInTheDocument();
+  it('says that a private session keeps nothing new, and not that the history is off', async () => {
+    const h = await open(snap({ recording: false, private: true, recent: records() }));
+    // The records from before it stay listed, so it is not said that nothing is kept.
+    expect(
+      await screen.findByText('A private session is on: nothing new is kept.'),
+    ).toBeInTheDocument();
     expect(screen.queryByText(/The record of how tasks went is off/)).toBeNull();
     h.stop();
   });

@@ -529,11 +529,20 @@ function scanNumeric(words: readonly string[], index: number): ClockCore | null 
 
   const dotted = /^(\d{1,2})\.(\d{2})$/.exec(word);
   if (dotted !== null) {
-    const hour = Number(dotted[1]);
+    const written = dotted[1] ?? '';
+    const hour = Number(written);
     const minute = Number(dotted[2]);
+    if (minute > 59 || hour > 23) return null;
     const meridiem = meridiemAt(words, index + 1);
-    if (meridiem === null || minute > 59 || !isValidHour12(hour)) return null;
-    return core(twelveHour(hour, minute, meridiem), index + 2);
+    if (meridiem !== null) {
+      return isValidHour12(hour) ? core(twelveHour(hour, minute, meridiem), index + 2) : null;
+    }
+    // "6.15" is a time after a word that says so ("at 6.15"); on its own it may be any number.
+    const previous = wordAt(words, index - 1);
+    if (!BARE_PREPOSITIONS.has(previous) && !(previous === 'for' && index === 1)) return null;
+    if (unitMs(wordAt(words, index + 1)) !== null) return null;
+    const twentyFour = hour === 0 || hour >= 12 || written.startsWith('0');
+    return core(twentyFour ? fixed(hour * 60 + minute) : twelveHour(hour, minute, null), index + 1);
   }
 
   const token = hourToken(word);

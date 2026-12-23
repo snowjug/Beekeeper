@@ -50,6 +50,23 @@ describe('Voice section: language', () => {
 });
 
 describe('Voice section: recognition cards', () => {
+  // c-docs e18f05a..373a55d F2: a live conversation sends the microphone's sound to its own service, Azure or not.
+  it('limits to recognition what it says of the voice leaving this PC, with a live conversation on', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.voice.sttEngine = 'offline';
+        view.voice.liveConversation = true;
+        view.voice.liveService = 'openai';
+        view.voice.liveModel = 'gpt-realtime';
+      }),
+    });
+    expect(
+      screen.getByText('Recognition sends your voice online only with Azure Speech.'),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/your voice leaves this PC only/i)).toBeNull();
+    h.stop();
+  });
+
   it('lists the four engines with Whisper accurate recommended and selected by default', async () => {
     const { h } = await mount();
     const group = screen.getByRole('radiogroup', { name: 'Recognition engine' });

@@ -5,17 +5,22 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds};
+use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
+use beekeeper_core::security::own_page;
 use beekeeper_core::{ipc, settings};
+use beekeeper_platform::SystemPlatform;
 use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use crate::wake;
 
 pub const ASSISTANT: &str = "assistant";
 
@@ -35,11 +40,13 @@ pub struct Shell {
 
 /// A lock that a panic elsewhere cannot make unusable.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The settings file of the Electron app, so that the Rust app starts with what the user chose there.
-fn settings_file() -> Option<PathBuf> {
+/// The Electron app's data folder: the Rust app starts with what the user chose and downloaded there.
+fn electron_data() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let folder = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
@@ -50,14 +57,14 @@ fn settings_file() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| home.map(|h| h.join(".config")))
     };
-    folder.map(|f| f.join("Beekeeper").join("settings.json"))
+    folder.map(|f| f.join("Beekeeper"))
 }
 
 fn read_settings() -> Value {
-    let user = settings_file()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    let user = electron_data()
+        .and_then(|folder| std::fs::read_to_string(folder.join("settings.json")).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    settings::merged(user.as_ref())
+    settings::read_stored(user.as_ref())
 }
 
 impl Shell {
@@ -130,41 +137,59 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, ASSISTANT, WebviewUrl::App("assistant/index.html".into()))
-        .title("Beekeeper")
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .visible(false)
-        .focused(false)
-        .initialization_script(init_script(ASSISTANT))
-        .build()
+    WebviewWindowBuilder::new(
+        app,
+        ASSISTANT,
+        WebviewUrl::App("assistant/index.html".into()),
+    )
+    .title("Beekeeper")
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .visible(false)
+    .focused(false)
+    .initialization_script(init_script(ASSISTANT))
+    // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
+    .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
+    .on_new_window(|_, _| NewWindowResponse::Deny)
+    .build()
 }
 
-/// Puts the window on the screen that the pointer is on.
+/// Puts the window on the screen that the pointer is on, or nearest to it.
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     let cursor = app.cursor_position()?;
-    let monitor = app
-        .monitor_from_point(cursor.x, cursor.y)?
-        .or(app.primary_monitor()?);
-    let Some(monitor) = monitor else {
-        return Ok(());
-    };
+    let monitors = app.available_monitors()?;
     let rect = |x: i32, y: i32, width: u32, height: u32| Rect {
         x: f64::from(x),
         y: f64::from(y),
         width: f64::from(width),
         height: f64::from(height),
     };
-    let (position, size, work) = (monitor.position(), monitor.size(), monitor.work_area());
+    let screens: Vec<Rect> = monitors
+        .iter()
+        .map(|m| {
+            let (position, size) = (m.position(), m.size());
+            rect(position.x, position.y, size.width, size.height)
+        })
+        .collect();
+    let Some(at) = pick_screen(&screens, cursor.x, cursor.y) else {
+        return Ok(());
+    };
+    let (monitor, screen) = (&monitors[at], screens[at]);
+    let work = monitor.work_area();
     let bounds = assistant_bounds(
-        rect(position.x, position.y, size.width, size.height),
-        rect(work.position.x, work.position.y, work.size.width, work.size.height),
+        screen,
+        rect(
+            work.position.x,
+            work.position.y,
+            work.size.width,
+            work.size.height,
+        ),
         monitor.scale_factor(),
     );
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -180,6 +205,14 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Runs on the main thread, where every show and hide runs, so that none comes between another's check and its act.
+pub fn on_main(app: &AppHandle, act: impl FnOnce(&AppHandle) + Send + 'static) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || act(&handle)) {
+        eprintln!("Beekeeper is closing: {error}");
+    }
+}
+
 pub fn show(app: &AppHandle, source: &str) {
     let Some(window) = assistant(app) else {
         return;
@@ -193,32 +226,48 @@ pub fn show(app: &AppHandle, source: &str) {
         eprintln!("The bar could not be shown: {error}");
     }
     // Listening waits for speech in Rust (PARITY.md).
-    send(app, ASSISTANT, "assistant:show", json!({ "listen": false, "source": source }));
+    send(
+        app,
+        ASSISTANT,
+        "assistant:show",
+        json!({ "listen": false, "source": source }),
+    );
 }
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    if !lock(&shell.bar).hide() {
+    let Some(turn) = lock(&shell.bar).hide() else {
         return;
-    }
-    send(app, ASSISTANT, "assistant:hide", json!({ "reason": reason.name() }));
+    };
+    send(
+        app,
+        ASSISTANT,
+        "assistant:hide",
+        json!({ "reason": reason.name() }),
+    );
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
-        finish_hide(&app);
+        on_main(&app, move |app| {
+            if lock(&app.state::<Shell>().bar).still_hides(turn) {
+                hide_window(app);
+            }
+        });
     });
 }
 
-/// Takes the window off the screen once the page has left (or the fallback passed), unless it was shown again.
-pub fn finish_hide(app: &AppHandle) {
-    let shell = app.state::<Shell>();
-    if lock(&shell.bar).visible() {
-        return;
-    }
+fn hide_window(app: &AppHandle) {
     if let Some(window) = assistant(app)
         && let Err(error) = window.hide()
     {
         eprintln!("The bar could not be hidden: {error}");
+    }
+}
+
+/// The page has left: the window goes, unless the bar was shown again.
+pub fn finish_hide(app: &AppHandle) {
+    if !lock(&app.state::<Shell>().bar).visible() {
+        hide_window(app);
     }
 }
 
@@ -249,7 +298,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                toggle(app);
+                on_main(app, toggle);
             }
         })
         .build()
@@ -257,12 +306,17 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 fn register_shortcut(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
-    let chosen = settings["hotkeys"]["assistant"].as_str().unwrap_or_default();
+    let chosen = settings["hotkeys"]["assistant"]
+        .as_str()
+        .unwrap_or_default();
     let Some(accelerator) = Accelerator::parse(chosen) else {
         eprintln!("The assistant's shortcut is not one that can be registered: {chosen}");
         return;
     };
-    if let Err(error) = app.global_shortcut().register(accelerator.for_system().as_str()) {
+    if let Err(error) = app
+        .global_shortcut()
+        .register(accelerator.for_system().as_str())
+    {
         eprintln!("The assistant's shortcut could not be registered: {error}");
     }
 }
@@ -298,8 +352,11 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    let data = app.path().app_data_dir()?;
+    app.manage(SystemPlatform::new(data));
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;
+    wake::start(app, &app.state::<Shell>().settings(), electron_data());
     Ok(())
 }

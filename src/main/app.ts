@@ -268,8 +268,8 @@ export function bootstrap(mainDir: string): AppContext {
   const e2e = process.env['BEEKEEPER_E2E'] === '1';
   if (e2e) {
     // A mis-heard sentence falls back to a web search: end-to-end runs must never start the
-    // developer's own browser.
-    shell.openExternal = () => Promise.resolve();
+    // developer's own browser, unless a test on the test machine asks for the real one.
+    if (process.env['BEEKEEPER_E2E_BROWSER'] !== '1') shell.openExternal = () => Promise.resolve();
     // The tests also run on Linux, which has no keyring to seal with: there, and only in a test, the sealed files are
     // sealed with Electron's own key. Beekeeper itself is a Windows program.
     if (process.platform === 'linux') safeStorage.setUsePlainTextEncryption(true);
@@ -1931,7 +1931,10 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- resilience: sleep/resume, display changes, crashes -------------------------------------------
   const recover = (reason: string): void => {
     logger.info(`Re-registering hotkeys and timers after ${listed(reason, ['resume', 'unlock'])}`);
-    hotkeys.refresh();
+    const before = hotkeys.status();
+    // Windows forgets the shortcuts across sleep: one that another app has taken meanwhile is told.
+    const lost = takenNotice(hotkeys.refresh(), () => openers.openSettings('hotkeys'), before);
+    if (lost !== null) notifier.notify(lost);
     timers.start();
     assistant.reposition();
   };

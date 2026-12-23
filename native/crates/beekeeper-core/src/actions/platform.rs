@@ -1,0 +1,58 @@
+//! The operating system as the commands need it (`SystemApi` of the app). `beekeeper-platform` is the real one; the
+//! tests give their own.
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum ErrorKind {
+    Unsupported,
+    Failed,
+    NotFound,
+    Timeout,
+    InvalidArgument,
+}
+
+/// Why something could not be done, in words that are shown to the user.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SystemError {
+    pub kind: ErrorKind,
+    pub message: String,
+}
+
+impl SystemError {
+    pub fn new(kind: ErrorKind, message: impl Into<String>) -> Self {
+        Self {
+            kind,
+            message: message.into(),
+        }
+    }
+}
+
+/// The default playback device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Volume {
+    pub percent: u8,
+    pub muted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Battery {
+    pub has_battery: bool,
+    pub percent: Option<u8>,
+    pub charging: bool,
+    pub on_ac: bool,
+    pub minutes_remaining: Option<u32>,
+}
+
+pub trait Platform {
+    /// Opens an http(s) address in the default browser; false when it could not.
+    fn open_url(&self, url: &str) -> bool;
+    fn volume(&self) -> Result<Volume, SystemError>;
+    fn set_volume(&self, percent: u8) -> Result<Volume, SystemError>;
+    /// Raising the level also unmutes, as the volume keys do.
+    fn adjust_volume(&self, delta: i16) -> Result<Volume, SystemError>;
+    fn set_muted(&self, muted: bool) -> Result<Volume, SystemError>;
+    /// None when this display has no software brightness.
+    fn brightness(&self) -> Result<Option<u8>, SystemError>;
+    fn set_brightness(&self, percent: u8) -> Result<u8, SystemError>;
+    fn battery(&self) -> Result<Battery, SystemError>;
+    fn lock(&self) -> Result<(), SystemError>;
+}

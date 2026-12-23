@@ -9,7 +9,7 @@ import {
   queryVariants,
   type AppAlias,
 } from './appAliases';
-import { AppIndex } from './appIndex';
+import { AppIndex, UWP_LIST_TIMEOUT_MS } from './appIndex';
 import { MIN_APP_SCORE, compareMatches, rankApps, scoreForProgram } from './appRanking';
 import { hidesWhatItRuns, programOfShortcutTarget } from './appPrograms';
 import { isUriTarget, locateBuiltin } from './builtinApps';
@@ -497,7 +497,8 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         !index.isUwpLoaded &&
         (matches[0]?.score ?? 0) < STRONG_MATCH_SCORE
       ) {
-        await index.waitForUwp(uwpWaitMs);
+        // When nothing at all matches, "not found" would be wrong while the list is still being made: it is waited for to its end.
+        await index.waitForUwp(matches.length === 0 ? UWP_LIST_TIMEOUT_MS : uwpWaitMs);
         matches = rankApps(text, await index.snapshot(), limit);
       }
       const told = await Promise.all(matches.map(withProgram));

@@ -74,7 +74,7 @@ export function WelcomeScreen({ direction, intro }: WelcomeScreenProps) {
           Meet <span className="bk-brand-text">Beekeeper</span>
         </>
       }
-      description="Your voice-first assistant for Windows, in English or Hindi. Press a hotkey, say what you need — or circle anything on your screen."
+      description="Your voice-first assistant for Windows."
     >
       <motion.ul
         variants={staggerContainer}

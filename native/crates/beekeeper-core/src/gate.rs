@@ -66,7 +66,12 @@ impl SpeechGate {
         } else {
             self.floor + (level - self.floor) * 0.002
         };
-        if level > self.options.min_threshold.max(self.floor * self.options.margin) {
+        if level
+            > self
+                .options
+                .min_threshold
+                .max(self.floor * self.options.margin)
+        {
             let mut out: Vec<Vec<f32>> = self.pre_roll.drain(..).map(|(chunk, _)| chunk).collect();
             out.push(samples.to_vec());
             self.pre_roll_ms = 0.0;

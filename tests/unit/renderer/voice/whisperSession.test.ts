@@ -70,10 +70,19 @@ describe('WhisperRecognitionSession', () => {
     feedSeconds(noise, 1);
     expect(await noise.finish()).toBe('');
 
-    const spoken = new WhisperRecognitionSession(transcribe, handlers(), () => 2.5);
-    feedSeconds(spoken, 3);
-    expect(await spoken.finish()).toBe('Thank you.');
+    // However long the sound was: what a television or a fan is made into is no request.
+    const long = new WhisperRecognitionSession(transcribe, handlers(), () => 2.5);
+    feedSeconds(long, 3);
+    expect(await long.finish()).toBe('');
   });
+
+  it.each(['[Music]', '[clap clap clap clap', '(Bell)', 'Subtitles by the Amara.org community'])(
+    'drops %j for a request and for an answer, after however much sound',
+    async (said) => {
+      expect(await heard(said, 5, false)).toBe('');
+      expect(await heard(said, 5, true)).toBe('');
+    },
+  );
 
   /** What a session gives back for the words that Whisper made of a capture with this much speech in it. */
   async function heard(said: string, speech: number, answering: boolean): Promise<string> {
@@ -132,12 +141,12 @@ describe('WhisperRecognitionSession', () => {
     expect(await heard('you', 1.5, true)).toBe('you');
   });
 
-  it('filters a request as before: what a question is answered with is what noise is taken for, for a request, until 1.2 s of it was speech', async () => {
+  // A wake can be false, and what a television says then was sent as a request: the phrases that noise is taken for are no request, however long the noise was.
+  it('drops what noise is taken for from a request, after however much speech', async () => {
     for (const said of ['Okay.', 'ok', 'Thank you.', 'Bye.', 'Thanks!', 'you']) {
       expect(await heard(said, 0.9, false), said).toBe('');
+      expect(await heard(said, 4, false), said).toBe('');
     }
-    expect(await heard('Thank you.', 1.19, false)).toBe('');
-    expect(await heard('Thank you.', 1.2, false)).toBe('Thank you.');
   });
 
   it('knows from the words and from how much of the capture was speech whether they are noise', () => {

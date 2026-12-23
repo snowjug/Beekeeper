@@ -63,5 +63,6 @@ fn steady_noise_of_a_room_does_not_hold_the_gate_open() {
         gate.push(&chunk(0.02), RATE);
     }
     let late: usize = (0..20).map(|_| gate.push(&chunk(0.02), RATE).len()).sum();
-    assert!(late <= 20);
+    assert_eq!(late, 0);
+    assert!(!gate.is_open());
 }

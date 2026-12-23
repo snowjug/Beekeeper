@@ -50,11 +50,13 @@ export function DriveCard() {
   return (
     <SettingsGroup
       title="Using the screen"
-      footer="Every look at the screen and every click, key press or scroll goes through Guardian. With the default settings a task asks you once for the screen and then looks at it for as long as it runs, and Beekeeper asks you before each click, key press or scroll; it never types text that looks like a password or a key, never touches a password manager or the apps you never want touched, and Esc stops everything. Pictures of your screen go to the language model that plans the task, so with a model in the cloud they leave this PC; “Keep questions on this PC” under Choosing a model keeps them here."
+      footer="Guardian checks every click and key press."
+      more="Every look at the screen and every click, key press or scroll goes through Guardian. With the default settings a task asks you once for the screen and then looks at it for as long as it runs, and Beekeeper asks you before each click, key press or scroll; it never types text that looks like a password or a key, never touches a password manager or the apps you never want touched, and Esc stops everything. Pictures of your screen go to the language model that plans the task, so with a model in the cloud they leave this PC; “Keep questions on this PC” under Choosing a model keeps them here."
     >
       <ToggleRow
         label="Let tasks use the screen"
-        description="When a step cannot be done with a command, Beekeeper can take a picture of your screen and click, type and scroll in an app to do what you asked, one step at a time. Off, tasks only use commands."
+        description="It can see your screen, click and type."
+        more="When a step cannot be done with a command, Beekeeper can take a picture of your screen and click, type and scroll in an app to do what you asked, one step at a time. Off, tasks only use commands."
         checked={ai.driveEnabled}
         onChange={(on) => setAi('driveEnabled', on)}
         below={
@@ -86,7 +88,8 @@ export function DriveCard() {
       />
       <ToggleRow
         label="Tell tasks which program you were in"
-        description="When you open the bar, Beekeeper notes which program you were in. If you then ask for a task, the model that plans it is told the program’s name, from a list of common programs such as “Notepad”: never a window’s title or anything in it. It goes to the same models as the task."
+        description="Only the program’s name."
+        more="When you open the bar, Beekeeper notes which program you were in. If you then ask for a task, the model that plans it is told the program’s name, from a list of common programs such as “Notepad”: never a window’s title or anything in it. It goes to the same models as the task."
         checked={ai.agentActiveContext}
         onChange={(on) => setAi('agentActiveContext', on)}
         below={
@@ -111,7 +114,8 @@ export function DriveCard() {
       {supported ? (
         <DownloadRow
           title="Screen engine"
-          description="DeskDive, an open-source program (MIT or Apache-2.0) that takes the pictures of your screen and moves the mouse. It is downloaded once from github.com, checked against a checksum that is part of Beekeeper, started when a task needs the screen and ended again a minute after the last such task is over."
+          description="DeskDive, open source. Takes pictures and moves the mouse."
+          more="DeskDive, an open-source program (MIT or Apache-2.0) that takes the pictures of your screen and moves the mouse. It is downloaded once from github.com, checked against a checksum that is part of Beekeeper, started when a task needs the screen and ended again a minute after the last such task is over."
           summary={summary}
           unavailable={
             summary === null && failure !== null

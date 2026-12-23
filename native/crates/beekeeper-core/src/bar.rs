@@ -35,7 +35,9 @@ pub fn accent_hex(choice: &str, custom: &str) -> String {
     let is_hex = |text: &str| {
         text.len() == 7
             && text.starts_with('#')
-            && text[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && text[1..]
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     };
     if choice == "custom" && is_hex(custom) {
         return custom.to_string();
@@ -76,6 +78,24 @@ pub fn assistant_bounds(screen: Rect, work: Rect, scale: f64) -> Rect {
     }
 }
 
+/// The screen that holds the point, else the closest one (the pointer can sit between screens): `pickDisplay`.
+pub fn pick_screen(screens: &[Rect], x: f64, y: f64) -> Option<usize> {
+    let contains = |r: &Rect| x >= r.x && x < r.x + r.width && y >= r.y && y < r.y + r.height;
+    if let Some(at) = screens.iter().position(contains) {
+        return Some(at);
+    }
+    let distance = |r: &Rect| {
+        let dx = (r.x - x).max(0.0).max(x - (r.x + r.width));
+        let dy = (r.y - y).max(0.0).max(y - (r.y + r.height));
+        dx.hypot(dy)
+    };
+    screens
+        .iter()
+        .enumerate()
+        .min_by(|a, b| distance(a.1).total_cmp(&distance(b.1)))
+        .map(|(at, _)| at)
+}
+
 /// How long after it is shown a loss of focus is not taken for the user leaving.
 pub const BLUR_GRACE_MS: u64 = 350;
 /// How long the page has to play its leaving before the window is hidden anyway.
@@ -106,6 +126,8 @@ pub struct Bar {
     visible: bool,
     pinned: bool,
     shown_at: u64,
+    /// Counts shows and hides, so that the fallback of an earlier hide does nothing after them.
+    turn: u64,
 }
 
 impl Bar {
@@ -117,14 +139,24 @@ impl Bar {
         self.visible = true;
         self.pinned = false;
         self.shown_at = now;
+        self.turn += 1;
     }
 
-    /// True when it was up: the page is then told, and the window hidden once it says so or the fallback passes.
-    pub fn hide(&mut self) -> bool {
-        let was = self.visible;
+    /// Some when it was up: the page is then told, and the window hidden once it says so, or when the fallback passes and
+    /// `still_hides` takes the number given here.
+    pub fn hide(&mut self) -> Option<u64> {
+        if !self.visible {
+            return None;
+        }
         self.visible = false;
         self.pinned = false;
-        was
+        self.turn += 1;
+        Some(self.turn)
+    }
+
+    /// Whether nothing was shown or hidden since that hide.
+    pub fn still_hides(&self, hide: u64) -> bool {
+        !self.visible && self.turn == hide
     }
 
     /// Whether a loss of focus hides it: not while it is pinned, nor right after it was shown.

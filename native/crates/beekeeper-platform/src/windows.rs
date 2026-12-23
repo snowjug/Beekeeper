@@ -1,0 +1,182 @@
+use std::path::PathBuf;
+use std::time::Duration;
+
+use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use serde_json::Value;
+use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
+use windows_sys::Win32::System::Shutdown::LockWorkStation;
+use windows_sys::Win32::UI::Shell::ShellExecuteW;
+use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+
+use crate::process::run;
+use crate::{SystemPlatform, powershell};
+
+const TIMEOUT: Duration = Duration::from_secs(15);
+
+fn wide(text: &str) -> Vec<u16> {
+    text.encode_utf16().chain([0]).collect()
+}
+
+pub(crate) fn open_url(url: &str) -> bool {
+    let (verb, file) = (wide("open"), wide(url));
+    // SAFETY: both strings end with a zero and live through the call; the other arguments may be null.
+    let shown = unsafe {
+        ShellExecuteW(
+            std::ptr::null_mut(),
+            verb.as_ptr(),
+            file.as_ptr(),
+            std::ptr::null(),
+            std::ptr::null(),
+            SW_SHOWNORMAL,
+        )
+    };
+    shown as usize > 32
+}
+
+fn powershell_exe() -> String {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    PathBuf::from(root)
+        .join("System32\\WindowsPowerShell\\v1.0\\powershell.exe")
+        .to_string_lossy()
+        .into_owned()
+}
+
+/// Runs one of the embedded helpers; `args` are its parameters as they are.
+fn helper(platform: &SystemPlatform, name: &str, args: &[&str]) -> Result<Value, SystemError> {
+    let dir = platform.data_dir.join("scripts");
+    powershell::write_helpers(&dir).map_err(|_| {
+        SystemError::new(
+            ErrorKind::Failed,
+            "The helper scripts could not be written.",
+        )
+    })?;
+    let script = dir
+        .join(format!("{name}.ps1"))
+        .to_string_lossy()
+        .into_owned();
+    let mut argv = vec![
+        "-NoProfile",
+        "-NonInteractive",
+        "-ExecutionPolicy",
+        "Bypass",
+        "-File",
+        &script,
+    ];
+    argv.extend_from_slice(args);
+    let ran = run(&powershell_exe(), &argv, TIMEOUT)?;
+    if !ran.success {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("The \"{name}\" helper failed."),
+        ));
+    }
+    powershell::reply(name, &ran.stdout)
+}
+
+fn audio(platform: &SystemPlatform, args: &[&str]) -> Result<Volume, SystemError> {
+    let cache = platform
+        .data_dir
+        .join("ps-cache")
+        .to_string_lossy()
+        .into_owned();
+    let mut all = args.to_vec();
+    all.extend(["-CacheDir", &cache]);
+    let data = helper(platform, "audio", &all)?;
+    match (data["percent"].as_f64(), data["muted"].as_bool()) {
+        (Some(percent), Some(muted)) => Ok(Volume {
+            percent: percent.round().clamp(0.0, 100.0) as u8,
+            muted,
+        }),
+        _ => Err(SystemError::new(
+            ErrorKind::Failed,
+            "The audio helper returned an unexpected reply.",
+        )),
+    }
+}
+
+pub(crate) fn volume(platform: &SystemPlatform) -> Result<Volume, SystemError> {
+    audio(platform, &["-Action", "get"])
+}
+
+pub(crate) fn set_volume(platform: &SystemPlatform, percent: u8) -> Result<Volume, SystemError> {
+    audio(
+        platform,
+        &["-Action", "set", "-Percent", &percent.to_string()],
+    )
+}
+
+pub(crate) fn adjust_volume(platform: &SystemPlatform, delta: i16) -> Result<Volume, SystemError> {
+    audio(
+        platform,
+        &["-Action", "adjust", "-Delta", &delta.to_string()],
+    )
+}
+
+pub(crate) fn set_muted(platform: &SystemPlatform, muted: bool) -> Result<Volume, SystemError> {
+    audio(
+        platform,
+        &["-Action", if muted { "mute" } else { "unmute" }],
+    )
+}
+
+fn level(data: &Value) -> Option<u8> {
+    if data["supported"] != true {
+        return None;
+    }
+    data["percent"]
+        .as_f64()
+        .map(|percent| percent.round().clamp(0.0, 100.0) as u8)
+}
+
+pub(crate) fn brightness(platform: &SystemPlatform) -> Result<Option<u8>, SystemError> {
+    match helper(platform, "brightness", &["-Action", "get"]) {
+        Ok(data) => Ok(level(&data)),
+        Err(error) if error.kind == ErrorKind::Unsupported => Ok(None),
+        Err(error) => Err(error),
+    }
+}
+
+pub(crate) fn set_brightness(platform: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
+    let data = helper(
+        platform,
+        "brightness",
+        &["-Action", "set", "-Percent", &percent.to_string()],
+    )?;
+    level(&data)
+        .ok_or_else(|| crate::unsupported("This display does not support brightness control."))
+}
+
+pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
+    let mut status = SYSTEM_POWER_STATUS::default();
+    // SAFETY: the call writes into the structure that it is given.
+    if unsafe { GetSystemPowerStatus(&mut status) } == 0 {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            "Windows did not say how the battery is.",
+        ));
+    }
+    // BatteryFlag 128: no system battery; 8: charging.
+    let has_battery = status.BatteryFlag != 255 && status.BatteryFlag & 128 == 0;
+    let on_ac = status.ACLineStatus == 1;
+    Ok(Battery {
+        has_battery,
+        percent: (has_battery && status.BatteryLifePercent <= 100)
+            .then_some(status.BatteryLifePercent),
+        charging: has_battery && status.BatteryFlag & 8 != 0,
+        on_ac: !has_battery || on_ac,
+        minutes_remaining: (has_battery && !on_ac && status.BatteryLifeTime != u32::MAX)
+            .then_some(status.BatteryLifeTime / 60)
+            .filter(|&minutes| minutes > 0),
+    })
+}
+
+pub(crate) fn lock() -> Result<(), SystemError> {
+    // SAFETY: the call takes no arguments.
+    if unsafe { LockWorkStation() } == 0 {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            "Windows did not lock the screen.",
+        ));
+    }
+    Ok(())
+}

@@ -184,7 +184,8 @@ function AddProgram({ apps, onAdd }: { apps: readonly string[]; onAdd: (name: st
   return (
     <SettingRow
       label="Add a program"
-      description={
+      description="The file name without .exe, e.g. winword."
+      more={
         <>
           Use the name of the program&apos;s file without .exe: slack, discord, outlook, winword for
           Word. It must be the whole name: &quot;word&quot; is not &quot;winword&quot;. A change to
@@ -270,11 +271,12 @@ export function FocusGroup() {
   return (
     <SettingsGroup
       title={FOCUS_GROUP_TITLE}
-      footer="Off until you turn it on. Focus mode keeps nothing on your disk: what it holds back is only counted and dropped, and it is over when you quit Beekeeper. The programs that you name here are saved in your settings, and nothing else of it is."
+      more="Off until you turn it on. Focus mode keeps nothing on your disk: what it holds back is only counted and dropped, and it is over when you quit Beekeeper. The programs that you name here are saved in your settings, and nothing else of it is."
     >
       <ToggleRow
         label={FOCUS_SWITCH_LABEL}
-        description={
+        description="“Focus for 25 minutes”"
+        more={
           'Say "focus for 25 minutes" in the bar. For that time Beekeeper holds back the notices of its own that arrive by themselves (an update that is ready, for example) ' +
           `and keeps the windows of the programs below minimized (that also needs "${WINDOWS_SWITCH_LABEL}"). ` +
           'It always ends by itself, in at most 8 hours, and "end focus" ends it at once. It does not switch on the Do Not Disturb of Windows: that is in Settings > System > Notifications. ' +
@@ -286,10 +288,7 @@ export function FocusGroup() {
       />
       <FocusIsOn view={view} onEnded={setView} />
       {apps.length === 0 ? (
-        <SettingRow
-          label="No programs named"
-          description="Without a program, focus mode only holds back notices."
-        />
+        <SettingRow label="No programs named" description="Only notices are held back." />
       ) : (
         apps.map((app) => (
           <SettingRow key={focusKey(app)} label={app}>

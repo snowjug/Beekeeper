@@ -571,3 +571,62 @@ describe('ids and the public API', () => {
     expect(publicApi.newId).toBe(newId);
   });
 });
+
+// A recognizer writes real words, so a word that is one letter from a command's is another word: it must not run it.
+describe('words that were heard', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const ran = (text: string, heard: boolean): string | null =>
+    engine.parse(text, { ...parseContext(), heard })?.command.id ?? null;
+
+  it.each([
+    ['look screen', 'lock'],
+    ['loch my pc', 'lock'],
+    ['chose notepad', 'close-app'],
+    ['oven notepad', 'open-app'],
+    ['lick the screen', 'lock'],
+  ])('%j is not %s, which it is a near miss of', (text, command) => {
+    // Typed, the slip of a finger is still forgiven.
+    expect(ran(text, false)).toBe(command);
+    expect(ran(text, true)).not.toBe(command);
+  });
+
+  it.each(['lock screen', 'close notepad', 'open notepad', 'weather in delhi', 'stop'])(
+    'runs %j as ever',
+    (text) => {
+      expect(ran(text, true)).toBe(ran(text, false));
+      expect(ran(text, true)).not.toBeNull();
+    },
+  );
+});
+
+// What was searched on the web or nowhere: the basic things said of windows and of what plays.
+describe('windows and media', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const routed = (text: string): string | null =>
+    engine.parse(text, parseContext())?.command.id ?? null;
+
+  it.each([
+    ['close this window', 'window-control'],
+    ['close window', 'window-control'],
+    ['switch to chrome', 'window-control'],
+    ['go to notepad', 'window-control'],
+    ['pause', 'media'],
+    ['pause the music', 'media'],
+    ['next song', 'media'],
+    ['previous track', 'media'],
+    ['stop the music', 'media'],
+    ['switch to dark mode', 'dark-mode'],
+    ['go to settings', 'settings-and-help'],
+    ['play lofi beats on youtube', 'youtube'],
+    ['stop', 'stop'],
+  ])('%j is %s', (text, command) => {
+    expect(routed(text)).toBe(command);
+  });
+
+  it.each(['go to example.com', 'switch to the next tab', 'go to sleep mode'])(
+    '%j names no window of a program',
+    (text) => {
+      expect(routed(text)).not.toBe('window-control');
+    },
+  );
+});

@@ -567,11 +567,9 @@ describe('the card of a task that runs', () => {
       }),
     );
     expect(screen.getByRole('heading', { name: 'Task - Working' })).toBeInTheDocument();
-    expect(
-      screen.getByText('You asked: open the report, then e-mail it to Priya'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('“open the report, then e-mail it to Priya”')).toBeInTheDocument();
     expect(screen.getByRole('status')).toHaveTextContent('Open Q3 Report');
-    expect(screen.getByText('Planned by llama3.2')).toBeInTheDocument();
+    expect(screen.getByText('llama3.2')).toBeInTheDocument();
   });
 
   it('says it is thinking until the first step starts', () => {
@@ -583,7 +581,7 @@ describe('the card of a task that runs', () => {
   it('breaks a long file name in the line of what was asked, so that the bar does not cut it off', () => {
     const name = `${'AnnualReportFinal2026'.repeat(6)}.docx`;
     renderCard(view({ instruction: `open ${name}` }));
-    expect(screen.getByText(`You asked: open ${name}`)).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText(`“open ${name}”`)).toHaveClass('[overflow-wrap:anywhere]');
   });
 
   it('breaks a long file name in the line of what the task does now, so that the bar does not cut it off', () => {
@@ -598,7 +596,7 @@ describe('the card of a task that runs', () => {
     expect(model).toHaveLength(100);
     expect(LlmProviderSchema.shape.model.safeParse(model).success).toBe(true);
     renderCard(view({ model }));
-    expect(screen.getByText(`Planned by ${model}`)).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText(model)).toHaveClass('[overflow-wrap:anywhere]');
   });
 
   it('keeps the steps behind a button, and lists them in order with what became of each', async () => {
