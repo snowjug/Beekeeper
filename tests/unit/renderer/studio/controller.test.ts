@@ -484,6 +484,32 @@ describe('pin, wallpaper and share', () => {
     expect(harness.store.getState().visible).toBe(false);
   });
 
+  it('does not close under a scroll capture that was started before the close that was waiting', async () => {
+    const harness = createHarness({
+      handlers: { 'studio:scroll': () => new Promise(() => undefined) },
+    });
+    await open(harness);
+    await act(async () => {
+      await harness.controller.share('file');
+    });
+    await act(async () => {
+      void harness.controller.scrollCapture();
+      await vi.advanceTimersByTimeAsync(2000);
+    });
+    expect(harness.store.getState().visible).toBe(true);
+  });
+
+  it('says when a long picture is not the whole page', async () => {
+    const harness = createHarness({
+      handlers: { 'studio:scroll': () => ({ ok: true, message: 'Not the whole page' }) },
+    });
+    await open(harness);
+    await act(async () => {
+      await harness.controller.scrollCapture();
+    });
+    expect(toastTitles()).toEqual(['Not the whole page']);
+  });
+
   it('tells the user to paste into the e-mail after Email…', async () => {
     const harness = createHarness();
     await open(harness);

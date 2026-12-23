@@ -15,7 +15,8 @@ import type {
   StudioWindow,
   StudioWindows,
 } from './platform';
-import type { ScrollCapture, ScrollOutcome } from './scroll/service';
+import type { ScrollEnd } from './scroll/engine';
+import type { ScrollCapture, ScrollOutcome, ScrollTarget } from './scroll/service';
 import {
   StudioError,
   type SessionAccess,
@@ -58,6 +59,9 @@ const SCROLL_MESSAGES: Record<Exclude<ScrollOutcome['status'], 'ok' | 'stopped'>
   'not-allowed': 'Not allowed here',
   unavailable: 'Could not scroll',
 };
+/** How a long picture ends that does not reach the end of the page, though nothing the user did stopped it. */
+const PARTIAL_ENDS: ReadonlySet<ScrollEnd> = new Set(['lost', 'covered', 'refused', 'limit']);
+const PARTIAL_MESSAGE = 'Not the whole page';
 
 /** The preview reports that the image is decoded; the window is shown only then. */
 const READY_TIMEOUT_MS = 3000;
@@ -186,7 +190,7 @@ export class StudioController implements SessionAccess {
   }
 
   /** The window that a picture of `display` shows on top: what a scroll capture of it scrolls. */
-  private async windowUnder(display: DisplayInfo): Promise<string | null> {
+  private async windowUnder(display: DisplayInfo): Promise<ScrollTarget | null> {
     try {
       return (await this.deps.scrollCapture?.under(display)) ?? null;
     } catch (error) {
@@ -306,7 +310,7 @@ export class StudioController implements SessionAccess {
         : { ok: false, message: SCROLL_MESSAGES[outcome.status] };
     }
     await this.openLong(record, outcome);
-    return { ok: true };
+    return { ok: true, ...(PARTIAL_ENDS.has(outcome.end) ? { message: PARTIAL_MESSAGE } : {}) };
   }
 
   private async openLong(
@@ -392,7 +396,7 @@ export class StudioController implements SessionAccess {
     source: StudioSource,
     originalPath: string | null,
     /** The window that the picture of the screen shows on top, which can be scroll-captured. */
-    scrollTarget: string | null,
+    scrollTarget: ScrollTarget | null,
   ): SessionRecord {
     return {
       id: (this.deps.newId ?? randomUUID)(),
