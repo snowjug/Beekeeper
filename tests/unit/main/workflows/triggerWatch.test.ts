@@ -168,6 +168,22 @@ describe('a folder of a trigger', () => {
     expect(w.timers.size).toBe(0);
   });
 
+  it('watches nothing once it was disposed of, though it is set again', async () => {
+    const w = world();
+    const both = [
+      ['wf-1', folder('/in')],
+      ['wf-2', program('winword.exe')],
+    ] as const;
+    w.watch.set(both, true);
+    await flush();
+    w.watch.dispose();
+    w.watch.set(both, true);
+    await flush();
+    expect(w.watched.size).toBe(0);
+    expect(w.timers.size).toBe(0);
+    expect(w.screen.looks).toHaveLength(1);
+  });
+
   it('brings nothing for a file that is changed or removed', async () => {
     const w = world();
     w.files.set('/in', ['a.txt', 'b.txt']);

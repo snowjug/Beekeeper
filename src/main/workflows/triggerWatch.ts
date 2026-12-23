@@ -84,11 +84,13 @@ export class TriggerWatch {
   private listed: ReadonlySet<string> = new Set();
   /** When the trigger of each workflow was last told. */
   private readonly told = new Map<string, number>();
+  private disposed = false;
 
   constructor(private readonly deps: TriggerWatchDeps) {}
 
   /** The triggers as they are now, and whether offers may be made: nothing is watched while they may not. */
   set(triggers: ReadonlyArray<readonly [string, Trigger]>, active: boolean): void {
+    if (this.disposed) return;
     this.triggers = active ? triggers : [];
     this.watchFolders(
       new Set(this.triggers.flatMap(([, t]) => (t.kind === 'folder' ? [t.folder] : []))),
@@ -100,8 +102,10 @@ export class TriggerWatch {
     }
   }
 
+  /** Ends the watching for good: what is saved while the program ends does not begin it again. */
   dispose(): void {
     this.set([], false);
+    this.disposed = true;
   }
 
   /** The folders that are wanted and cannot be watched now. */
