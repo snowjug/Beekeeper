@@ -12,7 +12,7 @@ All notable changes to Beekeeper are documented here. The format follows
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
   `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, and an end-to-end check of the built app passes on a Windows runner; not tried by hand.
 - **The Developer Bee can run your project's test command (AG-07c).** Type a **Test command** in Settings > AI (empty, so off): a task may then ask to run it, and each time a window of Windows shows the folder,
-  the command as written and the files the task changed. It runs in a job object that ends everything it started when it ends, on Stop, when read-only mode is switched on or after 5 minutes; variables that carry keys
+  the command as written and the files the task changed. It runs in a job object that ends everything it started when it ends, on Stop, when read-only mode is switched on, when you take the project or the command away (the switch, the folder, the command or file access) or after 5 minutes; variables that carry keys
   or passwords are not given to it, and the end of what it writes is read as data of your project. It is not a sandbox: the command and your code run with your rights. Unit-tested; its Windows checks run on a
   Windows runner of GitHub, and no person has tried it.
 - **The Developer Bee's folder can be changed, with your confirmation (AG-07).** With **Let tasks change files of that folder** (Settings > AI, off) the Queen may replace whole lines of a file or make a new one,

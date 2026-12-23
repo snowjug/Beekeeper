@@ -1,9 +1,9 @@
 /**
  * How the steps of the tools that change something that Beekeeper can put back are put back (see `ToolUndo`): what each one reads before the step, and the receipt
  * that it makes of the step after it. A receipt is made only when it can be told what the step did: a step that changed nothing, or whose change cannot be told apart
- * from another one made at the same time (two timers that were set together), has none, and the question about the step does not say that it can be undone. What a step
- * did to the notes is told by its own calls (`watch`): the note that its call wrote or took away is the one that the call returned, whatever other notes came or went
- * while the question waited and the step ran.
+ * from another one made at the same time, has none, and the question about the step does not say that it can be undone. What a step did to the notes and the timers
+ * is told by its own calls (`watch`): the note or the timer that its call made or took away is the one that the call returned, whatever others came or went while the
+ * question waited and the step ran.
  */
 import type { NoteItem } from '@shared/cards';
 import type { CommandServices, TimerRecord } from '../../commands/types';
@@ -27,12 +27,38 @@ function noting(
         return note;
       },
       list: (query, limit) => notes.list(query, limit),
+      ...(notes.assertReadable === undefined
+        ? {}
+        : { assertReadable: () => notes.assertReadable?.() }),
       deleteLast: () => {
         const note = notes.deleteLast();
         if (note !== null) seen.took?.(note);
         return note;
       },
       clear: () => notes.clear(),
+    },
+  };
+}
+
+/** The services as a step is given them, with each timer, alarm or reminder that its own calls set told to `made`. */
+function timing(services: CommandServices, made: (timer: TimerRecord) => void): CommandServices {
+  const { timers } = services;
+  const told = (timer: TimerRecord): TimerRecord => {
+    made(timer);
+    return timer;
+  };
+  return {
+    ...services,
+    timers: {
+      startTimer: (options) => told(timers.startTimer(options)),
+      schedule: (options) => told(timers.schedule(options)),
+      list: () => timers.list(),
+      ...(timers.assertReadable === undefined
+        ? {}
+        : { assertReadable: () => timers.assertReadable?.() }),
+      cancel: (id) => timers.cancel(id),
+      cancelAll: () => timers.cancelAll(),
+      onFire: (listener) => timers.onFire(listener),
     },
   };
 }
@@ -66,17 +92,16 @@ export const brightnessUndo: ToolUndo<number> = {
   },
 };
 
-/** A timer, an alarm or a reminder that was set: the one that is new in the list is the one that this step set. */
-export const timerUndo: ToolUndo<ReadonlySet<string>> = {
-  before: (services) => Promise.resolve(new Set(services.timers.list().map((timer) => timer.id))),
-  receipt: (before, services) => {
-    const added = services.timers.list().filter((timer: TimerRecord) => !before.has(timer.id));
-    const [only] = added;
-    // More than one (or none) cannot be told apart from what else was set at the same moment: nothing is promised.
+/** A timer, an alarm or a reminder that was set: the one that the step's own call returned, and not one that the user set meanwhile. A step that set none, or more than one, leaves nothing. */
+export const timerUndo: ToolUndo<{ made: TimerRecord[] }> = {
+  before: () => Promise.resolve({ made: [] }),
+  watch: (before, services) => timing(services, (timer) => before.made.push(timer)),
+  receipt: (before) => {
+    const [only, ...more] = before.made;
     return Promise.resolve(
-      added.length === 1 && only !== undefined
-        ? { kind: 'timer-started', data: { timerId: only.id } }
-        : null,
+      only === undefined || more.length > 0
+        ? null
+        : { kind: 'timer-started', data: { timerId: only.id } },
     );
   },
 };
