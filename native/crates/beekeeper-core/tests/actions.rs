@@ -507,13 +507,8 @@ fn esc_while_the_apps_are_listed_opens_nothing() {
     assert!(fake.log.borrow().is_empty());
 }
 
-#[test]
-fn a_stop_during_a_force_close_ends_no_more_programs() {
-    let kept = Kept::default();
-    let fake = Fake {
-        esc: Some(kept.stops.clone()),
-        ..Fake::default()
-    };
+/// A question whether to force close two programs, asked as "c".
+fn ask_to_end_two(kept: &Kept) {
     let target = |pid| RunningProcess {
         pid,
         name: "WINWORD".to_string(),
@@ -527,8 +522,32 @@ fn a_stop_during_a_force_close_ends_no_more_programs() {
             targets: vec![target(20), target(21)],
         },
     );
+}
+
+#[test]
+fn a_stop_during_a_force_close_ends_no_more_programs() {
+    let kept = Kept::default();
+    let fake = Fake {
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    ask_to_end_two(&kept);
     let answer = yes(&fake, &kept, "c", false);
     assert_eq!(answer["status"], "stopped");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn read_only_switched_on_during_a_force_close_ends_no_more_programs() {
+    let kept = Kept::default();
+    let fake = Fake::default();
+    ask_to_end_two(&kept);
+    let after_the_first = || !fake.log.borrow().is_empty();
+    let ticket = kept.stops.confirmed();
+    let answer = with_machine(&fake, &kept, &ticket, &after_the_first, |machine| {
+        confirm("c", machine)
+    });
+    assert_eq!(answer["status"], "failed", "{answer}");
     assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
 }
 

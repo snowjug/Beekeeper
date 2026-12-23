@@ -72,6 +72,10 @@ fn force_close(name: &str, targets: &[RunningProcess], run: &Run) -> Done {
         if run.ticket.ended() {
             return Done::Stopped;
         }
+        // Read-only mode may be switched on while programs are ended: no more are then.
+        if (run.read_only)() {
+            return Done::Failed("Read-only mode is on, so nothing more was closed.".to_string());
+        }
         if run.platform.end_process(target).is_err() {
             failed.push(&target.name);
         }
