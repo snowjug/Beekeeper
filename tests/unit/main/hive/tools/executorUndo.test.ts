@@ -113,6 +113,21 @@ describe('a step of a tool that can be put back', () => {
     expect(world.state.volume).toEqual({ percent: 40, muted: false });
   });
 
+  it('puts back what the volume was as the step began, though the user changed it while the question waited', async () => {
+    const { run, task, call, approvals, registry, world } = setup();
+    approvals.onAsk = (asked) => {
+      world.state.volume = { percent: 60, muted: false };
+      asked.answer('approved');
+    };
+
+    await run(call('set_volume', { action: 'set', percent: 30 }), task);
+
+    const [entry] = registry.list();
+    expect(entry?.label).toBe('The volume was changed from 60% to 30%');
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: true });
+    expect(world.state.volume.percent).toBe(60);
+  });
+
   it('leaves the thing alone when it was changed again since the step', async () => {
     const { run, task, call, registry, world } = setup();
     await run(call('set_volume', { action: 'set', percent: 20 }), task);

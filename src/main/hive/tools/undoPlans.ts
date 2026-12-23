@@ -70,6 +70,7 @@ const whole = (state: VolumeState): VolumeState => ({
 });
 
 export const volumeUndo: ToolUndo<VolumeState> = {
+  rereadAtStart: true,
   before: (services) => services.system.getVolume(),
   receipt: async (before, services) => {
     const after = await services.system.getVolume();
@@ -83,6 +84,7 @@ export const volumeUndo: ToolUndo<VolumeState> = {
 };
 
 export const brightnessUndo: ToolUndo<number> = {
+  rereadAtStart: true,
   // A display that has no software brightness (a desktop monitor) gives none: there is nothing to put back.
   before: (services) => services.system.getBrightness(),
   receipt: async (before, services) => {
