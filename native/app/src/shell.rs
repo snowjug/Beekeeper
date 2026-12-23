@@ -21,6 +21,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
+use crate::glow;
 use crate::wake;
 
 pub const ASSISTANT: &str = "assistant";
@@ -92,7 +93,7 @@ impl Shell {
 }
 
 /// The window's script before its page: the role, the events it may receive, and `window.beekeeper`.
-fn init_script(role: &str) -> String {
+pub fn init_script(role: &str) -> String {
     let events = json!(ipc::events_of(role));
     format!(
         "window.__BEEKEEPER__ = {{ role: {}, events: {events} }};\n{}",
@@ -237,6 +238,9 @@ pub fn show(app: &AppHandle, source: &str) {
         "assistant:show",
         json!({ "listen": false, "source": source }),
     );
+    if glow::demo() {
+        glow::set(app, true);
+    }
 }
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
@@ -250,6 +254,8 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
         "assistant:hide",
         json!({ "reason": reason.name() }),
     );
+    // A glow never outlives the bar that listens.
+    glow::set(app, false);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
@@ -362,6 +368,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(SystemPlatform::new(data));
     app.manage(desk);
     create_assistant(app)?;
+    if let Err(error) = glow::create(app) {
+        eprintln!("There is no listening glow: {error}");
+    }
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);
