@@ -78,7 +78,7 @@ It is also the foundation of something bigger. **The Hive** is the plan to grow 
 | **Acting for you** | Stays inside a chat window            | 32 commands act on Windows directly today; [The Hive](#the-hive) adds live computer control, with a Guardian first |
 
 > [!NOTE]
-> **Status: the latest release is Beekeeper 1.1.1, which does not include [The Hive](#the-hive) yet.** The Hive is built and in this repository, but not released: 179 requirements with stable IDs in [docs/ROADMAP.md](docs/ROADMAP.md), built in dependency order with the safety layer first. A row only gets a checkmark after it works in the packaged app on Windows and a test or a recorded run proves it.
+> **Status: Beekeeper 1.1.1 is released and everything above [The Hive](#the-hive) ships in the download.** The Hive is built and in this repository, but not released yet: 179 requirements with stable IDs in [docs/ROADMAP.md](docs/ROADMAP.md), built in dependency order with the safety layer first. A row only gets a checkmark after it works in the packaged app on Windows and a test or a recorded run proves it.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 
