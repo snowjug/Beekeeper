@@ -441,8 +441,8 @@ const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review
 const READS = String.raw`open|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of`;
 /** What changes, sends or runs a file. */
 const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
-/** A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "what's in my old documents\photos"), as a path with "\" is. */
-const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:(?:my|our)\s+${WORDS_BEFORE}|(?:(?:the|this|that|all|every)\s+)?(?:${QUALIFIERS}\s+)*)(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?${PROFILE}[\\/](?=[^\s\\/])`;
+/** A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy from the tax documents/photos"), as a path with "\" is. */
+const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:(?:in|inside|from|into|to|of)\s+)?(?:(?:my|our)\s+${WORDS_BEFORE}|(?:(?:the|this|that|all|every)\s+)?(?:(?!(?:about|how|to|of|for|on|with|and|or|is|are|a|an|the|my|your|i|you)(?=\s))[\w'-]+\s+){0,3})(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?${PROFILE}[\\/](?=[^\s\\/])`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
@@ -514,8 +514,8 @@ const MESSAGES = new RegExp(
 /** Words in a message that ask to do something with a file after all ("… read it", "show me that"): not a failure ("cannot read …"), a call ("open(…)") or a member ("res.send"). */
 const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
-/** A loop or a condition of Python on a frame's source line ("for x in d:"), whose "d:" is no drive. */
-const CODE_LINE = String.raw`(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:`;
+/** A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and quoted path are the program's. */
+const CODE_LINE = String.raw`(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:|(?:assert|if|elif|while|return)\s+[\w.[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')`;
 /**
  * Where a message names paths of its own beside its records: a traceback's later frames (and a quoted argument of the call on a frame's line, or its loop), PowerShell's source line and its
  * error's target, and MSBuild's project.

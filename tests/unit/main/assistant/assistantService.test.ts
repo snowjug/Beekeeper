@@ -2166,6 +2166,12 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nwhat is the price on the D: drive?',
     // c-sec 122235 F1: a loop's words in a question are no code.
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price for acme in D:',
+    // c-cor 122900 F1, F2: a pair after "from" or an adjective; "for … in d:" beside a compiler line.
+    'copy from documents/photos',
+    'read from documents/photos',
+    'read the tax documents/photos',
+    'search the web for weather copy from documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. for files in d:',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2290,6 +2296,8 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    shutil.copy("C:\\\\Users\\\\me\\\\a.csv", "C:\\\\Users\\\\me\\\\b.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\b.csv\'',
     // c-cor 114215 F3: a failed assertion on a path.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert os.path.exists(r"D:\\data\\input.csv")\nAssertionError',
+    // c-cor 122900 F3: and one that compares a path.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == r"D:\\data\\input.csv"\nAssertionError',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
