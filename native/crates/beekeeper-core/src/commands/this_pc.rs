@@ -638,19 +638,31 @@ fragment!(
     file_verbs,
     r"copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt"
 );
-// Words that show that the pair after them is no folder: a question of how, a comparison, or another action.
+// Talk of a pair just before it, which makes it no folder: a topic ("read more about desktop/web"), a comparison ("the
+// difference between desktop/mobile"), a question of how it is done ("how to organize music/videos") or a search of the
+// web for it.
 fragment!(
-    ends_a_folder,
-    r"(?:how|difference|differences|then|search|google)(?=\s)"
+    topic_of,
+    concat!(
+        r"\b(?:about|differences?\s+between|how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we|one))\s+(?:(?:best|just|even|ever|\w+ly)\s+)?(?:",
+        upkeep!(),
+        r#"|[a-z]+)|(?:search|google)\s+(?:(?:google|bing|youtube|online|the\s+(?:web|internet))\s+)?(?:for|about))\s+(?:(?:the|a|an)\s+)?['"]?"#
+    )
 );
-// Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, not a folder.
+// Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, unless a path or a
+// file's name goes on after.
 fragment!(
     software_pair,
-    r"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b"
+    r#"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b(?![^.?!;"']*(?:[\\/]|\.[a-z0-9]{1,5}\b))"#
+);
+// Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"').
+fragment!(
+    called_a_folder,
+    r"(?:files?|folders?|director(?:y|ies))\s+(?:(?:in|inside|from|of|on|named|called)\s+)?(?:(?:the|my|our|your|a|an|this|that)\s+)?(?:(?:folder|directory)\s+)?"
 );
 // A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy just the files out of the
-// tax documents/photos"), as a path with "\" is: any words may stand between, up to the end of a sentence, save those
-// that show it is none ("read about desktop/web" is a topic).
+// tax documents/photos"), as a path with "\" is: any words may stand between, up to the end of a sentence, and only talk
+// of the pair just before it makes it none. A quoted pair is a path's.
 fragment!(
     named_folder,
     concat!(
@@ -658,11 +670,15 @@ fragment!(
         reads!(),
         "|",
         file_verbs!(),
-        r")\s+(?!about\b)(?:(?!",
-        ends_a_folder!(),
-        r#")(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*['"]?(?!"#,
+        r")\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:",
+        called_a_folder!(),
+        r#"['"]?|['"](?<!"#,
+        topic_of!(),
+        r#")|(?<!['"])(?<!"#,
+        topic_of!(),
+        ")(?!",
         software_pair!(),
-        ")",
+        "))",
         profile!(),
         r"[\\/](?=[^\s\\/])"
     )
@@ -673,14 +689,29 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
+/// What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the
+/// error).
+macro_rules! inline_suite {
+    () => {
+        r"(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:[^()]|\([^()]*\))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#[^?]*?)?"
+    };
+}
 /// A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and
 /// quoted path are the program's: the whole line, so that words that run on after it are the user's.
 macro_rules! code_line {
     () => {
         concat!(
-            r#"(?:(?:(?:async\s+)?for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:|(?:assert|if|elif|while|return)\s+[\w.\[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*:|\s*,\s*(?:"[^"]*"|'[^']*'))?)"#,
+            r"(?:(?:(?:async\s+)?for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:",
+            inline_suite!(),
+            r#"|(?:assert|if|elif|while|return)\s+[\w.\[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*:|\s*,\s*(?:"[^"]*"|'[^']*'))?)"#,
             line_end!()
         )
+    };
+}
+/// The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said.
+macro_rules! place_within {
+    () => {
+        r"\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)"
     };
 }
 fragment!(written, r#"(?:"[^"]*"|'[^']*'|[^\s"',]+)"#);
@@ -811,20 +842,19 @@ patterns! {
     READ_PROPERTY = r"(?<=\(reading )'[^']*'(?=\))";
     // The literals that a program quotes, as the records above pair them (Python's with its prefix).
     LITERALS = r#""[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'"#;
-    // A literal that starts with a rooted path is that one path, unless it goes on to another root or asks something
-    // ("c:\… what is in documents\…").
+    // A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is
+    // the price in documents/… ?").
     ROOTED = r"^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]";
-    // Another root after a space or a mark: a drive, a server, a variable or a "file:" address (a doubled "\" of a path
-    // is after ":" or a letter).
-    ANOTHER_ROOT = r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)";
-    // A word that asks or does something, on its own inside a literal.
-    ASKS_WITHIN = concat!(
-        r"\s(?:",
-        reads!(),
-        "|",
-        file_verbs!(),
-        r"|what|which|who|why|how|where|when|tell)(?=\s)"
+    // A request after a path: another root (a doubled "\" of a path is after ":" or a letter), a "?" or "; " (no name
+    // holds them, "\\?\" aside), a question ("is the …"), a place of the user's or a folder acted on. A verb of a
+    // folder's own name ("…\how to read files\") is none.
+    GOES_ON = concat!(
+        r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<!^\\\\)\?|;\s|\s(?:is|are|was|were|does|do|did|can|could|will|would|should|has|have)\s+(?:the|my|your|our|there|this|that|it|i|you)(?=\s)|",
+        place_within!(),
+        r"|\b",
+        named_folder!()
     );
+    PLACE_IN_LITERAL = place_within!();
     // A label that a program may write before a path that it expects ("expected d:\…").
     LABEL = r"^(?:expected|actual|got|file|path)\s*[:=]?\s+";
     // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), and a request to read or act on a
@@ -946,11 +976,12 @@ fn runs_on(record: &str) -> bool {
             let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
             let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
             if js::test(&ROOTED, &inside) {
-                return js::test(&ANOTHER_ROOT, &inside) || js::test(&ASKS_WITHIN, &inside);
+                return js::test(&GOES_ON, &inside);
             }
-            js::match_all(&MY_PATHS, &inside)
-                .into_iter()
-                .any(|(at, _)| at > 0 && !inside[..at].ends_with(['"', '\'']))
+            js::test(&PLACE_IN_LITERAL, &inside)
+                || js::match_all(&MY_PATHS, &inside)
+                    .into_iter()
+                    .any(|(at, _)| at > 0 && !inside[..at].ends_with(['"', '\'']))
         })
 }
 
@@ -1145,6 +1176,19 @@ mod tests {
             wrong.len(),
             cases.len()
         );
+    }
+
+    /// Patterns are compiled again for words beyond ASCII, with their `\b` written out: each must compile.
+    #[test]
+    fn words_beyond_ascii_are_read_too() {
+        assert!(keeps_words("copy the résumé then documents/photos to sam"));
+        assert!(!keeps_words("in a café, read more about desktop/web"));
+        for text in [
+            r#"why does this fail: cannot find module "c:\é\x.js""#,
+            "why does this fail: Traceback (most recent call last):\n  File \"C:\\é\\a.py\", line 3, in <module>\n    for x in d:\nKeyError: 'é'",
+        ] {
+            keeps_words(text);
+        }
     }
 
     #[test]

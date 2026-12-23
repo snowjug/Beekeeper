@@ -34,16 +34,16 @@ fn found(score: f64, slots: Value) -> Found {
     Found { score, slots }
 }
 
-/// "take a screenshot", "screen capture of my screen".
+/// "take a screenshot", "screen capture of my screen", "screenshot this".
 static NOUN_FORM: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"^(?:(?:take|grab|capture|make|snap|get|do|create|shoot)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?)?(?:screen\s?shots?|screen\s?captures?|screen\s?grabs?|screen\s?snaps?)(?:\s+(?:of\s+)?(?:the\s+|my\s+)?(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop))?$",
+        r"^(?:(?:take|grab|capture|make|snap|get|do|create|shoot)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?)?(?:screen\s?shots?|screen\s?captures?|screen\s?grabs?|screen\s?snaps?)(?:\s+(?:of\s+)?(?:(?:the|my|this)\s+)?(?:(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)|window|page|app)|\s+(?:of\s+)?this)?$",
     )
 });
-/// "capture the screen", "take a picture of the display".
+/// "capture the screen", "take a picture of the display", "capture this window".
 static VERB_FORM: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"^(?:capture|snap|grab|shoot|screenshot|take\s+a\s+(?:picture|photo|snapshot)\s+of)\s+(?:the\s+|my\s+|this\s+)?(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)$",
+        r"^(?:capture|snap|grab|shoot|screenshot|take\s+a\s+(?:picture|photo|snapshot)\s+of)\s+(?:(?:the\s+|my\s+|this\s+)?(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)|this\s+(?:window|page))$",
     )
 });
 /// Reached when a word is garbled ("take a screnshot").

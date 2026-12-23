@@ -172,59 +172,48 @@ pub struct DurationMatch {
     pub end: usize,
 }
 
-/// Words that may stand between two parts of one length, as it is said.
-const BETWEEN_PARTS: [&str; 6] = ["and", "uh", "um", "er", "erm", "hmm"];
-
-/// A unit that was heard a letter or two off ("minuses", "secants"): the number before it began a length that was not
-/// understood.
+/// A unit that was heard a letter or two off ("minuses", "secants").
 fn near_unit(word: &str) -> bool {
-    if word.encode_utf16().count() < 4 || unit_ms(word).is_some() {
+    let length = word.encode_utf16().count();
+    if length < 4 || unit_ms(word).is_some() {
         return false;
     }
     FUZZY_UNITS.iter().any(|(name, _)| {
         let distance = levenshtein(word, name, 2);
-        distance <= 1 || (distance == 2 && word.chars().next() == name.chars().next())
+        // Two off is a likeness only for a long word ("house" is no "hours").
+        distance <= 1
+            || (distance == 2 && length >= 6 && word.chars().next() == name.chars().next())
     })
 }
 
-/// Whether a length of time starts in the middle of one that was not understood ("5 minuses 30 seconds", "5 minuses uh
-/// and 30 seconds"): a number with a unit that was heard off stands just before it.
-fn cut_short(words: &[String], index: usize) -> bool {
-    let Some(mut at) = index.checked_sub(1) else {
-        return false;
-    };
-    while BETWEEN_PARTS.contains(&word_at(words, at)) {
-        let Some(before) = at.checked_sub(1) else {
-            return false;
-        };
-        at = before;
-    }
-    near_unit(word_at(words, at))
-        && at
-            .checked_sub(1)
-            .is_some_and(|before| number_at(words, before).is_some())
+/// Whether words that were heard hold a length that was not understood: a number with a unit that was heard off
+/// ("5 minuses"). No length and no time of such words is taken, as any part of them may be wrong: it is asked for.
+pub(super) fn half_heard(words: &[String]) -> bool {
+    reads_exactly()
+        && (1..words.len())
+            .any(|index| near_unit(word_at(words, index)) && number_at(words, index - 1).is_some())
 }
 
 /// The first duration at or after token `from`.
 pub fn find_duration(tokens: &[String], from: usize) -> Option<DurationMatch> {
     let pieces = to_pieces(tokens);
     let words: Vec<String> = pieces.iter().map(|piece| piece.word.clone()).collect();
-    let (index, found) = pieces
+    if half_heard(&words) {
+        return None;
+    }
+    pieces
         .iter()
         .enumerate()
         .filter(|(_, piece)| piece.first >= from)
         .find_map(|(index, piece)| {
             let (ms, end) = scan_duration(&words, index)?;
             let last = pieces.get(end.checked_sub(1)?)?;
-            let found = DurationMatch {
+            Some(DurationMatch {
                 ms,
                 start: piece.first,
                 end: last.last + 1,
-            };
-            Some((index, found))
-        })?;
-    // Heard, the end of a length is not all of it: it is asked for rather than started short.
-    (!(reads_exactly() && cut_short(&words, index))).then_some(found)
+            })
+        })
 }
 
 /// A whole text that is a duration ("5 minutes", "90 secs", "1h30m"), in milliseconds.
