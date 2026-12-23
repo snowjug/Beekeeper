@@ -1,5 +1,5 @@
 import type { CardAction, CardIcon, CardTone, StatusCard, TimerCard } from '@shared/cards';
-import { levenshtein, matchLeadingVerb } from '../text';
+import { levenshtein, matchLeadingVerb, readsExactly } from '../text';
 import {
   findClockTime,
   findDuration,
@@ -111,6 +111,8 @@ export function pendingQuestion(
 export function matchSetVerb(text: string, verbs: readonly string[]): { exact: boolean } | null {
   const hit = matchLeadingVerb(text, verbs);
   if (hit !== null) return { exact: hit.exact };
+  // Heard words are never read as a slip: "sat a timer" is not "set a timer".
+  if (readsExactly()) return null;
   const first = text.split(' ', 1)[0] ?? '';
   const slip =
     first.length >= 3 &&

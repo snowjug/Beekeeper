@@ -590,6 +590,23 @@ describe('words that were heard', () => {
     expect(ran(text, true)).not.toBe(command);
   });
 
+  it.each([
+    ['sat a timer for 5 minutes', 'timer'],
+    ['sat a reminder to call mom at 5 pm', 'reminder'],
+    ['sat an alarm for 7 am', 'alarm'],
+  ])('%j is heard as no %s, though a typed one is', (text, command) => {
+    expect(ran(text, false)).toBe(command);
+    expect(ran(text, true)).not.toBe(command);
+  });
+
+  it('asks how long for a heard unit that is a letter off, and keeps "7 am alarm"', () => {
+    const heard = (text: string): unknown =>
+      engine.parse(text, { ...parseContext(), heard: true })?.slots;
+    expect(heard('set a timer for 5 minuses')).toMatchObject({ durationMs: null });
+    expect(ran('7 am alarm', true)).toBe('alarm');
+    expect(ran('set an alarm for 7 am', true)).toBe('alarm');
+  });
+
   it.each(['lock screen', 'close notepad', 'open notepad', 'weather in delhi', 'stop'])(
     'runs %j as ever',
     (text) => {

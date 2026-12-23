@@ -1,5 +1,5 @@
 import type { CommandResult } from '@shared/cards';
-import { matchLeadingVerb } from '../text';
+import { matchLeadingVerb, readsExactly } from '../text';
 import { findClockTime, formatClock, formatDuration } from '../timeparse';
 import {
   defineCommand,
@@ -34,6 +34,9 @@ type AlarmSlots =
   ManageIntent | { at: number; repeating?: true } | { problem: 'missing-time'; day?: string };
 
 const SET_VERBS = ['set', 'create', 'add', 'make', 'schedule', 'new', 'put', 'start'];
+/** What may stand before "alarm" in a heard request that has no "set": articles, times and the like. */
+const LEAD_WORD =
+  /^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|am|pm|oclock|o'clock|\d+(?::\d+)?(?:am|pm)?)$/;
 /** "stop" is left out on purpose: it silences a ringing alarm and must not delete the next one. */
 const CANCEL_VERBS = ['cancel', 'delete', 'remove', 'clear', 'discard', 'turn off', 'switch off'];
 
@@ -65,6 +68,11 @@ function leadingAlarm(text: string, tokens: readonly string[]): AlarmLead | null
     if (ALARM_NOUN.singular.has(tokens[at] ?? '')) nounAt = at;
   }
   if (nounAt < 0) return null;
+  // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("7 am alarm"): another
+  // sentence that has the word in it ("sat an alarm ...") sets none.
+  if (readsExactly() && verb === null && !tokens.slice(0, nounAt).every((t) => LEAD_WORD.test(t))) {
+    return null;
+  }
   const clock = tokens[nounAt + 1] === 'clock' ? 1 : 0;
   return {
     from: nounAt + 1 + clock,
