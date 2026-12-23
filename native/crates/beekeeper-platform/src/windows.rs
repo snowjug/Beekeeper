@@ -3,6 +3,7 @@ use std::time::Duration;
 
 use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
+use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
@@ -19,6 +20,7 @@ use crate::{SystemPlatform, apps, powershell};
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
 const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
 /// the bar (the Electron app turns both off too). Older Windows has neither and refuses the calls. `window` is its HWND.
@@ -194,12 +196,85 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     }
 }
 
-fn audio(platform: &SystemPlatform, args: &[&str]) -> Result<Volume, SystemError> {
-    let cache = platform
+/// The windows that a user can close, by their program (`windows.ps1`).
+pub(crate) fn open_windows(platform: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
+    let data = helper(
+        &platform.data_dir,
+        "windows",
+        &["-CacheDir", &cache_dir(platform)],
+    )?;
+    Ok(apps::windows_list(&data))
+}
+
+/// Posts each window what its close button posts, and waits (`close-windows.ps1`).
+pub(crate) fn close_windows(
+    platform: &SystemPlatform,
+    programs: &[RunningProcess],
+) -> Result<Vec<u32>, SystemError> {
+    let targets: Vec<String> = programs
+        .iter()
+        .map(|program| format!("{}:{}", program.pid, program.name))
+        .collect();
+    let data = helper_within(
+        &platform.data_dir,
+        "close-windows",
+        &[
+            "-Targets",
+            &targets.join("|"),
+            "-WaitMs",
+            "3000",
+            "-CacheDir",
+            &cache_dir(platform),
+        ],
+        CLOSE_TIMEOUT,
+    )?;
+    data["remaining"]
+        .as_array()
+        .map(|pids| {
+            pids.iter()
+                .filter_map(|pid| pid.as_u64().and_then(|pid| u32::try_from(pid).ok()))
+                .collect()
+        })
+        .ok_or_else(|| {
+            SystemError::new(
+                ErrorKind::Failed,
+                "The \"close-windows\" helper returned an unexpected reply.",
+            )
+        })
+}
+
+/// Ends the process if it is still the program that was checked (pids are used again).
+pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let taskkill = PathBuf::from(root).join("System32\\taskkill.exe");
+    let pid = format!("PID eq {}", program.pid);
+    let image = format!("IMAGENAME eq {}.exe", program.name);
+    let ran = run(
+        &taskkill.to_string_lossy(),
+        &["/F", "/FI", &pid, "/FI", &image],
+        TIMEOUT,
+    )?;
+    // With filters, taskkill succeeds when nothing matched: the program is gone.
+    if ran.success {
+        Ok(())
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("Windows would not end {}.", program.name),
+        ))
+    }
+}
+
+fn cache_dir(platform: &SystemPlatform) -> String {
+    platform
         .data_dir
         .join("ps-cache")
         .to_string_lossy()
-        .into_owned();
+        .into_owned()
+}
+
+fn audio(platform: &SystemPlatform, args: &[&str]) -> Result<Volume, SystemError> {
+    let cache = cache_dir(platform);
     let mut all = args.to_vec();
     all.extend(["-CacheDir", &cache]);
     let data = helper(&platform.data_dir, "audio", &all)?;

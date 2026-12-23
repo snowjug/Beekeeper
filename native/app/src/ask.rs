@@ -30,6 +30,7 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
         turns: &desk.turns,
         save: &save,
         read_only_now: &read_only_now,
+        confirms: &desk.confirms,
     };
     desk.reread();
     let result = actions::submit(input, &shell.settings(), &machine);
@@ -57,6 +58,21 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 desk::notify(app, "Not saved yet", "I'll keep trying.");
             }
             json!(cancelled)
+        }
+        "assistant:confirm" => {
+            let id = input["confirmId"]
+                .as_str()
+                .ok_or("Invalid input for assistant:confirm")?;
+            let shell = app.state::<Shell>();
+            let platform = app.state::<SystemPlatform>();
+            app.state::<Desk>()
+                .confirm(id, &|| shell.read_only(), platform.inner())
+        }
+        "assistant:cancelPending" => {
+            let cancelled = app
+                .state::<Desk>()
+                .cancel_pending(input["confirmId"].as_str());
+            json!({ "cancelled": cancelled })
         }
         "app:openExternal" => json!(open(app, input["url"].as_str())),
         // "command" buttons are submitted by the page; files come with screenshots.

@@ -5,7 +5,8 @@ use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, NoteBook, Outcome, Platform, Run, SystemError, TimerBook, Volume, answer,
+    Battery, Confirmations, NoteBook, Outcome, Platform, Run, SystemError, TimerBook, Volume,
+    answer,
 };
 use beekeeper_core::commands::{self, Context, Turn};
 use chrono::Utc;
@@ -81,6 +82,7 @@ impl Desk {
             weather: &Mutex::default(),
             timers: &self.timers,
             notes: &self.notes,
+            confirms: &Mutex::<Confirmations>::default(),
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {
