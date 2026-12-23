@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use chrono::{Days, NaiveDateTime};
 use fancy_regex::{Captures, Regex};
 
-use super::duration::{half_heard, is_article, unit_ms};
+use super::duration::{half_heard, is_article, misheard_lengths, unit_ms};
 use super::{Piece, hour_word, is_match, number_at, regex, to_pieces, word_at, word_before};
 use crate::commands::Context;
 use crate::commands::words::{levenshtein, reads_exactly};
@@ -506,7 +506,7 @@ pub fn find_clock_time(
         day = Some(after);
         end += 1;
     }
-    if half_heard(&words, core_start, end) {
+    if half_heard(&misheard_lengths(&words), &words, core_start, end) {
         return None;
     }
 
