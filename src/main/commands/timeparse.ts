@@ -381,17 +381,17 @@ interface Misheard {
   start: number;
   end: number;
   /**
-   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'either': it opens the words after "about", which may give
-   * their subject ("about two tours"). 'thing': anything else ("buy 3 mints").
+   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'either': it opens words that may give their subject ("two
+   * tours at 6 pm" after "remind me"). 'thing': anything else ("buy 3 mints").
    */
   kind: 'time' | 'either' | 'thing';
 }
 
 /**
  * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet and a
- * half"). Only what was heard is read so.
+ * half"). Only what was heard is read so. `subjects`: the words may go on to say what a reminder is about.
  */
-function misheardLengths(words: readonly string[]): Misheard[] {
+function misheardLengths(words: readonly string[], subjects: boolean): Misheard[] {
   const found: Misheard[] = [];
   if (!readsExactly()) return found;
   words.forEach((word, index) => {
@@ -401,11 +401,7 @@ function misheardLengths(words: readonly string[]): Misheard[] {
     const quantity = words.slice(start, index);
     if (!quantity.some((part) => part !== 'of' && !JOINERS.has(part))) return;
     let before = start - 1;
-    let about = false;
-    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) {
-      about ||= wordAt(words, before) === 'about';
-      before -= 1;
-    }
+    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) before -= 1;
     const said = wordAt(words, before);
     // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
     const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
@@ -413,7 +409,7 @@ function misheardLengths(words: readonly string[]): Misheard[] {
       BEFORE_A_TIME.has(said) ||
       (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
     const opens = before < 0;
-    const kind = cued || (opens && !about) ? 'time' : opens ? 'either' : 'thing';
+    const kind = cued || (opens && !subjects) ? 'time' : opens ? 'either' : 'thing';
     // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
     let next = index + 1;
     while (JOINERS.has(wordAt(words, next)) || isArticle(wordAt(words, next))) next += 1;
@@ -451,12 +447,16 @@ function halfHeard(
 
 /**
  * Finds the first duration ("5 minutes", "half an hour", "1h30m") at or after token index
- * `from`, so callers can cut it out of a longer sentence.
+ * `from`, so callers can cut it out of a longer sentence. `subjects` as in `ClockTimeOptions`.
  */
-export function findDuration(tokens: readonly string[], from = 0): DurationMatch | null {
+export function findDuration(
+  tokens: readonly string[],
+  from = 0,
+  subjects = false,
+): DurationMatch | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
-  const misheard = misheardLengths(words);
+  const misheard = misheardLengths(words, subjects);
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index];
     if (piece === undefined || piece.first < from) continue;
@@ -514,6 +514,8 @@ export interface ClockTimeOptions {
    * daytime occurrence, "morning" always means AM - handy for alarms.
    */
   ambiguousHours?: 'next' | 'morning';
+  /** The words may go on to say what a reminder is about, so a misheard length that opens them may be its subject. */
+  subjects?: boolean;
 }
 
 export interface ClockTime {
@@ -916,7 +918,9 @@ function locateClock(
     day = dayAfter;
     end += 1;
   }
-  if (halfHeard(misheardLengths(words), words, found.start, end)) return null;
+  if (halfHeard(misheardLengths(words, options.subjects === true), words, found.start, end)) {
+    return null;
+  }
 
   const consumedPieces = new Set<number>();
   for (let index = start; index < end; index += 1) consumedPieces.add(index);

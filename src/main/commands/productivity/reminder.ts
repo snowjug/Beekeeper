@@ -123,7 +123,7 @@ function matchReminder(
   if (lead === null) return matchAnswer(input, ctx);
 
   const rest = tokens.slice(lead.from);
-  const time = findScheduleTime(rest, ctx.now);
+  const time = findScheduleTime(rest, ctx.now, { subjects: true });
   const repeat = findRepetition(rest);
   const dayOnly = time === null ? findDayWord(rest) : null;
   const consumed = new Set([
