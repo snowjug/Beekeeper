@@ -1084,9 +1084,12 @@ export function bootstrap(mainDir: string): AppContext {
   });
   windows.onGone((role) => {
     if (role === 'assistant') live.end('hidden');
-    // A page that is gone cannot say that it closed the microphone or that the glow is to go (GU-02).
-    if (role === 'assistant' || role === 'worker') trayState.setMicActive(false, 'window');
-    if (role === 'assistant') edgeGlow.hideImmediately();
+    // A page that is gone cannot say that it closed the microphone or that the glow is to go (GU-02). The wake word's page holds only its own.
+    if (role === 'assistant') {
+      trayState.setMicActive(false, 'window');
+      edgeGlow.hideImmediately();
+    }
+    if (role === 'worker') wake.workerGone();
   });
   stop.register({ id: STOP_OPERATIONS.live, cancel: () => (live.end('switched-off') ? 1 : 0) });
   privateSession.onChange(() => live.end('switched-off'));
