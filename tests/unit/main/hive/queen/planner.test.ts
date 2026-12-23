@@ -711,6 +711,39 @@ describe('a task that fails', () => {
     expect(requests).toHaveLength(0);
   });
 
+  // A model that goes on answering was only looked at between its turns, so it went on past the time of the task for as long as it liked.
+  it('ends a request to a model that goes on past the time of the task, a pause not counted', async () => {
+    vi.useFakeTimers();
+    try {
+      const clock = { ms: 0 };
+      const signals: AbortSignal[] = [];
+      const model = {
+        async *run(_request: ChatRequest, signal: AbortSignal): AsyncGenerator<RunEvent> {
+          signals.push(signal);
+          await new Promise((_resolve, reject) =>
+            signal.addEventListener('abort', () => reject(new Error('aborted'))),
+          );
+          yield done;
+        },
+      };
+      const { start } = setup([], undefined, undefined, { model });
+      const pending = start({}, control({ elapsedMs: () => clock.ms }));
+
+      // Time that passes while the task is paused is not its own.
+      await vi.advanceTimersByTimeAsync(DEFAULT_BUDGET.maxMillis * 2);
+      expect(signals[0]?.aborted).toBe(false);
+      clock.ms = DEFAULT_BUDGET.maxMillis + 60_000;
+      await vi.advanceTimersByTimeAsync(DEFAULT_BUDGET.maxMillis + 60_000);
+
+      expect(await pending).toMatchObject({
+        state: 'failed',
+        answer: expect.stringMatching(/ran out of the time/) as string,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('holds the time that a task may take also when the model has answered and before every tool', () => {
     const LIMIT = DEFAULT_BUDGET.maxMillis;
     /** A model whose first turn takes `taking` more active milliseconds, as a slow answer does. */
