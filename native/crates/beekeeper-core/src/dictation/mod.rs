@@ -1,5 +1,6 @@
 //! Dictation: speech typed into the app that has the keyboard. Ported from src/main/dictation of the Electron app.
 
+pub mod controller;
 pub mod text;
 
 use std::sync::LazyLock;
