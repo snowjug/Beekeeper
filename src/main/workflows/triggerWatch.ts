@@ -230,8 +230,7 @@ export class TriggerWatch {
     this.lookAgain(
       path,
       folder,
-      before !== null &&
-        listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
+      before !== null && listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
     );
     // Without a first look, what was there before cannot be told from what is new.
     if (before === null) return;
