@@ -2753,6 +2753,8 @@ describe('a request for the Queen', () => {
       ['and then we went to the market', true, 'status'],
       ['I told him it was fine', true, 'status'],
       ['who wrote hamlet', true, 'answer'],
+      ['um who wrote hamlet', true, 'answer'],
+      ['just tell me a joke', true, 'answer'],
       ['tell me a joke', true, 'answer'],
       ['hamlet was written by whom?', true, 'answer'],
       ['and then we went to the market', false, 'answer'],
@@ -2767,6 +2769,20 @@ describe('a request for the Queen', () => {
         const result = await service.submit(said, 'voice');
         expect(result.cards).toMatchObject([{ kind }]);
         expect(stream).toHaveBeenCalledTimes(kind === 'answer' ? 1 : 0);
+      },
+    );
+
+    it.each([
+      ['read-only mode', { readOnly: true }],
+      ['questions kept on this PC', { localOnly: true }],
+    ])(
+      'shows the words of talk after a wake with no Search button, and says nothing, with %s',
+      async (_mode, options) => {
+        const { service } = setup({ ...options, takeWake: () => true });
+        const result = await service.submit('we went to the market', 'voice');
+        expect(result.speech).toBeUndefined();
+        expect(result.cards).toMatchObject([{ kind: 'status', title: '“we went to the market”' }]);
+        expect(result.cards[0]).not.toHaveProperty('actions');
       },
     );
 

@@ -151,13 +151,16 @@ export type LastLook = (changedAlready: boolean) => void;
 /** What can be asked of what plays. */
 export type MediaAction = 'play' | 'pause' | 'stop' | 'next' | 'previous';
 
+/** What came of it: done, nothing there to play or pause, or the player did not take it. */
+export type MediaOutcome = 'done' | 'nothing' | 'refused';
+
 export interface SystemApi {
   // --- media ------------------------------------------------------------------
   /**
-   * Plays, pauses, stops or skips what has the media session of Windows. False: nothing was there to play or pause (stop,
-   * next and previous are keys, which tell nothing).
+   * Plays, pauses, stops or skips what has the media session of Windows. Stop, next and previous are keys, which tell
+   * nothing: they are done once they are pressed.
    */
-  controlMedia(action: MediaAction, signal?: AbortSignal): Promise<boolean>;
+  controlMedia(action: MediaAction, signal?: AbortSignal): Promise<MediaOutcome>;
 
   // --- apps -----------------------------------------------------------------
   /**

@@ -31,9 +31,10 @@ const searchUrl = (query: string): string => `${SEARCH_URL}${encodeURIComponent(
 
 /**
  * A spoken request that no command understood, when no model can answer it: the words that were heard, with a button that
- * searches for them. Nothing opens by itself: a television or a talk that woke Beekeeper must not open a browser.
+ * searches for them (`search`: whether a search is let). Nothing opens by itself: a television or a talk that woke Beekeeper
+ * must not open a browser.
  */
-export function heardFallback(query: string, ctx: RunContext): CommandResult {
+export function heardFallback(query: string, ctx: RunContext, search = true): CommandResult {
   const text = query.trim().replace(/\s+/g, ' ').slice(0, MAX_QUERY_LENGTH);
   if (text.length === 0 || keepsWords(normalizeInput(query).text)) {
     return webSearchRefusal(text, ctx);
@@ -45,7 +46,7 @@ export function heardFallback(query: string, ctx: RunContext): CommandResult {
     tone: 'neutral',
     icon: 'search',
     title: `“${text}”`,
-    actions: [{ type: 'url', label: 'Search', url: searchUrl(text) }],
+    ...(search ? { actions: [{ type: 'url', label: 'Search', url: searchUrl(text) }] } : {}),
   };
   return { cards: [card] };
 }

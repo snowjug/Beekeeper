@@ -605,6 +605,11 @@ describe('words that were heard', () => {
       engine.parse(text, { ...parseContext(), heard: true })?.slots;
     expect(heard('set a timer for 5 minuses')).toMatchObject({ durationMs: null });
     expect(heard('set a timer for 5 minuses and 30 seconds')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minuses 30 seconds')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minuses uh and 30 seconds')).toMatchObject({
+      durationMs: null,
+    });
+    expect(heard('set a timer for 2 eggs and 30 seconds')).toMatchObject({ durationMs: 30_000 });
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });
