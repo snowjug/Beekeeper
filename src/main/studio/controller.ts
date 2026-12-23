@@ -37,8 +37,8 @@ export interface StudioControllerDeps {
   >;
   settings: () => StudioSettings;
   captures: Pick<CaptureStore, 'put' | 'delete'>;
-  /** Screenshot of the display under the cursor without Beekeeper's overlays. */
-  captureScreen: () => Promise<{ png: Buffer; width: number; height: number }>;
+  /** A picture of the screen of a display (by default the one under the pointer), without Beekeeper's overlays. */
+  captureScreen: (displayId?: number) => Promise<{ png: Buffer; width: number; height: number }>;
   fs: Pick<StudioFs, 'readFile'>;
   /** Writes a PNG into the screenshots folder with a free "Beekeeper <date> <time>.png" name. */
   saveNew: (png: Buffer) => Promise<string>;
@@ -164,7 +164,8 @@ export class StudioController implements SessionAccess {
       if (settings.capture.openStudio) this.deps.windows.ensure();
       if (hadWindow || restore) await sleep(SCREEN_SETTLE_MS);
       const [shot, target] = await Promise.all([
-        this.deps.captureScreen(),
+        // The same display for the picture and for the window under it, though the pointer may move meanwhile.
+        this.deps.captureScreen(display.id),
         settings.capture.openStudio ? this.windowUnder(display) : null,
       ]);
       // Behind the preview when there is one; without a preview the user stays where they were.

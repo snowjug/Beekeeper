@@ -754,6 +754,14 @@ describe('scroll capture', () => {
     await vi.advanceTimersByTimeAsync(10);
   }
 
+  it('takes the picture and the window under it from one display', async () => {
+    const under = vi.fn<ScrollCapture['under']>(() => Promise.resolve(under7));
+    const { controller, captureScreen } = setup(studioSettings(), { under, run: vi.fn() });
+    await open(controller);
+    expect(captureScreen).toHaveBeenCalledWith(DISPLAY.id);
+    expect(under).toHaveBeenCalledWith(DISPLAY);
+  });
+
   it('is offered for a picture of the screen, not for one from memory', async () => {
     const { controller, windows } = setup(studioSettings(), scrolls(vi.fn()));
     await open(controller);
