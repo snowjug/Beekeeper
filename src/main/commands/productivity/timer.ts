@@ -1,4 +1,5 @@
 import type { CommandResult } from '@shared/cards';
+import { findNumberSafe } from '../lib/numbers';
 import { readsExactly, stripArticles } from '../text';
 import { findDuration, formatDuration, parseDuration, type DurationMatch } from '../timeparse';
 import {
@@ -158,6 +159,16 @@ function startSlots(durationMs: number | null, label: string | null): TimerSlots
   return label === null ? { action: 'start', durationMs } : { action: 'start', durationMs, label };
 }
 
+/** The answer to "How long?": "five minutes", "make it five minutes", or a number alone, which means minutes ("five"). */
+function answeredDuration(text: string): number | null {
+  const answer = text.replace(/^make it /, '');
+  const words = answer.split(' ');
+  const number = findNumberSafe(words);
+  return number !== null && number.start === 0 && number.end === words.length && number.value > 0
+    ? number.value * 60_000
+    : parseDuration(answer);
+}
+
 function matchTimer(input: NormalizedInput, ctx: ParseContext): CommandMatch<TimerSlots> | null {
   const { text, tokens } = input;
   if (text === '') return null;
@@ -175,7 +186,7 @@ function matchTimer(input: NormalizedInput, ctx: ParseContext): CommandMatch<Tim
   if (TIME_LEFT_ALONE.test(text)) return { slots: { action: 'list' }, score: 0.7 };
 
   const asked = pendingQuestion(ctx, 'timer', 'timer-duration');
-  const durationMs = asked === null ? null : parseDuration(text);
+  const durationMs = asked === null ? null : answeredDuration(text);
   if (asked !== null && durationMs !== null) {
     const label = typeof asked.label === 'string' ? asked.label : null;
     return { slots: startSlots(durationMs, label), score: 0.6 };
