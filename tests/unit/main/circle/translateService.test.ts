@@ -822,9 +822,11 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
   });
 
-  it('sends a line that only its own parts would make into a withheld value (c-adv 020049 F3)', async () => {
+  it('sends a line that only its own parts would make into a withheld value (c-adv 020049 F3, c-cor 031005 F2)', async () => {
     let shown = page(textAt(10, 100, 'Password: test-test-go'));
     const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(textAt(10, 300, 'This word is testgo'));
     await service.recognize('session-translate', SCREEN);
     shown = page(textAt(10, 300, 'This word is test-'), textAt(10, 324, 'go'));
     const read = await service.recognize('session-translate', SCREEN);
