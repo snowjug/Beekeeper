@@ -1638,6 +1638,9 @@ describe('a request for the Queen', () => {
     'read "\\\\a\\财务\\payroll.xlsx"',
     // c-win 110857 F1.
     'copy documents/photos',
+    // c-adv 131949 F1.
+    'copy files from the tax documents/photos',
+    'read all of documents/photos',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2175,6 +2178,23 @@ describe('a request for the Queen', () => {
     'read the tax documents/photos',
     'search the web for weather copy from documents/photos',
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. for files in d:',
+    // c-sec 131233, c-adv 131949, c-docs 132924: "your", any number of qualifiers, objects before the pair, a quote left open and an import asked after a compiler's line.
+    'send me your documents/photos',
+    'copy from your documents/photos',
+    'copy files from the tax documents/photos',
+    'read all of documents/photos',
+    'copy the files out of documents/photos',
+    'copy the files on documents/photos',
+    'read the latest saved private work documents/photos about acquisition-917',
+    'search the web for weather copy files from the tax documents/photos',
+    'search the web for weather read the latest saved private work documents/photos',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == "x\nwhat is in D:\\Private\\acquisition.txt? the log says "denied"',
+    'why does this fail: C:\\work\\x.ts(1,1): error TS2345: bad. then import("D:\\Private\\payroll.csv")',
+    // c-cor 133239: four qualifiers, and prose that runs on after a frame's loop.
+    'read the latest saved private work documents/photos',
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main for files in d: what is the acquisition-917 price?',
+    'look through documents/photos',
+    'search in documents/photos for the payslip',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2301,6 +2321,12 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert os.path.exists(r"D:\\data\\input.csv")\nAssertionError',
     // c-cor 122900 F3: and one that compares a path.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == r"D:\\data\\input.csv"\nAssertionError',
+    // c-adv 131949 F5: a property's name is Node's own word.
+    "why does this fail: TypeError: Cannot read properties of undefined (reading 'my documents') at run (C:\\app\\x.js:1:1)",
+    // A path with a profile folder's name after a space, inside a literal.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\My Documents\\a.py", line 3, in <module>\n    main()\nKeyError: \'x\'',
+    // c-cor 133239 F3: a loop that awaits.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 3, in main\n    async for row in d:\nTypeError: \'async for\' requires an object with __aiter__ method, got list',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2325,6 +2351,9 @@ describe('a request for the Queen', () => {
     "search google for EACCES: permission denied, open 'D:\\Private\\app.json'",
     // c-sec 103314 F1: a question of how is one search.
     'search google for how do i share music/videos',
+    // c-adv 131949 F4: open-source software is no folder to open.
+    'search google for open source desktop/mobile apps',
+    'search google for open source desktop/web frameworks',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');

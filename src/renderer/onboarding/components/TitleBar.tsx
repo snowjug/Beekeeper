@@ -1,7 +1,5 @@
-import { BRAND_COLORS } from '@shared/constants';
+import { BrandMark } from '@renderer/components/BrandMark';
 import { StepIndicator } from './StepIndicator';
-
-const DOTS = [BRAND_COLORS.honey, BRAND_COLORS.coral, BRAND_COLORS.violet, BRAND_COLORS.cyan];
 
 export interface TitleBarProps {
   stepIndex: number;
@@ -20,15 +18,7 @@ export function TitleBar({ stepIndex, canSkip, onSkip }: TitleBarProps) {
     <>
       <header className="ob-titlebar ob-drag z-30 flex items-center justify-between px-4 select-none">
         <div className="flex items-center gap-2 text-[13px] font-semibold text-fg-muted">
-          <span aria-hidden className="flex items-center gap-[3px]">
-            {DOTS.map((color) => (
-              <span
-                key={color}
-                className="h-1.5 w-1.5 rounded-full"
-                style={{ background: color }}
-              />
-            ))}
-          </span>
+          <BrandMark size={18} />
           Beekeeper
         </div>
         {canSkip ? (

@@ -299,7 +299,7 @@ export const undoFileChangesCommand = defineCommand<UndoSlots>({
             tone: 'neutral',
             icon: 'info',
             title: `The last change was ${CHANGED_WORDS[last.kind]}`,
-            detail: `You asked about ${CHANGED_WORDS[slots.kind]}. Nothing was put back: say "undo" to put back the last change.`,
+            detail: `Nothing was put back: say "undo" for the last change.`,
           }),
         ],
         speech: `The last change was ${CHANGED_WORDS[last.kind]}, and nothing was put back.`,
@@ -322,10 +322,10 @@ export const undoFileChangesCommand = defineCommand<UndoSlots>({
       action: 'file-changes',
       title,
       detail: foldersOnly
-        ? 'The files are back where they were. Only folders that the sorting made, and that are empty, are removed.'
+        ? 'Only empty folders that the sorting made are removed.'
         : renamed
-          ? 'They get the names that they had. A file that changed since, or whose old name is taken, keeps the name that it has.'
-          : 'They go back where they were. A file that changed since, or whose old place is taken, stays where it is.',
+          ? 'A file changed since, or with its old name taken, keeps the name that it has.'
+          : 'A file changed since, or with its old place taken, stays where it is.',
       confirmLabel: foldersOnly
         ? 'Remove the folders'
         : renamed

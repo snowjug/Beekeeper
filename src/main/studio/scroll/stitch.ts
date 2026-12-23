@@ -41,8 +41,9 @@ const CANDIDATES = 40;
 const FINE_COLUMNS = 1280;
 /** An edge strip no wider than this that stays while the page moves is a scroll bar. */
 const SCROLL_BAR = 40;
-/** The thumb of a scroll bar is at least this tall (the smallest of Windows is about 17 px). */
+/** The thumb of a scroll bar is at least this tall (the smallest of Windows is about 17 px) and this wide. */
 const MIN_THUMB = 12;
+const THUMB_WIDTH = 3;
 
 function luminance(data: Buffer, at: number): number {
   return (29 * data[at]! + 150 * data[at + 1]! + 77 * data[at + 2]!) >> 8;
@@ -411,20 +412,26 @@ function even(frame: Frame, x: number, from: number, to: number): boolean {
 function thumbReach(previous: Frame, next: Frame, top: number, end: number): number {
   const { width } = next;
   let reach = 0;
-  for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
-    const was = marks(previous, width - back, top, end);
-    const is = marks(next, width - back, top, end);
-    const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
-      runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
+  /** Columns side by side that show it: a thumb is wider than a stroke of writing. */
+  let wide = 0;
+  const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
+    runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
+  const goesDown = (x: number): boolean => {
+    const was = marks(previous, x, top, end);
+    const is = marks(next, x, top, end);
     const [before, ...gone] = only(was, is);
     const [after, ...come] = only(is, was);
-    if (!before || !after || gone.length > 0 || come.length > 0) continue;
+    if (!before || !after || gone.length > 0 || come.length > 0) return false;
     const [from, to] = after;
     // At an end of the rows looked at, only part of it shows.
     const whole = before[0] > top && to < end;
-    if (from <= before[0] || to - from < MIN_THUMB) continue;
-    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) continue;
-    if (even(next, width - back, from + 3, to - 3)) reach = back;
+    if (from <= before[0] || to - from < MIN_THUMB) return false;
+    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return false;
+    return even(next, x, from + 3, to - 3);
+  };
+  for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
+    wide = goesDown(width - back) ? wide + 1 : 0;
+    if (wide >= THUMB_WIDTH) reach = back;
   }
   return reach;
 }
