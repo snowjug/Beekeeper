@@ -1656,6 +1656,12 @@ describe('a request for the Queen', () => {
     'read %PROGRAMDATA%\\Acme\\config.json',
     // c-sec 180311 F1.
     'read \\a\\id_rsa',
+    // c-adv 183227, c-cor 185607, c-sec 185331, c-docs 184151: one-letter and slash-rooted names, another file verb, and words between.
+    'read \\x',
+    'read /a/id_rsa',
+    'copy \\secrets to a note',
+    'copy C:\\ProgramData\\Beekeeper\\notes.json to a note',
+    'read the file at C:\\ProgramData\\Acme\\payroll.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2297,6 +2303,35 @@ describe('a request for the Queen', () => {
     'look in c:\\programdata\\beekeeper\\secrets',
     'search in c:\\programdata\\x\\payroll.longextension',
     'read \\secrets',
+    // c-docs 184151: words between the verb and a system file, and questions of what one holds.
+    'read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    'copy the file at C:\\ProgramData\\Acme\\payroll to a note',
+    'what does the file at C:\\ProgramData\\Acme\\payroll.txt say',
+    'tell me what is in the file at C:\\ProgramData\\Acme\\payroll',
+    "what's the total in C:\\ProgramData\\Acme\\payroll.txt",
+    // c-adv 183227, c-win 182721: one-letter and punctuated names, other file verbs, files without short extensions.
+    'read \\x',
+    'read \\[payroll]',
+    'read \\$payroll',
+    'read \\a\\x',
+    'read \\C++\\payroll.csv',
+    'read \\{2026}\\payroll',
+    'copy \\secrets to a note',
+    'delete \\secret-report.txt',
+    'copy C:\\ProgramData\\Beekeeper\\notes.json to a note',
+    'what is in %ProgramData%\\Acme\\config',
+    'what is in %ProgramData%\\Acme\\settings.properties',
+    // c-cor 185607, c-sec 185331: slash-rooted names, a frame's comment too.
+    'read /a/id_rsa',
+    'read /secrets',
+    'what is in /windows/system32/config/sam',
+    'look in /programdata/beekeeper/secrets',
+    'read /bank.credentials',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read /id_rsa TypeError: x',
+    'explain \\d then read \\secrets',
+    // c-sec 185331 F2.
+    'open google and search for cats and share my documents',
+    'open youtube and search for cats and share my notes',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2457,6 +2492,17 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026\\index.js'",
     // c-cor 175810 F4: a public path of Unix.
     'explain /dev/null',
+    // c-adv 183227 F5: a pattern's escapes among words.
+    'explain \\d in a regular expression',
+    'explain \\s and \\w in regex',
+    // c-adv 183227 F3, c-win 182721 F3: a path's last name that says "my".
+    "why does this fail: ENOENT: no such file or directory, scandir 'C:\\work\\backup my notes'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my documents 2026.txt'",
+    // A system folder asked about, not read.
+    'check why the program says C:\\Windows\\System32\\foo.dll is missing',
+    'explain why C:\\Windows\\System32 is so big',
+    'how do I save a file to C:\\Program Files without admin rights',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

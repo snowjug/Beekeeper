@@ -41,6 +41,16 @@ describe('web-search matching', () => {
       'google',
       'hotels and check availability',
     ],
+    [
+      'open google and search for how to open and close files',
+      'google',
+      'how to open and close files',
+    ],
+    [
+      'open google and search for flats and close to the station',
+      'google',
+      'flats and close to the station',
+    ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });
@@ -100,6 +110,11 @@ describe('web-search matching', () => {
     'open bing and search for cats on youtube',
     'take me to chrome and search cats on youtube',
     'open google and search for cats and close chrome',
+    'open google and search for cats and close discord',
+    'open google and search for cats and close visual studio code',
+    'open google and search for cats and set a five minute timer',
+    'open google and search for cats and remind me to stretch in ten minutes',
+    'open google and search for cats and share my documents',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });
