@@ -59,8 +59,26 @@ const STEP_VERBS = String.raw`open|copy|send|e-?mail|save|tell|show|read|downloa
 const MORE_VERBS = String.raw`close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|attach|share|print|upload|post|translate|go|switch|check|minimi[sz]e|maximi[sz]e`;
 /** Something of the PC, a timer however long it is said to be, or a thing of theirs. */
 const COMMAND_OBJECT = String.raw`(?:(?:up|down|on|off)\s+)?(?:(?:(?:the|my|a|an)\s+)?(?:chrome|edge|firefox|browser|notepad|calculator|spotify|word|excel|settings|volume|brightness|sound|music|timer|alarm|reminder|note|screenshot|pc|computer|window|app|tab|bluetooth|wi-?fi|lights?)|(?:[\w-]+\s+){0,4}?(?:timer|alarm|reminder|stopwatch)|(?:my|our)\s+(?:[\w-]+\s+){0,2}(?:notes?|documents?|docs?|files?|photos?|pictures?|pdfs?|downloads?|desktop|folders?|e-?mails?|mail|screenshots?|clipboard|history|videos?|music|contacts|calendar))\b`;
-/** "and" within a pair that is asked about ("open and close", "how to start and stop") starts no step. */
-const NOT_A_PAIR = String.raw`(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)(?<!\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+\w+(?:\s+(?:up|down|on|off))?\s)`;
+/** Verbs that a question names together ("open and close", "how to start and stop"): that "and" starts no step. */
+const PAIRED_VERBS: readonly (readonly [string, string])[] = [
+  [String.raw`open(?:s|ing)?`, String.raw`clos(?:e|es|ing)|shut`],
+  [String.raw`start(?:s|ing)?`, String.raw`stop(?:s|ping)?`],
+  [String.raw`turn(?:ing)?\s+on`, String.raw`(?:turn(?:ing)?\s+)?off`],
+  [String.raw`enabl(?:e|es|ing)`, String.raw`disabl(?:e|es|ing)`],
+  [String.raw`connect(?:s|ing)?`, String.raw`disconnect(?:s|ing)?`],
+  [String.raw`add(?:s|ing)?`, String.raw`remov(?:e|es|ing)|delet(?:e|es|ing)`],
+  [String.raw`install(?:s|ing)?`, String.raw`uninstall(?:s|ing)?`],
+  [String.raw`cop(?:y|ies|ying)`, String.raw`past(?:e|es|ing)`],
+  [String.raw`mut(?:e|es|ing)`, String.raw`unmut(?:e|es|ing)`],
+  [String.raw`lock(?:s|ing)?`, String.raw`unlock(?:s|ing)?`],
+  [String.raw`zip(?:s|ping)?`, String.raw`unzip(?:s|ping)?`],
+  [String.raw`paus(?:e|es|ing)`, String.raw`resum(?:e|es|ing)|play(?:s|ing)?`],
+  [String.raw`minimi[sz](?:e|es|ing)`, String.raw`maximi[sz](?:e|es|ing)`],
+];
+const NOT_A_PAIR = PAIRED_VERBS.map(
+  ([first, second]) =>
+    String.raw`(?!(?<=\b(?:${first})(?:\s+\w+)?\s)and\s+(?:then\s+)?(?:${second})\b)`,
+).join('');
 /**
  * Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on what is searched for ("close to", "how to quit smoking",
  * "close contacts", "songs that remind me of summer").

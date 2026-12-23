@@ -149,9 +149,9 @@ const KEEPS_ITS_WORDS: ReadonlySet<string> = new Set([
   'timer',
   'alarm',
 ]);
-/** A step whose object is what the search found ("email them to sam", "tell me about it"): the search and that step are then one request. */
+/** A step whose object is what the search found ("email them to sam", "tell me about it"): the search and that step are then one request. "This timer" is none. */
 const OF_WHAT_WAS_FOUND =
-  /^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen))|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b/i;
+  /^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen|timer|alarm|reminder|note|stopwatch|volume|brightness|sound|music|song|video|track)\b)|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b/i;
 /** A search of how something is done. */
 const HOW_TO = /\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b/i;
 /** From this score a command is meant after a search, one that asks for what it is missing ("set a timer") too; a guess at an app's name scores less. */
