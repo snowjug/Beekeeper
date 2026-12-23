@@ -424,6 +424,8 @@ describe('the clipboard tools of the Queen', () => {
     await world.queen.manager.idle();
     expect(world.clipboard.writes).toEqual([]);
     expect(world.told()[1]).toContain('The private session ended');
+    // Nothing is asked about a step that will not be done.
+    expect(world.asked()).toEqual([]);
   });
 
   it('drops a paste planned in public once a private session changed the request and ended while its question waited (c-cor 050648 F1, c-wire 051354 F1)', async () => {
