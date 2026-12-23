@@ -180,6 +180,8 @@ const FUZZY_UNITS: ReadonlyArray<readonly [string, number]> = [
   ['hours', HOUR],
 ];
 
+const SHORT_UNITS = ['mins', 'secs', 'hrs'];
+
 const FRACTIONS: ReadonlyMap<string, number> = new Map([
   ['half', 0.5],
   ['quarter', 0.25],
@@ -303,9 +305,13 @@ export interface DurationMatch {
   end: number;
 }
 
-/** A unit that was heard a letter or two off ("minuses", "secants"). */
+/** A unit that was heard a letter or two off ("minuses", "secants", "mints"). */
 function nearUnit(word: string): boolean {
   if (word.length < 4 || unitMs(word) !== null) return false;
+  // The short forms are read a letter off only with their first letter ("mints" is "mins", "tins" is no unit).
+  if (SHORT_UNITS.some((name) => word[0] === name[0] && levenshtein(word, name, 1) <= 1)) {
+    return true;
+  }
   return FUZZY_UNITS.some(([name]) => {
     const distance = levenshtein(word, name, 2);
     // Two off is a likeness only for a long word ("house" is no "hours").
