@@ -346,6 +346,16 @@ test.describe('everyday commands, spoken', () => {
     }
   });
 
+  test('with no voice model yet, listening offers the download', async () => {
+    const launched = await launchApp({ fakeMic: speechWav('what time is it', LEAD_MS) });
+    try {
+      const page = await openAssistant(launched.app, { listen: true });
+      await expect(page.getByRole('button', { name: 'Download' })).toBeVisible({ timeout: 30_000 });
+    } finally {
+      await launched.close();
+    }
+  });
+
   test('"take a screenshot" saves one', async () => {
     const launched = await speak('take a screenshot');
     try {
