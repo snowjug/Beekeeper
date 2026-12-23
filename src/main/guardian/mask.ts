@@ -581,6 +581,65 @@ export function hideLines(lines: readonly string[], from = 0): string[] {
   return whole.map((line, at) => (over.has(from - start + at) ? '[hidden]' : line));
 }
 
+/** Fewer characters than this on a line: a window did not break it because it was full. */
+const FULL_LINE = 12;
+
+/**
+ * The lines of each value that a window broke in the middle to wrap it (a key, a long password): full lines read together with nothing between show more than their pieces apart, or a value that
+ * runs to the end of a line takes in the one word below it. `continues` says whether the line at that place may be the rest of the one above it.
+ */
+export function linesOfWrappedValues(
+  lines: readonly string[],
+  continues: (at: number) => boolean = () => true,
+): Set<number> {
+  const seen = new Map<string, Hidden>();
+  const hidden = (text: string): Hidden => {
+    let told = seen.get(text);
+    if (told === undefined) {
+      told = hideSensitive(text);
+      seen.set(text, told);
+    }
+    return told;
+  };
+  const found = new Set<number>();
+  for (let first = 0; first < lines.length; first += 1) {
+    let glued = (lines[first] ?? '').trim();
+    for (let end = first + 1; end < Math.min(lines.length, first + MOST_LINES); end += 1) {
+      const next = (lines[end] ?? '').trim();
+      if ((lines[end - 1] ?? '').trim().length < FULL_LINE || next === '' || !continues(end)) break;
+      const above = hidden(glued);
+      glued += next;
+      const whole = hidden(glued);
+      const takenIn = !/\s/.test(next) && above.count > 0 && whole.text === above.text;
+      // The run from the line below is looked at on its own when its turn comes.
+      const rest = hidden(
+        lines
+          .slice(first + 1, end + 1)
+          .map((line) => line.trim())
+          .join(''),
+      );
+      const moreTogether =
+        whole.count > above.count + hidden(next).count &&
+        whole.count > hidden((lines[first] ?? '').trim()).count + rest.count;
+      if (takenIn || moreTogether) {
+        for (let at = first; at <= end; at += 1) found.add(at);
+      }
+    }
+  }
+  return found;
+}
+
+/** The words read on a picture with what is hidden from tasks hidden: as `hideJoined`, and each line of a value that the window wrapped is hidden whole. */
+export function hidePicture(text: string): string {
+  const lines = text.split('\n');
+  const wrapped = linesOfWrappedValues(lines);
+  return hideJoined(
+    wrapped.size === 0
+      ? text
+      : lines.map((line, at) => (wrapped.has(at) ? '[hidden]' : line)).join('\n'),
+  );
+}
+
 /** What was hidden, for the audit log: how many of what, and nothing of the values. */
 export function describeHidden(hidden: Partial<Record<HiddenKind, number>>): string {
   const parts: string[] = [];

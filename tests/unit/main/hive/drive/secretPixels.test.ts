@@ -66,6 +66,32 @@ describe('the places of a picture that are covered', () => {
     expect(secretBoxes(readingOf(...slanted))).toHaveLength(4);
   });
 
+  // A window breaks a long value in the middle where its line is full, and each piece alone is no key.
+  it('covers a key that the window wrapped, on both of its lines', () => {
+    const key = `ghp_${'A1'.repeat(18)}`;
+    const boxes = secretBoxes(
+      readingOf(
+        ...line(`token: ${key.slice(0, 20)}`, 100),
+        ...line(key.slice(20), 120),
+        ...line('Saved to your documents', 140),
+      ),
+    );
+
+    expect([...new Set(boxes.map((box) => box.y))]).toEqual([96, 116]);
+  });
+
+  it('covers the rest of a password that the window wrapped, and no button that stands beside its text', () => {
+    const wrapped = secretBoxes(
+      readingOf(...line('password: abcdefgh', 100), ...line('ijklmnop', 120)),
+    );
+    expect([...new Set(wrapped.map((box) => box.y))]).toEqual([96, 116]);
+
+    const dialog = secretBoxes(
+      readingOf(...line('Password: hunter2swordfish', 100), wordAt('Submit', 300, 130)),
+    );
+    expect([...new Set(dialog.map((box) => box.y))]).toEqual([96]);
+  });
+
   it('are kept inside the picture', () => {
     const [box] = secretBoxes(readingOf(wordAt('4111111111111111', 1250, 714, 60, 16)));
 

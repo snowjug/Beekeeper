@@ -3,7 +3,7 @@
  * line and held to the same rules as any text that is read (`hideSensitive`), and every word of a line in which something was found is covered. A whole line, and not only the value: what was read
  * may be wrong by a letter, and a value is not told from its label when a word was read badly.
  */
-import { hideSensitive, linesOfSplitValues } from '../../guardian/mask';
+import { hideSensitive, linesOfSplitValues, linesOfWrappedValues } from '../../guardian/mask';
 import type { Box, ScreenReading, ScreenWord } from './ports';
 
 /** The words of each line, in the order that they were read: by the line that the reading gave each, or by how they stand beside each other. */
@@ -49,7 +49,18 @@ function secretWords(reading: ScreenReading): ScreenWord[] {
   // The lines stay where they were, so that a value of several lines (a private key) is found and each of its lines is told apart.
   const hidden = hideSensitive(texts.join('\n'), { keepLines: true }).text.split('\n');
   const over = linesOfSplitValues(texts);
-  return lines.flatMap((line, at) => (over.has(at) || hidden[at] !== texts[at] ? line : []));
+  const wrapped = linesOfWrappedValues(texts, (at) =>
+    beginsAtTheLeft(lines[at - 1] ?? [], lines[at] ?? []),
+  );
+  return lines.flatMap((line, at) =>
+    over.has(at) || wrapped.has(at) || hidden[at] !== texts[at] ? line : [],
+  );
+}
+
+/** Whether a line may be the rest of the one above it that the window wrapped: it begins no further right than that one. */
+function beginsAtTheLeft(above: readonly ScreenWord[], below: readonly ScreenWord[]): boolean {
+  const [start, next] = [above[0], below[0]];
+  return start !== undefined && next !== undefined && next.x <= start.x + start.height;
 }
 
 export function secretBoxes(reading: ScreenReading): Box[] {
