@@ -157,6 +157,28 @@ describe('the conversation button of the bar', () => {
     expect(box.scrollTop).toBe(900);
   });
 
+  it('keeps them in view also when only the box changes, as when the window gets shorter (c-adv 132614 F1)', () => {
+    const watched = new Map<Element, () => void>();
+    vi.stubGlobal(
+      'ResizeObserver',
+      class {
+        constructor(private readonly resized: () => void) {}
+        observe = (element: Element): void => void watched.set(element, this.resized);
+        unobserve = vi.fn();
+        disconnect = vi.fn();
+      },
+    );
+    bar();
+    act(() => useAssistantStore.getState().setListening(true));
+    act(() => useAssistantStore.getState().setTranscript({ partial: 'screens newest' }));
+    const box = screen.getByTestId('heard');
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => 900 });
+    box.scrollTop = 0;
+    act(() => watched.get(box)?.());
+    expect(box.scrollTop).toBe(900);
+    vi.unstubAllGlobals();
+  });
+
   it('leaves the field to what is going on: the microphone that is open, and a request that is being worked on', () => {
     bar();
     act(() => useAssistantStore.getState().setConversation(true));

@@ -500,17 +500,17 @@ fn rain_verdict(day: &Day, focus: usize, city: &str) -> (String, String) {
     if percent >= 60 {
         (
             format!("Yes — {noun} is likely {when} ({percent}%)"),
-            format!("Yes, {noun} is likely {when} in {city}. There's {chance}."),
+            format!("Yes: {chance} of {noun} {when} in {city}."),
         )
     } else if percent >= 30 {
         (
             format!("Possibly — there's a {percent}% chance of {noun} {when}"),
-            format!("Possibly. In {city}, there's {chance} of {noun} {when}."),
+            format!("Possibly: {chance} of {noun} {when} in {city}."),
         )
     } else if percent >= 10 {
         (
             format!("Probably not — only a {percent}% chance of {noun} {when}"),
-            format!("Probably not. Only {chance} of {noun} {when} in {city}."),
+            format!("Probably not: only {chance} of {noun} {when} in {city}."),
         )
     } else {
         (
@@ -525,18 +525,15 @@ fn speech_for(forecast: &Forecast, day: &Day, question: &str, focus: usize, city
     if focus == 0 {
         if question == "temperature" {
             return format!(
-                "It's {} degrees in {city}, feels like {}. Today's high is {} and the low is {}.",
+                "It's {} degrees in {city}, feels like {}.",
                 degrees(current.temp),
-                degrees(current.feels_like),
-                degrees(day.temp_max),
-                degrees(day.temp_min)
+                degrees(current.feels_like)
             );
         }
         return format!(
-            "It's {} degrees and {} in {city}. Today's high is {}.",
+            "It's {} degrees and {} in {city}.",
             degrees(current.temp),
-            current.summary.to_lowercase(),
-            degrees(day.temp_max)
+            current.summary.to_lowercase()
         );
     }
     let name = weekday(&day.date);
@@ -614,9 +611,10 @@ fn failed(error: WeatherError, slots: &Value, run: &Run) -> Outcome {
         ),
     };
     let speech = match error {
-        WeatherError::NotFound => format!("{title}."),
-        WeatherError::NoLocation => format!("{title}. Ask for a city, like weather in Paris."),
-        WeatherError::NoNetwork | WeatherError::BadResponse => format!("{title}. {detail}"),
+        WeatherError::NoLocation => "Say a city, like weather in Paris.".to_string(),
+        WeatherError::NotFound | WeatherError::NoNetwork | WeatherError::BadResponse => {
+            format!("{title}.")
+        }
     };
     Outcome {
         cards: vec![run.status("error", icon, &title, Some(detail))],

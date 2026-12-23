@@ -1,13 +1,18 @@
 //! The wake decision, with recognisers that say what a test tells them to (tools2's measured cases).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, sync_channel};
+use std::time::Duration;
 
-use beekeeper_core::listener::{Engine, Heard, Recognizer, WakeListener, Word};
+use beekeeper_core::listener::{Audio, Engine, Heard, Listening, Recognizer, WakeListener, Word};
+use beekeeper_core::settings;
 use beekeeper_core::wake::{
     DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase,
-    grammar_for,
+    grammar_for, wanted,
 };
+use serde_json::json;
 
 const RATE: u32 = 16_000;
 const ALIASES: &[&str] = &["hey bee keeper"];
@@ -195,6 +200,79 @@ fn what_was_heard_before_the_microphone_stopped_is_forgotten() {
     assert!(listen(&mut listener, 1, 1000).is_empty());
     // A new recogniser: a "hey" from before cannot be joined to a "beekeeper" after.
     assert_eq!(fake.0.borrow().opened.len(), opened + 1);
+}
+
+#[test]
+fn listening_takes_the_wake_word_on_and_the_microphone_allowed() {
+    let on = json!({ "voice": { "wakeWord": true, "microphoneAllowed": true, "wakePhrase": "okay hive" } });
+    assert_eq!(wanted(&on), Some("okay hive"));
+    for flag in ["wakeWord", "microphoneAllowed"] {
+        let mut off = on.clone();
+        off["voice"][flag] = json!(false);
+        assert_eq!(wanted(&off), None, "{flag}");
+    }
+    assert_eq!(wanted(&settings::locked()), None);
+}
+
+/// Counts how often the microphone is let go.
+struct Mic(Rc<Cell<u32>>);
+
+impl Drop for Mic {
+    fn drop(&mut self) {
+        self.0.set(self.0.get() + 1);
+    }
+}
+
+#[test]
+fn listening_ends_as_soon_as_the_settings_no_longer_allow_it() {
+    let fake = Fake::default();
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    {
+        let mut script = fake.0.borrow_mut();
+        script.finals = vec![("hey beekeeper".to_string(), 1.0); 2];
+        script.second = "a beekeeper".to_string();
+    }
+    let stop = AtomicBool::new(false);
+    let released = Rc::new(Cell::new(0));
+    let (mut opened, mut told) = (0, Vec::new());
+    listener
+        .listen_until(
+            || {
+                opened += 1;
+                let (send, receive) = sync_channel(8);
+                send.send(Audio::Chunk(loud())).unwrap();
+                send.send(Audio::Chunk(loud())).unwrap();
+                send.send(Audio::Lost("unplugged".to_string())).unwrap();
+                Ok((receive, RATE, Mic(Rc::clone(&released))))
+            },
+            &stop,
+            Duration::ZERO,
+            |what| {
+                told.push(what);
+                // The settings are turned off as the phrase wakes.
+                stop.store(true, Ordering::Release);
+            },
+        )
+        .unwrap();
+    // The rest of the audio is not heard, the microphone is let go and not opened again.
+    assert_eq!(told, [Listening::Woke]);
+    assert_eq!((opened, released.get()), (1, 1));
+
+    // Turned off while the microphone is being waited for: none is opened.
+    let stop = AtomicBool::new(false);
+    let mut asked = 0;
+    listener
+        .listen_until(
+            || -> Result<(Receiver<Audio>, u32, ()), String> {
+                asked += 1;
+                Err("no microphone".to_string())
+            },
+            &stop,
+            Duration::from_secs(60),
+            |_| stop.store(true, Ordering::Release),
+        )
+        .unwrap();
+    assert_eq!(asked, 1);
 }
 
 #[test]

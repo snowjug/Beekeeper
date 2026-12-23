@@ -187,7 +187,7 @@ export class StudioController {
     next.setOriginalSize(size);
     next.setImage(session.imageUrl, size, false);
     next.setVisible(true);
-    next.announce('Screenshot ready. Use the toolbar below to edit, pin, copy, share or save it.');
+    next.announce('Screenshot ready.');
     this.playShutter();
     await this.bridge.invoke('studio:ready', { sessionId: session.id }).catch(() => undefined);
   }
