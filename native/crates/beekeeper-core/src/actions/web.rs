@@ -152,8 +152,8 @@ pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
     }
     // The words would leave for a search engine, if only by a click: not in read-only mode, and never while questions stay
     // on this PC, since the user asked for an answer and not for a search.
-    if run.read_only {
-        return run.read_only_answer();
+    if let Some(refused) = run.refused_now() {
+        return refused;
     }
     if run.local_only {
         return Outcome {

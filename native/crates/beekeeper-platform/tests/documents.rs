@@ -44,6 +44,28 @@ fn the_settings_are_read_as_the_electron_app_reads_them() {
     fs::remove_dir_all(dir).unwrap();
 }
 
+#[cfg(windows)]
+#[test]
+fn a_document_that_cannot_be_replaced_says_so() {
+    use std::os::windows::fs::OpenOptionsExt;
+    const FILE_SHARE_READ: u32 = 1;
+    let dir = folder("held-write");
+    let path = dir.join("notes.json");
+    documents::write(&path, "one").unwrap();
+    // A program that holds it without letting it be deleted keeps it from being replaced.
+    let held = fs::OpenOptions::new()
+        .read(true)
+        .share_mode(FILE_SHARE_READ)
+        .open(&path)
+        .unwrap();
+    assert!(documents::write(&path, "two").is_err());
+    assert_eq!(fs::read_to_string(&path).unwrap(), "one");
+    drop(held);
+    documents::write(&path, "two").unwrap();
+    assert_eq!(fs::read_to_string(&path).unwrap(), "two");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 #[test]
 fn a_broken_document_is_put_aside() {
     let dir = folder("broken");
