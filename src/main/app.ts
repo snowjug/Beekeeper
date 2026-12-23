@@ -1712,6 +1712,17 @@ export function bootstrap(mainDir: string): AppContext {
     netFetch,
     captureScreen: captureWithoutOverlays,
     notifier,
+    scrollHost: {
+      stop,
+      hideOverlays() {
+        assistant.suspend();
+        edgeGlow.suspend();
+        return () => {
+          edgeGlow.resume();
+          assistant.resume();
+        };
+      },
+    },
   });
 
   // ---- tray first (spec 7: cold start to tray ready < 2.5 s) -----------------------------------------
