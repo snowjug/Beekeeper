@@ -13,6 +13,7 @@ import type {
 import { THRESHOLDS } from '@shared/hive/doctor/thresholds';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import { formatBytes, formatUptime } from '@renderer/lib/format';
 import { useController } from '../../context';
 import { InlineNotice } from '../../ui/InlineNotice';
@@ -99,8 +100,8 @@ function CheckResult({ check }: { check: HealthCheck }) {
             <li key={finding.title}>
               <span className="font-medium">
                 {SEVERITY_WORDS[finding.severity]}: {finding.title}.
-              </span>{' '}
-              <span className="text-fg-muted">{finding.summary}</span>
+              </span>
+              <More about={finding.title}>{finding.summary}</More>
             </li>
           ))}
         </ul>
