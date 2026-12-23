@@ -66,6 +66,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
 
 fn shown(app: &AppHandle, picture: &Picture, saved: Option<String>, settings: &Value) {
     if settings["capture"]["autoCopy"] == true
+        && !app.state::<Shell>().read_only()
         && let Err(error) = app.state::<SystemPlatform>().copy_image(&picture.png)
     {
         eprintln!("The screenshot could not be copied: {}", error.message);
