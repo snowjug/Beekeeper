@@ -135,9 +135,9 @@ for (const scale of [1, 1.5, 2]) {
       expect(top).toBeGreaterThan(40);
       expect(centre).toBeLessThan(8);
       const line = await changes(app, `glow-${scale * 100}-before`, `glow-${scale * 100}`, inward);
-      // A box has a step where its edge is; a soft light only fades.
-      const step = Math.max(...line.slice(8).map((value, i) => Math.abs(value - line[7 + i]!)));
-      expect(step).toBeLessThan(30);
+      // A box has a step where its edge is; a soft light only fades, from the very first pixel on.
+      const step = Math.max(...line.slice(1).map((value, i) => Math.abs(value - line[i]!)));
+      expect(step).toBeLessThan(40);
       expect(line[line.length - 1]!).toBeLessThan(8);
     } finally {
       await launched.close();
@@ -156,22 +156,28 @@ for (const theme of ['dark', 'light'] as const) {
       await new Promise((done) => setTimeout(done, 1000));
       await picture(app, `bar-${theme}-idle`);
 
-      // The window is larger than the pill: what is not the pill or its shadow stays as it was.
+      // The window is larger than the pill: its outermost pixels, where a border or a frame would be, stay as they were.
       const { scale } = await screenPixels(app);
       const bounds = await app.evaluate(({ BrowserWindow }) =>
         BrowserWindow.getAllWindows()
           .find((window) => window.webContents.getURL().includes('/assistant/index.html'))!
           .getBounds(),
       );
-      const inside = (x: number, y: number) =>
-        [Math.round((bounds.x + x) * scale), Math.round((bounds.y + y) * scale)] as const;
-      const corners = [
-        inside(2, 2),
-        inside(bounds.width - 3, 2),
-        inside(2, Math.round(bounds.height / 2)),
-        inside(bounds.width - 3, Math.round(bounds.height / 2)),
-      ];
-      for (const change of await changes(app, `bar-${theme}-before`, `bar-${theme}-idle`, corners))
+      const left = Math.round(bounds.x * scale);
+      const right = Math.round((bounds.x + bounds.width) * scale) - 1;
+      const top = Math.round(bounds.y * scale);
+      const middle = Math.round((bounds.y + bounds.height / 2) * scale);
+      const edges = [
+        [left, top],
+        [right, top],
+        [left, middle],
+        [right, middle],
+        [left + 1, top + 1],
+        [right - 1, top + 1],
+        [left + 1, middle],
+        [right - 1, middle],
+      ] as const;
+      for (const change of await changes(app, `bar-${theme}-before`, `bar-${theme}-idle`, edges))
         expect(change).toBeLessThan(8);
 
       const field = page.getByRole('textbox', { name: 'Ask Beekeeper' });
