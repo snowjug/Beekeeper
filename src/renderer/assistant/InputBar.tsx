@@ -132,7 +132,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
         {/* The ring of the keyboard is drawn round the pill, not as a box inside it (c-ui 232113 F3). */}
         <div
           data-pill
-          className={`bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 ${spoken ? '' : 'has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[color:var(--bk-focus)]'}`}
+          className={`bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 ${spoken ? '' : 'has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[color:color-mix(in_srgb,var(--bk-focus)_60%,transparent)]'}`}
         >
           <div className="bk-orb">
             <Orb state={orb} size={30} levelRef={levelRef} pulseSignal={pulse} decorative />
