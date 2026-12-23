@@ -91,19 +91,10 @@ function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
 }
 
 /** The processes of Notepad that show a window whose title matches `title`, by their numbers. */
-async function notepads(title = '*'): Promise<string[]> {
+async function notepads(title: string): Promise<string[]> {
   const script = `${processes('notepad', title)} | ForEach-Object { $_.Id }`;
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', script]);
   return stdout.split(/\s+/).filter(Boolean);
-}
-
-/**
- * Closes the Notepad windows whose title holds `title`, as their close button does, never by force: the Notepad of the
- * store starts outside the test's command lines and may hold the user's tabs too, which a close keeps.
- */
-async function closeNotepads(title: string): Promise<void> {
-  const script = `${processes('notepad', `*${title}*`)} | ForEach-Object { [void]$_.CloseMainWindow() }`;
-  await run('powershell.exe', ['-NoProfile', '-Command', script]).catch(() => undefined);
 }
 
 /** Sets the size of Notepad's writing, in tenths of a point; gives back how to put back what the user had. */
@@ -292,7 +283,7 @@ test.describe('Capture Studio: scroll capture', () => {
   test('takes the whole of a text file in Notepad', async () => {
     const work = mkdtempSync(join(tmpdir(), 'beekeeper-scroll-'));
     const rows = 150;
-    // A name that no file of the user's has: only what shows it is closed at the end.
+    // A name that no file of the user's has, so that the window that is waited for is the test's.
     const notes = `beekeeper-scroll-notes-${randomBytes(4).toString('hex')}`;
     const file = join(work, `${notes}.txt`);
     writeFileSync(file, Array.from({ length: rows }, (_, at) => row(at + 1, rows)).join('\r\n'));
@@ -314,12 +305,6 @@ test.describe('Capture Studio: scroll capture', () => {
       });
       let bystander: ChildProcess | undefined;
       let editor: ChildProcess | undefined;
-      /** Ends what the test opened to be scrolled: its own command line and the windows that show its file. */
-      const closeOurs = async (): Promise<void> => {
-        if (editor) await kill(editor);
-        editor = undefined;
-        await closeNotepads(notes);
-      };
       try {
         const { app } = launched;
         await pageFor(app, 'assistant');
@@ -335,11 +320,14 @@ test.describe('Capture Studio: scroll capture', () => {
           const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
           const { numbers } = await rowsRead(app, png);
           expectEveryRow(numbers, rows);
-          await closeOurs();
-          expect(await notepads()).toContain(theirs);
+          await kill(editor);
+          editor = undefined;
+          expect(await notepads('*beekeeper-work-notes*')).toContain(theirs);
         });
       } finally {
-        await closeOurs();
+        // Only what the test's command lines started: a Notepad of the user's with tabs, where the test's file opened in
+        // one of them (the Notepad of the store), is left as it is.
+        if (editor) await kill(editor);
         if (bystander) await kill(bystander);
         await launched.close();
       }

@@ -89,8 +89,8 @@ export class StudioController {
   private editedPng: PngBytes | null = null;
   /** Changes of the picture being made or asked for (a drag, keys): what is exported meanwhile waits for them. */
   private barrier: Promise<unknown> = Promise.resolve();
-  /** How many changes of the picture have failed. */
-  private failures = 0;
+  /** How many changes of this picture have failed; a new picture has a count of its own. */
+  private failures = { count: 0 };
   /** The change of the picture that is being made. */
   private making: Promise<void> | null = null;
   private objectUrl: string | null = null;
@@ -453,7 +453,7 @@ export class StudioController {
       const result = await this.bridge.invoke('studio:assist', {
         sessionId: session.id,
         task: 'text',
-        ...(await this.edited()),
+        ...(await this.edited('reading')),
       });
       if (request !== this.textRequest) return;
       const sheet = this.store.getState();
@@ -541,7 +541,7 @@ export class StudioController {
       const result = await this.bridge.invoke('studio:assist', {
         sessionId: session.id,
         task: 'sensitive',
-        ...(await this.edited()),
+        ...(await this.edited('reading')),
       });
       if (request !== this.redactRequest) return;
       const boxes = boxesFromRegions(result.regions ?? [], size);
@@ -666,16 +666,24 @@ export class StudioController {
   }
 
   private async makeChange(edit: EditState, done: string, then?: () => void): Promise<void> {
+    const original = this.original;
     // What was found in the picture as it was is not where it is now.
     this.cancelRedaction();
     this.store.getState().setAction('edit', 'busy');
+    let failed = false;
     try {
       await this.applyEdit(edit);
+    } catch {
+      failed = true;
+    }
+    // Another screenshot came meanwhile: what became of this change is none of its business.
+    if (this.original !== original) return;
+    if (!failed) {
       then?.();
       this.store.getState().setAction('edit', 'done');
       this.after(FLASH_MS, () => this.store.getState().setAction('edit', 'idle'));
       this.store.getState().announce(done);
-    } catch {
+    } else {
       this.store.getState().setAction('edit', 'error');
       this.after(FLASH_MS, () => this.store.getState().setAction('edit', 'idle'));
       showToast({
@@ -694,17 +702,21 @@ export class StudioController {
   }
 
   /**
-   * The edited PNG, once no change is being made or asked for, as the optional part of a request. Fails when a change
-   * that it waited for failed: what would be sent is not what was asked for. Later requests give what is shown.
+   * The edited PNG, once no change is being made or asked for, as the optional part of a request. For what leaves, fails
+   * when a change that it waited for failed or was given up, as what would be sent is not what was asked for; `reading`
+   * takes what is shown all the same. Later requests give what is shown.
    */
-  private async edited(): Promise<{ png?: PngBytes }> {
+  private async edited(use: 'leaving' | 'reading' = 'leaving'): Promise<{ png?: PngBytes }> {
     const failures = this.failures;
+    const before = failures.count;
     let waited: Promise<unknown>;
     do {
       waited = this.barrier;
       await waited;
     } while (waited !== this.barrier);
-    if (failures !== this.failures) throw new Error('The picture could not be changed');
+    if (use === 'leaving' && failures.count !== before) {
+      throw new Error('The picture could not be changed');
+    }
     return this.editedPng ? { png: this.editedPng } : {};
   }
 
@@ -736,10 +748,11 @@ export class StudioController {
 
   /** Shows the picture as `edit` makes it from the one that was taken. */
   private applyEdit(edit: EditState): Promise<void> {
+    const failures = this.failures;
     const made = this.makeEdit(edit);
     this.holdBack(
       made.catch(() => {
-        this.failures += 1;
+        failures.count += 1;
       }),
     );
     return made;
@@ -757,8 +770,9 @@ export class StudioController {
         release = resolve;
       }),
     );
+    const failures = this.failures;
     return (dropped = false) => {
-      if (dropped) this.failures += 1;
+      if (dropped) failures.count += 1;
       release();
     };
   }
@@ -846,6 +860,8 @@ export class StudioController {
     this.edit = EMPTY_EDIT;
     this.editedPng = null;
     this.barrier = Promise.resolve();
+    this.failures = { count: 0 };
+    this.making = null;
   }
 
   private async log(level: 'error' | 'warn', message: string): Promise<void> {
