@@ -25,6 +25,82 @@ function threeWindows(): WindowsWorld {
   return world;
 }
 
+describe('closing this window, and switching to another', () => {
+  it('asks the window that was in front when the bar was opened to close', async () => {
+    const world = threeWindows();
+    world.placer.foreground = { id: '2', pid: 1002 };
+    world.arranger.noteForeground();
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: true, app: 'notepad' });
+    expect(world.placer.closed).toEqual(['2']);
+  });
+
+  it('with arranging off, closes the window on top of those that are not always on top, and asks nothing when the bar opens', async () => {
+    const world = windowsWorld([
+      listed('0', 'taskmgr', { x: 0, y: 0, width: 800, height: 600 }, { topmost: true }),
+      listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
+      listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
+    ]);
+    world.policy.enabled = false;
+    world.arranger.noteForeground();
+    expect(world.placer.foregroundAsked).toBe(0);
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: true, app: 'chrome' });
+    expect(world.placer.closed).toEqual(['1']);
+  });
+
+  it('closes nothing in read-only mode, when the noted window is gone, or when Beekeeper is on top', async () => {
+    const world = threeWindows();
+    world.arranger.noteForeground();
+    world.policy.readOnly = true;
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: false, reason: 'read-only' });
+    world.policy.readOnly = false;
+    world.screen.windows = (world.screen.windows ?? []).filter((window) => window.id !== '1');
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: false, reason: 'gone-window' });
+
+    const own = windowsWorld([
+      listed('9', 'beekeeper', { x: 0, y: 0, width: 800, height: 600 }, { own: true }),
+      listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
+    ]);
+    expect(await own.arranger.close(own.signal)).toEqual({ ok: false, reason: 'own-window' });
+    expect(world.placer.closed).toEqual([]);
+    expect(own.placer.closed).toEqual([]);
+  });
+
+  it('brings the window of the program that was named to the front, restoring a minimized one', async () => {
+    const world = windowsWorld(
+      [
+        listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
+        listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
+      ],
+      { hideMinimized: true },
+    );
+    expect(await world.arranger.switchTo('notepad', world.signal)).toEqual({
+      ok: true,
+      app: 'notepad',
+    });
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    expect(await world.arranger.switchTo('chrome', world.signal)).toEqual({
+      ok: true,
+      app: 'chrome',
+    });
+    expect(world.placer.placed).toEqual([{ id: '1', target: { state: 'restore' } }]);
+    expect(world.probe.activated).toEqual(['2', '1']);
+  });
+
+  it('says when no window of that name is open, or Windows keeps it in the back', async () => {
+    const world = threeWindows();
+    expect(await world.arranger.switchTo('spotify', world.signal)).toEqual({
+      ok: false,
+      reason: 'no-window',
+    });
+    expect(world.probe.activated).toEqual([]);
+    world.probe.activates = false;
+    expect(await world.arranger.switchTo('code', world.signal)).toEqual({
+      ok: false,
+      reason: 'refused',
+    });
+  });
+});
+
 describe('arranging windows: what is refused', () => {
   it('does nothing, and asks the PC nothing, while the switch is off or read-only mode is on', async () => {
     const world = threeWindows();
