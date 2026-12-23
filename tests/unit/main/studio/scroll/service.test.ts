@@ -257,8 +257,11 @@ describe('scroll capture on this PC', () => {
 
   it('takes no other window for the one in front, which the walks do not list', async () => {
     const pc = fakePc();
-    pc.state.list = [window('2')];
-    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
+    // Another window, or another program's under the handle of the one in front.
+    for (const list of [[window('2')], [window('1', { pid: 9, app: 'chrome.exe' })]]) {
+      pc.state.list = list;
+      await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
+    }
   });
 
   it('asks again for keys not given at once, and goes on after one failed look at the wheel', async () => {
@@ -346,8 +349,9 @@ describe('scroll capture on this PC', () => {
   });
 
   it('throws away a picture whose windows could not be listed after it, never checking it later', async () => {
-    // The walk fails, or ends above the window that is scrolled, as while a protected pop-up in the picture closes.
-    for (const broken of [null, []]) {
+    // The walk fails, or ends above the window that is scrolled (or gives its handle to another program's), as while a
+    // protected pop-up in the picture closes.
+    for (const broken of [null, [], [window('1', { pid: 9 })]]) {
       const pc = fakePc({ cover: () => true }, HEIGHT + 120);
       const grabber = (await pc.deps.grabber())!;
       let failNext = false;
