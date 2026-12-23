@@ -167,6 +167,14 @@ describe('scroll capture', () => {
     expect(fake.turns).toHaveLength(2);
   });
 
+  it('turns nothing where the pointer cannot be told', async () => {
+    const fake = fakeWindow();
+    fake.ports.cursor = () => null;
+    const result = await scrollAndStitch(fake.ports, request());
+    expect(result.end).toBe('covered');
+    expect(fake.turns).toEqual([]);
+  });
+
   it('says that nothing moved when there is nothing to scroll', async () => {
     const fake = fakeWindow({ rows: HEIGHT });
     const result = await scrollAndStitch(fake.ports, request());
