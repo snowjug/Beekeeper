@@ -328,7 +328,7 @@ const MY_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${QUALIFI
  * folder and …", "a summary of my clipboard history").
  */
 const MY_CONTENT = new RegExp(
-  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}`,
+  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}\b`,
 );
 /**
  * Where another request may follow a web search: a mark, a joiner, or a verb of its own with its object ("… print the contract"; "how to print the labels" goes on).
@@ -341,17 +341,26 @@ const AFTER_WEB =
  * search ("search the web for …") is the web's, as a search of this PC is told apart, but not what is asked after it.
  */
 function asksAboutMine(plain: string): boolean {
-  return plain
-    .split(NEXT_CLAUSE)
-    .flatMap((clause) =>
-      WEB_FIRST.test(clause.trim()) ? clause.trim().split(AFTER_WEB).slice(1).map(alone) : [clause],
-    )
-    .some(
-      (step) =>
-        (MY_PLACE.test(step) || MY_CONTENT.test(step)) &&
-        !WEB_FIRST.test(step.trim()) &&
-        !HELP.some((help) => help.test(step.trim())),
-    );
+  return (
+    plain
+      .split(NEXT_CLAUSE)
+      .flatMap((clause) =>
+        WEB_FIRST.test(clause.trim())
+          ? clause
+              .trim()
+              .split(AFTER_WEB)
+              .slice(1)
+              .map((after) => ({ words: after, said: alone(after) }))
+          : [{ words: clause, said: clause.trim() }],
+      )
+      // A place is read in the words as they are (the colon of "d:" stays); what they ask, as a request of its own.
+      .some(
+        ({ words, said }) =>
+          (MY_PLACE.test(words) || MY_CONTENT.test(words)) &&
+          !WEB_FIRST.test(said) &&
+          !HELP.some((help) => help.test(said)),
+      )
+  );
 }
 
 /*
