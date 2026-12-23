@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import {
   blurRadius,
   haloColor,
@@ -7,6 +7,7 @@ import {
   pixelBlock,
   type ScratchFactory,
 } from '@renderer/studio/edit/draw';
+import { flattenToPng } from '@renderer/studio/edit/flatten';
 import type { EditOp } from '@renderer/studio/edit/types';
 
 interface Recorder {
@@ -305,6 +306,29 @@ describe('paintOp', () => {
     expect(log).toContain('filter=blur(20px)');
   });
 
+  it('never reads past the canvas, where the pixels would be see-through and show what they hide', () => {
+    const { context, log, scratches, scratch } = recorder({ width: 400, height: 300 });
+    paintOp(
+      context,
+      { id: 1, kind: 'blur', mode: 'pixelate', rect: { x: 380, y: 100, width: 60, height: 40 } },
+      scratch,
+    );
+    expect(scratches[0]?.log).toContain('drawImage([canvas],380,100,20,40,0,0,1,2)');
+    expect(log).toContain('drawImage([canvas],380,100,20,40)');
+  });
+
+  it('lays unreadable blocks under a blur, which is see-through at the edge of the picture', () => {
+    const { context, log, scratch } = recorder();
+    paintOp(
+      context,
+      { id: 1, kind: 'blur', mode: 'blur', rect: { x: 0, y: 100, width: 120, height: 30 } },
+      scratch,
+    );
+    const blocks = log.indexOf('imageSmoothingEnabled=false');
+    expect(blocks).toBeGreaterThanOrEqual(0);
+    expect(blocks).toBeLessThan(log.indexOf('filter=blur(10px)'));
+  });
+
   it('gives up quietly when no scratch canvas can be made', () => {
     const { context, log } = recorder();
     const broken: ScratchFactory = () =>
@@ -315,6 +339,37 @@ describe('paintOp', () => {
       broken,
     );
     expect(log).not.toContain('clip()');
+  });
+});
+
+describe('flattenToPng', () => {
+  afterEach(() => vi.restoreAllMocks());
+
+  it('makes the edits on the whole picture and cuts it afterwards, so that no blur reads past a cut', async () => {
+    const canvases: Array<{ size: [number, number]; log: string[] }> = [];
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockImplementation(function (
+      this: HTMLCanvasElement,
+    ) {
+      const made = recorder(this);
+      canvases.push({ size: [this.width, this.height], log: made.log });
+      return made.context as never;
+    });
+    vi.spyOn(HTMLCanvasElement.prototype, 'toBlob').mockImplementation((done) =>
+      done({ arrayBuffer: () => Promise.resolve(new ArrayBuffer(1)) } as Blob),
+    );
+    const crop = { x: 100, y: 50, width: 200, height: 80 };
+    const op: EditOp = {
+      id: 1,
+      kind: 'blur',
+      mode: 'pixelate',
+      rect: { x: 90, y: 40, width: 80, height: 30 },
+    };
+    await flattenToPng({} as CanvasImageSource, { width: 640, height: 480 }, { ops: [op], crop });
+    // The picture at its own size, the blur's scratch canvas, then the part that is kept.
+    expect(canvases.map((canvas) => canvas.size)).toContainEqual([640, 480]);
+    const last = canvases.at(-1)!;
+    expect(last.size).toEqual([200, 80]);
+    expect(last.log).toContain('drawImage([canvas],100,50,200,80,0,0,200,80)');
   });
 });
 
