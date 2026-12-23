@@ -1639,7 +1639,7 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
    (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
 3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
 4. Make the second step of A fail (put the name of an app that is not installed in it, or take the network away from a step that needs it) and run it three times. A list now sits above the runs (it has no heading of its own;
-   a screen reader says **Steps that did not work**), with `A` and `Step 2 did not work in 3 of its 5 runs.` (the count is of the runs of A that are kept). A step that you said no to, or that you stopped, is not counted.
+   a screen reader says **Steps that did not work**), with `A` and `Step 2 did not work in 3 of its 5 runs.` (`3 of its 3 runs` when you edited A to make the step fail: only the runs of A as it is now that are kept are counted). A step that you said no to, or that you stopped, is not counted.
 5. Delete B (its run is still in the history): its row says `A workflow that is not in the list`, and it is not in the list of steps that did not work.
 6. Turn **Keep a history of the runs** off: the runs that were kept are still listed, and **Delete history…** works; run A again and no row is added. Turn it on again.
 7. Press **Delete history…**. A window of Windows opens over the Settings window and blocks it, headed **Delete the history of the runs?**, says `6 runs will be deleted from this PC, and this cannot be undone` and that
