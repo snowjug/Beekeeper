@@ -2,7 +2,7 @@ import { failureForLog } from '@shared/failure';
 import { silentLogger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
 import { keepsWords } from './lib/thisPc';
-import { normalizeInput } from './text';
+import { normalizeInput, readExactly } from './text';
 import type { AnyCommandModule, ParseContext, ParsedIntent } from './types';
 
 export interface CommandEngineOptions {
@@ -47,18 +47,21 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
       // A search of the user's own things on this PC is never taken by a command that sends words out of it.
       const local = ctx.keepWords === true || keepsWords(input.text);
 
-      let best: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
-      for (const module of modules) {
-        if (local && module.sendsWords === true) continue;
-        try {
-          const match = module.match(input, ctx);
-          if (!match || !(match.score >= minScore)) continue;
-          const candidate = { module, score: Math.min(1, match.score), slots: match.slots };
-          if (best === null || beats(candidate, best)) best = candidate;
-        } catch (error) {
-          logger.warn(`Command "${module.id}" failed to match:`, failureForLog(error));
+      const best = readExactly(ctx.heard === true, () => {
+        let found: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
+        for (const module of modules) {
+          if (local && module.sendsWords === true) continue;
+          try {
+            const match = module.match(input, ctx);
+            if (!match || !(match.score >= minScore)) continue;
+            const candidate = { module, score: Math.min(1, match.score), slots: match.slots };
+            if (found === null || beats(candidate, found)) found = candidate;
+          } catch (error) {
+            logger.warn(`Command "${module.id}" failed to match:`, failureForLog(error));
+          }
         }
-      }
+        return found;
+      });
       return best === null
         ? null
         : { command: best.module, slots: best.slots, score: best.score, input };

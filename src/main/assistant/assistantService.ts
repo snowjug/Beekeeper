@@ -7,7 +7,7 @@ import { isTaskStatusActive, taskCardOf, type TaskView } from '@shared/hive/task
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
-import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
+import { heardFallback, runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
 import {
   asksAboutContent,
@@ -492,9 +492,10 @@ export class AssistantService {
     spoken: ReturnType<typeof normalizeUtterance>,
     now: Date,
     turns: readonly ConversationTurn[] = this.turns,
+    heard = false,
   ): ParsedIntent | null {
     // The rewriting of Hindi drops the words that say whose a thing is: what the words as said keep to this PC, both readings keep.
-    const parseContext = { now, turns, keepWords: keepsWords(normalizeInput(text).text) };
+    const parseContext = { now, turns, keepWords: keepsWords(normalizeInput(text).text), heard };
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
@@ -566,7 +567,7 @@ export class AssistantService {
     if (fromMemory !== null) return fromMemory;
     const privateAtStart = this.deps.isPrivate?.() ?? false;
     const spoken = normalizeUtterance(text);
-    const matched = this.matchOf(text, spoken, now);
+    const matched = this.matchOf(text, spoken, now, this.turns, source === 'voice');
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
     const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
     const context: RunContext = {
@@ -592,7 +593,7 @@ export class AssistantService {
         (intent
           ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
             (await runIntent(intent, context)))
-          : await this.fallback(text, context, settings, generation));
+          : await this.fallback(text, context, settings, generation, source === 'voice'));
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
@@ -873,16 +874,25 @@ export class AssistantService {
    * Words about the user's own things are a task only once the user says so: the question says that the model that plans the task is given them, and shows them, and nothing is sent before the
    * yes. What it comes to takes the place of the question.
    */
-  private offerTask(queen: QueenPort, text: string, context: RunContext): CommandResult {
+  private offerTask(
+    queen: QueenPort,
+    text: string,
+    context: RunContext,
+    why: 'files' | 'heard' = 'files',
+  ): CommandResult {
     const words = text.trim().replace(/\s+/g, ' ');
     const shown = words.length > SHOWN_WORDS ? `${words.slice(0, SHOWN_WORDS)}…` : words;
     const offer: TaskOffer = { withdrawn: false };
     let started: StartResult | undefined;
     const question = context.services.confirm.request({
       action: 'start-task',
-      title: 'Start a task about your own files?',
-      detail: `A task gives your words to the AI model that plans it (Settings > AI): “${shown}”. Until you say yes, they stay on this PC.`,
-      confirmLabel: 'Start the task',
+      ...(why === 'heard'
+        ? { title: 'Start a task?', detail: `“${shown}”`, confirmLabel: 'Start' }
+        : {
+            title: 'Start a task about your own files?',
+            detail: `A task gives your words to the AI model that plans it (Settings > AI): “${shown}”. Until you say yes, they stay on this PC.`,
+            confirmLabel: 'Start the task',
+          }),
       danger: false,
       run: () => {
         // A late yes sends nothing once the offer was taken back (`withdrawTaskOffers`, the request deleted) or the Queen no longer takes the words.
@@ -913,22 +923,35 @@ export class AssistantService {
     }
     return {
       cards: [question],
-      speech: 'That is about your own files. Start a task for it? Please confirm on the screen.',
+      speech:
+        why === 'heard'
+          ? 'Start a task?'
+          : 'That is about your own files. Start a task for it? Please confirm on the screen.',
       pin: true,
     };
   }
 
+  /**
+   * What no command understood. `heard`: the words were spoken, and may be the words of a television or a talk that woke
+   * Beekeeper: nothing is opened and no new task is begun for them without a yes.
+   */
   private async fallback(
     text: string,
     context: RunContext,
     settings: Settings,
     generation: number,
+    heard = false,
   ): Promise<CommandResult> {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
     if (queen?.takes(text)) {
       const kept = keptFromTheQueen(text);
       if (!kept && !asksAboutTheirThings(text)) {
+        // While a task runs she refuses a new one, and says so: that is told as it was, and nothing is offered.
+        const current = context.services.tasks.current();
+        const running =
+          queen.active?.() === true || (current !== null && isTaskStatusActive(current));
+        if (heard && !running) return this.offerTask(queen, text, context, 'heard');
         const started = queen.start(text);
         const card = this.startedCard(started, context);
         if (started.ok) return { cards: [card], speech: 'On it.', pin: true };
@@ -998,7 +1021,7 @@ export class AssistantService {
     // And they would carry the user's words to a search engine, which "Keep questions on this PC" promises never to do:
     // the user did not ask for a search, only for an answer, and none can be had on this PC.
     if (settings.ai.localOnly) return this.localOnlyAnswer(context);
-    return webSearchFallback(text, context);
+    return heard ? heardFallback(text, context) : webSearchFallback(text, context);
   }
 
   private localOnlyAnswer(context: RunContext): CommandResult {

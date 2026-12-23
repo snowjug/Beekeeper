@@ -1,4 +1,5 @@
 import {
+  checkGrammarFor,
   DEFAULT_WAKE_PHRASE,
   grammarFor,
   normalizePhrase,
@@ -13,6 +14,8 @@ export interface WakeGrammar {
   aliases: readonly string[];
   /** The Vosk grammar: the phrase, its aliases or "anything else" ([unk]); this keeps recognition tiny and cheap. */
   json: string;
+  /** The grammar of the second look at what `json` took for the phrase: see `checkGrammarFor`. */
+  check: string;
 }
 
 /**
@@ -24,7 +27,13 @@ export function buildGrammar(phrases: readonly string[], version: number): WakeG
   const checked = normalizePhrase(asked);
   if (!checked.ok) return null;
   const aliases = wakeAliasesOf(checked.phrase);
-  return { version, phrase: checked.phrase, aliases, json: grammarFor(checked.phrase, aliases) };
+  return {
+    version,
+    phrase: checked.phrase,
+    aliases,
+    json: grammarFor(checked.phrase, aliases),
+    check: checkGrammarFor(checked.phrase, aliases),
+  };
 }
 
 export interface GateOptions {
