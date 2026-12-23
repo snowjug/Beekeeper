@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { Trigger } from '@shared/hive/workflowTrigger';
 import {
   FOLDER_RETRY_MS,
+  FOLDER_SETTLE_MOST_MS,
   FOLDER_SETTLE_MS,
   TRIGGER_QUIET_MS,
   TriggerWatch,
@@ -152,6 +153,20 @@ describe('a folder of a trigger', () => {
       expect(w.told).toEqual(['wf-1']);
     },
   );
+
+  it('looks at a folder that does not stay quiet all the same, so that the offer comes', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.files.set('/in', ['new.pdf']);
+    for (let at = 0; at <= FOLDER_SETTLE_MOST_MS; at += FOLDER_SETTLE_MS / 2) {
+      w.watched.get('/in')?.happened();
+      await w.pass(FOLDER_SETTLE_MS / 2);
+    }
+    expect(w.told).toEqual(['wf-1']);
+    await w.pass(FOLDER_SETTLE_MS);
+    expect(w.timers.size).toBe(0);
+  });
 
   it('brings nothing for a file that is changed or removed', async () => {
     const w = world();

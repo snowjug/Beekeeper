@@ -11,6 +11,8 @@ import type { ClearTimer, SetTimer } from '../services/timers';
 export const WINDOW_LOOK_MS = 3_000;
 /** How long after the last change of a folder it is looked at, so that a file that is being written or renamed is looked at once. */
 export const FOLDER_SETTLE_MS = 2_000;
+/** The longest that changes that do not stop put off the look. */
+export const FOLDER_SETTLE_MOST_MS = 30_000;
 export const TRIGGER_QUIET_MS = 10 * 60 * 1000;
 /** A folder that could not be watched is tried again after this long, then twice as long each time, up to the most. */
 export const FOLDER_RETRY_MS = 5_000;
@@ -55,8 +57,9 @@ interface Folder {
   close: () => void;
   /** The files that were there at the last look; null until the first one is done. */
   known: Set<string> | null;
-  /** The handle of the wait for the folder to be quiet, or null. */
+  /** The handle of the wait for the folder to be quiet, or null, and when the first change of it was heard. */
   settle: unknown;
+  unquiet: number;
   /** A listing is under way, and a change was heard during it, so that the folder is listed once more. */
   listing: boolean;
   stale: boolean;
@@ -131,6 +134,7 @@ export class TriggerWatch {
       close: () => undefined,
       known: null,
       settle: null,
+      unquiet: 0,
       listing: false,
       stale: false,
       again: null,
@@ -190,7 +194,14 @@ export class TriggerWatch {
 
   private changed(path: string, folder: Folder): void {
     if (this.folders.get(path) !== folder) return;
-    if (folder.settle !== null) this.deps.clearTimer(folder.settle);
+    const now = this.deps.now();
+    if (folder.settle !== null) {
+      // A folder that does not stay quiet is looked at all the same: a wait that has lasted long is not begun again.
+      if (Math.abs(now - folder.unquiet) >= FOLDER_SETTLE_MOST_MS - FOLDER_SETTLE_MS) return;
+      this.deps.clearTimer(folder.settle);
+    } else {
+      folder.unquiet = now;
+    }
     folder.settle = this.deps.setTimer(() => {
       folder.settle = null;
       void this.compare(path, folder);
