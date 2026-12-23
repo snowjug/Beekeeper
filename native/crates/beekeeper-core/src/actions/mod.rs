@@ -16,11 +16,11 @@ pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{self, Context, Intent, Zone};
+use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
@@ -191,7 +191,12 @@ pub struct Machine<'a> {
     pub weather: &'a Mutex<WeatherCache>,
     pub timers: &'a Mutex<TimerBook>,
     pub notes: &'a Mutex<NoteBook>,
+    /// The latest requests, the newest last, which a follow-up answers.
+    pub turns: &'a Mutex<Vec<Turn>>,
 }
+
+/// As many requests as the app keeps for follow-ups.
+const MAX_TURNS: usize = 5;
 
 /// `assistant:submit`: the bar's request, answered as the settings of the moment say.
 pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Value, String> {
@@ -203,11 +208,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
+    let turns = lock(machine.turns).clone();
     let context = Context {
         now: machine.now,
         zone: machine.zone,
         heard: source == "voice",
-        turns: &[],
+        turns: &turns,
     };
     let intent = commands::parse(text, &context);
     let run = Run {
@@ -222,7 +228,24 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         timers: machine.timers,
         notes: machine.notes,
     };
-    Ok(answer(text, intent.as_ref(), &run).into_submit_result(&(machine.new_id)()))
+    let outcome = answer(text, intent.as_ref(), &run);
+    let turn = Turn {
+        command_id: intent.as_ref().map(|intent| intent.id.to_string()),
+        slots: intent.map_or(Value::Null, |intent| intent.slots),
+        context: outcome.context.clone().unwrap_or_default(),
+        at: machine.now,
+    };
+    let mut kept = lock(machine.turns);
+    kept.push(turn);
+    let extra = kept.len().saturating_sub(MAX_TURNS);
+    kept.drain(..extra);
+    drop(kept);
+    Ok(outcome.into_submit_result(&(machine.new_id)()))
+}
+
+/// A lock that a panic elsewhere cannot make unusable.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
 /// "1 note", "2 notes".

@@ -4,10 +4,10 @@ use std::cell::RefCell;
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, Machine, Outcome, Platform, Run, SystemError, Volume, WeatherCache, answer,
-    submit,
+    Battery, ErrorKind, Machine, NoteBook, Outcome, Platform, Run, SystemError, TimerBook, Volume,
+    WeatherCache, answer, submit,
 };
-use beekeeper_core::commands::{Context, Intent, normalize::normalize};
+use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -218,18 +218,27 @@ fn read_only_refuses_changes_and_answers_questions() {
     assert_eq!(read.cards[0]["title"], "Volume 40%");
 }
 
+/// What the app keeps between requests.
+#[derive(Default)]
+struct Kept {
+    weather: Mutex<WeatherCache>,
+    timers: Mutex<TimerBook>,
+    notes: Mutex<NoteBook>,
+    turns: Mutex<Vec<Turn>>,
+}
+
 /// What `assistant:submit` does with the bar's input and the settings of the moment.
-fn send(fake: &Fake, text: &str, settings: &Value) -> Value {
-    let weather = Mutex::new(WeatherCache::default());
+fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
     let machine = Machine {
         now: NOW,
         zone: &Utc,
         zone_name: "UTC",
         platform: fake,
         new_id: &|| "1".to_string(),
-        weather: &weather,
-        timers: &Mutex::default(),
-        notes: &Mutex::default(),
+        weather: &kept.weather,
+        timers: &kept.timers,
+        notes: &kept.notes,
+        turns: &kept.turns,
     };
     submit(
         &json!({ "text": text, "source": "text" }),
@@ -245,6 +254,7 @@ fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
     let settings = json!({ "ai": { "localOnly": true } });
     let result = send(
         &fake,
+        &Kept::default(),
         "explain the meaning of this confidential project codename",
         &settings,
     );
@@ -252,6 +262,33 @@ fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
         result["cards"][0]["title"],
         "Keep questions on this PC is on"
     );
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn a_search_of_the_users_own_things_is_never_the_webs() {
+    let fake = Fake::default();
+    // The app reads them as its local search (not ported yet: refused), a file search and a search of the notes.
+    for text in [
+        "search my pc for payroll",
+        "find payroll in my documents",
+        "search my private medical notes",
+    ] {
+        let result = send(&fake, &Kept::default(), text, &json!({}));
+        assert_ne!(result["cards"][0]["kind"], "search", "{text}");
+    }
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn a_question_of_a_command_is_answered_by_the_next_request() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    let asked = send(&fake, &kept, "set a timer", &settings);
+    assert_eq!(asked["pin"], true);
+    let set = send(&fake, &kept, "5 minutes", &settings);
+    assert_eq!(set["cards"][0]["kind"], "timer");
     assert!(fake.log.borrow().is_empty());
 }
 
