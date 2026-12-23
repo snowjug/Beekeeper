@@ -12,9 +12,10 @@ const MOUSEEVENTF_WHEEL = 0x0800;
 export const WHEEL_DELTA = 120;
 /** The virtual keys: the mouse buttons and every key of the keyboard. */
 const LAST_KEY = 0xff;
-/** GetAsyncKeyState: down now; or pressed since the last time it was asked. */
+/** GetAsyncKeyState: down now; pressed since the last time it was asked; either. */
 const KEY_DOWN = 0x8000;
-const KEY_PRESSED = 0x8001;
+const PRESSED_SINCE = 0x0001;
+const KEY_PRESSED = KEY_DOWN | PRESSED_SINCE;
 
 export interface Mouse {
   position(): Point | null;
@@ -76,7 +77,9 @@ export function bindMouse(koffi: KoffiLike): Mouse {
         for (let key = 1; key < LAST_KEY; key += 1) {
           const state = getAsyncKeyState(key);
           if (held.has(key)) {
-            if ((state & KEY_DOWN) === 0) held.delete(key);
+            // Let go, or pressed again since it was asked last: from then on it counts.
+            if ((state & KEY_DOWN) === 0 || (state & PRESSED_SINCE) !== 0) held.delete(key);
+            any ||= (state & PRESSED_SINCE) !== 0;
           } else if ((state & KEY_PRESSED) !== 0) {
             any = true;
           }

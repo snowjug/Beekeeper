@@ -27,6 +27,8 @@ const CHANGED = 24;
 const MISMATCH = 0.3;
 /** Offsets whose shares differ by less are equally good (lines that repeat): the expected one is taken. */
 const TIE = 0.005;
+/** A match beyond a tall band, while the middle stood still, is one only where at most this share differs. */
+const CLEAR_SHARE = 0.02;
 /** A row or column whose brightness varies by less than this says nothing about where it moved. */
 const TEXTURE = 16;
 /** Kept off the bottom of every frame but the last, so that a footer that appears later is not copied into the middle. */
@@ -41,8 +43,9 @@ const CANDIDATES = 40;
 const FINE_COLUMNS = 1280;
 /** An edge strip no wider than this that stays while the page moves is a scroll bar. */
 const SCROLL_BAR = 40;
-/** The thumb of a scroll bar is at least this tall (the smallest of Windows is about 17 px). */
+/** The thumb of a scroll bar is at least this tall (the smallest of Windows is about 17 px) and this wide. */
 const MIN_THUMB = 12;
+const THUMB_WIDTH = 3;
 
 function luminance(data: Buffer, at: number): number {
   return (29 * data[at]! + 150 * data[at + 1]! + 77 * data[at + 2]!) >> 8;
@@ -230,11 +233,14 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
   const top = stays((at) => at);
   const bottom = stays((at) => height - 1 - at);
   const near = between(pair, height, top.near, bottom.near, expected);
-  if (near?.offset === 0 || (top.far === top.near && bottom.far === bottom.near)) return near;
+  if (top.far === top.near && bottom.far === bottom.near) return near;
   // A band taller than that (a cookie banner, a big pane): the page may have moved between it and the other edge only.
   // Its rows taken for page would be added again and again.
   const far = between(pair, height, top.far, bottom.far, expected);
-  return far && far.offset > 0 ? far : near;
+  if (!far || far.offset === 0) return near;
+  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation.
+  const clear = far.share <= CLEAR_SHARE && far.matched >= Math.max(16, height * 0.1);
+  return near?.offset === 0 && !clear ? near : far;
 }
 
 /** The movement of the rows between the `top` and `bottom` rows that stay, of two frames of `height` rows. */
@@ -244,7 +250,7 @@ function between(
   top: number,
   bottom: number,
   expected: number | undefined,
-): Movement | null {
+): (Movement & { share: number; matched: number }) | null {
   const { width } = pair;
   const end = height - bottom;
   const moving = movingColumns(pair, top, end);
@@ -284,13 +290,15 @@ function between(
   const near = checked.filter((each) => each.share <= best + TIE);
   if (near.length === 0) return null;
   near.sort((x, y) => Math.abs(x.offset - target) - Math.abs(y.offset - target));
-  const { offset } = near[0]!;
+  const { offset, share } = near[0]!;
   const fitting = new Uint8Array(height);
+  let matched = 0;
   for (let y = top; y < end - offset; y += 1) {
     const compared = says.next[y] || says.previous[y + offset];
     fitting[y] = !compared || alike(close, y, y + offset) ? 1 : 0;
+    if (compared && fitting[y]) matched += 1;
   }
-  return { offset, top, bottom, fitting };
+  return { offset, top, bottom, fitting, share, matched };
 }
 
 /** Columns at an edge that do not move with the content, from the left edge and from the right one. */
@@ -364,7 +372,7 @@ function edgeBands(previous: Frame, next: Frame, moved: Movement): Bands {
   };
   const left = band(0, 1);
   let right = band(width - 1, -1);
-  const thumb = thumbReach(previous, next, moved.top, height - moved.bottom);
+  const thumb = thumbReach(previous, next, moved.top, height - moved.bottom, moved.offset);
   if (thumb > right.count) {
     right = { count: thumb, bar: Array.from({ length: thumb }, (_, x) => width - 1 - x) };
   }
@@ -406,25 +414,42 @@ function even(frame: Frame, x: number, from: number, to: number): boolean {
 
 /**
  * How far from the right edge a scroll bar's thumb shows: one even mark near that edge that went down while the page went
- * up (arrows stay where they are). The rows compared above may hold none of it after a long step; 0 for no thumb.
+ * up by `offset` (arrows stay where they are), and by no more than its length is of the window: a mark that only left the
+ * page as another came into view goes further. The rows compared above may hold none of it after a long step; 0 for no
+ * thumb.
  */
-function thumbReach(previous: Frame, next: Frame, top: number, end: number): number {
+function thumbReach(
+  previous: Frame,
+  next: Frame,
+  top: number,
+  end: number,
+  offset: number,
+): number {
   const { width } = next;
   let reach = 0;
-  for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
-    const was = marks(previous, width - back, top, end);
-    const is = marks(next, width - back, top, end);
-    const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
-      runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
+  /** Columns side by side that show it: a thumb is wider than a stroke of writing. */
+  let wide = 0;
+  const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
+    runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
+  const goesDown = (x: number): boolean => {
+    const was = marks(previous, x, top, end);
+    const is = marks(next, x, top, end);
     const [before, ...gone] = only(was, is);
     const [after, ...come] = only(is, was);
-    if (!before || !after || gone.length > 0 || come.length > 0) continue;
+    if (!before || !after || gone.length > 0 || come.length > 0) return false;
     const [from, to] = after;
+    if (from <= before[0] || to - from < MIN_THUMB) return false;
+    const length = Math.max(to - from, before[1] - before[0]);
+    // A thumb goes down by the share of the page that the window shows; half as much again and a few rows are allowed.
+    if ((from - before[0]) * (end - top) > offset * length * 1.5 + 4 * (end - top)) return false;
     // At an end of the rows looked at, only part of it shows.
     const whole = before[0] > top && to < end;
-    if (from <= before[0] || to - from < MIN_THUMB) continue;
-    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) continue;
-    if (even(next, width - back, from + 3, to - 3)) reach = back;
+    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return false;
+    return even(next, x, from + 3, to - 3);
+  };
+  for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
+    wide = goesDown(width - back) ? wide + 1 : 0;
+    if (wide >= THUMB_WIDTH) reach = back;
   }
   return reach;
 }

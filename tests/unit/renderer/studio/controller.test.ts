@@ -60,6 +60,29 @@ describe('starting', () => {
   });
 });
 
+describe('a change of the picture that fails', () => {
+  it('takes the export that waited for it with it, and later ones give what is shown', async () => {
+    const harness = createHarness();
+    await open(harness);
+    const made = gate();
+    harness.flatten.mockImplementationOnce(async () => {
+      await made.promise;
+      throw new Error('Canvas allocation failed');
+    });
+    await act(async () => {
+      const resizing = harness.controller.resize({ x: 0, y: 0, width: 300, height: 300 });
+      const copying = harness.controller.copy();
+      made.open();
+      await Promise.all([resizing, copying]);
+    });
+    expect(harness.inputsOf('studio:copy')).toEqual([]);
+    await act(async () => {
+      await harness.controller.copy();
+    });
+    expect(harness.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-1' }]);
+  });
+});
+
 describe('a new capture', () => {
   it('decodes the image, shows it and tells main the window can appear', async () => {
     const harness = createHarness();

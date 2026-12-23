@@ -90,8 +90,10 @@ export class StudioController {
   private original: { image: HTMLImageElement; url: string; size: Size } | null = null;
   private edit: EditState = EMPTY_EDIT;
   private editedPng: PngBytes | null = null;
-  /** The change of the picture being made: what is exported meanwhile waits for it. */
-  private applying: Promise<unknown> = Promise.resolve();
+  /** Changes of the picture being made or asked for (a drag, keys): what is exported meanwhile waits for them. */
+  private barrier: Promise<unknown> = Promise.resolve();
+  /** How many changes of the picture have failed. */
+  private failures = 0;
   private objectUrl: string | null = null;
   private exitTimer: number | null = null;
   /** The close that follows an action that hands over to another app or window. */
@@ -671,9 +673,18 @@ export class StudioController {
     return this.store.getState().session;
   }
 
-  /** The edited PNG, once no change is being made, as the optional part of a request. */
+  /**
+   * The edited PNG, once no change is being made or asked for, as the optional part of a request. Fails when a change
+   * that it waited for failed: what would be sent is not what was asked for. Later requests give what is shown.
+   */
   private async edited(): Promise<{ png?: PngBytes }> {
-    await this.applying;
+    const failures = this.failures;
+    let waited: Promise<unknown>;
+    do {
+      waited = this.barrier;
+      await waited;
+    } while (waited !== this.barrier);
+    if (failures !== this.failures) throw new Error('The picture could not be changed');
     return this.editedPng ? { png: this.editedPng } : {};
   }
 
@@ -706,8 +717,30 @@ export class StudioController {
   /** Shows the picture as `edit` makes it from the one that was taken. */
   private applyEdit(edit: EditState): Promise<void> {
     const made = this.makeEdit(edit);
-    this.applying = made.catch(() => undefined);
+    this.holdBack(
+      made.catch(() => {
+        this.failures += 1;
+      }),
+    );
     return made;
+  }
+
+  /**
+   * Holds exports back while an edge is dragged or keys move it, so that nothing that is being cut off leaves: they go on
+   * once the returned function is called, after the change that followed has begun, and wait for that.
+   */
+  holdExports(): () => void {
+    let release = (): void => undefined;
+    this.holdBack(
+      new Promise<void>((resolve) => {
+        release = resolve;
+      }),
+    );
+    return release;
+  }
+
+  private holdBack(until: Promise<unknown>): void {
+    this.barrier = this.barrier.then(() => until);
   }
 
   private async makeEdit(edit: EditState): Promise<void> {
@@ -788,6 +821,7 @@ export class StudioController {
     this.original = null;
     this.edit = EMPTY_EDIT;
     this.editedPng = null;
+    this.barrier = Promise.resolve();
   }
 
   private async log(level: 'error' | 'warn', message: string): Promise<void> {

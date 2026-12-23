@@ -188,6 +188,8 @@ export const invokeSchemas = {
     input: z.object({ text: z.string().max(2000) }).strict(),
     output: out<boolean>(),
   },
+  // Whether a command asked something whose answer is still welcome: what is said then is that answer, and not noise.
+  'assistant:awaitsAnswer': { input: z.void(), output: out<boolean>() },
   'assistant:confirm': { input: z.object({ confirmId: identifier }), output: out<ConfirmResult>() },
   'assistant:cancelPending': {
     input: z.object({ confirmId: identifier.optional() }),

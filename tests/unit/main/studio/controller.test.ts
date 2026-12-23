@@ -31,7 +31,13 @@ function setup(
   const fs = createMemoryFs();
   const captures = new CaptureStore();
   const logger = createLogger();
-  const captureScreen = vi.fn(() => Promise.resolve({ png: SHOT, width: 1920, height: 1080 }));
+  const captureScreen = vi.fn(() =>
+    Promise.resolve<{ png: Buffer; width: number; height: number; display?: number }>({
+      png: SHOT,
+      width: 1920,
+      height: 1080,
+    }),
+  );
   let counter = 0;
   const controller = new StudioController({
     windows,
@@ -760,6 +766,13 @@ describe('scroll capture', () => {
     await open(controller);
     expect(captureScreen).toHaveBeenCalledWith(DISPLAY.id);
     expect(under).toHaveBeenCalledWith(DISPLAY);
+  });
+
+  it('offers no scrolling for a picture that turned out to be of another display', async () => {
+    const { controller, windows, captureScreen } = setup(studioSettings(), scrolls(vi.fn()));
+    captureScreen.mockResolvedValueOnce({ png: SHOT, width: 1920, height: 1080, display: 2 });
+    await open(controller);
+    expect(windows.sessions[0]).toMatchObject({ scrollable: false });
   });
 
   it('finds the window of a saved screenshot on the display that it was taken of', async () => {

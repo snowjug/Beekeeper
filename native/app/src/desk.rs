@@ -2,7 +2,7 @@
 //! was fetched; and the clock that fires what is due.
 
 use std::path::{Path, PathBuf};
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
@@ -33,6 +33,8 @@ pub struct Desk {
     clock: Sender<()>,
     started: i64,
     ids: AtomicU64,
+    /// Quit was stopped once because a change was not on the disk.
+    quit_warned: AtomicBool,
 }
 
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
@@ -85,6 +87,7 @@ impl Desk {
             clock,
             started: now(),
             ids: AtomicU64::new(1),
+            quit_warned: AtomicBool::new(false),
         };
         (desk, wake)
     }
@@ -111,26 +114,40 @@ impl Desk {
         }
     }
 
-    fn save(&self) {
+    fn save_books(&self) -> bool {
+        let mut saved = true;
         let mut timers = lock(&self.timers);
-        if let Some((revision, text)) = timers.unsaved()
-            && let Some(revision) = write(&self.timers_file, revision, &text)
-        {
-            timers.saved(revision);
+        if let Some((revision, text)) = timers.unsaved() {
+            match write(&self.timers_file, revision, &text) {
+                Some(revision) => timers.saved(revision),
+                None => saved = false,
+            }
         }
         drop(timers);
         let mut notes = lock(&self.notes);
-        if let Some((revision, text)) = notes.unsaved()
-            && let Some(revision) = write(&self.notes_file, revision, &text)
-        {
-            notes.saved(revision);
+        if let Some((revision, text)) = notes.unsaved() {
+            match write(&self.notes_file, revision, &text) {
+                Some(revision) => notes.saved(revision),
+                None => saved = false,
+            }
         }
+        saved
+    }
+
+    /// Writes what changed; false when some of it is still not on the disk.
+    pub fn save(&self) -> bool {
+        let saved = self.save_books();
+        if saved {
+            self.quit_warned.store(false, Ordering::Release);
+        }
+        saved
     }
 
     /// After a request or a button changed a book: it is written, and the clock looks at the new times.
-    pub fn changed(&self) {
-        self.save();
+    pub fn changed(&self) -> bool {
+        let saved = self.save();
         let _ = self.clock.send(());
+        saved
     }
 
     pub fn running(&self) -> Value {
@@ -138,10 +155,26 @@ impl Desk {
         Value::Array(running.iter().map(|record| record.to_json()).collect())
     }
 
-    pub fn cancel(&self, id: &str) -> bool {
+    /// Whether it was cancelled, and whether that is on the disk.
+    pub fn cancel(&self, id: &str) -> (bool, bool) {
         let cancelled = lock(&self.timers).cancel(id);
-        self.changed();
-        cancelled
+        (cancelled, self.changed())
+    }
+}
+
+pub fn notify(app: &AppHandle, title: &str, body: &str) {
+    if let Err(error) = app.notification().builder().title(title).body(body).show() {
+        eprintln!("The notification could not be shown: {error}");
+    }
+}
+
+/// Quit writes what is not on the disk yet. When that fails it says so, and the next Quit goes anyway.
+pub fn quit(app: &AppHandle) {
+    let desk = app.state::<Desk>();
+    if desk.save() || desk.quit_warned.swap(true, Ordering::AcqRel) {
+        app.exit(0);
+    } else {
+        notify(app, "Not saved yet", "Quit again to close anyway.");
     }
 }
 
@@ -152,15 +185,7 @@ fn tell(app: &AppHandle, fired: Fired) {
         TimerKind::Alarm => "Alarm",
         TimerKind::Reminder => "Reminder",
     };
-    if let Err(error) = app
-        .notification()
-        .builder()
-        .title(title)
-        .body(&fired.record.label)
-        .show()
-    {
-        eprintln!("The notification could not be shown: {error}");
-    }
+    notify(app, title, &fired.record.label);
     let event = json!({ "timer": fired.record.to_json(), "missed": fired.missed });
     shell::on_main(app, move |app| {
         shell::show(app, "api");

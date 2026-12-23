@@ -83,9 +83,7 @@ fn no_brightness(run: &Run) -> Outcome {
             "warning",
             "brightness",
             "Brightness can't be changed here",
-            Some(
-                "This display doesn't support software brightness control (most desktop monitors don't). Use the buttons on your monitor instead.",
-            ),
+            Some("Use your monitor's buttons."),
         )],
         speech: Some("This display doesn't support brightness control.".into()),
         ..Outcome::default()
@@ -97,13 +95,17 @@ pub(super) fn brightness(slots: &Value, run: &Run) -> Outcome {
     let result = match action {
         "get" => run.platform.brightness(),
         "set" => run.platform.set_brightness(percent(slots)).map(Some),
-        _ => run.platform.brightness().and_then(|current| match current {
-            Some(current) => {
+        _ => match run.platform.brightness() {
+            Ok(Some(current)) => {
+                // Reading it takes a while.
+                if let Some(refused) = run.refused_now() {
+                    return refused;
+                }
                 let level = (i16::from(current) + delta(slots)).clamp(0, 100) as u8;
                 run.platform.set_brightness(level).map(Some)
             }
-            None => Ok(None),
-        }),
+            read => read,
+        },
     };
     let level = match result {
         Ok(Some(level)) => level,

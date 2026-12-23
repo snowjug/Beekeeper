@@ -5265,6 +5265,13 @@ describe('the voice system: the answer to the question of a task', () => {
     expect(hoisted.openMic).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps an answer that a command asked for, although noise is taken for it: "Subscribe" as the text of a note', async () => {
+    const bed = await boot({ handlers: { 'assistant:awaitsAnswer': () => true } });
+    const mic = await bed.listen();
+    await say(bed, mic, 0, 'Subscribe');
+    expect(bed.submit).toHaveBeenCalledWith('Subscribe', expect.any(Function));
+  });
+
   it('makes the recognizer of the capture for a question one that keeps a short answer, and the recognizer of a request one that does not (c-cor 062026 F5)', async () => {
     const bed = await boot();
     const mic = await answerByVoice(bed);

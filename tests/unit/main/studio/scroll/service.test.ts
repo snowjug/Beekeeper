@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { physicalBounds } from '../../../../../src/main/capture/screen';
 import type { ProbedWindow } from '../../../../../src/main/hive/drive/windows';
-import { leavesProtectedOut, physicalArea } from '../../../../../src/main/studio/scroll/electron';
+import { leavesProtectedOut } from '../../../../../src/main/studio/scroll/electron';
 import { bindMouse, wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
 import {
   createScrollCapture,
@@ -152,10 +153,15 @@ const run = (deps: ScrollCaptureDeps, signal = new AbortController().signal, tar
 /** The mouse adapter over a keyboard whose key states the test sets. */
 function keyboard() {
   const states = new Map<number, number>();
+  // As GetAsyncKeyState tells it: "pressed since" is told once, down for as long as it is.
+  const read = (key: number): number => {
+    const state = states.get(key) ?? 0;
+    states.set(key, state & ~1);
+    return state;
+  };
   const mouse = bindMouse({
     load: () => ({
-      func: (definition: string) =>
-        definition.includes('GetAsyncKeyState') ? (key: number) => states.get(key) ?? 0 : () => 1,
+      func: (definition: string) => (definition.includes('GetAsyncKeyState') ? read : () => 1),
     }),
   });
   return { mouse, states };
@@ -218,11 +224,11 @@ describe('scroll capture on this PC', () => {
   });
 
   it('measures a display scaled unlike the primary one by its own scale', () => {
-    // A 150 % display to the right of a 100 % primary one: Windows places its corner.
-    toScreenPoint.mockReturnValue({ x: 1920, y: 0 });
-    const display = { workArea: { x: 1920, y: 0, width: 1280, height: 680 }, scaleFactor: 1.5 };
-    expect(physicalArea(display)).toEqual({ x: 1920, y: 0, width: 1920, height: 1020 });
-    expect(toScreenPoint).toHaveBeenCalledWith({ x: 1920, y: 0 });
+    // A 150 % display left of a 100 % primary one: Windows places its corner.
+    toScreenPoint.mockReturnValue({ x: -1920, y: 0 });
+    const workArea = { x: -1280, y: 0, width: 1280, height: 680 };
+    expect(physicalBounds(workArea, 1.5)).toEqual({ x: -1920, y: 0, width: 1920, height: 1020 });
+    expect(toScreenPoint).toHaveBeenCalledWith({ x: -1280, y: 0 });
   });
 
   it('shows its mark only where Windows leaves it out of pictures', () => {
@@ -419,6 +425,13 @@ describe('scroll capture on this PC', () => {
     expect(acted()).toBe(false);
     states.set(0x0d, 0x0001);
     expect(acted()).toBe(true);
+    // Let go and pressed again between two looks, still down or already up.
+    for (const state of [-0x7fff, 0x0001]) {
+      states.set(0x0d, -0x8000);
+      const again = mouse.watchKeys();
+      states.set(0x0d, state);
+      expect(again()).toBe(true);
+    }
   });
 
   it('stops before anything moves for a key tapped while it loads or brings the window forward', async () => {

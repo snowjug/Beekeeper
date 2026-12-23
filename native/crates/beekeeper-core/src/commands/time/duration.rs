@@ -1,7 +1,7 @@
 //! Durations: "5 minutes", "an hour and a half", "1h30m".
 
 use super::{is_js_space, number_at, to_pieces, word_at};
-use crate::commands::words::levenshtein;
+use crate::commands::words::{levenshtein, reads_exactly};
 
 const SECOND: f64 = 1_000.0;
 const MINUTE: f64 = 60.0 * SECOND;
@@ -27,7 +27,7 @@ pub(super) fn unit_ms(word: &str) -> Option<f64> {
         "week" | "weeks" => Some(7.0 * DAY),
         _ => None,
     };
-    if exact.is_some() || word.encode_utf16().count() < 5 {
+    if exact.is_some() || word.encode_utf16().count() < 5 || reads_exactly() {
         return exact;
     }
     FUZZY_UNITS
@@ -172,23 +172,39 @@ pub struct DurationMatch {
     pub end: usize,
 }
 
+/// Whether a length of time starts in the middle of one that was not understood: a number with a word that is no unit,
+/// then "and" ("5 minuses and 30 seconds"), stands before it.
+fn cut_short(words: &[String], index: usize) -> bool {
+    let (Some(before), Some(word)) = (index.checked_sub(3), index.checked_sub(2)) else {
+        return false;
+    };
+    word_at(words, index - 1) == "and"
+        && !matches!(word_at(words, word), "am" | "pm")
+        && unit_ms(word_at(words, word)).is_none()
+        && number_at(words, word).is_none()
+        && number_at(words, before).is_some()
+}
+
 /// The first duration at or after token `from`.
 pub fn find_duration(tokens: &[String], from: usize) -> Option<DurationMatch> {
     let pieces = to_pieces(tokens);
     let words: Vec<String> = pieces.iter().map(|piece| piece.word.clone()).collect();
-    pieces
+    let (index, found) = pieces
         .iter()
         .enumerate()
         .filter(|(_, piece)| piece.first >= from)
         .find_map(|(index, piece)| {
             let (ms, end) = scan_duration(&words, index)?;
             let last = pieces.get(end.checked_sub(1)?)?;
-            Some(DurationMatch {
+            let found = DurationMatch {
                 ms,
                 start: piece.first,
                 end: last.last + 1,
-            })
-        })
+            };
+            Some((index, found))
+        })?;
+    // Heard, the end of a length is not all of it: it is asked for rather than started short.
+    (!(reads_exactly() && cut_short(&words, index))).then_some(found)
 }
 
 /// A whole text that is a duration ("5 minutes", "90 secs", "1h30m"), in milliseconds.

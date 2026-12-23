@@ -7,7 +7,7 @@ use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
-use crate::desk::Desk;
+use crate::desk::{self, Desk};
 use crate::shell::Shell;
 
 fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
@@ -15,6 +15,9 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     let platform = app.state::<SystemPlatform>();
     let desk = app.state::<Desk>();
     let new_id = || desk.new_id();
+    let save = || desk.save();
+    let shell = app.state::<Shell>();
+    let read_only_now = || shell.read_only();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -25,9 +28,11 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
         timers: &desk.timers,
         notes: &desk.notes,
         turns: &desk.turns,
+        save: &save,
+        read_only_now: &read_only_now,
     };
     desk.reread();
-    let result = actions::submit(input, &app.state::<Shell>().settings(), &machine);
+    let result = actions::submit(input, &shell.settings(), &machine);
     desk.changed();
     result
 }
@@ -46,7 +51,12 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             let id = input["id"]
                 .as_str()
                 .ok_or("Invalid input for assistant:cancelTimer")?;
-            json!(app.state::<Desk>().cancel(id))
+            let (cancelled, saved) = app.state::<Desk>().cancel(id);
+            // The page shows it cancelled whatever this answers.
+            if !saved {
+                desk::notify(app, "Not saved yet", "I'll keep trying.");
+            }
+            json!(cancelled)
         }
         "app:openExternal" => json!(open(app, input["url"].as_str())),
         // "command" buttons are submitted by the page; files come with screenshots.

@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
@@ -189,6 +199,23 @@ test.describe('everyday commands, typed', () => {
       await effect(launched, () => pidsOf('notepad.exe').length === 0);
     } finally {
       end(pidsOf('notepad.exe').filter((pid) => !before.includes(pid)));
+    }
+  });
+
+  test('opens Notepad on a first run, with nothing set up yet', async () => {
+    // A folder of its own with no settings file: the first run, with onboarding open.
+    const userData = mkdtempSync(join(tmpdir(), 'beekeeper-first-run-'));
+    const before = pidsOf('notepad.exe');
+    const opened = () => pidsOf('notepad.exe').filter((pid) => !before.includes(pid));
+    const launched = await launchApp({ userData });
+    try {
+      await pageFor(launched.app, 'onboarding');
+      await ask(launched, 'open notepad');
+      await effect(launched, () => opened().length > 0);
+    } finally {
+      end(opened());
+      await launched.close();
+      rmSync(userData, { recursive: true, force: true });
     }
   });
 

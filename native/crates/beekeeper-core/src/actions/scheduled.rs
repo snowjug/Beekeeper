@@ -154,15 +154,15 @@ fn describe_many(total: usize, first: &TimerRecord, run: &Run) -> String {
     let many = count(total as u64, first.kind.name());
     match first.kind {
         TimerKind::Timer => format!(
-            "You have {many} running. The next one has {} left.",
+            "You have {many} running; the next has {} left.",
             format_duration(time_left(first, run))
         ),
         TimerKind::Alarm => format!(
-            "You have {many} set. The next one is {}.",
+            "You have {many} set; the next is {}.",
             at_phrase(first.ends_at, run)
         ),
         TimerKind::Reminder => format!(
-            "You have {many}. The next one is {}: {}.",
+            "You have {many}; the next is {}: {}.",
             at_phrase(first.ends_at, run),
             first.label
         ),
@@ -270,6 +270,9 @@ fn cancel(kind: TimerKind, target: &Value, run: &Run) -> Outcome {
         let card = run.status("warning", icon(kind), &title, Some(&detail));
         return run.reply(card, format!("{title}."), 4000);
     };
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     for record in &selected {
         book.cancel(&record.id);
     }
@@ -333,16 +336,19 @@ fn start_timer(slots: &Value, run: &Run) -> Outcome {
             "warning",
             "timer",
             "That's too long for a timer",
-            Some(
-                "Timers can run for up to 24 hours. For longer waits, try a reminder such as \"remind me in 2 days to renew the ticket\".",
-            ),
+            Some("For longer waits, set a reminder."),
         );
         return run.reply(card, "Timers can run for up to 24 hours.", 5000);
     }
-    let record = book(run).start_timer((run.new_id)(), duration_ms, label, run.context.now);
+    let mut book = book(run);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let record = book.start_timer((run.new_id)(), duration_ms, label, run.context.now);
     let Some(record) = record else {
         return run.crashed();
     };
+    drop(book);
     let called = label.map_or_else(String::new, |label| format!(" called {label}"));
     Outcome {
         cards: vec![timer_card(run, &record, "running")],
@@ -383,14 +389,18 @@ fn set_alarm(slots: &Value, run: &Run) -> Outcome {
             "alarm",
             "That time has already passed",
             "Try a later time, or say \"tomorrow at 7 am\".",
-            "That time has already passed. What time should I set the alarm for?",
+            "That time has passed; what time instead?",
         );
     }
     if at - now > MAX_AHEAD_MS {
         let limit = "I can set alarms up to a year ahead.";
         return warn(run, "alarm", "That's too far away", limit, limit);
     }
-    let record = book(run).schedule(
+    let mut book = book(run);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let record = book.schedule(
         (run.new_id)(),
         TimerKind::Alarm,
         at,
@@ -400,10 +410,11 @@ fn set_alarm(slots: &Value, run: &Run) -> Outcome {
     let Some(record) = record else {
         return run.crashed();
     };
+    drop(book);
     let title = format!("Alarm set for {}", format_clock(record.ends_at, run));
     let mut detail = format!("In {}", format_duration(time_left(&record, run)));
     if slots["repeating"] == true {
-        detail.push_str(". Repeating alarms are not supported yet, so it rings once.");
+        detail.push_str(". Once only.");
     }
     let card = run.status("success", "alarm", &title, Some(&detail));
     run.reply(card, title, 3500)
@@ -476,7 +487,7 @@ fn set_reminder(slots: &Value, run: &Run) -> Outcome {
             "bell",
             "That time has already passed",
             "Try a later time, or say \"tomorrow at 9am\" or \"in 10 minutes\".",
-            "That time has already passed. When should I remind you?",
+            "That time has passed; when instead?",
         );
     }
     if at - now > MAX_AHEAD_MS {
@@ -485,7 +496,11 @@ fn set_reminder(slots: &Value, run: &Run) -> Outcome {
     }
     let text = slots["text"].as_str().unwrap_or_default();
     let label = capitalize(topic(text).unwrap_or(text));
-    let record = book(run).schedule(
+    let mut book = book(run);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let record = book.schedule(
         (run.new_id)(),
         TimerKind::Reminder,
         at,
@@ -495,6 +510,7 @@ fn set_reminder(slots: &Value, run: &Run) -> Outcome {
     let Some(record) = record else {
         return run.crashed();
     };
+    drop(book);
     // "to call mom" for a task, "about the meeting" for a topic.
     let what = match topic(text) {
         Some(_) => text.to_string(),
@@ -503,7 +519,7 @@ fn set_reminder(slots: &Value, run: &Run) -> Outcome {
     let sentence = format!("I'll remind you {} {what}", at_phrase(record.ends_at, run));
     let mut detail = format!("In {}", format_duration(time_left(&record, run)));
     if slots["repeating"] == true {
-        detail.push_str(". I can only set one-time reminders for now.");
+        detail.push_str(". Once only.");
     }
     let card = run.status("success", "bell", &sentence, Some(&detail));
     run.reply(card, sentence, 3000)

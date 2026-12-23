@@ -17,6 +17,7 @@ import {
   looksThroughMine,
 } from '../commands/lib/thisPc';
 import { normalizeInput, readExactly } from '../commands/text';
+import { FOLLOW_UP_WINDOW_MS } from '../commands/productivity/shared';
 import { hasDevanagari } from '../commands/hindi/script';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -527,6 +528,15 @@ export class AssistantService {
     const now = (this.deps.now ?? (() => new Date()))();
     const intent = this.matchOf(text, normalizeUtterance(text), now);
     return intent?.command.id === 'stop' && endsWhatIsGoingOn(text);
+  }
+
+  /**
+   * Whether the last request's command asked something ("What should the note say?") whose answer is still welcome: what is said next is that answer, so the bar keeps words that it would take for noise.
+   */
+  awaitsAnswer(): boolean {
+    const turn = this.turns[this.turns.length - 1];
+    const now = (this.deps.now ?? (() => new Date()))().getTime();
+    return typeof turn?.context?.['awaiting'] === 'string' && now - turn.at <= FOLLOW_UP_WINDOW_MS;
   }
 
   /**
