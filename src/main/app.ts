@@ -1093,6 +1093,8 @@ export function bootstrap(mainDir: string): AppContext {
   assistant.onVisibility((visible) => {
     if (!visible) live.end('hidden');
   });
+  // The listening glow is on the screen that the bar is on, wherever the bar is put or moved.
+  assistant.onPlaced((display) => edgeGlow.follow(display));
   windows.onGone((role) => {
     if (role === 'assistant') live.end('hidden');
     // A page that is gone cannot say that it closed the microphone or that the glow is to go (GU-02). The wake word's page holds only its own.
@@ -1943,7 +1945,7 @@ export function bootstrap(mainDir: string): AppContext {
     const lost = takenNotice(hotkeys.refresh(), () => openers.openSettings('hotkeys'), before);
     if (lost !== null) notifier.notify(lost);
     timers.start();
-    edgeGlow.follow(assistant.reposition());
+    assistant.reposition();
   };
   powerMonitor.on('resume', () => recover('resume'));
   powerMonitor.on('unlock-screen', () => recover('unlock'));
@@ -1954,11 +1956,9 @@ export function bootstrap(mainDir: string): AppContext {
   powerMonitor.on('resume', refreshPower);
   const saverPoll = setInterval(refreshPower, 5 * 60_000);
   saverPoll.unref();
-  // The bar goes to the pointer's screen when the screens change; a glow that is on goes with it.
-  const followScreens = (): void => edgeGlow.follow(assistant.reposition());
-  screen.on('display-added', followScreens);
-  screen.on('display-removed', followScreens);
-  screen.on('display-metrics-changed', followScreens);
+  screen.on('display-added', () => assistant.reposition());
+  screen.on('display-removed', () => assistant.reposition());
+  screen.on('display-metrics-changed', () => assistant.reposition());
   process.on('uncaughtException', (error) =>
     logger.error('Uncaught exception (recovered)', failureForLog(error)),
   );
