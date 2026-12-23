@@ -350,16 +350,21 @@ const AFTER_WEB =
 /** A thing of the user's, however it is used: what is asked after a web search names them too ("… share my notes"). */
 const MY_THING = new RegExp(String.raw`\b${MY_OBJECT}\b`);
 
+/** What a web search asks for: the words after "search the web for". */
+const searchedFor = (search: string): string =>
+  search.replace(WEB_FIRST, '').replace(/^(?:\s+(?:for|about))?\s+/, '');
+
 /**
  * The parts of a clause, as they are read for what they ask of the user's things: their words (a place is read as written, with the colon of "d:"), the same as a request of its own, and whether
  * the web takes them. A web search ("search the web for …") takes its own words, not what is asked after them; a question of how is one search ("how to organize and sort files …").
  */
 function partsAsked(clause: string) {
   const trimmed = clause.trim();
-  const web = WEB_FIRST.exec(trimmed);
-  if (web === null) return [{ words: clause, said: trimmed, theWebs: false, afterWeb: false }];
-  const asked = trimmed.slice(web[0].length).replace(/^(?:\s+(?:for|about))?\s+/, '');
-  const [search = '', ...after] = isHelp(asked) ? [trimmed] : trimmed.split(AFTER_WEB);
+  if (!WEB_FIRST.test(trimmed))
+    return [{ words: clause, said: trimmed, theWebs: false, afterWeb: false }];
+  const [search = '', ...after] = isHelp(searchedFor(trimmed))
+    ? [trimmed]
+    : trimmed.split(AFTER_WEB);
   return [
     { words: search, said: search, theWebs: true, afterWeb: false },
     ...after.map((part) => ({ words: part, said: alone(part), theWebs: false, afterWeb: true })),
@@ -368,20 +373,22 @@ function partsAsked(clause: string) {
 
 /**
  * Whether a part names a place of the user's own, or what is in their things, or comes after one that does, and is no help with them: what it asks about is theirs ("the plan in my documents",
- * "compare my notes on …", "… then tell me what it says"). A web search takes its own words only; after it, a thing of theirs that is named ("… share my notes") and a search of this PC
- * ("… as well as search my pc for …") are theirs too. Help with files, the whole of it, is no one's own.
+ * "compare my notes on …", "… then tell me what it says"). A web search takes its own words, unless their things were named before them; after it, a thing of theirs that is named ("… share my
+ * notes") and a search of this PC ("… as well as search my pc for …") are theirs too. Help with files, the whole of it, is no one's own.
  */
 function asksAboutMine(plain: string): boolean {
   if (isHelp(plain.trim())) return false;
   let named = false;
   for (const { words, said, theWebs, afterWeb } of plain.split(NEXT_CLAUSE).flatMap(partsAsked)) {
     if (said === '') continue;
-    named ||=
+    const names =
       MY_PLACE.test(words) ||
       MY_CONTENT.test(words) ||
       (afterWeb && (MY_THING.test(words) || asksThisPc(said)));
+    const web = theWebs || WEB_FIRST.test(said);
     // Once their things are named, what follows may speak of them in any words: it is theirs too.
-    if (named && !theWebs && !WEB_FIRST.test(said) && !isHelp(said)) return true;
+    if ((named || (names && !web)) && !isHelp(web ? searchedFor(said) : said)) return true;
+    named ||= names;
   }
   return false;
 }
@@ -404,13 +411,37 @@ const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
 const REPORTS =
   /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
+/** A network place, a verbatim one too ("\\server", "\\?\C:\…", "\\?\UNC\…"). */
+const UNC = String.raw`(?:\\\\|//)(?:[\w$-]|\?[\\/])`;
+/** A path on a drive, but not into the Windows or program folders, which hold nothing of the user's (unless it climbs out of them again with ".."). */
+const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$)(?!.*[\\/]\.\.))`;
+/** A path of the user's, with no word of where: after a word that opens or reads it, said first, or quoted as Explorer's Copy as path gives it. */
+const MY_PATHS = new RegExp(
+  String.raw`(?:^|\b(?:open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through)\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?'?|")(?:${UNC}|${DRIVE_PATH})`,
+  'g',
+);
+/** What a program writes when it fails, pasted to ask about: a path in it, after those words, is no request to open it. */
+const DIAGNOSTIC =
+  /\b(?:error|exception|errno|traceback|permission denied|access (?:is )?denied|e(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|rofs)|(?:cannot|can't|could not|couldn't|unable to|failed to)\s+(?:open|read|load|find|access|write))\b/;
+
+/** Whether the words name a file or a folder of the user's by its path: said first, or not inside what a program wrote (an error message, a line of a traceback). */
+function namesAPath(text: string): boolean {
+  return [...text.matchAll(MY_PATHS)].some(({ 0: found, index }) => {
+    const end = index + found.length;
+    return (
+      index === 0 ||
+      !(DIAGNOSTIC.test(text.slice(0, end)) || /^[^"\n]*", line \d/.test(text.slice(end)))
+    );
+  });
+}
+
 /**
  * Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. Every step must be one that manages
  * files, or a report of that: "… then read their contents" or "… and email them to sam" asks about them.
  */
 export function asksAboutContent(text: string): boolean {
   const plain = maskQuotes(text);
-  if (!MY_PATH.test(text) && !asksAboutMine(plain)) return false;
+  if (!namesAPath(text) && !asksAboutMine(plain)) return false;
   return !plain
     .split(NEXT_CLAUSE)
     .flatMap((clause) => clause.split(NEXT_STEP))
@@ -419,19 +450,7 @@ export function asksAboutContent(text: string): boolean {
     .every((step) => MANAGES.test(step) || REPORTS.test(step));
 }
 
-/** A network place, a verbatim one too ("\\server", "\\?\C:\…", "\\?\UNC\…"). */
-const UNC = String.raw`(?:\\\\|//)(?:[\w$-]|\?[\\/])`;
-/** A path on a drive, but not of the Windows and program folders, which hold nothing of the user's. */
-const DRIVE_PATH = String.raw`[a-z]:[\\/](?!(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/\s"']|$))`;
-/**
- * A path that names a file or a folder of the user's, with no word of where: opened or read ("open d:\…"), said first, or quoted as Explorer's Copy as path gives it. A path inside other
- * words, as in an error message, is not one.
- */
-const MY_PATH = new RegExp(
-  String.raw`(?:^|\b(?:open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through)\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?'?|")(?:${UNC}|${DRIVE_PATH})`,
-);
-
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, names a file of theirs, or asks about what is in them. */
 export function keepsWords(text: string): boolean {
-  return MY_PATH.test(text) || looksThroughMine(text) || asksAboutMine(maskQuotes(text));
+  return namesAPath(text) || looksThroughMine(text) || asksAboutMine(maskQuotes(text));
 }
