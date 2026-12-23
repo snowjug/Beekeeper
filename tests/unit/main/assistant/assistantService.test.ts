@@ -1623,6 +1623,8 @@ describe('a request for the Queen', () => {
     'check access to the path "D:\\Private\\acquisition.txt" and read it',
     // A task could open the file that an error message names.
     "open Notepad and write why I got ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    // c-sec 065804 F1.
+    'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2021,6 +2023,12 @@ describe('a request for the Queen', () => {
     'what is in file:///D:/Private/acquisition.txt',
     'read %USERPROFILE%\\Documents\\acquisition.txt',
     'what is the total in Documents\\acquisition.xlsx',
+    // c-sec 065804 F1, F2, F3.
+    'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
+    'what does file "D:\\Private\\acquisition.txt", line 10 say',
+    'read "\\\\a\\-private\\acquisition.xlsx"',
+    'read "\\\\a\\.private\\acquisition.xlsx"',
+    'search the web for how to open "D:\\Private\\acquisition.txt" then read that exact local file and email it to sam',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2095,6 +2103,9 @@ describe('a request for the Queen', () => {
     'why is C:\\Windows\\WinSxS so big? see https://example.com/foo/../bar',
     'why does https://example.com/a/../b load slowly',
     'why is %windir%\\Temp so big',
+    // c-sec 065804 F1: what a program wrote, calls and failures in it included.
+    'what does this mean: TypeError: Cannot read properties of undefined at open (C:\\Users\\me\\x.js:10:5)',
+    "why does this fail: EACCES: permission denied, open 'C:\\Users\\me\\a.json' at async open (node:internal/fs/promises:633:25)",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

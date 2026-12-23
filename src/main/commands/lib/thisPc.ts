@@ -416,7 +416,7 @@ const REPORTS =
   /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
 /** A server's folder or a device, said anywhere: "\\server\…", "\\a\share", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
-const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[\w$]|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[\w$])`;
+const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[\w$.-]*\w|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[\w$.-]*\w)`;
 /**
  * A path on a drive, but not into the Windows or program folders, which hold nothing of the user's: they end at a separator, a quote, the end, or a space after which no folder goes on
  * ("c:\windows so big", not "c:\windows reports\x"), and ".." in the path climbs out of them again.
@@ -440,8 +440,8 @@ const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
 const QUOTED_PATH = String.raw`(?:"[^"]*"|'[^']*')`;
 /**
  * The paths in what a program writes when it fails, pasted to ask about: Node's ("ENOENT: …, open '…'", "Cannot find module …"), .NET's, Python's and PowerShell's missing or refused
- * paths, a traceback's frame, and a line of a stack or a compiler ("(c:\…:10:5)", "c:\…(12,5): error"). Each is a whole record: "check access to the path … and read it" is none. They ask
- * to open nothing; the words around them are read as any others.
+ * paths, a traceback's frame ("File "…", line 3, in …"), and a line of a stack or a compiler ("at run (c:\…:10:5)", "c:\…(12,5): error"). Each is a whole record: "check access to the path
+ * … and read it" is none.
  */
 const DIAGNOSTIC_SPANS = new RegExp(
   [
@@ -450,27 +450,48 @@ const DIAGNOSTIC_SPANS = new RegExp(
     String.raw`\b(?:could not find (?:file|a part of the path)|permission denied:|no such file or directory:)\s+${QUOTED_PATH}`,
     String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
     String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
-    String.raw`\bfile\s+"[^"]*",\s*line\s+\d+`,
-    String.raw`\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
+    String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s|.*\b\w+(?:error|exception):)`,
+    String.raw`(?:\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+)?\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
     String.raw`[a-z]:[\\/][^\s"'()]*(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
 );
+/** Words that ask to do something with a file: not a failure ("cannot read …"), a call ("open(…)", "at open (…)") or a member ("res.send"). */
+const ASKS_TO_DO =
+  /(?<!\b(?:cannot|can't|could not|couldn't|failed to|unable to|not)\s)(?<![\w.])(?:read|open|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete)(?![\w-]|\s*\()/;
 
-/** The words after those of a web search (its own go to the web: "search google for "d:\…" not found"), or all of them. */
-function notTheWebs(text: string): string {
-  if (!WEB_FIRST.test(text)) return text;
+/** A web search's own words and what is asked after them (none, when it is all one), or null when the request is no web search. */
+function webSearch(text: string): { search: string; rest: string } | null {
+  if (!WEB_FIRST.test(text)) return null;
   const masked = maskQuotes(text);
   const ends = [
     ...[NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)),
     text.search(OPENS_A_PATH),
   ].filter((at) => at >= 0);
-  return ends.length === 0 ? '' : text.slice(Math.min(...ends));
+  const cut = ends.length === 0 ? text.length : Math.min(...ends);
+  return { search: text.slice(0, cut), rest: text.slice(cut) };
+}
+
+/**
+ * Whether the words speak of a path of the user's, as `named` reads them. A web search takes its own words ("search google for "d:\…" not found"), unless more that is no help is asked
+ * after it ("… then read that file").
+ */
+function speaksOfAPath(text: string, named: (words: string) => boolean): boolean {
+  const web = webSearch(text);
+  if (web === null) return named(text);
+  const rest = alone(maskQuotes(web.rest));
+  return named(web.rest) || (MY_PATHS.test(web.search) && rest !== '' && !isHelp(rest));
+}
+
+/** A path outside what a program wrote; in words that ask to do something with a file, there too. */
+function pathOutsideOutput(words: string): boolean {
+  const outside = words.replace(DIAGNOSTIC_SPANS, ' ');
+  return MY_PATHS.test(ASKS_TO_DO.test(outside) ? words : outside);
 }
 
 /** Whether the words name a file or a folder of the user's by its path, outside what a program wrote. */
 function namesAPath(text: string): boolean {
-  return MY_PATHS.test(notTheWebs(text).replace(DIAGNOSTIC_SPANS, ' '));
+  return speaksOfAPath(text, pathOutsideOutput);
 }
 
 /**
@@ -480,7 +501,7 @@ function namesAPath(text: string): boolean {
 export function asksAboutContent(text: string): boolean {
   const plain = maskQuotes(text);
   // A task can open a file that it is told of, in an error message too: it asks first for any path.
-  if (!MY_PATHS.test(notTheWebs(text)) && !asksAboutMine(plain)) return false;
+  if (!speaksOfAPath(text, (words) => MY_PATHS.test(words)) && !asksAboutMine(plain)) return false;
   return !plain
     .split(NEXT_CLAUSE)
     .flatMap((clause) => clause.split(NEXT_STEP))
