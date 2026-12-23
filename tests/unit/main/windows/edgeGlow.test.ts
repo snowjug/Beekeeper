@@ -9,13 +9,14 @@ vi.mock('electron', () => ({ nativeTheme: { shouldUseDarkColors: false } }));
 
 const { EdgeGlowController } = await import('@main/windows/edgeGlow');
 
-const display = { bounds: { x: 0, y: 0, width: 800, height: 600 } } as Display;
+const display = { id: 1, bounds: { x: 0, y: 0, width: 800, height: 600 } } as Display;
 
 function setup() {
   let visible = false;
-  let placed: unknown = null;
+  let at: unknown = null;
+  const placed = vi.fn((bounds: unknown) => (at = bounds));
   const win = {
-    setBounds: vi.fn((bounds: unknown) => (placed = bounds)),
+    setBounds: placed,
     setIgnoreMouseEvents: vi.fn(),
     setAlwaysOnTop: vi.fn(),
     showInactive: () => (visible = true),
@@ -25,7 +26,7 @@ function setup() {
   };
   const windows = { ensure: () => win, get: () => win, send: vi.fn() };
   const glow = new EdgeGlowController(windows as unknown as WindowManager);
-  return { glow, visible: () => visible, bounds: () => placed };
+  return { glow, visible: () => visible, bounds: () => at, placed };
 }
 
 describe('the glow put aside for a picture of the screen', () => {
@@ -66,13 +67,16 @@ describe('the glow put aside for a picture of the screen', () => {
     expect(visible()).toBe(true);
   });
 
-  it('follows the bar to another screen when the screens change, also after a picture, and only while it is on', () => {
-    const { glow, visible, bounds } = setup();
-    const other = { bounds: { x: 800, y: 0, width: 800, height: 600 } } as Display;
+  it('follows the bar to another screen, also after a picture, only while it is on and not where it already is', () => {
+    const { glow, visible, bounds, placed } = setup();
+    const other = { id: 2, bounds: { x: 800, y: 0, width: 800, height: 600 } } as Display;
     glow.follow(other);
     expect(visible()).toBe(false);
 
     glow.show(display);
+    placed.mockClear();
+    glow.follow(display);
+    expect(placed).not.toHaveBeenCalled();
     glow.follow(other);
     expect(bounds()).toEqual(other.bounds);
 
