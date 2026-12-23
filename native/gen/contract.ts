@@ -5,6 +5,9 @@
 import { z } from 'zod';
 import modelManifest from '../../src/shared/model-manifest.json';
 import { allCommands, createCommandEngine } from '../../src/main/commands';
+import { timeZonesByName } from '../../src/main/commands/lib/timezones';
+import { kindOfCommand } from '../../src/main/hive/tools/effects';
+import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
 import phrases from './command-phrases.json';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
@@ -66,7 +69,15 @@ function commandCases(): unknown {
   ].sort();
   const read = (text: string, heard: boolean): unknown => {
     const intent = engine.parse(text, { now: new Date(NOW), turns: [], heard });
-    return intent === null ? null : [intent.command.id, intent.slots];
+    if (intent === null) return null;
+    const { id } = intent.command;
+    // Whether Guardian's read-only mode refuses it (`readOnlyRefusal`).
+    const kind = kindOfCommand(id, intent.slots);
+    const changes = !(
+      kind === 'none' ||
+      (kind !== null && ACTION_CATALOG[kind].risk === 'observe')
+    );
+    return [id, intent.slots, changes];
   };
   return {
     now: NOW,
@@ -108,6 +119,8 @@ export default {
     sendsWords,
   })),
   'command-cases': commandCases(),
+  // The places that "what time is it in ..." knows.
+  'time-zones': timeZonesByName(),
   appearance: {
     accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
     assistant: {

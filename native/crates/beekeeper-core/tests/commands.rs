@@ -5,6 +5,7 @@
 
 use std::collections::HashSet;
 
+use beekeeper_core::actions;
 use beekeeper_core::commands::{self, Context, matchers};
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -45,8 +46,11 @@ fn requests_are_read_as_the_app_reads_them() {
                 heard: is_heard,
                 turns: &[],
             };
-            let ours = commands::parse(text, &context)
-                .map_or(Value::Null, |intent| json!([intent.id, intent.slots]));
+            // [command, slots, whether read-only mode refuses it]
+            let ours = commands::parse(text, &context).map_or(Value::Null, |intent| {
+                let changes = actions::changes(intent.id, &intent.slots);
+                json!([intent.id, intent.slots, changes])
+            });
             let app_id = app.get(0).and_then(Value::as_str);
             if let Some(only) = &only {
                 let named = |id: Option<&str>| id.is_some_and(|id| only.iter().any(|o| o == id));
