@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Session, Taken, new_capture};
+use beekeeper_core::studio::{Session, Taken, keep_long, new_capture};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -162,6 +162,10 @@ impl Platform for Fake {
     }
     fn notify(&self, title: &str, body: &str) {
         self.note(format!("notify {title}: {body}"));
+    }
+    fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
+        self.note("copy".into());
+        Ok(())
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -539,6 +543,31 @@ fn new_capture_writes_nothing_once_ended_or_read_only() {
         *fake.log.borrow(),
         ["capture", "save Shot", "remove /pictures/Shot.png"]
     );
+}
+
+#[test]
+fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
+    let fake = Fake::default();
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 2,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // Read-only mode came on while it scrolled.
+    let kept = keep_long(&settings, &fake, "Long", &picture, &|| true);
+    assert_eq!((kept.saved, kept.unsaved), (None, false));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // Or while it was saved.
+    let after_the_save = || !fake.log.borrow().is_empty();
+    let kept = keep_long(&settings, &fake, "Long", &picture, &after_the_save);
+    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    assert_eq!(*fake.log.borrow(), ["save Long"]);
+
+    fake.log.borrow_mut().clear();
+    keep_long(&settings, &fake, "Long", &picture, &|| false);
+    assert_eq!(*fake.log.borrow(), ["save Long", "copy"]);
 }
 
 #[test]

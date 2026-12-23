@@ -1865,7 +1865,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
   window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
   editor) or one that a rule says "never", is refused while "Black out sensitive programs" or read-only mode is on, and
-  Esc, "stop", a key, a mouse button or moving the mouse ends it.
+  Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends it
+  too: what was scrolled is only shown, neither saved nor copied.
 - Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
   closed or changed for it, and a helper that runs for it is ended. A force close that you said yes to runs until Esc,
   "stop" or its Cancel; a newer request does not end it.

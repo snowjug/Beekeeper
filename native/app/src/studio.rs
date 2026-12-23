@@ -10,7 +10,7 @@ use beekeeper_core::bar::{HideReason, Rect, pick_screen};
 use beekeeper_core::scroll::engine::ScrollEnd;
 use beekeeper_core::scroll::service::{Outcome, Target, capture, under};
 use beekeeper_core::security::own_page;
-use beekeeper_core::studio::{Session, Taken, new_capture, result};
+use beekeeper_core::studio::{Session, Taken, keep_long, new_capture, result};
 use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
@@ -393,29 +393,17 @@ fn scroll(app: &AppHandle, input: &Value) -> Value {
 
 /// The long picture of a scroll capture, saved and copied as the settings say.
 fn open_long(app: &AppHandle, picture: &Picture, settings: &Value) {
-    let saved = if settings["capture"]["autoSave"] == false {
-        None
-    } else {
-        let stem = Local::now()
-            .format("Screenshot %Y-%m-%d %H-%M-%S")
-            .to_string();
-        match app
-            .state::<SystemPlatform>()
-            .save_picture(&stem, &picture.png)
-        {
-            Ok(path) => Some(path),
-            Err(_) => {
-                desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
-                None
-            }
-        }
-    };
-    if settings["capture"]["autoCopy"] == true
-        && let Err(error) = app.state::<SystemPlatform>().copy_image(&picture.png)
-    {
-        eprintln!("The long picture could not be copied: {}", error.message);
+    let stem = Local::now()
+        .format("Screenshot %Y-%m-%d %H-%M-%S")
+        .to_string();
+    let platform = app.state::<SystemPlatform>();
+    let kept = keep_long(settings, platform.inner(), &stem, picture, &|| {
+        app.state::<Shell>().read_only()
+    });
+    if kept.unsaved {
+        desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
     }
-    if let Err(error) = open(app, picture, saved, None) {
+    if let Err(error) = open(app, picture, kept.saved, None) {
         eprintln!("The preview could not be opened: {error}");
     }
 }
