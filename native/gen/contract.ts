@@ -9,6 +9,8 @@ import { decideLaunch } from '../../src/main/commands/apps-web/open-app';
 import { KNOWN_SITES } from '../../src/main/commands/apps-web/sites';
 import { calculateCommand } from '../../src/main/commands/info/calculate';
 import { convertCommand } from '../../src/main/commands/info/convert';
+import { analyzeAudio } from '../../src/main/dictation/audio';
+import { postProcess } from '../../src/main/dictation/postProcess';
 import { keepsSaid } from '../../src/main/commands/lib/thisPc';
 import { timeZonesByName } from '../../src/main/commands/lib/timezones';
 import { UNITS } from '../../src/main/commands/lib/units';
@@ -33,6 +35,7 @@ import keepsPhrases from './keeps-phrases.json';
 import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
 import { PROCESS_CASE_QUERIES, PROCESS_CASE_WINDOWS } from './process-cases';
 import { CALC_SENTENCES, CALC_SOURCES, CONVERSIONS } from './calc-cases';
+import { DICTATION_SENTENCES } from './dictation-cases';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
@@ -249,6 +252,45 @@ function speechCases(): unknown {
   };
 }
 
+/** What dictation makes of what Whisper heard, and of a recording. */
+function dictationCases(): unknown {
+  const clips = {
+    loud: { durationMs: 3000, voicedMs: 2000, peakRms: 0.2 },
+    short: { durationMs: 500, voicedMs: 200, peakRms: 0.2 },
+    faint: { durationMs: 3000, voicedMs: 2000, peakRms: 0.001 },
+  };
+  const recordings: [number, number][][] = [
+    [],
+    [[1, 0]],
+    [
+      [1, 0.002],
+      [0.6, 0.2],
+      [0.3, 0.002],
+      [0.4, 0.05],
+    ],
+    [
+      [0.5, 0.008],
+      [0.5, 0.02],
+      [0.5, 0.03],
+      [0.005, 0.5],
+    ],
+    [[0.03, 0.1]],
+  ];
+  return {
+    clips,
+    text: DICTATION_SENTENCES.map((raw) => [
+      raw,
+      postProcess(raw, { spokenPunctuation: true }),
+      postProcess(raw, { spokenPunctuation: false }),
+      ...Object.values(clips).map((audio) => postProcess(raw, { spokenPunctuation: true, audio })),
+    ]),
+    audio: recordings.map((stretches) => ({
+      stretches,
+      facts: analyzeAudio(signal(stretches, 16_000)),
+    })),
+  };
+}
+
 /** What calculate and convert answer: their cards and words, to sentences and to slots given as they are. */
 async function calcCases(): Promise<unknown> {
   const engine = createCommandEngine({ modules: allCommands });
@@ -327,6 +369,7 @@ export default {
     maxTranscribeSeconds: MAX_TRANSCRIBE_SECONDS,
   },
   'speech-cases': speechCases(),
+  'dictation-cases': dictationCases(),
   'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
     id,
     number,

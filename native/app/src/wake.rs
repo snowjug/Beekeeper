@@ -1,5 +1,5 @@
 //! The wake word: the microphone, on its own thread, is heard by the listener, and a wake shows the bar. It listens only
-//! while the settings allow it, and lets the microphone go as soon as they no longer do.
+//! while the settings allow it and the bar is closed, and lets the microphone go as soon as they no longer do.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -17,6 +17,7 @@ use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::dictation;
 use crate::shell;
 
 /// How long after the microphone failed it is asked for again.
@@ -108,6 +109,9 @@ fn listen(
 ) -> Result<(), Box<dyn Error>> {
     let model = model(app, electron_data)?;
     let mut listener = WakeListener::new(model, phrase).ok_or("the wake phrase is not valid")?;
+    // While the bar is open its page has the microphone (and a dictation has it too), and what is said there is not a
+    // wake word.
+    let paused = || shell::visible(app) || app.state::<dictation::State>().paused();
     listener.listen_until(
         || {
             let (sender, receiver) = sync_channel(WAITING);
@@ -126,6 +130,7 @@ fn listen(
             Ok((receiver, rate, microphone))
         },
         stop,
+        &paused,
         RETRY,
         |told| match told {
             Listening::Woke => {

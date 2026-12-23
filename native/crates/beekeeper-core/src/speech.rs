@@ -7,6 +7,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
+use serde_json::Value;
 
 /// The sample rate that Whisper hears.
 pub const WHISPER_SAMPLE_RATE: u32 = 16_000;
@@ -151,6 +152,62 @@ pub fn trim_silence(samples: &[f32], rate: u32) -> &[f32] {
 /// The length of so many samples in milliseconds.
 pub fn duration_ms(samples: usize, rate: u32) -> u64 {
     (samples as f64 / f64::from(rate) * 1000.0).round() as u64
+}
+
+/// The longest text that one `speech:synthesize` takes, as its contract.
+const MAX_TEXT: usize = 4000;
+
+/// A page's `speech:synthesize`.
+#[derive(Debug, PartialEq)]
+pub struct SpeakRequest {
+    pub text: String,
+    /// `auto`, `en` or `hi`.
+    pub lang: &'static str,
+    /// Another voice or speed than the settings'.
+    pub voice: Option<String>,
+    pub speed: Option<f32>,
+}
+
+/// `auto` (also when none is given), `en` or `hi`; `None` for anything else.
+pub fn language(value: Option<&Value>) -> Option<&'static str> {
+    match value {
+        None => Some("auto"),
+        Some(value) => ["auto", "en", "hi"]
+            .into_iter()
+            .find(|language| value.as_str() == Some(*language)),
+    }
+}
+
+/// The request of a page, held to the contract of src/shared/ipc/areas/speech.contract.ts.
+pub fn speak_request(input: &Value) -> Option<SpeakRequest> {
+    let text = input["text"]
+        .as_str()
+        .filter(|text| (1..=MAX_TEXT).contains(&text.encode_utf16().count()))?;
+    let voice = match input.get("voice") {
+        None => None,
+        Some(id) => Some(
+            id.as_str()
+                .filter(|id| DATA.voices.iter().any(|voice| voice.id == *id))?
+                .to_string(),
+        ),
+    };
+    let speed = match input.get("speed") {
+        None => None,
+        Some(speed) => Some(speed.as_f64().filter(|speed| (0.5..=2.0).contains(speed))? as f32),
+    };
+    Some(SpeakRequest {
+        text: text.to_string(),
+        lang: language(input.get("lang"))?,
+        voice,
+        speed,
+    })
+}
+
+/// A page's recording: little-endian 32-bit floats at 16 kHz, of a length that is heard.
+pub fn recording(bytes: &[u8]) -> Option<Vec<f32>> {
+    let (samples, rest) = bytes.as_chunks::<4>();
+    (rest.is_empty() && hearable(samples.len()))
+        .then(|| samples.iter().map(|s| f32::from_le_bytes(*s)).collect())
 }
 
 /// `hi` when there are Devanagari words and at least as many as Latin ones, else `en`.

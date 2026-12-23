@@ -441,6 +441,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "volume" => system::volume(slots, run),
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
+        "dictate" => system::dictate(run),
         "stop" => {
             run.ticket.stop_all();
             lock(run.confirms).cancel(None);

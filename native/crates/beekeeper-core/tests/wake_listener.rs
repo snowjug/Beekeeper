@@ -246,6 +246,7 @@ fn listening_ends_as_soon_as_the_settings_no_longer_allow_it() {
                 Ok((receive, RATE, Mic(Rc::clone(&released))))
             },
             &stop,
+            &|| false,
             Duration::ZERO,
             |what| {
                 told.push(what);
@@ -268,11 +269,49 @@ fn listening_ends_as_soon_as_the_settings_no_longer_allow_it() {
                 Err("no microphone".to_string())
             },
             &stop,
+            &|| false,
             Duration::from_secs(60),
             |_| stop.store(true, Ordering::Release),
         )
         .unwrap();
     assert_eq!(asked, 1);
+}
+
+#[test]
+fn the_microphone_is_let_go_while_paused_and_asked_for_again_after() {
+    let fake = Fake::default();
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    let stop = AtomicBool::new(false);
+    let released = Rc::new(Cell::new(0));
+    // Kept, so that the audio's channel stays open.
+    let senders = RefCell::new(Vec::new());
+    let looked = Cell::new(0);
+    listener
+        .listen_until(
+            || {
+                let (send, receive) = sync_channel(8);
+                send.send(Audio::Chunk(loud())).unwrap();
+                senders.borrow_mut().push(send);
+                if senders.borrow().len() == 2 {
+                    stop.store(true, Ordering::Release);
+                }
+                Ok((receive, RATE, Mic(Rc::clone(&released))))
+            },
+            &stop,
+            // Paused at first, then not, then paused while it listens, then not.
+            &|| {
+                looked.set(looked.get() + 1);
+                if looked.get() == 100 {
+                    stop.store(true, Ordering::Release);
+                }
+                matches!(looked.get(), 1 | 2 | 6..=8)
+            },
+            Duration::from_secs(60),
+            |_| {},
+        )
+        .unwrap();
+    // Opened, let go for the pause, and opened again at once (not after the retry time).
+    assert_eq!((senders.borrow().len(), released.get()), (2, 2));
 }
 
 #[test]
