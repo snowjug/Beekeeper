@@ -67,12 +67,14 @@ export function SpendingCard() {
   return (
     <SettingsGroup
       title="Spending and usage"
-      footer="Only counts are kept, on this PC: never what you asked or what the model answered. The cost is an estimate from the prices you entered; what the provider charges is what counts."
+      footer="Costs are estimates."
+      more="Only counts are kept, on this PC: never what you asked or what the model answered. The cost is an estimate from the prices you entered; what the provider charges is what counts."
     >
       <SettingRow
         stacked
         label="Monthly limit (US dollars)"
-        description="Once the estimate for the month reaches this amount, cloud models are not asked until next month. Leave it empty for no limit; 0 stops every cloud model. Models on this PC cost nothing and are always asked."
+        description="Empty: no limit. 0: no cloud models."
+        more="Once the estimate for the month reaches this amount, cloud models are not asked until next month. Leave it empty for no limit; 0 stops every cloud model. Models on this PC cost nothing and are always asked."
         below={
           note === null && unpriced.length === 0 ? undefined : (
             <div className="flex flex-col gap-2">

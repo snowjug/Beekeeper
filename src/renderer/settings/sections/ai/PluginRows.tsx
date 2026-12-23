@@ -80,7 +80,8 @@ export function PluginRows() {
     <>
       <ToggleRow
         label="Let tasks use plug-ins"
-        description="A plug-in adds tools that ask a website for an answer, such as the weather or an exchange rate. It is a list of addresses in a file, and no program of it runs. You approve each one here first, in a window of Windows that shows all of it, and you are asked about each request, with the whole address, before it is sent. What a site answers is read as data. Off, no task uses one."
+        description="Tools that ask websites. You approve each one."
+        more="A plug-in adds tools that ask a website for an answer, such as the weather or an exchange rate. It is a list of addresses in a file, and no program of it runs. You approve each one here first, in a window of Windows that shows all of it, and you are asked about each request, with the whole address, before it is sent. What a site answers is read as data. Off, no task uses one."
         checked={on}
         onChange={plugins.change}
         below={
@@ -116,10 +117,13 @@ export function PluginRows() {
             description={
               <>
                 <span className="[overflow-wrap:anywhere]">{list.folder}</span>
-                {list.plugins.length === 0
-                  ? ' It holds no plug-in: each is a folder of its own with a plugin.json in it.'
-                  : null}
+                {list.plugins.length === 0 ? ' No plug-ins in it yet.' : null}
               </>
+            }
+            more={
+              list.plugins.length === 0
+                ? 'It holds no plug-in: each is a folder of its own with a plugin.json in it.'
+                : undefined
             }
           >
             <div className="flex gap-2">

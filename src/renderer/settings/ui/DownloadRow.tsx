@@ -18,6 +18,8 @@ const PRIMARY_LABEL = {
 export interface DownloadRowProps {
   title: string;
   description: ReactNode;
+  /** The rest of the description, behind "More". */
+  more?: ReactNode;
   badge?: ReactNode;
   /** Present when the row is one option of a radio group. */
   choice?: ChoiceControl;
@@ -64,6 +66,7 @@ function useAction(): [boolean, (task: () => Promise<void>) => void] {
 export function DownloadRow({
   title,
   description,
+  more,
   badge,
   choice,
   summary,
@@ -134,6 +137,7 @@ export function DownloadRow({
           <span className="mt-1 block tabular-nums">{detail}</span>
         </>
       }
+      more={more}
       badge={badge}
       status={status}
       choice={choice}
