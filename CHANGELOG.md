@@ -9,14 +9,14 @@ All notable changes to Beekeeper are documented here. The format follows
 ### Added
 
 - **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
-  shortcut, the tray, the bar, the wake word and the first typed commands (time, weather, volume, brightness, timers,
-  alarms, reminders, notes, opening and closing apps, and websites). Much is not ported yet, and the installer still ships the app as before; what works and
-  what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a
-  person.
+  shortcut, the tray, the bar, the wake word and the first typed commands (time, weather, calculations, unit
+  conversions, volume, brightness, media keys, timers, alarms, reminders, notes, opening, closing and switching apps,
+  and websites). Much is not ported yet, and the installer still ships the app as before; what works and what does not
+  is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
   you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
   heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
-  an end-to-end check with Edge and Notepad on a Windows runner of GitHub; see SC-01 and SC-02 in `docs/WINDOWS-VERIFICATION.md`.
+  an end-to-end check with Edge and Notepad on a Windows runner of GitHub; not tried by hand. See SC-01 and SC-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
   `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, and an end-to-end check of the built app passes on a Windows runner; not tried by hand.

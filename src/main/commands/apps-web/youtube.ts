@@ -1,7 +1,7 @@
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
-import { browserFailure, MORE_STEPS, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, spoken, tidyQuery } from './cards';
 
 export interface YouTubeSlots {
   query: string;
@@ -24,6 +24,9 @@ const PATTERNS: readonly RegExp[] = [
 /** "open youtube and search for cats", "go to youtube and play despacito". */
 const OPEN_THEN =
   /^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$/;
+/** "open chrome and search cats on youtube": the browser is only where YouTube is searched. */
+const BROWSER_PREFIX =
+  /^(?:open|go\s+to|launch|start)\s+(?:google(?:\s+chrome)?|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)/;
 const FILLER = /^(?:some|a|an|the|any)\s+/;
 
 export const youtubeCommand = defineCommand<YouTubeSlots>({
@@ -42,10 +45,12 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
   ],
 
   match(input) {
-    const opened = OPEN_THEN.exec(input.text)?.[1];
-    if (opened !== undefined && MORE_STEPS.test(opened)) return null;
+    const text = input.text.replace(BROWSER_PREFIX, '');
+    const opened = OPEN_THEN.exec(text)?.[1];
+    // Another step after what was opened or searched in a browser is not only a search.
+    if (goesOn(opened ?? (text === input.text ? '' : text))) return null;
     for (const pattern of [OPEN_THEN, ...PATTERNS]) {
-      const found = pattern.exec(input.text)?.[1];
+      const found = pattern.exec(text)?.[1];
       if (found === undefined) continue;
       const query = tidyQuery(found.replace(FILLER, ''));
       if (query !== '') return { slots: { query }, score: 0.95 };

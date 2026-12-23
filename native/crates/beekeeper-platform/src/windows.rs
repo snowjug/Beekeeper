@@ -1,21 +1,33 @@
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::actions::{Battery, ErrorKind, MediaAction, MediaOutcome, SystemError, Volume};
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
 };
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
+    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
+    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
+    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_SYSCOMMAND,
+};
 
 use crate::process::{run, spawn};
-use crate::{SystemPlatform, apps, powershell};
+use crate::{Front, SystemPlatform, apps, powershell};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -194,6 +206,195 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
             format!("Windows could not start {}.", app.name),
         ))
     }
+}
+
+/// Play and pause ask the media session (`media-session.ps1`), as their key only toggles; stop, next and previous are
+/// the media keys, which go to the player that has the session.
+pub(crate) fn control_media(
+    platform: &SystemPlatform,
+    action: MediaAction,
+) -> Result<MediaOutcome, SystemError> {
+    let key = match action {
+        MediaAction::Play | MediaAction::Pause => {
+            let wanted = if action == MediaAction::Play {
+                "play"
+            } else {
+                "pause"
+            };
+            let data = helper(&platform.data_dir, "media-session", &["-Action", wanted])?;
+            return Ok(if data["done"] == true {
+                MediaOutcome::Done
+            } else if data["reason"] == "none" {
+                MediaOutcome::Nothing
+            } else {
+                MediaOutcome::Refused
+            });
+        }
+        MediaAction::Stop => VK_MEDIA_STOP,
+        MediaAction::Next => VK_MEDIA_NEXT_TRACK,
+        MediaAction::Previous => VK_MEDIA_PREV_TRACK,
+    };
+    let event = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let events = [
+        event(KEYEVENTF_EXTENDEDKEY),
+        event(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+    ];
+    let size = size_of::<INPUT>() as i32;
+    // SAFETY: two events of this size.
+    let sent = unsafe { SendInput(2, events.as_ptr(), size) };
+    if sent == 2 {
+        return Ok(MediaOutcome::Done);
+    }
+    // A key that went down is let go of, so that no key is left pressed.
+    if sent == 1 {
+        // SAFETY: one event of this size.
+        unsafe { SendInput(1, &events[1], size) };
+    }
+    Err(SystemError::new(
+        ErrorKind::Failed,
+        "Windows did not take the key.",
+    ))
+}
+
+fn owner_pid(window: HWND) -> u32 {
+    let mut pid = 0;
+    // SAFETY: a window handle (a gone one gives 0) and a place for the id.
+    unsafe { GetWindowThreadProcessId(window, &mut pid) };
+    pid
+}
+
+/// The name of a process's program, without ".exe".
+fn process_name(pid: u32) -> Option<String> {
+    // SAFETY: asks only for what any user may know of a process.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return None;
+    }
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the buffer and its length; the handle is open.
+    let read = unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) };
+    // SAFETY: opened above, closed once.
+    unsafe { CloseHandle(process) };
+    if read == 0 {
+        return None;
+    }
+    let path = String::from_utf16_lossy(path.get(..length as usize)?);
+    Some(Path::new(&path).file_stem()?.to_string_lossy().into_owned())
+}
+
+/// The window that has the keys, unless it is ours, the desktop or the taskbar.
+pub(crate) fn front_window() -> Option<Front> {
+    // SAFETY: no arguments.
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return None;
+    }
+    let pid = owner_pid(window);
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    let mut class = [0u16; 64];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+    let class = String::from_utf16_lossy(class.get(..usize::try_from(length).ok()?)?);
+    if [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+    ]
+    .contains(&class.as_str())
+    {
+        return None;
+    }
+    Some(Front {
+        id: window as u64,
+        pid,
+        name: process_name(pid).unwrap_or_else(|| "it".to_string()),
+    })
+}
+
+/// Posts the window what its close button posts.
+pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {
+    let window = front.id as usize as HWND;
+    // SAFETY: a handle that may be gone, which these answer.
+    if unsafe { IsWindow(window) } == 0 || owner_pid(window) != front.pid {
+        return Err(SystemError::new(
+            ErrorKind::NotFound,
+            "That window is gone.",
+        ));
+    }
+    // SAFETY: a message without pointers.
+    if unsafe { PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE as usize, 0) } == 0 {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            "Windows did not allow it.",
+        ));
+    }
+    Ok(())
+}
+
+struct WindowOf {
+    pid: u32,
+    window: HWND,
+}
+
+/// Stops at the first window of the program that a user sees: shown (a minimized one too), owned by none, titled.
+unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
+    // SAFETY: `search` is the `WindowOf` that `activate` passes, which outlives the enumeration.
+    let search = unsafe { &mut *(search as *mut WindowOf) };
+    // SAFETY: the handle that the enumeration gives.
+    let seen = unsafe {
+        IsWindowVisible(window) != 0
+            && GetWindow(window, GW_OWNER).is_null()
+            && GetWindowTextLengthW(window) > 0
+    };
+    if seen && owner_pid(window) == search.pid {
+        search.window = window;
+        return 0;
+    }
+    1
+}
+
+pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(), SystemError> {
+    let mut search = WindowOf {
+        pid: program.pid,
+        window: std::ptr::null_mut(),
+    };
+    // SAFETY: the callback reads and writes `search` only during this call.
+    unsafe { EnumWindows(Some(window_of), &mut search as *mut WindowOf as LPARAM) };
+    if search.window.is_null() {
+        return Err(SystemError::new(
+            ErrorKind::NotFound,
+            "That window is gone.",
+        ));
+    }
+    // SAFETY: a window handle, which these answer even when it is gone. The bar has the keys, so it may give them away.
+    let front = unsafe {
+        if IsIconic(search.window) != 0 {
+            ShowWindow(search.window, SW_RESTORE);
+        }
+        SetForegroundWindow(search.window)
+    };
+    if front == 0 {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            "Windows did not allow it.",
+        ));
+    }
+    Ok(())
 }
 
 /// The windows that a user can close, by their program (`windows.ps1`).

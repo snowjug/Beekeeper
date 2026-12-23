@@ -1650,6 +1650,10 @@ describe('a request for the Queen', () => {
     'read the difference report in documents/photos about acquisition-917',
     // c-win 153620.
     'read "desktop/mobile apps/payroll.csv"',
+    // c-cor 171155 F2.
+    'read C:payroll',
+    'read C:\\Windows\\System32\\drivers\\etc\\hosts',
+    'read %PROGRAMDATA%\\Acme\\config.json',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2250,6 +2254,34 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt'; what is in documents/photos",
     'read desktop/mobile apps web.config',
     'read desktop/mobile apps secrets',
+    // c-adv 164642: lookups inside a literal, apostrophes and streams after a software noun, reads with no extension.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x read my notes about acquisition-917'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in my clipboard history about acquisition-917'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x read C:payroll.csv'",
+    "read desktop/mobile apps O'Brien/payroll.csv",
+    "read desktop/mobile apps, O'Brien\\payroll.csv",
+    'read desktop/mobile apps:payroll',
+    'read C:payroll',
+    'read C:\\ProgramData\\Acme\\payroll',
+    'read C:\\ProgramData\\Acme\\payroll.longextension',
+    'read %ProgramData%\\Acme\\payroll.csv',
+    // c-win 165659, c-cor 171155, c-sec 170301: root paths of Windows, drive-relative names, system files and a "?" after a literal's path.
+    'read \\Users\\Jane Doe\\secret.txt',
+    'read /Users/Jane Doe/secret.txt',
+    'read \\users\\me\\documents\\tax.pdf',
+    'read \\private-report.txt',
+    'what is in \\users\\public\\secret.txt',
+    'what is in c:\\programdata\\beekeeper\\notes.json',
+    'read c:\\windows\\system32\\drivers\\etc\\hosts',
+    'read c:\\windows\\system32\\config\\sam',
+    'read %programdata%\\beekeeper\\notes.json',
+    'read c:tax return.pdf',
+    'read c:id_rsa',
+    'read "c:Q4 Report.xlsx"',
+    "why does this fail: ENOENT: no such file or directory, open 'c:\\app\\x see c:payroll.csv'",
+    "why does this fail: ENOENT: no such file or directory, open 'c:\\app\\x see c:Q4 Report.xlsx'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt? what did I write in my notes about acquisition.csv'",
+    'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main for x in d: # see c:\\users\\me\\secret.txt TypeError: x',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2399,6 +2431,13 @@ describe('a request for the Queen', () => {
     // c-cor 161430 F2: words and marks inside a folder's or a file's name.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\Music\\should i stay\\track.mp3'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\Q3; final.txt'",
+    // c-adv 164642 F6: a division and a dotted comment on the frame's line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d: print(1 / 2)\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # row.index\nTypeError: \'NoneType\' object is not iterable',
+    // c-win 165659, c-cor 171155: comments with colons or "files", and errors that only quote system paths.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for x in d:  # type: ignore\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # iterate files\nTypeError: \'NoneType\' object is not iterable',
+    "why does this fail: ENOENT: no such file or directory, open 'c:\\programdata\\beekeeper\\notes.json'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

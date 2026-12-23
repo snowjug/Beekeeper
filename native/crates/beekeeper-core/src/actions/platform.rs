@@ -100,6 +100,29 @@ pub trait Platform {
             "Apps can't be listed here yet.",
         ))
     }
+    /// Plays, pauses, stops or skips what plays.
+    fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Media controls aren't here yet.",
+        ))
+    }
+    /// Notes the window that has the keys, before the bar takes them: "this window" is it.
+    fn note_front(&self) {}
+    /// Asks the noted window to close, as its close button does: its program's name. The error says why not.
+    fn close_noted(&self) -> Result<String, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "I cannot close windows here yet.",
+        ))
+    }
+    /// Brings a window of the program to the front, a minimized one too.
+    fn activate(&self, _program: &RunningProcess) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "I cannot switch windows here yet.",
+        ))
+    }
     /// Opens an app of `installed_apps`.
     fn launch_app(&self, _app: &InstalledApp) -> Result<(), SystemError> {
         Err(SystemError::new(
@@ -107,4 +130,22 @@ pub trait Platform {
             "Apps can't be opened here yet.",
         ))
     }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaAction {
+    Play,
+    Pause,
+    Stop,
+    Next,
+    Previous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaOutcome {
+    Done,
+    /// Nothing plays.
+    Nothing,
+    /// The player did not take it.
+    Refused,
 }

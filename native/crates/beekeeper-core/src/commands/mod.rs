@@ -5,6 +5,7 @@
 //! The parity test (tests/commands.rs) holds the matchers to the TypeScript engine on thousands of sentences: a matcher
 //! gives the app's slots for the sentences that the app reads as its command, and nothing for any other.
 
+pub mod assistant;
 pub mod datetime;
 pub mod info;
 pub mod normalize;
@@ -12,6 +13,7 @@ pub mod productivity;
 pub mod system;
 pub mod this_pc;
 pub mod time;
+pub mod tools;
 pub mod web;
 pub mod words;
 
@@ -90,6 +92,8 @@ pub fn matchers() -> impl Iterator<Item = (&'static str, Matcher)> {
         info::MATCHERS,
         productivity::MATCHERS,
         system::MATCHERS,
+        assistant::MATCHERS,
+        tools::MATCHERS,
     ]
     .into_iter()
     .flatten()
@@ -140,15 +144,30 @@ pub fn warm_up() {
         "take a note buy milk",
         "weather in london",
         "tell me something",
+        "what is 2 plus 2",
+        "convert 5 km to miles",
+        "add \"x\" to the start of the names of my files in downloads",
     ] {
         parse(text, &context);
     }
 }
 
+/// The command whose question waits for words, if one does.
+fn asking<'a>(context: &'a Context) -> Option<&'a str> {
+    let turn = context.turns.last()?;
+    turn.context.get("awaiting")?;
+    turn.command_id.as_deref()
+}
+
 /// The command of a request, or None (the fallback's).
 pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     let input = normalize::normalize(text);
-    if input.text.is_empty() {
+    // Words that are only politeness ("okay", "thank you") are no command, but they may be the words that a command asked
+    // for: it alone is given them.
+    let answering = (input.text.is_empty() && !input.raw.trim().is_empty())
+        .then(|| asking(context))
+        .flatten();
+    if input.text.is_empty() && answering.is_none() {
         return None;
     }
     if let Some(found) = web::apps::offered_choice(&input, context) {
@@ -164,6 +183,9 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     words::exactly(context.heard, || {
         let mut best: Option<(&'static str, Found, i32, u32)> = None;
         for (id, matcher) in matchers() {
+            if answering.is_some_and(|asked| asked != id) {
+                continue;
+            }
             let Some(entry) = REGISTRY.iter().find(|entry| entry.id == id) else {
                 continue;
             };

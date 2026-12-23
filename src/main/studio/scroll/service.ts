@@ -89,6 +89,10 @@ function intersect(a: PixelRect, b: PixelRect): PixelRect | null {
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
+/** Whether two looks saw the same window: its handle alone may be given to another program's once it closes. */
+const same = (a: ScrollTarget, b: ScrollTarget): boolean =>
+  a.id === b.id && a.pid === b.pid && a.app === b.app;
+
 /** The window that a picture of the screen shows on top: the one in front, else the topmost one that is big enough. */
 export function pickTarget(
   windows: readonly ProbedWindow[],
@@ -115,12 +119,12 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
    */
   const survey = async (
     pause: (ms: number) => Promise<void>,
-    expected?: string,
+    expected?: ScrollTarget,
   ): Promise<readonly ProbedWindow[] | null> => {
     for (let look = 1; ; look += 1) {
       const list = await visible();
       const whole =
-        list !== null && (expected === undefined || list.some((window) => window.id === expected));
+        list !== null && (expected === undefined || list.some((window) => same(window, expected)));
       if (whole || look === LOOKS) return list;
       await pause(LOOK_AGAIN_MS);
     }
@@ -168,21 +172,20 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
 
     // The preview was hidden just now: a moment for it to leave the screen.
     await wait(SETTLE_MS);
-    const [grabber, windows] = await Promise.all([deps.grabber(), survey(wait, wanted.id)]);
+    const [grabber, windows] = await Promise.all([deps.grabber(), survey(wait, wanted)]);
     if (stopped()) return { status: 'stopped' };
     if (!grabber || !windows) return { status: 'unavailable' };
     // Only the window of the picture: another one that has its place (or its handle) now is not what was asked for.
     const target = pickTarget(
-      windows.filter(
-        (window) =>
-          window.id === wanted.id && window.pid === wanted.pid && window.app === wanted.app,
-      ),
+      windows.filter((window) => same(window, wanted)),
       deps.physical(display),
       wanted.id,
     );
     if (!target) return { status: 'nothing' };
     const { window, area } = target;
     if (excluded(window)) return { status: 'not-allowed' };
+    const isTarget = (other: ProbedWindow | null): other is ProbedWindow =>
+      other !== null && same(other, window);
 
     let before = windows;
     /** A picture of the area, with the programs that are never touched blacked out while Guardian says so. */
@@ -194,7 +197,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
         const after = await visible();
         // A walk that failed, or ended above the window that is scrolled, does not tell what this picture shows: it is
         // thrown away and taken again, never checked by a later walk.
-        if (after?.some((each) => each.id === window.id)) {
+        if (after?.some(isTarget)) {
           const parts = [
             ...excludedParts(before, rect, excluded),
             ...excludedParts(after, rect, excluded),
@@ -208,11 +211,6 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
         await wait(LOOK_AGAIN_MS);
       }
     };
-    const isTarget = (other: ProbedWindow | null): other is ProbedWindow =>
-      other !== null &&
-      other.id === window.id &&
-      other.pid === window.pid &&
-      other.app === window.app;
     /** The wheel goes to the window under the pointer or, on a PC set up so, to the one in front: both must be it. */
     const reachesNow = async (point: Point): Promise<boolean> => {
       const [list, front] = await Promise.all([
@@ -290,9 +288,9 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     // Loaded before it is asked for, so that a key pressed as a scroll capture starts is not missed.
     void deps.mouse();
     const front = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
-    const windows = await survey(sleep, front?.id);
+    const windows = await survey(sleep, front ?? undefined);
     // Without the window in front among them, another one must not be taken for it.
-    if (!windows || (front && !windows.some((window) => window.id === front.id))) return null;
+    if (!windows || (front && !windows.some((window) => same(window, front)))) return null;
     const window = pickTarget(windows, deps.physical(display), front?.id)?.window;
     return window ? { id: window.id, pid: window.pid, app: window.app } : null;
   };
