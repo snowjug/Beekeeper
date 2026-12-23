@@ -1,5 +1,5 @@
 import type { CommandResult } from '@shared/cards';
-import { matchLeadingVerb, readsExactly } from '../text';
+import { matchLeadingVerb, normalizeInput, readsExactly } from '../text';
 import { findClockTime, formatClock, formatDuration } from '../timeparse';
 import {
   defineCommand,
@@ -10,6 +10,7 @@ import {
 } from '../types';
 import {
   ALARM_NOUN,
+  atPhrase,
   cancelResult,
   isExactNoun,
   listResult,
@@ -32,6 +33,10 @@ const MAX_ALARM_MS = 366 * 24 * 60 * 60 * 1000;
 /** `day` remembers "tomorrow" from "set an alarm for tomorrow" while the time is asked for. */
 type AlarmSlots =
   ManageIntent | { at: number; repeating?: true } | { problem: 'missing-time'; day?: string };
+
+/** An alarm that rang chimed once: "stop the alarm" and "snooze" ask for nothing that is left to do. */
+const QUIET =
+  /^(?:(?:stop|silence|dismiss|shut off) (?:the |my |this |that )?alarm|(?<snooze>snooze(?: (?:the |my |this )?alarm)?))$/;
 
 const SET_VERBS = ['set', 'create', 'add', 'make', 'schedule', 'new', 'put', 'start'];
 /** What may stand before "alarm" in a heard request that has no "set", besides its time. */
@@ -172,6 +177,28 @@ function setAlarm(slots: { at: number; repeating?: true }, ctx: RunContext): Com
     cards: [statusCard(ctx, { tone: 'success', icon: 'alarm', title, detail })],
     speech: title,
     autoCloseMs: 3500,
+  };
+}
+
+/**
+ * The answer to "stop the alarm" and "snooze", which no command claims (a stop must not delete the next alarm): given when nothing else takes the words, so that they go to no model, no task
+ * and no search. Null for other words.
+ */
+export function answerToRungAlarm(words: string, ctx: RunContext): CommandResult | null {
+  const quiet = QUIET.exec(normalizeInput(words).text);
+  if (quiet === null) return null;
+  const snooze = quiet.groups?.['snooze'] !== undefined;
+  const next = ctx.services.timers.list().find((record) => record.type === 'alarm');
+  const title = snooze ? "I can't snooze" : 'No alarm is ringing';
+  const detail = snooze
+    ? 'Say "set an alarm in 10 minutes" instead.'
+    : next === undefined
+      ? 'Say "set an alarm for 7 am" to add one.'
+      : `Your next alarm is ${atPhrase(new Date(next.endsAt), ctx.now)}. Say "cancel the alarm" to turn it off.`;
+  return {
+    cards: [statusCard(ctx, { tone: 'neutral', icon: 'alarm', title, detail })],
+    speech: snooze ? `${title}. ${detail}` : `${title}.`,
+    autoCloseMs: 5000,
   };
 }
 

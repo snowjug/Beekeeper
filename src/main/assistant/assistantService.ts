@@ -9,8 +9,9 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { KEPT_FROM_MODELS } from '../ai/prompt';
 import { heardFallback, runIntent, webSearchFallback, type CommandEngine } from '../commands';
-import { splitStep, statusCard } from '../commands/apps-web/cards';
+import { HOW_TO, splitStep, statusCard } from '../commands/apps-web/cards';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import { answerToRungAlarm } from '../commands/productivity/alarm';
 import {
   asksAboutContent,
   asksThisPc,
@@ -145,8 +146,6 @@ const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube'])
 /** A step whose object is what the search found ("email them to sam", "tell me about it"): the search and that step are then one request. "This timer" is none. */
 const OF_WHAT_WAS_FOUND =
   /^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen|timer|alarm|reminder|note|stopwatch|volume|brightness|sound|music|song|video|track)\b)|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b/i;
-/** A search of how something is done. */
-const HOW_TO = /\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b/i;
 /** From this score a command is meant after a search, one that asks for what it is missing ("set a timer") too; a guess at an app's name scores less. */
 const MEANT_STEP = 0.7;
 /** From this score an installed app is the one that was named (as the command that opens one takes it). */
@@ -1119,6 +1118,9 @@ export class AssistantService {
     heard = false,
     woken = false,
   ): Promise<CommandResult> {
+    // "stop the alarm" once it has rung: it is answered, and goes to no task, model or search.
+    const rung = answerToRungAlarm(text, context);
+    if (rung !== null) return rung;
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
     if (queen?.takes(text)) {
