@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '../../../../../src/main/hive/drive/windows';
-import { physicalArea } from '../../../../../src/main/studio/scroll/electron';
+import { leavesProtectedOut, physicalArea } from '../../../../../src/main/studio/scroll/electron';
 import { bindMouse, wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
 import {
   createScrollCapture,
@@ -208,6 +208,11 @@ describe('scroll capture on this PC', () => {
     const display = { workArea: { x: 1920, y: 0, width: 1280, height: 680 }, scaleFactor: 1.5 };
     expect(physicalArea(display)).toEqual({ x: 1920, y: 0, width: 1920, height: 1020 });
     expect(toScreenPoint).toHaveBeenCalledWith({ x: 1920, y: 0 });
+  });
+
+  it('shows its mark only where Windows leaves it out of pictures', () => {
+    expect(leavesProtectedOut('10.0.17763')).toBe(false);
+    expect(leavesProtectedOut('10.0.22631')).toBe(true);
   });
 
   it('tells which window a picture shows on top', async () => {

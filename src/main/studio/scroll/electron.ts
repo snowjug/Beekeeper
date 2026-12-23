@@ -1,4 +1,5 @@
 /** The scroll capture on this PC: Electron, Windows' list of windows, its mouse and its screen. */
+import { release } from 'node:os';
 import { globalShortcut, nativeImage, screen } from 'electron';
 import { failureForLog } from '@shared/failure';
 import type { Rect } from '@shared/geometry';
@@ -25,6 +26,13 @@ export interface ScrollHost {
 const MARK = { width: 120, height: 44, margin: 4 } as const;
 
 /**
+ * Whether Windows leaves a protected window out of captures (from Windows 10 version 2004 on; before, it is black in
+ * them). `release` is `os.release()`.
+ */
+export const leavesProtectedOut = (release: string): boolean =>
+  Number(release.split('.')[2]) >= 19041;
+
+/**
  * The work area of a display in physical pixels: its corner converted by Windows, its size by this display's scale, so
  * that a display scaled unlike the primary one is not measured by the primary's (as `monitors.electron.ts` does).
  */
@@ -39,8 +47,8 @@ export function physicalArea({ workArea, scaleFactor }: { workArea: Rect; scaleF
 }
 
 /**
- * The "Esc" mark: a click-through window at the bottom of the display, over the taskbar, and left out of captures by Windows
- * where it can be (Windows 10 2004 and later), so that it is never in the picture.
+ * The "Esc" mark: a click-through window at the bottom of the display, over the taskbar, and left out of captures by
+ * Windows, so that it is never in the picture.
  */
 function showMark(windows: WindowManager, display: Rect): () => void {
   const win = windows.createExtra(
@@ -97,7 +105,8 @@ export function createStudioScrollCapture(deps: {
       ),
     cover: () => settings().guardian.coverInCaptures,
     hideOverlays: host.hideOverlays,
-    mark: (display) => showMark(windows, display),
+    mark: (display) =>
+      leavesProtectedOut(release()) ? showMark(windows, display) : () => undefined,
     onEscape(onPress) {
       const registered = globalShortcut.register('Escape', onPress);
       return () => {
