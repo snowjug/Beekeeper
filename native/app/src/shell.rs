@@ -28,6 +28,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::glow;
+use crate::microphone;
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
@@ -187,11 +188,26 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
+    .on_permission_request(|webview, kind| microphone::permission(webview.app_handle(), kind))
     .build()?;
     // Else Windows 11 draws a box around the see-through window.
     #[cfg(windows)]
     beekeeper_platform::borderless(window.hwnd()?.0 as isize);
+    microphone::prepare(&window);
     Ok(window)
+}
+
+/// GU-01: a page that records keeps its stream whatever it is told, so it is hidden and loaded anew, which ends it.
+fn revoke_microphone(app: &AppHandle) {
+    hide(app, HideReason::Api);
+    hide_window(app);
+    // What is sent meanwhile waits for the new page.
+    lock(&app.state::<Shell>().pages).remove(ASSISTANT);
+    if let Some(window) = assistant(app)
+        && let Err(error) = window.reload()
+    {
+        eprintln!("The page that may record could not be loaded anew: {error}");
+    }
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -490,6 +506,10 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         register_shortcut(app);
     }
     app.state::<Wake>().apply(app, &settings);
+    if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
+    {
+        revoke_microphone(app);
+    }
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
     };

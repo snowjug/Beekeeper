@@ -1849,6 +1849,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
   that the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed, at
   most a minute of it, and is not kept or written anywhere.
+- The bar's page records only while the microphone is allowed; it is given no camera and no screen. Switching the
+  microphone off hides the bar and loads its page anew, which ends a recording.
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
   of its list of known sites by name, or the http(s) address that a request names ("open example.com").
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
