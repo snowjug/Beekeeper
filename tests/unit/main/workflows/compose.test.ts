@@ -10,7 +10,7 @@ import type { ConfirmPage } from '@main/workflows/confirmation';
 import type { ConfirmPort } from '@main/workflows/confirmer';
 import { createWorkflows } from '@main/workflows/compose';
 import { WorkflowWriteError } from '@main/workflows/ports';
-import { FOLDER_SETTLE_MS, WINDOW_LOOK_MS } from '@main/workflows/triggerWatch';
+import { FOLDER_SETTLE_MS, TRIGGER_QUIET_MS, WINDOW_LOOK_MS } from '@main/workflows/triggerWatch';
 import { RECORDING_LIMITS } from '@shared/hive/workflowRecording';
 import type { Notice } from '@main/notifier';
 import type { TransferPorts } from '@main/workflows/transfer';
@@ -109,7 +109,7 @@ function make(
   const offering = { on: true };
   const notices: Notice[] = [];
   const refusals: string[] = [];
-  const clock = { now: NOW, timers: [] as Array<{ run: () => void; ms: number }> };
+  const clock = { now: NOW, mono: 0, timers: [] as Array<{ run: () => void; ms: number }> };
   const model = fakeModel();
   const logger = createFakeLogger();
   let ids = 0;
@@ -168,6 +168,7 @@ function make(
     newId: () => `wf-${String((ids += 1)).padStart(6, '0')}`,
     newToken: () => `token-${(tokens += 1)}-${'x'.repeat(40)}`,
     now: () => clock.now,
+    monotonic: () => clock.mono,
     logger,
     files,
     sha256,
@@ -1049,6 +1050,32 @@ describe('what on the PC a workflow is offered at (LE-08)', () => {
     w.windows.press(0, false);
     w.workflows.dispose();
     expect(w.watched.watched.size).toBe(0);
+  });
+
+  it('keeps the quiet time of a trigger by a clock that is never set back, whatever the clock of the PC says (c-cor 062114 F2)', async () => {
+    const { w, id } = await triggeredWorld();
+    w.folder.next = FOLDER;
+    await expect(w.call('workflows:chooseFolder', { id })).resolves.toEqual({ ok: true });
+    await flush();
+    const folder = w.watched.folders.get(FOLDER);
+    const arrives = async (name: string): Promise<void> => {
+      folder?.files.push(name);
+      folder?.happened();
+      fire(w, FOLDER_SETTLE_MS);
+      await flush();
+    };
+    await arrives('a.pdf');
+    expect(w.notices).toHaveLength(1);
+    // The clock of the PC is set back five minutes, and ten minutes pass.
+    w.clock.now += TRIGGER_QUIET_MS - 5 * 60_000;
+    w.clock.mono += TRIGGER_QUIET_MS;
+    await arrives('b.pdf');
+    expect(w.notices).toHaveLength(2);
+    // Set back an hour right after: the workflow is quiet all the same.
+    w.clock.now -= 60 * 60_000;
+    await arrives('c.pdf');
+    expect(w.notices).toHaveLength(2);
+    w.workflows.dispose();
   });
 
   it('lists the programs that have a window, and offers a workflow when a window of the one chosen opens', async () => {

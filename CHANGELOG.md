@@ -888,7 +888,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday. A time that a
   zone's skipped day shares with the next day is taken for the day that you chose.
 - **A new file in a folder of a trigger is not lost when the folder cannot be listed for a moment,** as on a network share: it is listed again, less and less often, until it can be.
-- **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes.**
+- **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes,** or lets it offer again early: the ten minutes are measured by a clock that only goes forward.
 - **A folder of a trigger that changes all the time is still looked at,** at most half a minute after the first change, so that its offer comes.
 - **A trigger saved just as Beekeeper ends no longer begins watching again.**
 - **A recording that is thrown away while it is read, as when workflows are switched off, reads nothing more of the PC.**

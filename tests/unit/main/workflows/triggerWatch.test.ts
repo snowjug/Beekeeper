@@ -43,7 +43,7 @@ function world(options: { identities?: boolean } = {}) {
   const changes = vi.fn();
   const logger = createFakeLogger();
   const watch = new TriggerWatch({
-    now: () => now,
+    monotonic: () => now,
     setTimer: (run, ms) => {
       ids += 1;
       timers.set(ids, { at: now + ms, run });
@@ -95,11 +95,6 @@ function world(options: { identities?: boolean } = {}) {
     }
     now = to;
   };
-  /** The clock of the PC is set back, which moves no timer. */
-  const setBack = (ms: number): void => {
-    now -= ms;
-    for (const timer of timers.values()) timer.at -= ms;
-  };
   /** A file appears in a folder, and the watch of it says so. */
   const put = async (path: string, name: string): Promise<void> => {
     files.set(path, [...(files.get(path) ?? []), name]);
@@ -109,7 +104,6 @@ function world(options: { identities?: boolean } = {}) {
   return {
     watch,
     pass,
-    setBack,
     put,
     watched,
     files,
@@ -212,6 +206,22 @@ describe('a folder of a trigger', () => {
     expect(w.watched.has('/in')).toBe(true);
   });
 
+  it('watches the folder at the path once it can be asked about, when it could not be at first (c-cor 062114 F1)', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.broken.identity.add('/in');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    const first = w.watched.get('/in');
+    // Renamed and made again before it could be asked about.
+    w.identities.set('/in', 'two');
+    w.broken.identity.clear();
+    await w.pass(FOLDER_CHECK_MS);
+    expect(w.watched.get('/in')).not.toBe(first);
+    await w.put('/in', 'new.pdf');
+    expect(w.told).toEqual(['wf-1']);
+  });
+
   it('goes on watching as it is while the folder cannot be asked about', async () => {
     const w = world({ identities: true });
     w.identities.set('/in', 'one');
@@ -269,21 +279,6 @@ describe('a folder of a trigger', () => {
     await w.pass(TRIGGER_QUIET_MS);
     await w.put('/in', 'c.txt');
     expect(w.told).toEqual(['wf-1', 'wf-2', 'wf-1', 'wf-2']);
-  });
-
-  it('does not keep a workflow quiet for longer because the clock was set back', async () => {
-    const w = world();
-    w.watch.set([['wf-1', folder('/in')]], true);
-    await flush();
-    await w.put('/in', 'a.txt');
-    w.setBack(60 * 60 * 1000);
-    await w.pass(TRIGGER_QUIET_MS);
-    await w.put('/in', 'b.txt');
-    expect(w.told).toEqual(['wf-1', 'wf-1']);
-    // A small step back, as when the clock is corrected, keeps the quiet time.
-    w.setBack(1_000);
-    await w.put('/in', 'c.txt');
-    expect(w.told).toEqual(['wf-1', 'wf-1']);
   });
 
   it('is watched no more once its trigger is gone or offers may not be made, and what was pending is dropped', async () => {
