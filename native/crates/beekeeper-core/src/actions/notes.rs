@@ -87,6 +87,11 @@ impl NoteBook {
         store::write("notes", self.notes.iter().map(Note::to_json).collect())
     }
 
+    /// Goes up at every change.
+    pub fn revision(&self) -> u64 {
+        self.revisions.current()
+    }
+
     /// The file to write and its revision, when something changed since `saved`.
     pub fn unsaved(&self) -> Option<(u64, String)> {
         self.revisions

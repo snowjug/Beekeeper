@@ -164,6 +164,23 @@ impl Run<'_> {
         }
     }
 
+    /// A change that could not be written is kept and written again, but not called done.
+    fn not_saved(&self, outcome: Outcome) -> Outcome {
+        let mut cards: Vec<Value> = outcome
+            .cards
+            .into_iter()
+            .filter(|card| card["tone"] != "success")
+            .collect();
+        cards.push(self.status("error", "error", "Not saved yet", Some("I'll keep trying.")));
+        Outcome {
+            cards,
+            speech: Some("I couldn't save that yet.".into()),
+            pin: true,
+            context: outcome.context,
+            ..Outcome::default()
+        }
+    }
+
     fn read_only_answer(&self) -> Outcome {
         Outcome {
             cards: vec![self.status(
@@ -193,6 +210,8 @@ pub struct Machine<'a> {
     pub notes: &'a Mutex<NoteBook>,
     /// The latest requests, the newest last, which a follow-up answers.
     pub turns: &'a Mutex<Vec<Turn>>,
+    /// Writes what changed of the timers and notes; false when some of it is not on the disk.
+    pub save: &'a dyn Fn() -> bool,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -228,7 +247,18 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         timers: machine.timers,
         notes: machine.notes,
     };
-    let outcome = answer(text, intent.as_ref(), &run);
+    let revisions = || {
+        (
+            lock(machine.timers).revision(),
+            lock(machine.notes).revision(),
+        )
+    };
+    let before = revisions();
+    let mut outcome = answer(text, intent.as_ref(), &run);
+    // A change is on the disk before it is said to be done.
+    if revisions() != before && !(machine.save)() {
+        outcome = run.not_saved(outcome);
+    }
     let turn = Turn {
         command_id: intent.as_ref().map(|intent| intent.id.to_string()),
         slots: intent.map_or(Value::Null, |intent| intent.slots),

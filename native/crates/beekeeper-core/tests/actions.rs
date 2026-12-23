@@ -225,6 +225,8 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
+    /// Writes fail.
+    full_disk: bool,
 }
 
 /// What `assistant:submit` does with the bar's input and the settings of the moment.
@@ -239,6 +241,7 @@ fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
+        save: &|| !kept.full_disk,
     };
     submit(
         &json!({ "text": text, "source": "text" }),
@@ -281,6 +284,33 @@ fn a_search_of_the_users_own_things_is_never_the_webs() {
         assert_ne!(result["cards"][0]["kind"], "search", "{text}");
     }
     assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn a_change_that_is_not_on_the_disk_is_not_called_done() {
+    let fake = Fake::default();
+    let kept = Kept {
+        full_disk: true,
+        ..Kept::default()
+    };
+    let titles = |result: &Value| {
+        result["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| card["title"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    let note = send(&fake, &kept, "take a note buy milk", &json!({}));
+    assert_eq!(titles(&note), ["Not saved yet"]);
+    assert_eq!(note["speech"], "I couldn't save that yet.");
+    // The timer counts down, and is said not to be saved.
+    let timer = send(&fake, &kept, "set a timer for 5 minutes", &json!({}));
+    assert_eq!(timer["cards"][0]["kind"], "timer");
+    assert_eq!(titles(&timer).last().unwrap(), "Not saved yet");
+    // What changes nothing needs no disk.
+    let time = send(&fake, &kept, "what time is it", &json!({}));
+    assert_ne!(time["speech"], "I couldn't save that yet.");
 }
 
 #[test]
