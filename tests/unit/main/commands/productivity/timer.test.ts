@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { StatusCard, TimerCard } from '@shared/cards';
 import { timerCommand } from '@main/commands/productivity/timer';
-import { normalizeInput } from '@main/commands/text';
+import { normalizeInput, readExactly } from '@main/commands/text';
 import { NOW, createHarness, execute, turnAfter } from './fakes';
 
 const MINUTE = 60_000;
@@ -194,6 +194,19 @@ describe('cancelling timers', () => {
     expect(result.autoCloseMs).toBe(2500);
     expect(result.cards[0]).toMatchObject({ kind: 'timer', timerId: 't2', state: 'cancelled' });
     expect(h.timers.list().map((record) => record.id)).toEqual(['t1']);
+  });
+
+  it('asks before it cancels them all when it was said aloud', async () => {
+    const h = createHarness();
+    await execute(h, timerCommand, 'set a timer for 5 minutes');
+    await execute(h, timerCommand, 'set a timer for 10 minutes');
+    const result = await readExactly(true, () => execute(h, timerCommand, 'cancel all timers'));
+    expect(h.timers.list()).toHaveLength(2);
+    expect(result.cards[0]).toMatchObject({
+      title: 'Cancel all 2 timers?',
+      actions: [{ type: 'command', label: 'Cancel all', text: 'cancel all timers' }],
+    });
+    expect(result.pin).toBe(true);
   });
 
   it('cancels all timers but leaves alarms and reminders alone', async () => {
