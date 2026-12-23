@@ -426,19 +426,18 @@ const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(
 const PROFILE = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive(?:\s*-\s*[^\\/:*?"<>|]{1,64}?)?)`;
 /** The variables of the folders of Windows and of programs, which hold nothing of the user's. */
 const SYSTEM_VARIABLES = String.raw`%(?:programfiles(?:\(x86\))?|programw6432|commonprogramfiles(?:\(x86\))?|programdata|allusersprofile|windir|systemroot)%`;
-/** A path from where one is, with no drive: ".\notes.txt", "..\…", "./documents/…", "\documents\…", "documents\…", or "documents/…" up to a file's name. */
-const RELATIVE_PATH = String.raw`(?:\.{1,2}\\(?=[^\s\\])|(?:\.{1,2}[\\/])+${PROFILE}[\\/]|\\${PROFILE}[\\/]|${PROFILE}(?:\\(?=[^\s\\])|\/(?=[^\s"']*\.\w{1,5}(?![\w/]))))`;
-/** Words that open or read what is named after them. */
-const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /** What "x/y" pairs say in passing ("music/videos", "desktop/mobile apps"), which is no folder of the user's. */
 const SLASH_WORDS = String.raw`videos|music|pictures|photos|documents|downloads|desktop|movies|images|audio|files|folders?|pdfs?|spreadsheets?|notes|podcasts?|and|or|mobile|web|laptop|server|tablet|phone|client|apps?|software|uploads?`;
+/** A path from where one is or from the root, with no drive, "/" as "\": ".\notes.txt", "../…", "\documents\…", "documents/taxes". */
+const RELATIVE_PATH = String.raw`(?:\.{1,2}[\\/](?=[^\s\\/])|[\\/]${PROFILE}[\\/]|${PROFILE}(?:\\(?=[^\s\\])|\/(?!(?:${SLASH_WORDS})(?![\w-]))(?=[^\s\\/])))`;
+/** Words that open or read what is named after them. */
+const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
- * path, or a system variable's that climbs out of it), a server's name alone after a word that opens or reads it or said first, or a folder of their profile so named or said to be where
- * something is ("what is in documents/taxes").
+ * path, or a system variable's that climbs out of it), or a server's name alone after a word that opens or reads it or said first.
  */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|[\w.$-]+\/)|(?!${SYSTEM_VARIABLES})%[\w()]+%[\\/]|${SYSTEM_VARIABLES}(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}|(?:^|\b(?:${OPENERS}|in|on|from|under|inside|of|into|to|list|find|search)\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)${PROFILE}\/(?!(?:${SLASH_WORDS})(?![\w-]))(?=[^\s\\/])`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|[\w.$-]+\/)|(?!${SYSTEM_VARIABLES})%[\w()]+%[\\/]|${SYSTEM_VARIABLES}(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
 );
 /** What may be done with a file that is named, besides opening it. */
 const ACTS = String.raw`${OPENERS}|copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
@@ -446,14 +445,14 @@ const ACTS = String.raw`${OPENERS}|copy|move|delete|remove|rename|zip|compress|a
  * A path said after a word for what to do with it, a few words between too ("email sam d:\…"): after a web search, it is asked after it, with nothing said between ("… weather delete d:\…").
  */
 const OPENS_A_PATH = new RegExp(
-  String.raw`(?<!\bto)(?=\s+(?:${ACTS})\s+(?:[^\s"']+\s+){0,4}?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}|${PROFILE}\/))`,
+  String.raw`(?<!\bto)(?=\s+(?:${ACTS})\s+(?:[^\s"']+\s+){0,4}?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))`,
   'g',
 );
 /** A path as a program writes it: quoted, or up to a space. */
 const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
 const QUOTED_PATH = String.raw`(?:"[^"]*"|'[^']*')`;
 /** A path at the start of a compiler's line, spaces in its folders' and file's names too ("c:\users\jane doe\x.ts"). */
-const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:]|\s(?=[^\s"'()<>|*?:]*[\\/]|[^\s\\/"'()<>|*?:]*\.\w{1,6}(?:\(\d|:\d)))*`;
+const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:]|\s(?=[^\s"'()<>|*?:]*[\\/]|[^\s\\/"'()<>|*?:]*\.\w{1,16}(?:\(\d|:\d)))*`;
 /** The frame of a stack in brackets, spaces in it too ("(c:\users\jane doe\app.js:10:5)", "(file:///c:/…:1:1)"). */
 const BRACKETED = String.raw`\((?:file:\/\/\/)?[a-z]:[\\/][^"'()<>|*?]*?(?::\d+){1,2}\)`;
 /**
@@ -470,7 +469,7 @@ const DIAGNOSTIC_SPANS = new RegExp(
     String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
     String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
     String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)(?:,\s*in\s+[\w<>.]+)?`,
-    String.raw`\btraceback\b[^"]{0,200}?\bfile\s+"[^"]*",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+)?`,
+    String.raw`\btraceback \(most recent call last\):[^"]{0,200}?\bfile\s+"[^"]*",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+)?`,
     String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+${BRACKETED}`,
     String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+\(node:[^()\s]*\)`,
     String.raw`(?=\()(?<=\b(?:error|exception|fails?|failed)\b[^()]*)${BRACKETED}`,
@@ -561,8 +560,13 @@ function speaksOfAPath(text: string, named: (words: string) => boolean): boolean
   return named(web.rest) || (MY_PATHS.test(web.search) && rest !== '' && !isHelp(rest));
 }
 
+/** A script of the current folder that a question of how runs ("how do I run ./build.sh"): that is no file of the user's to read. */
+const SCRIPT_RUN =
+  /(?<=\b(?:run|execute|start|launch)\s+)\.\/[\w-]+(?:\.(?:sh|ps1|py|js|mjs|ts|bat|cmd|exe|rb|pl))?(?![\w./\\-])/g;
+
 /** The words without what a program wrote, when what is said beside it only asks about it; else all of them. */
-function withoutOutput(words: string): string {
+function withoutOutput(said: string): string {
+  const words = /^how\b/.test(said.trim()) ? said.replace(SCRIPT_RUN, ' ') : said;
   // Each record is found in the words as they are: a frame is still there when the message before it is taken out.
   const units = words.split('');
   for (const { 0: found, index } of recordsOf(words)) {

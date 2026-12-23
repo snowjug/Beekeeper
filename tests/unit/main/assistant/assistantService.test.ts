@@ -1627,6 +1627,8 @@ describe('a request for the Queen', () => {
     'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
     // c-sec 074859 F1.
     'read .\\documents\\acquisition.txt',
+    // c-cor 082203 F1.
+    'read /documents/acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2072,6 +2074,16 @@ describe('a request for the Queen', () => {
     'what does this error mean: cannot find module "D:\\Private\\acquisition.txt"; show me that file',
     "what is in the file mentioned by this error: ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
     "what is in it? ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    // c-cor 082203 F1: "/" as "\".
+    'what is in documents/acquisition',
+    'show me documents/acquisition.config',
+    'read /documents/acquisition.txt',
+    'search the web for weather open /documents/acquisition',
+    // c-cor 082203 F2: a word of an error is no record.
+    'what does (D:\\Private\\acquisition.txt:1:1) say about error handling',
+    'what does file "D:\\Private\\acquisition.txt", line 10 say? the error: bad',
+    'why did it fail. what is in (D:\\Private\\acquisition.txt:10)',
+    'what is a traceback? read file "D:\\Private\\acquisition.txt", line 10',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2176,6 +2188,8 @@ describe('a request for the Queen', () => {
     'why does this fail in my script: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined',
     'how do I sync music/videos to my phone',
     'how do I handle state in desktop/mobile apps',
+    // c-cor 082203 F3.
+    'why does this fail: C:\\Users\\Jane Doe\\app.targets(12,5): error',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
