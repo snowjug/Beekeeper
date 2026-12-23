@@ -307,26 +307,36 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     };
   };
 
+  /** A step of a task asked in a private session that has ended is refused as it is planned: nothing is looked at, and nothing is asked. */
+  const ENDED = {
+    ok: false,
+    message: 'The private session ended: what was asked in it was dropped.',
+  } as const;
+
   const listHistory = defineTool({
     name: 'list_clipboard_history',
     description:
       'List what the user copied lately, newest first after the pinned items: for each its number, kind, length, the program it came from and its age. The text is never shown to you. Use the numbers with copy_clipboard_item, paste_clipboard and rewrite_clipboard.',
     args: listArgs,
-    plan: (args, ctx) => ({
-      ok: true,
-      command: 'tools-clipboard-list',
-      slots: {
-        ...(args.kind === undefined ? {} : { kind: args.kind }),
-        task: ctx.taskId ?? 'task',
-        over: sessionOver(ctx),
-      } satisfies ListSlots,
-      gate: {
-        kind: 'clipboard.read',
-        summary: 'List what was copied, without its text',
-        audit: 'List the clipboard history',
-      },
-      observationChars: LIST_CHARS,
-    }),
+    plan: (args, ctx) => {
+      const over = sessionOver(ctx);
+      if (over()) return ENDED;
+      return {
+        ok: true,
+        command: 'tools-clipboard-list',
+        slots: {
+          ...(args.kind === undefined ? {} : { kind: args.kind }),
+          task: ctx.taskId ?? 'task',
+          over,
+        } satisfies ListSlots,
+        gate: {
+          kind: 'clipboard.read',
+          summary: 'List what was copied, without its text',
+          audit: 'List the clipboard history',
+        },
+        observationChars: LIST_CHARS,
+      };
+    },
   });
 
   const copyItem = defineTool({
@@ -335,16 +345,14 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       'Put an item of the list of list_clipboard_history back on the clipboard. You are not shown its text.',
     args: copyArgs,
     plan: ({ item }, ctx) => {
+      const over = sessionOver(ctx);
+      if (over()) return ENDED;
       const found = named(ctx.taskId ?? 'task', item);
       if (!found.ok) return found;
       return {
         ok: true,
         command: 'tools-clipboard-copy',
-        slots: {
-          id: found.item.id,
-          number: item,
-          over: sessionOver(ctx),
-        } satisfies CopySlots,
+        slots: { id: found.item.id, number: item, over } satisfies CopySlots,
         gate: {
           kind: 'clipboard.put',
           summary: `Put item ${String(item)} of the clipboard list on your clipboard`,
@@ -363,6 +371,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     args: pasteArgs,
     ready: loaded,
     plan: ({ app, item }, ctx) => {
+      const over = sessionOver(ctx);
+      if (over()) return ENDED;
       const found = wanted(ctx.taskId ?? 'task', item);
       if (!found.ok) return found;
       const said = isBrowser(app) ? [BROWSER_WARNING] : [];
@@ -375,7 +385,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           said,
-          over: sessionOver(ctx),
+          over,
         } satisfies PasteSlots,
         gate: {
           kind: 'clipboard.transfer',
@@ -396,6 +406,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     args: rewriteArgs,
     ready: loaded,
     plan: (args, ctx) => {
+      const over = sessionOver(ctx);
+      if (over()) return ENDED;
       const found = wanted(ctx.taskId ?? 'task', args.item);
       if (!found.ok) return found;
       const { task, verb } = writingTaskOf(args);
@@ -407,7 +419,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           replaces: found.replaces,
-          over: sessionOver(ctx),
+          over,
         } satisfies RewriteSlots,
         gate: {
           kind: 'clipboard.put',
