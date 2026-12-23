@@ -2245,6 +2245,11 @@ describe('a request for the Queen', () => {
     'show the contents of C:\\ProgramData\\Beekeeper\\notes.json',
     'read C:\\Program Files\\Acme\\private-notes.txt',
     'read /etc/hosts',
+    // c-cor 161430: a comment before a later line, a request after a literal, a name after a software noun.
+    'why does this fail: Traceback (most recent call last):\n File "app.py", line 3, in <module>\nfor row in d:  # every row\nread documents/photos',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt'; what is in documents/photos",
+    'read desktop/mobile apps web.config',
+    'read desktop/mobile apps secrets',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2391,6 +2396,9 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\annual review 2026.txt'",
     "what does this error mean: EACCES: permission denied, open 'C:\\work\\How to read CSV\\package.json'",
     'show me how to back up music/videos',
+    // c-cor 161430 F2: words and marks inside a folder's or a file's name.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\Music\\should i stay\\track.mp3'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\Q3; final.txt'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

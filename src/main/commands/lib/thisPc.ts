@@ -446,8 +446,8 @@ const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archiv
  * organize music/videos") or a search of the web for it.
  */
 const TOPIC_OF = String.raw`\b(?:about|differences?\s+between|how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we|one))\s+(?:(?:best|just|even|ever|\w+ly)\s+)?(?:${UPKEEP}|[a-z]+)|(?:search|google)\s+(?:(?:google|bing|youtube|online|the\s+(?:web|internet))\s+)?(?:for|about))\s+(?:(?:the|a|an)\s+)?['"]?`;
-/** Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, unless a path or a file's name goes on after. */
-const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b(?![^?"'<>|*]*(?:[\\/]|\.[\w-]+))`;
+/** Devices said in a pair before what is made for them, to the end of the clause ("desktop/mobile apps"), are talk of software, unless a path or a file's name goes on after. */
+const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?![^?"'<>|*]*(?:[\\/]|\.[\w-]+))`;
 /** Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"'). */
 const CALLED_A_FOLDER = String.raw`(?:files?|folders?|director(?:y|ies))\s+(?:(?:in|inside|from|of|on|named|called)\s+)?(?:(?:the|my|our|your|a|an|this|that)\s+)?(?:(?:folder|directory)\s+)?`;
 /**
@@ -594,19 +594,21 @@ const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'/g;
 const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
 /** The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said. */
 const PLACE_WITHIN = String.raw`\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)`;
-/**
- * A request after a path: another root (a doubled "\" of a path is after ":" or a letter), a "?" or "; " (no name holds them, "\\?\" aside), a question ("is the …"), a place of the user's or a
- * folder acted on. A verb of a folder's own name ("…\how to read files\") is none.
- */
+/** Another root after a path, a place of the user's or a folder acted on (a doubled "\" of a path is after ":" or a letter): a request runs on. */
 const GOES_ON = new RegExp(
   [
     String.raw`(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])`,
-    String.raw`(?<!^\\\\)\?|;\s`,
-    String.raw`\s(?:is|are|was|were|does|do|did|can|could|will|would|should|has|have)\s+(?:the|my|your|our|there|this|that|it|i|you)(?=\s)`,
     PLACE_WITHIN,
     String.raw`\b${NAMED_FOLDER}`,
   ].join('|'),
 );
+/**
+ * A question or a new clause after a path's last folder, when the whole ends with no file's name ("c:\…\x is the …?"). A name may hold such words ("should i stay\track.mp3", "q3; final.txt"),
+ * and a verb of a folder's own name ("…\how to read files\") is none.
+ */
+const ASKS_AFTER =
+  /\?|;\s|\s(?:is|are|was|were|does|do|did|can|could|will|would|should|has|have)\s+(?:the|my|your|our|there|this|that|it|i|you)(?=\s)/;
+const FILE_END = /\.\w{1,8}$/;
 /** A label that a program may write before a path that it expects ("expected d:\…"). */
 const LABEL = /^(?:expected|actual|got|file|path)\s*[:=]?\s+/;
 const EACH_PATH = new RegExp(MY_PATHS, 'g');
@@ -619,7 +621,10 @@ const PLACE_IN_LITERAL = new RegExp(PLACE_WITHIN);
 const runsOn = (record: string): boolean =>
   [...record.matchAll(LITERALS)].some(([literal]) => {
     const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
-    if (ROOTED.test(inside)) return GOES_ON.test(inside);
+    if (ROOTED.test(inside)) {
+      const last = inside.slice(Math.max(inside.lastIndexOf('\\'), inside.lastIndexOf('/')) + 1);
+      return GOES_ON.test(inside) || (!FILE_END.test(inside) && ASKS_AFTER.test(last));
+    }
     return (
       PLACE_IN_LITERAL.test(inside) ||
       [...inside.matchAll(EACH_PATH)].some(

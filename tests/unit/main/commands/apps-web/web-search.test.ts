@@ -84,6 +84,7 @@ describe('web-search matching', () => {
     'research the topic',
     'play some jazz',
     'open google.com',
+    'open google and search for cats. email them to sam',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });
