@@ -70,9 +70,9 @@ const rewriteArgs = z
     }
   });
 
-/** Whether the task that asked for a step is private: it began in a private session, or was told something in one. */
+/** Whether the private session that a step was asked in is over (never for a task that is not private). */
 interface Asked {
-  privateTask: () => boolean;
+  over: () => boolean;
 }
 interface ListSlots extends Asked {
   kind?: ClipboardKind;
@@ -98,8 +98,6 @@ interface RewriteSlots extends Asked {
   /** Where the clipboard stood when the question was made: what the result replaces. Null when Windows would not say. */
   replaces: number | null;
 }
-
-const privacyOf = (ctx: ToolContext): (() => boolean) => ctx.isPrivate ?? (() => false);
 
 const plural = (count: number, noun: string): string =>
   `${String(count)} ${count === 1 ? noun : `${noun}s`}`;
@@ -179,8 +177,27 @@ function listCards(ctx: RunContext, items: readonly ItemMeta[]): Card[] {
 export function createClipboardTools(deps: ClipboardToolsDeps): {
   tools: readonly HiveTool[];
   modules: readonly AnyCommandModule[];
+  /** A task is looked at: the first time says which private session it began in. */
+  seen(task: string): void;
   endPrivateSession(): void;
 } {
+  /** How many private sessions have ended, and how many had when each task was first looked at: a private task whose session is over does nothing more, also once another one has begun. */
+  let sessionsEnded = 0;
+  const began = new Map<string, number>();
+  const firstLook = (task: string): number => {
+    const known = began.get(task);
+    if (known !== undefined) return known;
+    began.set(task, sessionsEnded);
+    const [oldest] = began.keys();
+    if (began.size > MAX_TASKS && oldest !== undefined) began.delete(oldest);
+    return sessionsEnded;
+  };
+  const sessionOver = (ctx: ToolContext): (() => boolean) => {
+    const first = firstLook(ctx.taskId ?? 'task');
+    const isPrivateTask = ctx.isPrivate ?? (() => false);
+    return () => isPrivateTask() && (first !== sessionsEnded || !deps.isPrivate());
+  };
+
   /** The ids of the items in the order in which each task was told of them. */
   const lists = new Map<string, readonly string[]>();
   const remember = (task: string, ids: readonly string[]): void => {
@@ -233,7 +250,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
 
   /** Why a step of a task asked in a private session that has ended is not done. */
   const dropped = (ctx: RunContext, asked: Asked): CommandResult | null =>
-    asked.privateTask() && !deps.isPrivate()
+    asked.over()
       ? notWritten(ctx, 'The private session ended', 'What was asked in it was dropped.')
       : null;
 
@@ -293,7 +310,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       slots: {
         ...(args.kind === undefined ? {} : { kind: args.kind }),
         task: ctx.taskId ?? 'task',
-        privateTask: privacyOf(ctx),
+        over: sessionOver(ctx),
       } satisfies ListSlots,
       gate: {
         kind: 'clipboard.read',
@@ -318,7 +335,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         slots: {
           id: found.item.id,
           number: item,
-          privateTask: privacyOf(ctx),
+          over: sessionOver(ctx),
         } satisfies CopySlots,
         gate: {
           kind: 'clipboard.put',
@@ -350,7 +367,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           said,
-          privateTask: privacyOf(ctx),
+          over: sessionOver(ctx),
         } satisfies PasteSlots,
         gate: {
           kind: 'clipboard.transfer',
@@ -382,7 +399,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           source: found.source,
           sequence: found.sequence,
           replaces: found.replaces,
-          privateTask: privacyOf(ctx),
+          over: sessionOver(ctx),
         } satisfies RewriteSlots,
         gate: {
           kind: 'clipboard.put',
@@ -617,6 +634,10 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
   return {
     tools: [listHistory, copyItem, paste, rewrite] as HiveTool[],
     modules,
-    endPrivateSession: () => lists.clear(),
+    seen: (task) => void firstLook(task),
+    endPrivateSession: () => {
+      sessionsEnded += 1;
+      lists.clear();
+    },
   };
 }
