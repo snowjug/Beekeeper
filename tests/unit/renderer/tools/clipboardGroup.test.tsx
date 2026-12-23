@@ -118,6 +118,34 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
     h.stop();
   });
 
+  it('promises no memory-only list while files of before may still be on the disk (c-ui 012047 F1)', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.tools.clipboardHistory = true;
+        view.tools.clipboardKeepOnDisk = true;
+      }),
+      handlers: {
+        'clipboard:status': () => ({
+          ...OFF,
+          enabled: true,
+          recording: true,
+          keepOnDisk: true,
+          count: 2,
+          saveProblem: true,
+          diskProblem: true,
+        }),
+      },
+    });
+    expect(
+      await screen.findByText(
+        '2 items kept in memory on this PC. The latest changes are not on its disk.',
+      ),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/may still be in a file/)).toBeInTheDocument();
+    expect(screen.queryByText(/memory only|not on its disk yet/)).not.toBeInTheDocument();
+    h.stop();
+  });
+
   it('says nothing of the disk when it is not asked to keep the list there', async () => {
     const { h } = await mount({
       view: makeView((view) => (view.tools.clipboardHistory = true)),
