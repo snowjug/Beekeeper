@@ -4,9 +4,49 @@ import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
-import { buildBoxApps } from '../windows/tools2/boxApp';
-import { expect, launchApp, openAssistant, test } from './fixtures';
+import { buildBoxApps, type BoxApps } from '../windows/tools2/boxApp';
+import { expect, launchApp, openAssistant, test, type Launched } from './fixtures';
 import { startModel } from './model';
+
+/**
+ * Has the program `bkverifyfrom` copy the words of `source`, again and again until the clipboard history keeps them. The history begins where the clipboard stands at its first look, which can come late on a
+ * busy machine (the module of the clipboard loads then, while the program starts): a copy made before it is taken for what was there.
+ */
+async function copiedIntoHistory(launched: Launched, apps: BoxApps, source: string, words: string) {
+  const keptFrom = () =>
+    launched.app.evaluate(() => {
+      const hooks = (
+        globalThis as unknown as {
+          __beekeeper: {
+            services: {
+              tools?: {
+                clipboard?: {
+                  metadata(): { ok: boolean; value?: Array<{ app: string | null }> };
+                };
+              };
+            };
+          };
+        }
+      ).__beekeeper;
+      const kept = hooks.services.tools?.clipboard?.metadata();
+      return kept?.ok === true ? (kept.value ?? []).map((item) => item.app ?? '') : [];
+    });
+  await expect(async () => {
+    await apps.stopAll();
+    rmSync(`${source}.shown`, { force: true });
+    apps.start('bkverifyfrom', 'beekeeper e2e copy', 'copy', source);
+    await expect.poll(() => existsSync(`${source}.shown`), { timeout: 15_000 }).toBe(true);
+    await expect
+      .poll(() => launched.app.evaluate(({ clipboard }) => clipboard.readText()), {
+        timeout: 10_000,
+      })
+      .toBe(words);
+    // It looks every 750 milliseconds, and keeps a copy only while its program is there to be told.
+    await sleep(2500);
+    await apps.stopAll();
+    expect(await keptFrom()).toContainEqual(expect.stringContaining('bkverifyfrom'));
+  }).toPass({ timeout: 45_000 });
+}
 
 /** How the window of a box app stands, as the app last wrote it down. */
 function standing(file: string) {
@@ -98,6 +138,7 @@ test.describe('assistant bar', () => {
   // Wiring on Windows: what another program copies is kept by the history and put back from the bar, over the adapters that the app makes.
   test('[TO-04] keeps what another program copies, and puts it back from the bar', async () => {
     test.skip(process.platform !== 'win32', 'The program that copies is compiled by Windows.');
+    test.setTimeout(150_000);
     const words = 'beekeeper e2e words that another program copied';
     const apps = buildBoxApps(['bkverifyfrom']);
     const source = apps.file('copy.txt');
@@ -107,11 +148,7 @@ test.describe('assistant bar', () => {
     try {
       // The history begins where the clipboard stands when it is first looked at, a moment after the start.
       await sleep(3000);
-      apps.start('bkverifyfrom', 'beekeeper e2e copy', 'copy', source);
-      await expect.poll(clipboardText, { timeout: 30_000 }).toBe(words);
-      // It looks every 750 milliseconds, and keeps a copy only while its program is there to be told.
-      await sleep(2500);
-      await apps.stopAll();
+      await copiedIntoHistory(launched, apps, source, words);
       await launched.app.evaluate(({ clipboard }) => clipboard.writeText('beekeeper e2e own copy'));
       const page = await openAssistant(launched.app);
       const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
@@ -174,6 +211,7 @@ test.describe('assistant bar', () => {
       process.platform !== 'win32',
       'The programs that copy and are pasted into are compiled by Windows.',
     );
+    test.setTimeout(150_000);
     const words = 'beekeeper e2e words that a task must not be told';
     const rewritten = 'Beekeeper e2e words, rewritten for a task.';
     const apps = buildBoxApps(['bkverifyfrom', 'bkverifyto']);
@@ -206,10 +244,7 @@ test.describe('assistant bar', () => {
     const clipboardText = () => launched.app.evaluate(({ clipboard }) => clipboard.readText());
     try {
       await sleep(3000);
-      apps.start('bkverifyfrom', 'beekeeper e2e copy', 'copy', source);
-      await expect.poll(clipboardText, { timeout: 30_000 }).toBe(words);
-      await sleep(2500);
-      await apps.stopAll();
+      await copiedIntoHistory(launched, apps, source, words);
       await launched.app.evaluate(({ clipboard }) => clipboard.writeText('beekeeper e2e own copy'));
       apps.start('bkverifyto', 'beekeeper e2e paste', 'paste', pasted);
       await expect.poll(() => existsSync(`${pasted}.shown`), { timeout: 30_000 }).toBe(true);
@@ -231,7 +266,7 @@ test.describe('assistant bar', () => {
       ).toBeVisible({
         timeout: 30_000,
       });
-      expect(await clipboardText()).toBe(rewritten);
+      await expect.poll(clipboardText).toBe(rewritten);
       await allow(/Paste what is on your clipboard into bkverifyto/);
       await expect(page.getByText('All done.').first()).toBeVisible({ timeout: 60_000 });
       for (const body of model.asked.filter((asked) => asked.includes('"tools"'))) {

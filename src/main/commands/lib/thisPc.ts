@@ -415,41 +415,174 @@ const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
 const REPORTS =
   /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
-/** A server's folder or a device, said anywhere: "\\server\…", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
-const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|//(?:[\w.$-]{2,}|[?.])/)`;
-/** A path on a drive, but not into the Windows or program folders, which hold nothing of the user's (unless it climbs out of them again with ".."). */
-const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$)(?!.*[\\/]\.\.))`;
-/** A path of the user's, with no word of where: a drive's or a server's anywhere (not a web address), or a server's name alone after a word that opens or reads it, or said first. */
+/** A server's folder or a device, said anywhere: "\\server\…", "\\a\share", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
+const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[^\s\\/"'*?<>|:]*\w|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[^\s\\/"'*?<>|:]*\w)`;
+/**
+ * A path on a drive, but not into the Windows or program folders, which hold nothing of the user's. The folder is judged by the whole path: it ends at a separator, a quote, the end, or a
+ * space after which no folder goes on ("c:\windows so big", not "c:\windows backup #1\x"), and ".." anywhere in the path (any character that a name may hold) climbs out of it again.
+ */
+const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![^?*"<>|:]*[\\/]))(?![^?*"<>|:]*[\\/]\.\.))`;
+/** A folder of the profile that a path may start from with no drive ("onedrive - contoso" is a work one). */
+const PROFILE = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive(?:\s*-\s*[^\\/:*?"<>|]{1,64}?)?)`;
+/** The variables of the folders of Windows and of programs, which hold nothing of the user's. */
+const SYSTEM_VARIABLES = String.raw`%(?:programfiles(?:\(x86\))?|programw6432|commonprogramfiles(?:\(x86\))?|programdata|allusersprofile|windir|systemroot)%`;
+/** What "x/y" pairs say in passing ("music/videos", "desktop/mobile apps"), which is no folder of the user's. */
+const SLASH_WORDS = String.raw`videos|music|pictures|photos|documents|downloads|desktop|movies|images|audio|files|folders?|pdfs?|spreadsheets?|notes|podcasts?|and|or|mobile|web|laptop|server|tablet|phone|client|apps?|software|uploads?`;
+/** A path from where one is or from the root, with no drive, "/" as "\": ".\notes.txt", "../…", "\documents\…", "documents/taxes". */
+const RELATIVE_PATH = String.raw`(?:\.{1,2}[\\/](?=[^\s\\/])|[\\/]${PROFILE}[\\/]|${PROFILE}(?:\\(?=[^\s\\])|\/(?!(?:${SLASH_WORDS})(?![\w-]))(?=[^\s\\/])))`;
+/** Words that open or read what is named after them. */
+const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
+/**
+ * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
+ * path, or a system variable's that climbs out of it), or a server's name alone after a word that opens or reads it or said first.
+ */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|(?:^|\b(?:open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through)\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|[\w.$-]+\/)|(?!${SYSTEM_VARIABLES})%[\w()]+%[\\/]|${SYSTEM_VARIABLES}(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+);
+/** What may be done with a file that is named, besides opening it. */
+const ACTS = String.raw`${OPENERS}|copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
+/**
+ * A path said after a word for what to do with it, a few words between too ("email sam d:\…"): after a web search, it is asked after it, with nothing said between ("… weather delete d:\…").
+ */
+const OPENS_A_PATH = new RegExp(
+  String.raw`(?<!\bto)(?=\s+(?:${ACTS})\s+(?:[^\s"']+\s+){0,4}?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))`,
+  'g',
 );
 /** A path as a program writes it: quoted, or up to a space. */
 const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
+const QUOTED_PATH = String.raw`(?:"[^"]*"|'[^']*')`;
+/** A path at the start of a compiler's line, spaces in its folders' and file's names too ("c:\users\jane doe\x.ts"). */
+const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:;]|\s(?=[^\s"'()<>|*?:;]*[\\/]|[^\s\\/"'()<>|*?:;]*\.\w{1,16}(?:\(\d|:\d)))*`;
+/** The frame of a stack in brackets, spaces in it too ("(c:\users\jane doe\app.js:10:5)", "(file:///c:/…:1:1)"). One path: no other drive or statement. */
+const BRACKETED = String.raw`\((?:file:\/\/\/)?[a-z]:[\\/][^"'()<>|*?:;]*?(?::\d+){1,2}\)`;
+/** What libuv says of Node's errors: nothing else is one. */
+const NODE_ERRORS = String.raw`no such file or directory|permission denied|operation not permitted|file already exists|resource busy or locked|directory not empty|illegal operation on a directory|not a directory|too many open files|file table overflow|read-only file system|i\/o error|invalid argument`;
 /**
- * The paths in what a program writes when it fails, pasted to ask about: Node's ("ENOENT: …, open '…'"), a missing module or file, a refused path, a traceback's frame, and a line of a
- * stack or a compiler ("(c:\…:10:5)", "c:\…(12,5): error"). They ask to open nothing; the words around them are read as any others.
+ * The paths in what a program writes when it fails, pasted to ask about: Node's ("ENOENT: …, open '…'", "Cannot find module …"), .NET's, Python's and PowerShell's missing or refused
+ * paths, a traceback's frame ("File "…", line 3, in …"), and a line of a stack or a compiler ("at run (c:\…:10:5)", "c:\…(12,5): error", "… in c:\…:line 12"). Each is a whole record:
+ * "check access to the path … and read it" is none, and no location reaches across another drive.
  */
 const DIAGNOSTIC_SPANS = new RegExp(
   [
-    String.raw`\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b:[^'"]{0,80}?,\s*(?:open|scandir|stat|lstat|rename|unlink|mkdir|rmdir|access|realpath|readlink|copyfile|read|write)\s+${WRITTEN}(?:\s*->\s*${WRITTEN})?`,
-    String.raw`\b(?:cannot find module|could not find (?:file|a part of the path)|access to the path|permission denied:|no such file or directory:)\s+${WRITTEN}`,
-    String.raw`\bfile\s+"[^"]*",\s*line\s+\d+`,
-    String.raw`\(?[a-z]:[\\/][^\s"'()]*(?::\d+:\d+\)?|:\d+\)|\(\d+(?:,\d+)?\):\s*(?:error|warning))`,
+    String.raw`\be(?:acces|noent|perm|exist|busy|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b:\s*(?:${NODE_ERRORS}),\s*(?:open|scandir|stat|lstat|rename|unlink|mkdir|rmdir|access|realpath|readlink|copyfile|read|write)\s+${QUOTED_PATH}(?:\s*->\s*${QUOTED_PATH})?`,
+    String.raw`\bcannot find module\s+${WRITTEN}`,
+    String.raw`\b(?:could not find (?:file|a part of the path)|permission denied:|no such file or directory:)\s+${QUOTED_PATH}`,
+    String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
+    String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
+    String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)(?:,\s*in\s+[\w<>.]+)?`,
+    String.raw`\btraceback \(most recent call last\):\s*file\s+"[^"]*",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+)?`,
+    String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+${BRACKETED}`,
+    String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+\(node:[^()\s]*\)`,
+    String.raw`(?=\()(?<=\b(?:error|exception|fails?|failed)\b[^()]*)${BRACKETED}`,
+    String.raw`${BRACKETED}(?=[^()]*\b(?:error|exception)\b)`,
+    String.raw`\bat\s+[\w.<>\x60$\[\]]+\([^():]*\)\s+in\s+[a-z]:[\\/][^"'<>|*?:;]*?:line\s+\d+`,
+    String.raw`\bat\s+(?:async\s+)?file:\/\/\/[a-z]:\/[^\s"'():;]*:\d+:\d+`,
+    String.raw`\bat\s+[a-z]:[\\/][^"'<>|*?:;]*?:\d+\s+char:\d+`,
+    String.raw`(?=at\s)(?<=\b\w*(?:error|exception)\b.*)\bat\s+[a-z]:[\\/][^"'<>|*?():;]*?:\d+:\d+(?!\d)`,
+    String.raw`${LINE_PATH}(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
 );
+/**
+ * A program's message, which names no path of its own: a traceback whole, Windows PowerShell's whole record, or an error's words up to the first frame of its stack ("TypeError: Cannot read …
+ * (reading 'open') at run (…)").
+ */
+const MESSAGES =
+  /\btraceback \(most recent call last\):\s*file\s+"[^"]*",\s*line\s+\d+.*|\b[a-z]+-[a-z]+\s*:\s.*?\bcategoryinfo\s*:.*?\bfullyqualifiederrorid\s*:\s*\S+|\b[\w.]*(?:error|exception):\s(?:(?!\b(?:error|exception):|[a-z]:[\\/]|\\\\).){0,400}?(?=\bat\s+(?:(?:async\s+|new\s+)?[\w.<>$[\]\x60]+\s*\(|[a-z]:[\\/]|file:))/g;
+/** Words in a message that ask to do something with a file after all ("… read it", "show me that"): not a failure ("cannot read …"), a call ("open(…)") or a member ("res.send"). */
+const ASKS_IN_MESSAGE =
+  /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 
-/** The words after those of a web search (its own go to the web: "search google for "d:\…" not found"), or all of them. */
-function notTheWebs(text: string): string {
-  if (!WEB_FIRST.test(text)) return text;
+/** Failing to get at a file, and where in one's work it happens ("why can't I read this file", "failed to open it", "in my script"). */
+const FAILING =
+  /\b(?:can(?:'t|not)|cant|couldn't|could not|won't|unable to|failed to)\s+(?:(?:i|we|you|it)\s+)?(?:read|open|load|find|access|write|run)(?:\s+(?:it|(?:this|that|the|my)\s+(?:file|folder)))?\b|\bin\s+(?:my|the|this|our)\s+(?:code|app|script|project|terminal|console|build|program|pipeline|log)\b/g;
+/** The words a question about an error may use beside the program's records: none asks for a file, or for what is in it. */
+const ERROR_WORDS: ReadonlySet<string> = new Set(
+  "a again always am an and any app are at bug build building but can can't cannot cant cause causes causing code command compile compiling could couldn't crash debug deploy did do does doesn't dotnet err error errors exception fail failed failing fails fix fixing following get gets getting got happen happening happens has have help here how i i'm idea im install installing is isn't issue it java just keep keeps launch line linux log mac macos me mean meaning means message my new node not now npm of on one or our output please powershell problem program python resolve run running script see seeing server so solve some something sometimes stack start starting still suddenly test testing that the these this to trace traceback understand was we what what's whats when while why windows with won't wrong".split(
+    ' ',
+  ),
+);
+
+/** Whether every word left beside the records is one of asking about them (an error's, a cmdlet's and a code's name aside). */
+function onlyAsksAboutAnError(outside: string): boolean {
+  const words =
+    outside
+      .replace(FAILING, ' ')
+      .replace(/(?:[a-z_]+\.)*[a-z_]*(?:error|exception)\b/g, ' ')
+      .replace(
+        /\b[a-z]+-[a-z]+(?=\s*:)|\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b|\b[a-z]{1,4}\d{2,6}\b|\b\d+\b/g,
+        ' ',
+      )
+      .match(/[a-z]+(?:'[a-z]+)?/g) ?? [];
+  return words.every((word) => ERROR_WORDS.has(word));
+}
+
+/** A name that a message quotes ("reading 'open'", 'File "c:\…"'): it asks nothing. */
+const QUOTED_IN_MESSAGE = /(?<![a-z])'[^']*'(?![a-z])|"[^"]*"/g;
+
+/** The messages that ask for nothing after all, and the records, in the order that they were found. */
+function recordsOf(text: string): RegExpExecArray[] {
+  return [
+    ...[...text.matchAll(MESSAGES)].filter(
+      ([found]) => !ASKS_IN_MESSAGE.test(found.replace(QUOTED_IN_MESSAGE, ' ')),
+    ),
+    ...text.matchAll(DIAGNOSTIC_SPANS),
+  ];
+}
+
+/** Where the words after a web search may begin: punctuation and joiners of `NEXT_CLAUSE` and `AFTER_WEB`, all of them. */
+const WEB_BOUNDARIES = [new RegExp(NEXT_CLAUSE, 'g'), new RegExp(AFTER_WEB, 'g')];
+
+/** A web search's own words and what is asked after them (none, when it is all one), or null when the request is no web search. */
+function webSearch(text: string): { search: string; rest: string } | null {
+  if (!WEB_FIRST.test(text)) return null;
   const masked = maskQuotes(text);
-  const ends = [NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)).filter((at) => at >= 0);
-  return ends.length === 0 ? '' : text.slice(Math.min(...ends));
+  // What a program wrote is searched for whole ("search google for EACCES: permission denied, open '…'"): nothing in it starts what comes after.
+  const records = recordsOf(text).map(({ 0: found, index }) => ({
+    from: index,
+    to: index + found.length,
+  }));
+  // A verb inside quotes opens nothing: it is part of what is searched for.
+  const openers = [...text.matchAll(OPENS_A_PATH)].filter(
+    ({ index }) => masked[index] === text[index],
+  );
+  const ends = [...WEB_BOUNDARIES.flatMap((boundary) => [...masked.matchAll(boundary)]), ...openers]
+    .map(({ index }) => index)
+    .filter((at) => !records.some(({ from, to }) => at >= from && at < to));
+  const cut = ends.length === 0 ? text.length : Math.min(...ends);
+  return { search: text.slice(0, cut), rest: text.slice(cut) };
+}
+
+/**
+ * Whether the words speak of a path of the user's, as `named` reads them. A web search takes its own words ("search google for "d:\…" not found"), unless more that is no help is asked
+ * after it ("… then read that file").
+ */
+function speaksOfAPath(text: string, named: (words: string) => boolean): boolean {
+  const web = webSearch(text);
+  if (web === null) return named(text);
+  const rest = alone(maskQuotes(web.rest));
+  return named(web.rest) || (MY_PATHS.test(web.search) && rest !== '' && !isHelp(rest));
+}
+
+/** A script of the current folder that a question of how runs ("how do I run ./build.sh"): that is no file of the user's to read. */
+const SCRIPT_RUN =
+  /(?<=\b(?:run|execute|start|launch)\s+)\.\/[\w-]+(?:\.(?:sh|ps1|py|js|mjs|ts|bat|cmd|exe|rb|pl))?(?![\w./\\-])/g;
+
+/** The words without what a program wrote, when what is said beside it only asks about it; else all of them. */
+function withoutOutput(said: string): string {
+  const words = /^how\b/.test(said.trim()) ? said.replace(SCRIPT_RUN, ' ') : said;
+  // Each record is found in the words as they are: a frame is still there when the message before it is taken out.
+  const units = words.split('');
+  for (const { 0: found, index } of recordsOf(words)) {
+    units.fill(' ', index, index + found.length);
+  }
+  const outside = units.join('');
+  return onlyAsksAboutAnError(outside) ? outside : words;
 }
 
 /** Whether the words name a file or a folder of the user's by its path, outside what a program wrote. */
 function namesAPath(text: string): boolean {
-  return MY_PATHS.test(notTheWebs(text).replace(DIAGNOSTIC_SPANS, ' '));
+  return speaksOfAPath(text, (words) => MY_PATHS.test(withoutOutput(words)));
 }
 
 /**
@@ -458,7 +591,8 @@ function namesAPath(text: string): boolean {
  */
 export function asksAboutContent(text: string): boolean {
   const plain = maskQuotes(text);
-  if (!namesAPath(text) && !asksAboutMine(plain)) return false;
+  // A task can open a file that it is told of, in an error message too: it asks first for any path.
+  if (!speaksOfAPath(text, (words) => MY_PATHS.test(words)) && !asksAboutMine(plain)) return false;
   return !plain
     .split(NEXT_CLAUSE)
     .flatMap((clause) => clause.split(NEXT_STEP))
@@ -469,5 +603,7 @@ export function asksAboutContent(text: string): boolean {
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, names a file of theirs, or asks about what is in them. */
 export function keepsWords(text: string): boolean {
-  return namesAPath(text) || looksThroughMine(text) || asksAboutMine(maskQuotes(text));
+  return (
+    namesAPath(text) || looksThroughMine(text) || asksAboutMine(maskQuotes(withoutOutput(text)))
+  );
 }

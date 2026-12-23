@@ -40,7 +40,8 @@ export function opensProgram(window: SeenWindow): window is SeenWindow & { reado
 }
 
 export interface TriggerWatchDeps {
-  now: () => number;
+  /** Milliseconds that only go forward (not the clock of the PC, which may be set back). */
+  monotonic: () => number;
   setTimer: SetTimer;
   clearTimer: ClearTimer;
   /** Watches a folder for what happens in it; the returned function ends the watch. Throws when the folder cannot be watched; `failed` is called when a watch stops working. */
@@ -71,8 +72,9 @@ interface Folder {
   /** While a new name cannot be asked about: the handle of the wait for the next look (or null), and how long the one after it is. */
   again: unknown;
   againMs: number;
-  /** What told the folder apart when it was last asked (undefined before the first answer), and the handle of the wait for the next asking. */
+  /** What told the folder apart when it was last asked (undefined before the first answer), whether it could not be asked before that, and the handle of the wait for the next asking. */
   identity: string | null | undefined;
+  untold: boolean;
   check: unknown;
 }
 
@@ -157,18 +159,11 @@ export class TriggerWatch {
       again: null,
       againMs: FOLDER_RETRY_MS,
       identity: undefined,
+      untold: false,
       check: null,
     };
     try {
-      folder.close = this.deps.watchFolder(
-        path,
-        () => this.changed(path, folder),
-        () => {
-          this.deps.logger.warn('The watch of a folder of a trigger failed');
-          this.closeFolder(path, folder);
-          this.tryLater();
-        },
-      );
+      folder.close = this.open(path, folder);
     } catch (error) {
       this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
       return;
@@ -180,19 +175,58 @@ export class TriggerWatch {
     void this.checkFolder(path, folder);
   }
 
+  private open(path: string, folder: Folder): () => void {
+    return this.deps.watchFolder(
+      path,
+      () => this.changed(path, folder),
+      () => {
+        this.deps.logger.warn('The watch of a folder of a trigger failed');
+        this.letGo(path, folder);
+        this.tryLater();
+      },
+    );
+  }
+
+  /** Ends a watch that is to be made again, keeping the files that it knew, so that what is new for the next one is told. */
+  private letGo(path: string, folder: Folder): void {
+    if (this.folders.get(path) !== folder) return;
+    if (folder.known !== null) this.carried.set(path, folder.known);
+    this.closeFolder(path, folder);
+  }
+
+  /** Opens the watch of a folder again in its place. False when it cannot be, and it is tried again after a while. */
+  private reopen(path: string, folder: Folder): boolean {
+    const before = folder.close;
+    try {
+      folder.close = this.open(path, folder);
+    } catch (error) {
+      this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
+      this.letGo(path, folder);
+      this.tryLater();
+      return false;
+    }
+    before();
+    void this.compare(path, folder);
+    return true;
+  }
+
   /** A folder that was renamed or moved goes on being watched where it went: every so often the one at its path is asked about, and one that took its place is watched instead. */
   private async checkFolder(path: string, folder: Folder): Promise<void> {
     if (this.deps.folderAt === undefined) return;
     // While it cannot be told, the watch goes on as it is.
     const at = await this.deps.folderAt(path).catch(() => undefined);
     if (this.folders.get(path) !== folder) return;
-    if (at !== undefined) {
-      if (folder.identity !== undefined && at !== folder.identity) {
-        if (folder.known !== null) this.carried.set(path, folder.known);
-        this.closeFolder(path, folder);
+    if (at === undefined) {
+      folder.untold = folder.identity === undefined;
+    } else {
+      // Not told at first, another may have taken its place before it was: the one there now is watched.
+      if (folder.untold || (folder.identity !== undefined && at !== folder.identity)) {
+        this.letGo(path, folder);
         this.watchMissing();
         return;
       }
+      // The watch was opened before this was told, and another folder may have taken the place in between: it is opened again, after.
+      if (folder.identity === undefined && !this.reopen(path, folder)) return;
       folder.identity = at;
     }
     folder.check = this.deps.setTimer(() => {
@@ -237,10 +271,10 @@ export class TriggerWatch {
 
   private changed(path: string, folder: Folder): void {
     if (this.folders.get(path) !== folder) return;
-    const now = this.deps.now();
+    const now = this.deps.monotonic();
     if (folder.settle !== null) {
       // A folder that does not stay quiet is looked at all the same: a wait that has lasted long is not begun again.
-      if (Math.abs(now - folder.unquiet) >= FOLDER_SETTLE_MOST_MS - FOLDER_SETTLE_MS) return;
+      if (now - folder.unquiet >= FOLDER_SETTLE_MOST_MS - FOLDER_SETTLE_MS) return;
       this.deps.clearTimer(folder.settle);
     } else {
       folder.unquiet = now;
@@ -377,13 +411,10 @@ export class TriggerWatch {
   }
 
   private tell(matches: (trigger: Trigger) => boolean): void {
-    const now = this.deps.now();
+    const now = this.deps.monotonic();
     for (const [id, trigger] of this.triggers) {
       const last = this.told.get(id);
-      // Either way from the last time: a clock that was set back far does not make the quiet time longer.
-      if (!matches(trigger) || (last !== undefined && Math.abs(now - last) < TRIGGER_QUIET_MS)) {
-        continue;
-      }
+      if (!matches(trigger) || (last !== undefined && now - last < TRIGGER_QUIET_MS)) continue;
       this.told.set(id, now);
       this.deps.happened(id);
     }

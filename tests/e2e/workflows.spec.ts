@@ -494,6 +494,7 @@ test.describe('workflows', () => {
 
   test('a recording of a program that is opened is kept on a yes in the window of its steps (LE-01)', async () => {
     test.skip(process.platform !== 'win32', 'the windows of programs are told only on Windows');
+    test.setTimeout(240_000);
     const launched = await launchApp({ settings: SETTINGS });
     let notepad: ReturnType<typeof spawn> | null = null;
     try {

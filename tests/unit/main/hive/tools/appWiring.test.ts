@@ -164,13 +164,13 @@ describe('app.ts puts the everyday tools in', () => {
     expect(uses).toHaveLength(1);
   });
 
-  it('lets go of what a private session kept, and of the plans that waited, when the session ends, and only then', () => {
+  it('lets go of what a private session kept, and of the plans that waited, when the session ends, and only then, told which tasks are private at that moment', () => {
     const ends = callbacksOf('privateSession.onChange').filter((callback) =>
-      callback.getText(app).includes('hiveTools.endPrivateSession()'),
+      callback.getText(app).includes('hiveTools.endPrivateSession('),
     );
     expect(ends).toHaveLength(1);
     expect(ends[0]?.getText(app).replace(/\s+/g, ' ')).toBe(
-      '(on) => { if (!on) hiveTools.endPrivateSession(); }',
+      '(on) => { if (!on) hiveTools.endPrivateSession(queen?.manager.overview()); }',
     );
   });
 });

@@ -97,6 +97,26 @@ describe('the folder of a trigger', () => {
     expect(second).not.toBeNull();
     expect(second).not.toBe(first);
   });
+
+  it('is told apart by the time it was made where the drive numbers no file, and as another at each asking where it keeps neither (c-win 072343 F1)', async () => {
+    let made = 5n;
+    const ports = createTriggerPorts(
+      { visible: () => Promise.resolve([]) },
+      {
+        readdir: () => Promise.resolve([]),
+        lstat: () => Promise.reject(new Error('none')),
+        stat: () => Promise.resolve({ dev: 1n, ino: 0n, birthtimeNs: made }),
+        realpath: (path) => path,
+      },
+    );
+    const first = await ports.folderAt('E:\\in');
+    await expect(ports.folderAt('E:\\in')).resolves.toBe(first);
+    made = 6n;
+    await expect(ports.folderAt('E:\\in')).resolves.not.toBe(first);
+    made = 0n;
+    const untimed = await ports.folderAt('E:\\in');
+    await expect(ports.folderAt('E:\\in')).resolves.not.toBe(untimed);
+  });
 });
 
 describe('the files of the folder of a trigger', () => {

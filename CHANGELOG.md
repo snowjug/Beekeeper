@@ -101,7 +101,7 @@ All notable changes to Beekeeper are documented here. The format follows
   no real model has worked one out there: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Show Beekeeper what to do (Settings > Workflows, LE-01, LE-02).** **Record what you do…** asks in a window of Windows what it may note, then watches which programs you open and how you change the volume, the
   brightness and dark mode until **Stop and review…** (10 minutes at most); the tray icon shows that it records. The steps that it noticed are shown in a window of Windows, and are kept as a workflow only if you
-  say yes there. It records no key, click, screen, file or title of a window. The automated tests on Windows see a program noticed as it opens, not a change of a setting nor a recording that is kept: see LE-02 in
+  say yes there. It records no key, click, screen, file or title of a window. The automated tests on Windows keep a recording of a program that they open; none changes a setting while it records: see LE-02 in
   `docs/WINDOWS-VERIFICATION.md`.
 - **Edit a workflow (Settings > Workflows, LE-11).** **Edit steps…** on a workflow's row shows its name, what it is for and its steps, which you can move, remove and give other values (an app, a level, a
   text), and a field for new steps in your words, which a model drafts as for a new workflow. **Save changes…** opens a window of Windows that shows every step as it will be, and only your yes there changes it.
@@ -109,7 +109,7 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Offer a workflow when something happens (Settings > Workflows, LE-08).** On a workflow's row press **Offer it when something happens…** and choose a new file in a folder, which you name in a window of
   Windows, or a program that opens a window, chosen from those that have one now. With **Offer workflows when they are due** on, a notice then says that it is offered, and a click on it opens the window of its
   steps, which is what runs it. Nothing runs by itself, nothing that happened (a file's name, a window's title) is given to the workflow, and a workflow is offered at most once in ten minutes for its trigger.
-  The automated tests on Windows put a file in the folder of a trigger, take its notice and run the workflow; a program's window has set off no offer in the app there: see LE-08 in
+  The automated tests on Windows put a file in the folder of a trigger, or open a window of its program, take the notice and run the workflow: see LE-08 in
   `docs/WINDOWS-VERIFICATION.md`.
 - **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
   Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
@@ -888,12 +888,13 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday. A time that a
   zone's skipped day shares with the next day is taken for the day that you chose.
 - **A new file in a folder of a trigger is not lost when the folder cannot be listed for a moment,** as on a network share: it is listed again, less and less often, until it can be.
-- **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes.**
+- **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes,** or lets it offer again early: the ten minutes are measured by a clock that only goes forward.
 - **A folder of a trigger that changes all the time is still looked at,** at most half a minute after the first change, so that its offer comes.
 - **A trigger saved just as Beekeeper ends no longer begins watching again.**
 - **A recording that is thrown away while it is read, as when workflows are switched off, reads nothing more of the PC.**
 - **The history's list of steps that did not work counts only the runs of each workflow as it is now,** so that after an edit it no longer names a step that was removed or moved.
-- **A trigger folder that is renamed and made again is watched again,** within a minute: the watch used to stay with the renamed one.
+- **A trigger folder that is renamed and made again is watched again,** within a minute, on a drive that numbers no folder (a FAT stick, some servers) as well: the watch used to stay with the renamed one.
+- **A new file that arrives while the watch of a trigger folder fails,** as when a network share drops, is offered once the folder is watched again.
 - **A new file of a trigger folder is not lost while the folder is slow to list,** as on a network share: it is listed once at a time, and once more after a change heard meanwhile.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.

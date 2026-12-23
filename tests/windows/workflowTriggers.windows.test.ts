@@ -33,7 +33,7 @@ describe.skipIf(!enabled)('the triggers of the workflows, on real Windows', () =
     const told: string[] = [];
     let looks = 0;
     const watch = new TriggerWatch({
-      now: () => Date.now(),
+      monotonic: () => performance.now(),
       setTimer: (run, ms) => setTimeout(run, ms === FOLDER_CHECK_MS ? checkMs : ms),
       clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
       ...ports,

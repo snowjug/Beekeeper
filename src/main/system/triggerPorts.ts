@@ -17,8 +17,8 @@ export interface TriggerFs {
     folder: string,
   ) => Promise<readonly { name: string; isFile(): boolean; isSymbolicLink(): boolean }[]>;
   lstat: (path: string) => Promise<{ isFile(): boolean }>;
-  /** The numbers that tell a folder from another one, whole (a number of Windows passes what a double holds). */
-  stat: (path: string) => Promise<{ dev: bigint; ino: bigint }>;
+  /** The numbers that tell a folder from another one, whole (a number of Windows passes what a double holds), and when it was made. */
+  stat: (path: string) => Promise<{ dev: bigint; ino: bigint; birthtimeNs: bigint }>;
   /** The long name of a folder, as Windows keeps it. */
   realpath: (path: string) => string;
 }
@@ -62,6 +62,8 @@ export function createTriggerPorts(
   fs: TriggerFs = NODE_FS,
 ): Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'> &
   Required<Pick<TriggerWatchDeps, 'folderAt'>> {
+  /** How many times a folder that cannot be told from another was asked about. */
+  let unnumbered = 0;
   return {
     watchFolder: (folder, happened, failed) => {
       // libuv aborts the whole process when something changes under a folder that is watched by a short name (libuv 5010), so the long name is watched.
@@ -76,8 +78,10 @@ export function createTriggerPorts(
     filesIn: (folder, unsure = () => undefined) => filesOf(fs, folder, unsure),
     folderAt: async (folder) => {
       try {
-        const { dev, ino } = await fs.stat(folder);
-        return `${dev}:${ino}`;
+        const { dev, ino, birthtimeNs } = await fs.stat(folder);
+        // A drive of FAT or a server may number no folder, and keep no time of its making either: then it is said to be another at each asking, and is watched anew.
+        if (ino === 0n && birthtimeNs === 0n) return `${dev}:${(unnumbered += 1)}`;
+        return `${dev}:${ino}:${birthtimeNs}`;
       } catch (error) {
         if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
         throw error;
