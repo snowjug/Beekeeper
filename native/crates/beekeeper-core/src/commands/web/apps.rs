@@ -247,6 +247,14 @@ fn after_question(query: &str, said: &str, context: &Context) -> Value {
     }
 }
 
+/// A button of the last question ("open" and an offered app's key) is that choice, before any rule about names and any
+/// other command reads the words: "open settings" may name the Settings app that was offered.
+pub(crate) fn offered_choice(input: &Input, context: &Context) -> Option<Found> {
+    let said = match_leading_verb(&input.text, &OPEN_VERBS)?.rest;
+    let slots = after_question(&clean_open_query(&said), &said, context);
+    (slots["pick"] == said.as_str()).then_some(Found { score: 1.0, slots })
+}
+
 pub fn open_app(input: &Input, context: &Context) -> Option<Found> {
     let verb = match_leading_verb(&input.text, &OPEN_VERBS)?;
     let query = clean_open_query(&verb.rest);

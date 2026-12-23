@@ -164,6 +164,31 @@ fn a_follow_up_answers_the_question_that_was_asked() {
     );
 }
 
+/// A button of "which one did you mean" is that choice, whatever its words: a long key, or one another command reads.
+#[test]
+fn an_offered_app_is_picked_by_its_button() {
+    let now = 1_781_519_400_000;
+    let turns = [Turn {
+        command_id: Some("open-app".to_string()),
+        context: json!({ "chooseFrom": { "query": "idl", "keys": ["idle python 3 12 64 bit", "settings"] } }),
+        at: now - 1000,
+        ..Turn::default()
+    }];
+    let context = Context {
+        now,
+        zone: &Utc,
+        heard: false,
+        turns: &turns,
+    };
+    for key in ["idle python 3 12 64 bit", "settings"] {
+        let intent = commands::parse(&format!("open {key}"), &context).unwrap();
+        assert_eq!(
+            (intent.id, &intent.slots["pick"]),
+            ("open-app", &json!(key))
+        );
+    }
+}
+
 /// "6.15" after "at" is a time, as "6:15" is; on its own it may be any number.
 #[test]
 fn a_dot_makes_a_time_after_a_word_that_says_one() {
