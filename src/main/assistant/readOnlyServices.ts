@@ -65,6 +65,7 @@ export const READ_ONLY_EFFECTS = {
   ui: {
     openSettings: 'looks',
     openDashboard: 'looks',
+    closeSettings: 'changes',
     openCircleToSearch: 'looks',
     startCapture: 'looks',
     openCaptureStudio: 'changes',
