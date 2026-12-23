@@ -14,7 +14,7 @@ import {
 import { sameProgram } from '@shared/hive/tools/windows/program';
 import type { ProbedWindow } from '../../drive/windows';
 import { readCurrentCopy, type CopyRefusal } from './currentCopy';
-import type { ClipboardHistory, OwedCopy } from './history';
+import { sameImage, type ClipboardHistory, type OwedCopy } from './history';
 import type { ClipboardProbe, ClipboardText } from './ports';
 
 export type TransferSource =
@@ -218,8 +218,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
   let session = 0;
   /** When Ctrl+C was last pressed. */
   let pressed = -Infinity;
-  /** The copies that Ctrl+C asked for and that have not been seen from their programs, by the number of the process. */
-  const owed = new Map<number, OwedCopy>();
+  /** The copies that Ctrl+C asked for and that are not settled, one for each time it was pressed: a later answer settles only its own. */
+  let owed: OwedCopy[] = [];
   /** The window that was in front when the bar was last opened, for "the selected text" with no app named. */
   let noted: { window: ProbedWindow; at: number } | null = null;
 
@@ -323,6 +323,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       const before = deps.probe.sequence();
       if (before === null) return refused('unreadable');
       pressed = now();
+      let mine: OwedCopy | null = null;
       const outcome = await deps.copyKeys(() => {
         const front = deps.windows.foregroundNow?.() ?? null;
         const go =
@@ -335,7 +336,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         // The keys follow a yes at once: from then on the program owes the copy.
         if (go) {
           const until = now() + OWED_COPY_MS;
-          owed.set(window.pid, { pid: window.pid, app: window.app, before, until });
+          mine = { pid: window.pid, app: window.app, before, until };
+          owed = [...owed.filter((copy) => copy.until > now()), mine];
         }
         return go;
       });
@@ -361,11 +363,11 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       const owner = deps.probe.owner();
       const itsOwn =
         owner !== null &&
-        (owner.pid === window.pid || (window.app !== null && sameProgram(window.app, owner.app)));
+        (owner.pid === window.pid || (window.app !== null && sameImage(window.app, owner.app)));
       if (!itsOwn) return refused('moved', { app });
       // A copy of a private request stays owed until its deadline: another window of the process may have written this one. A plain one is settled by the process of the window.
       const privately = asked.private || deps.isPrivate() || session !== asked.session;
-      if (!privately && owner.pid === window.pid) owed.delete(window.pid);
+      if (!privately && owner.pid === window.pid) owed = owed.filter((one) => one !== mine);
       return copy;
     } finally {
       release?.();
@@ -577,8 +579,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       session += 1;
       // A copy that was asked for a moment ago may land only now, when the history records again: it records nothing for a while, and never a copy that is still owed.
       if (now() - pressed < LATE_COPY_MS) deps.history?.hush?.(LATE_COPY_MS);
-      for (const copy of owed.values()) deps.history?.disown?.(copy);
-      owed.clear();
+      for (const copy of owed) deps.history?.disown?.(copy);
+      owed = [];
     },
   };
 }

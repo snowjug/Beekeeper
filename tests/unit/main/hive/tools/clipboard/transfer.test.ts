@@ -570,6 +570,22 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       }
     });
 
+    it('keeps a copy owed when a later request of the same process is answered (c-adv 001358 F1)', async () => {
+      const { world, transfer } = pc();
+      world.windows = [WORD, NOTEPAD];
+      world.selection = null;
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        reason: 'nothing-selected',
+      });
+      world.selection = 'the second selection';
+      expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+        ok: true,
+      });
+      world.private = true;
+      end(world, transfer);
+      expect(world.disowned).toEqual([WORD.pid]);
+    });
+
     it('has the history hush when a copy that it asked for may still land after it has ended (c-cor 200540 F1 F3)', async () => {
       const { world, transfer } = pc();
       world.windows = [WORD, NOTEPAD];

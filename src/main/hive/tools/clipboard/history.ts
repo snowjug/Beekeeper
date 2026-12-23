@@ -25,7 +25,6 @@ import {
   type ClipboardKind,
 } from '@shared/hive/tools/clipboard/item';
 import type { ClipboardClearResult, ClipboardStatus } from '@shared/hive/tools/clipboard/status';
-import { sameProgram } from '@shared/hive/tools/windows/program';
 import type { ClipboardProbe, ClipboardStorage, ClipboardText, Every, StorageLoad } from './ports';
 
 /** How often the clipboard is looked at while the history is on. A copy that is replaced within this time is missed. */
@@ -145,6 +144,14 @@ export interface OwedCopy {
   until: number;
 }
 
+/**
+ * Whether two processes run the same file, by the names that Windows gives for them: compared as they are but for their case. A rule for words that a person says (`sameProgram`) would take a
+ * name of marks alone or one with a space for no program.
+ */
+export function sameImage(one: string, other: string | null): boolean {
+  return other !== null && one.toLowerCase() === other.toLowerCase();
+}
+
 export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHistory {
   const logger = deps.logger ?? silentLogger;
   let items: readonly ClipboardItem[] = [];
@@ -198,7 +205,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         sequence !== copy.before &&
         (owner === null ||
           owner.pid === copy.pid ||
-          (copy.app !== null && sameProgram(copy.app, owner.app))),
+          (copy.app !== null && sameImage(copy.app, owner.app))),
     );
   }
 
