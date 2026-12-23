@@ -47,6 +47,10 @@ describe('web-search matching', () => {
     expect(scoreOf(webSearchCommand, 'look up cats')).toBe(0.85);
   });
 
+  it('takes a quoted title that looks like two sentences', () => {
+    expect(match(webSearchCommand, 'open google and search for "mr. show"')).not.toBeNull();
+  });
+
   it('forgives a typo in the verb with less confidence', () => {
     expect(slotsOf(webSearchCommand, 'serach for cats')).toEqual({ engine: 'bing', query: 'cats' });
     expect(scoreOf(webSearchCommand, 'serach for cats')).toBe(0.8);

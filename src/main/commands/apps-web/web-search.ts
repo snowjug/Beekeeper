@@ -2,7 +2,7 @@ import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
-import { browserFailure, MORE_STEPS, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, spoken, tidyQuery } from './cards';
 
 export type SearchEngine = 'google' | 'bing';
 
@@ -51,7 +51,7 @@ function parseSearch(text: string): ParsedSearch | null {
   const then = BROWSER_THEN.exec(text);
   if (then !== null) {
     const [, browser = '', verb = '', rest = ''] = then;
-    if (MORE_STEPS.test(rest)) return null;
+    if (goesOn(rest)) return null;
     // What follows is read as a search of its own, its destination too; the browser says where only when it does not.
     const inner = parseSearch(`${verb === 'google' ? 'google' : 'search'} ${rest}`);
     if (inner === null) return null;

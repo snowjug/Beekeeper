@@ -31,6 +31,10 @@ describe('youtube matching', () => {
     expect(scoreOf(youtubeCommand, text)).toBe(0.95);
   });
 
+  it('opens a quoted title that looks like two sentences', () => {
+    expect(match(youtubeCommand, 'open youtube and play "Mr. Show"')).not.toBeNull();
+  });
+
   it.each([
     'youtube',
     'open youtube',

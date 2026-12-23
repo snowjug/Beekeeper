@@ -1,7 +1,7 @@
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
-import { browserFailure, MORE_STEPS, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, spoken, tidyQuery } from './cards';
 
 export interface YouTubeSlots {
   query: string;
@@ -48,7 +48,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
     const text = input.text.replace(BROWSER_PREFIX, '');
     const opened = OPEN_THEN.exec(text)?.[1];
     // Another step after what was opened or searched in a browser is not only a search.
-    if (MORE_STEPS.test(opened ?? (text === input.text ? '' : text))) return null;
+    if (goesOn(opened ?? (text === input.text ? '' : text))) return null;
     for (const pattern of [OPEN_THEN, ...PATTERNS]) {
       const found = pattern.exec(text)?.[1];
       if (found === undefined) continue;
