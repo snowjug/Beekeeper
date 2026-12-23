@@ -254,7 +254,7 @@ const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\
  * A folder or a drive of the user's, anywhere in a sentence, however it is named: "in my notes", "in the documents folder", "from your downloads", "on my usb drive", "in onedrive".
  */
 const MY_PLACE = new RegExp(
-  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${WORDS_BEFORE}(?:${OWN_NOUN}|${MEDIA}|${DRIVE}|stuff|things)|(?:(?:the|this|that)\s+)?${QUALIFIER}(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:the|this|that|my|your|our)\s+)?${DRIVE_LETTER}|(?:(?:my|the|your)\s+)?[a-z]:|(?:\\\\|//)[\w.$-]+)(?=[\s\\/,;.?!']|$)`,
+  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${WORDS_BEFORE}(?:${OWN_NOUN}|${MEDIA}|${DRIVE}|stuff|things)|(?:(?:the|this|that)\s+)?${QUALIFIER}(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:the|this|that|my|your|our)\s+)?${DRIVE_LETTER}|(?:(?:my|the|your)\s+)?[a-z]:|(?:\\\\|//)(?:[\w.$-]+|\?(?=[\\/])))(?=[\s\\/,;.?!']|$)`,
 );
 /**
  * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
@@ -410,7 +410,7 @@ const REPORTS =
  */
 export function asksAboutContent(text: string): boolean {
   const plain = maskQuotes(text);
-  if (!asksAboutMine(plain)) return false;
+  if (!MY_PATH.test(text) && !asksAboutMine(plain)) return false;
   return !plain
     .split(NEXT_CLAUSE)
     .flatMap((clause) => clause.split(NEXT_STEP))
@@ -419,7 +419,19 @@ export function asksAboutContent(text: string): boolean {
     .every((step) => MANAGES.test(step) || REPORTS.test(step));
 }
 
-/** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
+/** A network place, a verbatim one too ("\\server", "\\?\C:\…", "\\?\UNC\…"). */
+const UNC = String.raw`(?:\\\\|//)(?:[\w$-]|\?[\\/])`;
+/** A path on a drive, but not of the Windows and program folders, which hold nothing of the user's. */
+const DRIVE_PATH = String.raw`[a-z]:[\\/](?!(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/\s"']|$))`;
+/**
+ * A path that names a file or a folder of the user's, with no word of where: opened or read ("open d:\…"), said first, or quoted as Explorer's Copy as path gives it. A path inside other
+ * words, as in an error message, is not one.
+ */
+const MY_PATH = new RegExp(
+  String.raw`(?:^|\b(?:open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through)\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?'?|")(?:${UNC}|${DRIVE_PATH})`,
+);
+
+/** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, names a file of theirs, or asks about what is in them. */
 export function keepsWords(text: string): boolean {
-  return looksThroughMine(text) || asksAboutMine(maskQuotes(text));
+  return MY_PATH.test(text) || looksThroughMine(text) || asksAboutMine(maskQuotes(text));
 }

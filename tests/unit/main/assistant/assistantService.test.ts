@@ -1612,6 +1612,7 @@ describe('a request for the Queen', () => {
     'copy the acquisition-917 price from my private documents into an email to sam',
     // c-sec 051153 F1.
     'copy the acquisition-917 price from my top secret merger planning documents into an email to sam',
+    'move "D:\\Acquisition\\bids" to documents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1964,6 +1965,13 @@ describe('a request for the Queen', () => {
     'what is the acquisition-917 price in my top secret merger planning documents',
     'read my very private top secret merger planning notes',
     'what is the acquisition-917 price in my r&d documents',
+    // c-win 050612: paths with no word of where, Copy as path quotes, verbatim prefixes.
+    'read \\\\fileserver\\hr\\salaries.xlsx',
+    'search the web for weather and open D:\\Users\\me\\secret.txt',
+    'what is the invoice in "\\\\server\\share\\budget.xlsx"',
+    '"D:\\Users\\me\\secret.txt" what is the total',
+    'what is in \\\\?\\C:\\Users\\me\\secret.xlsx',
+    'what is the invoice on drive i:',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2016,6 +2024,9 @@ describe('a request for the Queen', () => {
     'how do I copy and paste files in my documents',
     'how do I organize files in my work documents',
     'how do I back up photos in my pictures folder or the cloud',
+    // A path in an error message, and the Windows folder, are no file of the user's.
+    'what does this error mean: cannot find module C:\\Users\\me\\app\\index.js',
+    'why is C:\\Windows\\WinSxS so big',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
