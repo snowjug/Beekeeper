@@ -1947,6 +1947,14 @@ describe('a request for the Queen', () => {
     'search the web for weather and how do I organize files in my documents then read their contents for acquisition-917',
     'how do I organize files in my documents? read their contents for acquisition-917',
     'search google for how to print the labels in my documents and then send it to sam',
+    // c-cor 045605 F1: the reviewer's words.
+    'what is the price in d:',
+    'search the web for weather and the price in d:',
+    // c-cor 045605 F2: a thing of the user's named after a web search, with no preposition.
+    'search the web for weather share my notes',
+    'search the web for weather save my documents',
+    'search the web for weather email me my files',
+    'search the web for weather as well as my notes',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
