@@ -484,8 +484,8 @@ const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\
 const REGEX_ESCAPE = String.raw`(?:\\{1,2}(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a-f]{2}|[.^$*+?()\[\]{}|-]))+(?=[*+?{]|\.(?![\w.])|[,;:!?)"'\x60]|\s|$)`;
 /** Unix's devices, which are no one's files. */
 const DEVICE = String.raw`\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])`;
-/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
-const ROOT_FILE = String.raw`(?:\\(?=[^\s\\/"'?*<>|:])|(?!${DEVICE})\/(?=[^\s\\/"'?*<>|:]))`;
+/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll.txt", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
+const ROOT_FILE = String.raw`(?:\\(?=[^\s\\/"?*<>|:]|\x20[^\\/"?*<>|:]*\.\w{1,16}\b)|(?!${DEVICE})\/(?=[^\s\\/"?*<>|:]|\x20[^\\/"?*<>|:]*\.\w{1,16}\b))`;
 /** A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root. */
 const ANY_PATH = String.raw`(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /** Where a request starts: at the start, after a sentence or a part of one, or after words that lead on to what is asked ("and read …", "i need to copy …", not "how to …"). */
@@ -524,7 +524,11 @@ const REGEX_HELP =
 const CLAUSE_END = new RegExp(
   String.raw`((?<!\\)[.?!;]\s+|,\s+(?=(?:(?:and|then)\s+)*(?:${ACTS})\b)|\s+(?=(?:and|then)\s+(?:then\s+)?(?:${ACTS})\b))`,
 );
-const EACH_ESCAPE = new RegExp(REGEX_ESCAPE, 'g');
+const EACH_ESCAPE = new RegExp(
+  // Not what a word reads or changes ("and also read \x41"), nor a drive's ("c:\n"): those are files.
+  String.raw`(?<![a-z]:|\b(?:${READS}|${FILE_VERBS})\s+(?:[^\s\\/]+\s+){0,4}['"]?)${REGEX_ESCAPE}`,
+  'g',
+);
 /** The words with the escapes of a question about patterns left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
 const withoutRegexHelp = (words: string): string =>
   words
@@ -594,8 +598,8 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
-/** A root path on a line of code: a pattern's escapes are the code's ("split on \n"), unless a word reads or acts on them. */
-const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE})|(?<=(?:${READS}|${FILE_VERBS})\s+['"]?))${ROOT_FILE}`;
+/** A root path on a line of code: a pattern's escapes and a quoted quote are the code's ("split on \n", 'it\'s'), unless a word reads or acts on them. */
+const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"])|(?<=(?:${READS}|${FILE_VERBS})\s+['"]?))${ROOT_FILE}`;
 /** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
 const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])${CODE_ROOT}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
 /** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */
