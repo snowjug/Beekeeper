@@ -8,7 +8,8 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::Platform;
 use beekeeper_core::bar::{
-    Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, pick_screen, theme,
+    Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
+    theme,
 };
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
@@ -328,19 +329,22 @@ pub fn visible(app: &AppHandle) -> bool {
 /// What the bar is painted with (`Appearance`).
 pub fn appearance(app: &AppHandle) -> Value {
     let shell = app.state::<Shell>();
-    let general = shell.settings()["general"].clone();
-    let chosen = |name: &str| general[name].as_str().unwrap_or_default();
-    let dark = assistant(app).is_some_and(|window| matches!(window.theme(), Ok(Theme::Dark)));
-    json!({
-        "theme": theme(chosen("theme"), dark),
-        "accent": accent_hex(chosen("accent"), chosen("accentCustom")),
-        "seq": shell.looks.load(Ordering::Relaxed),
-    })
+    let (seq, mut look) = numbered(&shell.looks, || {
+        let general = shell.settings()["general"].clone();
+        let chosen = |name: &str| general[name].as_str().unwrap_or_default();
+        let dark = assistant(app).is_some_and(|window| matches!(window.theme(), Ok(Theme::Dark)));
+        json!({
+            "theme": theme(chosen("theme"), dark),
+            "accent": accent_hex(chosen("accent"), chosen("accentCustom")),
+        })
+    });
+    look["seq"] = seq.into();
+    look
 }
 
 /// The pages paint the look of now.
 fn repaint(app: &AppHandle) {
-    app.state::<Shell>().looks.fetch_add(1, Ordering::Relaxed);
+    app.state::<Shell>().looks.fetch_add(1, Ordering::SeqCst);
     send(app, ASSISTANT, "theme:changed", appearance(app));
     if app.get_webview_window(STUDIO).is_some() {
         send(app, STUDIO, "theme:changed", appearance(app));
