@@ -874,6 +874,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
 - **A recording whose programs no installed app is found for is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again or discarded; a program that was left out for that is named in the window that asks about saving.
 - **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time of the day that has already passed in the new zone is still offered as it was due, once, however far the zones are apart.
+- **A time that a change of the zone moved later stays on its day** after a wake from sleep or a change of a setting, and is not offered a day early.
+- **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday.
+- **A new file of a trigger folder is not lost while the folder is slow to list,** as on a network share: it is listed once at a time, and once more after a change heard meanwhile.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
 - **A long button under an answer takes more lines instead of running past its card.** In a narrow or zoomed assistant window, a long label (such as a meeting's reminder) lost its right end.
