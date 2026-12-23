@@ -18,6 +18,8 @@ interface GlowHooks {
       trayState: { setMicActive: (active: boolean, holder: string) => void; state: string };
       windows: {
         get: (role: string) => { webContents: { forcefullyCrashRenderer: () => void } } | undefined;
+        ensure: (role: string) => unknown;
+        destroy: (role: string) => void;
       };
     };
   };
@@ -62,6 +64,27 @@ test('the edge glow is a click-through overlay that fades in and out', async ({ 
   });
   await expect.poll(glowing).toBe('false');
   await expect.poll(async () => (await snapshot()).visible, { timeout: 3_000 }).toBe(false);
+
+  // The page of the wake word going is no end of the assistant's listening.
+  await launched.app.evaluate(() => {
+    const { ctx } = (globalThis as unknown as GlowHooks).__beekeeper;
+    ctx.trayState.setMicActive(true, 'window');
+    ctx.windows.ensure('worker');
+    ctx.windows.destroy('worker');
+  });
+  await expect
+    .poll(() =>
+      launched.app.evaluate(
+        () =>
+          (globalThis as unknown as GlowHooks).__beekeeper.ctx.windows.get('worker') === undefined,
+      ),
+    )
+    .toBe(true);
+  expect(
+    await launched.app.evaluate(
+      () => (globalThis as unknown as GlowHooks).__beekeeper.ctx.trayState.state,
+    ),
+  ).toBe('listening');
 
   // A page that is gone cannot turn its indicators off: they are turned off for it.
   await launched.app.evaluate(({ screen }) => {
