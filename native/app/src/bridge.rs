@@ -2,14 +2,17 @@
 
 use beekeeper_core::bar::HideReason;
 use beekeeper_core::failure::{failure_from_window, log_scope};
+use beekeeper_core::speech::{language, recording, speak_request};
 use beekeeper_core::{ipc as contract, settings};
 use serde_json::{Value, json};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
 use crate::desk::Desk;
 use crate::glow;
 use crate::shell::{self, Shell};
+use crate::speech::{self, Speech};
 use crate::studio;
 
 #[tauri::command]
@@ -42,19 +45,6 @@ fn app_info(window: &WebviewWindow) -> Value {
         "osBuild": 0,
         "userDataPath": "",
     })
-}
-
-/// Speech is not in Rust yet: every pack is said to be missing.
-fn speech_state() -> Value {
-    let packs: serde_json::Map<String, Value> = ["supertonic-3", "whisper-small", "whisper-base"]
-        .into_iter()
-        .map(|id| {
-            let pack = json!({ "id": id, "state": "missing", "receivedBytes": 0, "totalBytes": 0,
-                "bytesPerSecond": 0, "etaSeconds": null });
-            (id.to_string(), pack)
-        })
-        .collect();
-    json!({ "packs": packs, "engine": "idle", "loaded": { "tts": false, "stt": null } })
 }
 
 /// A page's `app:log`, with the channel's own bounds. Only a line made of words the app lists is written (PRIVACY.md: a
@@ -91,6 +81,56 @@ pub async fn ipc_slow(
     .map_err(|_| "The request did not finish".to_string())?
 }
 
+/// `speech:synthesize`: the voice's audio goes to the page as bytes, not as JSON.
+#[tauri::command]
+pub async fn speech_synthesize(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: Value,
+) -> Result<Response, String> {
+    allow(window.label(), "speech:synthesize")?;
+    let request = speak_request(&input).ok_or("Invalid input for speech:synthesize")?;
+    let audio = tauri::async_runtime::spawn_blocking(move || speech::synthesize(&app, &request))
+        .await
+        .map_err(|_| "The request did not finish".to_string())??;
+    Ok(Response::new(audio))
+}
+
+/// `speech:transcribe`: the recording comes as bytes (or, where the webview cannot send them, as a list of them), its
+/// language in a header.
+#[tauri::command]
+pub async fn speech_transcribe(
+    app: AppHandle,
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<Value, String> {
+    allow(window.label(), "speech:transcribe")?;
+    let invalid = || "Invalid input for speech:transcribe".to_string();
+    let bytes = match request.body() {
+        InvokeBody::Raw(bytes) => recording(bytes),
+        InvokeBody::Json(Value::Array(list)) => list
+            .iter()
+            .map(|byte| byte.as_u64().and_then(|b| u8::try_from(b).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .and_then(|bytes| recording(&bytes)),
+        InvokeBody::Json(_) => None,
+    };
+    let samples = bytes.ok_or_else(invalid)?;
+    let language = match request.headers().get("language") {
+        None => None,
+        Some(header) => Some(
+            header
+                .to_str()
+                .ok()
+                .and_then(|name| language(Some(&name.into())))
+                .ok_or_else(invalid)?,
+        ),
+    };
+    tauri::async_runtime::spawn_blocking(move || speech::transcribe(&app, &samples, language))
+        .await
+        .map_err(|_| "The request did not finish".to_string())?
+}
+
 fn allow(role: &str, channel: &str) -> Result<(), String> {
     if contract::can_invoke(role, channel) {
         Ok(())
@@ -120,7 +160,11 @@ pub fn ipc(
         "guardian:status" => json!({ "privateSession": false }),
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
-        "speech:status" => speech_state(),
+        "speech:status" => app.state::<Speech>().status(),
+        "speech:preload" => {
+            app.state::<Speech>().preload(&input, &shell.settings());
+            Value::Null
+        }
         "voice:modelStatus" => json!({ "state": "missing", "receivedBytes": 0, "totalBytes": 0,
             "bytesPerSecond": 0, "etaSeconds": null, "attempt": 0, "maxAttempts": 0 }),
         "hive:tasks" => json!([]),

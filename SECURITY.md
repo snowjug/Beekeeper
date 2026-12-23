@@ -1847,6 +1847,9 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   file, what was read before stands, and at start the locked settings (microphone off) stand for it.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
+- Speech runs on this PC: sherpa-onnx (2.0.1, loaded from beside the program or `BEEKEEPER_SHERPA_LIB`) with the packs
+  that the Electron app downloaded and checked. A page's recording is taken only while the microphone is allowed, at
+  most a minute of it, and is not kept or written anywhere.
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries), a website
   of its list of known sites by name, or the http(s) address that a request names ("open example.com").
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
