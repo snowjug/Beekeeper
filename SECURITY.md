@@ -455,9 +455,11 @@ architecture is built around "renderers cannot do anything the main process has 
   put together). The text is JSON data in a user message beside a fixed instruction; no history, memory or standing
   instructions go with it. A piece that looks like a password, a key or a card number is not sent: Guardian's recognizers look
   at each piece alone, each with the next and all together, with a space and with a new line between, and at what stood beside
-  its label in the readings. The reply is read as it arrives and stopped past a bound; only an object keyed by the pieces is
-  taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links). The overlay may
-  ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
+  its label in the readings. A value of three characters or more that was withheld once is also withheld where a later
+  reading shows it broken over words, lines or columns, or inside a longer word. A secret that neither its shape nor a label
+  tells apart is sent like any other text. The reply is read as it arrives and stopped past a bound; only an object keyed by
+  the pieces is taken from it, without control or bidirectional characters, and drawn as plain text (never markdown or links).
+  The overlay may ask and stop; main checks the capture and the limits again. Nothing is stored and no text is logged.
 - **A conversation is explicit and short.** Only the speaker button of the bar begins a conversation, and the microphone is open
   only while it listens (the glow and the microphone icon of the tray show it): it is closed while Beekeeper speaks, for at most
   eight seconds after an answer when nobody speaks, and the whole conversation ends after ten minutes, when the bar goes away, at
@@ -1505,9 +1507,10 @@ architecture is built around "renderers cannot do anything the main process has 
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
   Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
   the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them. A request about what is in your own places
-  ("... in my documents", "compare my notes on ...", "what did I write in my notes ...", "mere documents mein") goes to no web command and no chat model (one that begins by asking to search the web goes there), unless all it
+  ("... in my documents", "compare my notes on ...", "what did I write in my notes ...", "mere documents mein"), or that opens, reads or quotes the path of a file of yours (not one in an error message, or in the Windows and program folders), goes to no web command and no chat model, unless all it
   asks is how to manage files or about a folder in trouble (every word of such a
-  question is one of a fixed list, so nothing of a file can be in it), and the model's later prompts leave it out
+  question is one of a fixed list, so nothing of a file can be in it), or it asks to search the web and names your places only in the words of that search (anything asked after a part that names them, other than help with
+  files, holds the whole request back). The model's later prompts leave it out
   (`src/main/commands/lib/thisPc.ts`). One that looks through them or asks what was kept there goes to no task by itself: one that goes on to do something with what is found asks first ("Start a task about your own files?",
   the words shown), and the planner is given them only on the yes, so that no reading of the words, however wrong, sends them; a task that would take a question about what is in them ("check my files for ...") asks first too.
   A request that only says what to do with files as such (move, rename, sort, delete … "the PDFs in my downloads to documents", every word from a fixed list) is a task like any other.

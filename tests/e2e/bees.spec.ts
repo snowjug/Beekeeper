@@ -408,12 +408,20 @@ test.describe('The Doctor Bee', () => {
       await expect(page.getByText('The Doctor Bee looked.').first()).toBeVisible({
         timeout: 180_000,
       });
-      // The result of the check reached the Doctor Bee. Elsewhere than on Windows the PC offers no figures.
-      const checked = model.asked.find(
-        (body) => body.includes('You are the Doctor Bee') && body.includes('PC check:'),
-      );
+      // The result of the check reached the Doctor Bee. Elsewhere than on Windows the PC offers no figures. What it says is what a failure shows.
+      const checked = model.asked
+        .filter((body) => body.includes('You are the Doctor Bee'))
+        .flatMap(
+          (body) =>
+            (JSON.parse(body) as { messages: Array<{ role: string; content: unknown }> }).messages,
+        )
+        .find(
+          (message) => message.role === 'tool' && textOf(message.content).includes('PC check:'),
+        );
       expect(checked).toBeDefined();
-      if (process.platform === 'win32') expect(checked).toContain('Memory in use');
+      if (process.platform === 'win32') {
+        expect(textOf(checked?.content)).toContain('Memory in use');
+      }
     } finally {
       await launched.close();
       model.close();
