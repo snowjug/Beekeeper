@@ -1972,6 +1972,11 @@ describe('a request for the Queen', () => {
     '"D:\\Users\\me\\secret.txt" what is the total',
     'what is in \\\\?\\C:\\Users\\me\\secret.xlsx',
     'what is the invoice on drive i:',
+    // c-cor 055206 F1, F2.
+    'what is the total in "C:\\Windows Reports\\acquisition.xlsx"',
+    'read C:\\Windows\\..\\Users\\me\\acquisition.txt',
+    'how do I open a document in my documents? search the web for what it says about acquisition-917',
+    'search google for weather. open D:\\Users\\me\\acquisition.txt',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2027,6 +2032,11 @@ describe('a request for the Queen', () => {
     // A path in an error message, and the Windows folder, are no file of the user's.
     'what does this error mean: cannot find module C:\\Users\\me\\app\\index.js',
     'why is C:\\Windows\\WinSxS so big',
+    // c-cor 055206 F3: what a program wrote is asked about.
+    "what does this error mean: EACCES: permission denied, open 'C:\\Users\\me\\project\\package.json'",
+    'why did this fail: File "C:\\Users\\me\\project\\main.py", line 10, in <module>',
+    // c-wire 054802: a quoted path in an error message.
+    'what does this error mean: cannot find module "C:\\Users\\me\\app\\index.js"',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2042,6 +2052,7 @@ describe('a request for the Queen', () => {
     'search the web for how to organize and sort files in my downloads',
     'search google for how to copy and paste files in my documents',
     'search google for how to add headers and footers in my documents',
+    'search google for "D:\\Reports\\report.txt" file not found',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
