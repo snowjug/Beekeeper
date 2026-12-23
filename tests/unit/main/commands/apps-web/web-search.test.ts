@@ -66,6 +66,11 @@ describe('web-search matching', () => {
       'google',
       'how to open and close notepad',
     ],
+    [
+      'open google and search for shops that open late and close early',
+      'google',
+      'shops that open late and close early',
+    ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });

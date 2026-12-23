@@ -484,8 +484,10 @@ const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\
 const REGEX_ESCAPE = String.raw`(?:\\{1,2}(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a-f]{2}|[.^$*+?()\[\]{}|-]))+(?=[*+?{]|\.(?![\w.])|[,;:!?)"'\x60]|\s|$)`;
 /** Unix's devices, which are no one's files. */
 const DEVICE = String.raw`\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])`;
-/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll.txt", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
-const ROOT_FILE = String.raw`(?:\\(?=[^\s\\/"?*<>|:]|\x20[^\\/"?*<>|:]*\.\w{1,16}\b)|(?!${DEVICE})\/(?=[^\s\\/"?*<>|:]|\x20[^\\/"?*<>|:]*\.\w{1,16}\b))`;
+/** What a name at a root starts with: any character of a name, or a space and a word of two letters that is no talk of the slash ("\ in Linux"), or a space and a file's name. */
+const NAMED_AFTER = String.raw`[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b`;
+/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
+const ROOT_FILE = String.raw`(?:\\(?=${NAMED_AFTER})|(?!${DEVICE})\/(?=${NAMED_AFTER}))`;
 /** A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root. */
 const ANY_PATH = String.raw`(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /** Where a request starts: at the start, after a sentence or a part of one, or after words that lead on to what is asked ("and read …", "i need to copy …", not "how to …"). */
@@ -502,7 +504,7 @@ const NOT_ABOUT = String.raw`(?<!\babout\s+(?:(?:the|a|an)\s+)?['"]?)`;
 const READ_A_FILE = [
   String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?${ANY_PATH}`,
   String.raw`(?:${STARTS}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get)|\b(?:what(?:'?s|\s+is)\s+in(?:side)?|contents\s+of))\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}`,
-  String.raw`\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|get)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)${ANY_PATH}`,
+  String.raw`\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|try|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|get|mov(?=ing)|delet(?=ing)|shar(?=ing))(?:ing)?\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)${ANY_PATH}`,
   String.raw`\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?${ANY_PATH}`,
   String.raw`\bwhat\s+(?:does|do)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}(?=.*\b(?:say|says|contain|contains)\b)`,
   String.raw`\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?${ANY_PATH}`,
@@ -601,8 +603,8 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
-/** A root path on a line of code: a pattern's escapes and a quoted quote are the code's ("split on \n", 'it\'s'), unless a word reads or acts on them. */
-const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"])|(?<=(?:${READS}|${FILE_VERBS})\s+['"]?))${ROOT_FILE}`;
+/** A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the code's ("split on \n", 'it\'s'), unless a word reads or acts on them. */
+const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${READS}|${FILE_VERBS}|view|display|see)\s+(?:[\w-]+\s+){0,4}['"]?))${ROOT_FILE}`;
 /** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
 const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])${CODE_ROOT}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
 /** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */

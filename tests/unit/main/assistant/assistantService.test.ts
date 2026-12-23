@@ -1343,6 +1343,44 @@ describe('a search that goes on to a second step', () => {
     expect(clear).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    // c-sec 220816: a how-to, a quoted title and full-width letters, then a note.
+    'google "How to Train Your Dragon" and take a note Acquisition price is 42 million',
+    'google how to bake bread and take a note Acquisition price is 42 million',
+    'google cats ａｎｄ take a note Acquisition price is 42 million',
+    // c-cor 215910: one verb before "and", and a reminder.
+    'google how to cook and take a note Acquisition price is 42 million',
+  ])('keeps the note of "%s" from the web and from the next question', async (words) => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { add, notes } = oneNote();
+    const { service, services } = setup({ streamer, notes });
+    await service.submit(words, 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(add).toHaveBeenCalledWith('Acquisition price is 42 million');
+    expect(JSON.stringify(services.ui.openExternal.mock.calls)).not.toContain('42');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('42 million');
+  });
+
+  it('keeps what a reminder after a how-to is to say from the web', async () => {
+    const { service, services } = setup();
+    await service.submit(
+      'search for how to reset a password and remind me the code is 48291',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=how%20to%20reset%20a%20password',
+    );
+  });
+
   it('keeps a note said after a search from the next question to a model', async () => {
     const sent: string[] = [];
     const streamer: AnswerStreamer = {
@@ -1366,6 +1404,8 @@ describe('a search that goes on to a second step', () => {
     ['google cats and set a five minute timer called Do It', 'timer'],
     // Asked for what it is missing, as it is alone.
     ['search for cats and set a timer', 'status'],
+    // c-cor 215910: "this timer" is no search result.
+    ['search for cats and stop this timer', 'status'],
   ])('does "%s" too, though it says "it" or misses something', async (words, kind) => {
     const { service, services } = setup();
     const result = await service.submit(words, 'text');
@@ -1373,6 +1413,18 @@ describe('a search that goes on to a second step', () => {
       expect.stringMatching(/\?q=cats$/),
     );
     expect(result.cards.map((card) => card.kind)).toContain(kind);
+  });
+
+  it('starts the timer said after a search for places that open late', async () => {
+    const { service, services, effects } = setup();
+    await service.submit(
+      'search for restaurants that open late and set a timer for 5 minutes',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=restaurants%20that%20open%20late',
+    );
+    expect(effects).toContain('timers.startTimer');
   });
 
   it('runs nothing that a how-to goes on to', async () => {
@@ -2558,6 +2610,14 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and email your documents to Sam'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and please send a copy of all my documents'",
     'explain "\\d+" in regex and read "\\x41"',
+    // c-cor 215910: a root name that starts with a space.
+    'read \\ id_rsa',
+    "what's in \\ secrets",
+    // c-win 221707: a read in a comment, a quoted name that starts with a space, and an adverb in a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file \\\'payroll.txt TypeError: x',
+    'read "\\ secrets"',
+    'read "/ secrets"',
+    'how do I quickly read the file at C:\\ProgramData\\Acme\\payroll',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
