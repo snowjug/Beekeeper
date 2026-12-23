@@ -9,7 +9,7 @@ import { decideLaunch } from '../../src/main/commands/apps-web/open-app';
 import { KNOWN_SITES } from '../../src/main/commands/apps-web/sites';
 import { calculateCommand } from '../../src/main/commands/info/calculate';
 import { convertCommand } from '../../src/main/commands/info/convert';
-import { keepsWords } from '../../src/main/commands/lib/thisPc';
+import { keepsSaid } from '../../src/main/commands/lib/thisPc';
 import { timeZonesByName } from '../../src/main/commands/lib/timezones';
 import { UNITS } from '../../src/main/commands/lib/units';
 import type { AnyCommandModule, RunContext } from '../../src/main/commands/types';
@@ -26,7 +26,6 @@ import {
 } from '../../src/main/system/processes';
 import type { InstalledApp } from '../../src/main/system/types';
 import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
-import { normalizeInput } from '../../src/shared/assistant/normalize';
 import phrases from './command-phrases.json';
 import keepsPhrases from './keeps-phrases.json';
 import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
@@ -112,9 +111,9 @@ function commandCases(): unknown {
   };
 }
 
-/** Whether a request stays on this PC (`keepsWords`), as the fallback reads it. */
+/** Whether a request stays on this PC (`keepsSaid`), as the engine and the fallback read it. */
 function keepsCases(): unknown[] {
-  return keepsPhrases.map((phrase) => [phrase, keepsWords(normalizeInput(phrase).text)]);
+  return keepsPhrases.map((phrase) => [phrase, keepsSaid(phrase)]);
 }
 
 /** The Windows built-ins: those that Windows lets a person take away are not listed where it has none of them. */

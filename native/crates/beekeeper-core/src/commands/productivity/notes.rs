@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::shared::{pending_question, restore_case};
 use super::steps::step_follows;
 use crate::commands::time::{is_match, regex, word_at};
-use crate::commands::words::{match_leading_verb, strip_articles};
+use crate::commands::words::{match_leading_verb, reads_exactly, strip_articles};
 use crate::commands::{Context, Found, Input};
 
 const ADD_VERBS: &[&str] = &[
@@ -201,6 +201,9 @@ fn parse_delete(text: &str) -> Option<Found> {
     }
     if wants_all {
         found(0.95, json!({ "action": "clear", "confirmed": false }))
+    } else if reads_exactly() {
+        // Said aloud, a delete asks first.
+        found(0.97, json!({ "action": "delete-last", "ask": true }))
     } else {
         found(0.97, json!({ "action": "delete-last" }))
     }

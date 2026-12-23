@@ -9,7 +9,7 @@ settings file and changes nothing in it; a change of the file takes effect withi
 | 1    | Bar on the pointer's screen; hides on Esc, blur | done                           |
 | 1    | Wake word                                       | done                           |
 | 2    | Commands (typed or spoken)                      | partly                         |
-| 3    | Screenshot, Capture Studio, scroll capture      | not yet                        |
+| 3    | Screenshot, Capture Studio, scroll capture      | screenshot only                |
 | 4    | Speech in and out, push-to-talk, dictation      | not yet                        |
 | 5    | Settings window, first-run tour                 | not yet                        |
 | 5    | Edge glow while the bar listens                 | done (lit when step 4 listens) |
@@ -42,12 +42,13 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Empty the Recycle Bin, dark mode                             | read, answered "Not in this version"  |
 | Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
 | Writing from and pasting the clipboard, arranging windows    | read, answered "Not in this version"  |
-| Screenshot                                                   | step 3                                |
+| Screenshot                                                   | done (no preview yet)                 |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
 Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
-asks once for permission to control other apps; its media keys reach Spotify and Music only.
+asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
+screen under the pointer, without the bar; Linux needs X11 (not Wayland), and macOS asks for Screen Recording.
 
 ## What differs per system
 
