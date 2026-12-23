@@ -16,7 +16,7 @@ import { DoctorSchema } from './hive/doctor/settings';
 import { recoverDownloadRules } from './hive/tools/downloadRules';
 import { ToolsSchema } from './hive/tools/settings';
 import { DEFAULT_HOTKEYS } from './constants';
-import { GuardianSchema } from './guardian/policy';
+import { AppRuleSchema, GuardianSchema, MAX_APP_RULES } from './guardian/policy';
 import { parseAccelerator } from './hotkeys';
 import { DEFAULT_NATURAL_VOICE, NATURAL_VOICE_IDS } from './speech/voices';
 
@@ -346,9 +346,61 @@ export function parseStoredSettings(raw: unknown): Settings {
   for (const section of SETTINGS_SECTIONS) {
     const schema = SettingsSchema.shape[section];
     const result = schema.safeParse(record[section]);
-    merged[section] = result.success ? result.data : DEFAULT_SETTINGS[section];
+    merged[section] = result.success
+      ? result.data
+      : { ...DEFAULT_SETTINGS[section], ...keptRestrictions(section, record[section]) };
   }
   return SettingsSchema.parse(merged);
+}
+
+/**
+ * What a section that has to be given its defaults keeps of what was written in it: each choice that is stricter than the default and can be read on its own, for one bad value must not open what the user had
+ * closed (the microphone of GU-01, the hiding of GU-06 and GU-07, read-only mode, programs that are never touched, no history: see also `lockedSettings`).
+ */
+function keptRestrictions(section: keyof Settings, written: unknown): Record<string, unknown> {
+  if (typeof written !== 'object' || written === null) return {};
+  const value = written as Record<string, unknown>;
+  const kept: Record<string, unknown> = {};
+  const keep = (key: string, stricter: unknown): void => {
+    if (value[key] === stricter) kept[key] = stricter;
+  };
+  if (section === 'voice') keep('microphoneAllowed', false);
+  if (section === 'dictation') keep('enabled', false);
+  if (section === 'capture') keep('autoSave', false);
+  if (section === 'privacy') keep('saveHistory', false);
+  if (section === 'ai') Object.assign(kept, keptLimits(value));
+  if (section === 'guardian') {
+    keep('readOnly', true);
+    keep('hideSecrets', true);
+    keep('coverInCaptures', true);
+    keep('autonomy', 'suggest');
+    keep('screenAccess', 'deny');
+    keep('clipboardAccess', 'deny');
+    keep('fileAccess', 'deny');
+    keep('diagnosticsAccess', 'deny');
+    const rules = Array.isArray(value['appRules']) ? value['appRules'] : [];
+    kept['appRules'] = rules
+      .map((rule) => AppRuleSchema.safeParse(rule).data)
+      .filter((rule) => rule !== undefined && rule.access !== 'allow')
+      .slice(0, MAX_APP_RULES);
+  }
+  return kept;
+}
+
+/** What holds the models back in a section of the AI settings that is reset: questions kept on this PC, a spending limit, the Guardian Bee, and limits of a task that are lower than the default. */
+function keptLimits(value: Record<string, unknown>): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  if (value['localOnly'] === true) kept['localOnly'] = true;
+  if (value['guardianReviewRequired'] === true) kept['guardianReviewRequired'] = true;
+  const limit = AiSchema.shape.monthlyLimitUsd.safeParse(value['monthlyLimitUsd']).data;
+  if (typeof limit === 'number') kept['monthlyLimitUsd'] = limit;
+  const review = AiSchema.shape.guardianReview.safeParse(value['guardianReview']).data;
+  if (review !== undefined && review !== 'off') kept['guardianReview'] = review;
+  for (const cap of ['agentMaxSteps', 'agentMaxMinutes'] as const) {
+    const set = AiSchema.shape[cap].safeParse(value[cap]).data;
+    if (set !== undefined && set < DEFAULT_SETTINGS.ai[cap]) kept[cap] = set;
+  }
+  return kept;
 }
 
 /**

@@ -417,6 +417,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       : { probe: copied.probe, write: (text: string) => copied.text.write(text) }),
     // What Guardian refuses now (the permission of the clipboard, read-only mode) is not done, whatever it allowed when the step began.
     allowed: (kind) => decide({ kind }, { settings: deps.settings().guardian }).verdict !== 'deny',
+    isPrivate: deps.clipboard?.isPrivate ?? (() => false),
     now: copied?.now ?? Date.now,
   });
 
@@ -483,7 +484,9 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
         ...pcTools.modules,
         ...clipboardTools.modules,
       ],
-      visible: (tool) => {
+      visible: (tool, scope) => {
+        // Asked at every look of a task, from its first: the clipboard's tools note which private session it began in.
+        if (scope.taskId !== undefined) clipboardTools.seen(scope.taskId);
         const feature = switchOf.get(tool.name);
         if (feature === undefined) return false;
         if (feature in serviceOf && serviceOf[feature] === undefined) return false;

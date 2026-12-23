@@ -711,6 +711,39 @@ describe('a task that fails', () => {
     expect(requests).toHaveLength(0);
   });
 
+  // A model that goes on answering was only looked at between its turns, so it went on past the time of the task for as long as it liked.
+  it('ends a request to a model that goes on past the time of the task, a pause not counted', async () => {
+    vi.useFakeTimers();
+    try {
+      const clock = { ms: 0 };
+      const signals: AbortSignal[] = [];
+      const model = {
+        async *run(_request: ChatRequest, signal: AbortSignal): AsyncGenerator<RunEvent> {
+          signals.push(signal);
+          await new Promise((_resolve, reject) =>
+            signal.addEventListener('abort', () => reject(new Error('aborted'))),
+          );
+          yield done;
+        },
+      };
+      const { start } = setup([], undefined, undefined, { model });
+      const pending = start({}, control({ elapsedMs: () => clock.ms }));
+
+      // Time that passes while the task is paused is not its own.
+      await vi.advanceTimersByTimeAsync(DEFAULT_BUDGET.maxMillis * 2);
+      expect(signals[0]?.aborted).toBe(false);
+      clock.ms = DEFAULT_BUDGET.maxMillis + 60_000;
+      await vi.advanceTimersByTimeAsync(DEFAULT_BUDGET.maxMillis + 60_000);
+
+      expect(await pending).toMatchObject({
+        state: 'failed',
+        answer: expect.stringMatching(/ran out of the time/) as string,
+      });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
   describe('holds the time that a task may take also when the model has answered and before every tool', () => {
     const LIMIT = DEFAULT_BUDGET.maxMillis;
     /** A model whose first turn takes `taking` more active milliseconds, as a slow answer does. */
@@ -887,15 +920,15 @@ describe('a task that fails', () => {
 });
 
 describe('a task the user changes while it runs', () => {
-  it('forgets what the user said no to when it is changed: a no was said to the request as it was', async () => {
+  // The refusals are forgotten as the change is made (`TaskManager.amend`), not as each agent reads it: a no that was said after the change still holds.
+  it('keeps what the user said no to as it reads a change of the request', async () => {
     const pending = [['Use the other address'], [] as string[]];
     const { start, task } = setup([[text('Done.'), done]]);
     task.tree.decline('send the file to sam', 'root/worker-1');
-    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
 
     await start({}, control({ amendments: () => pending.shift() ?? [] }));
 
-    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(false);
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
   });
 
   it('keeps what the user said no to when nothing was changed', async () => {

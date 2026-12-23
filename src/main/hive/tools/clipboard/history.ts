@@ -140,7 +140,8 @@ export interface OwedCopy {
   pid: number;
   /** The program, as the name of its file; null when it could not be told. */
   app: string | null;
-  before: number;
+  /** The number of the clipboard then; null when nothing had been copied in the session yet. */
+  before: number | null;
   until: number;
 }
 

@@ -274,6 +274,80 @@ describe('parseStoredSettings', () => {
     expect(restored.hotkeys.assistant).toBe('Ctrl+Alt+Space');
   });
 
+  // One bad value resets its section, which must not open what the user had closed (GU-01, GU-06, GU-07 and the other restrictions).
+  it('keeps what restricts in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      voice: { microphoneAllowed: false, ttsRate: 99, wakeWord: true },
+      privacy: { saveHistory: false, keepConversation: 'yes' },
+      ai: { localOnly: true, monthlyLimitUsd: -1 },
+      guardian: {
+        readOnly: true,
+        hideSecrets: true,
+        coverInCaptures: true,
+        autonomy: 'suggest',
+        fileAccess: 'deny',
+        screenAccess: 'allow',
+        diagnosticsAccess: 'sometimes',
+        appRules: [
+          { app: 'mybank', access: 'never' },
+          { app: 'notepad', access: 'allow' },
+          { app: 'mail', title: 'Inbox', access: 'ask' },
+          { app: '', access: 'never' },
+        ],
+      },
+    });
+    expect(restored.voice).toEqual({ ...DEFAULT_SETTINGS.voice, microphoneAllowed: false });
+    expect(restored.privacy).toEqual({ ...DEFAULT_SETTINGS.privacy, saveHistory: false });
+    expect(restored.ai).toEqual({ ...DEFAULT_SETTINGS.ai, localOnly: true });
+    expect(restored.guardian).toEqual({
+      ...DEFAULT_SETTINGS.guardian,
+      readOnly: true,
+      hideSecrets: true,
+      coverInCaptures: true,
+      autonomy: 'suggest',
+      fileAccess: 'deny',
+      appRules: [
+        { app: 'mybank', access: 'never' },
+        { app: 'mail', title: 'Inbox', access: 'ask' },
+      ],
+    });
+  });
+
+  // c-sec 022449 F2, F3: the limits and the other switches that hold the app back were dropped with a section all the same.
+  it('keeps the limits and the switches that hold the app back in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      ai: {
+        monthlyLimitUsd: 5,
+        guardianReview: 'every',
+        guardianReviewRequired: true,
+        agentMaxSteps: 999,
+        agentMaxMinutes: 2,
+      },
+      dictation: { enabled: false, silenceSeconds: 0 },
+      capture: { autoSave: false, dismissAfterSeconds: -1 },
+    });
+    expect(restored.ai).toEqual({
+      ...DEFAULT_SETTINGS.ai,
+      monthlyLimitUsd: 5,
+      guardianReview: 'every',
+      guardianReviewRequired: true,
+      agentMaxMinutes: 2,
+    });
+    expect(restored.dictation).toEqual({ ...DEFAULT_SETTINGS.dictation, enabled: false });
+    expect(restored.capture).toEqual({ ...DEFAULT_SETTINGS.capture, autoSave: false });
+  });
+
+  it('keeps nothing that opens more than the default in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      voice: { microphoneAllowed: true, ttsRate: 99 },
+      guardian: { readOnly: 'no', autonomy: 'allow-list', clipboardAccess: 'allow', appRules: 'x' },
+      privacy: 'off',
+    });
+    expect(restored.voice).toEqual(DEFAULT_SETTINGS.voice);
+    expect(restored.guardian).toEqual(DEFAULT_SETTINGS.guardian);
+    expect(restored.privacy).toEqual(DEFAULT_SETTINGS.privacy);
+  });
+
   it('fills missing sections and new fields with defaults', () => {
     const restored = parseStoredSettings({ general: { theme: 'light' } });
     expect(restored.general.theme).toBe('light');
@@ -329,7 +403,7 @@ describe('parseStoredSettings', () => {
       );
     });
 
-    it('does not hide another fault of the section: that still resets the whole section', () => {
+    it('does not hide another fault of the section: that still resets the section, but for its spending limit', () => {
       const restored = parseStoredSettings({
         ai: {
           openAiEndpoint: 'https://my.openai.azure.com/?api-version=2024-10-21',
@@ -337,7 +411,8 @@ describe('parseStoredSettings', () => {
           monthlyLimitUsd: 5,
         },
       });
-      expect(restored.ai).toEqual(DEFAULT_SETTINGS.ai);
+      // c-sec 022449 F2: a limit that can be read is kept, so that the reset lets nothing spend more.
+      expect(restored.ai).toEqual({ ...DEFAULT_SETTINGS.ai, monthlyLimitUsd: 5 });
     });
   });
 });

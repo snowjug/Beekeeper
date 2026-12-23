@@ -89,6 +89,11 @@ describe.skipIf(!enabled)('rewriting what was copied, over the real clipboard of
       expect(probe.owner()?.pid, 'the program that copied holds the clipboard').toBe(holder.pid);
     };
     try {
+      // A session in which nothing was copied yet has no number to tell (0): a copy is made first.
+      spawnSync(WINDOWS_POWERSHELL, shellArguments("Set-Clipboard -Value 'before the check'"), {
+        windowsHide: true,
+        timeout: 30_000,
+      });
       await probe.ready?.();
       expect(probe.sequence(), 'answered as soon as it is ready').not.toBeNull();
 

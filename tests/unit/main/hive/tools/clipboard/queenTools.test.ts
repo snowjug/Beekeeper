@@ -53,6 +53,8 @@ async function pc(
     own: false,
   };
   const pasted: string[] = [];
+  /** Whether a private session is on. */
+  let privately = false;
   let id = 0;
   const hive = createHiveTools({
     files: {} as FileSearchPort,
@@ -63,7 +65,7 @@ async function pc(
       foreground: () => Promise.resolve(notepad),
       selfPid: SELF_PID,
       programsOf: () => [],
-      isPrivate: () => false,
+      isPrivate: () => privately,
       every: new FakeEvery().every,
       newId: () => `item-${String((id += 1))}`,
       now: () => NOW,
@@ -121,6 +123,9 @@ async function pc(
     turns,
     autoAnswer: options.autoAnswer === undefined ? 'approved' : options.autoAnswer,
     services: createFakeServices(allCommands, { tools: hive.services }),
+    get isPrivate() {
+      return privately;
+    },
   });
   const ask = async (): Promise<void> => {
     built.queen.port.start('tidy up what I copied');
@@ -140,7 +145,13 @@ async function pc(
       built.approvals.asked.map((one) => one.prompt),
       built.audit.recent(1_000),
     ]);
-  return { ...built, hive, clipboard, pasted, ask, told, asked, outside };
+  /** A private session begins or ends: the program, the history, the tools and the Queen see it at once. */
+  const privateSession = (on: boolean): void => {
+    privately = on;
+    // As the app does when a session ends.
+    if (!on) hive.endPrivateSession();
+  };
+  return { ...built, hive, clipboard, pasted, ask, told, asked, outside, privateSession };
 }
 
 const turn = (name: string, args: unknown, id: string) => [call(name, args, id), done];
@@ -267,6 +278,7 @@ describe('the clipboard tools of the Queen', () => {
     );
     await world.ask();
     expect(world.told()[0]).toContain('Windows did not take all the keys');
+    expect(world.queen.manager.list()[0]?.steps[0]?.state).toBe('failed');
     expect(world.asked()).toHaveLength(2);
     expect(world.asked()[1]).toContain('Change the volume');
     expect(JSON.stringify(world.audit.recent(100))).toContain('What was copied was pasted');
@@ -320,6 +332,54 @@ describe('the clipboard tools of the Queen', () => {
     expect(world.clipboard.writes).toEqual([]);
     expect(world.told()[1]).toContain('You copied something else meanwhile');
   });
+
+  it('looks at the clipboard at the first question, though its module is not loaded yet (c-adv 015704 F4)', async () => {
+    const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last], {
+      tools: { clipboardHistory: false },
+    });
+    let loadedModule = false;
+    world.clipboard.sequence = () => (loadedModule ? world.clipboard.number : null);
+    (world.clipboard as ClipboardProbe).ready = () => {
+      loadedModule = true;
+      return Promise.resolve();
+    };
+    await world.ask();
+    expect(world.clipboard.writes).toEqual(['REWRITTEN words']);
+  });
+
+  it('rewrites an item over nothing when Windows had no number to tell at the question (c-cor 014048 F1)', async () => {
+    const world = await pc([
+      list,
+      turn('rewrite_clipboard', { action: 'proofread', item: 2 }, 'c2'),
+      last,
+    ]);
+    world.clipboard.number = null;
+    world.approvals.onAsk = () => world.clipboard.copy('copied while the question waited', chrome);
+    await world.ask();
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.told()[1]).toContain('I cannot tell what is on your clipboard');
+  });
+
+  it.each([
+    ['paste_clipboard', { app: 'notepad' }, false],
+    ['rewrite_clipboard', { action: 'proofread' }, false],
+    ['paste_clipboard', { app: 'notepad' }, true],
+    ['rewrite_clipboard', { action: 'proofread' }, true],
+  ])(
+    'does nothing with %s for a task asked in a private session that has ended, also when another began: %s (c-adv 015704 F1, c-cor 023350 F1)',
+    async (tool, args, another) => {
+      const world = await pc([turn(tool, args, 'c1'), last]);
+      world.privateSession(true);
+      world.approvals.onAsk = () => {
+        world.privateSession(false);
+        if (another) world.privateSession(true);
+      };
+      await world.ask();
+      expect(world.pasted).toEqual([]);
+      expect(world.clipboard.writes).toEqual([]);
+      expect(world.told()[0]).toContain('The private session ended');
+    },
+  );
 
   it('is offered only while its switch is on', async () => {
     const world = await pc([last], {

@@ -39,6 +39,21 @@ describe('TrayStateMachine', () => {
     return { machine: new TrayStateMachine({ setState }), setState };
   }
 
+  it('keeps listening while any of those who opened the microphone holds it, until all are closed', () => {
+    const { machine } = setup();
+    machine.setMicActive(true, 'dictation');
+    machine.setMicActive(true, 'window');
+    machine.setMicActive(false, 'dictation');
+    expect(machine.state).toBe('listening');
+    machine.setMicActive(false, 'window');
+    expect(machine.state).toBe('idle');
+    machine.setMicActive(true, 'dictation');
+    machine.setMicActive(true, 'window');
+    // The microphone taken away closes every one of them (GU-01).
+    machine.setMicActive(false);
+    expect(machine.state).toBe('idle');
+  });
+
   it('shows listening above armed above idle', () => {
     const { machine, setState } = setup();
     expect(machine.state).toBe('idle');

@@ -1579,6 +1579,50 @@ describe('a request for the Queen', () => {
     expect(question?.outcome?.()).toMatchObject({ kind: 'task' });
   });
 
+  // c-wire 020810 F1: a question about what is in the user's things that begins with a verb of a task is hers only on the yes too.
+  it.each([
+    'check my files for the acquisition terms',
+    'read the plan in my documents',
+    'read the contract in the documents folder',
+    'move the reports in my downloads and then check my files for the acquisition terms',
+    // c-sec 023646 F1 and F2.
+    'check my photos for the invoice',
+    'copy my notes about the acquisition and email them to sam',
+    'move the reports in my downloads to documents and send them to sam',
+    // c-docs 024720 F1: a file verb on content.
+    'copy the acquisition price from my documents to a note',
+    'check my files, for the acquisition terms',
+    'check the documents folder for the acquisition terms',
+    'check my usb drive for the invoice',
+    'read my documents folder and tell me the acquisition terms',
+    // c-adv 025004 F2, F3.
+    'copy the bank account number in my notes into an email to sam',
+    'read my documents',
+    // c-cor 030936 F2, c-wire 031852 F1: what follows the managing asks about the files.
+    'move the pdfs in my downloads to documents then the files say the figure is high',
+    'copy the documents in my downloads, then read their contents',
+  ])('asks before it gives "%s" to the Queen', async (text) => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const built = setup({ queen: port });
+    const result = await built.service.submit(text, 'text');
+    expect(result.cards).toMatchObject([{ kind: 'confirm', action: 'start-task' }]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'move the PDFs in my downloads to documents',
+    // The TO-07 check of a task that renames.
+    'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
+    'copy my old photos and videos from my downloads to my pictures folder',
+  ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).toHaveBeenCalledWith(text);
+  });
+
   it.each<[string, (built: ReturnType<typeof setup>, port: QueenPort) => void]>([
     // What was said in a private session must not become a task after it.
     ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
@@ -1791,6 +1835,59 @@ describe('a request for the Queen', () => {
     'should I sign the acquisition contract in my documents',
     'is it true that the acquisition price is in my documents',
     'can you help me with the acquisition plan in my documents',
+    // c-cor 013257 F1, F2, F4, F5: help-shaped words that ask about what is there, a later part after "and", and other words for where.
+    'why is the acquisition price in my documents so high',
+    'is it possible that the acquisition price is in my documents',
+    'is it a good idea to sign the acquisition contract in my documents',
+    'how do I open the report and the acquisition plan in my documents',
+    'how do I open the report, the acquisition plan in my documents',
+    'how do I save the acquisition plan in my documents',
+    'what is the error message in my documents',
+    'tell me about the crash in my notes',
+    'what is the price inside my documents',
+    "what's inside my downloads",
+    'how do I check what my notes say about the acquisition',
+    // c-sec 014531 F1, F2.
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
+    'how do I organize files and what is the acquisition price in my documents',
+    // What is in the user's things, asked with no word for where.
+    'compare my documents about the acquisition',
+    'review my notes on the acquisition',
+    'check my files for the acquisition terms',
+    'analyze my downloads that mention the acquisition',
+    // c-win 021642 F1 F2: the folder as Windows names it, OneDrive, a drive, videos.
+    'what is the acquisition price in the documents folder',
+    'what is the acquisition price in the downloads folder',
+    'what is the contract value in your downloads',
+    'what is the acquisition price in my onedrive',
+    'what is the invoice number on my usb drive',
+    'what is the date in my videos',
+    // c-sec 023646 F1: the other nouns, and a word before them.
+    'search for my browser history about the bank',
+    'look up my clipboard history about the password',
+    'compare my personal notes about the acquisition',
+    'compare my notes, about the acquisition',
+    'check the documents folder for the acquisition terms',
+    'explain my documents folder',
+    // c-adv 025004 F1, F3, F4.
+    'search the web for weather then check my files for acquisition-917',
+    'search the web for weather and read my documents',
+    'what are the contents of my documents',
+    'give me a summary of my clipboard history',
+    'what is the acquisition-917 price on my D: drive',
+    'what is the acquisition-917 price on the D: drive',
+    'what is the acquisition-917 price on my external hard drive',
+    'what is the acquisition-917 price in d:\\projects',
+    // c-cor 030936 F1 F3 F4, c-wire 031852 F2.
+    'search the web for weather and the plan in my documents',
+    'search the web for weather and please check my files for the plan',
+    'search the web for weather then print the acquisition-917 contract in my documents',
+    'search the web for weather print the contract in my documents',
+    'what is the invoice on the hard drive',
+    'what is the invoice on the network drive',
+    'what is the invoice on the shared drive',
+    'what is the invoice in c:/users/me/budget.xlsx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1818,6 +1915,15 @@ describe('a request for the Queen', () => {
     // c-adv 010909 F4.
     "how do I see what's in my clipboard",
     'how can I check what is in my downloads',
+    // c-cor 013257 F3.
+    'can you help me organize the files in my documents',
+    'how do I back up my files on the cloud',
+    // c-win 021642: the same places in a question of how.
+    'how do I organize files in the documents folder',
+    'how do I organize files in my onedrive',
+    'what is a chord progression in music',
+    'how do I sync my photos with my phone',
+    'what is a 1:2 ratio',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1826,8 +1932,19 @@ describe('a request for the Queen', () => {
   });
 
   it.each([
+    'search google for fonts that look good in my documents',
+    'search google for how to print the labels in my documents',
+  ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
+    const built = setup();
+    await built.service.submit(text, 'text');
+    expect(built.services.ui.openExternal).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
     'the acquisition plan in my documents',
     'here is how to help: find acquisition-917 on my pc',
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
   ])('gives no search engine "%s"', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
