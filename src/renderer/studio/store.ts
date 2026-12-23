@@ -1,5 +1,5 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
-import type { Size } from '@shared/geometry';
+import type { Rect, Size } from '@shared/geometry';
 import type { StudioSession } from '@shared/ipc/types';
 import type { SettingsViewFor } from '@shared/settingsViews';
 import type { RedactionBox } from './edit/redaction';
@@ -9,7 +9,7 @@ export type StudioSettings = SettingsViewFor<'studio'>;
 
 export type StudioMode = 'view' | 'edit';
 export type ActionId =
-  'edit' | 'pin' | 'copy' | 'share' | 'save' | 'wallpaper' | 'assist' | 'delete';
+  'edit' | 'pin' | 'copy' | 'share' | 'save' | 'wallpaper' | 'assist' | 'delete' | 'scroll';
 export type ActionStatus = 'idle' | 'busy' | 'done' | 'error';
 export type MenuId = 'assist' | 'share' | 'more';
 
@@ -39,7 +39,11 @@ export interface StudioState {
   imageUrl: string | null;
   /** Native size of the picture shown. */
   imageSize: Size | null;
+  /** Native size of the picture as it was taken. */
+  originalSize: Size | null;
   edited: boolean;
+  /** The part of the picture that was taken which is shown; null for all of it. */
+  crop: Rect | null;
   mode: StudioMode;
   menu: MenuId | null;
   actions: Record<ActionId, ActionStatus>;
@@ -54,7 +58,8 @@ export interface StudioActions {
   reset: () => void;
   setSession: (session: StudioSession) => void;
   setVisible: (visible: boolean) => void;
-  setImage: (url: string, size: Size, edited: boolean) => void;
+  setImage: (url: string, size: Size, edited: boolean, crop?: Rect | null) => void;
+  setOriginalSize: (size: Size) => void;
   setMode: (mode: StudioMode) => void;
   setMenu: (menu: MenuId | null) => void;
   setAction: (id: ActionId, status: ActionStatus) => void;
@@ -73,6 +78,7 @@ export const IDLE_ACTIONS: Record<ActionId, ActionStatus> = {
   wallpaper: 'idle',
   assist: 'idle',
   delete: 'idle',
+  scroll: 'idle',
 };
 
 export const IDLE_SHEET: SheetState = {
@@ -91,7 +97,9 @@ const initial: StudioState = {
   visible: false,
   imageUrl: null,
   imageSize: null,
+  originalSize: null,
   edited: false,
+  crop: null,
   mode: 'view',
   menu: null,
   actions: IDLE_ACTIONS,
@@ -116,7 +124,9 @@ export function createStudioStore(): StudioStore {
       })),
     setSession: (session) => set({ session }),
     setVisible: (visible) => set({ visible }),
-    setImage: (imageUrl, imageSize, edited) => set({ imageUrl, imageSize, edited }),
+    setImage: (imageUrl, imageSize, edited, crop = null) =>
+      set({ imageUrl, imageSize, edited, crop }),
+    setOriginalSize: (originalSize) => set({ originalSize }),
     setMode: (mode) => set({ mode }),
     setMenu: (menu) => set({ menu }),
     setAction: (id, status) => set((state) => ({ actions: { ...state.actions, [id]: status } })),

@@ -9,6 +9,25 @@ export { normalizeInput } from '@shared/assistant/normalize';
 // ---------------------------------------------------------------------------
 
 /**
+ * Set while commands read words that were heard. Typos are a keyboard's: a recognizer writes real words, so "look screen"
+ * is not a mistyped "lock screen", and a near miss of a command must never run it.
+ */
+let exactOnly = false;
+
+export const readsExactly = (): boolean => exactOnly;
+
+/** Runs `read` (synchronous) with no typo tolerance when `exact` is true. */
+export function readExactly<T>(exact: boolean, read: () => T): T {
+  const before = exactOnly;
+  exactOnly = exact;
+  try {
+    return read();
+  } finally {
+    exactOnly = before;
+  }
+}
+
+/**
  * Edit distance (optimal string alignment: insert, delete, substitute, swap adjacent letters).
  * Returns max + 1 early when the distance exceeds `max`.
  */
@@ -58,7 +77,7 @@ export function similarity(a: string, b: string): number {
 
 /** Typo budget for matching a whole phrase of the given length. */
 export function typoBudget(length: number): number {
-  if (length < 5) return 0;
+  if (exactOnly || length < 5) return 0;
   return Math.min(3, Math.floor(length / 5));
 }
 
@@ -87,6 +106,7 @@ export interface LeadingVerbMatch {
 }
 
 function verbTolerance(verb: string): number {
+  if (exactOnly) return 0;
   if (verb.length >= 8) return 2;
   if (verb.length >= 4) return 1;
   return 0;

@@ -95,7 +95,7 @@ function AddRule({
   return (
     <SettingRow
       label="Add a rule"
-      description="The folder of Downloads that the files go to, and which files: their kinds (pdf, docx), words that their names have, or both."
+      description="A folder, and file types or words in names."
       stacked
       below={
         problem ? (
@@ -196,21 +196,12 @@ export function DownloadRulesGroup() {
     <SettingsGroup
       title={RULES_GROUP_TITLE}
       footer={
-        <>
-          When you say “organize my downloads”, a file that fits a rule goes to the folder of the
-          first rule that it fits, and every other file goes by its kind. Say “organize my downloads
-          by type” to leave the rules out. A rule can only name a folder inside Downloads.
-          {tools.fileChanges ? null : (
-            <span> They are used when “Organize files and folders” is on.</span>
-          )}
-        </>
+        tools.fileChanges ? undefined : 'They are used when “Organize files and folders” is on.'
       }
+      more="When you say “organize my downloads”, a file that fits a rule goes to the folder of the first rule that it fits, and every other file goes by its kind. Say “organize my downloads by type” to leave the rules out. A rule can only name a folder inside Downloads."
     >
       {rules.length === 0 ? (
-        <SettingRow
-          label="No rules yet"
-          description="Without a rule, Downloads is sorted by the kind of each file."
-        />
+        <SettingRow label="No rules yet" description="Downloads is sorted by file type." />
       ) : (
         rows
       )}

@@ -86,6 +86,8 @@ export interface AppsApiOptions {
 /** Scores from this value on are trusted without waiting for the slow packaged-app list. */
 const STRONG_MATCH_SCORE = 0.9;
 const DEFAULT_UWP_WAIT_MS = 6000;
+/** When nothing at all matches, the packaged apps are waited for longer: "not found" would likely be wrong. */
+const NOTHING_UWP_WAIT_MS = 15_000;
 const CLOSE_WAIT_MS = 3000;
 const CLOSE_TIMEOUT_MS = 20_000;
 const KILL_TIMEOUT_MS = 10_000;
@@ -497,7 +499,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
         !index.isUwpLoaded &&
         (matches[0]?.score ?? 0) < STRONG_MATCH_SCORE
       ) {
-        await index.waitForUwp(uwpWaitMs);
+        await index.waitForUwp(
+          matches.length === 0 ? Math.max(uwpWaitMs, NOTHING_UWP_WAIT_MS) : uwpWaitMs,
+        );
         matches = rankApps(text, await index.snapshot(), limit);
       }
       const told = await Promise.all(matches.map(withProgram));

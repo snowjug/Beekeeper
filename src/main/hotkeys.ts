@@ -21,9 +21,15 @@ const LABELS: Record<HotkeyId, string> = {
   dictation: 'dictation',
 };
 
-/** What is said when a shortcut could not be had at the start: without it, its keys do nothing and say nothing. */
-export function takenNotice(status: HotkeyStatus, onClick: () => void): Notice | null {
-  const taken = IDS.filter((id) => !status[id].registered).map((id) => status[id].accelerator);
+/** What is said when a shortcut could not be had: without it, its keys do nothing and say nothing. With `before`, only one that was had then is told. */
+export function takenNotice(
+  status: HotkeyStatus,
+  onClick: () => void,
+  before?: HotkeyStatus,
+): Notice | null {
+  const taken = IDS.filter(
+    (id) => !status[id].registered && (before === undefined || before[id].registered),
+  ).map((id) => status[id].accelerator);
   if (taken.length === 0) return null;
   return {
     title: 'Shortcut not working',

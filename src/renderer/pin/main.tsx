@@ -8,6 +8,7 @@ import './pin.css';
 import { App } from './App';
 import { PinControllerContext } from './context';
 import { PinController } from './controller';
+import { ScrollMark } from './ScrollMark';
 
 const bridge = getBridge('pin');
 
@@ -34,18 +35,24 @@ document.documentElement.dataset['theme'] = window.matchMedia('(prefers-color-sc
   ? 'light'
   : 'dark';
 
-const controller = new PinController(bridge);
-void controller.start();
-window.addEventListener('pagehide', () => controller.dispose());
-
 const container = document.getElementById('root');
 if (!container) throw new Error('Root element missing');
-createRoot(container).render(
-  <StrictMode>
-    <ErrorBoundary scope="pin" onError={(error) => report(error, 'react')}>
-      <PinControllerContext.Provider value={controller}>
-        <App />
-      </PinControllerContext.Provider>
-    </ErrorBoundary>
-  </StrictMode>,
-);
+const root = createRoot(container);
+
+if (new URLSearchParams(window.location.search).has('scrolling')) {
+  // The mark of a running scroll capture: nothing to fetch and nothing to do.
+  root.render(<ScrollMark />);
+} else {
+  const controller = new PinController(bridge);
+  void controller.start();
+  window.addEventListener('pagehide', () => controller.dispose());
+  root.render(
+    <StrictMode>
+      <ErrorBoundary scope="pin" onError={(error) => report(error, 'react')}>
+        <PinControllerContext.Provider value={controller}>
+          <App />
+        </PinControllerContext.Provider>
+      </ErrorBoundary>
+    </StrictMode>,
+  );
+}

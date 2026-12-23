@@ -18,6 +18,8 @@ export const STROKE_WIDTHS = { min: 2, max: 24 } as const;
 
 export interface EditorState {
   history: History<EditState>;
+  /** What the picture had when the editor opened: only what differs from it is a change. */
+  base: EditState;
   tool: EditTool;
   style: StrokeStyle;
   blurMode: BlurMode;
@@ -39,24 +41,41 @@ export type EditorAction =
   | { type: 'redo' }
   | { type: 'reset' };
 
-export function createEditor(): EditorState {
+export function createEditor(initial: EditState = EMPTY_EDIT): EditorState {
   return {
-    history: createHistory(EMPTY_EDIT),
+    history: createHistory(initial),
+    base: initial,
     tool: 'pen',
     style: DEFAULT_STYLE,
     blurMode: 'pixelate',
     aspect: 'free',
-    nextId: 1,
+    nextId: nextOpId(initial),
   };
+}
+
+/** An id that no op of the edit has. */
+export function nextOpId(edit: EditState): number {
+  return edit.ops.reduce((highest, op) => Math.max(highest, op.id), 0) + 1;
 }
 
 export function currentEdit(state: EditorState): EditState {
   return state.history.present;
 }
 
+/** Whether something differs from what the picture had when the editor opened. */
 export function hasChanges(state: EditorState): boolean {
   const { ops, crop } = state.history.present;
-  return ops.length > 0 || crop !== null;
+  const { base } = state;
+  return (
+    ops.length !== base.ops.length ||
+    ops.some((op, index) => op !== base.ops[index]) ||
+    !sameCrop(crop, base.crop)
+  );
+}
+
+/** Whether the edit leaves the picture as it was taken. */
+export function isUnedited({ ops, crop }: EditState): boolean {
+  return ops.length === 0 && crop === null;
 }
 
 export function canUndoEdit(state: EditorState): boolean {
@@ -125,8 +144,9 @@ export function editorReducer(state: EditorState, action: EditorAction): EditorS
     case 'redo':
       return { ...state, history: redo(state.history) };
     case 'reset':
-      return hasChanges(state)
-        ? withEdit(state, EMPTY_EDIT, { aspect: 'free' })
-        : { ...state, aspect: 'free' };
+      // Back to the picture as it was taken, also what an earlier edit cut off.
+      return isUnedited(edit)
+        ? { ...state, aspect: 'free' }
+        : withEdit(state, EMPTY_EDIT, { aspect: 'free' });
   }
 }

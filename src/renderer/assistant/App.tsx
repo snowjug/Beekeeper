@@ -84,7 +84,13 @@ export function App({ levelRef, onToggleListening, onToggleConversation }: AppPr
     <div
       className="flex h-full items-end justify-center p-9"
       onPointerDown={(event) => {
-        if (event.target === event.currentTarget) void controller.close('backdrop');
+        if (event.target !== event.currentTarget) return;
+        // Like a click elsewhere on the screen, it dismisses the bar only when it is not kept open, and never during a
+        // countdown: its Cancel would go while the action goes on (c-sec 111043 F1).
+        const { pinned, cards: shown } = useAssistantStore.getState();
+        if (!pinned && !shown.some((card) => card.kind === 'countdown')) {
+          void controller.close('backdrop');
+        }
       }}
     >
       <AnimatePresence onExitComplete={() => void controller.acknowledgeHidden()}>

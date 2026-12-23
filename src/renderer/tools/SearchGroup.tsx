@@ -6,7 +6,8 @@ import { useToolsSwitch } from './useToolsSwitch';
 interface Place {
   key: ToolsSwitch;
   label: string;
-  description: string;
+  description?: string;
+  more?: string;
 }
 
 /** The places that "search everything" may look in, each with its own switch. */
@@ -14,31 +15,23 @@ const PLACES: readonly Place[] = [
   {
     key: 'searchFiles',
     label: 'Search my file names',
-    description:
-      'Names of files and folders in your Documents, Desktop, Downloads and Pictures folders. “Look for files and folders” above has to be on.',
+    description: 'Needs “Look for files and folders”.',
+    more: 'Names of files and folders in your Documents, Desktop, Downloads and Pictures folders. “Look for files and folders” above has to be on.',
   },
-  { key: 'searchNotes', label: 'Search my notes', description: 'The notes that Beekeeper keeps.' },
-  {
-    key: 'searchReminders',
-    label: 'Search my reminders and timers',
-    description: 'What your reminders, alarms and timers are called.',
-  },
-  {
-    key: 'searchHistory',
-    label: 'Search what I asked before',
-    description: 'The requests in the history of the bar.',
-  },
-  { key: 'searchApps', label: 'Search my apps', description: 'The names of the apps on this PC.' },
+  { key: 'searchNotes', label: 'Search my notes' },
+  { key: 'searchReminders', label: 'Search my reminders and timers' },
+  { key: 'searchHistory', label: 'Search what I asked before' },
+  { key: 'searchApps', label: 'Search my apps' },
   {
     key: 'searchWorkspaces',
     label: 'Search my workspaces',
-    description: 'The names of your workspaces, while “Start workspaces” is on.',
+    description: 'Needs “Start workspaces”.',
   },
   {
     key: 'searchClipboard',
     label: 'Offer my clipboard history',
-    description:
-      'A button that searches the clipboard history, while that is on. Nothing of it is read by the search of everything.',
+    description: 'A button in the results.',
+    more: 'A button that searches the clipboard history, while that is on. Nothing of it is read by the search of everything.',
   },
 ];
 
@@ -49,6 +42,7 @@ function PlaceRow({ place }: { place: Place }) {
     <ToggleRow
       label={place.label}
       description={place.description}
+      more={place.more}
       checked={tools[place.key] === true}
       onChange={toggle.change}
       below={toggle.notice}
@@ -61,7 +55,8 @@ export function SearchGroup() {
   return (
     <SettingsGroup
       title="Search everything"
-      footer='Say "search everything for budget" in the bar. It looks only in the places switched on here, on this PC: nothing is indexed, kept or sent anywhere, and tasks cannot use it.'
+      footer="Say “search everything for budget”."
+      more="It looks only in the places switched on here, on this PC: nothing is indexed, kept or sent anywhere, and tasks cannot use it."
     >
       {PLACES.map((place) => (
         <PlaceRow key={place.key} place={place} />

@@ -19,23 +19,35 @@ export interface Movement {
   bottom: number;
 }
 
-/** Up to this many columns are looked at in a first, rough search for the offset. */
-const SAMPLES = 96;
 /** A pixel whose brightness differs by more than this is another pixel. */
-const CHANGED = 32;
+const CHANGED = 24;
 /** Of the rows that say something, at most this share may differ at a match: a hover light, a video, a new header. */
 const MISMATCH = 0.3;
-/** The share of the rows that the rough search leaves out. */
-const OUTLIERS = 0.15;
+/** Offsets whose shares differ by less are equally good (lines that repeat): the expected one is taken. */
+const TIE = 0.005;
 /** A row or column whose brightness varies by less than this says nothing about where it moved. */
 const TEXTURE = 16;
 /** Kept off the bottom of every frame but the last, so that a footer that appears later is not copied into the middle. */
 const FOOTER_SHARE = 0.25;
+/** The rough search compares a row as the means of this many parts of it. */
+const PARTS = 24;
+/** A row that differs more than this (mean brightness) in the rough search counts as this much: a video, a header. */
+const ROW_CAP = 24;
 /** The offsets that the rough search passes on to be looked at closely. */
 const CANDIDATES = 40;
+/** Up to this many columns are looked at closely: every column of a wide screen is not needed. */
+const FINE_COLUMNS = 1280;
+/** An edge strip no wider than this that stays while the page moves is a scroll bar. */
+const SCROLL_BAR = 40;
 
 function luminance(data: Buffer, at: number): number {
   return (29 * data[at]! + 150 * data[at + 1]! + 77 * data[at + 2]!) >> 8;
+}
+
+/** The pixels of a buffer as words, blue in the lowest byte. */
+export function wordsOf(data: Buffer): Uint32Array {
+  const aligned = data.byteOffset % 4 === 0 ? data : Buffer.from(new Uint8Array(data).buffer);
+  return new Uint32Array(aligned.buffer, aligned.byteOffset, data.length / 4);
 }
 
 const brightness = new WeakMap<Frame, Uint8Array>();
@@ -46,17 +58,10 @@ function lumaOf(frame: Frame): Uint8Array {
   if (known) return known;
   const pixels = frame.width * frame.height;
   const out = new Uint8Array(pixels);
-  const { data } = frame;
-  if (data.byteOffset % 4 === 0) {
-    // A pixel is one word, blue in the lowest byte.
-    const words = new Uint32Array(data.buffer, data.byteOffset, pixels);
-    for (let at = 0; at < pixels; at += 1) {
-      const word = words[at]!;
-      out[at] =
-        (29 * (word & 0xff) + 150 * ((word >>> 8) & 0xff) + 77 * ((word >>> 16) & 0xff)) >> 8;
-    }
-  } else {
-    for (let at = 0; at < pixels; at += 1) out[at] = luminance(data, at * 4);
+  const words = wordsOf(frame.data);
+  for (let at = 0; at < pixels; at += 1) {
+    const word = words[at]!;
+    out[at] = (29 * (word & 0xff) + 150 * ((word >>> 8) & 0xff) + 77 * ((word >>> 16) & 0xff)) >> 8;
   }
   brightness.set(frame, out);
   return out;
@@ -93,47 +98,78 @@ function textured(luma: Uint8Array, width: number, y: number, columns: readonly 
   return high - low >= TEXTURE;
 }
 
-/** The mean difference of the rows that say something, without the worst of them; null when too few rows say anything. */
+/** Every row as the mean brightness of `PARTS` parts of it. */
+function profile(
+  luma: Uint8Array,
+  width: number,
+  columns: readonly number[],
+  height: number,
+): Float32Array {
+  const out = new Float32Array(height * PARTS);
+  for (let part = 0; part < PARTS; part += 1) {
+    const from = Math.floor((part * columns.length) / PARTS);
+    const to = Math.max(from + 1, Math.floor(((part + 1) * columns.length) / PARTS));
+    for (let y = 0; y < height; y += 1) {
+      let sum = 0;
+      for (let index = from; index < to; index += 1) sum += luma[y * width + columns[index]!]!;
+      out[y * PARTS + part] = sum / (to - from);
+    }
+  }
+  return out;
+}
+
+/** Which rows of each frame say something about where the content went. */
+interface Says {
+  previous: Uint8Array;
+  next: Uint8Array;
+}
+
+/** The mean difference of the rows that say something at this offset; null when too few rows say anything. */
 function roughScore(
-  { previous, next, width, columns }: Pair,
-  says: { previous: Uint8Array; next: Uint8Array },
+  previous: Float32Array,
+  next: Float32Array,
+  says: Says,
   top: number,
   end: number,
   offset: number,
 ): number | null {
-  const distances: number[] = [];
+  let rows = 0;
+  let total = 0;
   for (let y = top; y < end - offset; y += 1) {
     if (!says.next[y] && !says.previous[y + offset]) continue;
     let sum = 0;
-    for (const x of columns) {
-      sum += Math.abs(next[y * width + x]! - previous[(y + offset) * width + x]!);
+    for (let part = 0; part < PARTS; part += 1) {
+      sum += Math.abs(next[y * PARTS + part]! - previous[(y + offset) * PARTS + part]!);
     }
-    distances.push(sum / columns.length);
+    total += Math.min(ROW_CAP * PARTS, sum);
+    rows += 1;
   }
-  if (distances.length < Math.max(8, Math.round((end - top) * 0.03))) return null;
-  distances.sort((a, b) => a - b);
-  const kept = Math.ceil(distances.length * (1 - OUTLIERS));
-  let total = 0;
-  for (let index = 0; index < kept; index += 1) total += distances[index]!;
-  return total / kept;
+  return rows < Math.max(8, Math.round((end - top) * 0.03)) ? null : total / rows;
 }
 
-/** The share of the rows that say something which do not look alike at this offset. */
+/** The share of the rows that say something which do not look alike at this offset; null once it is over `most`. */
 function mismatch(
   pair: Pair,
-  says: { previous: Uint8Array; next: Uint8Array },
+  says: Says,
   top: number,
   end: number,
   offset: number,
-): number {
-  let rows = 0;
-  let different = 0;
+  most: number,
+): number | null {
+  const compared: number[] = [];
   for (let y = top; y < end - offset; y += 1) {
-    if (!says.next[y] && !says.previous[y + offset]) continue;
-    rows += 1;
-    if (!alike(pair, y, y + offset)) different += 1;
+    if (says.next[y] || says.previous[y + offset]) compared.push(y);
   }
-  return rows === 0 ? 1 : different / rows;
+  if (compared.length === 0) return null;
+  const allowed = most * compared.length;
+  let different = 0;
+  for (const y of compared) {
+    if (!alike(pair, y, y + offset)) {
+      different += 1;
+      if (different > allowed) return null;
+    }
+  }
+  return different / compared.length;
 }
 
 /** Columns that stay as they are while the rest moves (a side bar, a margin): they say nothing about the offset. */
@@ -151,9 +187,9 @@ function movingColumns(pair: Pair, top: number, end: number): number[] {
   return moving.length >= 8 ? moving : [...columns];
 }
 
-const spread = (columns: readonly number[], count: number): number[] =>
+const spread = (columns: readonly number[], count: number): readonly number[] =>
   columns.length <= count
-    ? [...columns]
+    ? columns
     : Array.from(
         { length: count },
         (_, index) => columns[Math.floor((index * columns.length) / count)]!,
@@ -181,29 +217,42 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
   while (bottom < limit && same[height - 1 - bottom]) bottom += 1;
 
   const end = height - bottom;
-  const close: Pair = { ...pair, columns: movingColumns(pair, top, end) };
-  const says = { previous: new Uint8Array(height), next: new Uint8Array(height) };
+  const moving = movingColumns(pair, top, end);
+  const says: Says = { previous: new Uint8Array(height), next: new Uint8Array(height) };
   for (let y = 0; y < height; y += 1) {
-    says.previous[y] = textured(close.previous, width, y, close.columns) ? 1 : 0;
-    says.next[y] = textured(close.next, width, y, close.columns) ? 1 : 0;
+    says.previous[y] = textured(pair.previous, width, y, moving) ? 1 : 0;
+    says.next[y] = textured(pair.next, width, y, moving) ? 1 : 0;
   }
   const region = end - top;
   const last = region - Math.max(16, Math.round(region * 0.12));
-  const rough: Pair = { ...close, columns: spread(close.columns, SAMPLES) };
+  const rough = {
+    previous: profile(pair.previous, width, moving, height),
+    next: profile(pair.next, width, moving, height),
+  };
   const found: Array<{ offset: number; score: number }> = [];
   for (let offset = 0; offset <= last; offset += 1) {
-    const score = roughScore(rough, says, top, end, offset);
+    const score = roughScore(rough.previous, rough.next, says, top, end, offset);
     if (score !== null) found.push({ offset, score });
   }
   found.sort((x, y) => x.score - y.score);
-  const candidates = found
-    .slice(0, CANDIDATES)
-    .map(({ offset }) => ({ offset, share: mismatch(close, says, top, end, offset) }));
-  const best = Math.min(1, ...candidates.map((each) => each.share));
-  if (!(best <= MISMATCH)) return null;
-  // Lines that repeat match at several offsets: the one nearest to what is expected is the one that happened.
-  const near = candidates.filter((each) => each.share <= best + 0.05);
+  const candidates = new Set(found.slice(0, CANDIDATES).map(({ offset }) => offset));
   const target = expected ?? 0;
+  for (let near = Math.round(target) - 2; near <= Math.round(target) + 2; near += 1) {
+    if (near >= 0 && near <= last) candidates.add(near);
+  }
+
+  const close: Pair = { ...pair, columns: spread(moving, FINE_COLUMNS) };
+  const checked: Array<{ offset: number; share: number }> = [];
+  let best = MISMATCH;
+  for (const offset of candidates) {
+    const share = mismatch(close, says, top, end, offset, best + TIE);
+    if (share === null) continue;
+    checked.push({ offset, share });
+    best = Math.min(best, share);
+  }
+  // Lines that repeat match at several offsets: the one nearest to what is expected is the one that happened.
+  const near = checked.filter((each) => each.share <= best + TIE);
+  if (near.length === 0) return null;
   near.sort((x, y) => Math.abs(x.offset - target) - Math.abs(y.offset - target));
   return { offset: near[0]!.offset, top, bottom };
 }
@@ -212,6 +261,8 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
 interface Bands {
   left: number;
   right: number;
+  /** Those of a band that is only a scroll bar, at the very edge. */
+  bars: number[];
 }
 
 /** A column that moves with the content, one that stays in place (or moves on its own), or one that says nothing. */
@@ -242,19 +293,25 @@ function edgeBands(previous: Frame, next: Frame, moved: Movement): Bands {
   const step = Math.max(1, Math.floor((end - moved.top) / 200));
   const rows: number[] = [];
   for (let y = moved.top; y < end; y += step) rows.push(y);
-  if (rows.length < 8) return { left: 0, right: 0 };
-  const band = (from: number, direction: 1 | -1): number => {
+  const none: Bands = { left: 0, right: 0, bars: [] };
+  if (rows.length < 8) return none;
+  const band = (from: number, direction: 1 | -1): { count: number; bar: number[] } => {
     let count = 0;
-    let stays = false;
+    /** Columns from the edge to the innermost one that stays. */
+    let stays = 0;
     for (let x = from; x >= 0 && x < width; x += direction) {
       const kind = columnKind(previous, next, x, rows, moved.offset);
       if (kind === 'moves') break;
-      stays ||= kind === 'stays';
       count += 1;
+      if (kind === 'stays') stays = count;
     }
-    return stays && count >= 8 && count <= width * 0.6 ? count : 0;
+    if (stays === 0 || count < 8 || count > width * 0.6) return { count: 0, bar: [] };
+    const bar = stays <= SCROLL_BAR ? stays : 0;
+    return { count, bar: Array.from({ length: bar }, (_, x) => from + x * direction) };
   };
-  return { left: band(0, 1), right: band(width - 1, -1) };
+  const left = band(0, 1);
+  const right = band(width - 1, -1);
+  return { left: left.count, right: right.count, bars: [...left.bar, ...right.bar] };
 }
 
 /** The colour of a column that shows most often in the rows given: its background. */
@@ -284,6 +341,7 @@ export class Stitcher {
   private footer: number | null = null;
   private lastBottom = 0;
   private fill = new Map<number, number>();
+  private readonly bars = new Set<number>();
 
   constructor(first: Frame) {
     this.width = first.width;
@@ -326,6 +384,7 @@ export class Stitcher {
     for (const x of columns) {
       if (!this.fill.has(x)) this.fill.set(x, backgrounds(next, [x], this.height - footer).get(x)!);
     }
+    for (const x of bands.bars) this.bars.add(x);
     // A step that leaves less than the footer to overlap: the rows that were kept off come from the frame before.
     if (before !== null && footer < before) {
       this.append(this.last, this.height - before, this.height - footer, columns);
@@ -338,13 +397,14 @@ export class Stitcher {
   }
 
   /** The long picture: the first frame, what came into view after it, and the bottom of the last frame. */
-  result(): Frame {
+  result(maxHeight = Number.MAX_SAFE_INTEGER): Frame {
     if (this.footer === null) return this.last;
     const footer = this.rowsFrom(this.last, this.height - this.footer, this.height);
-    // Of the bottom, only what did not stay in place is page: its side parts are drawn as background too.
+    // Of the bottom, only what did not stay in place is page: a scroll bar there is not drawn a second time. A side bar's
+    // items at the bottom are kept: they are its end.
     const page = this.footer - Math.min(this.footer, this.lastBottom);
-    this.paint(footer, page, [...this.fill.keys()]);
-    const data = Buffer.concat([...this.chunks, footer]);
+    this.paint(footer, page, [...this.bars]);
+    const data = Buffer.concat([...this.chunks, footer]).subarray(0, maxHeight * this.width * 4);
     return { width: this.width, height: data.length / (this.width * 4), data };
   }
 

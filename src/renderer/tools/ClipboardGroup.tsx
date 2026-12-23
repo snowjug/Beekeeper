@@ -128,11 +128,12 @@ export function ClipboardGroup() {
   return (
     <SettingsGroup
       title="Clipboard history"
-      footer="Off until you turn it on. The history reads your clipboard only while this is on, and only to keep this list (rewriting and translating, above, reads it only when you ask)."
+      more="Off until you turn it on. The history reads your clipboard only while this is on, and only to keep this list (rewriting and translating, above, reads it only when you ask)."
     >
       <ToggleRow
         label="Remember what I copy"
-        description={
+        description="“Show my clipboard history”"
+        more={
           'Keeps the text you copied lately, so you can find it again and put it back on the clipboard with a few words in the bar ("show my clipboard history", "copy number 2 again"). ' +
           'Where Guardian lets tasks use your clipboard, a task can list what is there, never its text, and put an item back on the clipboard. ' +
           `It keeps up to ${String(CLIPBOARD_LIMITS.items)} items for a day (and up to ${String(CLIPBOARD_LIMITS.pinned)} pinned items for a week), in memory, and forgets them when you turn this off or close Beekeeper (unless you ask below for them to be kept). ` +
@@ -144,7 +145,8 @@ export function ClipboardGroup() {
       />
       <ToggleRow
         label="Keep it when Beekeeper closes"
-        description={
+        description="Saved sealed on this PC."
+        more={
           'Keeps the list in a file that only you can open on this PC (its key is sealed by Windows for your account), so that it is still there the next time Beekeeper starts. ' +
           'The file is removed when you turn this off, turn the history off or press Clear now.'
         }

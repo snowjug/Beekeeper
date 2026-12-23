@@ -17,6 +17,7 @@ import {
   createStudioWindows,
   hideWindowOf,
 } from './platform.electron';
+import { createStudioScrollCapture } from './scroll/electron';
 import type { StudioSettings } from './session';
 import { createShareActions } from './share';
 
@@ -43,7 +44,7 @@ export interface StudioFeature {
  * the pinned screenshots. Nothing exists until the first capture: no window, no timers.
  */
 export function createStudio(deps: FeatureDeps): StudioFeature {
-  const { ctx, router, captures, ocr, captureScreen, notifier } = deps;
+  const { ctx, router, captures, ocr, captureScreen, notifier, scrollHost } = deps;
   const logger = ctx.logger.scope('studio');
   const platform = createElectronPlatform(ctx.windows, notifier, ctx.appearance);
   const systemPaths = resolveSystemPaths(process.env);
@@ -69,6 +70,16 @@ export function createStudio(deps: FeatureDeps): StudioFeature {
     fs: nodeStudioFs,
     saveNew,
     logger,
+    ...(scrollHost
+      ? {
+          scrollCapture: createStudioScrollCapture({
+            host: scrollHost,
+            windows: ctx.windows,
+            settings: () => ctx.settings.get(),
+            logger,
+          }),
+        }
+      : {}),
   });
   const pins = new PinManager({
     windows: createPinWindows(ctx.windows),

@@ -133,6 +133,12 @@ export function AnswerCardView({ card, index }: { card: AnswerCard; index: numbe
           />
         ) : null}
         {card.error ? <p className="mt-2 text-[13px] text-danger">{card.error}</p> : null}
+        {/* The heading names the model for a screen reader; this shows it to the eye. */}
+        {card.model ? (
+          <p aria-hidden className="mt-1.5 text-right text-[11px] text-fg-faint">
+            {card.model}
+          </p>
+        ) : null}
       </div>
     </CardShell>
   );
