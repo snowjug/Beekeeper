@@ -54,7 +54,9 @@ function pidsOf(image: string): number[] {
     .filter((pid) => Number.isInteger(pid) && pid > 0);
 }
 
-const BROWSERS = 'Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue';
+// Filtered, not named: PowerShell fails a command that names a process that is not running.
+const BROWSERS =
+  "Get-Process | Where-Object { 'msedge','chrome','firefox' -contains $_.ProcessName }";
 
 /** The browsers that show a window. */
 const browserWindows = (): number[] =>
