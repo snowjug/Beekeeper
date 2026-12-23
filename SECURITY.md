@@ -447,10 +447,11 @@ architecture is built around "renderers cannot do anything the main process has 
   counts, and what comes back from an earlier count (a microphone, a recognised text, an answer, the end of a speech) is
   dropped. The tests that hold this cover the order of the events with fakes; they do not stand in for the microphone or
   the voice of a real PC.
-- **Scroll capture scrolls only the window under your screenshot, and only when you ask.** Capture Studio's **Scroll capture** turns the mouse wheel (`SendInput`) over the window that was in front when the screenshot was
-  taken, and takes that window's part of the screen again and again. It is refused for a program that is never touched and for one that cannot be named, and with **Black out sensitive programs** on such programs are
-  painted over in every picture. It stops at the end of the page, on Esc, on the emergency stop, when you move the mouse or hold a key, and when another window comes over the middle. The pointer is put back where it
-  was unless you have moved it. The pictures stay in memory; only the long picture is saved and copied as any screenshot is.
+- **Scroll capture scrolls only the window under your screenshot, and only when you ask.** Capture Studio's **Scroll capture** turns the mouse wheel (`SendInput`) over the window that the screenshot shows on top (never
+  another one that has its place later), and takes that window's part of the screen again and again. It is refused for a program that is never touched and for one that cannot be named, and with **Black out sensitive programs** on such programs are
+  painted over in every picture. It stops at the end of the page, on Esc, on the emergency stop, when you move the mouse or
+  press a key or a mouse button, and when another window comes over the middle. The pointer is put back where it was unless
+  you have moved it. The pictures stay in memory; only the long picture is saved and copied as any screenshot is.
 - **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
   that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
   Settings > AI, by the same router, spending limit and "Keep questions on this PC" as any question. The main process sends
@@ -1834,7 +1835,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Of Tauri itself the page may only listen to events.
 - The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
   connections, and no form.
-- It reads the Electron app's settings file and writes nothing to it.
+- It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
+  and writes nothing there.
+- It opens the microphone only while the wake word is on and the microphone is allowed; the sound stays in memory, is
+  heard on this PC, and is not kept.
 
 ## Dependencies
 

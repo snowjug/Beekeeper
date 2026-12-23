@@ -32,10 +32,8 @@ export interface SessionRecord {
   originalPath: string | null;
   /** File of the edited version, created the first time the user saves or shares an edit. */
   editedPath: string | null;
-  /** The picture is of the screen as it is, so the window under it can be scroll-captured. */
-  scrollable: boolean;
-  /** The window that was in front when the picture was taken, when that could be told. */
-  front: string | null;
+  /** The window that a picture of the screen shows on top, which a scroll capture scrolls; null for none. */
+  scrollTarget: string | null;
   /** The session was sent to the page (before that, `studio:getSession` has nothing to return). */
   published: boolean;
 }

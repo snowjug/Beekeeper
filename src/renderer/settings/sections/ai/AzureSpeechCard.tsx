@@ -14,13 +14,10 @@ export function AzureSpeechCard() {
   const configured = speechFieldsSet(view);
 
   return (
-    <SettingsGroup
-      title="Azure Speech"
-      footer="Optional cloud speech recognition and neural voices. Offline speech keeps working without it."
-    >
+    <SettingsGroup title="Azure Speech" footer="Optional. Offline speech works without it.">
       <ToggleRow
         label="Use Azure Speech"
-        description="Lets you choose Azure as the recognition and voice engine under Voice."
+        description="Adds Azure voices under Voice."
         checked={ai.useAzureSpeech}
         onChange={(on) => setAi('useAzureSpeech', on)}
         below={
@@ -31,10 +28,7 @@ export function AzureSpeechCard() {
           ) : undefined
         }
       />
-      <SettingRow
-        label="Region"
-        description="The Azure region of your Speech resource, for example westeurope."
-      >
+      <SettingRow label="Region" description="For example westeurope.">
         <TextField
           label="Azure Speech region"
           value={ai.speechRegion}
@@ -43,11 +37,7 @@ export function AzureSpeechCard() {
           onCommit={(region) => setAi('speechRegion', region)}
         />
       </SettingRow>
-      <SettingRow
-        stacked
-        label="API key"
-        description="Stored encrypted on this PC. It is never shown again."
-      >
+      <SettingRow stacked label="API key" description="Stored encrypted. Never shown again.">
         <SecretField name="speech" label="Azure Speech API key" hint={secrets.speechKey} />
       </SettingRow>
       <ConnectionTest

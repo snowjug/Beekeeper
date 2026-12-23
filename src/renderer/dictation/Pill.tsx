@@ -95,62 +95,66 @@ export function Pill({ controller }: { controller: PillController }) {
             data-phase={state.phase}
             role="status"
             aria-live="polite"
-            className="absolute inset-[10px] flex items-center gap-2.5 rounded-[22px] border border-line bg-surface pr-1.5 pl-2 text-fg shadow-soft backdrop-blur-xl"
+            className="absolute inset-[10px] text-fg"
             initial={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 10, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={reduceMotion ? { opacity: 0 } : { opacity: 0, y: 6, scale: 0.98 }}
             transition={spring.snappy}
           >
-            <Lead
-              phase={state.phase}
-              levelRef={controller.levelRef}
-              onFinish={() => controller.finishNow()}
-            />
-            <div className="min-w-0 flex-1">
-              <div className="flex items-center gap-2">
-                <p
-                  data-testid="pill-title"
-                  className={`text-[14px] leading-5 font-semibold ${
-                    showWave ? 'shrink-0' : 'min-w-0 flex-1'
-                  } ${state.phase === 'error' ? 'line-clamp-2' : 'truncate'}`}
-                >
-                  {copy.title}
-                </p>
-                {showWave ? (
-                  <div className="min-w-0 flex-1">
-                    <Waveform levelRef={controller.levelRef} active height={22} bars={14} />
-                  </div>
-                ) : null}
-                {listening ? (
-                  // The tint lies on an opaque fill of its own: on the glass of the pill the window behind shows through, and takes the text below 4.5:1.
-                  <span className="shrink-0 rounded-full bg-surface-solid">
-                    <span
-                      data-testid="pill-language"
-                      title={languageName(state.language)}
-                      className="block rounded-full border border-accent bg-accent/15 px-2 text-[11px] leading-5 font-semibold text-accent-text"
-                    >
-                      {languageBadge(state.language)}
+            {listening ? <div className="bk-ring" aria-hidden /> : null}
+            {/* Opaque: a see-through window cannot blur what is behind it, which would show through. */}
+            <div className="relative flex h-full items-center gap-2.5 rounded-full border border-line bg-surface-solid pr-1.5 pl-2 shadow-soft">
+              <Lead
+                phase={state.phase}
+                levelRef={controller.levelRef}
+                onFinish={() => controller.finishNow()}
+              />
+              <div className="min-w-0 flex-1">
+                <div className="flex items-center gap-2">
+                  <p
+                    data-testid="pill-title"
+                    className={`text-[14px] leading-5 font-semibold ${
+                      showWave ? 'shrink-0' : 'min-w-0 flex-1'
+                    } ${state.phase === 'error' ? 'line-clamp-2' : 'truncate'}`}
+                  >
+                    {copy.title}
+                  </p>
+                  {showWave ? (
+                    <div className="min-w-0 flex-1">
+                      <Waveform levelRef={controller.levelRef} active height={22} bars={14} />
+                    </div>
+                  ) : null}
+                  {listening ? (
+                    // The tint lies on an opaque fill of its own, so the text holds 4.5:1 whatever the accent is.
+                    <span className="shrink-0 rounded-full bg-surface-solid">
+                      <span
+                        data-testid="pill-language"
+                        title={languageName(state.language)}
+                        className="block rounded-full border border-accent bg-accent/15 px-2 text-[11px] leading-5 font-semibold text-accent-text"
+                      >
+                        {languageBadge(state.language)}
+                      </span>
                     </span>
-                  </span>
+                  ) : null}
+                </div>
+                {copy.subtitle ? (
+                  <p
+                    data-testid="pill-subtitle"
+                    className="line-clamp-2 text-[11px] leading-[14px] text-fg-muted"
+                  >
+                    {copy.subtitle}
+                  </p>
                 ) : null}
               </div>
-              {copy.subtitle ? (
-                <p
-                  data-testid="pill-subtitle"
-                  className="line-clamp-2 text-[11px] leading-[14px] text-fg-muted"
-                >
-                  {copy.subtitle}
-                </p>
+              {cancellable ? (
+                <IconButton
+                  icon="close"
+                  size="sm"
+                  label="Cancel dictation"
+                  onClick={() => controller.cancel()}
+                />
               ) : null}
             </div>
-            {cancellable ? (
-              <IconButton
-                icon="close"
-                size="sm"
-                label="Cancel dictation"
-                onClick={() => controller.cancel()}
-              />
-            ) : null}
           </motion.div>
         ) : null}
       </AnimatePresence>

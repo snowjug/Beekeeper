@@ -1,11 +1,16 @@
 //! Beekeeper's logic without an operating system or a window, ported from the TypeScript of the Electron app.
 
+pub mod actions;
 pub mod bar;
+pub mod commands;
 pub mod failure;
 pub mod gate;
 pub mod hotkeys;
 pub mod ipc;
+pub mod listener;
+pub mod schema;
 pub mod security;
 pub mod settings;
 pub mod text;
 pub mod wake;
+pub mod wake_model;

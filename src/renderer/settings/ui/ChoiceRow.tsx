@@ -1,4 +1,5 @@
 import { useId, type ReactNode } from 'react';
+import { More } from '@renderer/components/More';
 
 export interface ChoiceControl {
   /** Same for every row of one group, so the native radios act as one group. */
@@ -12,6 +13,8 @@ export interface ChoiceControl {
 export interface ChoiceRowProps {
   title: string;
   description?: ReactNode;
+  /** The rest of the description, behind "More" (below the row, so it is never part of the radio's label). */
+  more?: ReactNode;
   /** Makes the row one option of a radio group; omit it for a plain row with the same layout. */
   choice?: ChoiceControl;
   /** Small label next to the title ("Recommended"). */
@@ -34,6 +37,7 @@ export interface ChoiceRowProps {
 export function ChoiceRow({
   title,
   description,
+  more,
   choice,
   badge,
   status,
@@ -103,6 +107,11 @@ export function ChoiceRow({
           <div className="flex shrink-0 flex-wrap items-center justify-end gap-2">{actions}</div>
         ) : null}
       </div>
+      {more ? (
+        <div className={choice ? 'pl-7' : ''}>
+          <More about={title}>{more}</More>
+        </div>
+      ) : null}
       {children ? <div className={`mt-2.5 ${choice ? 'pl-7' : ''}`}>{children}</div> : null}
       {announcement !== undefined ? (
         <span role="status" className="sr-only">

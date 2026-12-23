@@ -235,11 +235,7 @@ describe('Memory page: the switch that turns the memory on', () => {
   it('says that the memory is off, shows nothing of what is kept and asks for nothing, while the switch is off', async () => {
     const h = await mount({ on: false, handlers: holding([CAT]).handlers });
 
-    expect(
-      screen.getByText(
-        'Memory is off. The assistant neither reads nor writes it, and this page does not read it either.',
-      ),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Memory is off, and this page does not read it.')).toBeInTheDocument();
     expect(heading()).toBeInTheDocument();
     expect(screen.queryByRole('list')).toBeNull();
     expect(screen.queryByText('my cat is Mo')).toBeNull();
@@ -266,9 +262,7 @@ describe('Memory page: the switch that turns the memory on', () => {
     await user.click(switchNamed(SWITCH));
 
     await waitFor(() => expect(screen.queryByText('my cat is Mo')).toBeNull());
-    expect(
-      screen.getByText(/Memory is off\. The assistant neither reads nor writes it, and/),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Memory is off, and this page does not read it.')).toBeInTheDocument();
     h.emit('memory:changed', view({ items: [CAT, TEA] }));
     expect(screen.queryByText('I take tea without sugar')).toBeNull();
     expect(h.inputsOf('memory:view')).toHaveLength(1);
@@ -284,9 +278,7 @@ describe('Memory page: the switch that turns the memory on', () => {
     expect(await screen.findByText('my cat is Mo')).toBeInTheDocument();
     expect(h.inputsOf('memory:view')).toHaveLength(1);
     expect(
-      screen.getByText(
-        'Memory is off. The assistant neither reads nor writes it. This is what it kept before, and you can still change or forget it here.',
-      ),
+      screen.getByText('Memory is off. You can still change or forget what it kept.'),
     ).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: 'Show what is kept' })).toBeNull();
     expect(switchNamed(SWITCH)).toHaveAttribute('aria-checked', 'false');
@@ -323,9 +315,8 @@ describe('Memory page: the switch that turns the memory on', () => {
     const user = userEvent.setup();
     const h = await mount({ on: false, handlers: holding([CAT]).handlers });
 
-    await user.tab();
-    await user.tab();
-    await user.tab();
+    // The two switches, each with its "More", come first.
+    for (let step = 0; step < 5; step += 1) await user.tab();
     expect(screen.getByRole('button', { name: 'Show what is kept' })).toHaveFocus();
     await user.keyboard('{Enter}');
 
@@ -665,8 +656,7 @@ describe('Memory page: a switch that could not be saved while the user was on an
 });
 
 describe('Memory page: read-only mode', () => {
-  const NOTE =
-    'Read-only mode is on (Settings > Guardian): Beekeeper will not remember anything new until you turn it off. You can still look at what is kept and forget it here.';
+  const NOTE = 'Read-only mode is on in Guardian: nothing new is remembered, but you can forget.';
 
   it('says that nothing new is remembered, and that forgetting is still possible, which it is', async () => {
     const user = userEvent.setup();
@@ -1869,8 +1859,8 @@ describe('Memory page: editing one memory', () => {
     const h = await mount({ handlers: holding([TEA, CAT, BUS]).handlers });
     await screen.findByText('my cat is Mo');
 
-    // The two switches, the Edit and the Forget button of the first row, then the Edit button of the cat.
-    for (let step = 0; step < 5; step += 1) await user.tab();
+    // The two switches and their "More", the Edit and the Forget button of the first row, then the Edit button of the cat.
+    for (let step = 0; step < 7; step += 1) await user.tab();
     expect(editButton('my cat is Mo')).toHaveFocus();
     await user.keyboard('{Enter}');
     expect(field()).toHaveFocus();
@@ -2863,7 +2853,7 @@ describe('Memory page: for the keyboard and a screen reader', () => {
     await screen.findByText('my cat is Mo');
 
     const stops: Array<string | null> = [];
-    for (let step = 0; step < 9; step += 1) {
+    for (let step = 0; step < 11; step += 1) {
       await user.tab();
       stops.push(
         document.activeElement?.getAttribute('aria-label') ??
@@ -2873,7 +2863,9 @@ describe('Memory page: for the keyboard and a screen reader', () => {
     }
 
     expect(stops).toEqual([
+      `More about ${SWITCH}`,
       SWITCH,
+      `More about ${CLOUD}`,
       CLOUD,
       'Edit: I take tea without sugar',
       'Forget: I take tea without sugar',

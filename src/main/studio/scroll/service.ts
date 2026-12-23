@@ -23,21 +23,24 @@ export type ScrollOutcome =
   | { status: 'nothing' | 'not-allowed' | 'unavailable' };
 
 export interface ScrollCapture {
-  /** The window in front now, to be remembered with a picture of the screen; null when it cannot be told. */
-  front(): string | null;
   /**
-   * Scrolls the window under a picture of `display`, `front` being the window that was in front when it was taken.
-   * Aborting `signal` stops it, keeping what it has.
+   * The window that a picture of `display` taken now shows on top, which is the one a scroll capture of that picture
+   * scrolls; null when there is none or it cannot be told.
+   */
+  under(display: { workArea: Rect }): Promise<string | null>;
+  /**
+   * Scrolls `target`, the window under a picture of `display`, and only it. Aborting `signal` stops it, keeping what it
+   * has.
    */
   run(
     display: { bounds: Rect; workArea: Rect; scaleFactor: number },
     signal: AbortSignal,
-    front: string | null,
+    target: string,
   ): Promise<ScrollOutcome>;
 }
 
 export interface ScrollCaptureDeps {
-  windows: Pick<WindowProbe, 'visible' | 'foreground' | 'activate' | 'foregroundNow'>;
+  windows: Pick<WindowProbe, 'visible' | 'foreground' | 'activate'>;
   mouse: () => Promise<Mouse | null>;
   grabber: () => Promise<ScreenGrabber | null>;
   /** A rectangle of the screen in DIPs, in physical pixels. */
@@ -74,25 +77,21 @@ function intersect(a: PixelRect, b: PixelRect): PixelRect | null {
   return width > 0 && height > 0 ? { x, y, width, height } : null;
 }
 
-/** The window that the picture is of: the preferred one, else the topmost one of this display that is big enough. */
+/** The window that a picture of the screen shows on top: the one in front, else the topmost one that is big enough. */
 export function pickTarget(
   windows: readonly ProbedWindow[],
   work: PixelRect,
-  preferred: readonly (string | null | undefined)[],
+  front: string | undefined,
 ): { window: ProbedWindow; area: PixelRect } | null {
   const candidates = windows.flatMap((window) => {
-    const asked = preferred.includes(window.id);
     // Explorer also runs the desktop and the taskbar, which show no folder.
     const shell = window.app === 'explorer.exe' && !window.folder;
-    if (window.own || window.clickThrough || shell || (window.topmost && !asked)) return [];
+    if (window.own || window.clickThrough || shell) return [];
+    if (window.topmost && window.id !== front) return [];
     const area = intersect(window.bounds, work);
     return area && area.width >= MIN_SIDE && area.height >= MIN_SIDE ? [{ window, area }] : [];
   });
-  for (const id of preferred) {
-    const found = candidates.find(({ window }) => window.id === id);
-    if (found) return found;
-  }
-  return candidates[0] ?? null;
+  return candidates.find(({ window }) => window.id === front) ?? candidates[0] ?? null;
 }
 
 export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
@@ -101,11 +100,15 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
   const excluded = (window: ProbedWindow): boolean =>
     window.app === null || window.app === UNKNOWN_HOST || deps.offLimits(window);
 
-  const run: ScrollCapture['run'] = async (display, signal, front) => {
+  const run: ScrollCapture['run'] = async (display, signal, id) => {
     const [mouse, grabber, windows] = await Promise.all([deps.mouse(), deps.grabber(), visible()]);
     if (!mouse || !grabber || !windows) return { status: 'unavailable' };
-    const foreground = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
-    const target = pickTarget(windows, deps.physical(display.workArea), [front, foreground?.id]);
+    // Only the window of the picture: another one that has its place now is not what the user asked for.
+    const target = pickTarget(
+      windows.filter((window) => window.id === id),
+      deps.physical(display.workArea),
+      id,
+    );
     if (!target) return { status: 'nothing' };
     const { window, area } = target;
     if (excluded(window)) return { status: 'not-allowed' };
@@ -185,5 +188,12 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     }
   };
 
-  return { front: () => deps.windows.foregroundNow?.()?.id ?? null, run };
+  const under: ScrollCapture['under'] = async (display) => {
+    const windows = await visible();
+    if (!windows) return null;
+    const front = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
+    return pickTarget(windows, deps.physical(display.workArea), front?.id)?.window.id ?? null;
+  };
+
+  return { under, run };
 }

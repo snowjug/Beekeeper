@@ -1,0 +1,153 @@
+//! Volume, brightness, lock and stop (`commands/system-control`, `commands/assistant/stop.ts`).
+
+use serde_json::{Value, json};
+
+use super::{ErrorKind, Outcome, Run, Volume};
+
+fn number(slots: &Value, name: &str) -> i16 {
+    slots[name]
+        .as_f64()
+        .unwrap_or(0.0)
+        .round()
+        .clamp(-100.0, 100.0) as i16
+}
+
+/// The change that a "step" asks for.
+fn delta(slots: &Value) -> i16 {
+    let amount = number(slots, "amount");
+    if slots["direction"] == "down" {
+        -amount
+    } else {
+        amount
+    }
+}
+
+fn percent(slots: &Value) -> u8 {
+    number(slots, "percent").clamp(0, 100) as u8
+}
+
+pub(super) fn volume(slots: &Value, run: &Run) -> Outcome {
+    let action = slots["action"].as_str().unwrap_or("get");
+    let result = match action {
+        "step" => run.platform.adjust_volume(delta(slots)),
+        "set" => run.platform.set_volume(percent(slots)),
+        "mute" => run.platform.set_muted(true),
+        "unmute" => run.platform.set_muted(false),
+        _ => run.platform.volume(),
+    };
+    let Volume {
+        percent: level,
+        muted,
+    } = match result {
+        Ok(state) => state,
+        Err(error) => {
+            let what = if action == "get" { "read" } else { "change" };
+            return run.failure(&format!("{what} the volume"), &error);
+        }
+    };
+    let title = if muted {
+        "Muted".to_string()
+    } else {
+        format!("Volume {level}%")
+    };
+    let detail = if muted {
+        Some(format!("The volume is at {level}%"))
+    } else {
+        (action == "unmute").then(|| "Sound is back on".to_string())
+    };
+    let speech = match (muted, action) {
+        (true, _) => "Muted.".to_string(),
+        (false, "unmute") => format!("Unmuted. Volume {level} percent."),
+        _ => format!("Volume {level} percent."),
+    };
+    let card = run.card(
+        "status",
+        json!({
+            "tone": if action == "get" { "neutral" } else { "success" },
+            "icon": if muted || level == 0 { "mute" } else { "volume" },
+            "title": title,
+            "detail": detail,
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(speech),
+        auto_close_ms: Some(2500),
+        ..Outcome::default()
+    }
+}
+
+fn no_brightness(run: &Run) -> Outcome {
+    Outcome {
+        cards: vec![run.status(
+            "warning",
+            "brightness",
+            "Brightness can't be changed here",
+            Some(
+                "This display doesn't support software brightness control (most desktop monitors don't). Use the buttons on your monitor instead.",
+            ),
+        )],
+        speech: Some("This display doesn't support brightness control.".into()),
+        ..Outcome::default()
+    }
+}
+
+pub(super) fn brightness(slots: &Value, run: &Run) -> Outcome {
+    let action = slots["action"].as_str().unwrap_or("get");
+    let result = match action {
+        "get" => run.platform.brightness(),
+        "set" => run.platform.set_brightness(percent(slots)).map(Some),
+        _ => run.platform.brightness().and_then(|current| match current {
+            Some(current) => {
+                let level = (i16::from(current) + delta(slots)).clamp(0, 100) as u8;
+                run.platform.set_brightness(level).map(Some)
+            }
+            None => Ok(None),
+        }),
+    };
+    let level = match result {
+        Ok(Some(level)) => level,
+        Ok(None) => return no_brightness(run),
+        Err(error) if error.kind == ErrorKind::Unsupported => return no_brightness(run),
+        Err(error) => {
+            let what = if action == "get" { "read" } else { "change" };
+            return run.failure(&format!("{what} the brightness"), &error);
+        }
+    };
+    let card = run.status(
+        if action == "get" {
+            "neutral"
+        } else {
+            "success"
+        },
+        "brightness",
+        &format!("Brightness {level}%"),
+        None,
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some(format!("Brightness {level} percent.")),
+        auto_close_ms: Some(2500),
+        ..Outcome::default()
+    }
+}
+
+pub(super) fn lock(run: &Run) -> Outcome {
+    if let Err(error) = run.platform.lock() {
+        return run.failure("lock your PC", &error);
+    }
+    Outcome {
+        cards: vec![run.status("success", "lock", "Locking your PC", None)],
+        speech: Some("Locking your PC.".into()),
+        auto_close_ms: Some(1000),
+        ..Outcome::default()
+    }
+}
+
+/// The bar closes, and with it what it says and hears.
+pub(super) fn stop() -> Outcome {
+    Outcome {
+        close_now: true,
+        ..Outcome::default()
+    }
+}

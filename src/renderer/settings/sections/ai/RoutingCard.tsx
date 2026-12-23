@@ -24,12 +24,10 @@ export function RoutingCard() {
   return (
     <SettingsGroup
       title="Choosing a model"
-      footer="Beekeeper asks your favourite first. After that it asks the models that suit the kind of answer best and, among those, the ones on this PC and then the cheaper ones. When one fails it moves on to the next and says so on the answer. A model that cannot do what a task needs, such as look at a picture, is not asked for it."
+      footer="Your favourite first, then others that suit."
+      more="Beekeeper asks your favourite first. After that it asks the models that suit the kind of answer best and, among those, the ones on this PC and then the cheaper ones. When one fails it moves on to the next and says so on the answer. A model that cannot do what a task needs, such as look at a picture, is not asked for it."
     >
-      <SettingRow
-        label="Answers"
-        description="Quick answers ask quick models first. Careful thinking asks the models made for it first, and takes longer."
-      >
+      <SettingRow label="Answers" description="Careful takes longer.">
         <Segmented
           label="How Beekeeper answers"
           value={ai.answerMode}
@@ -37,10 +35,7 @@ export function RoutingCard() {
           onChange={(mode) => setAi('answerMode', mode)}
         />
       </SettingRow>
-      <SettingRow
-        label="Favourite for quick answers"
-        description="Asked first for quick answers. “Choose for me” lets Beekeeper decide."
-      >
+      <SettingRow label="Favourite for quick answers">
         <SelectField
           label="Favourite model for quick answers"
           value={favouriteValue(fastOptions, ai.preferredFast)}
@@ -48,10 +43,7 @@ export function RoutingCard() {
           onChange={(id) => setAi('preferredFast', id)}
         />
       </SettingRow>
-      <SettingRow
-        label="Favourite for careful thinking"
-        description="Asked first when Beekeeper should think longer."
-      >
+      <SettingRow label="Favourite for careful thinking">
         <SelectField
           label="Favourite model for careful thinking"
           value={favouriteValue(carefulOptions, ai.preferredDeliberate)}
@@ -61,14 +53,14 @@ export function RoutingCard() {
       </SettingRow>
       <ToggleRow
         label="Keep questions on this PC"
-        description="Only models on this PC are asked. Nothing you ask is sent to a cloud model, even when the others fail."
+        description="Nothing goes to a cloud model."
+        more="Only models on this PC are asked. Nothing you ask is sent to a cloud model, even when the others fail."
         checked={ai.localOnly}
         onChange={(on) => setAi('localOnly', on)}
         below={
           ai.localOnly && !hasModelOnThisPc(ai) ? (
             <InlineNotice tone="warning">
-              No model on this PC is switched on, so questions that need a language model will not
-              be answered. Add one under Language models.
+              No model on this PC is switched on. Add one under Language models.
             </InlineNotice>
           ) : undefined
         }
