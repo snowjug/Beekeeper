@@ -2152,6 +2152,12 @@ describe('a request for the Queen', () => {
     'search the web for weather copy documents/photos',
     'zip documents/pdfs',
     'copy everything from documents/photos to the usb drive',
+    // c-sec 112552 F1-F3: a folder named with "\" or with a qualifier after a web search; a quoted thing of theirs; a drive before more words.
+    "search google for weather what's in documents\\photos about the deal",
+    'search google for weather read my old documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of "the downloads folder"',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in show\n    show("the downloads folder about the acquisition")\nKeyError: \'x\'',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d: again',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

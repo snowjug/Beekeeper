@@ -441,8 +441,8 @@ const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review
 const READS = String.raw`open|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of`;
 /** What changes, sends or runs a file. */
 const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
-/** A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy everything from documents/photos"), as with "\". */
-const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:(?:the|my|this|that|all|every)\s+)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?${PROFILE}\/(?=[^\s\\/])`;
+/** A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "what's in my old documents\photos"), as a path with "\" is. */
+const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:(?:my|our)\s+${WORDS_BEFORE}|(?:(?:the|this|that|all|every)\s+)?(?:${QUALIFIERS}\s+)*)(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?${PROFILE}[\\/](?=[^\s\\/])`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
@@ -527,9 +527,12 @@ const OWN_LINES = new RegExp(
   ].join('|'),
   'g',
 );
-/** Words beside a program's message that name something of theirs: "my …", or a folder or a drive by a place ("in the downloads", "on d:?"). */
+/** Words beside a program's message that name something of theirs: "my …", or a folder or a drive by a place ("in the downloads", "on d:"). */
 const THEIRS_BESIDE =
-  /\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?=\s*\?|\s*$)|\bdrive\s+[b-z]\b/;
+  /\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b/;
+/** A loop or a condition of code ("for x in d:"), whose "d:" is no drive. */
+const CODE_IN =
+  /\b(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:/g;
 
 /** Failing to get at a file, and where in one's work it happens ("why can't I read this file", "failed to open it", "in my script"). */
 const FAILING =
@@ -584,8 +587,12 @@ function saysMoreThanOutput(message: string): boolean {
   return (
     MY_PATHS.test(beside) ||
     ASKS_IN_MESSAGE.test(unquoted) ||
-    THEIRS_BESIDE.test(unquoted) ||
-    MY_THING.test(unquoted)
+    THEIRS_BESIDE.test(unquoted.replace(CODE_IN, ' ')) ||
+    MY_THING.test(unquoted) ||
+    // What is quoted is said too, a path aside: 'summary of "the downloads folder"'.
+    [...message.matchAll(QUOTED_IN_MESSAGE)].some(
+      ([quoted]) => !/[\\/]|[a-z]:/.test(quoted) && MY_THING.test(quoted),
+    )
   );
 }
 
