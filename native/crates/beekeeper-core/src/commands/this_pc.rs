@@ -330,7 +330,7 @@ patterns! {
 }
 
 /// What is in quotes says nothing of where to look: x's stand for it, byte for byte, so that places stay where they were.
-pub(super) fn mask_quotes(text: &str) -> String {
+pub(crate) fn mask_quotes(text: &str) -> String {
     js::replace_each(&QUOTED, text, |quoted| "x".repeat(quoted.len()))
 }
 

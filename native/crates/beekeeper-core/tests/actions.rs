@@ -599,6 +599,43 @@ fn system_info_says_what_was_asked() {
 }
 
 #[test]
+fn a_search_and_a_step_are_both_done() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let both = send(
+        &fake,
+        &kept,
+        "Search for cats and set a timer for 5 minutes",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[0],
+        "open https://www.bing.com/search?q=cats"
+    );
+    assert_eq!(both["cards"].as_array().map(Vec::len), Some(2));
+    assert_eq!(
+        both["speech"],
+        "Searching Bing for cats. Timer set for 5 minutes"
+    );
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    // Nothing here emails, and no command takes the whole: the search is made, and the rest is said not to be done.
+    let searched = send(
+        &fake,
+        &kept,
+        "open google and search for dogs and email them to sam",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[1],
+        "open https://www.google.com/search?q=dogs"
+    );
+    assert_eq!(
+        searched["cards"][1]["detail"],
+        "I did not do \"email them to sam\". Ask for it on its own."
+    );
+}
+
+#[test]
 fn the_last_answer_is_said_again_and_copied() {
     let fake = Fake::default();
     let kept = Kept::default();

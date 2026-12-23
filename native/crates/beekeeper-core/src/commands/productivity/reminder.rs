@@ -101,7 +101,7 @@ pub(super) fn match_reminder(input: &Input, context: &Context) -> Option<Found> 
     };
 
     let rest = tokens.get(lead.from..).unwrap_or_default();
-    let time = find_schedule_time(rest, context, Unmarked::Next);
+    let time = find_schedule_time(rest, context, Unmarked::Next, true);
     let repeat = find_repetition(rest);
     let day_only = if time.is_none() {
         find_day_word(rest)

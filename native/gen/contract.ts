@@ -13,6 +13,7 @@ import { analyzeAudio } from '../../src/main/dictation/audio';
 import { postProcess } from '../../src/main/dictation/postProcess';
 import { keepsSaid } from '../../src/main/commands/lib/thisPc';
 import { timeZonesByName } from '../../src/main/commands/lib/timezones';
+import { BROWSERS, TERMINALS } from '../../src/shared/hive/tools/clipboard/transfer';
 import { UNITS } from '../../src/main/commands/lib/units';
 import type { AnyCommandModule, RunContext } from '../../src/main/commands/types';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
@@ -410,6 +411,8 @@ export default {
     protected: [...PROTECTED_PROCESSES],
     noForce: [...NO_FORCE_PROCESSES],
     blocked: [...BUILTIN_BLOCKED_APPS],
+    // `HOLDS_MANY` of processes.ts, which it does not export.
+    holdsMany: [...TERMINALS, ...BROWSERS, 'openconsole', 'explorer'],
   },
   'process-cases': processCases(),
   // The units of convert, which the Rust app reads from here.

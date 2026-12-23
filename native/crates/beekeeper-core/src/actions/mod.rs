@@ -12,6 +12,7 @@ mod open;
 mod platform;
 mod scheduled;
 mod screenshot;
+mod steps;
 mod stops;
 mod store;
 mod system;
@@ -355,12 +356,22 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         heard: source == "voice",
         turns: &turns,
     };
-    let intent = commands::parse(text, &context);
+    let mut intent = commands::parse(text, &context);
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
     let run = machine.run(&context, &read_only, settings);
+    // "search for cats and close Discord" does both.
+    let two = steps::search_and_step(text, intent.as_ref(), &context)
+        .filter(|(_, step)| step.score >= steps::MEANT_STEP || steps::names_an_app(step, &run));
     let before = machine.revisions();
-    let mut outcome = answer(text, intent.as_ref(), &run);
+    let mut outcome = match &two {
+        Some((search, step)) => steps::search_then_step(text, search, step, &run),
+        None => answer(text, intent.as_ref(), &run),
+    };
+    // The turn is the step's: it may have asked a question, and what it did (a note) may be for this PC alone.
+    if let Some((_, step)) = two {
+        intent = Some(step);
+    }
     if !machine.keep(before) {
         outcome = run.not_saved(outcome);
     }

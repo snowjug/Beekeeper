@@ -216,10 +216,18 @@ fn found(score: f64, slots: Value) -> Found {
 
 static PERCENT_SIGN: LazyLock<Regex> = LazyLock::new(|| regex(r"([0-9])\s*%"));
 
+/// "set volume two thirty": "to" as it is often heard, before the number of the level.
+static HEARD_TO: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"\b(volume|sound|brightness|level)\s+(?:two|too)\s+(?=(?:ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety|(?:a|one)\s+hundred|hundred|[0-9]+)\b)",
+    )
+});
+
 /// The text with its one number as "#", and that number. None when it has two ("volume 40 50").
 fn prepare(text: &str) -> Option<(String, Option<f64>)> {
+    let heard = HEARD_TO.replace_all(text, "$1 to ");
     let spelled = PERCENT_SIGN
-        .replace_all(text, "$1 percent")
+        .replace_all(&heard, "$1 percent")
         .replace('%', " percent ");
     let tokens: Vec<String> = spelled.split_whitespace().map(str::to_string).collect();
     let Some(number) = words::find_number(&tokens, 0) else {
