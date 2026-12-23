@@ -61,6 +61,8 @@ fn the_users_file_is_laid_over_the_defaults_and_a_value_of_another_kind_is_left_
 fn shortcuts_are_read_as_the_app_reads_them() {
     for (input, shown) in [
         ("ctrl+shift+space", Some("Ctrl+Shift+Space")),
+        ("\u{feff}Ctrl+Space", Some("Ctrl+Space")),
+        ("\u{85}Ctrl+Space", None),
         ("Shift+Ctrl+a", Some("Ctrl+Shift+A")),
         ("alt+shift+c", Some("Alt+Shift+C")),
         ("win+f5", Some("Win+F5")),

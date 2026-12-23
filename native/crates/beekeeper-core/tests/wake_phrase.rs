@@ -273,6 +273,8 @@ fn shows_and_names_the_phrase() {
     for (chosen, named) in [
         ("", "Hey Beekeeper"),
         ("\n\t ", "Hey Beekeeper"),
+        // blank to JavaScript, which the app's own settings are read by
+        ("\u{feff}", "Hey Beekeeper"),
         ("okay hive", "okay hive"),
         ("  Okay   HIVE ", "okay hive"),
         ("okay\u{202e} hive\u{200b}", "okay hive"),
@@ -294,6 +296,7 @@ fn shows_and_names_the_phrase() {
         "hey okay",
         "okay 2 hive",
         "\u{200b}",
+        "\u{85}",
     ] {
         assert_eq!(named_wake_phrase(chosen), None, "{chosen:?}");
     }
