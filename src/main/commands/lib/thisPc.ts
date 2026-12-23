@@ -286,10 +286,10 @@ export function looksThroughMine(text: string): boolean {
 const SOME_FILES = String.raw`(?:(?:a|an|the|my|these|those|some|any|all|of|old|new|large|big|duplicate|temporary|hidden|deleted)\s+){0,4}(?:files?|photos?|pictures?|documents?|docs?|folders?|downloads?|notes?|videos?|music|pdfs?|backups?|passwords?|stuff|things|data|desktop|them|it)`;
 /** What is done with files, which asks nothing of what they hold. */
 const UPKEEP = String.raw`(?:sav(?:e|ing)|stor(?:e|ing)|keep(?:ing)?|put(?:ting)?|organi[sz](?:e|ing)|sort(?:ing)?|mov(?:e|ing)|cop(?:y|ying)|back(?:ing)?\s+up|sync(?:ing)?|delet(?:e|ing)|clean(?:ing)?(?:\s+up)?|free(?:ing)?\s+up|arrang(?:e|ing)|renam(?:e|ing)|nam(?:e|ing)|shar(?:e|ing)|protect(?:ing)?|encrypt(?:ing)?|restor(?:e|ing)|recover(?:ing)?|open(?:ing)?|find(?:ing)?|go(?:ing)?\s+through)`;
-/** A place of no one's words: the user's own folders, and devices. */
-const SOME_PLACE = String.raw`(?:${OWN_NOUN}|pc|computer|laptop|drive|usb(?:\s+drive)?|phone|camera|onedrive|cloud)(?:\s+(?:folder|drive))?`;
+/** A place of no one's words: the user's own folders, devices, and who is shared with. */
+const SOME_PLACE = String.raw`(?:(?:old|new|other|external)\s+)?(?:${OWN_NOUN}|pc|computer|laptop|drive|usb(?:\s+drive)?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
 /** Where, how and how well, after which the clause ends. */
-const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within)\s+(?:my|the|a|an)\s+${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
+const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with)\s+(?:my|the|a|an)\s+${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
 /** "how do I organize …", "how can I start going through …", "help me back up …", "is there anything wrong with saving …", "what should I put on …". */
 const UPKEEP_HELP = new RegExp(
   String.raw`^(?:(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|go\s+about|best|even|just|ever|quickly|easily|properly|safely|actually|really|simply|correctly|automatically|efficiently|neatly|ideally|manually)\s+){0,3}|(?:(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to|help\s+me(?:\s+to)?|(?:give\s+me\s+)?(?:some\s+)?(?:tips|advice|ideas)\s+(?:on|for)|is\s+there\s+(?:anything|something)\s+(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)|(?:what\s+)?(?:should|can|could)\s+i)\s+)${UPKEEP}(?:\s+${SOME_FILES})?${AS_SUCH}`,
@@ -304,14 +304,22 @@ const TROUBLE = new RegExp(
 );
 const HELP: readonly RegExp[] = [UPKEEP_HELP, WHY_SO, TROUBLE, SEE_WHAT];
 
-/** A clause that names a place of the user's own and is no such help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
-function namesMyPlace(plain: string): boolean {
+/** "my notes about …", "my documents mentioning …": what is in them, with no word for where. */
+const MY_CONTENT =
+  /\bmy\s+(?:(?:latest|last|recent|old|new)\s+)?(?:documents?|docs?|notes?|files?|downloads?|history|clipboard)\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from)\b/;
+
+/** A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). */
+function asksAboutMine(plain: string): boolean {
   return plain
     .split(NEXT_CLAUSE)
-    .some((clause) => MY_PLACE.test(clause) && !HELP.some((help) => help.test(clause.trim())));
+    .some(
+      (clause) =>
+        (MY_PLACE.test(clause) || MY_CONTENT.test(clause)) &&
+        !HELP.some((help) => help.test(clause.trim())),
+    );
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
 export function keepsWords(text: string): boolean {
-  return looksThroughMine(text) || namesMyPlace(maskQuotes(text));
+  return looksThroughMine(text) || asksAboutMine(maskQuotes(text));
 }

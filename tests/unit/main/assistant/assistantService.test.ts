@@ -1807,6 +1807,11 @@ describe('a request for the Queen', () => {
     'what is the error code in my documents about confidential-project-917',
     'how do I bake bread and what is the acquisition price in my documents',
     'how do I organize files and what is the acquisition price in my documents',
+    // What is in the user's things, asked with no word for where.
+    'compare my documents about the acquisition',
+    'review my notes on the acquisition',
+    'check my files for the acquisition terms',
+    'analyze my downloads that mention the acquisition',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1836,6 +1841,7 @@ describe('a request for the Queen', () => {
     'how can I check what is in my downloads',
     // c-cor 013257 F3.
     'can you help me organize the files in my documents',
+    'how do I back up my files on the cloud',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
