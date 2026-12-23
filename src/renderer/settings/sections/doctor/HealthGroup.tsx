@@ -126,9 +126,10 @@ function CheckResult({ check }: { check: HealthCheck }) {
 }
 
 /**
- * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins (c-sec 141535 F2, c-adv 144934 F3); the page
- * begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). The main process runs one check at a time, and goes on when the page is left or the
- * window closed: one under way is waited for, and the last one is shown to the page that comes back (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1, c-adv 221155 F2).
+ * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins or ends (c-sec 141535 F2, c-adv 144934 F3,
+ * c-cor 003640 F1); the page begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). The main process runs one check at a time, and goes on when
+ * the page is left or the window closed: one under way is waited for, and the last one is shown to the page that comes back (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1,
+ * c-adv 221155 F2).
  */
 function useCheck() {
   const controller = useController();
@@ -136,11 +137,9 @@ function useCheck() {
   const [check, setCheck] = useState<{ under: number; result: HealthCheck } | null>(null);
   const [checking, setChecking] = useState(false);
 
+  // The state is told only when a private session begins or ends.
   useEffect(
-    () =>
-      controller.bridge.on('guardian:state', ({ privateSession }) => {
-        if (privateSession) setSessions((count) => count + 1);
-      }),
+    () => controller.bridge.on('guardian:state', () => setSessions((count) => count + 1)),
     [controller],
   );
 

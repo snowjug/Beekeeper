@@ -550,7 +550,7 @@ describe('PC doctor page', () => {
     });
 
     // c-sec 141535 F2, c-adv 144934 F3: what a check found may hold what kept happening and what was remembered; it goes with them, and an answer on its way does too.
-    it('lets go of what a check found when a private session begins, also while it is under way', async () => {
+    it('lets go of what a check found when a private session begins or ends, also while it is under way', async () => {
       let answers: Array<(value: unknown) => void> = [];
       const found = {
         ok: true,
@@ -583,6 +583,19 @@ describe('PC doctor page', () => {
       await user.click(check());
       h.emit('guardian:state', { privateSession: false });
       h.emit('guardian:state', { privateSession: true });
+      answers.shift()?.(found);
+      await waitFor(() => expect(check()).toHaveTextContent('Check now'));
+      expect(screen.queryByText(/6 hours that Beekeeper watched/)).toBeNull();
+
+      // c-cor 003640 F1: what was checked in the private session goes when it ends, an answer that is on its way too.
+      await user.click(check());
+      answers.shift()?.(found);
+      expect(await screen.findByText(/6 hours that Beekeeper watched/)).toBeInTheDocument();
+      h.emit('guardian:state', { privateSession: false });
+      expect(screen.queryByText(/6 hours that Beekeeper watched/)).toBeNull();
+      h.emit('guardian:state', { privateSession: true });
+      await user.click(check());
+      h.emit('guardian:state', { privateSession: false });
       answers.shift()?.(found);
       await waitFor(() => expect(check()).toHaveTextContent('Check now'));
       expect(screen.queryByText(/6 hours that Beekeeper watched/)).toBeNull();
