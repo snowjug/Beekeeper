@@ -3,7 +3,7 @@
  * adapter, outside the Hive and without Electron: it reads nothing of a file and no title of a window.
  */
 import { realpathSync, watch } from 'node:fs';
-import { lstat, readdir } from 'node:fs/promises';
+import { lstat, readdir, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import type { WindowProbe } from '../hive/drive/windows';
 import type { TriggerWatchDeps } from '../workflows/triggerWatch';
@@ -17,6 +17,8 @@ export interface TriggerFs {
     folder: string,
   ) => Promise<readonly { name: string; isFile(): boolean; isSymbolicLink(): boolean }[]>;
   lstat: (path: string) => Promise<{ isFile(): boolean }>;
+  /** The numbers that tell a folder from another one, whole (a number of Windows passes what a double holds). */
+  stat: (path: string) => Promise<{ dev: bigint; ino: bigint }>;
   /** The long name of a folder, as Windows keeps it. */
   realpath: (path: string) => string;
 }
@@ -24,6 +26,7 @@ export interface TriggerFs {
 const NODE_FS: TriggerFs = {
   readdir: (folder) => readdir(folder, { withFileTypes: true }),
   lstat,
+  stat: (path) => stat(path, { bigint: true }),
   realpath: (path) => realpathSync.native(path),
 };
 
@@ -57,7 +60,8 @@ async function filesOf(
 export function createTriggerPorts(
   probe: Pick<WindowProbe, 'visible' | 'notShown'>,
   fs: TriggerFs = NODE_FS,
-): Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'> {
+): Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'> &
+  Required<Pick<TriggerWatchDeps, 'folderAt'>> {
   return {
     watchFolder: (folder, happened, failed) => {
       // libuv aborts the whole process when something changes under a folder that is watched by a short name (libuv 5010), so the long name is watched.
@@ -70,6 +74,15 @@ export function createTriggerPorts(
       return () => watcher.close();
     },
     filesIn: (folder, unsure = () => undefined) => filesOf(fs, folder, unsure),
+    folderAt: async (folder) => {
+      try {
+        const { dev, ino } = await fs.stat(folder);
+        return `${dev}:${ino}`;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException).code === 'ENOENT') return null;
+        throw error;
+      }
+    },
     windows: async (programs) => {
       const signal = AbortSignal.timeout(LOOK_LIMIT_MS);
       const shown = await probe.visible(signal);

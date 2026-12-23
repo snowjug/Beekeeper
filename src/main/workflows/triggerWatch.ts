@@ -1,7 +1,8 @@
 /**
- * Watches for what the triggers of the workflows name (LE-08), while offers may be made: a folder, by the watch of the file system, so that nothing is polled; and the windows of a program, by a look at the
- * windows every few seconds, only while a trigger names a program. What was there when the watch began is not new, and neither is a window that was seen once and was out of sight meanwhile. It says which
- * workflow's trigger happened, at most once in ten minutes for a workflow. No name of a file and no title of a window leaves this module.
+ * Watches for what the triggers of the workflows name (LE-08), while offers may be made: a folder, by the watch of the file system, so that its files are not polled (once a minute it is only asked whether
+ * the folder at its path is still the watched one); and the windows of a program, by a look at the windows every few seconds, only while a trigger names a program. What was there when the watch began is
+ * not new, and neither is a window that was seen once and was out of sight meanwhile. It says which workflow's trigger happened, at most once in ten minutes for a workflow. No name of a file and no title
+ * of a window leaves this module.
  */
 import { failureForLog } from '@shared/failure';
 import type { Trigger } from '@shared/hive/workflowTrigger';
@@ -17,6 +18,8 @@ export const TRIGGER_QUIET_MS = 10 * 60 * 1000;
 /** A folder that could not be watched is tried again after this long, then twice as long each time, up to the most. */
 export const FOLDER_RETRY_MS = 5_000;
 export const FOLDER_RETRY_MOST_MS = 5 * 60 * 1000;
+/** How often a watched folder is asked whether it is still the one at its path. */
+export const FOLDER_CHECK_MS = 60_000;
 /** The ids of windows that are remembered: more than any desktop has open, the oldest dropped first. */
 const MAX_SEEN_WINDOWS = 4_096;
 
@@ -44,6 +47,8 @@ export interface TriggerWatchDeps {
   watchFolder: (folder: string, happened: () => void, failed: () => void) => () => void;
   /** The names of the files of a folder now, its folders left out; one of which it cannot be told now whether it is a file is given to `unsure` instead. */
   filesIn: (folder: string, unsure?: (name: string) => void) => Promise<readonly string[]>;
+  /** What tells the folder at this path now from another that takes its place, or null when there is none; throws when that cannot be told. Without it a folder is watched as it was found. */
+  folderAt?: (folder: string) => Promise<string | null>;
   /** The windows that there are now, those of the programs in `programs` that are out of sight included, or null when that cannot be told. */
   windows: (programs: ReadonlySet<string>) => Promise<readonly SeenWindow[] | null>;
   /** The trigger of this workflow happened. */
@@ -66,11 +71,16 @@ interface Folder {
   /** While a new name cannot be asked about: the handle of the wait for the next look (or null), and how long the one after it is. */
   again: unknown;
   againMs: number;
+  /** What told the folder apart when it was last asked (undefined before the first answer), and the handle of the wait for the next asking. */
+  identity: string | null | undefined;
+  check: unknown;
 }
 
 export class TriggerWatch {
   private triggers: ReadonlyArray<readonly [string, Trigger]> = [];
   private readonly folders = new Map<string, Folder>();
+  /** The files of a folder that another took the place of, until the new one is watched: what is new in it is what was not in them. */
+  private readonly carried = new Map<string, Set<string>>();
   /** The folders that are to be watched, the wait for the next try of those that are not, and how long the one after that is. */
   private wantedFolders: ReadonlySet<string> = new Set();
   private retry: unknown = null;
@@ -122,6 +132,9 @@ export class TriggerWatch {
     for (const [path, folder] of this.folders) {
       if (!wanted.has(path)) this.closeFolder(path, folder);
     }
+    for (const path of this.carried.keys()) {
+      if (!wanted.has(path)) this.carried.delete(path);
+    }
     this.watchMissing();
   }
 
@@ -136,13 +149,15 @@ export class TriggerWatch {
   private watchOne(path: string): void {
     const folder: Folder = {
       close: () => undefined,
-      known: null,
+      known: this.carried.get(path) ?? null,
       settle: null,
       unquiet: 0,
       listing: false,
       stale: false,
       again: null,
       againMs: FOLDER_RETRY_MS,
+      identity: undefined,
+      check: null,
     };
     try {
       folder.close = this.deps.watchFolder(
@@ -159,8 +174,31 @@ export class TriggerWatch {
       return;
     }
     this.folders.set(path, folder);
+    this.carried.delete(path);
     // The first look, at what is there, takes its place in the queue of looks: a change that is heard meanwhile is looked at after it.
     void this.compare(path, folder);
+    void this.checkFolder(path, folder);
+  }
+
+  /** A folder that was renamed or moved goes on being watched where it went: every so often the one at its path is asked about, and one that took its place is watched instead. */
+  private async checkFolder(path: string, folder: Folder): Promise<void> {
+    if (this.deps.folderAt === undefined) return;
+    // While it cannot be told, the watch goes on as it is.
+    const at = await this.deps.folderAt(path).catch(() => undefined);
+    if (this.folders.get(path) !== folder) return;
+    if (at !== undefined) {
+      if (folder.identity !== undefined && at !== folder.identity) {
+        if (folder.known !== null) this.carried.set(path, folder.known);
+        this.closeFolder(path, folder);
+        this.watchMissing();
+        return;
+      }
+      folder.identity = at;
+    }
+    folder.check = this.deps.setTimer(() => {
+      folder.check = null;
+      void this.checkFolder(path, folder);
+    }, FOLDER_CHECK_MS);
   }
 
   /** While a wanted folder is not watched, it is tried again after a while; once all are, nothing waits. */
@@ -193,6 +231,7 @@ export class TriggerWatch {
     this.folders.delete(path);
     if (folder.settle !== null) this.deps.clearTimer(folder.settle);
     if (folder.again !== null) this.deps.clearTimer(folder.again);
+    if (folder.check !== null) this.deps.clearTimer(folder.check);
     folder.close();
   }
 

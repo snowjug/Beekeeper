@@ -1807,8 +1807,9 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 3. Change the trigger to **A program opens a window**: the list holds the programs that have a window (open Notepad first). Choose `notepad.exe`, close Notepad and open it again: a notification comes. Minimise
    Notepad and restore it: none.
 4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
-5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
-6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
+5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered. Make `bk-trigger` again, give it to the workflow, rename it to `bk-old` in File Explorer and make a new `bk-trigger`: after a
+   minute, a file put in the new one brings the notice, and one put in `bk-old` brings none.
+6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder, on a folder that was renamed and made again, and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
    file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen by a person on Windows.
 
 ### LE-07: A workflow offered at its time

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Trigger } from '@shared/hive/workflowTrigger';
 import {
+  FOLDER_CHECK_MS,
   FOLDER_RETRY_MS,
   FOLDER_SETTLE_MOST_MS,
   FOLDER_SETTLE_MS,
@@ -18,7 +19,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const folder = (path: string): Trigger => ({ kind: 'folder', folder: path });
 const program = (name: string): Trigger => ({ kind: 'program', program: name });
 
-function world() {
+function world(options: { identities?: boolean } = {}) {
   let now = 1_000_000;
   const timers = new Map<number, { at: number; run: () => void }>();
   let ids = 0;
@@ -27,7 +28,9 @@ function world() {
   const files = new Map<string, string[]>();
   /** What the listing of each folder cannot ask about. */
   const unsure = new Map<string, string[]>();
-  const broken = { watch: new Set<string>(), list: new Set<string>() };
+  const broken = { watch: new Set<string>(), list: new Set<string>(), identity: new Set<string>() };
+  /** What tells the folder at each path from another one. */
+  const identities = new Map<string, string>();
   /** What a listing waits for before it answers, with what the folder held when it was asked. */
   const listing = { wait: null as Promise<void> | null };
   const screen = {
@@ -69,6 +72,14 @@ function world() {
     happened: (id) => told.push(id),
     changed: changes,
     logger,
+    ...(options.identities === true
+      ? {
+          folderAt: async (path: string) => {
+            if (broken.identity.has(path)) throw new Error('EBUSY');
+            return identities.get(path) ?? null;
+          },
+        }
+      : {}),
   });
   /** Moves the clock on, running each timer that is due on the way, and what it starts. */
   const pass = async (ms: number): Promise<void> => {
@@ -104,6 +115,7 @@ function world() {
     files,
     unsure,
     broken,
+    identities,
     listing,
     screen,
     told,
@@ -166,6 +178,51 @@ describe('a folder of a trigger', () => {
     expect(w.told).toEqual(['wf-1']);
     await w.pass(FOLDER_SETTLE_MS);
     expect(w.timers.size).toBe(0);
+  });
+
+  it('watches the folder at the path once the watched one was renamed and another made, and offers what is new in it', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.files.set('/in', ['old.txt']);
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    const first = w.watched.get('/in');
+    w.identities.set('/in', 'two');
+    w.files.set('/in', ['old.txt', 'new.pdf']);
+    await w.pass(FOLDER_CHECK_MS);
+    expect(w.watched.get('/in')).not.toBe(first);
+    expect(w.told).toEqual(['wf-1']);
+    w.watch.set([], true);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('says that a folder that was moved away cannot be watched, until one is at the path again', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.identities.delete('/in');
+    w.broken.watch.add('/in');
+    await w.pass(FOLDER_CHECK_MS);
+    expect([...w.watch.unwatched()]).toEqual(['/in']);
+    w.identities.set('/in', 'two');
+    w.broken.watch.clear();
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.watch.unwatched().size).toBe(0);
+    expect(w.watched.has('/in')).toBe(true);
+  });
+
+  it('goes on watching as it is while the folder cannot be asked about', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    const first = w.watched.get('/in');
+    w.broken.identity.add('/in');
+    await w.pass(FOLDER_CHECK_MS * 3);
+    w.broken.identity.clear();
+    await w.pass(FOLDER_CHECK_MS);
+    expect(w.watched.get('/in')).toBe(first);
   });
 
   it('watches nothing once it was disposed of, though it is set again', async () => {
