@@ -27,13 +27,15 @@ function leftBehind(ctx: RunContext, path: string): CommandResult {
 
 const WHAT = String.raw`(?:screen\s?shots?|screen\s?captures?|screen\s?grabs?|screen\s?snaps?)`;
 const WHOLE_SCREEN = String.raw`(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)`;
-/** "take a screenshot", "screenshot", "screen capture", "take a screenshot of my screen". */
+/** What "this" or "of the window" may name: the whole screen holds it, and Capture Studio can cut it out. */
+const SHOWN = String.raw`(?:${WHOLE_SCREEN}|window|page|app)`;
+/** "take a screenshot", "screenshot", "screen capture", "take a screenshot of my screen", "screenshot this". */
 const NOUN_FORM = new RegExp(
-  String.raw`^(?:(?:take|grab|capture|make|snap|get|do|create|shoot)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?)?${WHAT}(?:\s+(?:of\s+)?(?:the\s+|my\s+)?${WHOLE_SCREEN})?$`,
+  String.raw`^(?:(?:take|grab|capture|make|snap|get|do|create|shoot)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?)?${WHAT}(?:\s+(?:of\s+)?(?:(?:the|my|this)\s+)?${SHOWN}|\s+(?:of\s+)?this)?$`,
 );
-/** "capture the screen", "snap my screen", "take a picture of the display". */
+/** "capture the screen", "snap my screen", "take a picture of the display", "capture this window". */
 const VERB_FORM = new RegExp(
-  String.raw`^(?:capture|snap|grab|shoot|screenshot|take\s+a\s+(?:picture|photo|snapshot)\s+of)\s+(?:the\s+|my\s+|this\s+)?${WHOLE_SCREEN}$`,
+  String.raw`^(?:capture|snap|grab|shoot|screenshot|take\s+a\s+(?:picture|photo|snapshot)\s+of)\s+(?:(?:the\s+|my\s+|this\s+)?${WHOLE_SCREEN}|this\s+(?:window|page))$`,
 );
 /** Reached when speech recognition or typing garbles a word ("take a screnshot"). */
 const PHRASES = [
