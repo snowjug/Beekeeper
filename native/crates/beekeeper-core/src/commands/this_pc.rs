@@ -316,17 +316,19 @@ patterns! {
     MY_CONTENT = concat!(
         r"\b",
         my_object!(),
-        r"(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+",
+        r"(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of|share|e-?mail|send|upload|post|attach|forward)\s+(?:(?:a\s+copy|all)\s+of\s+)?",
         my_object!(),
         r"\b"
     );
     AFTER_WEB = r"\s*[,;()]\s*|\s+[&+/–—-]+(?=\s)|\s+(?:and(?:\/or)?|then|also|plus|next|finally|as\s+well\s+as|along\s+with|together\s+with|in\s+addition\s+to|besides|additionally|moreover|furthermore|meanwhile|after|afterwards|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|mail|message|share|forward|attach|upload|post|give|save|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|your|this|that|these|those|all|a|an|some|me|us|them|him|her|it)\b)";
     MY_THING = concat!(r"\b", my_object!(), r"\b");
     SEARCHED_FOR = r"^(?:\s+(?:for|about))?\s+";
-    // A search in a browser that is opened first ("open google and search for …"): what is asked after it is read as
-    // after "search google for".
-    SEARCH_IN_BROWSER = r"^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|youtube|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(?=(?:search|google|look\s+up|find)\s)";
-    SEARCH_VERB = r"^(?:search|google|look\s+up|find)(?:\s+(?:for|about))?\s+";
+    // A search or a video, a browser or YouTube opened first or not ("open youtube and play …", "open google. search for
+    // …", "youtube for …"): what is asked after it is read as after "search google for". The words that name the web
+    // first themselves (`WEB_FIRST`) are read by `parts_asked`.
+    SEARCH_LEAD = r"^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)";
+    // The words of such a lead up to what is looked for.
+    LEAD_VERB = r"^(?:search|google|bing|look\s?up|find|youtube|play|listen(?:\s+to)?|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+";
 }
 
 /// What is in quotes says nothing of where to look: x's stand for it, byte for byte, so that places stay where they were.
@@ -562,18 +564,22 @@ fn parts_asked(clause: &str) -> Vec<Asked> {
     .collect()
 }
 
-/// Whether a search in a browser opened first goes on to a thing of theirs ("open google and search for cats and share
-/// my documents"), a search that asks how aside.
+/// Whether a search, a browser opened first or not, goes on to a thing of theirs ("open google and search for cats and
+/// share my documents"), a search that asks how aside.
 fn goes_on_to_mine(plain: &str) -> bool {
-    let Some((_, end)) = js::find_from(&SEARCH_IN_BROWSER, plain, 0) else {
+    let Some((_, end)) = js::find_from(&SEARCH_LEAD, plain, 0) else {
         return false;
     };
     let search = &plain[end..];
-    if is_help(&js::replace_first(&SEARCH_VERB, search, "")) {
+    if end == 0 && js::test(&WEB_FIRST, search) {
         return false;
     }
-    js::split(&AFTER_WEB, search)
+    if is_help(&js::replace_first(&LEAD_VERB, search, "")) {
+        return false;
+    }
+    js::split(&NEXT_CLAUSE, search)
         .into_iter()
+        .flat_map(|clause| js::split(&AFTER_WEB, clause))
         .skip(1)
         .any(|part| js::test(&MY_THING, part) && !is_help(&alone(part)))
 }
@@ -683,27 +689,35 @@ fragment!(
     software_pair,
     r#"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?!(?:[^?"'<>|*]|(?<=\w)'(?=\w))*(?:[\\/]|\.[\w-]+))"#
 );
-// A pattern's escapes ("\d", "\s+", "\[" said alone), which are no name at a root: classes and marks, then a
-// quantifier, a mark that no name goes on with, a space or the end.
+// A pattern's escapes ("\d", "\s+", "\[" said alone): classes and marks, then a quantifier, a mark that no name goes on
+// with, a space or the end.
 fragment!(
     regex_escape,
-    r#"(?:\\(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a-f]{2}|[.^$*+?()\[\]{}|-]))+(?=[*+?{]|\.(?![\w.])|[,;:!)"'\x60]|\s|$)"#
+    r#"(?:\\{1,2}(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a-f]{2}|[.^$*+?()\[\]{}|-]))+(?=[*+?{]|\.(?![\w.])|[,;:!?)"'\x60]|\s|$)"#
 );
 // Unix's devices, which are no one's files.
 fragment!(
     device,
     r"\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])"
 );
-// A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\$payroll", "\a\id_rsa",
-// "/etc/hosts".
+// What a name at a root starts with: any character of a name, or a space and a word of two letters that is no talk of
+// the slash ("\ in Linux"), or a space and a file's name.
+fragment!(
+    named_after,
+    r#"[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b"#
+);
+// A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll",
+// "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts".
 fragment!(
     root_file,
     concat!(
-        r"(?:(?!",
-        regex_escape!(),
-        r#")\\(?=[^\s\\/"'?*<>|:])|(?!"#,
+        r"(?:\\(?=",
+        named_after!(),
+        r")|(?!",
         device!(),
-        r#")\/(?=[^\s\\/"'?*<>|:]))"#
+        r")\/(?=",
+        named_after!(),
+        "))"
     )
 );
 // A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root.
@@ -753,6 +767,18 @@ fragment!(
         r#"['"]?"#,
         not_about!(),
         any_path!(),
+        r"|\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|try|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:",
+        openers!(),
+        "|",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r"|view|display|see|get|mov(?=ing)|delet(?=ing)|shar(?=ing))(?:ing)?\s+",
+        up_to_the_path!(),
+        r#"['"]?"#,
+        not_about!(),
+        r#"(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)"#,
+        any_path!(),
         r#"|\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?"#,
         any_path!(),
         r"|\bwhat\s+(?:does|do)\s+",
@@ -761,7 +787,7 @@ fragment!(
         not_about!(),
         any_path!(),
         r"(?=.*\b(?:say|says|contain|contains)\b)",
-        r#"|\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?(?=[^"'?*<>|]*?\.\w{1,8}\b)"#,
+        r#"|\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?"#,
         any_path!()
     )
 );
@@ -799,13 +825,28 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
+// A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the
+// code's ("split on \n", 'it\'s'), unless a word reads or acts on them.
+fragment!(
+    code_root,
+    concat!(
+        r"(?:(?!",
+        regex_escape!(),
+        r#"|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:"#,
+        reads!(),
+        "|",
+        file_verbs!(),
+        r#"|view|display|see)\s+(?:[\w-]+\s+){0,4}['"]?))"#,
+        root_file!()
+    )
+);
 // What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder,
 // the user's own folders, or a place as the gate knows one.
 fragment!(
     private_within,
     concat!(
         r"(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])",
-        root_file!(),
+        code_root!(),
         r"|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|",
         my_place!()
     )
@@ -1021,6 +1062,22 @@ patterns! {
     PLACE_IN_LITERAL = place_within!();
     // A label that a program may write before a path that it expects ("expected d:\…").
     LABEL = r"^(?:expected|actual|got|file|path)\s*[:=]?\s+";
+    // A literal that goes on to ask something of theirs ("…\x and email my documents to sam") is more than a path.
+    JOINS_MINE = concat!(
+        r"(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:",
+        openers!(),
+        "|",
+        file_verbs!(),
+        r"|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?(?:my|our|your)\b"
+    );
+    // A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression",
+    // "explain \d+"): never a request to read or act on a file.
+    REGEX_HELP = r"^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))";
+    // What such a question asks about, right after its first words ("explain \d, \s and \w"): these escapes are no
+    // paths, and nothing else of the words is left out.
+    REGEX_SUBJECTS = r#"^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)"#;
+    REGEX_SENTENCE_END = r"(?<!\\)[.?!;]\s+";
+    EACH_ESCAPE = regex_escape!();
     // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), a path from the root of the drive of
     // two names or with an extension anywhere ("\users\alice\payroll.csv", not a pattern's "\d+"), and a request to read or
     // act on a file anywhere on a drive or at the root, a folder of the system too. A question about one is asked.
@@ -1135,12 +1192,52 @@ fn own_lines(text: &str) -> Vec<(usize, usize)> {
     spans(text, &[(&OWN_LINES, None), (&IMPORTED, Some(&AS_A_TYPE))])
 }
 
+/// What a literal holds, without its quotes, its prefix and a label.
+fn inside_of(literal: &str) -> String {
+    let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
+    js::replace_first(&LABEL, &literal[open..literal.len() - 1], "")
+}
+
+/// Whether a quoted path of a record runs on into a request of theirs: the words are then the user's, not the
+/// program's.
+fn joins_a_request(record: &str) -> bool {
+    js::match_all(&LITERALS, record)
+        .into_iter()
+        .any(|(start, end)| {
+            let inside = inside_of(&record[start..end]);
+            js::test(&ROOTED, &inside) && js::test(&JOINS_MINE, &inside)
+        })
+}
+
 /// A literal that a program quotes as one rooted path and no more: its names are the disk's, whatever they say
 /// ("…\backup my notes").
 fn is_one_path(literal: &str) -> bool {
-    let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
-    let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
-    js::test(&ROOTED, &inside) && !runs_on(literal)
+    let inside = inside_of(literal);
+    js::test(&ROOTED, &inside) && !js::test(&JOINS_MINE, &inside) && !runs_on(literal)
+}
+
+/// The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are
+/// everywhere else ("read \x41" is a file).
+fn without_regex_help(words: &str) -> String {
+    let mut out = String::with_capacity(words.len());
+    let mut from = 0;
+    let breaks = js::match_all(&REGEX_SENTENCE_END, words);
+    for (start, end) in breaks.into_iter().chain([(words.len(), words.len())]) {
+        let part = &words[from..start];
+        match js::captures(&REGEX_SUBJECTS, part) {
+            Some(found) if js::test(&REGEX_HELP, part) => {
+                let lead = found[1].unwrap_or_default();
+                let subjects = found[2].unwrap_or_default();
+                out.push_str(lead);
+                out.push_str(&js::replace_all(&EACH_ESCAPE, subjects, " "));
+                out.push_str(&part[lead.len() + subjects.len()..]);
+            }
+            _ => out.push_str(part),
+        }
+        out.push_str(&words[start..end]);
+        from = end;
+    }
+    out
 }
 
 /// A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words
@@ -1206,6 +1303,7 @@ fn says_more_than_output(message: &str) -> bool {
     let beside = without_own(&own, &diagnostic_spans(&own));
     let unquoted = js::replace_all(&QUOTED_IN_MESSAGE, &beside, " ");
     runs_on(message)
+        || joins_a_request(message)
         || js::test(&MY_PATHS, &beside)
         || asks_in_message(&unquoted)
         || js::test(&THEIRS_BESIDE, &unquoted)
@@ -1230,7 +1328,7 @@ fn records_of(text: &str) -> Vec<(usize, usize)> {
     records.retain(|&(start, end)| !says_more_than_output(&text[start..end]));
     records.extend(diagnostic_spans(text).into_iter().filter(|&(start, end)| {
         let found = &text[start..end];
-        !names_a_second_path(found) && !runs_on(found)
+        !names_a_second_path(found) && !runs_on(found) && !joins_a_request(found)
     }));
     records
 }
@@ -1331,7 +1429,7 @@ fn without_output(said: &str) -> String {
 fn names_a_path(text: &str) -> bool {
     speaks_of_a_path(text, |words| {
         let said = without_output(words);
-        js::test(&MY_PATHS, &said) || js::test(&READS_A_FILE, &said)
+        js::test(&MY_PATHS, &without_regex_help(&said)) || js::test(&READS_A_FILE, &said)
     })
 }
 
@@ -1399,6 +1497,10 @@ mod tests {
         for text in [
             r#"why does this fail: cannot find module "c:\é\x.js""#,
             "why does this fail: Traceback (most recent call last):\n  File \"C:\\é\\a.py\", line 3, in <module>\n    for x in d:\nKeyError: 'é'",
+            r"how do i read the file at c:\données\paie.txt",
+            r"explain \d in a regex about café",
+            "open google and search for café and share my documents",
+            r#"why does this fail: cannot find module "c:\é\x.js and email my documents""#,
         ] {
             keeps_words(text);
         }
