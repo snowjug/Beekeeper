@@ -1398,7 +1398,8 @@ and read again after the program is made again, on the real file system of Windo
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
    runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
 7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
-   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day.
+   (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day. With a card showing on a
+   pinned bar, switch Settings > Guardian > **Read-only mode** on: the card goes at once.
 8. The manual check that `npm run verify:windows` prints under "Manual checks" for ME-14 (the card, the focus and the announcement in the packaged app): do it as its text says.
 
 ### ME-03: Remember previous conversations
@@ -1817,7 +1818,8 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 5. With a private session on at the time: no notification. Turn **Offer workflows when they are due** off: no notification, and the row says to turn it on.
 6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
 7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
-8. None of this has been seen on Windows: the tests use a fake clock and fake notices.
+8. `tests/e2e/time-zone.spec.ts` changes the time zone of a runner of CI and checks that the running app sees it, for the offers go by the clock of the zone you are in; it is skipped anywhere else.
+9. None of steps 1 to 7 has been seen on Windows: the tests use a fake clock and fake notices.
 
 ### LE-06: A voice command for a workflow
 
@@ -1838,8 +1840,8 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
 
 `tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, that two parts that only look
-things up run at the same time, that the Memory Bee is given what was asked to be remembered, that a bee is refused a tool that is not of its job, and that after **Cancel** nothing more is asked of any model. The
-steps below are the rest.
+things up run at the same time, that the Memory Bee is given what was asked to be remembered, that the Doctor Bee checks the PC after a yes, that a bee is refused a tool that is not of its job, and that after
+**Cancel** nothing more is asked of any model. It takes none of the steps below away: they are still to be done, with a real model.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
 (`remember that I like tea for breakfast`). Guardian on its default level "Ask every time". Ask the requests as they are written: the words "first ..., then ..." make a request of
@@ -1872,6 +1874,8 @@ reminders`) says the weather that the Scout Bee found, in its words. Ask `first 
     the Worker Bee alone, after or before the lookup, never at the same moment as another bee. Press Esc twice while the two work: both stop and nothing more is asked of any model.
 
 ### AG-03: The Scout Bee reads a web page
+
+`tests/e2e/bees.spec.ts` checks in the built app that the Scout Bee's question carries the whole address before a page is read; the request itself is left unsent. The steps below are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, **Let bees help** on and **Let tasks read web pages** on (it is off by default). Guardian on its
 default level "Ask every time", Settings > Memory off until step 6. The PC must reach the internet directly: the connection uses no proxy.
@@ -1912,7 +1916,7 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 
 ### AG-08: The Guardian Bee gives each step a second look
 
-`tests/e2e/bees.spec.ts` checks in the built app that a step which a scripted Guardian Bee says no to is neither asked about nor done. The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that a step which a scripted Guardian Bee says no to is neither asked about nor done. The steps below, with a real model, are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Choose **Guardian Bee** > "Steps that change something that matters".
 Guardian on its default level "Ask every time". A quick model must be switched on (a small model on this PC is enough).
@@ -1934,8 +1938,8 @@ Guardian on its default level "Ask every time". A quick model must be switched o
 
 ### AG-15, AG-16, UX-11: Settings > Hive shows what the bees are doing, and how the tasks of this session went
 
-`tests/e2e/bees.spec.ts` checks in the built app that the page shows the bees of a task, a chosen bee's steps, a row for each in **How tasks went** and the task under **Recent tasks**. The steps below are
-the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that the page shows the bees of a task, a chosen bee's steps (chosen by mouse and by keyboard), a row for each in **How tasks went** and the task under
+**Recent tasks**. The steps below are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. Settings > Privacy > **Save conversation history** on (it is by default).
 Open Settings > Hive (between Workflows and Privacy) and keep it open beside the assistant bar.
@@ -1970,8 +1974,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 
 ### AG-14: Bees of your own
 
-`tests/e2e/bees.spec.ts` checks in the built app that a bee of your own, written into the settings file, is asked for, does its part with its own tools and is asked about as every step is. The steps below
-(the form and its limits) are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that a bee of your own, written into the settings file, is asked for, does its part with its own tools and is asked about as every step is. The steps below (the
+form and its limits among them) are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. The card **Your own bees** is under that card. Keep Settings > Hive open in a second
 window for step 7.
@@ -2042,7 +2046,8 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 
 ### AG-17: Plug-ins of agent tools
 
-`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent.
+`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent. The
+steps below are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
 request on the internet are what only a person sees.
@@ -2576,7 +2581,7 @@ Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 
 ### GU-01: Explicit microphone and screen capture permissions
 
-`tests/e2e/bees.spec.ts` checks in the built app that a page is refused the microphone once the switch is off. The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that a page is refused the microphone once the switch is off. The steps below are still to be done.
 
 1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
    within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
@@ -3357,7 +3362,8 @@ Set-up: the packaged app on a Windows 11 PC, **Arrange my windows** switched on 
 placer needs binds (and that a window is found by the class of its name, as the window inside the frame of a program of the Store is), and, on a throw-away window of its own, that it is put on the left half of its
 monitor and its visible frame lands there (to two pixels), that it is maximized, minimized and restored, that it is put back by the token of its old place, that one that was maximized and then minimized is put in a place,
 that it carries a mark of Beekeeper's and is told by it, and that a quiet minimize leaves the window in front in front;
-and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling.
+and it lists the two manual checks of TO-10 that are about a program that runs as administrator and a monitor with another scaling. The end-to-end tests (`tests/e2e/assistant.spec.ts`) have the app put a test window on the left half of its
+monitor by words and put it back.
 
 1. Off means off. In a fresh install type `tile my windows`: the bar says "Arranging windows is off" and where to turn it on, and no window moved.
 2. This window. Click Notepad, open the bar with its hotkey, type `snap this window left`: Notepad is on the left half of its monitor, with the visible edge of its frame on the edge of the screen and on the middle
@@ -3409,6 +3415,7 @@ and it lists the two manual checks of TO-10 that are about a program that runs a
 Set-up: the packaged app on a Windows 11 PC, **Start workspaces**, **Arrange my windows** and **Look for files and folders** switched on in Settings > Tools (all off at a fresh install). Notepad, Calculator (a program of the Store) and a
 browser installed; a second monitor for step 12. Nothing of this was run on Windows when it was written. TO-11 asks Windows for little of its own: where a window goes is the placer of TO-10 (its five automatic checks are in
 `npm run verify:windows`), a program is started by the same launcher as "open notepad" (one automatic check: a program that it starts gets the folder that the launcher was given, step 24), a file by the files tool and a page by the browser.
+The end-to-end tests start a workspace from a shortcut in a Start menu of their own, see the window land on the left half and go back, and save the windows under the name of the shortcut (parts of steps 2, 3 and 15).
 
 1. Off means off. In a fresh install say `list my workspaces`: the bar says "Workspaces are off" and where to turn it on. With only **Arrange my windows** on it says the same, and `%APPDATA%\Beekeeper\workspaces.json` does not exist until something is kept.
    `start my writing workspace` is answered as opening an app is (it looks for an app called "writing workspace" and says that there is none), and the card "Workspaces are off" comes after it. If an app with "workspace" in its name is installed
@@ -3455,7 +3462,8 @@ browser installed; a second monitor for step 12. Nothing of this was run on Wind
 Set-up: the packaged app on a Windows 11 PC, **Focus mode** and **Arrange my windows** switched on in Settings > Tools (both off at a fresh install). Notepad, File Explorer and Calculator (a program of the Store)
 installed, and Word if you have it. Nothing of this was run on Windows when it was written. TO-16 asks Windows for one thing of its own: whether a window has a button in the taskbar (`GetWindow` with `GW_OWNER`, and the
 extended style of the window, in `src/main/system/windowPlacer.ts`). `npm run verify:windows` checks that both bind and that its throw-away window (nothing owns it, and it is no tool window) is told to have one, and lists the
-manual check of step 6; minimizing a window is the placer of TO-10, and the notices of Windows are simulated by the unit tests, so the rest of this list is by hand.
+manual check of step 6; minimizing a window is the placer of TO-10, and the notices of Windows are simulated by the unit tests. The end-to-end tests have focus mode minimize a test window of a named program and end it, and see that
+the window stays where it is and that another window of the program, opened afterwards, is left alone. The rest of this list is by hand.
 
 1. Off means off. In a fresh install say `focus for 25 minutes`: the bar says "Focus mode is off" and where to turn it on, no window moves, and the menu of the tray has no focus line.
 2. Beginning. Add `notepad` in Settings > Tools > Focus (type it and press **Add program**), open Notepad, and say `focus for 25 minutes`: the card says "Focus is on for 25 minutes", that Beekeeper's own notices that
@@ -3679,6 +3687,10 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
 a task of the Queen, which does not follow **Answers**, is **Thinking** under Tasks with several steps: see AI-05 below.)
 
 ### AI-05: Fast and advanced reasoning modes
+
+`tests/e2e/bees.spec.ts` checks in the built app, with two scripted models, that a task of several steps is planned by the quick one with **Thinking** on Quick and by the careful one on Careful, and that on
+Automatic a short request goes on with the careful one after a **Cancel**. It sets the choice in the settings file and does not turn read-only mode on. The steps below, from the control itself to the counts
+of requests, are still to be done.
 
 Set-up: as in AI-04 (the models "Quick" and "Careful", both switched on, and both with **Can use tools** on). In Settings, under AI and Tasks with several steps, switch **Plan tasks** on. Guardian on its default level "Ask every time". To see which model a task asked, press **Refresh** in **Spending and usage** before and after it: the **requests** of a model go up by the number of times that the task asked it. Two requests are used, as they are written (a short request that a command knows, such as `what is 2 plus 2`, never reaches the Queen): the short one, `write an e-mail draft to me@example.com that says hello`, and the long one, `first write an e-mail draft to me@example.com that says hello, then tell me the time`.
 

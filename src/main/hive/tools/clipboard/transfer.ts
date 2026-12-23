@@ -359,7 +359,8 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         owner !== null &&
         (owner.pid === window.pid || (window.app !== null && sameProgram(window.app, owner.app)));
       if (!itsOwn) return refused('moved', { app });
-      owed.delete(window.pid);
+      // Another process of the program may have copied: the copy of this one may still come.
+      if (owner.pid === window.pid) owed.delete(window.pid);
       return copy;
     } finally {
       release?.();

@@ -2,6 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '@main/hive/drive/windows';
 import { POLL_MS } from '@main/hive/tools/clipboard/history';
 import { createClipboardTransfer } from '@main/hive/tools/clipboard/transfer';
+import type { AppRef } from '@shared/hive/tools/clipboard/capture';
 import { beekeeper, chrome, historyWorld, HOUR, notepad, NOW, SELF_PID } from './support';
 
 describe('the clipboard history is off until the user turns it on', () => {
@@ -422,15 +423,55 @@ describe('a private session', () => {
     await world.history.poll();
     // Another program copies: it is kept as always.
     await world.copyAndPoll('from the browser', chrome);
-    // A program that cannot be told (one that has closed) is left out, and the copy is still awaited.
+    // A program that cannot be told (one that has closed) is left out too.
     await world.copyAndPoll('from no program that can be told', null);
     world.clock.now += 60_000;
+    // Another window of the program, and another copy of the same process, stand for nothing that is owed (c-sec 231540 F1).
+    await world.copyAndPoll('from another Word', { pid: 301, app: word.app });
+    await world.copyAndPoll('something else by this Word', { pid: word.pid, app: word.app });
     await world.copyAndPoll('selected in private', { pid: word.pid, app: word.app });
     expect(world.texts()).toEqual(['from the browser']);
     expect(world.clipboard.reads).toBe(1);
-    // The next copy of that program is the person's own.
+    // Ten minutes after the keys, what the program copies is kept again.
+    world.clock.now += 10 * 60_000;
     await world.copyAndPoll('copied afterwards', { pid: word.pid, app: word.app });
     expect(world.texts()).toEqual(['copied afterwards', 'from the browser']);
+  });
+
+  it('weighs a copy that lands while the maker of another is asked at the next look (c-cor 230751 F1)', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    const before = world.clipboard.sequence() ?? 0;
+    const word: AppRef = { pid: 300, app: 'winword.exe' };
+    world.history.disown({ pid: 300, app: word.app, before, until: NOW + 600_000 });
+    world.clipboard.copy('from the browser', chrome);
+    // The owed copy lands right as the maker of the browser's copy is asked.
+    const owner = world.clipboard.owner;
+    world.clipboard.owner = () => {
+      world.clipboard.owner = owner;
+      world.clipboard.copy('selected in private', word);
+      return word;
+    };
+    await world.history.poll();
+    await world.history.poll();
+    expect(world.texts()).toEqual([]);
+    expect(world.clipboard.reads).toBe(0);
+  });
+
+  it('leaves out both copies that two processes of one program owe, however often each is looked at (c-cor 230751 F2)', async () => {
+    const world = historyWorld();
+    await world.baseline();
+    const before = world.clipboard.sequence() ?? 0;
+    for (const pid of [300, 301]) {
+      world.history.disown({ pid, app: 'winword.exe', before, until: NOW + 600_000 });
+    }
+    world.history.hush(5_000);
+    await world.copyAndPoll('selected in the first Word', { pid: 300, app: 'winword.exe' });
+    await world.history.poll();
+    world.clock.now += 5_001;
+    await world.history.poll();
+    await world.copyAndPoll('selected in the second Word', { pid: 301, app: 'winword.exe' });
+    expect(world.texts()).toEqual([]);
   });
 
   it('forgets after ten minutes that a program owed a copy', async () => {

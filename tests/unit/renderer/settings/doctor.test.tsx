@@ -1,4 +1,4 @@
-import { act, screen, waitFor } from '@testing-library/react';
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import type { LlmProvider } from '@shared/ai/settings';
@@ -732,6 +732,24 @@ describe('PC doctor page', () => {
       renderWithController(<DoctorSection />, h.controller);
       expect(await screen.findByText(/Found while away/)).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled();
+      h.stop();
+    });
+
+    // c-cor 234035 F1: a click made before the page knew of the check under way is answered "busy", and waits for that one instead.
+    it('shows what the check under way finds to a click made before the page knew of it', async () => {
+      const main = mainCheck();
+      const { h, unmount } = await mount(on, { handlers: main.handlers });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      unmount();
+      renderWithController(<DoctorSection />, h.controller);
+      fireEvent.click(screen.getByRole('button', { name: 'Check now' }));
+      await act(async () => {
+        await new Promise(setImmediate);
+      });
+      main.finish('Found despite the click.');
+      expect(await screen.findByText(/Found despite the click/)).toBeInTheDocument();
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled());
+      expect(screen.queryByText('A check is already running.')).toBeNull();
       h.stop();
     });
 

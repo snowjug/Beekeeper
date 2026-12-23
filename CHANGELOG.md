@@ -123,11 +123,11 @@ All notable changes to Beekeeper are documented here. The format follows
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
   that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. A card that is showing when a private session
-  begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
+  or read-only mode begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
   since the card may come back. What is kept (the times that it was shown, a
   count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
-  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page. Its unit tests and checks of its files on real Windows pass on a Windows runner of GitHub; no person has seen the
-  card there.
+  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page. Its unit tests, an end-to-end test and checks of its files on real Windows pass on a Windows runner of GitHub; no
+  person has seen the card there.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
   did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
   screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
@@ -144,8 +144,8 @@ All notable changes to Beekeeper are documented here. The format follows
   say those words (the card says why, and your history list does not; a task of the Queen is never given it), and you can change it, stop it or forget it. What you kept is looked at again as the last thing before the app
   is started, so that a preference that you forget, say no to or switch off, or a private session that begins, while Windows looks at the app, makes Beekeeper ask which one you meant instead of starting it. A decision that
   you make while a private session is on is refused when it is made, and one that you made just before a private session that began and ended while it waited is not kept (the page says that something changed).
-  **Remember it as my browser** makes the memory keep the browser as if you had said it. Its unit tests
-  and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
+  **Remember it as my browser** makes the memory keep the browser as if you had said it. Its unit tests,
+  an end-to-end test and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **Beekeeper points out memories that use nearly the same words (ME-13).** Under the list in Settings > Memory, two memories that use the same words, or three of every four of all their words, are listed side by
   side with when each was kept, and the page says that they may say the same thing twice or the opposite of one another. Nothing is merged, edited or forgotten by Beekeeper: you forget the one that you do not need. It is made
   by the Settings window from the list that it already shows, and nothing of it is kept or sent. Its unit tests and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
@@ -861,7 +861,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Fixed
 
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
-- **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a junction that cannot be looked at is not counted as a file either.
+- **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a new one that cannot be looked at yet is looked at again until it can be; a junction that cannot be looked at is not counted as a file either.
 - **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** nor when the hold is read only while Beekeeper starts; and they are armed even when the file of the workflows was held only for the very first look at the start.
 - **Deleting a workflow no longer says that its trigger is gone while a copy of it that Beekeeper made when it last closed is still on the disk.**
 - **A trigger folder given by a short Windows name (with `~1` in it) no longer ends Beekeeper** when something changes in it.

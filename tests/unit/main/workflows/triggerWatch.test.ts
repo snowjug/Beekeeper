@@ -280,6 +280,40 @@ describe('a folder of a trigger', () => {
     expect(w.told).toEqual(['wf-1']);
   });
 
+  it('looks again, less and less often, at a new name that it cannot ask about yet, though nothing else changes (c-adv 230954 F1)', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.unsure.set('/in', ['new.docx']);
+    w.watched.get('/in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS);
+    // A look again that cannot list the folder is made again as well.
+    w.broken.list.add('/in');
+    await w.pass(FOLDER_RETRY_MS);
+    w.broken.list.clear();
+    expect(w.told).toEqual([]);
+    // It is let go, which is no change of the folder.
+    w.unsure.set('/in', []);
+    w.files.set('/in', ['new.docx']);
+    await w.pass(FOLDER_RETRY_MS * 2 - 1);
+    expect(w.told).toEqual([]);
+    await w.pass(1);
+    expect(w.told).toEqual(['wf-1']);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('ends the looks at a name that it cannot ask about with the watch of the folder', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.unsure.set('/in', ['junction']);
+    w.watched.get('/in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS);
+    expect(w.timers.size).toBe(1);
+    w.watch.set([], true);
+    expect(w.timers.size).toBe(0);
+  });
+
   it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {
     const w = world();
     w.files.set('/in', ['old.txt']);
