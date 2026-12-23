@@ -15,6 +15,7 @@ import { UNITS } from '../../src/main/commands/lib/units';
 import type { AnyCommandModule, RunContext } from '../../src/main/commands/types';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
 import { lockedSettings } from '../../src/main/services/settingsStore';
+import { splitForWhisper, trimSilence } from '../../src/main/speech/audio';
 import { APP_ALIASES, normalizeAppName } from '../../src/main/system/appAliases';
 import { isNoiseName, mergeApps } from '../../src/main/system/appIndex';
 import { rankApps } from '../../src/main/system/appRanking';
@@ -37,6 +38,10 @@ import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
 import { parseStoredSettings, SettingsSchema } from '../../src/shared/settings';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '../../src/shared/settingsViews';
+import { MAX_TRANSCRIBE_SECONDS } from '../../src/shared/ipc/areas/speech.contract';
+import { SPEECH_PACK_IDS, SPEECH_PACKS } from '../../src/shared/speech/packs';
+import { detectLanguage } from '../../src/shared/speech/text';
+import { NATURAL_VOICES } from '../../src/shared/speech/voices';
 import {
   ASSISTANT_BAR_WIDTH,
   ASSISTANT_BOTTOM_MARGIN,
@@ -169,6 +174,81 @@ function processCases(): unknown {
   };
 }
 
+/** Audio described by its stretches, `[seconds, amplitude]`, its samples alternating in sign, so the data stays small. */
+function signal(stretches: [number, number][], rate: number): Float32Array {
+  const samples: number[] = [];
+  for (const [seconds, level] of stretches) {
+    for (let n = Math.round(seconds * rate); n > 0; n -= 1) {
+      samples.push(samples.length % 2 === 0 ? level : -level);
+    }
+  }
+  return Float32Array.from(samples);
+}
+
+/** How the speech engine cuts and trims audio, and which language it takes a sentence for. */
+function speechCases(): unknown {
+  const long: [number, number][][] = [
+    [[20, 0.3]],
+    [
+      [25, 0.3],
+      [0.3, 0.001],
+      [10, 0.3],
+    ],
+    [
+      [23, 0.3],
+      [0.2, 0.0005],
+      [3, 0.2],
+      [0.5, 0.01],
+      [20, 0.3],
+      [1, 0.001],
+      [13, 0.3],
+    ],
+    // No quiet point: cut at the quietest of equals, which is the first.
+    [[59, 0.3]],
+  ];
+  const quiet: [number, [number, number][]][] = [
+    [
+      44_100,
+      [
+        [0.5, 0.001],
+        [1, 0.2],
+        [0.7, 0.002],
+      ],
+    ],
+    [16_000, [[1, 0]]],
+    [16_000, [[0.02, 0.5]]],
+    [
+      24_000,
+      [
+        [0.01, 0.0041],
+        [0.3, 0.0039],
+        [0.01, 0.0041],
+        [0.5, 0],
+      ],
+    ],
+  ];
+  return {
+    split: long.map((stretches) => ({
+      stretches,
+      lengths: splitForWhisper(signal(stretches, 16_000)).map((chunk) => chunk.length),
+    })),
+    trim: quiet.map(([rate, stretches]) => {
+      const kept = trimSilence(signal(stretches, rate), rate);
+      return { rate, stretches, from: kept.byteOffset / 4, length: kept.length };
+    }),
+    languages: [
+      'turn off the lights',
+      'आज मौसम कैसा है',
+      'आज का weather',
+      'play कोई अच्छा song on youtube please',
+      '१२३ 456',
+      'ok। ।',
+      '',
+      'Über café',
+    ].map((text) => [text, detectLanguage(text)]),
+  };
+}
+
 /** What calculate and convert answer: their cards and words, to sentences and to slots given as they are. */
 async function calcCases(): Promise<unknown> {
   const engine = createCommandEngine({ modules: allCommands });
@@ -232,6 +312,21 @@ export default {
   },
   // The speech model of the wake word, which the Electron app downloads.
   'wake-model': modelManifest,
+  // The speech packs (what each needs on disk), the natural voices and the longest recording taken.
+  speech: {
+    packs: Object.fromEntries(
+      SPEECH_PACK_IDS.map((id) => {
+        const spec = SPEECH_PACKS[id];
+        const files = spec.archive
+          ? Object.entries(spec.archive.files).map(([name, bytes]) => ({ name, bytes }))
+          : (spec.files ?? []).map(({ name, bytes }) => ({ name, bytes }));
+        return [id, files];
+      }),
+    ),
+    voices: NATURAL_VOICES.map(({ id, sid }) => ({ id, sid })),
+    maxTranscribeSeconds: MAX_TRANSCRIBE_SECONDS,
+  },
+  'speech-cases': speechCases(),
   'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
     id,
     number,
