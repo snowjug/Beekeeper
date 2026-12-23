@@ -2250,6 +2250,17 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt'; what is in documents/photos",
     'read desktop/mobile apps web.config',
     'read desktop/mobile apps secrets',
+    // c-adv 164642: lookups inside a literal, apostrophes and streams after a software noun, reads with no extension.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x read my notes about acquisition-917'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in my clipboard history about acquisition-917'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x read C:payroll.csv'",
+    "read desktop/mobile apps O'Brien/payroll.csv",
+    "read desktop/mobile apps, O'Brien\\payroll.csv",
+    'read desktop/mobile apps:payroll',
+    'read C:payroll',
+    'read C:\\ProgramData\\Acme\\payroll',
+    'read C:\\ProgramData\\Acme\\payroll.longextension',
+    'read %ProgramData%\\Acme\\payroll.csv',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2399,6 +2410,9 @@ describe('a request for the Queen', () => {
     // c-cor 161430 F2: words and marks inside a folder's or a file's name.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\Music\\should i stay\\track.mp3'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\Q3; final.txt'",
+    // c-adv 164642 F6: a division and a dotted comment on the frame's line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d: print(1 / 2)\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # row.index\nTypeError: \'NoneType\' object is not iterable',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
