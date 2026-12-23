@@ -1,0 +1,105 @@
+//! Dictation: speech typed into the app that has the keyboard. Ported from src/main/dictation of the Electron app.
+
+pub mod text;
+
+use std::sync::LazyLock;
+
+use regex_lite::Regex;
+
+/// Frames quieter than this never count as voiced (matches the recorder's detector).
+const MIN_VOICED_RMS: f64 = 0.012;
+/// How far above the background (the quietest tenth of the frames) speech has to rise.
+const FLOOR_MARGIN: f64 = 3.2;
+const FRAME_MS: u64 = 20;
+
+/// Facts about a recording that help to tell speech from the noise Whisper likes to "transcribe".
+#[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct AudioFacts {
+    pub duration_ms: u64,
+    /// Milliseconds of audio that is clearly louder than the background.
+    pub voiced_ms: u64,
+    /// RMS of the loudest 20 ms frame (0..1).
+    pub peak_rms: f64,
+}
+
+/// Measures a mono recording: its length, its loudest moment and how much of it is speech-like.
+pub fn analyze_audio(samples: &[f32], sample_rate: u32) -> AudioFacts {
+    let duration_ms = crate::speech::duration_ms(samples.len(), sample_rate);
+    if samples.is_empty() {
+        return AudioFacts {
+            duration_ms,
+            voiced_ms: 0,
+            peak_rms: 0.0,
+        };
+    }
+    let frame = (f64::from(sample_rate) * FRAME_MS as f64 / 1000.0)
+        .round()
+        .max(1.0) as usize;
+    let mut levels: Vec<f64> = samples
+        .chunks(frame)
+        .map(|chunk| {
+            let sum: f64 = chunk.iter().map(|&s| f64::from(s) * f64::from(s)).sum();
+            (sum / chunk.len() as f64).sqrt()
+        })
+        .collect();
+    levels.sort_by(f64::total_cmp);
+    let floor = levels[(levels.len() as f64 * 0.1).floor() as usize];
+    let threshold = MIN_VOICED_RMS.max(floor * FLOOR_MARGIN);
+    let voiced = levels.iter().filter(|&&level| level > threshold).count() as u64;
+    AudioFacts {
+        duration_ms,
+        voiced_ms: voiced * FRAME_MS,
+        peak_rms: levels.last().copied().unwrap_or(0.0),
+    }
+}
+
+/// What the pill says. Short on purpose: the pill is a few hundred pixels wide.
+pub mod messages {
+    pub const DISABLED: &str = "Dictation is off in Settings";
+    pub const NO_MODEL: &str = "Download the voice model in Settings > Voice";
+    pub const ENGINE: &str = "The speech engine could not start. See Settings > Voice";
+    pub const NOTHING_HEARD: &str = "I didn't catch that. Try again";
+    pub const NO_TARGET: &str = "Click where you want to type, then try again";
+    pub const COPIED: &str = if cfg!(target_os = "macos") {
+        "Copied — press ⌘V"
+    } else {
+        "Copied — press Ctrl+V"
+    };
+    pub const LOST: &str = "Couldn't type or copy that. Try again";
+    pub const FAILED: &str = "Dictation hit a problem. Try again";
+    pub const UNRESPONSIVE: &str = "The dictation window did not respond. Try again";
+    pub const MIC_DENIED: &str = "Microphone access is off. See Settings > Guardian and Windows";
+    pub const MIC_OFF: &str = "The microphone is off in Settings > Guardian";
+    pub const MIC_MISSING: &str = "No microphone found. Pick one in Settings > Voice";
+    pub const MIC_BUSY: &str = "Another app is using the microphone";
+}
+
+/// What a failed transcription shows.
+pub fn transcribe_error_message(error: &str) -> &'static str {
+    static NO_MODEL: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"(?i)not installed|download (?:it|the)|no (?:speech )?(?:recognition )?model")
+            .expect("a pattern")
+    });
+    static ENGINE: LazyLock<Regex> =
+        LazyLock::new(|| Regex::new(r"(?i)could not start|reinstall|engine").expect("a pattern"));
+    if NO_MODEL.is_match(error) {
+        messages::NO_MODEL
+    } else if ENGINE.is_match(error) {
+        messages::ENGINE
+    } else {
+        messages::FAILED
+    }
+}
+
+/// Why the pill gave up before it had audio (`dictation:abort`), and what it shows for it.
+pub fn abort_message(reason: &str) -> Option<&'static str> {
+    Some(match reason {
+        "no-speech" => messages::NOTHING_HEARD,
+        "mic-denied" => messages::MIC_DENIED,
+        "mic-missing" => messages::MIC_MISSING,
+        "mic-busy" => messages::MIC_BUSY,
+        "error" => messages::FAILED,
+        _ => return None,
+    })
+}
