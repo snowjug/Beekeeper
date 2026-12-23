@@ -194,13 +194,17 @@ test.describe('everyday commands, typed', () => {
     const folder = powershell(
       "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path",
     ).toLowerCase();
+    const closeIt = () =>
+      powershell(
+        `${EXPLORER_WINDOWS} | Where-Object { try { $_.Document.Folder.Self.Path -eq '${folder.replace(/'/g, "''")}' } catch { $false } } | ForEach-Object { $_.Quit() }`,
+      );
+    closeIt();
+    await expect.poll(() => shownFolders().includes(folder), { timeout: 20_000 }).toBe(false);
     try {
       await ask(launched, 'open downloads');
       await effect(launched, () => shownFolders().includes(folder));
     } finally {
-      powershell(
-        `${EXPLORER_WINDOWS} | Where-Object { try { $_.Document.Folder.Self.Path -eq '${folder.replace(/'/g, "''")}' } catch { $false } } | ForEach-Object { $_.Quit() }`,
-      );
+      closeIt();
     }
   });
 
