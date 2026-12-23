@@ -134,6 +134,35 @@ async function effect(
   }
 }
 
+/** Asks (`request`) and waits for the browser: the address it was given, and a window of it. */
+async function opensBrowserAt(
+  launched: Launched,
+  address: string,
+  request: () => Promise<unknown>,
+): Promise<void> {
+  await launched.app.evaluate(({ shell }) => {
+    const world = globalThis as unknown as { __opened: string[] };
+    world.__opened = [];
+    const real = shell.openExternal.bind(shell);
+    shell.openExternal = (url, options) => {
+      world.__opened.push(url);
+      return real(url, options);
+    };
+  });
+  await request();
+  await effect(
+    launched,
+    async () => {
+      const asked = await launched.app.evaluate(
+        () => (globalThis as unknown as { __opened: string[] }).__opened,
+      );
+      return asked.some((url) => url.startsWith(address));
+    },
+    90_000,
+  );
+  await effect(launched, () => browserWindows().length > 0);
+}
+
 interface Fired {
   type: string;
   label: string;
@@ -372,23 +401,7 @@ test.describe('everyday commands, typed', () => {
       // The test hooks otherwise keep the browser shut: a misheard sentence must not open a developer's.
       const launched = await launchApp({ env: { BEEKEEPER_E2E_BROWSER: '1' } });
       try {
-        await launched.app.evaluate(({ shell }) => {
-          const world = globalThis as unknown as { __opened: string[] };
-          world.__opened = [];
-          const real = shell.openExternal.bind(shell);
-          shell.openExternal = (url, options) => {
-            world.__opened.push(url);
-            return real(url, options);
-          };
-        });
-        await ask(launched, request);
-        await effect(launched, async () => {
-          const asked = await launched.app.evaluate(
-            () => (globalThis as unknown as { __opened: string[] }).__opened,
-          );
-          return asked.some((url) => url.startsWith(address));
-        });
-        await effect(launched, () => browserWindows().length > 0);
+        await opensBrowserAt(launched, address, () => ask(launched, request));
       } finally {
         closeBrowsers();
         await launched.close();
@@ -464,4 +477,169 @@ test.describe('everyday commands, spoken', () => {
       await launched.close();
     }
   });
+
+  test('"remind me in ten seconds to stretch" reminds', async () => {
+    const launched = await speak('remind me in ten seconds to stretch');
+    try {
+      const fired = await watchFires(launched);
+      await openAssistant(launched.app, { listen: true });
+      await effect(
+        launched,
+        async () => (await fired()).some((r) => r.type === 'reminder' && /stretch/i.test(r.label)),
+        90_000,
+      );
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('"set an alarm in one minute" rings', async () => {
+    const launched = await speak('set an alarm in one minute');
+    try {
+      const fired = await watchFires(launched);
+      await openAssistant(launched.app, { listen: true });
+      await effect(launched, async () => (await fired()).some((r) => r.type === 'alarm'), 150_000);
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('"take a note water the plants" keeps it', async () => {
+    const launched = await speak('take a note water the plants');
+    try {
+      await openAssistant(launched.app, { listen: true });
+      const file = join(launched.userData, 'notes.json');
+      await effect(
+        launched,
+        () => existsSync(file) && /water the plants/i.test(readFileSync(file, 'utf8')),
+        90_000,
+      );
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('"what\'s the weather in London" says it', async () => {
+    const launched = await speak("what's the weather in London");
+    try {
+      const page = await openAssistant(launched.app, { listen: true });
+      await expect(page.locator('[data-card-kind="weather"]')).toContainText(/°/, {
+        timeout: 90_000,
+      });
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('"battery status" says it as Windows has it', async () => {
+    const battery = helper('battery').data as { hasBattery: boolean; percent?: number };
+    const launched = await speak('battery status');
+    try {
+      const page = await openAssistant(launched.app, { listen: true });
+      await expect(page.locator('[data-card-kind="battery"]')).toContainText(
+        battery.hasBattery ? `${battery.percent ?? ''}%` : /no battery|doesn't have a battery/i,
+        { timeout: 90_000 },
+      );
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('"set volume to thirty" sets it', async () => {
+    const start = helper('audio', ['-Action', 'get']);
+    const launched = await speak('set volume to thirty');
+    try {
+      const page = await openAssistant(launched.app, { listen: true });
+      if (!start.ok) {
+        await expect(page.locator('[data-card-kind="status"]', { hasText: /audio/i })).toBeVisible({
+          timeout: 90_000,
+        });
+        test.skip(true, `No sound device on this machine: ${start.message ?? ''}`);
+      }
+      await effect(
+        launched,
+        () => (helper('audio', ['-Action', 'get']).data as { percent: number }).percent === 30,
+        90_000,
+      );
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test('"set brightness to forty" sets it', async () => {
+    const now = helper('brightness', ['-Action', 'get']).data as
+      { supported: boolean; percent: number | null } | undefined;
+    const launched = await speak('set brightness to forty');
+    try {
+      const page = await openAssistant(launched.app, { listen: true });
+      if (now?.supported !== true) {
+        await expect(
+          page.locator('[data-card-kind="status"]', { hasText: /brightness/i }),
+        ).toBeVisible({ timeout: 90_000 });
+        test.skip(true, 'This screen has no software brightness');
+      }
+      await effect(
+        launched,
+        () => (helper('brightness', ['-Action', 'get']).data as { percent: number }).percent === 40,
+        90_000,
+      );
+    } finally {
+      await launched.close();
+      if (now?.supported === true) {
+        helper('brightness', ['-Action', 'set', '-Percent', String(now.percent ?? 50)]);
+      }
+    }
+  });
+
+  test('"lock my computer" asks Windows to lock it', async () => {
+    // The lock itself is proven typed, in zz-lock.spec.ts, which runs last: here the call to Windows is caught, so that the desktop stays for the other tests.
+    const launched = await speak('lock my computer');
+    try {
+      await launched.app.evaluate(() => {
+        const world = globalThis as unknown as {
+          __beekeeper: { services: { system: { lockWorkstation: () => Promise<void> } } };
+          __locked: number;
+        };
+        world.__locked = 0;
+        world.__beekeeper.services.system.lockWorkstation = () => {
+          world.__locked += 1;
+          return Promise.resolve();
+        };
+      });
+      await openAssistant(launched.app, { listen: true });
+      await effect(
+        launched,
+        async () =>
+          (await launched.app.evaluate(
+            () => (globalThis as unknown as { __locked: number }).__locked,
+          )) === 1,
+        90_000,
+      );
+    } finally {
+      await launched.close();
+    }
+  });
+
+  for (const [words, address] of [
+    ['search the web for cats', 'https://www.bing.com/search?q=cats'],
+    ['play jazz music on youtube', 'https://www.youtube.com/results?search_query=jazz'],
+  ] as const) {
+    test(`"${words}" opens the browser`, async () => {
+      test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
+      closeBrowsers();
+      const launched = await launchApp({
+        model: true,
+        fakeMic: speechWav(words, LEAD_MS),
+        env: { BEEKEEPER_E2E_BROWSER: '1' },
+      });
+      try {
+        await opensBrowserAt(launched, address, () =>
+          openAssistant(launched.app, { listen: true }),
+        );
+      } finally {
+        closeBrowsers();
+        await launched.close();
+      }
+    });
+  }
 });

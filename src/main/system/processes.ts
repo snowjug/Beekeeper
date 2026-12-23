@@ -58,6 +58,8 @@ const SAFE_PROCESS_NAME = /^[^|:]+$/;
 const MATCH_MIN_SCORE = 0.8;
 const SELECTION_SLACK = 0.05;
 const TITLE_SEPARATOR = /\s[-\u2013\u2014|]\s/;
+/** Signs that make a name another program's ("notepad++", "c#"): the words without them are no start of it. */
+const OTHER_PROGRAM_SIGNS = /\+\+|#/;
 
 /**
  * Programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of which
@@ -123,8 +125,8 @@ function scoreWindow(
   for (const variant of variants) {
     const query = variant.replaceAll(' ', '');
     if (query === image) best = Math.max(best, 1);
-    if (!readsExactly() && query.length >= 5 && image.startsWith(query))
-      best = Math.max(best, 0.88);
+    const shortened = !readsExactly() && !OTHER_PROGRAM_SIGNS.test(window.name);
+    if (shortened && query.length >= 5 && image.startsWith(query)) best = Math.max(best, 0.88);
     const budget = typoBudget(image.length);
     if (query.length >= 5 && budget > 0 && levenshtein(query, image, budget) <= budget) {
       best = Math.max(best, similarity(query, image));

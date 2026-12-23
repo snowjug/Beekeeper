@@ -268,7 +268,8 @@ for (const theme of ['dark', 'light'] as const) {
     const launched = await launchApp({
       settings: { general: { theme }, voice: { ttsEnabled: false, earcons: false } },
       model: true,
-      fakeMic: speechWav('what is the weather in Paris', 1500),
+      // Played once from when the microphone opens: silence first keeps the words safe while a busy PC gets ready.
+      fakeMic: speechWav('what is the weather in Paris', 3000),
     });
     try {
       const { app } = launched;

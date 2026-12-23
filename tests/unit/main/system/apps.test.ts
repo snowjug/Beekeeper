@@ -1476,6 +1476,9 @@ describe('closeApp', () => {
     for (const options of [{ exact: true }, {}]) {
       expect(await api.closeApp('notepad', options)).toMatchObject({ processes: [windows[0]] });
     }
+    // Typed, with Notepad closed, the start of its name is no start of Notepad++'s.
+    const alone = setup({ windows: windows.slice(1) });
+    expect(await alone.api.closeApp('notepad')).toMatchObject({ status: 'not-running' });
   });
 
   describe('with force', () => {
