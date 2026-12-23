@@ -75,6 +75,14 @@ describe('the earlier requests of a conversation', () => {
   it('leave out a turn without words', () => {
     expect(earlierRequests([{ id: '1', at: 1, text: '   ', commandId: null }])).toBe('');
   });
+
+  it('leave out requests that keep to this PC', () => {
+    const turns = [
+      'read \\users\\me\\documents\\tax.pdf',
+      "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt? what did I write in my notes about acquisition.csv'",
+    ].map((text, at) => ({ id: String(at), at, text, commandId: null }));
+    expect(earlierRequests(turns)).toBe('');
+  });
 });
 
 describe('a personality', () => {
