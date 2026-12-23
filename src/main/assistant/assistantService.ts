@@ -8,6 +8,7 @@ import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { heardFallback, runIntent, webSearchFallback, type CommandEngine } from '../commands';
+import { splitStep, statusCard } from '../commands/apps-web/cards';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
 import {
   asksAboutContent,
@@ -137,6 +138,22 @@ const SUMMARY_LENGTH = 120;
 const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 /** From this score a command matched what was said and not just something like it ("open notepad" is 0.93). */
 const SURE_MATCH = 0.9;
+/** The commands that only search the web, which a step said after them does not belong to. */
+const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube']);
+/** Words of a step that speak of what a search found ("and email them to sam"): the search and that step are then one request. */
+const OF_WHAT_WAS_FOUND = /\b(?:it|them|those|these|the\s+results?)\b/;
+/** From this score an installed app is the one that was named (as the command that opens one takes it). */
+const APP_MATCH = 0.75;
+
+/** "close discord" after a search: a command of an installed app is meant, though the app is not one whose name the command knows. */
+async function namesAnApp({ command, slots }: ParsedIntent, context: RunContext): Promise<boolean> {
+  if (command.id !== 'close-app' && command.id !== 'open-app') return false;
+  const { query } = slots as { query?: unknown };
+  if (typeof query !== 'string') return false;
+  const [best] = await context.services.system.findApps(query, 1).catch(() => []);
+  return best !== undefined && best.score >= APP_MATCH;
+}
+
 /** What a request for a second task is answered with, said as well as shown: it says what to do about it. */
 const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or wait for it.';
 
@@ -605,7 +622,7 @@ export class AssistantService {
     );
     const matched = this.matchOf(text, spoken, now, this.turns, source === 'voice');
     // What a command only guesses at is not its own: it gives way when the request is one for the Queen.
-    const intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
+    let intent = matched !== null && this.isForTheQueen(matched, text) ? null : matched;
     const context: RunContext = {
       now,
       turns: this.turns,
@@ -624,12 +641,23 @@ export class AssistantService {
         matched === null && (source === 'voice' || source === 'text')
           ? (this.deps.workflowPhrase?.(text) ?? null)
           : null;
+      let two =
+        asked === null
+          ? this.searchAndStep(text, spoken.text, intent, context, source === 'voice')
+          : null;
+      // Looked up only for a step that is not sure: nothing else waits before a command runs ("stop" counts the answer it ends).
+      if (two !== null && two.step.score < SURE_MATCH && !(await namesAnApp(two.step, context)))
+        two = null;
+      // The turn is the search's: what is remembered and written is what it was.
+      if (two !== null) intent = two.search;
       result =
         asked ??
-        (intent
-          ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
-            (await runIntent(intent, context)))
-          : await this.fallback(text, context, settings, generation, source === 'voice', woken));
+        (two !== null
+          ? await this.searchThenStep(two, settings, context)
+          : intent
+            ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
+              (await runIntent(intent, context)))
+            : await this.fallback(text, context, settings, generation, source === 'voice', woken));
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
@@ -790,6 +818,51 @@ export class AssistantService {
     } catch {
       return true;
     }
+  }
+
+  /**
+   * "search for cats and close discord": the search, and the step that it goes on to, when that step is a command and is not about what the search found ("and email them to sam"). Words
+   * that keep to this PC, and a sentence that the Queen takes, are not split.
+   */
+  private searchAndStep(
+    text: string,
+    words: string,
+    intent: ParsedIntent | null,
+    context: RunContext,
+    heard: boolean,
+  ): { search: ParsedIntent; step: ParsedIntent } | null {
+    if (intent !== null && !SEARCHES_THE_WEB.has(intent.command.id)) return null;
+    const split = splitStep(normalizeInput(words).text);
+    if (split === null || OF_WHAT_WAS_FOUND.test(split.step) || keepsSaid(text)) return null;
+    if (intent === null && (this.deps.queen?.takes(text) ?? false)) return null;
+    const parse = (part: string) =>
+      this.deps.engine.parse(part, { now: context.now, turns: context.turns, heard });
+    const search = parse(split.head);
+    const step = parse(split.step);
+    if (search === null || !SEARCHES_THE_WEB.has(search.command.id)) return null;
+    if (step === null || SEARCHES_THE_WEB.has(step.command.id)) return null;
+    return { search, step };
+  }
+
+  private async searchThenStep(
+    { search, step }: { search: ParsedIntent; step: ParsedIntent },
+    settings: Settings,
+    context: RunContext,
+  ): Promise<CommandResult> {
+    const run = async (one: ParsedIntent): Promise<CommandResult> =>
+      this.readOnlyRefusal(one.command.id, one.slots, settings, context) ??
+      (await runIntent(one, context));
+    const found = await run(search);
+    if (context.signal.aborted) return found;
+    const done = await run(step);
+    const speech = [found.speech, done.speech].filter((part) => part !== undefined).join(' ');
+    return {
+      ...done,
+      cards: [...found.cards, ...done.cards],
+      ...(speech === '' ? {} : { speech }),
+      pin: found.pin === true || done.pin === true,
+      ...(found.failed === true ? { failed: true } : {}),
+    };
   }
 
   /**
@@ -1062,7 +1135,27 @@ export class AssistantService {
     // And they would carry the user's words to a search engine, which "Keep questions on this PC" promises never to do:
     // the user did not ask for a search, only for an answer, and none can be had on this PC.
     if (settings.ai.localOnly) return this.localOnlyAnswer(context);
-    return heard ? heardFallback(text, context) : webSearchFallback(text, context);
+    if (heard) return heardFallback(text, context);
+    return (await this.searchOnly(text, context)) ?? webSearchFallback(text, context);
+  }
+
+  /**
+   * "open google and search for cats and email them to sam", with no model and no task to take it: the search is made with its own words, and the rest is said not to be done. Null when
+   * the words are no search that goes on to more.
+   */
+  private async searchOnly(text: string, context: RunContext): Promise<CommandResult | null> {
+    const split = splitStep(normalizeInput(text).text);
+    if (split === null) return null;
+    const search = this.deps.engine.parse(split.head, { now: context.now, turns: this.turns });
+    if (search === null || !SEARCHES_THE_WEB.has(search.command.id)) return null;
+    const found = await runIntent(search, context);
+    const note = statusCard(context, {
+      tone: 'warning',
+      icon: 'warning',
+      title: 'I only searched',
+      detail: `I did not do "${split.step}". Ask for it on its own.`,
+    });
+    return { ...found, cards: [...found.cards, note], pin: true };
   }
 
   private localOnlyAnswer(context: RunContext): CommandResult {

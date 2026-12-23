@@ -392,7 +392,8 @@ function goesOnToMine(plain: string): boolean {
   if (lead[0] === '' && WEB_FIRST.test(search)) return false;
   if (isHelp(search.replace(LEAD_VERB, ''))) return false;
   return search
-    .split(AFTER_WEB)
+    .split(NEXT_CLAUSE)
+    .flatMap((clause) => clause.split(AFTER_WEB))
     .slice(1)
     .some((part) => MY_THING.test(part) && !isHelp(alone(part)));
 }
@@ -501,9 +502,10 @@ const NOT_ABOUT = String.raw`(?<!\babout\s+(?:(?:the|a|an)\s+)?['"]?)`;
 const READ_A_FILE = [
   String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?${ANY_PATH}`,
   String.raw`(?:${STARTS}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get)|\b(?:what(?:'?s|\s+is)\s+in(?:side)?|contents\s+of))\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}`,
+  String.raw`\bhow\s+(?:do|can|could|should|would)\s+(?:i|you|we)\s+(?:${OPENERS}|${READS}|${FILE_VERBS})\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:to|into)\s+['"]?)${ANY_PATH}`,
   String.raw`\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?${ANY_PATH}`,
   String.raw`\bwhat\s+(?:does|do)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}(?=.*\b(?:say|says|contain|contains)\b)`,
-  String.raw`\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?(?=[^"'?*<>|]*?\.\w{1,8}\b)${ANY_PATH}`,
+  String.raw`\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?${ANY_PATH}`,
 ].join('|');
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative

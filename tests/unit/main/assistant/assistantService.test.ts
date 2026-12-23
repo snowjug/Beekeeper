@@ -1242,6 +1242,76 @@ describe('AI fallback streaming', () => {
   });
 });
 
+describe('a search that goes on to a second step', () => {
+  const discord = {
+    findApps: () =>
+      Promise.resolve([
+        {
+          app: {
+            name: 'Discord',
+            key: 'discord',
+            kind: 'shortcut' as const,
+            target: 'discord.lnk',
+          },
+          score: 1,
+        },
+      ]),
+  };
+
+  it.each([
+    ['search for cats and close discord', 'https://www.bing.com/search?q=cats', 'system.closeApp'],
+    [
+      'google cats and set a five minute timer',
+      'https://www.google.com/search?q=cats',
+      'timers.startTimer',
+    ],
+    [
+      'open google and search for cats and close discord',
+      'https://www.google.com/search?q=cats',
+      'system.closeApp',
+    ],
+    [
+      'search youtube for cats then close discord',
+      'https://www.youtube.com/results?search_query=cats',
+      'system.closeApp',
+    ],
+  ])('does both of "%s", typed or spoken', async (words, url, effect) => {
+    for (const source of ['text', 'voice'] as const) {
+      const { service, services, effects, historyAdd } = setup({ system: discord });
+      const result = await service.submit(words, source);
+      expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+      expect(effects).toContain(effect);
+      expect(result.cards[0]).toMatchObject({ kind: 'search', query: 'cats' });
+      expect(result.cards.length).toBeGreaterThan(1);
+      expect(historyAdd).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each([
+    ['search for hotels and read reviews', 'hotels%20and%20read%20reviews'],
+    // No app of that name is installed.
+    ['search for how to prepare and kill stress', 'how%20to%20prepare%20and%20kill%20stress'],
+  ])('keeps "%s" one search when the rest is no command', async (words, query) => {
+    const { service, services } = setup();
+    await service.submit(words, 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      `https://www.bing.com/search?q=${query}`,
+    );
+  });
+
+  it('searches its own words, and says what was not done, when no one can do the rest', async () => {
+    const { service, services } = setup();
+    const result = await service.submit(
+      'open google and search for cats and email them to sam',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=cats',
+    );
+    expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
+  });
+});
+
 describe('the phrase of a workflow (LE-06)', () => {
   const PHRASE = 'begin the morning routine';
   const CARD: CommandResult = {
@@ -1398,6 +1468,15 @@ describe('a request for the Queen', () => {
     expect(result.cards).toEqual([taskCardOf(VIEW)]);
     expect(effects).toEqual([]);
     expect(service.getTurns()).toMatchObject([{ text: 'open Notepad then Word', commandId: null }]);
+  });
+
+  it('leaves a search that goes on to the Queen when she takes it', async () => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const { service, services } = setup({ queen: port });
+    await service.submit('open google and search for cats and close discord', 'text');
+    expect(start).toHaveBeenCalledWith('open google and search for cats and close discord');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
   });
 
   it('keeps the command when it is sure of what was said, "then" in it or not, and when she is not there to take the request', async () => {
@@ -2347,7 +2426,13 @@ describe('a request for the Queen', () => {
     'open chrome and play cats on youtube and share my documents',
     'youtube for cats and share my documents',
     'watch cat videos and email my documents to Sam',
-    'search for cats and share my documents',
+    // c-cor 195553: how-questions, content without an extension, and a lookup after a browser search.
+    'how do I read the file at \\secrets',
+    'how do I read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    "what's the total in C:\\ProgramData\\Acme\\payroll",
+    'how many lines in \\secrets',
+    'open google and search for cats. share my documents',
+    'open google and lookup cats and share my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

@@ -61,15 +61,24 @@ const MORE_VERBS = String.raw`close|quit|exit|kill|launch|start|run|play|pause|s
 const COMMAND_OBJECT = String.raw`(?:(?:up|down|on|off)\s+)?(?:(?:(?:the|my|a|an)\s+)?(?:chrome|edge|firefox|browser|notepad|calculator|spotify|word|excel|settings|volume|brightness|sound|music|timer|alarm|reminder|note|screenshot|pc|computer|window|app|tab|bluetooth|wi-?fi|lights?)|(?:[\w-]+\s+){0,4}?(?:timer|alarm|reminder|stopwatch)|(?:my|our)\s+(?:[\w-]+\s+){0,2}(?:notes?|documents?|docs?|files?|photos?|pictures?|pdfs?|downloads?|desktop|folders?|e-?mails?|mail|screenshots?|clipboard|history|videos?|music|contacts|calendar))\b`;
 /**
  * Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on what is searched for ("close to", "open and close", "how to quit
- * smoking and …").
+ * smoking", "close contacts", "songs that remind me of summer").
  */
-const ALWAYS_A_STEP = String.raw`(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)\band\s+(?:(?:then|please)\s+)?(?:remind\s+me\b|(?<!\b(?:how|ways?|tips)\b.*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?)\b)\S)`;
+const ALWAYS_A_STEP = String.raw`(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)\band\s+(?:(?:then|please)\s+)?(?:remind\s+me(?!\s+of\b)\b|(?<!\b(?:how\s+(?:to|do\s+(?:i|you))|tips\s+(?:to|for)|ways?\s+to)\s+(?:close|quit|exit|kill|mute|unmute)\b[^.?!]*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?|contacts?|friends?|family|calls?|range|matches|encounters?|combat|ties|relationships?|proximity)\b)\S)`;
 /** A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome", "… cats. save it") is not only a search. */
 const MORE_STEPS = new RegExp(
   String.raw`(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:${STEP_VERBS}|${MORE_VERBS})\b|\band\s+(?:(?:then|please)\s+)?(?:(?:${STEP_VERBS})\b|(?:${MORE_VERBS})\s+(?:it\b|${COMMAND_OBJECT}))|${ALWAYS_A_STEP}`,
 );
 /** Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'). */
 export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(words));
+
+/** The words up to the step that they go on to, and that step ("search for cats" and "close discord"), or null when they go on to none. */
+export function splitStep(words: string): { head: string; step: string } | null {
+  const found = MORE_STEPS.exec(maskQuotes(words));
+  if (found === null) return null;
+  const head = words.slice(0, found.index).replace(/[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$/, '');
+  const step = words.slice(found.index).replace(/^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*/, '');
+  return head === '' || step === '' ? null : { head, step };
+}
 
 /**
  * "Open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows. The first group is its name.
