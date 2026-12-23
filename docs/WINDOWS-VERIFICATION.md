@@ -1867,7 +1867,7 @@ several steps that no command knows, which is the Queen's (a short one that a co
    nothing. If a fix was offered, the Queen asks about it herself ("Close ...", with what it may cost) and closes the program only after you allow it. Switch the doctor off
    in Settings > Doctor and ask again: no Doctor Bee is on the card, and the Queen does not look at the PC.
 9. Settings > Guardian > Changes you can undo: a change that a bee made (the volume that the Worker Bee set) is in the list, and **Undo** puts it back.
-10. (AG-10.) Ask `first check the weather in Paris, then set a reminder for 8:00 that says what it is`. The card lists the Scout Bee and then the Worker Bee; the reminder (ask `list my
+10. (AG-10, AG-12.) Ask `first check the weather in Paris, then set a reminder for 8:00 that says what it is`. The card lists the Scout Bee and then the Worker Bee; the reminder (ask `list my
 reminders`) says the weather that the Scout Bee found, in its words. Ask `first find out where my files say that I live, then look up the weather there`: the Queen cannot hand what the Worker Bee found
     to the Scout Bee by name (the step "refused" on the card, with the Queen's own answer); what she then puts in her own note for the Scout Bee is hers, and is not checked against what the bee found.
 11. (AG-11.) Ask `first check the weather in Paris, then check the weather in Rome`. When the Queen hands the two together, the card shows the two Scout Bees at work at the same time (both marked as working before either is done) and their steps
