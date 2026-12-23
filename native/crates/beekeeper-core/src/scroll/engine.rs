@@ -12,7 +12,7 @@ pub struct Point {
 }
 
 /// A part of the screen, in its pixels.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct Area {
     pub x: i32,
     pub y: i32,
