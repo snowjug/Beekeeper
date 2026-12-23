@@ -299,16 +299,16 @@ describe('the memory as the application puts it together: what is said to it, fr
   it('keeps what the user asks it to keep, sealed, and tells the page of the settings', async () => {
     const { say, state, files, told, history } = world();
     state.enabled = true;
-    const answer = await say('remember that my cat is Mo');
+    const answer = await say('remember that my cat is Mopsiface');
     expect(titleOf(answer)).toBe('Remembered');
     expect(answer.speech).toBe('Remembered.');
     expect(history).not.toHaveBeenCalled();
-    // The key and the memory are on the disk, and nothing of what was said is in either, as text.
+    // The key and the memory are on the disk, and nothing of what was said is in either, as text. The words looked for are long, for two letters come up in sealed bytes by chance.
     expect([...files.bytes.keys()].sort()).toEqual(['memory.bin', 'memory.key']);
-    expect(files.everything()).not.toContain('Mo');
-    expect(files.everything()).not.toContain('cat');
+    expect(files.everything()).not.toContain('Mopsiface');
+    expect(files.everything()).not.toContain('my cat');
     expect(told).toHaveLength(1);
-    expect(told[0]?.items.map((item) => item.text)).toEqual(['my cat is Mo']);
+    expect(told[0]?.items.map((item) => item.text)).toEqual(['my cat is Mopsiface']);
   });
 
   it('seals every memory with a key and a nonce of its own, that nobody can guess: the same words kept by two applications give two different files', async () => {

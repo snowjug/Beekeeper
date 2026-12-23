@@ -84,11 +84,12 @@ describe('the number that Windows counts the changes of the clipboard with', () 
     expect(probe.sequence()).toBe(8);
   });
 
-  it('is 0 when Windows says nothing, and not known when it cannot be asked', () => {
+  it('is not known when Windows says nothing (0), or when it cannot be asked', () => {
     const win = new FakeWin32();
     const probe = createClipboardProbe(win);
     win.sequence = 0;
-    expect(probe.sequence()).toBe(0);
+    expect(probe.sequence()).toBeNull();
+    win.sequence = 7;
     win.throws = true;
     expect(probe.sequence()).toBeNull();
   });

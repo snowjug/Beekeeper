@@ -776,17 +776,36 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
   });
 
-  it('holds back what is left of a short value whose number the overlay leaves out (c-adv 001929 F1)', async () => {
-    let shown = page(textAt(10, 100, 'Password: A-7'));
+  it.each([
+    [
+      'whose number the overlay leaves out (c-adv 001929 F1)',
+      'Password: A-7',
+      lineAt(300, [10, 'A-'], [250, '7'], [600, 'Open']),
+      ['A-', 'Open'],
+    ],
+    [
+      'whose dash and number are no pieces (c-cor 003534 F2)',
+      'Password: A-7',
+      lineAt(300, [10, 'A'], [200, '-'], [350, '7'], [600, 'Open']),
+      ['A', 'Open'],
+    ],
+    [
+      'broken at a dash with punctuation around it (c-wire 004042 F1)',
+      'Password: a-b',
+      lineAt(300, [10, '(a'], [38, '-)'], [300, 'b'], [600, 'Open']),
+      ['(a -)', 'b', 'Open'],
+    ],
+  ])('holds back what is left of a short value %s', async (_how, first, then, expected) => {
+    let shown = page(textAt(10, 100, first));
     const { service, asked } = circle({ reading: () => shown });
     await service.recognize('session-translate', SCREEN);
-    shown = page(lineAt(300, [10, 'A-'], [250, '7'], [600, 'Open']));
+    shown = page(then);
     const read = await service.recognize('session-translate', SCREEN);
     const pieces = segmentsOf(read.lines).map((segment) => segment.text);
-    expect(pieces).toEqual(['A-', 'Open']);
+    expect(pieces).toEqual(expected);
     await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
       ok: true,
-      held: 1,
+      held: expected.length - 1,
     });
     expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
   });
