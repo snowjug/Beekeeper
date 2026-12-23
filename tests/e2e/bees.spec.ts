@@ -627,6 +627,11 @@ test.describe('What Guardian keeps from a task and from a page', () => {
     try {
       await addNote(launched.app, `pay the plumber with ${CARD}`);
       const page = await ask(launched.app, 'go over my notes and then tell me how many there are');
+      // A task about the user's own things starts only on their yes (TO-19), and no model is asked before it.
+      const start = page.getByRole('button', { name: 'Start the task' });
+      await expect(start).toBeVisible({ timeout: 60_000 });
+      expect(model.asked).toEqual([]);
+      await start.click();
       await expect(page.getByText('You have one note.').first()).toBeVisible({ timeout: 60_000 });
       const read = model.asked.at(-1) ?? '';
       expect(read).toContain('pay the plumber with');

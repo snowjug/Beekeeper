@@ -177,25 +177,26 @@ function listCards(ctx: RunContext, items: readonly ItemMeta[]): Card[] {
 export function createClipboardTools(deps: ClipboardToolsDeps): {
   tools: readonly HiveTool[];
   modules: readonly AnyCommandModule[];
-  /** A task is looked at: the first time says which private session it began in. */
-  seen(task: string): void;
+  /** A private task is looked at: the first time says which private session it belongs to. */
+  seenPrivate(task: string): void;
   endPrivateSession(): void;
 } {
-  /** How many private sessions have ended, and how many had when each task was first looked at: a private task whose session is over does nothing more, also once another one has begun. */
+  /** How many private sessions have ended, and how many had when each private task was first seen to be private: what it asks of the clipboard is dropped once that session is over, also once another one has begun. */
   let sessionsEnded = 0;
-  const began = new Map<string, number>();
-  const firstLook = (task: string): number => {
-    const known = began.get(task);
+  const boundAt = new Map<string, number>();
+  const bind = (task: string): number => {
+    const known = boundAt.get(task);
     if (known !== undefined) return known;
-    began.set(task, sessionsEnded);
-    const [oldest] = began.keys();
-    if (began.size > MAX_TASKS && oldest !== undefined) began.delete(oldest);
+    boundAt.set(task, sessionsEnded);
+    const [oldest] = boundAt.keys();
+    if (boundAt.size > MAX_TASKS && oldest !== undefined) boundAt.delete(oldest);
     return sessionsEnded;
   };
   const sessionOver = (ctx: ToolContext): (() => boolean) => {
-    const first = firstLook(ctx.taskId ?? 'task');
+    const task = ctx.taskId ?? 'task';
     const isPrivateTask = ctx.isPrivate ?? (() => false);
-    return () => isPrivateTask() && (first !== sessionsEnded || !deps.isPrivate());
+    if (isPrivateTask()) bind(task);
+    return () => isPrivateTask() && (bind(task) !== sessionsEnded || !deps.isPrivate());
   };
 
   /** The ids of the items in the order in which each task was told of them. */
@@ -634,7 +635,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
   return {
     tools: [listHistory, copyItem, paste, rewrite] as HiveTool[],
     modules,
-    seen: (task) => void firstLook(task),
+    seenPrivate: (task) => void bind(task),
     endPrivateSession: () => {
       sessionsEnded += 1;
       lists.clear();

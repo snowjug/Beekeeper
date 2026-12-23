@@ -25,6 +25,9 @@ const LEADING_FILLERS: readonly RegExp[] = [
   /^(?:go ahead and|try to|let's|let us)\b[\s,]*/,
 ];
 const TRAILING_FILLERS = /[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$/;
+/** Punctuation at the end, but not the colon of a drive named there ("in d:", "on my d:", "drive d:"): without it, it is no drive. */
+const TRAILING_MARKS =
+  /(?:[\s?!.,;]|(?<!\b(?:in|on|from|under|of|through|across|inside|within|drive)(?: (?:my|the|your))? [a-z]):)+$/;
 
 /** Lower-cases and strips wake phrases, politeness fillers and trailing punctuation. */
 export function normalizeInput(raw: string): NormalizedInput {
@@ -45,7 +48,7 @@ export function normalizeInput(raw: string): NormalizedInput {
   }
   for (let pass = 0; pass < 3; pass += 1) {
     const before = text;
-    text = text.replace(TRAILING_FILLERS, '').replace(/[\s?!.,;:]+$/, '');
+    text = text.replace(TRAILING_FILLERS, '').replace(TRAILING_MARKS, '');
     if (text === before) break;
   }
   text = text.replace(/\s+/g, ' ').trim();

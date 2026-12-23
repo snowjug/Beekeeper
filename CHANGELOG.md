@@ -489,9 +489,9 @@ All notable changes to Beekeeper are documented here. The format follows
   measured (the program, what it would do, what it may cost) and not from anything that a model wrote: a model can only take an offer up by its number. The program
   is asked to close the way its own window does; when it does not, ending it by force is a second question of its own. After a fix the PC is given a moment and
   measured again, and the answer says whether the figures moved, or that it cannot tell; a fix that did not work or was cut off is said so, and is not tried again.
-  Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and, for the helper scripts, a real
-  PowerShell 7 that is not Windows (the closing script was run against real processes, and leaves alone any process that is not the one that was measured); none of
-  it has run on Windows: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
+  Windows itself, its security, the desktop and Beekeeper are never offered and never closed. Built and tested against fakes and a real PowerShell 7 (the closing script
+  was run against real processes, and leaves alone any process that is not the one that was measured). On a Windows runner `npm run verify:windows` reads the PC with the helpers and closes a program of its own, and the
+  packaged app takes a complaint through to a report (`tests/e2e/doctor.spec.ts`, with a scripted model); no person has tried it: see DO-06, DO-12, DO-13 and DO-14 in `docs/WINDOWS-VERIFICATION.md`.
 - **The PC doctor checks the network too.** When you say that the internet is slow, the Wi-Fi is down or it keeps dropping (`my internet is slow`, `my wifi isn't working`, `no
 internet`, `is my internet working`), a task can check how the PC is connected, with a third tool of the planner (after the same question, once, for what runs on this PC). It
   reads which of the real network adapters (Wi-Fi, Ethernet, a mobile modem: not a virtual switch, a tunnel or a Bluetooth link) are up and how fast, whether the network gave
@@ -500,7 +500,7 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   not to the internet, no name server, a proxy that may be in the way, a slow Wi-Fi link or cable. It sends nothing over the network, changes nothing of it and offers no fix (it can
   not change a network without administrator rights); the finding says in plain words what you can do (restart the router, turn Wi-Fi off and on, sign in to a public Wi-Fi, switch the
   proxy off in Settings). It never says the name of an adapter or of a network, an address, the name of a server or the text of a proxy setting. Built and tested against fakes and a
-  real PowerShell 7 that is not Windows; none of it has run on Windows: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
+  real PowerShell 7; on a Windows runner `npm run verify:windows` reads how it is connected, and no person has tried it on a home network: see DO-03 in `docs/WINDOWS-VERIFICATION.md`.
 - **The PC doctor can test the internet too, if you switch it on (Settings > Doctor > "Let the check test the internet too", off until you do).** The check of the network reads what
   Windows already knows and sends nothing; with this switch on, a fourth tool, `test_internet`, also asks your router to answer (a ping, which does not leave your network), looks up
   the name of `www.msftconnecttest.com` (the address that Windows itself asks to tell whether it is online) and fetches one tiny page from it, and says where it stops: a router that
@@ -510,7 +510,7 @@ internet`, `is my internet working`), a task can check how the PC is connected, 
   address is ever asked, and the page is not shown or kept. The tool is held to the same permission as the check of the network ("What runs on this PC": Never refuses it, Ask asks once for the task), is gone on the very next call when you switch the checks off (and ends
   one that is under way), and the check of the network never makes them. It is there only for a request about the connection (what you say to the request, or a saved workflow that you run): no other
   request can ask the internet, whatever was allowed before (review c-sec 170311 F1). See DO-04 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, a server of this machine and a
-  real PowerShell 7 that is not Windows, and run once by hand against the real address; none of it has run on Windows.
+  real PowerShell 7, and run once by hand against the real address; on a Windows runner `npm run verify:windows` asks its router and that address.
 - **A task that goes on does not give the model again what the PC doctor has forgotten (review c-sec 211358 F1).** The doctor forgets what it found after half an hour, and when it is switched off, but a task that
   waited for you (or was paused) still held the answers of its checks in the conversation that it sends to the model. Now, before every request, what is over is taken out of that conversation, with what the
   model said or asked after it, and the report of a bee that was made from it is treated the same way (and is not handed to another bee after). What you said, and how each step ended, stay.
@@ -526,8 +526,8 @@ itself`, `i got a blue screen`), or ask about the error log or the event log, a 
   Application log (the crashes of programs are read by a check of their own, `check_crashes`). A log with nothing that it knows is told as "nothing that I recognise in the system log of the last 7 days", in the
   past, and not as a PC that is fine; a provider that could not be read is told as one, and never as nothing (what the other providers of the same area counted is told as "at least", with the one
   that was not read named). The log is asked once for each id of a closed list, so that a noisy id does not hide an older, rarer one of the same provider. It is the same permission as the other looks at the PC ("What runs on this
-  PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which
-  provider writes which event is Windows' to say, and has not been checked on Windows.
+  PC"), changes nothing, sends nothing and is the Queen's alone. See DO-05 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7, and on a Windows runner `npm run verify:windows`
+  reads the System log with every provider answering. Which provider writes which event is Windows' to say, and has not been checked on a PC that has such events.
 - **The PC doctor can tell what starts with Windows, and turn off a program that you do not need there (DO-08).** When you say that your PC takes long to start (`my pc takes forever to boot`) or ask what starts with it (`what programs start
 with windows`, `what are my startup programs`), a sixth tool, `check_startup`, reads what the Startup apps tab of Task Manager shows: the Run keys of the registry (your
   account, all accounts, and all accounts for 32-bit programs), the two Startup folders and the startup switches of the apps from the Microsoft Store. For each entry it reads its name, the program that it starts (a file name, and only when that is
@@ -542,8 +542,8 @@ with windows`, `what are my startup programs`), a sixth tool, `check_startup`, r
   entry again first and changes it only if it is still the one that was looked at (the same name, the same command and the same approval), and tells you when it is not; it never touches the
   entries of all accounts or the Startup folders, which are listed and never changed. What you are told is what was read back (the entry reads as off), and that this does not close the
   program if it is open now, that another entry or another way of starting may still start it, and that what it does to the next sign-in was not measured. See DO-08 in
-  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7 that is not Windows. Which first byte of an approval means what, and that Task Manager shows the entry as
-  disabled after the change, have not been checked on Windows.
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and a real PowerShell 7, and on a Windows runner `npm run verify:windows` reads what starts with Windows and turns off an entry of its own. Which first
+  byte of an approval means what, and that Task Manager shows the entry as disabled after the change, have not been checked by a person on Windows.
 - **The PC doctor says in plain words what a code that Windows showed means (DO-10).** When you paste or read out a code and ask what it is (`what does error 0x80070005 mean`, `windows update
 failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does event 41 Kernel-Power mean`), a seventh tool, `explain_error`, looks it up in a fixed table of about a hundred and forty
   codes (system errors, the statuses of the kernel that a crash of a program shows, errors of Windows Update and of the servicing that installs updates, the stop codes of blue screens, and the events
@@ -552,7 +552,8 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   system error); a number that is both a stop code and a system error (`0x7e`) is told as the two, and the user is asked which one they saw. A code that is not in the table is told by its kind, with the
   words that the model has to say that anything more is from general knowledge and a guess for this PC. The answer is made of the words of the table and never repeats a word of what was pasted, the tool
   reads nothing of the PC, sends nothing, asks nobody (a look-up) and is the Queen's alone; it is there only when Settings > Doctor is on. See DO-10 in `docs/WINDOWS-VERIFICATION.md`; the table is
-  taken from the public lists of Microsoft and has not been compared with a Windows (`net helpmsg`, Event Viewer).
+  taken from the public lists of Microsoft: a Windows runner checks that Windows knows each of its system error numbers (`npm run verify:windows`), and what it says of them has not been compared with a Windows
+  (`net helpmsg`, Event Viewer).
 - **The check of what starts with Windows no longer makes this PC contact another computer to list a Startup folder (DO-08, review c-docs F1).** The text of a Startup folder was asked of Windows with the default of
   `Environment.GetFolderPath`, which looks for the folder, and the folder was then listed: a folder that Windows redirects to a share (`\\server\share`), that is a mapped network drive or that is reached through a
   link would have made this PC look up the server, connect and sign in to it, which PRIVACY.md says that the doctor never does outside the internet checks that you switch on. The text is now asked without looking for the
@@ -560,25 +561,26 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   that does not pass is not looked at and is told as "the programs that start with Windows (it is kept on another computer or drive, or reached through a link, so it was not looked at)", never as empty (a new word,
   `declined`, of the closed list of why a reading could not be made); the other places are read as usual. A Startup folder on another local drive is not read either. The checklist of Windows (DO-08 step 20) and a
   check of `npm run verify:windows` hold it to a real Windows; the two other review remarks on that checklist are answered in it (the fixture entry is stored with literal quotes, and a refusal is remembered within one
-  request and not across requests). Unit-tested with a PowerShell 7 that is not Windows; a real share, a mapped drive and a link have not been tried.
+  request and not across requests). On a Windows runner a share that is not there, a drive of another letter and a path through a junction are not looked at; a real share and a mapped drive have not been tried.
 - **The PC doctor can remember what keeps coming back (DO-16).** With **Remember what the doctor finds** (Settings > Doctor, off until you turn it on), Beekeeper notes on this PC, sealed for your Windows
   account, which kinds of problem your checks found and on which days, and a later check says when the same kind was found on another day. What is said of it goes to the planning model with the check's
-  findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+  findings. Nothing of a private task or session is noted or said; the page lists it and forgets it. See DO-16 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, and a Windows runner seals it, reads it
+  back and forgets it (`npm run verify:windows`, without the sealing of Electron); no person has tried it.
 - **The PC doctor can look at what runs in the background (DO-07).** When you ask (`what is running in the background`, `is something odd running`), a tenth tool, `check_background`, lists the programs without a
   window that use the most, says which of them load the PC, and which run from a Temp folder or your Downloads folder and whether their file has a signature inside it (a warning only for none; a signature proves
-  nothing either way). No path is read into what is told, nothing is ended or scanned. See DO-07 in `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and by an automatic
-  check of `npm run verify:windows` that has not yet run.
+  nothing either way). No path is read into what is told, nothing is ended or scanned. See DO-07 in `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7, and on a Windows runner
+  `npm run verify:windows` finds a program of its own without a window.
 - **The PC doctor can tell you when something needs attention (DO-17).** With **Tell me when something needs attention** (Settings > Doctor, off until you turn it on), Beekeeper looks once a minute at how busy the
   processor is, the memory in use and the room on the drive of Windows, and shows a silent notice when one of them has been at the level of a problem for a few minutes: at most one a day and one of each kind a week,
   never in a private session, under Guardian's Never, on a locked screen or during a focus session. No helper, no program name, no model, nothing sent; only when the notices were shown is kept, sealed. See DO-17 in
-  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes; a Windows runner takes its looks from the real PC (`npm run verify:windows`), and no notice has been seen on Windows.
 - **The PC doctor looks at the drives and the graphics processor too (DO-02).** A check now says when a drive was busy 90% of the time or more, and when the graphics processor was, with the programs that used it
   (numbers from the counters of Windows over about a second, so a note and not a verdict). A virtual PC without them says that it could not look. See DO-02 in `docs/WINDOWS-VERIFICATION.md`; built and tested
-  against fakes and a real PowerShell 7 that is not Windows.
+  against fakes and a real PowerShell 7, and a Windows runner measures its drive, and the graphics processor or says that it could not (`npm run verify:windows`).
 - **The PC doctor can say what kept happening (DO-11).** With **Keep a history of how busy this PC is** (Settings > Doctor, off until you turn it on), Beekeeper keeps ten minutes at a time of how busy the processor
   and the memory were and how much room the drive of Windows had, numbers only and sealed, for seven days. A check of your PC then says when the memory was often almost full or the processor often busy over the last
   day, and when the drive is filling up at a rate that would fill it within weeks. Turning it off deletes it; nothing of a private session. See DO-11 in `docs/WINDOWS-VERIFICATION.md`; built and tested against
-  fakes, not on Windows.
+  fakes, and a Windows runner keeps a record of the real figures and reads it back (`npm run verify:windows`); it has not run for hours on a PC.
 - **The PC doctor remembers what helped (ME-06).** When closing a program that you allowed was measured to help, and **Remember what the doctor finds** is on, Beekeeper notes its name with that day, and a later
   check that finds the same problem says that it got better after that program was closed. Settings > Doctor lists it and forgets it with the rest. A change of a startup entry cannot be measured, so is not noted.
 - **The health of your PC on the Doctor page (UX-14, DO-01).** While the PC doctor is on, Settings > Doctor shows **Health now**: how busy the processors are, the memory in use, the free room on the drive of
@@ -586,18 +588,19 @@ failed with 0x8024402c`, `what does DPC_WATCHDOG_VIOLATION mean`, `what does eve
   offering to change anything. The figures are not kept and nothing is sent; what a check found is kept in memory, never on disk, for half an hour, so that the page shows it when you come back, and is dropped sooner
   when a switch of the doctor turns, the memory is forgotten, a private session begins or ends, Never is set or Beekeeper ends. It is refused when Guardian's permission for what runs on this PC is Never. Also
   fixed: the check of the processor said that no program stands out when the list of programs could not be read; it now says that which programs use it could not be read. See UX-14 in
-  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, not on Windows.
+  `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, and on a Windows runner the packaged app shows the view and runs its check (`tests/e2e/doctor.spec.ts`); no person has tried it.
 - **The PC doctor can save a diagnostic report (DO-15).** When you say `save a diagnostic report` (or `write a report of what you found`), the doctor writes what it checked for that request, and the
   fixes it carried out, to a new file in `Documents\Beekeeper\Reports`, after Guardian has asked (it is a file that is written, so read-only mode and "Suggest only" refuse it). The report has the
   findings and the evidence in the same plain words as the answer, in blocks that nothing in them is read as Markdown, and says that it is a record and no proof. It holds names of programs and services
   of your PC, so look at it before you send it to anyone; Beekeeper never sends or deletes it. Nothing is saved in a private session, and a request that has nothing checked (or whose findings were forgotten)
-  says so. It is not written either when Stop, read-only mode, "Suggest only", the doctor's switch or a private session comes between the question and the file. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes and Linux, not on Windows.
+  says so. It is not written either when Stop, read-only mode, "Suggest only", the doctor's switch or a private session comes between the question and the file. The Queen's alone. See DO-15 in `docs/WINDOWS-VERIFICATION.md`; built and tested against fakes, and on a Windows runner the packaged app saves one after a yes and none on a No, in read-only mode or in a private session (`tests/e2e/doctor.spec.ts`, a scripted model).
 - **The PC doctor can look at the programs that crashed or froze (DO-05).** When a program keeps crashing, freezing or closing by itself (`chrome keeps crashing`, `why does word keep closing`,
   `which programs crashed`), a ninth tool, `check_crashes`, reads what Windows recorded in its Application log in the last 7 days: for each program, by the name of its file, how often it crashed or
   stopped responding, on how many days, and for a crash the code of the exception, which is explained from the table of codes. A program that did it three times or more is told (a problem when it
   happened on three days or more), and many programs failing are told as such. The evidence lists the ten that failed most, with each code; the others are counted. Only the name and the code of a record are read, never a path, a version or any text; any program can write to that log,
   so a name is data, nothing is offered, and nothing is changed. Under the same permission as the other looks of the doctor, forgotten as they are, and the Queen's alone. See DO-05 in
-  `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7 that is not Windows, and which value of a record holds what has not been checked on Windows.
+  `docs/WINDOWS-VERIFICATION.md`; tested with fakes and a real PowerShell 7, and a Windows runner reads the Application log (`npm run verify:windows`); which value of a record holds what has not been checked on a PC
+  with such records.
 - **The PC doctor can look at the services of Windows (DO-09).** When you say that something that runs in the background does not work (`which services failed`, `windows update is stuck`, `why won't my
 printer print`, `why is there no sound`, `bluetooth is not working`), an eighth tool, `check_services`, reads, for a closed list of thirty-two services of Windows (the ones that updates, the network,
   sound, printing, security, the system and devices depend on) and never any other, whether each runs and how it is set to start (by itself, a little after startup, when it is needed, or Disabled: a
@@ -611,7 +614,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   Nothing is started, stopped or changed and no fix is offered: the answer says that the Services app has the switch and that it asks for an administrator. WMI is not used, because asking WMI can start the
   very service that is being checked: the states come from the Service Control Manager one name at a time, and the start types and the services that each needs from the registry, read only. No name of a
   service that is not in the list is read, counted or told, and no command or account of a service. The tool is the Queen's alone and a look at this PC for Guardian (What runs on this PC). See DO-09 in
-  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes and a real PowerShell 7 that is not Windows, and which record of the Service Control Manager holds the name of the service, and in which value, has not been compared with a Windows.
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes and a real PowerShell 7, and a Windows runner reads the services (`npm run verify:windows`); which record of the Service Control Manager holds the name of the
+  service, and in which value, has not been compared on a PC with such records.
 - **Changes you can undo (Settings > Guardian), and a question that says whether a step can be undone (GU-18).** When a task changes the volume, the brightness,
   a note or a timer, the question says "You can undo this afterwards in Settings > Guardian." (only when Beekeeper could read what the step changes before you
   were asked), and Settings > Guardian > **Changes you can undo** lists the change in plain words ("The volume was changed from 65% to 40%") with an **Undo**

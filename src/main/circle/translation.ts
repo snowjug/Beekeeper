@@ -182,6 +182,7 @@ function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterabl
 /** A word of a piece: whether a hyphen ends it or begins it, and its parts between marks, without hyphens. */
 interface Word {
   index: number;
+  text: string;
   broken: boolean;
   continues: boolean;
   parts: string[];
@@ -202,6 +203,7 @@ const shortWords = (pieces: readonly string[]): Word[] =>
     // A hyphen that stands as a word of its own shows that the words around it are broken apart.
     return words.map((word, at) => ({
       index,
+      text: word,
       broken: BROKEN_VALUE.test(word) || hyphenBeside(words, at, 1),
       continues: CONTINUES_VALUE.test(word) || hyphenBeside(words, at, -1),
       parts: unbroken(word).split(BETWEEN),
@@ -211,17 +213,22 @@ const shortWords = (pieces: readonly string[]): Word[] =>
 /**
  * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
  * a word, or as the two parts that a line broke it in, in whatever order. A hyphen shows the break: one that ends the
- * first part or begins the rest, or one that was read `apart`, as a piece of its own.
+ * first part or begins the rest, or one that was read `apart`, as a piece of its own. The two parts are in two words,
+ * and not in one and in what it was put together from (`oneSource`).
  */
-function piecesWithShort(words: readonly Word[], value: string, apart: boolean): number[] {
+function piecesWithShort(
+  words: readonly Word[],
+  value: string,
+  apart: boolean,
+  oneSource: (one: Word, other: Word) => boolean,
+): number[] {
   const holding = (part: string) => words.filter((word) => word.parts.includes(part));
   const found = holding(value);
   for (let at = 1; at < value.length; at += 1) {
     const starts = holding(value.slice(0, at));
     const ends = holding(value.slice(at));
-    // One word cannot be both halves.
     const halves = (start: Word, end: Word) =>
-      start !== end && (start.broken || end.continues || apart);
+      start !== end && !oneSource(start, end) && (start.broken || end.continues || apart);
     found.push(
       ...starts.filter((start) => ends.some((end) => halves(start, end))),
       ...ends.filter((end) => starts.some((start) => halves(start, end))),
@@ -230,42 +237,30 @@ function piecesWithShort(words: readonly Word[], value: string, apart: boolean):
   return found.map((word) => word.index);
 }
 
-/** The words of the readings, each as often as in the reading that has it most often. */
-export function wordsRead(readings: ReadonlyArray<ReadonlyArray<readonly string[]>>): string[] {
-  const most = new Map<string, number>();
-  for (const lines of readings) {
-    for (const [word, count] of countsOf(lines.flat())) {
-      most.set(word, Math.max(count, most.get(word) ?? 0));
+/**
+ * Whether the overlay may have put `word` together from words read, over the ends of lines (`segments.ts`), with one of
+ * them that `matches`, as every one does by default.
+ */
+function joinedFrom(
+  word: string,
+  read: ReadonlySet<string>,
+  matches: (part: string) => boolean = () => true,
+): boolean {
+  // At each index: whether the word from there on is made of words read, and then whether one of them matches.
+  const made: Array<boolean | undefined> = [];
+  for (let start = word.length - 1; start >= 0; start -= 1) {
+    const rest = word.slice(start);
+    if (start > 0 && read.has(rest)) made[start] = matches(rest);
+    for (let end = start + 1; end < word.length; end += 1) {
+      const head = `${word.slice(start, end)}-`;
+      const after = made[end];
+      if (after === undefined || !read.has(head)) continue;
+      if (BROKEN.test(head) && GOES_ON.test(word.slice(end))) {
+        made[start] = made[start] === true || after || matches(head);
+      }
     }
   }
-  return [...most].flatMap(([word, count]) => Array<string>(count).fill(word));
-}
-
-/**
- * The words read that are in no piece: neither as they are, nor put together into one over the end of a line as the overlay
- * does it (`segments.ts`).
- */
-function leftOut(read: readonly string[], inPieces: readonly string[]): string[] {
-  const left = countsOf(read);
-  const take = (word: string): boolean => {
-    const count = left.get(word) ?? 0;
-    if (count > 0) left.set(word, count - 1);
-    return count > 0;
-  };
-  /** Takes the words that `word` was put together from, if there are such. */
-  const takeParts = (word: string): boolean => {
-    for (let at = 1; at < word.length; at += 1) {
-      const head = `${word.slice(0, at)}-`;
-      const rest = word.slice(at);
-      if (!BROKEN.test(head) || !GOES_ON.test(rest) || !take(head)) continue;
-      if (take(rest) || takeParts(rest)) return true;
-      left.set(head, left.get(head)! + 1);
-    }
-    return false;
-  };
-  const putTogether = inPieces.filter((word) => !take(word));
-  putTogether.forEach(takeParts);
-  return [...left].flatMap(([word, count]) => Array<string>(count).fill(word));
+  return made[0] === true;
 }
 
 /**
@@ -299,29 +294,57 @@ export function sensitivePieces(
   const plain = values.map(({ value }) => unbroken(value));
   const long = new Set(plain.filter((value) => value.length >= INSIDE_LENGTH));
   const short = new Set(plain.filter((value) => value.length < INSIDE_LENGTH));
-  const extra = leftOut(read, pieces.flatMap(wordsOf));
-  const joined = pieces.map((piece) =>
-    wordsOf(piece)
-      .map(unbroken)
-      .filter((word) => word !== ''),
-  );
-  const counts = countsOf([...joined.flat(), ...extra.map(unbroken).filter((word) => word !== '')]);
-  const holding = new Set(
-    [...long].flatMap((value) => [
-      ...[...counts.keys()].filter((word) => word.includes(value)),
-      ...chainWords(counts, value),
-    ]),
-  );
+  const pieceWords = pieces.flatMap(wordsOf);
+  // The words left out complete a value too, but there is nothing of them to hold back.
+  const extra = beyond(read, pieceWords);
+  // The words of the screen, each as often as it is there: those read, and those of the pieces that are neither read as
+  // they are nor put together from read ones.
+  const readWords = new Set(read);
+  const screen = [
+    ...read,
+    ...beyond(pieceWords, read).filter((word) => !joinedFrom(word, readWords)),
+  ];
+  const counts = countsOf(screen.map(unbroken).filter((word) => word !== ''));
+  const holding = new Set([...long].flatMap((value) => [...chainWords(counts, value)]));
+  const isMadeOfValue = (word: string): boolean => {
+    const whole = unbroken(word);
+    return holding.has(whole) || [...long].some((value) => whole.includes(value));
+  };
   const found = new Set<number>();
   pieces.forEach((text, index) => {
-    if (wordsOf(text).some(isHidden) || joined[index]!.some((word) => holding.has(word)))
-      found.add(index);
+    // A word put together from read ones is held for them too.
+    const held = wordsOf(text).some(
+      (word) =>
+        isHidden(word) ||
+        isMadeOfValue(word) ||
+        joinedFrom(word, readWords, (part) => holding.has(unbroken(part))),
+    );
+    if (held) found.add(index);
   });
   const apart = [...pieces, ...extra].some((text) => LONE_HYPHEN.test(text));
-  // The words left out complete a value too, but there is nothing of them to hold back.
-  const words = shortWords([...pieces, ...extra]);
+  // A word left out keeps the breaks that stand beside it in the reading: its hyphen may be in a piece.
+  const asRead = shortWords([read.join(' ')]);
+  const words = [
+    ...shortWords(pieces),
+    ...shortWords(extra).map((word) => {
+      const seen = asRead.filter((each) => each.text === word.text);
+      return {
+        ...word,
+        index: pieces.length + word.index,
+        broken: seen.some((each) => each.broken),
+        continues: seen.some((each) => each.continues),
+      };
+    }),
+  ];
+  // A word of a piece that was put together and a word left out that it was made of are one occurrence, not two.
+  const madeOf = (one: Word, part: Word): boolean =>
+    one.index < pieces.length &&
+    part.index >= pieces.length &&
+    !readWords.has(one.text) &&
+    joinedFrom(one.text, readWords, (text) => text === part.text);
+  const oneSource = (one: Word, other: Word) => madeOf(one, other) || madeOf(other, one);
   for (const value of short) {
-    for (const index of piecesWithShort(words, value, apart)) {
+    for (const index of piecesWithShort(words, value, apart, oneSource)) {
       if (index < pieces.length) found.add(index);
     }
   }

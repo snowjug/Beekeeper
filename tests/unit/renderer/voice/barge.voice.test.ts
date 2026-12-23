@@ -28,31 +28,48 @@ describe('BargeDetector: a voice over the answer is a cut, after it has held', (
   const share = (values: readonly number[], withinMs: number): number =>
     values.filter((value) => value <= withinMs).length / values.length;
 
-  it('cuts a voice as loud as the echo, or louder, within 600 ms: the share of the runs at each level, with an answer that has no gaps', () => {
-    const table = new Map<number, number[]>();
-    for (const [level, runs] of [
-      [0.25, 100],
-      [0.5, 200],
-      [1, 200],
-      [2, 200],
-    ] as const) {
-      table.set(level, latencies(level, runs, 'run'));
-    }
-    const at = (level: number): number[] => table.get(level) ?? [];
-    // Measured: the share that is cut within 300 ms, 600 ms, 1 s, ever.
-    //   2 x the echo    0.20  0.94  1.00  1.00
-    //   1 x             0.02  0.70  0.97  1.00
-    //   0.5 x (-6 dB)   0.00  0.04  0.08  0.33
-    //   0.25 x (-12 dB) 0.00  0.00  0.00  0.00
-    expect(share(at(2), 600)).toBeGreaterThan(0.88);
-    expect(share(at(2), 1000)).toBeGreaterThan(0.95);
-    expect(share(at(1), 600)).toBeGreaterThan(0.6);
-    expect(share(at(1), 1000)).toBeGreaterThan(0.93);
-    // What it does not find: a voice 6 dB under the echo mostly goes through, and 12 dB under never does.
-    expect(share(at(0.5), 600)).toBeLessThan(0.1);
-    expect(share(at(0.5), Number.MAX_VALUE)).toBeLessThan(0.5);
-    expect(share(at(0.25), Number.MAX_VALUE)).toBe(0);
-  }, 1_800_000);
+  // Measured: the share that is cut within 300 ms, 600 ms, 1 s, ever.
+  //   2 x the echo    0.20  0.94  1.00  1.00
+  //   1 x             0.02  0.70  0.97  1.00
+  //   0.5 x (-6 dB)   0.00  0.04  0.08  0.33
+  //   0.25 x (-12 dB) 0.00  0.00  0.00  0.00
+  // What it does not find: a voice 6 dB under the echo mostly goes through, and 12 dB under never does. A test for each
+  // level: all of them in one took over 30 minutes on a busy machine.
+  type Cut = (withinMs: number) => number;
+  it.each<[number, number, (cut: Cut) => void]>([
+    [
+      2,
+      200,
+      (cut) => {
+        expect(cut(600)).toBeGreaterThan(0.88);
+        expect(cut(1000)).toBeGreaterThan(0.95);
+      },
+    ],
+    [
+      1,
+      200,
+      (cut) => {
+        expect(cut(600)).toBeGreaterThan(0.6);
+        expect(cut(1000)).toBeGreaterThan(0.93);
+      },
+    ],
+    [
+      0.5,
+      200,
+      (cut) => {
+        expect(cut(600)).toBeLessThan(0.1);
+        expect(cut(Number.MAX_VALUE)).toBeLessThan(0.5);
+      },
+    ],
+    [0.25, 100, (cut) => expect(cut(Number.MAX_VALUE)).toBe(0)],
+  ])(
+    'cuts a voice at %s times the echo in the share of %i runs that was measured, with an answer that has no gaps',
+    (level, runs, check) => {
+      const times = latencies(level, runs, 'run');
+      check((withinMs) => share(times, withinMs));
+    },
+    1_800_000,
+  );
 
   it('is slower in an answer that has gaps in it: the pauses are not judged, since nothing is played in them', () => {
     const two = latencies(2, 100, 'words');
