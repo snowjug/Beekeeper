@@ -1,7 +1,16 @@
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
-import { expect, launchApp, pageFor, projectRoot, test } from './fixtures';
+import {
+  expect,
+  lassoAround,
+  launchApp,
+  openCircleWithScreen,
+  pageFor,
+  projectRoot,
+  renderScreen,
+  test,
+} from './fixtures';
 
 // Every settings page and every first-run screen, photographed into ci-out/shots/ for a person to look at, with the
 // text on them kept short: the owner tried Beekeeper and found a wall of English.
@@ -140,6 +149,52 @@ test('the settings pages stay short with every feature switched on', async () =>
   try {
     const page = await openSettings(launched.app);
     expect(await longPerTab(page, 'on')).toEqual({});
+  } finally {
+    await launched.close();
+  }
+});
+
+test('the picture windows are short and photographed', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(shots, { recursive: true });
+  const launched = await launchApp();
+  try {
+    const picture = await renderScreen(launched.app, [
+      { id: 'title', text: 'A picture to work on', x: 120, baseline: 240, size: 64, bold: true },
+    ]);
+    const png = Buffer.from(picture.png, 'base64');
+    await launched.app.evaluate(
+      async (_electron, args) => {
+        const hooks = (
+          globalThis as unknown as {
+            __beekeeper: {
+              features: {
+                studio: {
+                  openImage: (
+                    png: Buffer,
+                    size: { width: number; height: number },
+                    source: string,
+                  ) => Promise<void>;
+                };
+              };
+            };
+          }
+        ).__beekeeper;
+        const data = Buffer.from(args.png, 'base64');
+        await hooks.features.studio.openImage(data, args.size, 'ui');
+      },
+      { png: picture.png, size: { width: png.readUInt32BE(16), height: png.readUInt32BE(20) } },
+    );
+    const studio = await pageFor(launched.app, 'studio');
+    await expect(studio.getByRole('button', { name: /Copy/ }).first()).toBeVisible();
+    expect(await capture(studio, 'studio')).toEqual([]);
+
+    const circle = await openCircleWithScreen(launched.app, picture);
+    const title = picture.boxes['title'];
+    if (!title) throw new Error('missing title box');
+    await lassoAround(circle, title);
+    await expect(circle.getByTestId('circle-selection')).toBeVisible({ timeout: 30_000 });
+    expect(await capture(circle, 'circle')).toEqual([]);
   } finally {
     await launched.close();
   }
