@@ -12,9 +12,10 @@ export class EdgeGlowController {
   private hideTimer: NodeJS.Timeout | null = null;
   private active = false;
   private clickThrough = false;
-  /** Where the glow was shown, and whether it is put aside for a picture of the screen. */
+  /** Where the glow was shown, and whether it is put aside for pictures of the screen, and how many are being taken. */
   private display: Display | null = null;
   private suspended = false;
+  private pictures = 0;
 
   constructor(private readonly windows: WindowManager) {}
 
@@ -73,6 +74,7 @@ export class EdgeGlowController {
 
   /** Takes the glow off for a picture of the screen, to be put back by `resume` if the assistant still listens then. True when it was on the screen. */
   suspend(): boolean {
+    this.pictures += 1;
     const wasOn = this.active;
     const shown = this.hideImmediately();
     this.active = wasOn;
@@ -81,7 +83,8 @@ export class EdgeGlowController {
   }
 
   resume(): void {
-    if (!this.suspended) return;
+    this.pictures = Math.max(0, this.pictures - 1);
+    if (this.pictures > 0 || !this.suspended) return;
     this.suspended = false;
     if (this.active && this.display) this.show(this.display);
   }
