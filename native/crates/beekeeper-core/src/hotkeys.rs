@@ -1,6 +1,8 @@
 //! The global shortcuts as the settings write them ("Ctrl+Shift+Space"): the port of `parseAccelerator` of
 //! `src/shared/hotkeys.ts`.
 
+use crate::text::js_trim;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Modifier {
     Ctrl,
@@ -10,7 +12,12 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    const ORDER: [Modifier; 4] = [Modifier::Ctrl, Modifier::Alt, Modifier::Shift, Modifier::Win];
+    const ORDER: [Modifier; 4] = [
+        Modifier::Ctrl,
+        Modifier::Alt,
+        Modifier::Shift,
+        Modifier::Win,
+    ];
 
     fn named(name: &str) -> Option<Modifier> {
         Some(match name {
@@ -91,7 +98,7 @@ fn key_named(raw: &str) -> Option<String> {
 impl Accelerator {
     /// At least one modifier and exactly one key, or None.
     pub fn parse(input: &str) -> Option<Accelerator> {
-        let parts: Vec<&str> = input.split('+').map(str::trim).collect();
+        let parts: Vec<&str> = input.split('+').map(js_trim).collect();
         if parts.len() < 2 || parts.iter().any(|part| part.is_empty()) {
             return None;
         }
@@ -153,6 +160,9 @@ impl Accelerator {
     pub fn is_typing_combo(&self) -> bool {
         self.modifiers == [Modifier::Shift]
             && self.key.len() == 1
-            && self.key.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && self
+                .key
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
     }
 }

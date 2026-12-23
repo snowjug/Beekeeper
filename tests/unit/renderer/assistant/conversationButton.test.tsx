@@ -33,9 +33,16 @@ function bar(): { toggle: ReturnType<typeof vi.fn> } {
   return { toggle };
 }
 
+/** The controls that are not the microphone are behind "More". */
+function openMore(): void {
+  fireEvent.click(screen.getByRole('button', { name: 'More' }));
+}
+
 describe('the conversation button of the bar', () => {
   it('begins a conversation when it is pressed, and is not pressed in until the voice system says that one is on', () => {
     const { toggle } = bar();
+    expect(screen.queryByRole('button', { name: 'Start a voice conversation' })).toBeNull();
+    openMore();
     const button = screen.getByRole('button', { name: 'Start a voice conversation' });
     expect(button).toHaveAttribute('aria-pressed', 'false');
 
@@ -45,7 +52,7 @@ describe('the conversation button of the bar', () => {
     expect(screen.queryByRole('button', { name: 'End the voice conversation' })).toBeNull();
   });
 
-  it('says that a conversation is on, ends it when it is pressed, and tells in the field how to end it', () => {
+  it('says that a conversation is on, and offers to end it without opening More', () => {
     const { toggle } = bar();
     act(() => useAssistantStore.getState().setConversation(true));
 
@@ -53,31 +60,26 @@ describe('the conversation button of the bar', () => {
     expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'In a conversation: press Esc, or the speaker button, to end it',
+      'Conversation',
     );
 
     fireEvent.click(button);
     expect(toggle).toHaveBeenCalledTimes(1);
   });
 
-  it('invites a spoken stop only while a microphone is open to hear it: nothing listens while an answer is said or worked on', () => {
+  it('says in the field only what is going on', () => {
     bar();
     const placeholder = (): string | null =>
       screen.getByRole('textbox', { name: 'Ask Beekeeper' }).getAttribute('placeholder');
     act(() => useAssistantStore.getState().setConversation(true));
 
-    // The microphone is closed (the answer is spoken, or the next is waited for): a stop that is said is not heard.
-    expect(placeholder()).not.toMatch(/say stop/i);
+    expect(placeholder()).toBe('Conversation');
     act(() => useAssistantStore.getState().setPending(true));
-    expect(placeholder()).not.toMatch(/say stop/i);
+    expect(placeholder()).toBe('Working…');
     act(() => useAssistantStore.getState().setPending(false));
 
     act(() => useAssistantStore.getState().setListening(true));
-    expect(placeholder()).toBe('Listening - say stop to end, or just type');
-
-    // Outside a conversation the field says nothing of a stop, as it did not before.
-    act(() => useAssistantStore.getState().setConversation(false));
-    expect(placeholder()).toBe('Listening - or just type');
+    expect(placeholder()).toBe('Listening');
   });
 
   it('shows a live conversation: its buttons end it and the bar says where the sound goes', () => {
@@ -105,7 +107,7 @@ describe('the conversation button of the bar', () => {
     expect(screen.getByText(/Your voice goes to api\.example\.com\./)).toBeInTheDocument();
     expect(screen.getAllByRole('button', { name: 'Stop listening' }).length).toBeGreaterThan(0);
     const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
-    expect(field).toHaveAttribute('placeholder', 'Live conversation - Esc to end, or just type');
+    expect(field).toHaveAttribute('placeholder', 'Live');
     fireEvent.change(field, { target: { value: 'h' } });
     expect(listen).toHaveBeenCalledTimes(1);
 
@@ -143,14 +145,14 @@ describe('the conversation button of the bar', () => {
     act(() => useAssistantStore.getState().setPending(true));
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'Working on it...',
+      'Working…',
     );
 
     act(() => useAssistantStore.getState().setPending(false));
     act(() => useAssistantStore.getState().setListening(true));
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'Listening - say stop to end, or just type',
+      'Listening',
     );
   });
 });

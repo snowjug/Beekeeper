@@ -10,6 +10,8 @@ import type { DirEntry, SystemFs } from './systemFs';
 import type { InstalledApp } from './types';
 
 export const APP_INDEX_TTL_MS = 10 * 60_000;
+/** How soon a list of packaged apps that could not be read (a slow PC just after sign-in) is asked for again. */
+export const UWP_RETRY_MS = 30_000;
 
 const MAX_SCAN_DEPTH = 6;
 const MAX_SHORTCUTS_PER_ROOT = 4000;
@@ -161,6 +163,7 @@ export class AppIndex {
   private fastReady: Promise<void> | null = null;
   private uwpReady: Promise<void> = Promise.resolve();
   private uwpLoaded = false;
+  private uwpFailed = false;
   private build: Promise<void> | null = null;
   private loadedAt = 0;
   private readonly ttlMs: number;
@@ -198,11 +201,14 @@ export class AppIndex {
   }
 
   private isStale(): boolean {
-    return this.build === null && this.options.now() - this.loadedAt > this.ttlMs;
+    const keep = this.uwpFailed ? Math.min(UWP_RETRY_MS, this.ttlMs) : this.ttlMs;
+    return this.build === null && this.options.now() - this.loadedAt > keep;
   }
 
   private startBuild(): Promise<void> {
     if (this.build !== null) return this.build;
+    // A list of packaged apps that could not be read is waited for again, as on the first time.
+    if (this.uwpFailed) this.uwpLoaded = false;
     const fast = this.scanFast().then((apps) => {
       this.fastApps = apps;
       this.merge();
@@ -245,13 +251,15 @@ export class AppIndex {
     const { runner, logger } = this.options;
     try {
       const data = await runner.run('uwp-apps', {}, { timeoutMs: UWP_LIST_TIMEOUT_MS });
+      this.uwpFailed = false;
       return parseStartApps(data).map(uwpApp);
     } catch (error) {
       logger.warn(
         'Listing Start menu apps failed; packaged apps will not be found',
         failureForLog(error),
       );
-      return [];
+      this.uwpFailed = true;
+      return this.uwpApps;
     }
   }
 }

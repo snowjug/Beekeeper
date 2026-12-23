@@ -45,6 +45,8 @@ export interface StudioSession {
   /** The base colour of the accent and the number of the look that this and `theme` are of (`Appearance`). */
   accent: string;
   appearanceSeq: number;
+  /** The window under the picture can be scroll-captured. */
+  scrollable: boolean;
 }
 
 export type StudioAssistTask = 'text' | 'sensitive';
@@ -125,6 +127,11 @@ export const studioInvokeSchemas = {
     output: out<StudioActionResult>(),
   },
   'studio:pin': { input: sessionPng, output: out<StudioActionResult>() },
+  /** Scrolls the window under the picture; the long picture comes as a new session. */
+  'studio:scroll': {
+    input: z.object({ sessionId: identifier }),
+    output: out<StudioActionResult>(),
+  },
   'studio:wallpaper': { input: sessionPng, output: out<StudioActionResult>() },
   'studio:share': {
     input: sessionPng.extend({ target: z.enum(['file', 'openWith', 'reveal', 'mail']) }),

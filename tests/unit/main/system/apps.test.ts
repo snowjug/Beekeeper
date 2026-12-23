@@ -151,7 +151,8 @@ describe('findApps', () => {
     const { api } = setup({ uwp: never, sleep });
     const matches = await api.findApps('photos');
     expect(matches).toEqual([]);
-    expect(sleep).toHaveBeenCalledWith(6000);
+    // Nothing matches at all, so it is waited for longer than when something does.
+    expect(sleep).toHaveBeenCalledWith(15_000);
   });
 
   it('answers from what is listed by now, without waiting, when asked for that', async () => {
