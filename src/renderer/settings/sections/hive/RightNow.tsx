@@ -310,13 +310,10 @@ export function RightNowGroup({ tasks }: { tasks: readonly LiveTask[] }) {
   return (
     <SettingsGroup
       title="Right now"
-      footer="The checks that Guardian Bee makes of a step are not counted here; Settings > AI has what the month cost in all."
+      more="The checks that Guardian Bee makes of a step are not counted here; Settings > AI has what the month cost in all."
     >
       {task === undefined ? (
-        <SettingRow
-          label="No task is running"
-          description="When you give Beekeeper a task, its bees show here while they work, and the task stays here for a while after it ends."
-        />
+        <SettingRow label="No task is running" description="Bees show here while they work." />
       ) : (
         <div className="flex flex-col gap-3 px-4 py-3">
           {tasks.length > 1 ? (

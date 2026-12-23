@@ -1,4 +1,5 @@
 import { SettingsGroup } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import { modelManifest } from '@shared/models';
 import { LICENSE_URL } from '../../lib/links';
 import { useController } from '../../context';
@@ -16,15 +17,16 @@ export function LicenseCard() {
         </LinkButton>
       }
     >
-      <div
-        data-selectable="true"
-        className="space-y-2 px-4 py-3 text-[12px] leading-[18px] text-fg-muted"
-      >
-        {MIT_EXCERPT.map((paragraph, index) => (
-          <p key={index} className={index === 0 ? 'font-semibold text-fg' : undefined}>
-            {paragraph}
-          </p>
-        ))}
+      <div className="px-4 py-3">
+        <p className="text-[13px] leading-5 font-semibold text-fg">{MIT_EXCERPT[0]}</p>
+        <p className="text-[12px] leading-[18px] text-fg-muted">{MIT_EXCERPT[1]}</p>
+        <More about="the license">
+          <div data-selectable="true" className="space-y-2 text-[12px] leading-[18px]">
+            {MIT_EXCERPT.slice(2).map((paragraph, index) => (
+              <p key={index}>{paragraph}</p>
+            ))}
+          </div>
+        </More>
       </div>
     </SettingsGroup>
   );
@@ -34,7 +36,7 @@ export function ThirdPartyNotices() {
   return (
     <SettingsGroup
       title="Third-party notices"
-      footer={`Plus the ${modelManifest.license}-licensed Vosk speech model, the downloadable Whisper and natural voice models, and other open-source packages listed in the project's package-lock.json. Thank you to every maintainer.`}
+      more={`Plus the ${modelManifest.license}-licensed Vosk speech model, the downloadable Whisper and natural voice models, and other open-source packages listed in the project's package-lock.json. Thank you to every maintainer.`}
     >
       <ul className="divide-y divide-line">
         {THIRD_PARTY_NOTICES.map((notice) => (

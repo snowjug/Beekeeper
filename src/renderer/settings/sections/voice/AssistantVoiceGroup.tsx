@@ -24,10 +24,10 @@ const ENGINES: readonly SegmentedOption<Engine>[] = [
 ];
 
 const ENGINE_TEXT: Record<Engine, string> = {
-  natural: 'On-device and human-sounding, in English and Hindi. Nothing you hear leaves this PC.',
-  system: 'Uses the voices installed in Windows. Works offline.',
-  elevenlabs: 'Optional cloud voice. The text of replies is sent to ElevenLabs.',
-  azure: 'Neural voices from your Azure Speech resource. The text of replies is sent to Azure.',
+  natural: 'Sounds human. Runs on this PC.',
+  system: 'Installed voices. Works offline.',
+  elevenlabs: 'Reply text is sent to ElevenLabs.',
+  azure: 'Reply text is sent to Azure.',
 };
 
 /** What speaks the replies: the engine, its own settings (a card per engine) and spoken replies on/off. */
@@ -44,7 +44,7 @@ export function AssistantVoiceGroup() {
       <SettingsGroup title="Assistant voice">
         <ToggleRow
           label="Spoken replies"
-          description="Beekeeper reads its answers aloud. Press Esc or the hotkey to interrupt."
+          description="Esc stops it."
           checked={voice.ttsEnabled}
           onChange={(on) => setVoice('ttsEnabled', on)}
         />

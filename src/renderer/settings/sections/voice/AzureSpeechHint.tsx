@@ -13,8 +13,7 @@ export function AzureSpeechHint() {
       tone="warning"
       action={<LinkButton onClick={() => controller.navigate('ai')}>Open AI settings</LinkButton>}
     >
-      Azure Speech is not set up yet. Turn it on and add your region and key under AI. Until then
-      Beekeeper keeps using the offline and system voices.
+      Azure Speech is not set up yet. Offline voices are used until then.
     </InlineNotice>
   );
 }

@@ -69,11 +69,7 @@ export function UpdatesSection() {
       <SettingsGroup title="Preferences">
         <ToggleRow
           label="Update automatically"
-          description={
-            portable
-              ? 'Portable builds do not update themselves.'
-              : 'Check in the background and download new versions. You choose when to restart.'
-          }
+          description={portable ? 'Not in the portable build.' : 'You choose when to restart.'}
           checked={updates.autoUpdate}
           disabled={portable}
           onChange={(on) => setUpdates('autoUpdate', on)}
@@ -88,8 +84,7 @@ export function UpdatesSection() {
             </LinkButton>
           }
         >
-          This is the portable build, which does not update itself. Download the newest version from
-          GitHub whenever you want to update.
+          Get new versions from GitHub.
         </InlineNotice>
       ) : null}
     </SectionPage>
