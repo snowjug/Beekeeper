@@ -117,13 +117,14 @@ describe('arranging windows, as the app composes it', () => {
     ).toEqual({ ok: false, reason: 'no-windows' });
   });
 
-  it('is off in a fresh install: the words are understood, and nothing is asked of the PC, not even which window is in front', async () => {
+  it('is off in a fresh install: the words are understood, and nothing is listed or moved; only which window is in front is noted, for "close this window"', async () => {
     const world = composed();
     const service = bar(world);
     world.tools.noteForeground();
     const result = await service.submit('tile my windows', 'text');
     expect(titleOf(result)).toBe('Arranging windows is off');
-    expect(world.placer.foregroundAsked).toBe(0);
+    expect(world.placer.foregroundAsked).toBe(1);
+    expect(world.placer.marks.size).toBe(0);
     expect(world.asked).toEqual({ visible: 0, monitors: 0 });
     expect(world.placer.placed).toEqual([]);
   });

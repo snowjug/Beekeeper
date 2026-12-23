@@ -1,13 +1,14 @@
 /**
- * The media keys (play or pause, stop, next, previous), pressed with SendInput as a keyboard presses them: Windows hands
- * them to the player that has the media session. Loaded at the first press.
+ * What plays: stop, next and previous are pressed as the media keys, with SendInput, which Windows hands to the player that
+ * has the media session. Play and pause ask that session itself (media-session.ps1), as their key only toggles.
  */
+import { isRecord } from './guards';
 import { encodeEvents, INPUT_SIZE, bindWin32Input, type Win32Input } from './inputInjector';
-import { SystemError, type MediaKey, type SystemApi } from './types';
+import type { PowerShellRunner } from './powershell';
+import { SystemError, type MediaAction, type SystemApi } from './types';
 import { loadKoffi, type KoffiLoader } from './win32';
 
-const VIRTUAL_KEY: Readonly<Record<MediaKey, number>> = {
-  'play-pause': 0xb3,
+const VIRTUAL_KEY: Readonly<Record<Exclude<MediaAction, 'play' | 'pause'>, number>> = {
   stop: 0xb2,
   next: 0xb0,
   previous: 0xb1,
@@ -17,24 +18,34 @@ const VIRTUAL_KEY: Readonly<Record<MediaKey, number>> = {
 const KEYEVENTF_EXTENDEDKEY = 0x0001;
 const KEYEVENTF_KEYUP = 0x0002;
 
-export interface MediaKeysOptions {
+export interface MediaOptions {
+  runner: PowerShellRunner;
   /** Default: this machine's. */
   platform?: string;
   /** Default: the real koffi. */
   load?: KoffiLoader;
 }
 
-export function createMediaApi(options: MediaKeysOptions = {}): Pick<SystemApi, 'pressMediaKey'> {
+export function createMediaApi(options: MediaOptions): Pick<SystemApi, 'controlMedia'> {
   let input: Promise<Win32Input> | null = null;
   return {
-    async pressMediaKey(key, signal) {
+    async controlMedia(action, signal) {
       if ((options.platform ?? process.platform) !== 'win32') {
-        throw new SystemError('unsupported', 'Media keys need Windows.');
+        throw new SystemError('unsupported', 'Media controls need Windows.');
+      }
+      signal?.throwIfAborted();
+      if (action === 'play' || action === 'pause') {
+        const reply = await options.runner.run(
+          'media-session',
+          { Action: action },
+          signal === undefined ? {} : { signal },
+        );
+        return isRecord(reply) && reply['done'] === true;
       }
       input ??= (options.load ?? loadKoffi)().then(bindWin32Input);
       const win32 = await input;
       signal?.throwIfAborted();
-      const vk = VIRTUAL_KEY[key];
+      const vk = VIRTUAL_KEY[action];
       const events = [
         { vk, scan: 0, flags: KEYEVENTF_EXTENDEDKEY },
         { vk, scan: 0, flags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP },
@@ -42,6 +53,7 @@ export function createMediaApi(options: MediaKeysOptions = {}): Pick<SystemApi, 
       if (win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE) < events.length) {
         throw new SystemError('failed', 'Windows did not take the key.');
       }
+      return true;
     },
   };
 }

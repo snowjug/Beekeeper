@@ -185,7 +185,14 @@ export interface WindowKeeper {
 }
 
 export type ControlRefusal =
-  'read-only' | 'stopped' | 'cannot-look' | 'gone-window' | 'own-window' | 'no-window' | 'refused';
+  | 'read-only'
+  | 'stopped'
+  | 'cannot-look'
+  | 'unknown-window'
+  | 'gone-window'
+  | 'own-window'
+  | 'no-window'
+  | 'refused';
 
 /** What came of closing a window or bringing one to the front, told by the name of its program. */
 export type ControlOutcome = { ok: true; app: string } | { ok: false; reason: ControlRefusal };
@@ -286,18 +293,24 @@ const keptFrom = (mayTouch: MayTouch | undefined, window: ProbedWindow | undefin
   !mayTouch({ app: window.app, title: window.title, titleCut: window.titleCut });
 
 /**
- * Whether a word that a person said is the name of a program, by the looser words: it is its name (without ".exe"), or, from three letters on, begins or ends it ("word" for winword.exe, "edge" for msedge.exe) or
- * is in the title of its window, or, from four letters on, is in it. Two letters are only ever the whole name: they would be in too many.
+ * Whether a word that a person said is the name of the program of a window, by the looser words: it is its name (without ".exe"), or, from three letters on, begins or ends it ("word" for winword.exe, "edge" for msedge.exe),
+ * or, from four letters on, is in it. Two letters are only ever the whole name: they would be in too many.
  */
-function named(name: string, window: ProbedWindow): boolean {
+function namesProgram(name: string, window: ProbedWindow): boolean {
   const wanted = squashed(programName(name));
   const app = squashed(programName(window.app ?? ''));
   if (wanted === '' || app === '') return false;
   if (app === wanted) return true;
   if (wanted.length < 3) return false;
   if (app.startsWith(wanted) || app.endsWith(wanted)) return true;
-  if (wanted.length >= 4 && app.includes(wanted)) return true;
-  return squashed(window.title).includes(wanted);
+  return wanted.length >= 4 && app.includes(wanted);
+}
+
+/** Whether the word names the program (`namesProgram`), or, from three letters on, is in the title of its window. */
+function named(name: string, window: ProbedWindow): boolean {
+  if (namesProgram(name, window)) return true;
+  const wanted = squashed(programName(name));
+  return wanted.length >= 3 && window.app !== null && squashed(window.title).includes(wanted);
 }
 
 /**
@@ -484,68 +497,77 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
 
   async function closeThis(signal: AbortSignal): Promise<ControlOutcome> {
     if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+    // Only the window that had the keys when the bar was opened: nothing else is taken for it.
+    if (noted === null || deps.now() - noted.at > NOTE_LIFETIME_MS) {
+      return { ok: false, reason: 'unknown-window' };
+    }
+    const { key } = noted;
     const listed = await deps.probe.visible(signal);
     if (signal.aborted) return { ok: false, reason: 'stopped' };
     if (listed === null) return { ok: false, reason: 'cannot-look' };
-    const remembered =
-      noted !== null && deps.now() - noted.at <= NOTE_LIFETIME_MS ? noted.key : null;
-    // Nothing is noted while arranging is off (the window in front is not asked for then): "this window" is the one on top of those that are not always on top, as the bar itself is.
-    const found =
-      remembered === null
-        ? listed.find(
-            (window) =>
-              window.topmost !== true &&
-              window.clickThrough !== true &&
-              (window.own || arrangeable(window, deps.selfPid)),
-          )
-        : listed.find((window) => window.id === remembered.id && window.pid === remembered.pid);
-    // A window that was noted and is gone is not replaced by another one.
-    if (remembered !== null && (found === undefined || !deps.placer.isThere(remembered))) {
+    const found = listed.find((window) => window.id === key.id && window.pid === key.pid);
+    if (found === undefined || !deps.placer.isThere(key))
       return { ok: false, reason: 'gone-window' };
-    }
-    if (found === undefined) return { ok: false, reason: 'no-window' };
     if (found.own) return { ok: false, reason: 'own-window' };
-    if (!arrangeable(found, deps.selfPid)) return { ok: false, reason: 'no-window' };
+    // Always on top or not, as it had the keys; never the desktop or the taskbar.
+    if (!arrangeable({ ...found, topmost: false }, deps.selfPid)) {
+      return { ok: false, reason: 'no-window' };
+    }
     // Read-only mode may have been switched on while the windows were looked at.
     if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
-    return deps.placer.close(remembered ?? { id: found.id, pid: found.pid })
+    return deps.placer.close(key)
       ? { ok: true, app: programName(found.app ?? 'it') }
       : { ok: false, reason: 'refused' };
   }
 
+  /** The first window that fits, of those on the screen or else of those that are minimized, for each way of fitting in turn. */
+  async function pickToSwitchTo(
+    fits: readonly ((window: ProbedWindow) => boolean)[],
+    shown: readonly ProbedWindow[],
+    away: readonly ProbedWindow[],
+  ): Promise<{ window: ProbedWindow; minimized: boolean } | undefined> {
+    for (const fit of fits) {
+      const visible = shown.find(fit);
+      if (visible !== undefined) return { window: visible, minimized: false };
+      for (const window of away.filter(fit)) {
+        // One that its program hides (in the tray) or that is on another desktop is not minimized, and is left there.
+        const standing = await deps.placer.read({ id: window.id, pid: window.pid });
+        if (standing?.state === 'minimized') return { window, minimized: true };
+      }
+    }
+    return undefined;
+  }
+
   async function switchTo(name: string, signal: AbortSignal): Promise<ControlOutcome> {
+    if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
     const listed = await deps.probe.visible(signal);
     if (signal.aborted) return { ok: false, reason: 'stopped' };
     if (listed === null) return { ok: false, reason: 'cannot-look' };
+    const away = (await deps.probe.notShown?.(signal)) ?? [];
     const known = knownPrograms(name);
-    let found = findNamed(
-      name,
+    // A program's own name before the words of a title: "notepad" is the minimized Notepad, not a page about it.
+    const picked = await pickToSwitchTo(
+      [
+        (window) => known.some((program) => sameProgram(program, window.app)),
+        (window) => namesProgram(name, window),
+        (window) => named(name, window),
+      ],
       listed.filter((window) => arrangeable(window, deps.selfPid)),
-      false,
-      known,
+      away.filter((window) => !window.own && window.app !== null && window.title.trim() !== ''),
     );
-    if (found === undefined) {
-      // A window that was minimized is not on the screen: it is brought back first.
-      const away = (await deps.probe.notShown?.(signal)) ?? [];
-      const put = findNamed(
-        name,
-        away.filter((window) => !window.own && window.app !== null && window.title.trim() !== ''),
-        false,
-        known,
-      );
-      if (put !== undefined) {
-        const key = { id: put.id, pid: put.pid };
-        if ((await deps.placer.read(key))?.state === 'minimized') {
-          await deps.placer.place(key, { state: 'restore' }, signal);
-          found = put;
-        }
-      }
-    }
     if (signal.aborted) return { ok: false, reason: 'stopped' };
-    if (found === undefined) return { ok: false, reason: 'no-window' };
-    const front = (await deps.probe.activate?.(found, signal)) ?? false;
+    if (picked === undefined) return { ok: false, reason: 'no-window' };
+    // Read-only mode may have been switched on while the windows were looked for.
+    if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+    const { window, minimized } = picked;
+    if (minimized) {
+      await deps.placer.place({ id: window.id, pid: window.pid }, { state: 'unminimize' }, signal);
+      if (signal.aborted) return { ok: false, reason: 'stopped' };
+      if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+    }
+    const front = (await deps.probe.activate?.(window, signal)) ?? false;
     return front
-      ? { ok: true, app: programName(found.app ?? name) }
+      ? { ok: true, app: programName(window.app ?? name) }
       : { ok: false, reason: 'refused' };
   }
 
@@ -984,12 +1006,13 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
 
     noteForeground() {
       try {
-        if (!policyNow().enabled) return;
+        const { enabled } = policyNow();
         const key = deps.placer.foregroundNow();
         forgetNoted();
-        // Marked at once: "this window" is the window that was in front, and not a new one that is given its handle later.
+        // "This window" is the window that has the keys now, before the bar takes them; its handle and process are all that is noted, as "close this window" needs no switch. While arranging is on it is
+        // marked at once, so that a new window that is given its handle later is not taken for it.
         if (key !== null && key.pid !== deps.selfPid) {
-          noted = { key: deps.placer.mark(key), at: deps.now() };
+          noted = { key: enabled ? deps.placer.mark(key) : key, at: deps.now() };
         }
       } catch (error) {
         forgetNoted();

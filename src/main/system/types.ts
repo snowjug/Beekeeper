@@ -146,13 +146,16 @@ export interface ScreenshotResult {
  */
 export type LastLook = (changedAlready: boolean) => void;
 
-/** The media keys of a keyboard, which Windows gives to the player that has the media session. */
-export type MediaKey = 'play-pause' | 'stop' | 'next' | 'previous';
+/** What can be asked of what plays. */
+export type MediaAction = 'play' | 'pause' | 'stop' | 'next' | 'previous';
 
 export interface SystemApi {
   // --- media ------------------------------------------------------------------
-  /** Presses a media key, as on a keyboard: which player takes it is Windows' to say, and nothing is told of it. */
-  pressMediaKey(key: MediaKey, signal?: AbortSignal): Promise<void>;
+  /**
+   * Plays, pauses, stops or skips what has the media session of Windows. False: nothing was there to play or pause (stop,
+   * next and previous are keys, which tell nothing).
+   */
+  controlMedia(action: MediaAction, signal?: AbortSignal): Promise<boolean>;
 
   // --- apps -----------------------------------------------------------------
   /**

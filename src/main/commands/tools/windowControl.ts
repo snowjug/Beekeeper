@@ -16,6 +16,7 @@ const REFUSED: Readonly<Record<ControlRefusal, string>> = {
   'read-only': 'Read-only mode is on.',
   stopped: 'Stopped.',
   'cannot-look': 'I cannot see your windows.',
+  'unknown-window': 'I do not know which window.',
   'gone-window': 'That window is gone.',
   'own-window': 'That window is mine.',
   'no-window': 'No window to do that to.',
