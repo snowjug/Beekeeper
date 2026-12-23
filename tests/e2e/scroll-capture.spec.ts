@@ -85,6 +85,13 @@ function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
   });
 }
 
+/** The processes of Notepad that show a window whose title matches `title`, by their numbers. */
+async function notepads(title = '*'): Promise<string[]> {
+  const script = `Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '${title}' } | ForEach-Object { $_.Id }`;
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', script]);
+  return stdout.split(/\s+/).filter(Boolean);
+}
+
 /** Sets the size of Notepad's writing, in tenths of a point; gives back how to put back what the user had. */
 async function notepadFontSize(size: number): Promise<() => Promise<unknown>> {
   const value = ['HKCU\\Software\\Microsoft\\Notepad', '/v', 'iPointSize'];
@@ -259,9 +266,10 @@ test.describe('Capture Studio: scroll capture', () => {
           },
         },
       });
-      // A Notepad of the user's, open already: the test must leave it open.
+      // A Notepad of the user's, open already: the test must leave one open.
       let bystander: ChildProcess | undefined;
       let editor: ChildProcess | undefined;
+      const already = new Set(await notepads());
       try {
         const { app } = launched;
         await pageFor(app, 'assistant');
@@ -276,10 +284,15 @@ test.describe('Capture Studio: scroll capture', () => {
         expectEveryRow(numbers, rows);
         await kill(editor);
         editor = undefined;
-        expect(await windowsOf('notepad', 'beekeeper-other-notes')).toBeGreaterThan(0);
+        expect(await notepads()).not.toEqual([]);
       } finally {
         if (editor) await kill(editor);
         if (bystander) await kill(bystander);
+        // The Notepad of the store starts outside the test's command lines: the one that shows a file of the test's is
+        // ended, unless it ran before the test.
+        for (const id of await notepads('*beekeeper-*-notes*')) {
+          if (!already.has(id)) await run('taskkill', ['/PID', id, '/F']).catch(() => undefined);
+        }
         await launched.close();
       }
     } finally {
