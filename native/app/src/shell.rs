@@ -137,7 +137,7 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         ASSISTANT,
         WebviewUrl::App("assistant/index.html".into()),
@@ -157,7 +157,11 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .build()
+    .build()?;
+    // Else Windows 11 draws a box around the see-through window.
+    #[cfg(windows)]
+    beekeeper_platform::borderless(window.hwnd()?.0 as isize);
+    Ok(window)
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.

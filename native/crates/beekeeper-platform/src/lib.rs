@@ -19,6 +19,8 @@ use std::path::PathBuf;
 use beekeeper_core::actions::{Battery, ErrorKind, Platform, SystemError, Volume};
 
 pub use clipboard::copy_text;
+#[cfg(windows)]
+pub use windows::borderless;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
