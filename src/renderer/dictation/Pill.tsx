@@ -7,7 +7,7 @@ import { Waveform } from '@renderer/components/Waveform';
 import { spring } from '@renderer/motion/tokens';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import type { DictationPhase } from '@shared/ipc/types';
-import { describePill, languageBadge, languageName } from './copy';
+import { describePill, hintFor, languageBadge, languageName } from './copy';
 import { usePillStore } from './store';
 
 export interface PillController {
@@ -21,11 +21,13 @@ export interface PillController {
 interface LeadProps {
   phase: DictationPhase;
   levelRef: MutableRefObject<number>;
+  /** The tooltip of the microphone. */
+  hint: string;
   onFinish: () => void;
 }
 
 /** The round control on the left: the live microphone while listening, then the outcome. */
-function Lead({ phase, levelRef, onFinish }: LeadProps) {
+function Lead({ phase, levelRef, hint, onFinish }: LeadProps) {
   const base = 'grid h-10 w-10 shrink-0 place-items-center rounded-full';
   switch (phase) {
     case 'listening':
@@ -33,7 +35,7 @@ function Lead({ phase, levelRef, onFinish }: LeadProps) {
         <button
           type="button"
           aria-label="Finish dictation"
-          title="Finish and type what I said"
+          title={hint}
           onClick={onFinish}
           className={`${base} border border-accent bg-raised transition-colors duration-[var(--bk-dur-fast)] hover:bg-raised-hover`}
         >
@@ -107,6 +109,7 @@ export function Pill({ controller }: { controller: PillController }) {
               <Lead
                 phase={state.phase}
                 levelRef={controller.levelRef}
+                hint={hintFor(state.hotkey)}
                 onFinish={() => controller.finishNow()}
               />
               <div className="min-w-0 flex-1">
@@ -124,7 +127,7 @@ export function Pill({ controller }: { controller: PillController }) {
                       <Waveform levelRef={controller.levelRef} active height={22} bars={14} />
                     </div>
                   ) : null}
-                  {listening ? (
+                  {listening && state.language !== 'auto' ? (
                     // The tint lies on an opaque fill of its own, so the text holds 4.5:1 whatever the accent is.
                     <span className="shrink-0 rounded-full bg-surface-solid">
                       <span
