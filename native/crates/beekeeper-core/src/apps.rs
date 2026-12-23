@@ -9,7 +9,9 @@ use fancy_regex::Regex;
 use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 use serde::{Deserialize, Serialize};
 
-use crate::commands::words::{levenshtein, match_phrase, similarity, strip_articles, typo_budget};
+use crate::commands::words::{
+    levenshtein, match_phrase, reads_exactly, similarity, strip_articles, typo_budget,
+};
 
 /// Matches below this score are noise and never returned.
 pub const MIN_APP_SCORE: f64 = 0.5;
@@ -64,6 +66,9 @@ pub struct AppMatch {
 pub(crate) struct Alias {
     display: String,
     phrases: Vec<String>,
+    /// What a recognizer writes for the name ("crow"): good for opening, not for closing what was said aloud.
+    #[serde(default)]
+    mishearings: Vec<String>,
     pub(crate) names: Vec<String>,
     #[serde(default)]
     pub(crate) processes: Vec<String>,
@@ -184,13 +189,15 @@ pub fn query_variants(raw: &str) -> Vec<String> {
     variants
 }
 
-/// Aliases whose spoken phrase is the variant, or nearly (for phrases of 5+ letters); true when exactly.
-pub(crate) fn match_aliases(variants: &[String]) -> Vec<(&'static Alias, bool)> {
+/// Aliases whose spoken phrase is the variant, or nearly (for phrases of 5+ letters); true when exactly. `mishearings`:
+/// also the words that a recognizer writes for a name.
+pub(crate) fn match_aliases(variants: &[String], mishearings: bool) -> Vec<(&'static Alias, bool)> {
     ALIASES
         .iter()
         .filter_map(|alias| {
             let mut best = None;
-            for phrase in &alias.phrases {
+            let misheard = alias.mishearings.iter().filter(|_| mishearings);
+            for phrase in alias.phrases.iter().chain(misheard) {
                 for variant in variants {
                     if variant == phrase {
                         best = Some(true);
@@ -207,10 +214,11 @@ pub(crate) fn match_aliases(variants: &[String]) -> Vec<(&'static Alias, bool)> 
         .collect()
 }
 
-/// The name of an app as it is said back: "vs code" -> "Visual Studio Code", "foo bar" -> "Foo Bar".
+/// The name of an app as it is said back: "vs code" -> "Visual Studio Code", "foo bar" -> "Foo Bar". What was said aloud
+/// is not called by a name that it is only like.
 pub fn display_name(query: &str) -> String {
     let variants = query_variants(query);
-    if let Some((alias, _)) = match_aliases(&variants).first() {
+    if let Some((alias, _)) = match_aliases(&variants, !reads_exactly()).first() {
         return alias.display.clone();
     }
     let Some(first) = variants.first() else {
@@ -231,7 +239,7 @@ pub fn display_name(query: &str) -> String {
 
 /// Whether the name is one that an app of the alias table is called by, or nearly.
 pub fn is_known_app(query: &str) -> bool {
-    !match_aliases(&query_variants(query)).is_empty()
+    !match_aliases(&query_variants(query), true).is_empty()
 }
 
 fn length(text: &str) -> f64 {
@@ -298,7 +306,7 @@ pub fn rank_apps(query: &str, apps: &[InstalledApp], limit: usize) -> Vec<AppMat
     if variants.is_empty() {
         return Vec::new();
     }
-    let hits = match_aliases(&variants);
+    let hits = match_aliases(&variants, true);
     let score = |app: &InstalledApp| {
         let said = variants
             .iter()

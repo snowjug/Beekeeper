@@ -116,11 +116,13 @@
     "phrases": [
       "chrome",
       "google chrome",
+      "chrome browser"
+    ],
+    "mishearings": [
       "crome",
       "chrom",
       "krome",
-      "crow",
-      "chrome browser"
+      "crow"
     ],
     "names": [
       "google chrome",
@@ -150,7 +152,9 @@
     "phrases": [
       "teams",
       "microsoft teams",
-      "ms teams",
+      "ms teams"
+    ],
+    "mishearings": [
       "team",
       "tims"
     ],
@@ -184,7 +188,9 @@
     "display": "Spotify",
     "phrases": [
       "spotify",
-      "spotify music",
+      "spotify music"
+    ],
+    "mishearings": [
       "spotty fi",
       "spot a fi",
       "spotifi"
