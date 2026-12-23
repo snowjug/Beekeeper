@@ -96,9 +96,7 @@ export function WorkflowHistory({
       {history.state === 'ready' && history.runs.length === 0 ? (
         <div ref={emptyRef} tabIndex={-1} className="outline-none">
           <InlineNotice>
-            {history.enabled
-              ? 'No run is kept yet. When a workflow has run, it is listed here: which one, how it ended, how long it took and how many of its steps went well.'
-              : 'The history is off, so no run is kept. Turn it on above to keep the runs that follow.'}
+            {history.enabled ? 'No run is kept yet.' : 'The history is off, so no run is kept.'}
           </InlineNotice>
         </div>
       ) : null}
