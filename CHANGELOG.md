@@ -10,7 +10,7 @@ All notable changes to Beekeeper are documented here. The format follows
 
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
-  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, never run on Windows.
+  `docs/WINDOWS-VERIFICATION.md`; unit-tested with fakes, and an end-to-end check of the built app passes on a Windows runner; not tried by hand.
 - **The Developer Bee can run your project's test command (AG-07c).** Type a **Test command** in Settings > AI (empty, so off): a task may then ask to run it, and each time a window of Windows shows the folder,
   the command as written and the files the task changed. It runs in a job object that ends everything it started when it ends, on Stop, when read-only mode is switched on or after 5 minutes; variables that carry keys
   or passwords are not given to it, and the end of what it writes is read as data of your project. It is not a sandbox: the command and your code run with your rights. Unit-tested; its Windows checks run on a
@@ -51,16 +51,16 @@ All notable changes to Beekeeper are documented here. The format follows
   internet. The note that the planning model writes for a bee is its own words and is not checked against what the bees found, so words of your project can reach such a bee that way. Git and a
   terminal are not built. Unit-tested against a fake disk; never run on Windows.
 - **Command palette (TO-01, off by default).** Settings > Tools, **Suggest matches as you type**: while you type in the bar, commands, pages of Settings, your apps and your workspaces (and, with **Also suggest file
-  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes, with
-  an end-to-end test; never run on Windows.
+  names**, your files) are listed over the field. The arrow keys choose one and Enter runs it; with none chosen, Enter sends what you typed, as before. Nothing you type is kept or sent. Unit-tested against fakes; its
+  end-to-end test passes on a Windows runner; not tried by hand.
 - **Search everything (TO-19, off by default).** "search everything for budget", "find the lease everywhere": one search of the places you switch on in Settings > Tools > Search everything (file names, notes,
   reminders and timers, what you asked before, apps, workspaces), with a button that searches the clipboard history. "open 2" opens a file of the list. Nothing is indexed or kept, nothing leaves the PC, the card is not
-  copied by "copy that", and tasks cannot use it. Unit-tested against fakes; never run on Windows.
+  copied by "copy that", and tasks cannot use it. Unit-tested against fakes; an end-to-end check passes on a Windows runner; not tried by hand.
 - **Summaries of documents (TO-13, off by default).** Settings > Tools, **Summarize documents**: "summarize budget.docx", "give me a summary of the report in my downloads", "tl;dr notes.md", or after a search "summarize 2".
   The bar finds the document by name in your Documents, Desktop, Downloads and Pictures folders (several fits are offered to choose from), reads Word, PowerPoint, OpenDocument, web page and text files, hides the
   passwords, card numbers, keys and ID numbers it can tell, and asks a model on this PC with no tools to use. A model in the cloud is given the words only with **Let a cloud model read what you ask about** on (off),
   "Keep questions on this PC" off, and your yes to a question that names the document, the model and how much; a list of passwords never goes there. The summary's links cannot be opened, it is not copied by "copy
-  that" and not kept in the history. PDF and Excel files are not read yet, and tasks cannot use it. Unit-tested against fakes; never run on Windows.
+  that" and not kept in the history. PDF and Excel files are not read yet, and tasks cannot use it. Unit-tested against fakes; the Windows check of finding and reading documents passes on a runner; not tried by hand.
 - **Rewriting and translating what you copied (TO-05, off by default).** Settings > Tools, **Rewrite and translate what I copied**: "summarize my clipboard", "make what I copied more polite", "fix the grammar of
   my clipboard", "translate my clipboard into Hindi", or an item of the clipboard history by its number ("translate clipboard item 2 into French"). The copy is read only when you ask, never one that a password
   manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
@@ -75,7 +75,7 @@ All notable changes to Beekeeper are documented here. The format follows
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
   good (a fixed drive of this PC only). By default only copies that are named as copies ("(2)", "- Copy") or lie next to the kept file are offered; "remove all duplicate files in downloads" includes the rest.
   Programs, projects, games, saved web pages, links, hidden, system and cloud-only files and names that Windows would read as another are left alone. "Undo" afterwards points to the Recycle Bin. There is no tool for
-  tasks. Never run on Windows.
+  tasks. Its Windows check passes on a runner; not tried by hand.
 
 - **The program you were in, told to tasks (VI-12, off by default).** A switch in Settings > AI > Using the screen, **Tell tasks which program you were in**: when the bar is opened, Beekeeper notes which program
   had the keys, and the model that plans a task is told its name from a short list of common programs ("Notepad", "Google Chrome", "File Explorer"), never a window's title or anything in it. It needs **Let tasks use
@@ -427,7 +427,7 @@ All notable changes to Beekeeper are documented here. The format follows
   (a document, a picture, sound or video: never a program) and "show 3 in explorer" shows it, or a folder, in File Explorer. It reads names, sizes and
   dates only, builds no index and keeps nothing; the folders are those that tasks may already look in, and a place that Guardian protects, a link, or
   what Windows keeps out of sight is never listed. A task of the Queen has the same search as the tool `search_files`, which asks Guardian in words that
-  the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk, never run on Windows: see
+  the code writes from the request. Search by what is inside a file is not built. Built and tested with a simulated disk; its Windows check passes on a runner; not tried by hand: see
   TO-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **Sort the files of a folder after a preview, and put them back (Settings > Tools > Organize files and folders, off until you turn it on).** Say or type "organize my downloads by
   type" (or "by month", "by type and month", "tidy up my desktop"; "organize my files" asks which folder). Beekeeper looks at the files that are directly in Documents, Desktop,
@@ -439,16 +439,16 @@ All notable changes to Beekeeper are documented here. The format follows
   moved, and when either cannot be written nothing is moved. The emergency stop and read-only mode end a sorting between two files. It keeps its own record and not the list of
   Settings > Guardian > Changes you can undo. Not built: watching a folder.
   Built and tested with a simulated disk; the parts that are Windows' own (the hidden attribute, a move that never replaces, a junction) have checks in
-  `tests/windows/tools/fileChanges.windows.test.ts`, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+  `tests/windows/tools/fileChanges.windows.test.ts`, which pass on a Windows runner, as does an end-to-end check of the built app; not tried by hand: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **Beekeeper suggests how to sort a folder.** "How should I organize my downloads?" (or "suggest a way to sort my pictures") looks once at the files that a sorting would move and says which way it suggests and why:
   your rules when they place some of the files, months when most files are of one kind, both kinds and months when there are many files of several kinds over many months, kinds otherwise, and nothing when every way
   would put all of them into one folder. The card lists what each way would make, and a button for each asks for that sorting with the same preview and the same yes as any other. The rules are code, no model is used
-  and nothing leaves the PC; nothing is changed by asking, so read-only mode lets it through. Built and tested with a simulated disk, never run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
+  and nothing leaves the PC; nothing is changed by asking, so read-only mode lets it through. Built and tested with a simulated disk; the sorting's Windows check passes on a runner, the suggestion has not been run on Windows: see TO-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rules for sorting Downloads (Settings > Tools > Rules for Downloads).** Write up to twenty rules: a folder of Downloads, and the kinds of file (pdf, docx) or the words in the name (invoice, receipt) of the files that go to it,
   or both. "Organize my downloads" now sorts by them: a file that fits a rule goes to the folder of the first rule that it fits (rules are tried in the order of the list, which the arrows change), and every other file goes by its
   kind, after the same preview and the same yes as any sorting; "by my rules" says it, "by type" or "by month" leaves the rules out, and with no rule nothing changes. A rule can only name one folder inside Downloads (no path, no
   name that Windows would refuse), a rule that says nothing of the files is refused, and "undo" puts the files back like any other sorting. The rules are in `settings.json` on this PC. Not built: sorting a file as it arrives,
-  rules by size or date, rules for other folders. Built and tested with a simulated disk and page, never run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
+  rules by size or date, rules for other folders. Built and tested with a simulated disk and page; sorting by rules passes its Windows check on a runner, the page has not been run on Windows: see TO-09 in `docs/WINDOWS-VERIFICATION.md`.
 - **Rename many files at once after a preview, and put the old names back (Settings > Tools > Organize files and folders).** Say or type "rename the photos in my pictures folder: replace "IMG" with "Holiday"", "rename my
   files in downloads to lowercase", "rename my pdfs in documents by adding "2026-" at the start" or "add "2026-" to the start of the names of my files in documents". The steps are a closed set: replace
   a text, take a text out, put a text at the start or at the end (before the extension), number the files (from a number you choose, with the digits you choose, by name or by date, with a name or without), small, capital
@@ -457,8 +457,8 @@ All notable changes to Beekeeper are documented here. The format follows
   and a name is not taken from a file that is renamed too), and what Windows keeps out of sight, a file that is only in the cloud, one that is still downloading or changed a moment ago, a link, a folder and a file with more than
   one name stay as they are. "Undo the renaming" (or a bare "undo" right after one) gives every file that is still named as it was left its old name; words about a sorting do not put back a renaming, nor the other way round. What is
   about to be done is written to the audit log (numbers and the name of the folder, never a file name) and to the record of the undo before the first file is renamed. A request that begins with "rename", is about many files and is not
-  understood says what was not, and is not given to the assistant. Not built: renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk, never run on
-  Windows (a rename that only changes the case of the letters is believed to work and is checked by hand): see TO-07 in `docs/WINDOWS-VERIFICATION.md`.
+  understood says what was not, and is not given to the assistant. Not built: renaming by a pattern, renaming one file, changing an extension. Built and tested with a simulated disk; its Windows check, a rename
+  that only changes the case of the letters included, passes on a runner; not tried by hand: see TO-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **A task can sort and rename files too, but only after you say yes (the same switch: Settings > Tools > Organize files and folders).** The Queen has three tools for it. `plan_organize_files` and `plan_rename_files`
   look at the files that lie directly in Documents, Desktop, Downloads or Pictures (Guardian's permission to read files, asked as for any look) and make a plan: they change nothing, and give the task a plan number, how many
   files would go where, a few of the names and what would be left; sorting can also go by the rules for Downloads. `apply_file_plan` does a plan that the same task made, once and within ten minutes, after Guardian has
@@ -466,8 +466,8 @@ All notable changes to Beekeeper are documented here. The format follows
   no file name. They are the same engine as the bar's sorting and renaming, so everything that holds there holds here: nothing is replaced, copied or deleted, a file that changed since the look stays where it is, the
   record of the undo is written first ("undo the sorting" or "undo the renaming" puts the files back), and the emergency stop, read-only mode and the switch are asked again before each file. Only the Queen has
   them, no other bee, and a task cannot do the plan of another task. Making a plan tells the model that plans the task the names of the folders and the first names of the files, before you are asked, so with a model in the
-  cloud those names leave the PC. Not built: a task that suggests a way to sort. Built and tested with the real Queen, Guardian and engine over a simulated disk, never run on Windows:
-  see TO-06 and TO-07 in `docs/WINDOWS-VERIFICATION.md`.
+  cloud those names leave the PC. Not built: a task that suggests a way to sort. Built and tested with the real Queen, Guardian and engine over a simulated disk; the engine's Windows check passes on a runner, a task
+  has not been run on Windows: see TO-06 and TO-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **A new page, Settings > Tools, for the everyday tools of this PC** (two switches so far, one for looking for files and one for sorting them; each tool has its own, and every one is off), and a
   seam in the Queen for families of tools, which lets other parts of Beekeeper add theirs without touching her own list.
 - **A permission for what runs on this PC (Settings > Guardian).** A task that looks at the programs that run, the startup items, the services,
@@ -1047,8 +1047,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   lowercase" doing nothing and saying that the file "changed since the preview". The call is still tried first; when it is answered so, the file goes to a name of its own in its folder (`.beekeeper-case-`, eight hex
   digits made from where the file is, and its ending) and from there to the new letters, the last word is asked before each call, and the file is put back under the name that it had when the second call is not made
   (tried again after a moment when a program has it). When it cannot be put back either, the card says where it is, and "undo" puts it back, as it does after the PC lost power between the two calls. The undo of such a
-  rename no longer takes a file that was changed since for one that is back under its old name, and a try that renamed nothing no longer pushes the oldest change out of the twenty that the record keeps. None of this was
-  seen on Windows: the check is in `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4).
+  rename no longer takes a file that was changed since for one that is back under its old name, and a try that renamed nothing no longer pushes the oldest change out of the twenty that the record keeps. None of this had
+  been seen on Windows when it was written: the check is in `docs/WINDOWS-VERIFICATION.md` (TO-07, step 4), and the rename to lowercase has since passed it on a Windows runner.
 - **Review fixes: a No turns Automatic thinking to the careful models, what a private session left to undo stays forgotten when another one begins, a call that a model names `check` is counted, and no bee begins
   after the time of the task is spent.** On **Automatic** (Settings > AI > Tasks with several steps > Thinking) a step that you said No to made the rest of the task careful only when the model asked for exactly that again,
   though the settings text said it did at once: it does at once now. A step that began in a private session and was answered in the next one (you were asked in the first, and the session ended and another began
