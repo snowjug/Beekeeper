@@ -1646,6 +1646,8 @@ describe('a request for the Queen', () => {
     // c-sec 145742, c-adv 150053.
     'email the search report from documents/photos',
     'read the files in the folder "desktop/mobile apps" about acquisition-917',
+    // c-cor 152805.
+    'read the difference report in documents/photos about acquisition-917',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2220,6 +2222,10 @@ describe('a request for the Queen', () => {
     'show the difference in documents/photos of the two contracts',
     'read the files in the folder "desktop/mobile apps" about acquisition-917',
     'read the search results in documents/photos about acquisition-917',
+    // c-cor 152805: "difference" in a name, and a question after a literal's path.
+    'read the difference report in documents/photos about acquisition-917',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x; is the acquisition-917 price in documents/photos above 100?'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x is the acquisition-917 price in documents/photos above 100'",
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2360,6 +2366,8 @@ describe('a request for the Queen', () => {
     // Talk of a pair just before it is no folder.
     'show me the difference between music/videos',
     'show me how to organize music/videos',
+    // c-cor 152805 F3: a verb in a folder's name asks nothing.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\how to read files\\data.csv'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
