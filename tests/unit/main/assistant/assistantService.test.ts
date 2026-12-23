@@ -2778,9 +2778,7 @@ describe('a request for the Queen', () => {
       const result = await service.submit('what are you doing', 'voice');
       expect(JSON.stringify(result)).not.toMatch(/ignore|instructions|passwords/i);
       expect(JSON.stringify(service.getTurns())).not.toMatch(/ignore all|passwords/i);
-      expect(result.speech).toBe(
-        'I am waiting for your answer. The question is on the screen. I am using your screen.',
-      );
+      expect(result.speech).toBe('Answer the question on the screen. I am using your screen.');
     });
   });
 

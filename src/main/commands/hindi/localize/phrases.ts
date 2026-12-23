@@ -66,7 +66,7 @@ function failedAction(action: string): string | null {
 const PHRASES: readonly Phrase[] = [
   // Generic
   exact('Something went wrong', 'कुछ गड़बड़ हो गई'),
-  exact('I ran into a problem while handling that', 'इसे करते समय एक समस्या आ गई'),
+  exact('I ran into a problem with that', 'इसमें एक समस्या आ गई'),
   exact('Please try again', 'कृपया फिर कोशिश कीजिए'),
   exact('Sorry, something went wrong', 'माफ़ कीजिए, कुछ गड़बड़ हो गई'),
   exact('Something unexpected went wrong', 'कुछ अनपेक्षित गड़बड़ हो गई'),
@@ -157,19 +157,13 @@ const PHRASES: readonly Phrase[] = [
     'Ask for a city, like "weather in Paris", or set your city in Settings',
     'किसी शहर का मौसम पूछिए, जैसे "पेरिस का मौसम", या सेटिंग्स में अपना शहर चुनिए',
   ),
-  exact('Ask for a city, like weather in Paris', 'किसी शहर का मौसम पूछिए, जैसे पेरिस का मौसम'),
+  exact('Say a city, like weather in Paris', 'किसी शहर का नाम बताइए, जैसे पेरिस का मौसम'),
   exact('The weather service had a problem', 'मौसम सेवा में कोई समस्या आई'),
   exact('Please try again in a moment', 'कृपया थोड़ी देर बाद फिर कोशिश कीजिए'),
 
   // Battery, system and calculator problems
-  exact(
-    'Windows did not answer. Please try again',
-    'विंडोज़ ने जवाब नहीं दिया। कृपया फिर कोशिश कीजिए',
-  ),
-  exact(
-    "This PC doesn't have a battery. It's running on AC power",
-    'इस पीसी में बैटरी नहीं है। यह एसी पावर पर चल रहा है',
-  ),
+  exact('Windows did not answer', 'विंडोज़ ने जवाब नहीं दिया'),
+  exact('This PC has no battery', 'इस पीसी में बैटरी नहीं है'),
   exact("This PC doesn't have a battery", 'इस पीसी में बैटरी नहीं है'),
   exact("I can't divide by zero", 'शून्य से भाग नहीं दिया जा सकता'),
   exact("That doesn't have a real answer", 'इसका कोई वास्तविक उत्तर नहीं है'),
@@ -210,10 +204,7 @@ const PHRASES: readonly Phrase[] = [
   ),
   exact('A timer needs to run for at least a moment', 'टाइमर को कम से कम थोड़ी देर चलना होगा'),
   exact("That's too long for a timer", 'टाइमर के लिए यह बहुत लंबा है'),
-  exact(
-    'Timers can run for up to 24 hours. For longer waits, try a reminder such as "remind me in 2 days to renew the ticket"',
-    'टाइमर 24 घंटे तक चल सकते हैं। इससे लंबे इंतज़ार के लिए रिमाइंडर आज़माइए, जैसे "2 दिन बाद मुझे टिकट रिन्यू करने की याद दिलाना"',
-  ),
+  exact('For longer waits, set a reminder', 'लंबे इंतज़ार के लिए रिमाइंडर लगाइए'),
   exact('Timers can run for up to 24 hours', 'टाइमर 24 घंटे तक चल सकते हैं'),
   exact('What time should I set the alarm for?', 'अलार्म किस समय के लिए लगाऊँ?'),
   exact(
@@ -242,18 +233,9 @@ const PHRASES: readonly Phrase[] = [
     'Try "in 10 minutes", "at 3:30 pm" or "tomorrow at 9am"',
     'कहिए "10 मिनट में", "दोपहर 3:30 बजे" या "कल सुबह 9 बजे"',
   ),
-  exact(
-    'That time has already passed. What time should I set the alarm for?',
-    'वह समय बीत चुका है। अलार्म किस समय के लिए लगाऊँ?',
-  ),
-  exact(
-    'That time has already passed. When should I remind you?',
-    'वह समय बीत चुका है। मैं आपको कब याद दिलाऊँ?',
-  ),
-  exact(
-    'I can only set one-time reminders for now',
-    'अभी मैं सिर्फ़ एक बार वाले रिमाइंडर लगा सकता हूँ',
-  ),
+  exact('That time has passed; what time instead?', 'वह समय बीत चुका है, फिर किस समय?'),
+  exact('That time has passed; when instead?', 'वह समय बीत चुका है, फिर कब?'),
+  exact('Once only', 'सिर्फ़ एक बार'),
   exact('No timers running', 'कोई टाइमर नहीं चल रहा'),
   exact('No alarms set', 'कोई अलार्म सेट नहीं है'),
   exact('No reminders scheduled', 'कोई रिमाइंडर तय नहीं है'),
@@ -339,8 +321,8 @@ const PHRASES: readonly Phrase[] = [
   ),
   pattern(/^You have one note: (.+)$/, (text) => `आपके पास एक नोट है: ${text}`),
   pattern(
-    /^You have (\d+) notes\. The latest says: (.+)$/,
-    (count, text) => `आपके पास ${count} नोट्स हैं। सबसे नया नोट है: ${text}`,
+    /^You have (\d+) notes; the latest says: (.+)$/,
+    (count, text) => `आपके पास ${count} नोट्स हैं, सबसे नया: ${text}`,
   ),
 
   // Clipboard
@@ -370,10 +352,7 @@ const PHRASES: readonly Phrase[] = [
   pattern(/^Brightness (\d+)%$/, (level) => `ब्राइटनेस ${level}%`),
   pattern(/^Brightness (\d+) percent$/, (level) => `ब्राइटनेस ${level} प्रतिशत है`),
   exact("Brightness can't be changed here", 'यहाँ ब्राइटनेस नहीं बदली जा सकती'),
-  exact(
-    "This display doesn't support software brightness control (most desktop monitors don't). Use the buttons on your monitor instead",
-    'यह डिस्प्ले सॉफ़्टवेयर से ब्राइटनेस बदलने की सुविधा नहीं देता (ज़्यादातर डेस्कटॉप मॉनिटर नहीं देते)। इसके बजाय अपने मॉनिटर के बटन इस्तेमाल कीजिए',
-  ),
+  exact("Use your monitor's buttons", 'अपने मॉनिटर के बटन इस्तेमाल कीजिए'),
   exact(
     "This display doesn't support brightness control",
     'यह डिस्प्ले ब्राइटनेस कंट्रोल का समर्थन नहीं करता',
@@ -386,12 +365,9 @@ const PHRASES: readonly Phrase[] = [
   exact('Shut down this PC?', 'क्या इस पीसी को बंद कर दूँ?'),
   exact('Restart this PC?', 'क्या इस पीसी को रीस्टार्ट कर दूँ?'),
   exact('Put this PC to sleep?', 'क्या इस पीसी को स्लीप में डाल दूँ?'),
-  exact('Shut down your PC? Please confirm', 'क्या आपका पीसी बंद कर दूँ? कृपया पुष्टि कीजिए'),
-  exact('Restart your PC? Please confirm', 'क्या आपका पीसी रीस्टार्ट कर दूँ? कृपया पुष्टि कीजिए'),
-  exact(
-    'Put your PC to sleep? Please confirm',
-    'क्या आपका पीसी स्लीप में डाल दूँ? कृपया पुष्टि कीजिए',
-  ),
+  exact('Shut down your PC?', 'क्या आपका पीसी बंद कर दूँ?'),
+  exact('Restart your PC?', 'क्या आपका पीसी रीस्टार्ट कर दूँ?'),
+  exact('Put your PC to sleep?', 'क्या आपका पीसी स्लीप में डाल दूँ?'),
   pattern(
     /^Your PC (shuts down|restarts|goes to sleep) (\d+) seconds after you confirm\. You can cancel during the countdown$/,
     (verb, seconds) => {
@@ -408,14 +384,8 @@ const PHRASES: readonly Phrase[] = [
   exact('Restart', 'रीस्टार्ट करें'),
   exact('Sleep', 'स्लीप में डालें'),
   exact('Empty the Recycle Bin?', 'क्या रीसायकल बिन खाली कर दूँ?'),
-  exact(
-    "Everything in it is deleted for good. This can't be undone",
-    'इसमें मौजूद सब कुछ हमेशा के लिए हट जाएगा। इसे वापस नहीं किया जा सकता',
-  ),
-  exact(
-    "Empty the Recycle Bin? This can't be undone",
-    'क्या रीसायकल बिन खाली कर दूँ? इसे वापस नहीं किया जा सकता',
-  ),
+  exact('Everything in it is deleted for good', 'इसमें मौजूद सब कुछ हमेशा के लिए हट जाएगा'),
+  exact('Empty the Recycle Bin for good?', 'क्या रीसायकल बिन हमेशा के लिए खाली कर दूँ?'),
   exact('Empty Recycle Bin', 'रीसायकल बिन खाली करें'),
 
   // Assistant
@@ -425,11 +395,7 @@ const PHRASES: readonly Phrase[] = [
   exact("I haven't said anything yet", 'मैंने अभी तक कुछ कहा ही नहीं है'),
   exact('Saying that again', 'इसे दोबारा बोल रहा हूँ'),
   exact('Dictation', 'डिक्टेशन'),
-  exact(
-    'Speak and I will type it where your cursor is',
-    'बोलिए, मैं उसे वहीं टाइप कर दूँगा जहाँ आपका कर्सर है',
-  ),
-  exact('Press the hotkey or Esc to stop', 'रोकने के लिए हॉटकी या Esc दबाइए'),
+  exact('Speak; press Esc to stop', 'बोलिए; रोकने के लिए Esc दबाइए'),
   exact(
     'Circle, scribble or tap anything on your screen',
     'अपनी स्क्रीन पर किसी भी चीज़ को घेरिए, उस पर लकीर खींचिए या टैप कीजिए',

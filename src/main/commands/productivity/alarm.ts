@@ -137,7 +137,7 @@ function setAlarm(slots: { at: number; repeating?: true }, ctx: RunContext): Com
       ctx,
       'That time has already passed',
       'Try a later time, or say "tomorrow at 7 am".',
-      'That time has already passed. What time should I set the alarm for?',
+      'That time has passed; what time instead?',
     );
   }
   if (slots.at - now > MAX_ALARM_MS) {
@@ -154,7 +154,7 @@ function setAlarm(slots: { at: number; repeating?: true }, ctx: RunContext): Com
   const title = `Alarm set for ${formatClock(when, ctx.now)}`;
   const detail =
     slots.repeating === true
-      ? `In ${formatDuration(record.endsAt - now)}. Repeating alarms are not supported yet, so it rings once.`
+      ? `In ${formatDuration(record.endsAt - now)}. Once only.`
       : `In ${formatDuration(record.endsAt - now)}`;
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'alarm', title, detail })],
