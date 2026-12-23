@@ -255,6 +255,12 @@ describe('scroll capture on this PC', () => {
     await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toEqual(TARGET);
   });
 
+  it('takes no other window for the one in front, which the walks do not list', async () => {
+    const pc = fakePc();
+    pc.state.list = [window('2')];
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
+  });
+
   it('asks again for keys not given at once, and goes on after one failed look at the wheel', async () => {
     const pc = fakePc();
     const activate = pc.deps.windows.activate.bind(pc.deps.windows);

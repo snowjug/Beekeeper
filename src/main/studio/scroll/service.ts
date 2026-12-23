@@ -291,7 +291,8 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     void deps.mouse();
     const front = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
     const windows = await survey(sleep, front?.id);
-    if (!windows) return null;
+    // Without the window in front among them, another one must not be taken for it.
+    if (!windows || (front && !windows.some((window) => window.id === front.id))) return null;
     const window = pickTarget(windows, deps.physical(display), front?.id)?.window;
     return window ? { id: window.id, pid: window.pid, app: window.app } : null;
   };
