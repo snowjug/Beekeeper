@@ -141,6 +141,10 @@ pub fn ipc(
                 Some("blur") => HideReason::Blur,
                 _ => HideReason::Api,
             };
+            // Esc is the user's "stop": it ends whatever still runs for them.
+            if reason == HideReason::Escape {
+                app.state::<Desk>().stop();
+            }
             shell::hide(app.app_handle(), reason);
             Value::Null
         }
