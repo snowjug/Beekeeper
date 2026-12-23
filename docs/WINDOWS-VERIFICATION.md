@@ -1838,8 +1838,8 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 ### AG-09: The Queen hands parts of a task to bees (with AG-01, AG-02, AG-03, AG-05, AG-13 and AG-15)
 
 `tests/e2e/bees.spec.ts` checks in the built app, with a scripted model, that the Queen hands parts to the Scout and Worker Bees and passes the Scout Bee's answer on by its name, that two parts that only look
-things up run at the same time, that the Memory Bee is given what was asked to be remembered, that the Doctor Bee checks the PC after a yes (step 8), that a bee is refused a tool that is not of its job, and
-that after **Cancel** nothing more is asked of any model. The steps below are the rest.
+things up run at the same time, that the Memory Bee is given what was asked to be remembered, that the Doctor Bee checks the PC after a yes, that a bee is refused a tool that is not of its job, and that after
+**Cancel** nothing more is asked of any model. It takes none of the steps below away: they are still to be done, with a real model.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, then **Let bees help** on. Settings > Memory on, with one memory saved
 (`remember that I like tea for breakfast`). Guardian on its default level "Ask every time". Ask the requests as they are written: the words "first ..., then ..." make a request of
@@ -1873,7 +1873,7 @@ reminders`) says the weather that the Scout Bee found, in its words. Ask `first 
 
 ### AG-03: The Scout Bee reads a web page
 
-`tests/e2e/bees.spec.ts` checks in the built app that the Scout Bee's question carries the whole address before a page is read; the request itself is left unsent. The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that the Scout Bee's question carries the whole address before a page is read; the request itself is left unsent. The steps below are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools, **Let bees help** on and **Let tasks read web pages** on (it is off by default). Guardian on its
 default level "Ask every time", Settings > Memory off until step 6. The PC must reach the internet directly: the connection uses no proxy.
@@ -1914,7 +1914,7 @@ default level "Ask every time", Settings > Memory off until step 6. The PC must 
 
 ### AG-08: The Guardian Bee gives each step a second look
 
-`tests/e2e/bees.spec.ts` checks in the built app that a step which a scripted Guardian Bee says no to is neither asked about nor done. The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that a step which a scripted Guardian Bee says no to is neither asked about nor done. The steps below, with a real model, are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Choose **Guardian Bee** > "Steps that change something that matters".
 Guardian on its default level "Ask every time". A quick model must be switched on (a small model on this PC is enough).
@@ -1936,8 +1936,8 @@ Guardian on its default level "Ask every time". A quick model must be switched o
 
 ### AG-15, AG-16, UX-11: Settings > Hive shows what the bees are doing, and how the tasks of this session went
 
-`tests/e2e/bees.spec.ts` checks in the built app that the page shows the bees of a task, a chosen bee's steps, a row for each in **How tasks went** and the task under **Recent tasks**. The steps below are
-the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that the page shows the bees of a task, a chosen bee's steps (chosen by mouse and by keyboard), a row for each in **How tasks went** and the task under
+**Recent tasks**. The steps below are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. Settings > Privacy > **Save conversation history** on (it is by default).
 Open Settings > Hive (between Workflows and Privacy) and keep it open beside the assistant bar.
@@ -1972,8 +1972,8 @@ Open Settings > Hive (between Workflows and Privacy) and keep it open beside the
 
 ### AG-14: Bees of your own
 
-`tests/e2e/bees.spec.ts` checks in the built app that a bee of your own, written into the settings file, is asked for, does its part with its own tools and is asked about as every step is. The steps below
-(the form and its limits) are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that a bee of your own, written into the settings file, is asked for, does its part with its own tools and is asked about as every step is. The steps below (the
+form and its limits among them) are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools and **Let bees help** on. The card **Your own bees** is under that card. Keep Settings > Hive open in a second
 window for step 7.
@@ -2044,7 +2044,8 @@ can be shown pictures. Nothing here can be run without Windows and the screen en
 
 ### AG-17: Plug-ins of agent tools
 
-`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent.
+`tests/e2e/bees.spec.ts` checks in the built app that a plug-in is approved through its window (answered by the test) and that a task asks with the whole address before a request, which is left unsent. The
+steps below are still to be done.
 
 Set-up: Settings > AI > Tasks with several steps: **Plan tasks** on with a model that can use tools. Unit tests cover the manifest, the pins, the question and the request with fakes; the window of Windows and the
 request on the internet are what only a person sees.
@@ -2578,7 +2579,7 @@ Set-up: Settings > Doctor on and **Keep a history of how busy this PC is** on.
 
 ### GU-01: Explicit microphone and screen capture permissions
 
-`tests/e2e/bees.spec.ts` checks in the built app that a page is refused the microphone once the switch is off. The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app that a page is refused the microphone once the switch is off. The steps below are still to be done.
 
 1. Open Settings > Guardian: the group **Microphone** has **Allow the microphone**, on. Turn on the wake word (Settings > Voice; the tray shows "armed"), then switch the permission off: the "armed" icon goes
    within a second or two, Settings > Voice says "The microphone is switched off in Settings > Guardian", and Windows' own microphone indicator in the taskbar goes out. The audit log says "microphone off".
@@ -3685,8 +3686,9 @@ a task of the Queen, which does not follow **Answers**, is **Thinking** under Ta
 
 ### AI-05: Fast and advanced reasoning modes
 
-`tests/e2e/bees.spec.ts` checks in the built app which of two models plans a task with **Thinking** on Quick and on Careful, and that on Automatic a short task goes on with the careful one after a **Cancel**
-(steps 2 and 4). The steps below are the rest.
+`tests/e2e/bees.spec.ts` checks in the built app, with two scripted models, that a task of several steps is planned by the quick one with **Thinking** on Quick and by the careful one on Careful, and that on
+Automatic a short request goes on with the careful one after a **Cancel**. It sets the choice in the settings file and does not turn read-only mode on. The steps below, from the control itself to the counts
+of requests, are still to be done.
 
 Set-up: as in AI-04 (the models "Quick" and "Careful", both switched on, and both with **Can use tools** on). In Settings, under AI and Tasks with several steps, switch **Plan tasks** on. Guardian on its default level "Ask every time". To see which model a task asked, press **Refresh** in **Spending and usage** before and after it: the **requests** of a model go up by the number of times that the task asked it. Two requests are used, as they are written (a short request that a command knows, such as `what is 2 plus 2`, never reaches the Queen): the short one, `write an e-mail draft to me@example.com that says hello`, and the long one, `first write an e-mail draft to me@example.com that says hello, then tell me the time`.
 
