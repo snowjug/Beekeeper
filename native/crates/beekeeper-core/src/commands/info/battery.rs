@@ -59,7 +59,7 @@ const OTHER_WORDS: &[&str] = &[
 ];
 
 /// "what's" is "what" (with the ASCII word boundaries of JavaScript).
-static APOSTROPHE: LazyLock<Regex> = LazyLock::new(|| {
+pub(super) static APOSTROPHE: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?<![A-Za-z0-9_])(what|how|it)'?s(?![A-Za-z0-9_])")
         .expect("a pattern of the battery command")
 });

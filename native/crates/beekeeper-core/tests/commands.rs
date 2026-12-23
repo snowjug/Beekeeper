@@ -189,6 +189,64 @@ fn an_offered_app_is_picked_by_its_button() {
     }
 }
 
+/// A bare "undo" or item number is about the change or the list of the answer right before (the cases have no turns).
+#[test]
+fn a_bare_undo_or_item_number_is_about_the_last_answer() {
+    // Monday 15 June 2026, 10:30 UTC.
+    let now = 1_781_519_400_000;
+    let read = |text: &str, command: &str, ago: i64| {
+        let turns = [Turn {
+            command_id: Some(command.to_string()),
+            at: now - ago,
+            ..Turn::default()
+        }];
+        let context = Context {
+            now,
+            zone: &Utc,
+            heard: true,
+            turns: &turns,
+        };
+        commands::parse(text, &context)
+            .map_or(Value::Null, |intent| json!([intent.id, intent.slots]))
+    };
+    let half_hour = 30 * 60_000;
+    assert_eq!(
+        read("undo that", "organize-files", half_hour),
+        json!(["undo-file-changes", { "kind": "organize" }])
+    );
+    assert_eq!(
+        read("undo that", "organize-files", half_hour + 1),
+        Value::Null
+    );
+    assert_eq!(
+        read("undo", "find-duplicates", 0),
+        json!(["undo-file-changes", { "copies": true }])
+    );
+    assert_eq!(
+        read("undo", "arrange-windows", half_hour),
+        json!(["arrange-windows", { "action": "undo" }])
+    );
+    let item =
+        json!(["paste-into", { "app": "notepad", "source": { "kind": "item", "number": 2 } }]);
+    let ten_minutes = 10 * 60_000;
+    assert_eq!(
+        read(
+            "paste item 2 into notepad",
+            "clipboard-history",
+            ten_minutes
+        ),
+        item
+    );
+    assert_eq!(
+        read(
+            "translate item 2 to hindi",
+            "clipboard-history",
+            ten_minutes + 1
+        ),
+        Value::Null
+    );
+}
+
 /// Typos are counted as JavaScript counts them, in UTF-16 units: " 🚀" is three, too many for "print screen".
 #[test]
 fn an_emoji_is_two_characters_to_the_typo_budget() {

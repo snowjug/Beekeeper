@@ -5,6 +5,7 @@
 //! The parity test (tests/commands.rs) holds the matchers to the TypeScript engine on thousands of sentences: a matcher
 //! gives the app's slots for the sentences that the app reads as its command, and nothing for any other.
 
+pub mod assistant;
 pub mod datetime;
 pub mod info;
 pub mod normalize;
@@ -12,6 +13,7 @@ pub mod productivity;
 pub mod system;
 pub mod this_pc;
 pub mod time;
+pub mod tools;
 pub mod web;
 pub mod words;
 
@@ -90,6 +92,8 @@ pub fn matchers() -> impl Iterator<Item = (&'static str, Matcher)> {
         info::MATCHERS,
         productivity::MATCHERS,
         system::MATCHERS,
+        assistant::MATCHERS,
+        tools::MATCHERS,
     ]
     .into_iter()
     .flatten()
@@ -142,6 +146,7 @@ pub fn warm_up() {
         "tell me something",
         "what is 2 plus 2",
         "convert 5 km to miles",
+        "add \"x\" to the start of the names of my files in downloads",
     ] {
         parse(text, &context);
     }

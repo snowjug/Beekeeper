@@ -36,6 +36,10 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Web search, YouTube, websites                                | done                                  |
 | Open apps                                                    | done                                  |
 | Close apps                                                   | done (asks before force closing)      |
+| System info, daily briefing, copy that, repeat, task status  | read, answered "Not in this version"  |
+| Empty the Recycle Bin, dark mode                             | read, answered "Not in this version"  |
+| Organise, rename and undo files, suggest how to organise     | read, answered "Not in this version"  |
+| Writing from and pasting the clipboard, arranging windows    | read, answered "Not in this version"  |
 | Screenshot                                                   | step 3                                |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 

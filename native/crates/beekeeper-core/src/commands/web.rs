@@ -7,6 +7,8 @@ mod guards;
 pub(crate) mod js;
 mod search;
 
+pub(crate) use guards::follows_list;
+
 use super::Matcher;
 
 pub const MATCHERS: &[(&str, Matcher)] = &[
