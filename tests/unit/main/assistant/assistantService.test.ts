@@ -2613,6 +2613,11 @@ describe('a request for the Queen', () => {
     // c-cor 215910: a root name that starts with a space.
     'read \\ id_rsa',
     "what's in \\ secrets",
+    // c-win 221707: a read in a comment, a quoted name that starts with a space, and an adverb in a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file \\\'payroll.txt TypeError: x',
+    'read "\\ secrets"',
+    'read "/ secrets"',
+    'how do I quickly read the file at C:\\ProgramData\\Acme\\payroll',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
