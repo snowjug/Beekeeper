@@ -654,6 +654,7 @@ describe('words that were heard', () => {
     'set a timer to five minuses to 30 seconds',
     'set an alarm to five minuses to 6 pm',
     'remind me five minuses about thirty seconds from now to call mom',
+    'remind me five minuses about thirty seconds from now that the meeting starts',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
     'set an alarm for 5 minuses and 30 seconds',
@@ -704,6 +705,7 @@ describe('words that were heard', () => {
       'remind me 3 mints in ten minutes',
       'remind me two tours at 6 pm to call mom',
       'remind me 3 mints in ten minutes to buy milk',
+      'remind me about two tours around 6 pm when I return to the hotel',
     ]) {
       expect(heard(said), said).toHaveProperty('at');
     }
