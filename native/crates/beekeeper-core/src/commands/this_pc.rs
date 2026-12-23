@@ -704,10 +704,10 @@ fragment!(
 // the slash ("\ in Linux"), or a space and a file's name.
 fragment!(
     named_after,
-    r#"[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b"#
+    r#"[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character|operators?|sign|division)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b"#
 );
 // A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll",
-// "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts".
+// "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts". One in quotes is a name whatever its words ("\ the payroll").
 fragment!(
     root_file,
     concat!(
@@ -717,7 +717,7 @@ fragment!(
         device!(),
         r")\/(?=",
         named_after!(),
-        "))"
+        r#")|(?<=["'‘“])[\\/](?=\x20+[^\s"'’”]))"#
     )
 );
 // A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root.
@@ -767,7 +767,7 @@ fragment!(
         r#"['"]?"#,
         not_about!(),
         any_path!(),
-        r"|\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|try|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:",
+        r"|\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:[\w'-]+\s+){0,3}?(?:",
         openers!(),
         "|",
         reads!(),
@@ -826,17 +826,19 @@ macro_rules! line_end {
     };
 }
 // A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the
-// code's ("split on \n", 'it\'s'), unless a word reads or acts on them.
+// code's ("split on \n", 'it\'s'), unless a word of a comment reads or acts on them.
 fragment!(
     code_root,
     concat!(
         r"(?:(?!",
         regex_escape!(),
         r#"|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:"#,
+        openers!(),
+        "|",
         reads!(),
         "|",
         file_verbs!(),
-        r#"|view|display|see)\s+(?:[\w-]+\s+){0,4}['"]?))"#,
+        r"|view|display|see|find|get|contents\s+of)(?![\w(])[^#]*))",
         root_file!()
     )
 );

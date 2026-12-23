@@ -14,27 +14,25 @@ use crate::processes::match_processes;
 
 /// The commands that only search the web, which a step said after them does not belong to.
 const SEARCHES_THE_WEB: [&str; 2] = ["web-search", "youtube"];
-/// Commands whose words stay on this PC (`OWN_LOOKUPS`, and what to be reminded of): a step of theirs is never left in
-/// a search.
-const KEEPS_ITS_WORDS: [&str; 14] = [
+/// Commands whose words stay on this PC (`KEPT_FROM_MODELS`): a step of theirs is never searched for.
+const KEPT_FROM_MODELS: [&str; 13] = [
+    "alarm",
     "clipboard-history",
     "find-duplicates",
     "found-file",
     "notes",
     "organize-files",
+    "reminder",
     "rename-files",
     "search-everything",
     "search-files",
     "suggest-organization",
     "summarize-document",
     "undo-file-changes",
-    "reminder",
-    "timer",
-    "alarm",
 ];
 /// From this score a command is meant after a search, one that asks for what it is missing ("set a timer") too; a guess
 /// at an app's name scores less.
-pub(super) const MEANT_STEP: f64 = 0.7;
+const MEANT_STEP: f64 = 0.7;
 /// From this score an installed app is the one that was named.
 const APP_MATCH: f64 = 0.75;
 
@@ -45,14 +43,43 @@ patterns! {
     HOW_TO = r"(?i)\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b";
 }
 
-/// The search and its step, when the words are both and the step is a command. A step whose words stay here (a note, a
-/// reminder) is always done, and never searched for. Any other step is left in the search after a how-to and only
-/// "and" ("how to set a timer and lock my computer"), or when it speaks of what was found.
+/// A search and the step that it goes on to.
+pub(super) struct Compound {
+    search: Intent,
+    pub step: Intent,
+    /// The words of a step that is not done, nor searched for.
+    unrun: Option<String>,
+}
+
+impl Compound {
+    /// Whether the step is meant: a guess at an app's name only when an app that runs or is installed has it.
+    pub fn is_meant(&self, run: &Run) -> bool {
+        self.unrun.is_some() || self.step.score >= MEANT_STEP || names_an_app(&self.step, run)
+    }
+}
+
+/// A step that only adds something here (a note, a reminder, a timer, an alarm), and deletes, clears or stops nothing:
+/// it is done wherever it stands.
+fn adds_here(step: &Intent) -> bool {
+    let action = step.slots.get("action");
+    match step.id {
+        "notes" => action.and_then(Value::as_str) == Some("add"),
+        "timer" => action.and_then(Value::as_str) == Some("start"),
+        // The other actions of reminders and alarms say which one ("list", "cancel").
+        "reminder" | "alarm" => action.is_none(),
+        _ => false,
+    }
+}
+
+/// The search and its step, when the words are both and the step is a command. A step that only adds something here
+/// (a note, a reminder) is always done. Any other step is left in the search after a how-to and only "and" ("how to set
+/// a timer and lock my computer"), or when it speaks of what was found; one whose words stay on this PC is then not
+/// done, and not searched for either.
 pub(super) fn search_and_step(
     text: &str,
     intent: Option<&Intent>,
     context: &Context,
-) -> Option<(Intent, Intent)> {
+) -> Option<Compound> {
     // A search, and then a step; "search … take a note …" is read as a look in the notes too, and is such a sentence.
     let looks_in_notes = |intent: &Intent| intent.id == "notes" && intent.slots["action"] == "list";
     if intent
@@ -69,15 +96,19 @@ pub(super) fn search_and_step(
     if !SEARCHES_THE_WEB.contains(&search.id) || SEARCHES_THE_WEB.contains(&step.id) {
         return None;
     }
-    if !KEEPS_ITS_WORDS.contains(&step.id) {
-        let refers = js::test(&OF_WHAT_WAS_FOUND, &normalize(split.step).text);
-        // A quoted title ("How to Train Your Dragon") asks no how.
-        let how_to = split.bare && js::test(&HOW_TO, &mask_quotes(&normalize(split.head).text));
-        if how_to || refers {
-            return None;
-        }
+    let refers = js::test(&OF_WHAT_WAS_FOUND, &normalize(split.step).text);
+    // A quoted title ("How to Train Your Dragon") asks no how.
+    let how_to = split.bare && js::test(&HOW_TO, &mask_quotes(&normalize(split.head).text));
+    let one_request = !adds_here(&step) && (how_to || refers);
+    // A timer's words stay here too: it may be given a name.
+    if one_request && !KEPT_FROM_MODELS.contains(&step.id) && step.id != "timer" {
+        return None;
     }
-    Some((search, step))
+    Some(Compound {
+        search,
+        step,
+        unrun: one_request.then(|| split.step.to_string()),
+    })
 }
 
 /// A program's name without spaces, marks and case: "Acme Tool" runs as "acmetool".
@@ -89,7 +120,7 @@ fn bare(name: &str) -> String {
 }
 
 /// Whether a guess at an app's name means an app that runs or is installed.
-pub(super) fn names_an_app(step: &Intent, run: &Run) -> bool {
+fn names_an_app(step: &Intent, run: &Run) -> bool {
     if !matches!(step.id, "close-app" | "open-app") {
         return false;
     }
@@ -114,12 +145,15 @@ pub(super) fn names_an_app(step: &Intent, run: &Run) -> bool {
     })
 }
 
-pub(super) fn search_then_step(text: &str, search: &Intent, step: &Intent, run: &Run) -> Outcome {
-    let found = answer(text, Some(search), run);
+pub(super) fn search_then_step(text: &str, compound: &Compound, run: &Run) -> Outcome {
+    let found = answer(text, Some(&compound.search), run);
     if run.ticket.ended() {
         return found;
     }
-    let done = answer(text, Some(step), run);
+    if let Some(rest) = &compound.unrun {
+        return only_searched(found, rest, run);
+    }
+    let done = answer(text, Some(&compound.step), run);
     let speech: Vec<String> = [found.speech, done.speech].into_iter().flatten().collect();
     let mut cards = found.cards;
     cards.extend(done.cards);
@@ -133,6 +167,21 @@ pub(super) fn search_then_step(text: &str, search: &Intent, step: &Intent, run: 
     }
 }
 
+/// The search, with a card that says the rest of the sentence was not done.
+fn only_searched(mut found: Outcome, rest: &str, run: &Run) -> Outcome {
+    found.cards.push(run.card(
+        "status",
+        json!({
+            "tone": "warning",
+            "icon": "warning",
+            "title": "I only searched",
+            "detail": format!("I did not do \"{rest}\". Ask for it on its own."),
+        }),
+    ));
+    found.pin = true;
+    found
+}
+
 /// "open google and search for cats and email them to sam", with nothing here to take the whole: the search is made
 /// with its own words, and the rest is said not to be done. None when the words are no search that goes on to more.
 pub(super) fn search_only(text: &str, run: &Run) -> Option<Outcome> {
@@ -141,16 +190,6 @@ pub(super) fn search_only(text: &str, run: &Run) -> Option<Outcome> {
     if !SEARCHES_THE_WEB.contains(&search.id) {
         return None;
     }
-    let mut found = answer(split.head, Some(&search), run);
-    found.cards.push(run.card(
-        "status",
-        json!({
-            "tone": "warning",
-            "icon": "warning",
-            "title": "I only searched",
-            "detail": format!("I did not do \"{}\". Ask for it on its own.", split.step),
-        }),
-    ));
-    found.pin = true;
-    Some(found)
+    let found = answer(split.head, Some(&search), run);
+    Some(only_searched(found, split.step, run))
 }

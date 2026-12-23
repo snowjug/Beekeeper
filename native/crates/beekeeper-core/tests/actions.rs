@@ -637,6 +637,21 @@ fn a_search_and_a_step_are_both_done() {
         searched["cards"][1]["detail"],
         "I did not do \"email them to sam\". Ask for it on its own."
     );
+    // After a how-to, a step that deletes something kept here is neither done nor searched for.
+    let kept_out = send(
+        &fake,
+        &kept,
+        "search for how to sleep better and delete the reminder",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[2],
+        "open https://www.bing.com/search?q=how%20to%20sleep%20better"
+    );
+    assert_eq!(
+        kept_out["cards"][1]["detail"],
+        "I did not do \"delete the reminder\". Ask for it on its own."
+    );
 }
 
 #[test]
