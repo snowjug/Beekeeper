@@ -158,6 +158,8 @@ describe('Settings window', () => {
     expect(await heading('Memory')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
 
+    // Each row's "More" comes before its switch.
+    await user.tab();
     await user.tab();
     const remember = screen.getByRole('switch', {
       name: 'Remember what I ask Beekeeper to remember',
@@ -167,6 +169,7 @@ describe('Settings window', () => {
     expect(h.inputsOf('settings:update')).toEqual([{ memory: { enabled: true } }]);
     await waitFor(() => expect(remember).toHaveAttribute('aria-checked', 'true'));
 
+    await user.tab();
     await user.tab();
     expect(
       screen.getByRole('switch', { name: 'Use my memories when a task is planned in the cloud' }),
