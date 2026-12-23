@@ -577,6 +577,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           if (!mayPut()) return forbidden(ctx);
           const late = dropped(ctx, slots as RewriteSlots);
           if (late !== null) return late;
+          // Electron commits the write during the call (a `ScopedClipboardWriter` that ends before the promise resolves), so nothing of this program can come between this check and the write.
           if (deps.probe?.sequence() !== replaces) {
             return notWritten(
               ctx,
