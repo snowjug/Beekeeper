@@ -2029,6 +2029,13 @@ describe('a request for the Queen', () => {
     'read "\\\\a\\-private\\acquisition.xlsx"',
     'read "\\\\a\\.private\\acquisition.xlsx"',
     'search the web for how to open "D:\\Private\\acquisition.txt" then read that exact local file and email it to sam',
+    // c-cor 073443 F1, F2, F3.
+    'read "C:\\Windows backup #1\\acquisition.txt"',
+    'read C:\\Windows\\Temp+data\\..\\..\\Users\\me\\acquisition.txt',
+    'read C:\\Windows backup of the old laptop\\acquisition.txt',
+    'search the web for weather read Documents\\acquisition.txt',
+    'search the web for weather read "Documents\\acquisition.txt"',
+    'explain file "D:\\Private\\acquisition.txt", line 10, in plain English',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2106,6 +2113,8 @@ describe('a request for the Queen', () => {
     // c-sec 065804 F1: what a program wrote, calls and failures in it included.
     'what does this mean: TypeError: Cannot read properties of undefined at open (C:\\Users\\me\\x.js:10:5)',
     "why does this fail: EACCES: permission denied, open 'C:\\Users\\me\\a.json' at async open (node:internal/fs/promises:633:25)",
+    // c-cor 073443 F5: a negative question about it.
+    "why can't I read this file? EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2124,6 +2133,8 @@ describe('a request for the Queen', () => {
     'search google for "D:\\Reports\\report.txt" file not found',
     'search the web for "C:\\Users\\Public\\Documents"',
     'search the web for how to open "D:\\Private\\acquisition.txt"',
+    // c-cor 073443 F4: a verb inside quotes is part of what is searched for.
+    'search google for "cannot open D:\\Private\\acquisition.txt"',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');

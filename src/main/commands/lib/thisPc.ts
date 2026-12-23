@@ -418,10 +418,12 @@ const REPORTS =
 /** A server's folder or a device, said anywhere: "\\server\…", "\\a\share", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
 const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[\w$.-]*\w|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[\w$.-]*\w)`;
 /**
- * A path on a drive, but not into the Windows or program folders, which hold nothing of the user's: they end at a separator, a quote, the end, or a space after which no folder goes on
- * ("c:\windows so big", not "c:\windows reports\x"), and ".." in the path climbs out of them again.
+ * A path on a drive, but not into the Windows or program folders, which hold nothing of the user's. The folder is judged by the whole path: it ends at a separator, a quote, the end, or a
+ * space after which no folder goes on ("c:\windows so big", not "c:\windows backup #1\x"), and ".." anywhere in the path (any character that a name may hold) climbs out of it again.
  */
-const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![\w .()&-]{0,60}[\\/]))(?![\w .()&\\/-]*[\\/]\.\.))`;
+const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![^?*"<>|:]*[\\/]))(?![^?*"<>|:]*[\\/]\.\.))`;
+/** A folder of the profile that a path may start from, with no drive: "documents\…". */
+const PROFILE_FOLDER = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive)\\(?=[^\s\\])`;
 /** Words that open or read what is named after them. */
 const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /**
@@ -429,11 +431,12 @@ const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review
  * "documents\…"), or a server's name alone after a word that opens or reads it, or said first.
  */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,3}(?:${DRIVE_PATH}|[\w.$-]+\/)|%(?!(?:programfiles(?:\(x86\))?|programdata|windir|systemroot)%)[\w()]+%[\\/]|(?<![\w\\/.])(?:~[\\/]|(?:documents|downloads|desktop|pictures|videos|music|onedrive)\\(?=[^\s\\]))|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,3}(?:${DRIVE_PATH}|[\w.$-]+\/)|%(?!(?:programfiles(?:\(x86\))?|programdata|windir|systemroot)%)[\w()]+%[\\/]|(?<![\w\\/.])(?:~[\\/]|${PROFILE_FOLDER})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
 );
 /** A path said after a word that opens or reads it: after a web search, it is asked after it, with nothing said between too ("… weather open d:\…"). */
 const OPENS_A_PATH = new RegExp(
-  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:|%\w+%|~[\\/]))`,
+  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:|%\w+%|~[\\/]|${PROFILE_FOLDER}))`,
+  'g',
 );
 /** A path as a program writes it: quoted, or up to a space. */
 const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
@@ -450,23 +453,31 @@ const DIAGNOSTIC_SPANS = new RegExp(
     String.raw`\b(?:could not find (?:file|a part of the path)|permission denied:|no such file or directory:)\s+${QUOTED_PATH}`,
     String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
     String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
-    String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s|.*\b\w+(?:error|exception):)`,
+    String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)`,
+    String.raw`\btraceback\b[^"]*\bfile\s+"[^"]*",\s*line\s+\d+`,
     String.raw`(?:\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+)?\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
     String.raw`[a-z]:[\\/][^\s"'()]*(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
 );
-/** Words that ask to do something with a file: not a failure ("cannot read …"), a call ("open(…)", "at open (…)") or a member ("res.send"). */
+/** A request that asks about an error ("what does …", "why …", "explain this error …"), or that is one, as a program writes it: only then is its output what the words are about. */
+const ASKS_ABOUT_OUTPUT =
+  /^(?:(?:what|why|how)\b|i(?:'m| am)?\s+(?:keep\s+)?get(?:ting)?\b|(?:(?:help(?:\s+me)?\s+(?:understand|fix|debug)|explain|fix|solve|debug)\s+(?:this|the|that|my)?\s*(?:error|exception|bug|message|traceback|stack\s*trace))\b|traceback\b|(?:\w*(?:error|exception)|e(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|rofs)|fatal|warning)\s*:|[a-z]+-[a-z]+\s*:|at\s|file\s+")/;
+/** Words that ask to do something with a file: not a failure ("why can't I read …"), a call ("open(…)", "at open (…)") or a member ("res.send"). */
 const ASKS_TO_DO =
-  /(?<!\b(?:cannot|can't|could not|couldn't|failed to|unable to|not)\s)(?<![\w.])(?:read|open|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete)(?![\w-]|\s*\()/;
+  /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete)(?![\w-]|\s*\()/;
 
 /** A web search's own words and what is asked after them (none, when it is all one), or null when the request is no web search. */
 function webSearch(text: string): { search: string; rest: string } | null {
   if (!WEB_FIRST.test(text)) return null;
   const masked = maskQuotes(text);
+  // A verb inside quotes opens nothing: it is part of what is searched for.
+  const opener = [...text.matchAll(OPENS_A_PATH)].find(
+    ({ index }) => masked[index] === text[index],
+  );
   const ends = [
     ...[NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)),
-    text.search(OPENS_A_PATH),
+    opener?.index ?? -1,
   ].filter((at) => at >= 0);
   const cut = ends.length === 0 ? text.length : Math.min(...ends);
   return { search: text.slice(0, cut), rest: text.slice(cut) };
@@ -483,8 +494,9 @@ function speaksOfAPath(text: string, named: (words: string) => boolean): boolean
   return named(web.rest) || (MY_PATHS.test(web.search) && rest !== '' && !isHelp(rest));
 }
 
-/** A path outside what a program wrote; in words that ask to do something with a file, there too. */
+/** A path outside what a program wrote, in words that ask about that output and ask to do nothing with a file; else any path. */
 function pathOutsideOutput(words: string): boolean {
+  if (!ASKS_ABOUT_OUTPUT.test(words.trim())) return MY_PATHS.test(words);
   const outside = words.replace(DIAGNOSTIC_SPANS, ' ');
   return MY_PATHS.test(ASKS_TO_DO.test(outside) ? words : outside);
 }
