@@ -1738,6 +1738,7 @@ describe('a request for the Queen', () => {
     'here is how to help what do my documents say about the acquisition',
     'here is how to help: did I write about the acquisition in my notes',
     'here is how to help go through my documents about the acquisition',
+    'is there anything wrong with the acquisition terms in my documents',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {

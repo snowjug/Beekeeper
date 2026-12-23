@@ -204,9 +204,9 @@ export function asksThisPc(text: string): boolean {
   );
 }
 
-/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it, and nor does "is there anything wrong with …". */
+/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it, and nor does the advice asked for in "is there anything wrong with saving …". */
 const I_KEPT =
-  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+(?:wrong|bad|risky|unsafe|dangerous|harmful|problematic)\b)/g;
+  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)\s+\w+ing\b)/g;
 /** "what's in my notes", "what did my documents say", "does my history mention …", "which of my documents …". */
 const MINE_SAYS = new RegExp(
   String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
