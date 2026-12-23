@@ -181,8 +181,10 @@ test.describe('assistant bar', () => {
     const pasted = apps.file('pasted.txt');
     writeFileSync(source, words, 'utf8');
     const model = await startModel((asked) => {
-      // The rewrite is asked of the same model, with no tools.
-      if (!('tools' in asked)) return rewritten;
+      // The rewrite is asked of the same model, with no tools: it must have been given the other program's words.
+      if (!('tools' in asked)) {
+        return JSON.stringify(asked.messages).includes(words) ? rewritten : 'the wrong source';
+      }
       const results = asked.messages.filter((message) => message.role === 'tool').length;
       if (results === 0) return { tool: 'list_clipboard_history' };
       if (results === 1) {

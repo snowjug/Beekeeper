@@ -1,6 +1,7 @@
 /**
  * The folder of the reports (DO-15), on a real disk: a new file that never replaces one, nothing through a link, and no half report.
  */
+import { getEventListeners } from 'node:events';
 import { mkdtemp, mkdir, readFile, readdir, rm, symlink, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { join, win32 } from 'node:path';
@@ -343,6 +344,18 @@ describe('the folder of the reports', () => {
     older('E:\\Documents');
     await first;
     expect(reports.folder()).toBe(join('E:\\Documents', 'Beekeeper', 'Reports'));
+  });
+
+  // c-adv 013933 F1: the signal of a task is used for each of its looks, so none may stay listening to it.
+  it('leaves no listener on the signal of a look that ended', async () => {
+    const reports = createReportStore({
+      documents: () => documents,
+      current: () => Promise.resolve(documents),
+    });
+    const stop = new AbortController();
+    await reports.look?.(stop.signal);
+    await reports.look?.(stop.signal);
+    expect(getEventListeners(stop.signal, 'abort')).toHaveLength(0);
   });
 
   // c-adv 235622 F3: a stop ends a look wherever it is, and what a stopped look finds is not taken.

@@ -801,7 +801,13 @@ describe('CircleService.translate, only what the main process read', () => {
       lineAt(300, [10, '(a'], [38, ')'], [56, '-'], [300, 'b'], [600, 'Open']),
       ['(a ) -', 'b', 'Open'],
     ],
-  ])('holds back what is left of a short value %s', async (_how, first, then, expected) => {
+    [
+      'broken twice with marks around each part (c-adv 020049 F1)',
+      'Password: correct-horse-battery',
+      lineAt(300, [10, '(correct-)'], [200, '(horse-)'], [400, '(battery)'], [600, 'Open']),
+      ['(correct-)', '(horse-)', '(battery)', 'Open'],
+    ],
+  ])('holds back what is left of a value %s', async (_how, first, then, expected) => {
     let shown = page(textAt(10, 100, first));
     const { service, asked } = circle({ reading: () => shown });
     await service.recognize('session-translate', SCREEN);
@@ -814,6 +820,21 @@ describe('CircleService.translate, only what the main process read', () => {
       held: expected.length - 1,
     });
     expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
+  });
+
+  it('sends a line that only its own parts would make into a withheld value (c-adv 020049 F3)', async () => {
+    let shown = page(textAt(10, 100, 'Password: test-test-go'));
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(textAt(10, 300, 'This word is test-'), textAt(10, 324, 'go'));
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual(['This word is testgo']);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: true,
+      held: 0,
+    });
+    expect(asked.mock.calls[0]?.[0]).toEqual(pieces);
   });
 
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {

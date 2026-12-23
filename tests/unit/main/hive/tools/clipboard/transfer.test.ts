@@ -83,7 +83,8 @@ function pc(items: string[] = []) {
   };
   const transfer = createClipboardTransfer({
     probe: {
-      sequence: () => (world.loaded ? world.sequence : null),
+      // The probe says null while its module is not loaded, and for Windows' 0: nothing copied in the session yet.
+      sequence: () => (world.loaded && world.sequence !== 0 ? world.sequence : null),
       owner: () => world.owner,
       excluded: () => false,
       ready: () =>
@@ -439,6 +440,27 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       ok: true,
       prepared: { original: 'the selected words' },
     });
+  });
+
+  it('copies the first selection of a session, when Windows has no number to tell yet (c-win 012448 F1)', async () => {
+    const first = pc();
+    first.world.windows = [WORD, NOTEPAD];
+    first.world.sequence = 0;
+    expect(await first.transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
+      ok: true,
+      prepared: { original: 'the selected words' },
+    });
+    // Nothing came: the keys were pressed all the same, and what was on the clipboard before is not taken for a copy.
+    const nothing = pc();
+    nothing.world.windows = [WORD, NOTEPAD];
+    nothing.world.sequence = 0;
+    nothing.world.selection = null;
+    expect(await nothing.transfer.prepare('notepad', selection('word'), signal)).toEqual({
+      ok: false,
+      reason: 'nothing-selected',
+      app: 'winword',
+    });
+    expect(nothing.world.copies).toBe(1);
   });
 
   it('copies from the app that is named, and pastes into another window than that one', async () => {

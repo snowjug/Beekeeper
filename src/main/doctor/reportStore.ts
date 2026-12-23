@@ -62,12 +62,18 @@ export interface ReportStoreDeps {
 const RETRY_DELAYS_MS = [20, 40, 80, 160, 320, 320] as const;
 const RETRYABLE = new Set(['EPERM', 'EBUSY', 'EACCES']);
 
-/** Settles when the signal aborts, which it may have done already. */
-const stopped = (signal: AbortSignal): Promise<void> =>
-  new Promise((resolve) => {
+/** Settles when the signal aborts, which it may have done already; `dispose` takes the listener off again, since a task's signal outlives many looks (c-adv 013933 F1). */
+function stopped(signal: AbortSignal): { promise: Promise<void>; dispose: () => void } {
+  let listener = (): void => undefined;
+  const promise = new Promise<void>((resolve) => {
     if (signal.aborted) resolve();
-    else signal.addEventListener('abort', () => resolve(), { once: true });
+    else {
+      listener = () => resolve();
+      signal.addEventListener('abort', listener, { once: true });
+    }
   });
+  return { promise, dispose: () => signal.removeEventListener('abort', listener) };
+}
 
 export function createReportStore(deps: ReportStoreDeps): ReportStore {
   // Where Documents is: as Windows said it at the last check, or else as Electron has it.
@@ -135,7 +141,13 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
       }
     })();
     // A stop ends the wait wherever the look is; what it reads after that is not taken (c-adv 235622 F3).
-    await (signal === undefined ? work : Promise.race([work, stopped(signal)]));
+    if (signal === undefined) return work;
+    const stop = stopped(signal);
+    try {
+      await Promise.race([work, stop.promise]);
+    } finally {
+      stop.dispose();
+    }
   };
 
   /** Removes a file of the store, again while Windows holds it; a file that stays is told, never taken for one that is gone (c-sec 094625 F1, c-win 085514 F1). */

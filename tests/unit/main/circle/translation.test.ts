@@ -266,15 +266,30 @@ describe('what is kept from the model', () => {
     expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);
   });
 
+  it('is every part of a value broken twice with marks around each (c-adv 020049 F1)', () => {
+    const pieces = ['(correct-)', '(horse-)', '(battery)', 'Open'];
+    expect([...sensitivePieces(pieces, ['correct-horse-battery'])].sort()).toEqual([0, 1, 2]);
+  });
+
+  it('uses a word put together over the end of a line once, not its parts too (c-adv 020049 F3)', () => {
+    const read = wordsRead([[['This', 'word', 'is', 'test-'], ['go'], ['Open']]]);
+    const pieces = ['This word is testgo', 'Open'];
+    expect([...sensitivePieces(pieces, ['test-test-go'], read)]).toEqual([]);
+  });
+
   property(
-    'withholds every half of a value that a later reading shows broken, whatever stands at the break (VI-01)',
+    'withholds every part of a value that a later reading shows broken, whatever stands at the break (VI-01)',
     (random) => {
       const value = random.pick(['a-b', 'A-7', 'correct-horse', 'Winter2024!', 'hunter2!x9']);
-      // A short value is known again by the two sides of its hyphen, a long one by any two parts of it.
+      // A short value is known again by the two sides of its hyphen, a long one by any two or three parts of it, up to its
+      // last letter or number: what follows that goes with the last part.
       const short = value.length === 3;
-      const at = short ? 1 : random.int(1, value.length - 2);
+      const end = value.replace(/[^\p{L}\p{N}]+$/u, '').length;
+      const at = short ? 1 : random.int(1, end - 1);
+      const again =
+        !short && at < end - 1 && random.chance(0.3) ? random.int(at + 1, end - 1) : null;
       const dash = random.pick(['-', '–', '—', '−']);
-      // What stands after the first half, before the second, or as a piece of its own.
+      // What stands after the first part, before the last, or as a piece of its own.
       const marks = [
         [dash, '', ''],
         [` ${dash}`, '', ''],
@@ -291,19 +306,32 @@ describe('what is kept from the model', () => {
       ];
       if (!short) marks.push(['', '', '']);
       const [after, before, own] = random.pick(marks);
-      const start = `${random.pick(['', '(', '"', '['])}${value.slice(0, at)}${after}`;
-      const end = `${before}${value.slice(short ? at + 1 : at)}${random.pick(['', ')', '"', ']', '.', ','])}`;
-      const among = (half: string) => random.pick([half, `Say ${half}`, `${half} now`]);
-      const halves = [among(start), among(end)];
-      const texts = [...halves, random.pick(['Open', 'Save', 'Help']), ...(own ? [own] : [])];
+      const open = () => random.pick(['', '(', '"', '[']);
+      const close = () => random.pick(['', ')', '"', ']', '.', ',']);
+      const slices = short
+        ? [value.slice(0, at), value.slice(at + 1)]
+        : again === null
+          ? [value.slice(0, at), value.slice(at)]
+          : [value.slice(0, at), value.slice(at, again), value.slice(again)];
+      const written = slices.map((slice, index) => {
+        if (index === 0) return `${open()}${slice}${after}`;
+        return index === slices.length - 1
+          ? `${before}${slice}${close()}`
+          : `${open()}${slice}${close()}`;
+      });
+      const parts = written.map((part) => random.pick([part, `Say ${part}`, `${part} now`]));
+      const texts = [...parts, random.pick(['Open', 'Save', 'Help']), ...(own ? [own] : [])];
       if (random.chance()) texts.reverse();
       // The overlay makes no piece of a text without letters, but the reading has its words.
       const pieces = texts.filter((text) => /\p{L}/u.test(text));
       const read = wordsRead([texts.map((text) => text.split(' '))]);
       const held = sensitivePieces(pieces, [value], read);
-      for (const half of halves.filter((text) => pieces.includes(text))) {
-        expect(held.has(pieces.indexOf(half)), JSON.stringify({ value, texts })).toBe(true);
-      }
+      parts.forEach((part, index) => {
+        // A part of marks alone (the value's own hyphen) holds nothing of it, and may be sent.
+        if (pieces.includes(part) && /[\p{L}\p{N}]/u.test(slices[index]!)) {
+          expect(held.has(pieces.indexOf(part)), JSON.stringify({ value, texts })).toBe(true);
+        }
+      });
     },
     { runs: 2_000 },
   );
