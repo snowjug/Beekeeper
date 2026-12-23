@@ -109,7 +109,8 @@ describe('Privacy section', () => {
     expect(
       await screen.findByText(/could not keep the last conversation on this PC/),
     ).toBeInTheDocument();
-
+    // Not only the disk: a file that another program holds, or a damaged one, fails the same way (c-cor 115734 F3).
+    expect(screen.getByText(/another program may be using its files/)).toBeInTheDocument();
     // Off, and nothing is to be kept: no word of the failure, also while the app still says it of the last write.
     const keeping = screen.getByRole('switch', {
       name: 'Keep the last conversation after a restart',
