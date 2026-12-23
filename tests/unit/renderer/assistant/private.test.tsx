@@ -1,4 +1,4 @@
-import { act, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { useToastStore } from '@renderer/components/Toast';
@@ -125,13 +125,18 @@ describe('the private session in the input bar', () => {
     return controller;
   }
 
-  it('offers to start a private session, and says what is asked in the field as usual', () => {
+  const openMore = (): void => {
+    fireEvent.click(screen.getByRole('button', { name: 'More' }));
+  };
+
+  it('offers to start a private session behind More, and asks for anything in the field', () => {
     renderBar();
+    openMore();
     const button = screen.getByRole('button', { name: 'Start a private session' });
     expect(button).toHaveAttribute('aria-pressed', 'false');
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'Ask Beekeeper, or press the orb to talk',
+      'Ask anything',
     );
   });
 
@@ -142,13 +147,14 @@ describe('the private session in the input bar', () => {
     expect(button).toHaveAttribute('aria-pressed', 'true');
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'Private session: nothing you ask is saved',
+      'Private',
     );
   });
 
   it('switches the session when the button is pressed', async () => {
     const user = userEvent.setup();
     const controller = renderBar();
+    openMore();
     await user.click(screen.getByRole('button', { name: 'Start a private session' }));
     expect(controller.togglePrivate).toHaveBeenCalledTimes(1);
   });
@@ -161,7 +167,7 @@ describe('the private session in the input bar', () => {
     renderBar();
     expect(screen.getByRole('textbox', { name: 'Ask Beekeeper' })).toHaveAttribute(
       'placeholder',
-      'Working on it...',
+      'Working…',
     );
   });
 });

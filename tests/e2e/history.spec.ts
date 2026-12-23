@@ -45,6 +45,7 @@ test('the History groups the saved requests, searches them and deletes a convers
   const launched = await launchApp({ userData });
   try {
     const page = await openAssistant(launched.app);
+    await page.getByRole('button', { name: 'More' }).click();
     await page.getByRole('button', { name: 'History' }).click();
     const history = page.getByRole('region', { name: 'History' });
     const saved = history.getByRole('group', { name: 'Saved requests' });

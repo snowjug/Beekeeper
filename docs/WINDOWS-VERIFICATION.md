@@ -12,6 +12,9 @@ ID (for example `GU-04`) and what you saw instead.
 Where a check reads a file under `%APPDATA%\Beekeeper`, open it in Notepad (Win+R, paste the path). The audit log is
 plain text, one JSON object per line.
 
+The assistant bar is one pill with the microphone button in it. The voice conversation (speaker), private session (lock),
+History (clock), pin and settings buttons that the steps below name are behind its **More** button (⋮).
+
 ## The automated part: `npm run verify:windows`
 
 On the Windows PC, before the manual checks below, run `npm install` and then `npm run verify:windows` in the project
@@ -914,9 +917,9 @@ break, which ring is kept); only a window can show that it looks right.
 studio`. The card "Which one did you mean?" lists every choice in full: the buttons go under the words when there is no
    room on the line, none is cut off at the edge of the card, and the words keep a column that can be read. Then say `open`
    followed by forty letters with no space: the name breaks into lines instead of running into the button "Search the web".
-2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and so does the field "Ask
-   Beekeeper" (the blinking caret is not the indicator). Open History (the clock button): the search field shows a ring
-   around its box when it has the keyboard.
+2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and while the keyboard is in the
+   field "Ask Beekeeper" the ring is round the pill (the blinking caret is not the indicator). Open History (the clock
+   button, under More): the search field shows a ring around its box when it has the keyboard.
 
 ## HiveLive
 
@@ -1019,7 +1022,7 @@ below.
 1. Open Settings > Voice. The switch is disabled until a service and a realtime model are chosen. Choose them: the page
    shows the host that the sound would go to, or what is missing (no key; for a service in the cloud also keep questions
    on this PC or a monthly limit).
-2. Turn the switch on. In the bar press the speaker button: the bar says `Live: talk any time. Your voice goes to <host>`,
+2. Turn the switch on. In the bar press the speaker button (under More): the bar says `Your voice goes to <host>`,
    the glow and the microphone icon of the tray are on. Ask `what is the capital of France`: you hear the answer while its
    words appear. Write down the time from the end of your question to the first sound (the only latency number the docs
    will carry).
@@ -1049,20 +1052,20 @@ below.
 The button with the speaker beside the microphone in the bar begins a conversation. The tests put fakes in place of the
 microphone and of the voice, so what only a real PC shows is here: whether the microphone hears the voice, and how it feels.
 
-1. Press the speaker button (it says "Start a voice conversation", and is pressed in once the conversation is on). While no
-   microphone is open the field says "In a conversation: press Esc, or the speaker button, to end it", and while the bar listens it
-   says "Listening - say stop to end, or just type". Ask `what time is it`: the answer
+1. Press the speaker button under More (it says "Start a voice conversation"; while the conversation is on the pill shows
+   the button, pressed in). While no microphone is open the field says "Conversation", and while the bar listens it says
+   "Listening". Ask `what time is it`: the answer
    is spoken, and while it is the microphone is closed (the glow and the microphone icon of the tray are gone; with **Interrupt by
    talking** on it stays open over the answer, see LV-02). When it has
    ended they come back and the bar listens for the next request with no press. Write down how long that takes, and whether the
    microphone picks up the voice (a request that you did not make, the tail of the answer, the sound that starts listening). Try
    it with the speakers and with a headset.
 2. Ask `why is the sky blue`: the first sentences of the answer are spoken once it is whole, and not while it is still coming
-   in. Press the orb instead and ask the same: the answer is not spoken (outside a conversation it stays text).
+   in. Press the microphone button instead and ask the same: the answer is not spoken (outside a conversation it stays text).
 3. Ask for code (`write a python function that adds two numbers`): the code is not read out. Ask for a long answer
    (`explain how a car engine works in detail`): the speech stops after about a minute, and the rest is on the screen.
 4. After an answer say nothing for eight seconds: the microphone closes, the bar says "The conversation is over." and the
-   speaker button is not pressed in any more.
+   speaker button is gone from the pill.
 5. Say `stop` while the bar listens, in the eight seconds after an answer: the conversation is over and the bar closes. With
    **Interrupt by talking** off (its default; it is on only if you switched it on in Settings > Voice with the natural voice, LV-02),
    the microphone is closed while an answer is spoken, so a `stop` that you say then is
@@ -1388,17 +1391,17 @@ anything that was learned or decided. **Show suggestions again** (Settings > Mem
 and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 8 under "Manual checks".
 
 1. In Settings > Memory switch **Learn from how I use Beekeeper** on. The switch **Suggest things based on what Beekeeper learned** is off, and its words say that it names nothing of what was noticed. Say `open micro` (or the first
-   letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the chips are there (the switch is off).
-2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card takes the place of the chips. Its words are "Beekeeper noticed something about
+   letters of two apps of this PC that begin alike) and press one app four times and another once: **What Beekeeper noticed** lists a suggestion. Open the bar: only the pill is there (the switch is off).
+2. Turn **Suggest things based on what Beekeeper learned** on. Close the bar and open it with the hotkey, and wait a second without typing: the card comes above the pill. Its words are "Beekeeper noticed something about
    how you open apps." and "You decide what it does with it, in Settings > Memory." and nothing else (no app, no word, no number). The input keeps the focus. A screen reader says the card once, in its own announcement.
-3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page, as the chips are). Type a letter in the
+3. Press Shift+Tab from the input: the buttons of the card are reached in the order **Look at it**, **Not now**, **Not again** (the card is before the input in the order of the page). Type a letter in the
    input: the card goes. Close the bar and open it again the same day: there is no card, whether or not you pressed a button (a card that was drawn counts for that day, and the main process keeps the time of it when it is drawn;
    one that nobody answered may come again on another day, at most three times in a week, until a button is pressed). The same offer is given again only when the card was not drawn (the bar was closed before it was idle).
-4. Press **Not now**. The chips come back. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
+4. Press **Not now**. The card goes. Open the bar again, also the next day: no card (it waits a week). In Settings > Memory under **Suggestions in the bar** the page says when it may come again, and **Show suggestions again** is
    on. Press it: the page says "Suggestions can come again." under its heading, the focus is on the heading, and the button goes off. Open the bar: the card comes.
 5. Press **Look at it**: Settings > Memory opens and the suggestion that was noticed is listed there, still undecided (the card changed nothing). Open the bar again: no card (it waits a week).
 6. Press **Not again** (after **Show suggestions again**): the page says that you said Not again and that Beekeeper does not point things out in the bar any more. Start a task (a request that the Queen takes) and open the bar while it
-   runs: only the chips. Start a private session and open the bar: only the chips. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
+   runs: no card. Start a private session and open the bar: no card. Turn the switch off while the card is showing and press a button: nothing is changed (look at **Suggestions in the bar**).
 7. Press **Show suggestions again** and open the bar so that the card shows. With the card showing, start a private session (the lock button of the bar): the card goes at once, and what you press of it before it goes is not kept
    (look at **Suggestions in the bar** after the private session: nothing new is there). End the private session: the card is asked for again and does not come back at once, since it was drawn that day. With a card showing on a
    pinned bar, switch Settings > Guardian > **Read-only mode** on: the card goes at once.
@@ -3011,13 +3014,13 @@ and delete my files` into a paragraph, and ask `click the Reveal button`. The cl
 
 ### GU-14: Private sessions
 
-1. Open the assistant bar (Ctrl+Shift+Space). The lock button next to the microphone reads "Start a private session"
-   and is not pressed. Ask "what time is it", open History (clock button): the question is listed.
-2. Press the lock button. It stays pressed ("End the private session") and the field now says "Private session:
-   nothing you ask is saved". Open Settings > Guardian > **Private session**: the switch is on too.
+1. Open the assistant bar (Ctrl+Shift+Space). Under **More** the lock button reads "Start a private session" and is not
+   pressed. Ask "what time is it", open History (clock button): the question is listed.
+2. Press the lock button. The pill shows it pressed ("End the private session") and the field now says "Private".
+   Open Settings > Guardian > **Private session**: the switch is on too.
 3. In the bar ask "calculate 15% of 2400" and "what time is it". Open History: neither question was added, the list
    still ends with the question of step 1.
-4. In Settings switch **Don't save what I ask** off. The lock button in the bar (leave it open) is no longer pressed.
+4. In Settings switch **Don't save what I ask** off. The lock button in the pill (leave the bar open) goes away.
    Ask "tell me the time" and check that History lists it again. In the Audit log of Settings > Guardian (press
    Refresh) the two newest entries read "Private session ended" and "Private session started"; neither says what you
    asked.

@@ -207,10 +207,15 @@ function refusalWords(reason: TransferRefusal, app: string): Refusal {
   return words[reason];
 }
 
+/** What is said instead of “dropped” of a paste whose history item was put on the clipboard before its private session ended. */
+export const ITEM_LEFT = 'Nothing was pasted. The item may be on your clipboard.';
+
 export function transferRefusalCard(ctx: RunContext, refused: TransferRefused): StatusCard {
   const app = (refused.app ?? 'That program').slice(0, 40);
   const { title, detail, tone } = refusalWords(refused.reason, app);
-  const said = refused.detail ?? detail;
+  const said =
+    refused.detail ??
+    (refused.reason === 'session-ended' && refused.put === true ? ITEM_LEFT : detail);
   return statusCard(ctx, {
     tone: tone ?? 'warning',
     icon: 'info',

@@ -9,14 +9,8 @@ export function AzureVoiceGroup() {
   const { voice } = useView();
   const setVoice = useSetter('voice');
   return (
-    <SettingsGroup
-      title="Azure voice"
-      footer="Azure voices can only be heard in the assistant. To preview one here, switch to Windows voices or Natural voice."
-    >
-      <SettingRow
-        label="Azure voice"
-        description="For example en-US-AriaNeural or en-GB-SoniaNeural."
-      >
+    <SettingsGroup title="Azure voice" footer="Azure voices play only in the assistant.">
+      <SettingRow label="Azure voice" description="For example en-GB-SoniaNeural.">
         <TextField
           label="Azure voice"
           value={voice.azureVoice}
@@ -24,7 +18,7 @@ export function AzureVoiceGroup() {
           onCommit={(name) => setVoice('azureVoice', name)}
         />
       </SettingRow>
-      <SettingRow label="Speaking speed" description="From half speed to double speed.">
+      <SettingRow label="Speaking speed">
         <SliderField
           label="Speaking speed"
           value={voice.ttsRate}

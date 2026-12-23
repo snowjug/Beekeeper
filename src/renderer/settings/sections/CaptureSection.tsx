@@ -29,24 +29,12 @@ function dismissOptions(current: number): SelectOption[] {
 }
 
 const STEPS: readonly FeatureItem[] = [
-  { icon: 'edit', title: 'Edit', text: 'Mark up the screenshot right in the preview.' },
-  {
-    icon: 'pin',
-    title: 'Pin to screen',
-    text: 'Keep it floating above your windows while you work.',
-  },
-  { icon: 'copy', title: 'Copy', text: 'Put the image on the clipboard to paste anywhere.' },
-  {
-    icon: 'external',
-    title: 'Share',
-    text: 'Open it in another app, show it in its folder or attach it to an email.',
-  },
-  { icon: 'download', title: 'Save', text: 'Keep it as a file in your screenshots folder.' },
-  {
-    icon: 'sparkle',
-    title: 'Photo assist',
-    text: 'Extract the text in the picture, or hide sensitive information such as emails and card numbers before you share it.',
-  },
+  { icon: 'edit', title: 'Edit' },
+  { icon: 'pin', title: 'Pin to screen' },
+  { icon: 'copy', title: 'Copy' },
+  { icon: 'external', title: 'Share' },
+  { icon: 'download', title: 'Save' },
+  { icon: 'sparkle', title: 'Photo assist', text: 'Reads text, hides card numbers.' },
 ];
 
 export function CaptureSection() {
@@ -61,40 +49,36 @@ export function CaptureSection() {
       <SettingsGroup title="After you capture">
         <ToggleRow
           label="Open the preview"
-          description="Shows the screenshot in Capture Studio so you can mark it up, pin it or share it."
+          description="Mark up, pin or share it."
           checked={capture.openStudio}
           onChange={(on) => setCapture('openStudio', on)}
           below={
             goesNowhere ? (
               <InlineNotice tone="warning">
-                The preview, saving and copying are all off, so a screenshot would be thrown away.
-                Turn one of them on.
+                All three are off, so a screenshot would be thrown away.
               </InlineNotice>
             ) : undefined
           }
         />
         <ToggleRow
           label="Glow frame"
-          description="A softly flowing gradient glow around the preview."
           checked={capture.glowFrame}
           disabled={!capture.openStudio}
           onChange={(on) => setCapture('glowFrame', on)}
         />
         <ToggleRow
           label="Save automatically"
-          description="Every screenshot goes to the folder below right away."
+          description="Into the folder below."
           checked={capture.autoSave}
           onChange={(on) => setCapture('autoSave', on)}
         />
         <ToggleRow
           label="Copy automatically"
-          description="Every screenshot is also copied to the clipboard."
           checked={capture.autoCopy}
           onChange={(on) => setCapture('autoCopy', on)}
         />
         <ToggleRow
           label="Shutter sound"
-          description="A short click when you capture. It follows the Sound effects switch under Voice."
           checked={capture.shutterSound}
           onChange={(on) => setCapture('shutterSound', on)}
           below={
@@ -104,15 +88,12 @@ export function CaptureSection() {
                   <LinkButton onClick={() => controller.navigate('voice')}>Open Voice</LinkButton>
                 }
               >
-                Sound effects are off, so you will not hear it.
+                Sound effects are off.
               </InlineNotice>
             ) : undefined
           }
         />
-        <SettingRow
-          label="Close the preview by itself"
-          description="After this long without a click or key press. Never keeps it open until you close it."
-        >
+        <SettingRow label="Close the preview by itself">
           <SelectField
             label="Close the preview by itself"
             value={String(capture.dismissAfterSeconds)}
@@ -123,11 +104,7 @@ export function CaptureSection() {
       </SettingsGroup>
 
       <SettingsGroup title="Saving">
-        <SettingRow
-          stacked
-          label="Screenshots folder"
-          description="Where saved screenshots go. Leave it empty to use Pictures\Beekeeper."
-        >
+        <SettingRow stacked label="Screenshots folder" description="Empty: Pictures\Beekeeper.">
           <TextField
             label="Screenshots folder"
             value={capture.saveFolder}
@@ -142,10 +119,7 @@ export function CaptureSection() {
       </SettingsGroup>
 
       <SettingsGroup title="Shortcut">
-        <SettingRow
-          label="Take a screenshot"
-          description="Press it from any app to capture the screen you are on."
-        >
+        <SettingRow label="Take a screenshot">
           <div className="flex items-center gap-3">
             <KeyCombo accelerator={view.hotkeys.capture} />
             <LinkButton icon="chevron-right" onClick={() => controller.navigate('hotkeys')}>
@@ -153,10 +127,7 @@ export function CaptureSection() {
             </LinkButton>
           </div>
         </SettingRow>
-        <SettingRow
-          label="Try it"
-          description="Takes a screenshot now and opens it the way you set up above."
-        >
+        <SettingRow label="Try it">
           <Button
             size="sm"
             icon="screenshot"

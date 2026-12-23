@@ -54,7 +54,7 @@ function OfflineRow() {
   return (
     <DownloadRow
       title="Offline small (Vosk)"
-      description="Light and quick, for clear English only. Also powers the “Hey Beekeeper” wake word."
+      description="English only. Also used by the wake word."
       choice={{
         group: GROUP,
         value: 'offline',
@@ -79,7 +79,7 @@ function AzureRow() {
   return (
     <ChoiceRow
       title="Azure Speech"
-      description="Cloud recognition from your own Azure Speech resource. Your voice is sent to Azure."
+      description="Your own Azure resource. Your voice is sent to Azure."
       status={
         <StatusPill tone={configured ? 'success' : 'neutral'}>
           {configured ? 'Set up' : 'Not set up'}
@@ -115,7 +115,7 @@ export function RecognitionGroup() {
   return (
     <SettingsGroup
       title="Speech recognition"
-      footer="Whisper and the offline model run on this PC: your voice never leaves it unless you choose Azure Speech."
+      footer="Your voice leaves this PC only with Azure Speech."
     >
       <div
         role="radiogroup"

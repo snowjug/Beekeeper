@@ -120,7 +120,7 @@ describe('Voice section: natural voice', () => {
     });
     const pack = group('Voice pack');
     expect(within(pack).getByText(/About 123 MB/)).toBeInTheDocument();
-    expect(within(pack).getByText(/ten voices/)).toBeInTheDocument();
+    expect(within(pack).getByText(/Ten voices/)).toBeInTheDocument();
     await user.click(within(pack).getByRole('button', { name: 'Download' }));
     expect(h.inputsOf('speech:ensurePack')).toEqual([{ pack: 'supertonic-3' }]);
     expect(await within(pack).findByText('Downloading')).toBeInTheDocument();
@@ -156,9 +156,7 @@ describe('Voice section: natural voice', () => {
 
   it('cannot play samples until the pack is installed, and says why', async () => {
     const { h } = await mount();
-    expect(
-      screen.getByText('Download the voice pack above to hear the voices.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Download the voice pack first.')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Play sample of Asha' })).toBeDisabled();
     expect(player.play).not.toHaveBeenCalled();
     h.stop();
@@ -173,7 +171,7 @@ describe('Voice section: natural voice', () => {
       }),
       handlers: { 'speech:synthesize': () => RESULT },
     });
-    expect(screen.queryByText(/Download the voice pack above/)).toBeNull();
+    expect(screen.queryByText('Download the voice pack first.')).toBeNull();
 
     await user.click(screen.getByRole('button', { name: 'Play sample of Meera' }));
     await waitFor(() => expect(player.play).toHaveBeenCalledTimes(1));
@@ -199,7 +197,7 @@ describe('Voice section: natural voice', () => {
       }),
       handlers: { 'speech:synthesize': () => ({ ...RESULT, lang: 'hi' as const }) },
     });
-    expect(screen.getByText(/Samples are in Hindi because you speak Hindi/)).toBeInTheDocument();
+    expect(screen.getByText('Samples are in Hindi.')).toBeInTheDocument();
     await user.click(screen.getByRole('button', { name: 'Play sample of Diya' }));
     await waitFor(() => expect(h.inputsOf('speech:synthesize')).toHaveLength(1));
     expect(h.inputsOf('speech:synthesize')[0]).toEqual({
@@ -338,12 +336,10 @@ describe('Voice section: ElevenLabs', () => {
     const { h } = await mount({ view: elevenLabs() });
     const panel = group('ElevenLabs');
     expect(
-      within(panel).getByText(/text of Beekeeper's replies is sent to ElevenLabs/),
+      within(panel).getByText('Reply text is sent to ElevenLabs. Needs your account.'),
     ).toBeInTheDocument();
     expect(within(panel).getByLabelText('ElevenLabs API key')).toHaveAttribute('type', 'password');
-    expect(
-      within(panel).getByText('Paste a voice ID from your ElevenLabs Voice Library.'),
-    ).toBeInTheDocument();
+    expect(within(panel).getByText('From your Voice Library.')).toBeInTheDocument();
     expect(within(panel).getByRole('combobox', { name: 'ElevenLabs model' })).toHaveDisplayValue(
       'Flash v2.5 (fast)',
     );
@@ -443,9 +439,7 @@ describe('Voice section: ElevenLabs', () => {
       ),
     ).toBeNull();
     const panel = group('ElevenLabs');
-    expect(
-      within(panel).getByText('Checks the saved key and voice ID with ElevenLabs.'),
-    ).toBeInTheDocument();
+    expect(within(panel).getByText('Checks the key and voice ID.')).toBeInTheDocument();
 
     await user.click(within(panel).getByRole('button', { name: 'Test voice' }));
     expect(await within(panel).findByText('Connected')).toBeInTheDocument();

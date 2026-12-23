@@ -24,7 +24,7 @@ export interface SectionPageProps {
   children: ReactNode;
 }
 
-/** Page chrome shared by every section: animated entrance, 22px title and a short subtitle. */
+/** Page chrome shared by every section: animated entrance and the 22px title. */
 export function SectionPage({ section, children }: SectionPageProps) {
   const meta = sectionMeta(section);
   return (
@@ -37,7 +37,6 @@ export function SectionPage({ section, children }: SectionPageProps) {
     >
       <motion.header variants={headerVariants} className="px-1">
         <h1 className="font-display text-[22px] leading-7 font-semibold text-fg">{meta.title}</h1>
-        <p className="mt-0.5 text-[13px] leading-5 text-fg-muted">{meta.description}</p>
       </motion.header>
       {children}
     </motion.div>
