@@ -52,9 +52,9 @@ export function browserFailure(ctx: RunContext): CommandResult {
   return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
 }
 
-/** A request that goes on to another step ("search for cats and email them to sam", "… cats. save it") is not only a search. */
+/** A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome", "… cats. save it") is not only a search. */
 export const MORE_STEPS =
-  /(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|delete)\b/;
+  /(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|translate|go|switch|check|minimi[sz]e|maximi[sz]e)\b/;
 
 /** Collapses whitespace and caps the length of text taken from the user. */
 export function tidyQuery(text: string, maxLength = 200): string {

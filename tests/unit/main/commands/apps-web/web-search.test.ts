@@ -35,6 +35,7 @@ describe('web-search matching', () => {
     ['open chrome and search cats', 'google', 'cats'],
     ['open edge and look up cats', 'bing', 'cats'],
     ['open my browser and search for cats', 'bing', 'cats'],
+    ['open chrome and search for cats on bing', 'bing', 'cats'],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });
@@ -85,6 +86,8 @@ describe('web-search matching', () => {
     'play some jazz',
     'open google.com',
     'open google and search for cats. email them to sam',
+    'open google and search for cats then close chrome',
+    'open chrome and search for cats on youtube',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });
