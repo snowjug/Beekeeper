@@ -1,14 +1,45 @@
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps};
 
 use crate::process::{run, start};
-use crate::{SystemPlatform, parse, step, unsupported};
+use crate::{SystemPlatform, apps, parse, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn open_url(url: &str) -> bool {
     start("/usr/bin/open", &[url])
+}
+
+/// The application bundles of the Mac and of the user, and the Finder.
+pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
+    let mut folders = vec![
+        PathBuf::from("/Applications"),
+        PathBuf::from("/System/Applications"),
+    ];
+    if let Some(home) = std::env::var_os("HOME") {
+        folders.push(PathBuf::from(home).join("Applications"));
+    }
+    let finder = InstalledApp::new(
+        "Finder",
+        AppKind::Shortcut,
+        "/System/Library/CoreServices/Finder.app",
+    );
+    let found = std::iter::once(finder).chain(apps::bundles(&folders));
+    (merge_apps(found), true)
+}
+
+pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
+    if start("/usr/bin/open", &[&app.target]) {
+        Ok(())
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("macOS could not open {}.", app.name),
+        ))
+    }
 }
 
 fn script(lines: &str) -> Result<String, SystemError> {

@@ -1836,13 +1836,18 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
 - Of Tauri itself the page may only listen to events.
-- The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
-  connections, and no form.
+- The bar and the glow go only to the app's own pages and open no window; their CSP allows only the app's own scripts
+  and connections, and no form.
+- The listening glow is a second window, over the whole screen and above the others, shown only while the bar listens
+  (a debug build can show it with the bar, `BEEKEEPER_GLOW_DEMO`). Clicks pass through it, it never takes the keyboard,
+  and only its light is drawn: everywhere else it is transparent. It may only hear its state.
 - It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
   and writes nothing there. It reads the settings again within a second of a change; while another program holds the
   file, what was read before stands, and at start the locked settings (microphone off) stand for it.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
+- It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries) or a website
+  of its list of known sites, when a request names one.
 
 ## Dependencies
 
