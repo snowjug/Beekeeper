@@ -101,7 +101,7 @@ All notable changes to Beekeeper are documented here. The format follows
   no real model has worked one out there: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Show Beekeeper what to do (Settings > Workflows, LE-01, LE-02).** **Record what you do…** asks in a window of Windows what it may note, then watches which programs you open and how you change the volume, the
   brightness and dark mode until **Stop and review…** (10 minutes at most); the tray icon shows that it records. The steps that it noticed are shown in a window of Windows, and are kept as a workflow only if you
-  say yes there. It records no key, click, screen, file or title of a window. The automated tests on Windows see a program noticed as it opens, not a change of a setting nor a recording that is kept: see LE-02 in
+  say yes there. It records no key, click, screen, file or title of a window. The automated tests on Windows keep a recording of a program that they open; none changes a setting while it records: see LE-02 in
   `docs/WINDOWS-VERIFICATION.md`.
 - **Edit a workflow (Settings > Workflows, LE-11).** **Edit steps…** on a workflow's row shows its name, what it is for and its steps, which you can move, remove and give other values (an app, a level, a
   text), and a field for new steps in your words, which a model drafts as for a new workflow. **Save changes…** opens a window of Windows that shows every step as it will be, and only your yes there changes it.
@@ -109,7 +109,7 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Offer a workflow when something happens (Settings > Workflows, LE-08).** On a workflow's row press **Offer it when something happens…** and choose a new file in a folder, which you name in a window of
   Windows, or a program that opens a window, chosen from those that have one now. With **Offer workflows when they are due** on, a notice then says that it is offered, and a click on it opens the window of its
   steps, which is what runs it. Nothing runs by itself, nothing that happened (a file's name, a window's title) is given to the workflow, and a workflow is offered at most once in ten minutes for its trigger.
-  The automated tests on Windows put a file in the folder of a trigger, take its notice and run the workflow; a program's window has set off no offer in the app there: see LE-08 in
+  The automated tests on Windows put a file in the folder of a trigger, or open a window of its program, take the notice and run the workflow: see LE-08 in
   `docs/WINDOWS-VERIFICATION.md`.
 - **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
   Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
