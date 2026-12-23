@@ -10,6 +10,7 @@ use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_core::{ipc, settings};
 use beekeeper_platform::SystemPlatform;
+use beekeeper_platform::documents;
 use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -22,7 +23,8 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::glow;
-use crate::wake;
+use crate::wake::Wake;
+use crate::watch;
 
 pub const ASSISTANT: &str = "assistant";
 
@@ -62,11 +64,16 @@ fn electron_data() -> Option<PathBuf> {
     folder.map(|f| f.join("Beekeeper"))
 }
 
+/// The Electron app's settings file.
+fn settings_file() -> Option<PathBuf> {
+    electron_data().map(|folder| folder.join("settings.json"))
+}
+
 fn read_settings() -> Value {
-    let user = electron_data()
-        .and_then(|folder| std::fs::read_to_string(folder.join("settings.json")).ok())
-        .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    settings::read_stored(user.as_ref())
+    match settings_file() {
+        Some(file) => documents::settings(&file).unwrap_or_else(settings::locked),
+        None => settings::read_stored(None),
+    }
 }
 
 impl Shell {
@@ -85,6 +92,10 @@ impl Shell {
 
     pub fn settings(&self) -> Value {
         lock(&self.settings).clone()
+    }
+
+    fn replace_settings(&self, settings: Value) -> Value {
+        std::mem::replace(&mut *lock(&self.settings), settings)
     }
 
     pub fn set_pinned(&self, pinned: bool) {
@@ -362,11 +373,29 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     Ok(())
 }
 
+/// Settings that changed take effect at once: the shortcut, the wake word and what the pages are shown.
+pub fn apply_settings(app: &AppHandle, settings: Value) {
+    let old = app.state::<Shell>().replace_settings(settings.clone());
+    if old == settings {
+        return;
+    }
+    if old["hotkeys"]["assistant"] != settings["hotkeys"]["assistant"] {
+        if let Err(error) = app.global_shortcut().unregister_all() {
+            eprintln!("The old shortcut could not be let go: {error}");
+        }
+        register_shortcut(app);
+    }
+    app.state::<Wake>().apply(app, &settings);
+    let view = settings::view_for(ASSISTANT, &settings, |_| false);
+    send(app, ASSISTANT, "settings:changed", view);
+}
+
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
     app.manage(SystemPlatform::new(data));
     app.manage(desk);
+    app.manage(Wake::new(electron_data()));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
@@ -374,6 +403,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);
-    wake::start(app, &app.state::<Shell>().settings(), electron_data());
+    app.state::<Wake>()
+        .apply(app, &app.state::<Shell>().settings());
+    if let Some(file) = settings_file() {
+        watch::run(app.clone(), file);
+    }
     Ok(())
 }

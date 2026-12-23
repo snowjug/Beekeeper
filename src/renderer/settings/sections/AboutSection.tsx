@@ -1,8 +1,8 @@
+import { BrandMark } from '@renderer/components/BrandMark';
 import { Button } from '@renderer/components/Button';
 import { SettingRow, SettingsGroup } from '@renderer/components/forms';
 import { useController, useSettingsStore } from '../context';
 import { ISSUES_URL, REPO_URL } from '../lib/links';
-import { BrandMark } from '../ui/BrandMark';
 import { SectionPage } from '../ui/SectionPage';
 import { LicenseCard, ThirdPartyNotices } from './about/Legal';
 

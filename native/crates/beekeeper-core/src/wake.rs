@@ -3,6 +3,7 @@
 
 use icu_properties::CodePointMapData;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
+use serde_json::Value;
 
 use crate::listener::Word;
 use crate::text::{as_read, js_trim};
@@ -12,6 +13,14 @@ pub const DEFAULT_WAKE_PHRASE: &str = "hey beekeeper";
 pub const DEFAULT_WAKE_PHRASE_SHOWN: &str = "Hey Beekeeper";
 /// The other way that a recognizer writes the default phrase.
 pub const DEFAULT_WAKE_ALIASES: &[&str] = &["hey bee keeper"];
+
+/// The phrase to listen for under these settings, or None when they allow no listening (GU-01): it takes the wake word on
+/// and the microphone allowed.
+pub fn wanted(settings: &Value) -> Option<&str> {
+    let voice = &settings["voice"];
+    (voice["wakeWord"] == true && voice["microphoneAllowed"] == true)
+        .then(|| voice["wakePhrase"].as_str().unwrap_or_default())
+}
 
 pub const MIN_PHRASE_WORDS: usize = 2;
 pub const MAX_PHRASE_WORDS: usize = 4;

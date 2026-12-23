@@ -1,5 +1,6 @@
 import { desktopCapturer, nativeImage, screen, type Display, type NativeImage } from 'electron';
 import { failureForLog } from '@shared/failure';
+import type { Rect } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import { createScreenGrabber, type ScreenGrabber } from './gdi';
 
@@ -10,6 +11,21 @@ export interface ScreenCapture {
   height: number;
   display: Display;
   scaleFactor: number;
+}
+
+/**
+ * A rectangle of a display, in DIPs, in physical pixels: its corner converted by Windows as a point (on the display that
+ * holds it), its size by that display's scale. `dipToScreenRect` with no window takes the display nearest the whole
+ * rectangle, which for one beside another can be that other one, with its scale.
+ */
+export function physicalBounds(rect: Rect, scaleFactor: number): Rect {
+  const { x, y } = screen.dipToScreenPoint({ x: rect.x, y: rect.y });
+  return {
+    x,
+    y,
+    width: Math.round(rect.width * scaleFactor),
+    height: Math.round(rect.height * scaleFactor),
+  };
 }
 
 /** Physical pixel size of a display (Electron reports bounds in device independent pixels). */
@@ -39,7 +55,7 @@ async function captureWithGdi(display: Display, logger?: Logger): Promise<Screen
   if (!fast) return null;
   try {
     // Display bounds are in DIPs; GDI addresses the virtual desktop in physical pixels.
-    const frame = fast.grab(screen.dipToScreenRect(null, display.bounds));
+    const frame = fast.grab(physicalBounds(display.bounds, display.scaleFactor));
     const image = nativeImage.createFromBitmap(frame.bitmap, {
       width: frame.width,
       height: frame.height,

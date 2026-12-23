@@ -9,6 +9,7 @@ mod desk;
 mod glow;
 mod shell;
 mod wake;
+mod watch;
 
 fn main() {
     tauri::Builder::default()
