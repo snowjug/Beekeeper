@@ -1,6 +1,7 @@
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react';
 import { DRAFT_MAX_CHARS } from '@shared/hive/workflowPage';
 import { Button } from '@renderer/components/Button';
+import { More } from '@renderer/components/More';
 import { Revealed, type Result } from './Revealed';
 
 export interface DraftFormProps {
@@ -59,10 +60,13 @@ export function DraftForm({ drafting, disabled, said, onDraft, onStop }: DraftFo
         className="w-full resize-y rounded-control border border-line bg-sunken px-3 py-2 text-[13px] text-fg placeholder:text-fg-muted disabled:opacity-50"
       />
       <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
-          A model turns it into steps, which you see in a window of Windows before anything is kept.
-          Nothing is run.
-        </p>
+        <div className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
+          A model drafts the steps. Nothing is run.
+          <More about="drafting">
+            A model turns it into steps, which you see in a window of Windows before anything is
+            kept.
+          </More>
+        </div>
         {drafting ? (
           <Button size="sm" onClick={onStop}>
             Stop

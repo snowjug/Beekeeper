@@ -31,10 +31,7 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
   // What the log says is what kind of failure it was: `action` and the error carry what was asked for.
   ctx.logger.warn('A command could not do what was asked:', failureForLog(error));
   const expected = error instanceof SystemError && EXPECTED_FAILURES.has(error.code);
-  const detail =
-    error instanceof SystemError
-      ? error.message
-      : 'Something unexpected went wrong. Please try again.';
+  const detail = error instanceof SystemError ? error.message : 'Something unexpected went wrong.';
   const card = statusCard(ctx, {
     tone: expected ? 'warning' : 'error',
     icon: expected ? 'warning' : 'error',

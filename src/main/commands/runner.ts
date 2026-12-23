@@ -20,11 +20,11 @@ function errorResult(ctx: RunContext): CommandResult {
     tone: 'error',
     icon: 'error',
     title: 'Something went wrong',
-    detail: 'I ran into a problem while handling that. Please try again.',
+    detail: 'I ran into a problem with that.',
   };
   return {
     cards: [card],
-    speech: 'Sorry, something went wrong. Please try again.',
+    speech: 'Sorry, something went wrong.',
     failed: true,
   };
 }

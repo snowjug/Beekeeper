@@ -53,7 +53,7 @@ test('the installer installs Beekeeper with its shortcuts and the uninstaller re
       'installer-icons-before',
       'installer-page-1',
       'installer-icons-installed',
-      'uninstaller-page-1',
+      'installer-uninstall-1',
     ]),
   });
 });

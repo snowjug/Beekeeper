@@ -84,7 +84,7 @@ describe('setting an alarm', () => {
   it('rings once when a repeat was asked for and says so', async () => {
     const h = createHarness();
     const result = await execute(h, alarmCommand, 'set an alarm for 7 am every day');
-    expect(statusOf(result.cards[0]).detail).toContain('Repeating alarms are not supported yet');
+    expect(statusOf(result.cards[0]).detail).toContain('Once only.');
     expect(h.timers.list()).toHaveLength(1);
   });
 });
@@ -141,7 +141,7 @@ describe('listing and cancelling alarms', () => {
       new Date(2026, 10, 11, 7).getTime(),
       new Date(2026, 10, 11, 8).getTime(),
     ]);
-    expect(result.speech).toBe('You have 3 alarms set. The next one is at 7:30 PM.');
+    expect(result.speech).toBe('You have 3 alarms set; the next is at 7:30 PM.');
   });
 
   it('describes one alarm and none', async () => {

@@ -128,19 +128,19 @@ function rainVerdict(
   if (percent >= 60) {
     return {
       text: `हाँ — ${when} ${noun} की संभावना है (${percent}%)`,
-      speech: `हाँ, ${when} ${city} में ${noun} की संभावना है। संभावना ${percent} प्रतिशत है।`,
+      speech: `हाँ, ${when} ${city} में ${noun} की ${percent} प्रतिशत संभावना है।`,
     };
   }
   if (percent >= 30) {
     return {
       text: `हो सकता है — ${when} ${noun} की ${percent}% संभावना है`,
-      speech: `हो सकता है। ${city} में ${when} ${noun} की ${percent} प्रतिशत संभावना है।`,
+      speech: `हो सकता है, ${city} में ${when} ${noun} की ${percent} प्रतिशत संभावना है।`,
     };
   }
   if (percent >= 10) {
     return {
       text: `शायद नहीं — ${when} ${noun} की सिर्फ़ ${percent}% संभावना है`,
-      speech: `शायद नहीं। ${city} में ${when} ${noun} की संभावना सिर्फ़ ${percent} प्रतिशत है।`,
+      speech: `शायद नहीं, ${city} में ${when} ${noun} की संभावना सिर्फ़ ${percent} प्रतिशत है।`,
     };
   }
   return {
@@ -177,13 +177,13 @@ export const localizeWeather: Localizer = (result, context) => {
   } else if (card.focusDay === 0) {
     speech =
       question === 'temperature'
-        ? `${city} में अभी ${degrees(card.current.temp)} डिग्री है, महसूस ${degrees(card.current.feelsLike)} डिग्री हो रहा है। आज अधिकतम ${degrees(day.tempMax)} डिग्री और न्यूनतम ${degrees(day.tempMin)} डिग्री रहेगा।`
-        : `${city} में अभी तापमान ${degrees(card.current.temp)} डिग्री है और ${now.present}। आज अधिकतम तापमान ${degrees(day.tempMax)} डिग्री रहेगा।`;
+        ? `${city} में अभी ${degrees(card.current.temp)} डिग्री है, महसूस ${degrees(card.current.feelsLike)} डिग्री हो रहा है।`
+        : `${city} में अभी तापमान ${degrees(card.current.temp)} डिग्री है और ${now.present}।`;
   } else {
     speech =
       question === 'temperature'
         ? `${when} ${city} में अधिकतम तापमान ${degrees(day.tempMax)} डिग्री और न्यूनतम ${degrees(day.tempMin)} डिग्री रहेगा।`
-        : `${when} ${city} में ${forecast.future}। अधिकतम तापमान ${degrees(day.tempMax)} डिग्री, न्यूनतम ${degrees(day.tempMin)} डिग्री और बारिश की संभावना ${day.precipChance} प्रतिशत है।`;
+        : `${when} ${city} में ${forecast.future}, अधिकतम ${degrees(day.tempMax)} डिग्री, न्यूनतम ${degrees(day.tempMin)} डिग्री और बारिश की संभावना ${day.precipChance} प्रतिशत।`;
   }
 
   const today = card.days[0];
@@ -221,19 +221,15 @@ export const localizeBattery: Localizer = (result, context) => {
   if (card === undefined) return null;
   if (!card.hasBattery || card.percent === undefined) {
     const localized: BatteryCard = { ...card, copyText: 'इस पीसी में बैटरी नहीं है' };
-    return withSpeech(
-      result,
-      'इस पीसी में बैटरी नहीं है। यह एसी पावर पर चल रहा है।',
-      replaceCard(result, card, localized),
-    );
+    return withSpeech(result, 'इस पीसी में बैटरी नहीं है।', replaceCard(result, card, localized));
   }
   const percent = card.percent;
   const state = card.charging ? 'चार्ज हो रही है' : card.onAc ? 'प्लग इन है' : 'बैटरी पर';
   let speech: string;
   if (record(context.slots)['focus'] === 'charging') {
-    if (card.charging) speech = `हाँ, आपकी बैटरी चार्ज हो रही है। यह ${percent} प्रतिशत है।`;
+    if (card.charging) speech = `हाँ, आपकी बैटरी चार्ज हो रही है, ${percent} प्रतिशत पर।`;
     else if (card.onAc) {
-      speech = `नहीं, पीसी प्लग इन है लेकिन बैटरी चार्ज नहीं हो रही। बैटरी ${percent} प्रतिशत है।`;
+      speech = `नहीं, पीसी प्लग इन है लेकिन बैटरी चार्ज नहीं हो रही, वह ${percent} प्रतिशत है।`;
     } else speech = `नहीं, आपका पीसी बैटरी पावर पर चल रहा है और बैटरी ${percent} प्रतिशत है।`;
   } else {
     const status = card.charging ? ' और चार्ज हो रही है' : card.onAc ? ' और प्लग इन है' : '';
@@ -279,7 +275,7 @@ export const localizeSystemInfo: Localizer = (result, context) => {
       speech = `आपका पीसी ${uptime} से चालू है।`;
       break;
     default:
-      speech = `${card.os}। सीपीयू ${percent(cpu.usagePercent)} प्रतिशत, मेमोरी ${percent(memory.usagePercent)} प्रतिशत इस्तेमाल में, ड्राइव ${disk.drive} पर ${bytesText(disk.freeBytes)} खाली। पीसी ${uptime} से चालू है।`;
+      speech = `सीपीयू ${percent(cpu.usagePercent)} प्रतिशत, मेमोरी ${percent(memory.usagePercent)} प्रतिशत, ड्राइव ${disk.drive} पर ${bytesText(disk.freeBytes)} खाली।`;
   }
   const copyText = [
     `ओएस: ${card.os}`,
@@ -419,11 +415,11 @@ function describeTimers(cards: readonly TimerCard[], now: Date): string {
   }
   switch (first.timerType) {
     case 'timer':
-      return `आपके ${cards.length} टाइमर चल रहे हैं। अगले टाइमर में ${left} बचे हैं।`;
+      return `आपके ${cards.length} टाइमर चल रहे हैं, अगले टाइमर में ${left} बचे हैं।`;
     case 'alarm':
-      return `आपके ${cards.length} अलार्म सेट हैं। अगला अलार्म ${when} के लिए है।`;
+      return `आपके ${cards.length} अलार्म सेट हैं, अगला अलार्म ${when} के लिए है।`;
     case 'reminder':
-      return `आपके ${cards.length} रिमाइंडर हैं। अगला ${when}: ${first.label}।`;
+      return `आपके ${cards.length} रिमाइंडर हैं, अगला ${when}: ${first.label}।`;
   }
 }
 

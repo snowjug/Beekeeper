@@ -22,8 +22,7 @@ function unsupported(ctx: RunContext): CommandResult {
     tone: 'warning',
     icon: 'brightness',
     title: "Brightness can't be changed here",
-    detail:
-      "This display doesn't support software brightness control (most desktop monitors don't). Use the buttons on your monitor instead.",
+    detail: "Use your monitor's buttons.",
   });
   return {
     cards: [card],
