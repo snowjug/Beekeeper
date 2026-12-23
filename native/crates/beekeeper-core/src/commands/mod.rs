@@ -172,17 +172,12 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
     if input.text.is_empty() && answering.is_none() {
         return None;
     }
-    if let Some(found) = web::apps::offered_choice(&input, context) {
-        return Some(Intent {
-            id: "open-app",
-            score: found.score,
-            slots: found.slots,
-            input,
-        });
-    }
     // A search of the user's own things on this PC is never taken by a command that sends words out of it.
     let local = this_pc::keeps_said(&input.raw);
     words::exactly(context.heard, || {
+        if let Some(found) = web::apps::offered_choice(&input, context) {
+            return Some(("open-app", found));
+        }
         let mut best: Option<(&'static str, Found, i32, u32)> = None;
         for (id, matcher) in matchers() {
             if answering.is_some_and(|asked| asked != id) {
@@ -214,9 +209,9 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
                 best = Some((id, found, entry.priority, entry.number));
             }
         }
-        best
+        best.map(|(id, found, _, _)| (id, found))
     })
-    .map(|(id, found, _, _)| Intent {
+    .map(|(id, found)| Intent {
         id,
         score: found.score,
         slots: found.slots,

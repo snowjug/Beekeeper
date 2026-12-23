@@ -25,6 +25,8 @@ struct Fake {
     esc: Option<Stops>,
     /// The card's Cancel, pressed while the question "c" ends a program.
     cancel: Option<Arc<Mutex<Confirmations>>>,
+    /// An app called "Browser" is installed too.
+    browser_app: bool,
 }
 
 impl Fake {
@@ -154,13 +156,17 @@ impl Platform for Fake {
         self.press_esc();
         let shortcut =
             |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
-        Ok([
+        let mut apps = [
             "Google Chrome",
             "Visual Studio 2022",
             "Visual Studio Installer",
         ]
         .map(shortcut)
-        .to_vec())
+        .to_vec();
+        if self.browser_app {
+            apps.push(shortcut("Browser"));
+        }
+        Ok(apps)
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
@@ -563,6 +569,39 @@ fn an_app_is_opened_asked_about_or_not_found() {
             "open https://www.youtube.com/",
         ]
     );
+}
+
+#[test]
+fn an_offered_app_called_browser_is_opened_by_its_button() {
+    let fake = Fake {
+        browser_app: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let offered = send(&fake, &kept, "open brow", &json!({}));
+    let text = offered["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    assert_eq!(text, "open browser", "{offered}");
+    send(&fake, &kept, text, &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Browser.lnk"]);
+}
+
+#[test]
+fn a_spoken_choice_does_not_forgive_a_misheard_verb() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "open visual studio", &json!({}));
+    assert_eq!(asked["cards"][0]["title"], "Which one did you mean?");
+    send_from(
+        &fake,
+        &kept,
+        "voice",
+        "lunch visual studio installer",
+        &json!({}),
+    );
+    assert!(fake.log.borrow().is_empty());
+    send(&fake, &kept, "open visual studio", &json!({}));
+    send(&fake, &kept, "lunch visual studio installer", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Visual Studio Installer.lnk"]);
 }
 
 #[test]
