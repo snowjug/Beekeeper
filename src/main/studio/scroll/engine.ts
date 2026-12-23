@@ -5,7 +5,7 @@
  */
 import type { PixelRect, Point } from '@shared/hive/drive';
 import type { Frame } from './stitch';
-import { Stitcher } from './stitch';
+import { Stitcher, wordsOf } from './stitch';
 
 export interface ScrollPorts {
   /** Where the window that is scrolled is drawn now, or null when another window lies over the point. */
@@ -14,7 +14,9 @@ export interface ScrollPorts {
   grab(area: PixelRect): Promise<Frame>;
   cursor(): Point | null;
   moveCursor(point: Point): void;
-  /** Turns the mouse wheel by `notches` (negative scrolls down); false when Windows would not take it. */
+  /** A key or a mouse button is held: the user is doing something. */
+  pressed(): boolean;
+  /** Turns the mouse wheel by `notches` (negative scrolls down, also parts of one); false when Windows would not take it. */
   wheel(notches: number): boolean;
   sleep(ms: number): Promise<void>;
 }
@@ -25,6 +27,10 @@ export interface ScrollRequest {
   /** A place off the page where the pointer waits, so that no hover is in the pictures. */
   park: Point;
   signal: AbortSignal;
+  /** How far one notch of the wheel is likely to scroll, in pixels: tells repeating lines apart at the first step. */
+  notch: number;
+  /** The most rows the picture may have. */
+  maxHeight: number;
 }
 
 export type ScrollEnd = 'end' | 'stopped' | 'mouse' | 'covered' | 'lost' | 'limit';
@@ -37,24 +43,27 @@ export interface ScrollResult {
 }
 
 export const SCROLL_LIMITS = { steps: 80, height: 20_000 } as const;
-/** The pointer has been moved by the user when it is further than this from where it waits. */
-const MOVED_PX = 8;
+/** The user moved the mouse to stop when the pointer is further than this from where it waits; a nudge does not. */
+const MOVED_PX = 100;
 /** The part of the window that one step is meant to scroll: enough overlap is left to match. */
 const STEP_SHARE = 0.4;
 const MAX_NOTCHES = 6;
 const SETTLE = { first: 100, between: 70, tries: 14 } as const;
 /** A wait for a page that loads as it is scrolled, before it is taken to have ended. */
-const LOAD_WAIT_MS = 500;
+const LOAD_WAIT_MS = 700;
 const END_TRIES = 2;
-const RECOVERIES = 2;
+const RECOVERIES = 3;
 
 /** Whether two pictures are the same but for a blinking caret or a spinner. */
 function settled(a: Frame, b: Frame): boolean {
+  if (a.data.equals(b.data)) return true;
   if (a.data.length !== b.data.length) return false;
+  const first = wordsOf(a.data);
+  const second = wordsOf(b.data);
   let different = 0;
   const allowed = Math.ceil(a.width * a.height * 0.0005);
-  for (let at = 0; at < a.data.length; at += 4) {
-    if (a.data.readUInt32LE(at) !== b.data.readUInt32LE(at)) {
+  for (let at = 0; at < first.length; at += 1) {
+    if (first[at] !== second[at]) {
       different += 1;
       if (different > allowed) return false;
     }
@@ -62,9 +71,11 @@ function settled(a: Frame, b: Frame): boolean {
   return true;
 }
 
+const distance = (a: Point, b: Point): number => Math.hypot(a.x - b.x, a.y - b.y);
+
 export async function scrollAndStitch(
   ports: ScrollPorts,
-  { area, park, signal }: ScrollRequest,
+  { area, park, signal, notch, maxHeight }: ScrollRequest,
 ): Promise<ScrollResult> {
   const wheelAt = {
     x: area.x + Math.round(area.width / 2),
@@ -72,12 +83,20 @@ export async function scrollAndStitch(
   };
   const origin = ports.cursor();
   const stopped = (): boolean => signal.aborted;
+  /** The user took the mouse or a key: the pointer is left where they have it. */
+  let takenOver = false;
+  const userActs = (): boolean => {
+    const cursor = ports.cursor();
+    takenOver ||= (cursor !== null && distance(cursor, park) > MOVED_PX) || ports.pressed();
+    return takenOver;
+  };
 
   /** The picture once the scrolling has come to rest. */
   const rest = async (): Promise<Frame> => {
     await ports.sleep(SETTLE.first);
     let previous = await ports.grab(area);
-    for (let tries = 0; tries < SETTLE.tries && !stopped(); tries += 1) {
+    // The keys are looked at between pictures too, so that a short press is not missed.
+    for (let tries = 0; tries < SETTLE.tries && !stopped() && !userActs(); tries += 1) {
       await ports.sleep(SETTLE.between);
       const next = await ports.grab(area);
       if (settled(previous, next)) return next;
@@ -86,16 +105,28 @@ export async function scrollAndStitch(
     return previous;
   };
 
-  const turn = async (notches: number): Promise<boolean> => {
+  /** Turns the wheel over the window; why not, when it may not. */
+  const turn = async (notches: number): Promise<'sent' | 'stopped' | 'mouse' | 'covered'> => {
+    if (stopped()) return 'stopped';
+    if (userActs()) return 'mouse';
     ports.moveCursor(wheelAt);
-    const taken = ports.wheel(notches);
+    const at = ports.cursor();
+    // Where the pointer cannot be told, nor can what the wheel would reach.
+    if (!at) return 'covered';
+    // Someone else holds the mouse: the wheel would go to whatever is under it.
+    if (distance(at, wheelAt) > 2) {
+      takenOver = true;
+      return 'mouse';
+    }
+    if (!ports.wheel(notches)) return 'covered';
     await ports.sleep(20);
-    ports.moveCursor(park);
-    return taken;
+    const after = ports.cursor();
+    if (after && distance(after, wheelAt) > 2) takenOver = true;
+    else ports.moveCursor(park);
+    return 'sent';
   };
 
-  ports.moveCursor(park);
-  const stitcher = new Stitcher(await rest());
+  let stitcher: Stitcher | undefined;
   let scrolled = 0;
   let end: ScrollEnd = 'limit';
   let notches = 1;
@@ -105,13 +136,16 @@ export async function scrollAndStitch(
   let still = 0;
   let recoveries = 0;
   try {
+    // What was pressed before (the button that started this) does not count.
+    ports.pressed();
+    ports.moveCursor(park);
+    stitcher = new Stitcher(await rest());
     for (let step = 0; step < SCROLL_LIMITS.steps; step += 1) {
       if (stopped()) {
         end = 'stopped';
         break;
       }
-      const cursor = ports.cursor();
-      if (cursor && Math.hypot(cursor.x - park.x, cursor.y - park.y) > MOVED_PX) {
+      if (userActs()) {
         end = 'mouse';
         break;
       }
@@ -119,12 +153,13 @@ export async function scrollAndStitch(
         end = 'covered';
         break;
       }
-      if (!(await turn(-notches))) {
-        end = 'covered';
+      const sent = await turn(-notches);
+      if (sent !== 'sent') {
+        end = sent;
         break;
       }
       const frame = await rest();
-      const added = stitcher.add(frame, perNotch === undefined ? undefined : perNotch * notches);
+      const added = stitcher.add(frame, (perNotch ?? notch) * notches);
       if (added.status === 'moved') {
         scrolled += added.offset;
         perNotch = added.offset / notches;
@@ -132,26 +167,35 @@ export async function scrollAndStitch(
         still = 0;
       } else if (added.status === 'still') {
         still += 1;
-        if (still > END_TRIES) {
+        // Before anything moved there is nothing to wait for: it does not scroll.
+        if (still > (scrolled > 0 ? END_TRIES : 1)) {
           end = 'end';
           break;
         }
         await ports.sleep(LOAD_WAIT_MS);
-      } else if (notches > 1 && recoveries < RECOVERIES) {
+      } else if (recoveries < RECOVERIES) {
         // Scrolled too far to be matched: back up and take smaller steps.
         recoveries += 1;
-        await turn(notches);
+        const back = await turn(notches);
+        if (back !== 'sent') {
+          end = back;
+          break;
+        }
         await rest();
-        notches = Math.ceil(notches / 2);
+        notches = notches > 1 ? Math.ceil(notches / 2) : notches / 2;
         most = notches;
       } else {
         end = 'lost';
         break;
       }
-      if (stitcher.length >= SCROLL_LIMITS.height) break;
+      if (stitcher.length >= maxHeight) break;
+      if (takenOver) {
+        end = 'mouse';
+        break;
+      }
     }
   } finally {
-    if (origin) ports.moveCursor(origin);
+    if (origin && !takenOver) ports.moveCursor(origin);
   }
-  return { frame: stitcher.result(), scrolled, end };
+  return { frame: stitcher.result(maxHeight), scrolled, end };
 }

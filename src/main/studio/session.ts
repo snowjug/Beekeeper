@@ -32,6 +32,8 @@ export interface SessionRecord {
   originalPath: string | null;
   /** File of the edited version, created the first time the user saves or shares an edit. */
   editedPath: string | null;
+  /** The window that a picture of the screen shows on top, which a scroll capture scrolls; null for none. */
+  scrollTarget: string | null;
   /** The session was sent to the page (before that, `studio:getSession` has nothing to return). */
   published: boolean;
 }

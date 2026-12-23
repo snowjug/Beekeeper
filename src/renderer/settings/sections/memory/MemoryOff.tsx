@@ -17,8 +17,7 @@ export function MemoryOff({ onShow }: { onShow: () => void }) {
       </h2>
       <div className="bk-glass-card flex flex-col gap-3 rounded-card px-4 py-3">
         <p className="text-[13px] leading-5 text-fg-muted">
-          Memory is off. The assistant neither reads nor writes it, and this page does not read it
-          either.
+          Memory is off, and this page does not read it.
         </p>
         <div>
           <Button size="sm" onClick={onShow}>

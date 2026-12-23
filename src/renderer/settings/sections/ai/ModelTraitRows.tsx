@@ -22,10 +22,7 @@ export interface ModelTraitRowsProps {
 export function ModelTraitRows({ name, values, onChange }: ModelTraitRowsProps) {
   return (
     <>
-      <SettingRow
-        label="Best for"
-        description="Beekeeper asks quick models for quick answers and careful ones when it should think longer."
-      >
+      <SettingRow label="Best for">
         <SelectField
           label={`What ${name} is best for`}
           value={values.tier}
@@ -38,20 +35,23 @@ export function ModelTraitRows({ name, values, onChange }: ModelTraitRowsProps) 
       {values.tools === undefined ? null : (
         <ToggleRow
           label="Can use tools"
-          description="Needed for tasks with several steps: only a model that can call Beekeeper's commands can plan them."
+          description="Needed for tasks with several steps."
+          more="Needed for tasks with several steps: only a model that can call Beekeeper's commands can plan them."
           checked={values.tools}
           onChange={(tools) => onChange({ tools })}
         />
       )}
       <ToggleRow
         label="Can see pictures"
-        description="Needed to answer questions about what you circle with Circle to Search, and for tasks that use the screen, which send it pictures."
+        description="Needed for Circle to Search and the screen."
+        more="Needed to answer questions about what you circle with Circle to Search, and for tasks that use the screen, which send it pictures."
         checked={values.vision}
         onChange={(vision) => onChange({ vision })}
       />
       <SettingRow
         label="Price"
-        description="US dollars per million tokens, input then output, from the provider's price list. Needed to count it against a spending limit."
+        description="US$ per million tokens: in / out."
+        more="US dollars per million tokens, input then output, from the provider's price list. Needed to count it against a spending limit."
       >
         <TextField
           label={`Price of ${name}`}

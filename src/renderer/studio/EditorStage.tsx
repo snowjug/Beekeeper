@@ -9,20 +9,14 @@ import {
 } from 'react';
 import type { Point, Rect, Size } from '@shared/geometry';
 import { useController, useStudio, useViewport } from './context';
-import {
-  aspectValue,
-  dragCrop,
-  fullCrop,
-  hitCropHandle,
-  thirdsGuides,
-  type CropHandle,
-} from './edit/crop';
+import { CROP_CURSORS, CropHandles, CropOverlay } from './CropOverlay';
+import { aspectValue, dragCrop, fullCrop, hitCropHandle, type CropHandle } from './edit/crop';
 import { paintEdit } from './edit/draw';
 import { createEditor, currentEdit, editorReducer, hasChanges } from './edit/editor';
 import { topOpAt } from './edit/hit';
 import { thinStroke } from './edit/shapes';
 import { shapeOp, strokeOp, textOp, toTextSize, type ShapeTool } from './edit/tools';
-import type { EditOp, EditTool, NewOp } from './edit/types';
+import type { EditOp, EditState, EditTool, NewOp } from './edit/types';
 import { EditorFooter, EditorTools } from './EditorPanels';
 import { FrameShell } from './FrameShell';
 import { fitImage } from './layout';
@@ -39,18 +33,6 @@ type Drag =
   | { kind: 'erase' }
   | { kind: 'crop'; handle: CropHandle; start: Point; origin: Rect };
 
-const CURSORS: Record<CropHandle, string> = {
-  n: 'ns-resize',
-  s: 'ns-resize',
-  e: 'ew-resize',
-  w: 'ew-resize',
-  ne: 'nesw-resize',
-  sw: 'nesw-resize',
-  nw: 'nwse-resize',
-  se: 'nwse-resize',
-  move: 'move',
-};
-
 function isShapeTool(tool: EditTool): tool is ShapeTool {
   return tool === 'arrow' || tool === 'rect' || tool === 'ellipse' || tool === 'blur';
 }
@@ -63,127 +45,25 @@ function isTyping(target: EventTarget | null): boolean {
   );
 }
 
-interface CropOverlayProps {
-  crop: Rect;
-  view: Rect;
-  cssScale: number;
-  width: number;
-  height: number;
-}
-
-/** Dims everything outside the crop and draws its border, thirds guides and size. */
-function CropOverlay({ crop, view, cssScale, width, height }: CropOverlayProps) {
-  const x = (crop.x - view.x) * cssScale;
-  const y = (crop.y - view.y) * cssScale;
-  const w = crop.width * cssScale;
-  const h = crop.height * cssScale;
-  const guides = thirdsGuides({ x, y, width: w, height: h });
-  return (
-    <svg
-      aria-hidden
-      data-testid="crop-overlay"
-      className="pointer-events-none absolute inset-0 h-full w-full"
-      viewBox={`0 0 ${width} ${height}`}
-    >
-      <path
-        d={`M0 0H${width}V${height}H0Z M${x} ${y}h${w}v${h}h${-w}Z`}
-        fill="rgba(0,0,0,0.55)"
-        fillRule="evenodd"
-      />
-      <rect x={x} y={y} width={w} height={h} fill="none" stroke="#fff" strokeWidth={1.5} />
-      {guides.vertical.map((position) => (
-        <line
-          key={`v${position}`}
-          x1={position}
-          y1={y}
-          x2={position}
-          y2={y + h}
-          stroke="rgba(255,255,255,0.55)"
-          strokeWidth={1}
-        />
-      ))}
-      {guides.horizontal.map((position) => (
-        <line
-          key={`h${position}`}
-          x1={x}
-          y1={position}
-          x2={x + w}
-          y2={position}
-          stroke="rgba(255,255,255,0.55)"
-          strokeWidth={1}
-        />
-      ))}
-      <text
-        x={x + 8}
-        y={y + h - 8}
-        fill="#fff"
-        fontSize={12}
-        fontWeight={600}
-        style={{ paintOrder: 'stroke' }}
-        stroke="rgba(0,0,0,0.6)"
-        strokeWidth={3}
-      >
-        {Math.round(crop.width)} × {Math.round(crop.height)}
-      </text>
-    </svg>
-  );
-}
-
-/** The eight handles, drawn outside the picture's rounded clip so the corner ones show too. */
-function CropHandles({ crop, view, cssScale, width, height }: CropOverlayProps) {
-  const x = (crop.x - view.x) * cssScale;
-  const y = (crop.y - view.y) * cssScale;
-  const w = crop.width * cssScale;
-  const h = crop.height * cssScale;
-  const handles: Array<[number, number]> = [
-    [x, y],
-    [x + w / 2, y],
-    [x + w, y],
-    [x, y + h / 2],
-    [x + w, y + h / 2],
-    [x, y + h],
-    [x + w / 2, y + h],
-    [x + w, y + h],
-  ];
-  return (
-    <svg
-      aria-hidden
-      data-testid="crop-handles"
-      className="pointer-events-none absolute inset-0 h-full w-full overflow-visible"
-      viewBox={`0 0 ${width} ${height}`}
-    >
-      {handles.map(([cx, cy]) => (
-        <rect
-          key={`${cx}-${cy}`}
-          x={cx - 5}
-          y={cy - 5}
-          width={10}
-          height={10}
-          rx={2}
-          fill="#fff"
-          stroke="rgba(0,0,0,0.45)"
-        />
-      ))}
-    </svg>
-  );
-}
-
 export interface EditorStageProps {
+  /** The picture as it was taken. */
   image: HTMLImageElement;
-  /** Native size of the picture. */
+  /** Its native size. */
   size: Size;
+  /** What was done to it before: the editor opens with it, and can undo it (a wider crop, a gone shape). */
+  initial: EditState;
 }
 
 /**
  * The editor: crop, draw, write and blur on a canvas, with undo / redo. All the maths lives in
  * ./edit/*; this component only turns pointer input into ops and paints them.
  */
-export function EditorStage({ image, size }: EditorStageProps) {
+export function EditorStage({ image, size, initial }: EditorStageProps) {
   const controller = useController();
   const session = useStudio((state) => state.session);
   const applying = useStudio((state) => state.actions.edit === 'busy');
   const viewport = useViewport();
-  const [editor, dispatch] = useReducer(editorReducer, undefined, createEditor);
+  const [editor, dispatch] = useReducer(editorReducer, initial, createEditor);
   const [draft, setDraft] = useState<NewOp | null>(null);
   const [cropDraft, setCropDraft] = useState<Rect | null>(null);
   const [hover, setHover] = useState<CropHandle | null>(null);
@@ -399,7 +279,7 @@ export function EditorStage({ image, size }: EditorStageProps) {
   const cursor =
     editor.tool === 'crop'
       ? hover
-        ? CURSORS[hover]
+        ? CROP_CURSORS[hover]
         : 'default'
       : editor.tool === 'text'
         ? 'text'
@@ -492,7 +372,11 @@ export function EditorStage({ image, size }: EditorStageProps) {
         onCancel={cancel}
         onKeepEditing={() => setConfirming(false)}
         onDiscard={() => controller.cancelEdit()}
-        onDone={() => void controller.completeEdit(currentEdit(editor))}
+        onDone={() =>
+          hasChanges(editor)
+            ? void controller.completeEdit(currentEdit(editor))
+            : controller.cancelEdit()
+        }
       />
     </div>
   );

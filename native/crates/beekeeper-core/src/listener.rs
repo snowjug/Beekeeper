@@ -1,0 +1,221 @@
+//! Listening for the wake phrase: the port of `WakeRecognition` and of the decision of `WakeWorker`
+//! (src/renderer/worker/). The microphone's audio goes through the speech gate to the recogniser. A wake is a final
+//! result with the phrase, its first word heard clearly, whose audio a second recogniser (the phrase among words that
+//! sound like it) also takes for it.
+
+use std::collections::VecDeque;
+
+use serde::Deserialize;
+
+use crate::gate::SpeechGate;
+use crate::wake::{
+    DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase, grammar_for,
+    normalize_phrase, phrase_matches, wake_aliases_of,
+};
+
+/// A word of a result, with how sure the recogniser is of it (0 to 1) and when it was said, in seconds from the start of
+/// the audio that the recogniser was given.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+pub struct Word {
+    pub word: String,
+    pub conf: f32,
+    pub start: f32,
+    pub end: f32,
+}
+
+/// What a recogniser made of an utterance.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+pub struct Heard {
+    #[serde(default)]
+    pub text: String,
+    #[serde(default, rename = "result")]
+    pub words: Vec<Word>,
+}
+
+pub trait Recognizer {
+    /// Audio (-1.0 to 1.0, one channel). Some when an utterance has ended.
+    fn accept(&mut self, samples: &[f32]) -> Option<Heard>;
+    /// Ends the utterance under way and says what it was.
+    fn flush(&mut self) -> Heard;
+}
+
+/// Makes recognisers that know only the phrases of a grammar.
+pub trait Engine {
+    type Session: Recognizer;
+    type Error;
+    fn recognizer(&self, sample_rate: u32, grammar: &str) -> Result<Self::Session, Self::Error>;
+}
+
+/// A borrowed engine makes recognisers too: several listeners can share one model.
+impl<E: Engine + ?Sized> Engine for &E {
+    type Session = E::Session;
+    type Error = E::Error;
+    fn recognizer(&self, sample_rate: u32, grammar: &str) -> Result<Self::Session, Self::Error> {
+        (**self).recognizer(sample_rate, grammar)
+    }
+}
+
+/// The recogniser is replaced after this long, so that its results never grow without end.
+const ROTATE_MS: u64 = 5 * 60_000;
+/// After a wake, the phrase does not wake again for this long.
+const COOLDOWN_MS: u64 = 3000;
+/// The audio kept for the second look: a phrase is over a moment after its final result.
+const KEPT_SECONDS: u32 = 12;
+/// What is heard again around the words of a phrase, and the silence put around that, both as measured.
+const MARGIN_SECONDS: f32 = 0.35;
+const PADDING_SECONDS: f32 = 0.2;
+
+/// One recogniser with the audio it was given, which its words are timed on.
+struct Session<R> {
+    recognizer: R,
+    rate: u32,
+    opened: u64,
+    kept: VecDeque<(u64, Vec<f32>)>,
+    fed: u64,
+}
+
+impl<R: Recognizer> Session<R> {
+    fn accept(&mut self, samples: Vec<f32>) -> Option<Heard> {
+        let heard = self.recognizer.accept(&samples);
+        let at = self.fed;
+        self.fed += samples.len() as u64;
+        self.kept.push_back((at, samples));
+        let from = self.fed.saturating_sub(u64::from(KEPT_SECONDS * self.rate));
+        while self
+            .kept
+            .front()
+            .is_some_and(|(at, chunk)| at + (chunk.len() as u64) < from)
+        {
+            self.kept.pop_front();
+        }
+        heard
+    }
+
+    /// The audio between two times with silence around it; None when none of it is kept.
+    fn segment(&self, start: f32, end: f32) -> Option<Vec<f32>> {
+        let rate = self.rate as f32;
+        let first = (start * rate).floor().max(0.0) as u64;
+        let last = ((end * rate).ceil().max(0.0) as u64).min(self.fed);
+        let pad = (PADDING_SECONDS * rate).round() as usize;
+        let mut audio = vec![0.0; last.saturating_sub(first) as usize + 2 * pad];
+        let mut found = false;
+        for (at, chunk) in &self.kept {
+            let from = first.max(*at);
+            let to = last.min(at + chunk.len() as u64);
+            if from >= to {
+                continue;
+            }
+            let into = pad + (from - first) as usize;
+            let part = &chunk[(from - at) as usize..(to - at) as usize];
+            audio[into..into + part.len()].copy_from_slice(part);
+            found = true;
+        }
+        found.then_some(audio)
+    }
+}
+
+pub struct WakeListener<E: Engine> {
+    engine: E,
+    phrase: String,
+    aliases: &'static [&'static str],
+    grammar: String,
+    check: String,
+    gate: SpeechGate,
+    session: Option<Session<E::Session>>,
+    quiet_until: u64,
+}
+
+impl<E: Engine> WakeListener<E> {
+    /// None when the phrase may not wake Beekeeper; an empty one is the built-in phrase.
+    pub fn new(engine: E, chosen: &str) -> Option<Self> {
+        let asked = crate::text::js_trim(chosen);
+        let asked = if asked.is_empty() {
+            DEFAULT_WAKE_PHRASE
+        } else {
+            asked
+        };
+        let phrase = normalize_phrase(asked).ok()?.phrase;
+        let aliases = wake_aliases_of(&phrase);
+        Some(WakeListener {
+            grammar: grammar_for(&phrase, aliases),
+            check: check_grammar_for(&phrase, aliases),
+            engine,
+            phrase,
+            aliases,
+            gate: SpeechGate::default(),
+            session: None,
+            quiet_until: 0,
+        })
+    }
+
+    pub fn phrase(&self) -> &str {
+        &self.phrase
+    }
+
+    /// Takes a chunk of the microphone's audio, at `now` milliseconds of a clock that never goes back. True when the
+    /// phrase woke Beekeeper.
+    pub fn push(&mut self, chunk: &[f32], sample_rate: u32, now: u64) -> Result<bool, E::Error> {
+        let stale = self.session.as_ref().is_none_or(|session| {
+            session.rate != sample_rate || now.saturating_sub(session.opened) >= ROTATE_MS
+        });
+        if stale {
+            self.open(sample_rate, now)?;
+        }
+        let was_open = self.gate.is_open();
+        let mut finals = Vec::new();
+        let chunks = self.gate.push(chunk, sample_rate);
+        let Some(session) = self.session.as_mut() else {
+            return Ok(false);
+        };
+        for chunk in chunks {
+            finals.extend(session.accept(chunk));
+        }
+        if was_open && !self.gate.is_open() {
+            finals.push(session.recognizer.flush());
+        }
+        for heard in finals {
+            if self.wakes(&heard, now)? {
+                // A new recogniser forgets the phrase, so that one saying wakes once.
+                self.open(sample_rate, now)?;
+                return Ok(true);
+            }
+        }
+        Ok(false)
+    }
+
+    fn open(&mut self, rate: u32, now: u64) -> Result<(), E::Error> {
+        self.gate.reset();
+        self.session = Some(Session {
+            recognizer: self.engine.recognizer(rate, &self.grammar)?,
+            rate,
+            opened: now,
+            kept: VecDeque::new(),
+            fed: 0,
+        });
+        Ok(())
+    }
+
+    fn wakes(&mut self, heard: &Heard, now: u64) -> Result<bool, E::Error> {
+        if now < self.quiet_until || !phrase_matches(&heard.text, true, &self.phrase, self.aliases)
+        {
+            return Ok(false);
+        }
+        let Some((start, end)) = find_phrase(&heard.words, &self.phrase, self.aliases) else {
+            return Ok(false);
+        };
+        let Some(session) = self.session.as_ref() else {
+            return Ok(false);
+        };
+        let Some(audio) = session.segment(start - MARGIN_SECONDS, end + MARGIN_SECONDS) else {
+            return Ok(false);
+        };
+        let mut second = self.engine.recognizer(session.rate, &self.check)?;
+        let first = second.accept(&audio).unwrap_or_default().text;
+        let text = format!("{first} {}", second.flush().text);
+        if !confirms_phrase(&text, &self.phrase, self.aliases) {
+            return Ok(false);
+        }
+        self.quiet_until = now + COOLDOWN_MS;
+        Ok(true)
+    }
+}

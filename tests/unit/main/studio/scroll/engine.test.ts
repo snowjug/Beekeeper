@@ -6,28 +6,11 @@ import {
   type ScrollRequest,
 } from '../../../../../src/main/studio/scroll/engine';
 import type { Frame } from '../../../../../src/main/studio/scroll/stitch';
+import { pageRows, WIDTH } from './page';
 
-const WIDTH = 160;
 const HEIGHT = 300;
 const AREA = { x: 100, y: 50, width: WIDTH, height: HEIGHT };
 const PARK = { x: 0, y: 0 };
-
-/** A page whose every row is different: blocks of gray mixed from the row and the column. */
-function document(rows: number): Buffer {
-  const data = Buffer.alloc(rows * WIDTH * 4, 0xff);
-  const mix = (value: number): number => {
-    let mixed = Math.imul(value ^ (value >>> 16), 0x45d9f3b);
-    mixed = Math.imul(mixed ^ (mixed >>> 16), 0x45d9f3b);
-    return (mixed ^ (mixed >>> 16)) >>> 24;
-  };
-  for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < WIDTH; x += 8) {
-      const at = (y * WIDTH + x) * 4;
-      data.fill(mix(y * 4096 + (x >> 3) + 1), at, at + 8 * 4);
-    }
-  }
-  return data;
-}
 
 interface FakeOptions {
   rows?: number;
@@ -44,17 +27,19 @@ interface Fake {
   at: number;
   cursor: { x: number; y: number };
   covered: boolean;
+  held: boolean;
   turns: number[];
 }
 
 function fakeWindow(options: FakeOptions = {}): Fake {
   const { rows = 1500, perNotch = 40, acceleration = 1, smooth } = options;
-  const page = document(rows);
+  const page = pageRows(rows);
   let shown = 0;
   const fake: Fake = {
     at: 0,
     cursor: { x: 640, y: 480 },
     covered: false,
+    held: false,
     turns: [],
     ports: {
       onTop: () => Promise.resolve(!fake.covered),
@@ -70,10 +55,12 @@ function fakeWindow(options: FakeOptions = {}): Fake {
       moveCursor: (point) => {
         fake.cursor = { ...point };
       },
+      pressed: () => fake.held,
       wheel: (notches) => {
         fake.turns.push(notches);
         const size = Math.abs(notches) > 1 ? acceleration : 1;
-        fake.at = Math.max(0, Math.min(rows - HEIGHT, fake.at - notches * perNotch * size));
+        const by = Math.round(notches * perNotch * size);
+        fake.at = Math.max(0, Math.min(rows - HEIGHT, fake.at - by));
         options.onWheel?.(fake, fake.turns.length);
         return true;
       },
@@ -83,14 +70,16 @@ function fakeWindow(options: FakeOptions = {}): Fake {
   return fake;
 }
 
-const request = (signal = new AbortController().signal): ScrollRequest => ({
+const request = (signal = new AbortController().signal, maxHeight = 20_000): ScrollRequest => ({
   area: AREA,
   park: PARK,
   signal,
+  notch: 40,
+  maxHeight,
 });
 
 const same = (frame: Frame, rows: number): boolean =>
-  frame.height === rows && frame.data.equals(document(rows));
+  frame.height === rows && frame.data.equals(pageRows(rows));
 
 describe('scroll capture', () => {
   it('scrolls to the end of the page and gives it whole, in bigger steps once it knows how far a notch goes', async () => {
@@ -135,7 +124,8 @@ describe('scroll capture', () => {
     const result = await scrollAndStitch(fake.ports, request());
     expect(result.end).toBe('mouse');
     expect(fake.turns).toHaveLength(2);
-    expect(fake.cursor).toEqual({ x: 640, y: 480 });
+    // The pointer stays where the user has taken it.
+    expect(fake.cursor).toEqual({ x: 700, y: 300 });
   });
 
   it('stops when another window comes over it', async () => {
@@ -143,6 +133,46 @@ describe('scroll capture', () => {
     const result = await scrollAndStitch(fake.ports, request());
     expect(result.end).toBe('covered');
     expect(fake.turns).toHaveLength(2);
+  });
+
+  it('stops when a key or a button is held, and turns the wheel no more', async () => {
+    const fake = fakeWindow({ onWheel: (window, turn) => turn === 2 && (window.held = true) });
+    const result = await scrollAndStitch(fake.ports, request());
+    expect(result.end).toBe('mouse');
+    expect(fake.turns).toHaveLength(2);
+  });
+
+  it('leaves the pointer to the user who takes it while the wheel turns', async () => {
+    const fake = fakeWindow({
+      onWheel: (window, turn) => turn === 2 && (window.cursor = { x: 30, y: 400 }),
+    });
+    const result = await scrollAndStitch(fake.ports, request());
+    expect(result.end).toBe('mouse');
+    expect(fake.cursor).toEqual({ x: 30, y: 400 });
+    // What the last turn brought is kept.
+    expect(same(result.frame, HEIGHT + result.scrolled)).toBe(true);
+    expect(result.scrolled).toBe(160);
+  });
+
+  it('turns nothing more when it is stopped while it looks at the window', async () => {
+    const stop = new AbortController();
+    const fake = fakeWindow();
+    const onTop = fake.ports.onTop.bind(fake.ports);
+    fake.ports.onTop = async (point) => {
+      if (fake.turns.length === 2) stop.abort();
+      return onTop(point);
+    };
+    const result = await scrollAndStitch(fake.ports, request(stop.signal));
+    expect(result.end).toBe('stopped');
+    expect(fake.turns).toHaveLength(2);
+  });
+
+  it('turns nothing where the pointer cannot be told', async () => {
+    const fake = fakeWindow();
+    fake.ports.cursor = () => null;
+    const result = await scrollAndStitch(fake.ports, request());
+    expect(result.end).toBe('covered');
+    expect(fake.turns).toEqual([]);
   });
 
   it('says that nothing moved when there is nothing to scroll', async () => {
@@ -160,8 +190,16 @@ describe('scroll capture', () => {
     expect(same(result.frame, 1500)).toBe(true);
   });
 
+  it('takes parts of a notch where a whole one leaps a screen', async () => {
+    const fake = fakeWindow({ rows: 3000, perNotch: 400 });
+    const result = await scrollAndStitch(fake.ports, request(undefined, 1500));
+    expect(fake.turns.slice(0, 3)).toEqual([-1, 1, -0.5]);
+    expect(result.end).toBe('limit');
+    expect(same(result.frame, 1500)).toBe(true);
+  });
+
   it('gives up where the next picture does not go on from the last', async () => {
-    const fake = fakeWindow({ rows: 4000, perNotch: 700 });
+    const fake = fakeWindow({ rows: 9000, perNotch: 4000 });
     const result = await scrollAndStitch(fake.ports, request());
     expect(result).toMatchObject({ end: 'lost', scrolled: 0 });
   });

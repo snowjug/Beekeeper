@@ -1,4 +1,4 @@
-import { levenshtein } from '../text';
+import { levenshtein, readsExactly } from '../text';
 
 function isTransposition(a: string, b: string): boolean {
   if (a.length !== b.length) return false;
@@ -19,6 +19,7 @@ function isTransposition(a: string, b: string): boolean {
  */
 export function fuzzyWord(token: string, word: string): boolean {
   if (token === word) return true;
+  if (readsExactly()) return false;
   if (word.length <= 3 || token.length < 3 || token[0] !== word[0]) return false;
   if (Math.abs(token.length - word.length) > 1) return false;
   if (word.length === 4) {

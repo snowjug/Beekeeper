@@ -117,6 +117,18 @@ describe('HotkeyManager', () => {
     expect(open).toHaveBeenCalledTimes(1);
   });
 
+  it('tells after sleep only of a shortcut that was had before it', () => {
+    shortcuts.taken.add('Alt+Shift+C');
+    const { manager } = setup();
+    const before = manager.registerAll();
+    expect(takenNotice(manager.refresh(), vi.fn(), before)).toBeNull();
+
+    shortcuts.taken.add('Control+Shift+Space');
+    expect(takenNotice(manager.refresh(), vi.fn(), before)?.body).toBe(
+      'Another app uses Ctrl+Shift+Space. Click to change.',
+    );
+  });
+
   it('survives Electron throwing while it registers', () => {
     shortcuts.register.mockImplementationOnce(() => {
       throw new Error('boom');

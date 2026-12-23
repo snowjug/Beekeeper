@@ -425,8 +425,7 @@ export function MemoryBody({ off, focusOnMount }: { off: boolean; focusOnMount: 
     <>
       {off ? (
         <InlineNotice icon="info">
-          Memory is off. The assistant neither reads nor writes it. This is what it kept before, and
-          you can still change or forget it here.
+          Memory is off. You can still change or forget what it kept.
         </InlineNotice>
       ) : null}
       {inPrivateSession ? (

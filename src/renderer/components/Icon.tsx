@@ -54,7 +54,8 @@ export type UiIcon =
   | 'eraser'
   | 'folder'
   | 'contrast'
-  | 'pointer';
+  | 'pointer'
+  | 'scroll';
 
 export type IconName = CardIcon | UiIcon;
 
@@ -439,6 +440,8 @@ const PATHS: Record<IconName, JSX.Element> = {
     </>
   ),
   pointer: <path d="m5 4 14 6.5-6 2-2 6z" />,
+  // A page that goes on below, with the way down.
+  scroll: <path d="M6 10V5a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v5M12 9v12M7.5 16.5 12 21l4.5-4.5" />,
 };
 
 export interface IconProps extends Omit<SVGProps<SVGSVGElement>, 'name' | 'children'> {
