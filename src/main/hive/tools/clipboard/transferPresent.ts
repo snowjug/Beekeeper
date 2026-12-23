@@ -37,9 +37,11 @@ export function transferQuestion(prepared: PreparedTransfer): { title: string; d
   const kept =
     prepared.source.kind === 'item'
       ? `Item ${String(prepared.source.number)} is put on your clipboard and left there.`
-      : prepared.source.kind === 'selection'
-        ? 'Your clipboard now holds them.'
-        : 'Your clipboard is not changed.';
+      : prepared.source.kind === 'entry'
+        ? 'The item is put on your clipboard and left there.'
+        : prepared.source.kind === 'selection'
+          ? 'Your clipboard now holds them.'
+          : 'Your clipboard is not changed.';
   return {
     title: `Paste into ${oneLine(app, 40)}?`,
     detail: [
@@ -59,9 +61,11 @@ export function transferredCard(ctx: RunContext, done: Transferred): StatusCard 
   const left =
     done.source.kind === 'item'
       ? ` Item ${String(done.source.number)} is now on your clipboard.`
-      : done.source.kind === 'selection'
-        ? ' Your clipboard now holds them.'
-        : '';
+      : done.source.kind === 'entry'
+        ? ' The item is now on your clipboard.'
+        : done.source.kind === 'selection'
+          ? ' Your clipboard now holds them.'
+          : '';
   return statusCard(ctx, {
     tone: 'success',
     icon: 'check',

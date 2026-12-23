@@ -53,3 +53,26 @@ describe('the tables of PRIVACY.md', () => {
     expect(text).toMatch(/for a check of the network, which kinds of adapter/);
   });
 });
+
+// c-docs 010204 F1 (P0): the workflows were said never to be sent to a language model, and "Work it out…" gives one to the models of a task, with the words of its notes and its addresses.
+describe('what PRIVACY.md says of a workflow and the language models', () => {
+  const text = readFileSync(join(process.cwd(), 'PRIVACY.md'), 'utf8').replace(/\r\n/g, '\n');
+  const from = text.indexOf('Workflows are yours too');
+  const section = text.slice(from, text.indexOf('\n#', from)).replace(/\s+/g, ' ');
+
+  it('keeps the claim that no model is sent a workflow to Run', () => {
+    expect(from).toBeGreaterThan(0);
+    expect(section).toContain('**Run** asks no language model and sends a workflow to none');
+    expect(section).not.toContain('none is sent one');
+  });
+
+  it('says what Work it out sends, where it goes and what keeps it on this PC', () => {
+    const adaptation = section.slice(section.indexOf('**Work it out…**'));
+    expect(section).toContain('**Work it out…**');
+    expect(adaptation).toContain('what it is for');
+    expect(adaptation).toContain('the text of a note, an address');
+    expect(adaptation).toContain('With a model in the cloud they leave this PC');
+    expect(adaptation).toContain('"Keep questions on this PC" keeps them here');
+    expect(adaptation).toContain('audit log');
+  });
+});

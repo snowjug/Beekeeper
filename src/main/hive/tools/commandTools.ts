@@ -685,11 +685,11 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
   'search-everything':
     'It shows the user what their own notes, history and files hold, all at once: a task looks with the tools that ask Guardian for each step.',
   'clipboard-history':
-    'It lists what the user copied and puts an item back by its number, which only means something in the conversation with the user, and what was copied is private text that no model is shown (no tool reads the history yet).',
+    'It lists what the user copied and puts an item back by the number of the list that the bar showed, with the words of each item on the card. A task has tools of its own (list_clipboard_history, copy_clipboard_item) that are told no word of what was copied.',
   'clipboard-writing':
-    'It gives what the user copied to the model that the settings and a click of the user choose, and shows the answer to the user only: what was copied is private text, and a task is not given it this way.',
+    'It gives what the user copied to the model that the settings and a click of the user choose, and shows the answer on a card: a task has a tool of its own (rewrite_clipboard) that asks only a model on this PC, puts the result on the clipboard and is told no word of it.',
   'paste-into':
-    'It puts what the user copied into another app after a question to the user: a model must not choose what of theirs goes where. A task types into apps with the tools of HiveDrive, each step asked of Guardian.',
+    'It puts what the user copied into another app after a question that shows the text. A task has a tool of its own (paste_clipboard) that always asks, without the text, and is told none of it.',
   'arrange-windows':
     'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
   workspace:

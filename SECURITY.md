@@ -302,7 +302,8 @@ architecture is built around "renderers cannot do anything the main process has 
   switch is turned off and on (a file of the times that another program holds locked keeps the hold once it lets go). No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow is handed to Beekeeper to work out only with a yes to the words of the task (LE-04, LE-09).** **Work it out…** (`workflows:adapt`: an id) is offered for a workflow that may be given a time (nothing
   in it chosen by a model or read from elsewhere, no value without a default, not from a file). The main process writes the task from the kept workflow (its name, what it is for, and each step as its tool says
-  it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task.
+  it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task. Its
+  words, which hold what the steps were given, go to the models of a task as any request does (PRIVACY.md).
 - **A recording notes only what it says it notes, and keeps nothing without a yes to every step (LE-01, LE-02).** **Record what you do…** asks (`workflows:record`) in a native window, which says what is
   noted and what is not, with Cancel as the default; nothing is watched before a yes, and workflows off or a private session record nothing. While it watches, the tray icon carries a dot and says so, and a
   notification said that it began. It notes the names of the programs that are opened (a program that had a window when it began is not noted), and reads the volume, the brightness and whether apps are shown in
@@ -1539,12 +1540,11 @@ architecture is built around "renderers cannot do anything the main process has 
   before the list says in words that the code wrote how many items there are, and it is the only part of the answer that the history of the bar keeps (it also keeps what you typed, as it does for every
   request, so the words of a search are in it); no word of a copy is given to the voice (it says the
   count), to a screen reader as anything but a count, to "copy that" or "repeat that" (the list is a card that is marked sensitive: it is never the last answer, and the answer that was before it is let
-  go), to the log, to the audit log, to a model or to a task (the tools of the Queen for the clipboard are not built, and will not return what was copied to a model without the
-  rules for text that a task read). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
+  go), to the log, to the audit log or to a model or a task (what the tools of the Queen are told of the items is below, and never a word of them). "Copy number 2 again" puts the text on the clipboard through Electron, which Beekeeper's own process then does not record again; read-only mode refuses it and refuses
   pinning, and does not refuse deleting what Beekeeper kept. What it does not do: it keeps nothing of Windows' own clipboard history (Win+V), it does not encrypt what is in memory (another program of the
   same user can read the memory of any program of the same user, and the clipboard itself), and it does not know what a program meant by a copy that names no format. Nothing here has been run on Windows.
-- **Everyday tools (HiveTools): rewriting and translating what was copied (TO-05).** It is off until you turn it on (Settings > Tools > Rewrite and translate what I copied). It is a command of the bar only:
-  no tool of a model or of a task reaches it, and the words have to name the clipboard or an item of the history's list. The copy is read once, when you ask, and only after every question about it is
+- **Everyday tools (HiveTools): rewriting and translating what was copied (TO-05).** It is off until you turn it on (Settings > Tools > Rewrite and translate what I copied). It is a command of the bar (a task has
+  a tool of its own, below), and the words have to name the clipboard or an item of the history's list. The copy is read once, when you ask, and only after every question about it is
   answered (`checkCopySource`, `src/shared/hive/tools/clipboard/writing.ts`): a format that says "do not record", an owner that Windows cannot name (a program that was closed since) and a password manager
   (by the name of its program) are refused before anything is read. Beekeeper's own copies and those of a terminal are read, since you asked: the rules for apps and the never-touch list are for what
   Beekeeper does by itself and for tasks, not for this explicit command. A text that looks like a password, a key or a card number, or one word that mixes letters, digits and signs, is given to no model. The
@@ -1555,8 +1555,8 @@ architecture is built around "renderers cannot do anything the main process has 
   shown as plain text (nothing in it can be clicked), says when it holds a web or email address that your text did not, and reaches the clipboard only by Copy or "copy that"; a cut answer cannot be copied,
   and the history of the bar keeps only that it was done. **What it does not cover:** a model may write what the copied text tells it to, so read an answer before you use it; a secret without a known shape
   is sent like any text; and a copy that a dictation paste restored is one of Beekeeper's own, so the mark of a password manager on the copy before it is gone. Not yet seen on Windows.
-- **Everyday tools (HiveTools): pasting what was copied into another app (TO-18).** It is off until you turn it on (Settings > Tools > Paste into other apps). It is a command of the bar only, for no model or task,
-  and the words have to name the clipboard or an item of the history's list, and an app. The app is found by the name of its program (or a known name of it, "word" for winword.exe), never by the title of a window,
+- **Everyday tools (HiveTools): pasting what was copied into another app (TO-18).** It is off until you turn it on (Settings > Tools > Paste into other apps). It is a command of the bar (a task has a tool of its
+  own, below), and the words have to name the clipboard or an item of the history's list, and an app. The app is found by the name of its program (or a known name of it, "word" for winword.exe), never by the title of a window,
   and the frontmost of its windows is taken; a minimized or missing one is said so. Nothing is pasted into a terminal (by its program or by its window class, whatever runs in it), a remote desktop or a virtual
   machine, File Explorer, the Start menu or a launcher, a password manager or another program that Guardian never touches, a window of Beekeeper, a window whose program or class cannot be told, or, while Beekeeper
   does not run as administrator, a program that does (or one that will not say): Windows would drop the keys, and a Beekeeper that you run as administrator can paste into such a window. An editor with a terminal
@@ -1571,6 +1571,14 @@ architecture is built around "renderers cannot do anything the main process has 
   your clipboard, and the log says which program it was copied from. **What it does not cover:**
   Beekeeper cannot see where the cursor is, so a paste can go to a browser's address bar (its suggestions get the text) or a chat box, and it cannot tell that a paste landed ("I pressed Ctrl+V"). Not yet seen on
   Windows.
+- **Everyday tools (HiveTools): the tools of the Queen for what was copied (TO-04, TO-05, TO-18).** `list_clipboard_history`, `copy_clipboard_item`, `paste_clipboard` and `rewrite_clipboard`
+  (`src/main/hive/tools/clipboard/queenTools.ts`), each offered only while its switch is on. **No word of the clipboard reaches the model that plans or the one that looks a step over:** a list and the questions
+  say the kind, length, program and age of an item; what is pasted or rewritten is read and written by the program. Each needs Guardian's clipboard permission (`clipboard.read`, `clipboard.put`,
+  `clipboard.transfer`), read-only mode refuses all but the list, and a paste is rated high, so it asks at every autonomy level and with every rule. An item is named by its number in the list that the task was
+  given and bound to its id at the question; "what is on the clipboard" is bound to Windows' change number, and nothing copied since is pasted or written over. A paste that the bar would warn about (a sign-in or
+  payment window, a title too long to read) is left to the bar; a browser's warning is in the question. A rewrite uses only a model on this PC, and puts no cut answer and no answer with an address of its own on
+  the clipboard. The permission and read-only mode are asked again while a tool runs, before each read, model and write and right before the keys. A task that has pasted (or whose keys Windows took only in part) asks before what it does next, since it can read a window back. **What it does not cover:** the question of a paste does not show the text, so look at what is on your
+  clipboard before you say yes.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
   (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows
   (`GetForegroundWindow`) in the same turn in which the bar is told to show, before it takes its place, only while the switch is on, and kept in memory for ten minutes; a window that cannot be told,

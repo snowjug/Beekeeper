@@ -71,6 +71,18 @@ describe('Settings > Tools', () => {
     h.stop();
   });
 
+  it('says what a task may do with what was copied, under each of those switches', async () => {
+    const { h } = await mount();
+    expect(
+      screen.getByText(/a task can do it too, with a model on this PC only/),
+    ).toBeInTheDocument();
+    expect(
+      screen.getByText(/it always asks you first, without showing you the text/),
+    ).toBeInTheDocument();
+    expect(screen.getByText(/a task can list what is there, never its text/)).toBeInTheDocument();
+    h.stop();
+  });
+
   it('has a switch of its own for changing files, off in a fresh install, that does not turn the one for looking on', async () => {
     const user = userEvent.setup();
     const { h } = await mount();

@@ -103,6 +103,11 @@ export const NETWORK_USES: readonly NetworkUse[] = [
     text: 'What a task reads goes to the model that plans it: your request and the last things you asked, the names of the tools, and what each step returns (names of files and folders, your notes if it listed them, the text of a window, a picture of the screen if you allowed it, and, if you let tasks read a project folder, lines of its files). With a model in the cloud this leaves this PC; "Keep questions on this PC" keeps it here.',
   },
   {
+    icon: 'sparkle',
+    title: 'Working a workflow out (optional)',
+    text: 'Only when you press Work it out… on a workflow and say yes in its window: its name, what it is for and each step with what it was given (the text of a note, an address, the words of a search) go to the models that do a task, as your request does. With a model in the cloud this leaves this PC; "Keep questions on this PC" keeps it here. Run sends nothing to a model.',
+  },
+  {
     icon: 'globe',
     title: 'Reading web pages for a task (optional)',
     text: 'Only if you switch on Settings > AI > "Let tasks read web pages": a task may read the words of one page of the internet at a time, at an address that its language model gave. You are asked before each page, with the whole address in the question, because the address is sent to the site and its path and its query can carry words. Only an https address of a site is read, never one of this PC or of a network, and nothing is sent but the request for the page: no cookie, no sign-in, no referrer. The words of the page go to the model that plans the task, as what any step returns does (with a model in the cloud this leaves this PC); "Keep questions on this PC" does not keep the request for the page away.',

@@ -64,12 +64,13 @@ All notable changes to Beekeeper are documented here. The format follows
 - **Rewriting and translating what you copied (TO-05, off by default).** Settings > Tools, **Rewrite and translate what I copied**: "summarize my clipboard", "make what I copied more polite", "fix the grammar of
   my clipboard", "translate my clipboard into Hindi", or an item of the clipboard history by its number ("translate clipboard item 2 into French"). The copy is read only when you ask, never one that a password
   manager made or one that looks like a password, a key or a card number. A model on this PC answers; a model in the cloud is given the text only with **Let a cloud model read what you ask about** on, "Keep
-  questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use
-  it. Unit-tested against fakes; not yet seen on Windows.
+  questions on this PC" off and your yes to a question that shows how the text begins. The answer is shown as plain text, and your clipboard changes only when you press Copy or say "copy that". A task of the
+  Queen can rewrite or translate a copy with a model on this PC only, onto your clipboard, without being shown a word of it. Unit-tested against fakes; reading a real copy passes on Windows in CI.
 - **Pasting what you copied into another app (TO-18, off by default).** Settings > Tools, **Paste into other apps**: "paste what I copied into Notepad", "put my clipboard into Word", "send clipboard item 2 to
   Chrome", or "copy the selected text from Chrome into Notepad" (Ctrl+C there first, never in a terminal). The app is found by its program; you see which window gets what and how it begins, and Ctrl+V is pressed
   there only after your yes. Never into a terminal, a remote desktop, File Explorer, Start or a password manager, nor into a program that runs as administrator while Beekeeper does not. Your clipboard is not
-  rewritten; an item of the history is left on it. Tasks cannot use it. Unit-tested against fakes; not yet seen on Windows.
+  rewritten; an item of the history is left on it. A task of the Queen can paste what you copied into a program that it names, after asking you every time, without being shown a word of it. Unit-tested against
+  fakes; pasting between two test apps passes on real Windows in CI.
 - **Duplicate files, found and moved to the Recycle Bin (TO-08, off by default).** Settings > Tools, **Find duplicate files** (its own switch, not the one of sorting): "find duplicate files in downloads", "remove
   duplicate photos in my pictures", "find duplicates in documents, keep the newest". The bar compares the files of one of your folders by size and then by SHA-256 and lists **every** file that it would remove next to
   the one of its set that stays; nothing happens before your yes, and then each is read and looked at once more, one at a time with every other change of files, and handed to the Recycle Bin, which never deletes it for
@@ -94,7 +95,8 @@ All notable changes to Beekeeper are documented here. The format follows
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **Let Beekeeper work a workflow out (Settings > Workflows, LE-04, LE-09).** **Work it out…** on a workflow's row hands what it is for and its steps to the agent as a task, which finds another way where
-  something has changed instead of repeating the steps; a window of Windows shows the whole task first, and Guardian asks as for any task. It needs the agent on and a model that can plan. Unit-tested with a fake
+  something has changed instead of repeating the steps; a window of Windows shows the whole task first, and Guardian asks as for any task. The words of the task (the name, what it is for and each step with what it
+  was given) go to the models that do a task, so with a model in the cloud they leave this PC. It needs the agent on and a model that can plan. Unit-tested with a fake
   planner, never run on Windows: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Show Beekeeper what to do (Settings > Workflows, LE-01, LE-02).** **Record what you do…** asks in a window of Windows what it may note, then watches which programs you open and how you change the volume, the
   brightness and dark mode until **Stop and review…** (10 minutes at most); the tray icon shows that it records. The steps that it noticed are shown in a window of Windows, and are kept as a workflow only if you
@@ -657,9 +659,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   program of Guardian's never-touch list or one that your rules for apps say never or ask about, none from a program that cannot be told, and none that Beekeeper made itself. What
   was on the clipboard when the history was switched on, or when a private session ended, is not in it, and a private session records and shows nothing. The page and the bar say how
   many items are kept and never what they are: the words of a copy are shown only in the list that you asked for, as plain code, are never said aloud, are not what "copy that" or "repeat that" take, and are in no history, log or audit entry. Windows is asked
-  about the clipboard without opening it (it is looked at every three-quarters of a second, so a copy that is replaced within that time is missed), and nothing leaves this PC. Not
-  built: pictures and files, and a tool for the Queen (what you copy is not given to a model). Built and tested with a simulated clipboard and disk; the calls
-  to Windows and the files have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts` and `clipboardFiles.windows.test.ts`, never run on Windows: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
+  about the clipboard without opening it (it is looked at every three-quarters of a second, so a copy that is replaced within that time is missed), and nothing leaves this PC. A task of the Queen can
+  list the items (their kind, length, program and age, never a word of them) and put one back. Not built: pictures and files. Built and tested with a simulated clipboard and disk; the calls
+  to Windows and the files have checks in `tests/windows/tools2/clipboardHistory.windows.test.ts` and `clipboardFiles.windows.test.ts`, which pass on real Windows in CI: see TO-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Arrange your windows in plain words (Settings > Tools > Arrange my windows, off until you turn it on).** Say or type "snap this window left" (or right, top, bottom, a corner, a third, two thirds,
   the center), "maximize this window", "minimize this window", "minimize everything", "move this window to my other monitor", "tile my windows" (or "side by side", "stacked", "in a grid", "in a cascade") or
   "put chrome and notepad side by side". "This window" is the window that was in front when you opened the bar: while the switch is on, Beekeeper notes which that was each time the bar comes up, in memory,

@@ -108,8 +108,9 @@ export function createClipboardProbe(native: Win32Clipboard): ClipboardProbe {
   return {
     sequence() {
       try {
+        // Windows answers 0 when it will not tell: a number that never changes says nothing of what was copied since.
         const number = native.getClipboardSequenceNumber();
-        return Number.isSafeInteger(number) && number >= 0 ? number : null;
+        return Number.isSafeInteger(number) && number > 0 ? number : null;
       } catch {
         return null;
       }
