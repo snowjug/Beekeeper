@@ -17,6 +17,10 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_scroll;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod x11_scroll;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -28,6 +32,8 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::service::ScrollSystem;
+use beekeeper_core::scroll::stitch::Frame;
 
 pub use clipboard::copy_text;
 pub use process::stopping;
@@ -40,6 +46,13 @@ use linux as os;
 use macos as os;
 #[cfg(windows)]
 use windows as os;
+
+/// A frame of the screen as a PNG picture.
+pub fn picture_of(frame: &Frame) -> Result<Picture, SystemError> {
+    let width = u32::try_from(frame.width).map_err(|_| screen::not_captured())?;
+    let height = u32::try_from(frame.height).map_err(|_| screen::not_captured())?;
+    screen::from_bgrx(width, height, &frame.data)
+}
 
 /// How long a list of apps serves before it is read again, and how soon one that came short is.
 const APPS_KEPT: Duration = Duration::from_secs(600);
@@ -125,6 +138,11 @@ impl SystemPlatform {
     /// Set once, by the app that shows notifications.
     pub fn notify_with(&self, notify: impl Fn(&str, &str) + Send + Sync + 'static) {
         let _ = self.notice.set(Box::new(notify));
+    }
+
+    /// The system as a scroll capture uses it, where it can be done.
+    pub fn scroll_system(&self) -> Result<Box<dyn ScrollSystem>, SystemError> {
+        os::scroll_system()
     }
 
     /// Opens the folder of the pictures, made if it is not there yet.

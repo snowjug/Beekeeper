@@ -8,6 +8,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -37,7 +38,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::process::{run, spawn};
-use crate::{Front, SystemPlatform, apps, parse, powershell, screen};
+use crate::{Front, SystemPlatform, apps, parse, powershell, screen, windows_scroll};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -69,6 +70,10 @@ pub fn borderless(window: isize) {
 
 fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
+}
+
+pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
+    Ok(Box::new(windows_scroll::Desktop::new()))
 }
 
 pub(crate) fn open_url(url: &str) -> bool {
@@ -129,8 +134,17 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
         let area = monitor.rcMonitor;
         let width = u32::try_from(area.right - area.left).ok()?;
         let height = u32::try_from(area.bottom - area.top).ok()?;
-        let mut pixels = vec![0u8; usize::try_from(width.checked_mul(height)?).ok()? * 4];
-        let (across, down) = (width as i32, height as i32);
+        let pixels = pixels_of(area.left, area.top, width, height)?;
+        Some((width, height, pixels))
+    }
+}
+
+/// The pixels of a part of the screen, four bytes each, blue first, the top row first.
+pub(crate) fn pixels_of(left: i32, top: i32, width: u32, height: u32) -> Option<Vec<u8>> {
+    let mut pixels = vec![0u8; usize::try_from(width.checked_mul(height)?).ok()? * 4];
+    let (across, down) = (width as i32, height as i32);
+    // SAFETY: the pointers are to locals, and the handles made here are let go before it returns.
+    unsafe {
         let screen = GetDC(std::ptr::null_mut());
         let memory = CreateCompatibleDC(screen);
         let bitmap = CreateCompatibleBitmap(screen, across, down);
@@ -144,8 +158,8 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
                 across,
                 down,
                 screen,
-                area.left,
-                area.top,
+                left,
+                top,
                 SRCCOPY | CAPTUREBLT,
             ) != 0;
             // The bitmap's bits are read while no context holds it.
@@ -171,7 +185,7 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
         if !screen.is_null() {
             ReleaseDC(std::ptr::null_mut(), screen);
         }
-        read.then_some((width, height, pixels))
+        read.then_some(pixels)
     }
 }
 
@@ -385,7 +399,7 @@ fn owner_pid(window: HWND) -> u32 {
 }
 
 /// The name of a process's program, without ".exe".
-fn process_name(pid: u32) -> Option<String> {
+pub(crate) fn process_name(pid: u32) -> Option<String> {
     // SAFETY: asks only for what any user may know of a process.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if process.is_null() {
@@ -461,14 +475,14 @@ struct WindowOf {
     window: HWND,
 }
 
-fn class_name(window: HWND) -> String {
+pub(crate) fn class_name(window: HWND) -> String {
     let mut class = [0u16; 64];
     // SAFETY: the buffer and its length.
     let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
     String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0).min(class.len())])
 }
 
-fn window_text(window: HWND) -> String {
+pub(crate) fn window_text(window: HWND) -> String {
     let mut text = [0u16; 512];
     // SAFETY: the buffer and its length.
     let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
@@ -502,7 +516,7 @@ unsafe extern "system" fn core_of(window: HWND, search: LPARAM) -> i32 {
 
 /// The program of a window as the list of windows names it (`ProcessIdOf` in `_windows.ps1`): the frame of a UWP app
 /// belongs to ApplicationFrameHost, and the window inside it to the app.
-fn app_pid(window: HWND) -> u32 {
+pub(crate) fn app_pid(window: HWND) -> u32 {
     let frame_pid = owner_pid(window);
     if class_name(window) != "ApplicationFrameWindow" {
         return frame_pid;

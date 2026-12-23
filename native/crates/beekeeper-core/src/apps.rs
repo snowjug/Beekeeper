@@ -237,6 +237,15 @@ pub fn display_name(query: &str) -> String {
         .join(" ")
 }
 
+/// The programs that an app of the alias table that `name` names by exactly runs as.
+pub fn programs_of(name: &str) -> Vec<String> {
+    match_aliases(&query_variants(name), false)
+        .into_iter()
+        .filter(|(_, exact)| *exact)
+        .flat_map(|(alias, _)| alias.processes.iter().cloned())
+        .collect()
+}
+
 /// Whether the name is one that an app of the alias table is called by, or nearly.
 pub fn is_known_app(query: &str) -> bool {
     !match_aliases(&query_variants(query), true).is_empty()

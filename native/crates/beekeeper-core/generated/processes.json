@@ -43,5 +43,35 @@
   ],
   "noForce": [
     "explorer"
+  ],
+  "blocked": [
+    "1password",
+    "bitwarden",
+    "dashlane",
+    "enpass",
+    "keepass",
+    "keepassxc",
+    "lastpass",
+    "nordpass",
+    "roboform",
+    "credwiz",
+    "consent",
+    "credentialuibroker",
+    "logonui",
+    "lockapp",
+    "securityhealthsystray",
+    "windowsdefender",
+    "regedit",
+    "mmc",
+    "taskmgr",
+    "cmd",
+    "conhost",
+    "powershell",
+    "powershell_ise",
+    "pwsh",
+    "windowsterminal",
+    "wt",
+    "wsl",
+    "bash"
   ]
 }

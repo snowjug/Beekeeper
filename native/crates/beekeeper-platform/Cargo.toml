@@ -20,7 +20,7 @@ ureq = { version = "3.6", default-features = false, features = ["json", "native-
 
 [target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
 # The X protocol in Rust, for the screenshot.
-x11rb = { version = "0.13", features = ["randr"] }
+x11rb = { version = "0.13", features = ["randr", "xtest"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
