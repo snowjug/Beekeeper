@@ -225,6 +225,95 @@ describe('the long picture', () => {
     );
   });
 
+  it('keeps the header once while a spinner turns in it, and every line once', () => {
+    const chrome = { header: true };
+    const frame = (at: number, turn: number): Frame => {
+      const shown = screenshot(at, chrome);
+      // A spinner at the right of the header: a different part of it is dark in every picture.
+      for (let y = 16; y < 40; y += 1) {
+        const from = 560 + ((turn * 7) % 24);
+        for (let x = from; x < from + 8; x += 1)
+          shown.data.fill(
+            Buffer.from([0xee, 0xee, 0xee, 0xff]),
+            (y * WIDTH + x) * 4,
+            (y * WIDTH + x) * 4 + 4,
+          );
+      }
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0, 0));
+    [150, 300, 450, 600].forEach((at, turn) => {
+      expect(stitcher.add(frame(at, turn + 1), 150)).toMatchObject({ offset: 150 });
+    });
+    const result = stitcher.result();
+    const content = VIEW.height - VIEW.top + 600;
+    expect(result.height).toBe(VIEW.top + content);
+    expect(
+      rows(result, VIEW.top, result.height, 0, page.width).equals(rows(page, 0, content)),
+    ).toBe(true);
+  });
+
+  it('keeps what a side bar shows at its bottom, at the end', () => {
+    const withMore = render(
+      VIEW.side,
+      VIEW.height,
+      `<rect width="100%" height="100%" fill="#e5e7eb"/>${['Home', 'Reports']
+        .map((word, at) => text(16, 40 + at * 36, word))
+        .join('')}${text(16, VIEW.height - 20, 'Settings')}`,
+    );
+    const view = (at: number): Frame => {
+      const frame = screenshot(at);
+      put(frame, page, VIEW.side, 0, at, VIEW.height);
+      put(frame, withMore, 0, 0);
+      return frame;
+    };
+    const stitcher = new Stitcher(view(0));
+    for (const at of [170, 340, 510]) stitcher.add(view(at), 170);
+    const result = stitcher.result();
+    expect(result.height).toBe(VIEW.height + 510);
+    expect(
+      rows(result, result.height - 40, result.height, 0, VIEW.side).equals(
+        rows(withMore, VIEW.height - 40, VIEW.height),
+      ),
+    ).toBe(true);
+  });
+
+  it('follows rows that differ only in their numbers, without knowing the step', () => {
+    const table = render(
+      WIDTH,
+      2000,
+      Array.from({ length: 80 }, (_, at) =>
+        text(20, at * 24 + 17, `row ${at + 1} | 0.00 | 0.00`),
+      ).join(''),
+    );
+    const view = (at: number): Frame => {
+      const frame = render(WIDTH, VIEW.height, '');
+      put(frame, table, 0, 0, at, VIEW.height);
+      return frame;
+    };
+    const stitcher = new Stitcher(view(0));
+    expect(stitcher.add(view(100))).toMatchObject({ offset: 100 });
+    expect(stitcher.add(view(220))).toMatchObject({ offset: 120 });
+  });
+
+  it('follows pale gray writing on white', () => {
+    const pale = render(
+      WIDTH,
+      1200,
+      Array.from(
+        { length: 50 },
+        (_, at) =>
+          `<text x="20" y="${at * 24 + 17}" font-family="sans-serif" font-size="16" fill="#cfcfcf">Note ${at} of ${(at * 37) % 53}</text>`,
+      ).join(''),
+    );
+    const view = (at: number): Frame => {
+      const frame = render(WIDTH, VIEW.height, '');
+      put(frame, pale, 0, 0, at, VIEW.height);
+      return frame;
+    };
+    expect(movement(view(0), view(136))).toMatchObject({ offset: 136 });
+  });
+
   it('counts lines that are all the same by the step that the scrolling takes', () => {
     // Every row of this table looks alike, 24 pixels apart, so that several offsets match.
     const table = render(

@@ -4,6 +4,7 @@ import type { AppContext } from '../context';
 import type { IpcRouter } from '../ipc/router';
 import type { Notifier } from '../notifier';
 import type { SpeechService } from '../speech/types';
+import type { ScrollHost } from '../studio/scroll/electron';
 
 /** What every feature module (speech, Capture Studio, dictation) needs from the application. */
 export interface BaseFeatureDeps {
@@ -18,6 +19,8 @@ export interface BaseFeatureDeps {
   captureScreen: () => Promise<{ png: Buffer; width: number; height: number }>;
   /** The one way to tell the user of something with a notice of the PC (`src/main/notifier.ts`). */
   notifier: Pick<Notifier, 'notify'>;
+  /** What Capture Studio's scroll capture needs of the application; without it there is none. */
+  scrollHost?: ScrollHost;
 }
 
 /** Dependencies of the features that are created after the speech service. */

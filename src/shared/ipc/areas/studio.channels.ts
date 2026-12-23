@@ -17,6 +17,7 @@ export const STUDIO_INVOKE = {
   'studio:searchText': ['studio'],
   'studio:save': ['studio'],
   'studio:pin': ['studio'],
+  'studio:scroll': ['studio'],
   'studio:wallpaper': ['studio'],
   'studio:share': ['studio'],
   'studio:assist': ['studio'],

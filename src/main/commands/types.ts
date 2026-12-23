@@ -36,6 +36,8 @@ export interface ParseContext {
   turns: readonly ConversationTurn[];
   /** The words that these were read from name the user's own things (`lib/thisPc.ts`): no command that sends words out takes them. */
   keepWords?: boolean;
+  /** The words were heard by a recognizer: no typo tolerance is given (`text.ts`, `readExactly`). */
+  heard?: boolean;
 }
 
 export interface CommandMatch<S> {

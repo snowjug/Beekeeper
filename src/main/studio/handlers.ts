@@ -9,7 +9,7 @@ export interface StudioHandlerDeps {
   router: Pick<IpcRouter, 'handle'>;
   controller: Pick<
     StudioController,
-    'capture' | 'describeCurrent' | 'markReady' | 'touch' | 'acknowledgeClosed'
+    'capture' | 'describeCurrent' | 'markReady' | 'touch' | 'acknowledgeClosed' | 'scrollCapture'
   >;
   actions: StudioActions;
   pins: Pick<PinManager, 'info' | 'act'>;
@@ -49,6 +49,7 @@ export function registerStudioHandlers(deps: StudioHandlerDeps): void {
     actions.save(sessionId, png, saveAs ?? false),
   );
   router.handle('studio:pin', ({ sessionId, png }) => actions.pin(sessionId, png));
+  router.handle('studio:scroll', ({ sessionId }) => controller.scrollCapture(sessionId));
   router.handle('studio:wallpaper', ({ sessionId, png }) => actions.wallpaper(sessionId, png));
   router.handle('studio:share', ({ sessionId, png, target }) =>
     actions.share(sessionId, target, png),

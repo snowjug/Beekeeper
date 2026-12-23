@@ -4,7 +4,7 @@
 use icu_properties::CodePointMapData;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 
-use crate::text::as_read;
+use crate::text::{as_read, js_trim};
 
 pub const DEFAULT_WAKE_PHRASE: &str = "hey beekeeper";
 /// How the built-in phrase is written for a person to read.
@@ -161,7 +161,7 @@ pub fn normalize_phrase(text: &str) -> Result<Phrase, PhraseProblem> {
 
 /// The phrase as people read it: the one they chose, or the built-in one.
 pub fn shown_wake_phrase(phrase: &str) -> String {
-    let chosen = phrase.trim();
+    let chosen = js_trim(phrase);
     if chosen.is_empty() {
         DEFAULT_WAKE_PHRASE_SHOWN.to_string()
     } else {
@@ -171,7 +171,7 @@ pub fn shown_wake_phrase(phrase: &str) -> String {
 
 /// The phrase as a place that takes no text names it, or None when what was chosen is not listened for.
 pub fn named_wake_phrase(chosen: &str) -> Option<String> {
-    if chosen.trim().is_empty() {
+    if js_trim(chosen).is_empty() {
         return Some(DEFAULT_WAKE_PHRASE_SHOWN.to_string());
     }
     normalize_phrase(chosen).ok().map(|checked| checked.phrase)

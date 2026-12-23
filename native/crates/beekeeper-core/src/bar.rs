@@ -35,7 +35,9 @@ pub fn accent_hex(choice: &str, custom: &str) -> String {
     let is_hex = |text: &str| {
         text.len() == 7
             && text.starts_with('#')
-            && text[1..].bytes().all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
+            && text[1..]
+                .bytes()
+                .all(|b| b.is_ascii_digit() || (b'a'..=b'f').contains(&b))
     };
     if choice == "custom" && is_hex(custom) {
         return custom.to_string();

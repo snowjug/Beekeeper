@@ -1,11 +1,14 @@
 import type { ReactNode } from 'react';
 import { Icon, type IconName } from '@renderer/components/Icon';
+import { More } from '@renderer/components/More';
 
 export interface FeatureItem {
   icon: IconName;
   title: string;
   /** At most a few words; most titles need none. */
   text?: ReactNode;
+  /** The long version, behind "More". */
+  more?: ReactNode;
 }
 
 /** A short "how it works" list: round icon, title and, where the title is not enough, a few words. */
@@ -22,6 +25,7 @@ export function FeatureList({ items }: { items: readonly FeatureItem[] }) {
             {item.text ? (
               <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">{item.text}</p>
             ) : null}
+            {item.more ? <More about={item.title}>{item.more}</More> : null}
           </div>
         </li>
       ))}

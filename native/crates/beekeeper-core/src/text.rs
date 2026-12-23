@@ -17,6 +17,11 @@ fn is_hidden(c: char) -> bool {
         )
 }
 
+/// `String.prototype.trim` of JavaScript: it takes the byte order mark too, and not U+0085.
+pub fn js_trim(text: &str) -> &str {
+    text.trim_matches(|c: char| c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}'))
+}
+
 pub fn strip_hidden(text: &str) -> String {
     text.chars().filter(|&c| !is_hidden(c)).collect()
 }

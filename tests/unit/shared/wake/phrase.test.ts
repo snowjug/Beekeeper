@@ -1,9 +1,13 @@
 import { describe, expect, it } from 'vitest';
 import {
+  checkGrammarFor,
   COMMON_WORDS,
+  confirmsPhrase,
   DEFAULT_WAKE_ALIASES,
   DEFAULT_WAKE_PHRASE,
   DEFAULT_WAKE_PHRASE_SHOWN,
+  findPhrase,
+  FIRST_WORD_CONFIDENCE,
   grammarFor,
   MAX_PHRASE_LENGTH,
   namedWakePhrase,
@@ -455,3 +459,87 @@ function decorated(random: Random, phraseText: string): string {
     .map((each) => (random.chance(0.3) ? each.toUpperCase() : each))
     .join(random.pick([' ', '  ', ' \t ', ' \u200b', '\u2060 ']));
 }
+
+/** Words as the recognizer gives them with `setWords`, half a second each, with the confidence of each. */
+const recognized = (text: string, confidences: readonly number[] = []) =>
+  text.split(' ').map((word, index) => ({
+    word,
+    conf: confidences[index] ?? 1,
+    start: index / 2,
+    end: index / 2 + 0.4,
+  }));
+
+describe('where the phrase stands, its first word heard clearly', () => {
+  const aliases = ['hey bee keeper'];
+  const found = (text: string, confidences?: number[]) =>
+    findPhrase(recognized(text, confidences), DEFAULT_WAKE_PHRASE, aliases);
+
+  it('gives where the phrase or its alias starts and ends in the audio, among other words', () => {
+    expect(found('hey beekeeper')).toEqual({ start: 0, end: 0.9 });
+    expect(found('um hey bee keeper [unk]')).toEqual({ start: 0.5, end: 1.9 });
+  });
+
+  // Confidences as measured: a real "hey" at 1, a "the" or "a" forced into "hey" at 0.5 to 0.72; the other words may be unsure.
+  it('does not take a first word that was not heard clearly, whatever the others are', () => {
+    expect(found('hey beekeeper', [0.64, 1])).toBeNull();
+    expect(found('hey beekeeper', [1, 0.56])).not.toBeNull();
+    expect(found('hey bee keeper', [1, 0.84, 0.84])).not.toBeNull();
+  });
+
+  it('takes a later phrase whose first word is clear after one whose first word is not', () => {
+    expect(found('hey beekeeper hey beekeeper', [0.5, 1, 1, 1])).toEqual({ start: 1, end: 1.9 });
+  });
+
+  it.each(['they beekeeper', 'hey keeper', 'hey [unk] beekeeper', ''])(
+    'finds no phrase in %j',
+    (text) => {
+      expect(found(text)).toBeNull();
+    },
+  );
+
+  property('finds it exactly when the first word is at least as sure as asked', (random) => {
+    const phraseText = validPhrase(random);
+    const count = phraseText.split(' ').length;
+    const confidences = Array.from({ length: count }, () => random.float(0, 1));
+    const sure = (confidences[0] ?? 0) >= FIRST_WORD_CONFIDENCE;
+    expect(findPhrase(recognized(phraseText, confidences), phraseText) !== null, phraseText).toBe(
+      sure,
+    );
+  });
+});
+
+describe('the second look at what was taken for the phrase', () => {
+  it('is given the phrase, its alias, their words after the first, and words that sound like them', () => {
+    const entries = JSON.parse(
+      checkGrammarFor(DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES),
+    ) as string[];
+    expect(entries.slice(0, 2)).toEqual(['hey beekeeper', 'hey bee keeper']);
+    expect(entries).toContain('beekeeper');
+    expect(entries).toContain('bee keeper');
+    expect(entries).toContain('book keeper');
+    expect(entries.at(-1)).toBe('[unk]');
+    expect(new Set(entries).size).toBe(entries.length);
+    expect(JSON.parse(checkGrammarFor('hey jarvis'))).toContain('jarvis');
+  });
+
+  // What the second grammar made of speech that was measured: a real "hey beekeeper" often comes back as "a beekeeper".
+  it.each(['hey beekeeper', 'a beekeeper', 'hey bee keeper', 'hey bee keeper [unk]'])(
+    'confirms %j',
+    (text) => {
+      expect(confirmsPhrase(text, DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES)).toBe(true);
+    },
+  );
+
+  it.each(['hey bookkeeper', 'a bookkeeper', 'hey keeper', 'keeper bee', 'hey bee', '[unk]', ''])(
+    'does not confirm %j',
+    (text) => {
+      expect(confirmsPhrase(text, DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES)).toBe(false);
+    },
+  );
+
+  it('confirms a phrase of the user by its words that are not said all day', () => {
+    expect(confirmsPhrase('jarvis', 'hey jarvis')).toBe(true);
+    expect(confirmsPhrase('hey', 'hey jarvis')).toBe(false);
+    expect(confirmsPhrase('nova listen', 'wake up nova')).toBe(true);
+  });
+});
