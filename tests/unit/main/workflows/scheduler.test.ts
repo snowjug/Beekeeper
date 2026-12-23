@@ -774,18 +774,78 @@ describe('a change of the zone', () => {
     },
   );
 
-  it('keeps the time of the schedule on the day of a time that the old clock skipped, and not the time that it jumped to (c-win 005756 F1)', () => {
-    // New York skips 02:00 to 02:59 on 8 March 2026, so 02:30 is due there at 07:00Z, as 03:00. Phoenix does not jump: 02:30 there is 09:30Z.
+  it.each([daily('a', '02:30'), weekly('a', [0], '02:30')])(
+    'keeps the time of a $kind schedule on the day of a time that the old clock skipped, and not the time that it jumped to (c-win 005756 F1)',
+    (schedule) => {
+      // New York skips 02:00 to 02:59 on 8 March 2026 (a Sunday), so 02:30 is due there at 07:00Z, as 03:00. Phoenix does not jump: 02:30 there is 09:30Z.
+      const { clock, scheduler, offers, state } = setup({
+        zone: 'America/New_York',
+        start: at('2026-03-08T06:00:00Z'),
+        deps: { maxWaitMs: MINUTE },
+      });
+      scheduler.set([schedule]);
+      clock.advanceTo(at('2026-03-08T06:59:30Z'));
+      state.zone = 'America/Phoenix';
+      clock.advanceTo(at('2026-03-08T10:00:00Z'));
+      expect(offers.map((offer) => offer.at)).toEqual([at('2026-03-08T09:30:00Z')]);
+    },
+  );
+
+  it.each([daily('a', '23:30'), weekly('a', [6], '23:30')])(
+    'keeps the day of a $kind time that the old clock skipped into the next day (c-cor 012134 F1)',
+    (schedule) => {
+      // Nuuk skips from 22:59:59 on Saturday 28 March 2026 to midnight, so 23:30 of that day is due at 01:00Z on the 29th. In Noronha, 23:30 of that Saturday is 01:30Z.
+      const { clock, scheduler, offers, state } = setup({
+        zone: 'America/Nuuk',
+        start: at('2026-03-29T00:00:00Z'),
+        deps: { maxWaitMs: MINUTE },
+      });
+      scheduler.set([schedule]);
+      clock.advanceTo(at('2026-03-29T00:59:30Z'));
+      state.zone = 'America/Noronha';
+      clock.advanceTo(at('2026-03-29T02:00:00Z'));
+      expect(offers.map((offer) => offer.at)).toEqual([at('2026-03-29T01:30:00Z')]);
+    },
+  );
+
+  it('keeps the day that a change of the zone held a time for, at a wake and at every rearm() after it (c-adv 011118 F3)', () => {
+    // Kiritimati is 25 hours ahead of Pago Pago: 08:00 on 11 June is 18:00Z of the 10th in the one, and 19:00Z of the 11th in the other.
     const { clock, scheduler, offers, state } = setup({
-      zone: 'America/New_York',
-      start: at('2026-03-08T06:00:00Z'),
-      deps: { maxWaitMs: MINUTE },
+      zone: 'Pacific/Kiritimati',
+      start: at('2026-06-10T17:59:30Z'),
     });
-    scheduler.set([daily('a', '02:30')]);
-    clock.advanceTo(at('2026-03-08T06:59:30Z'));
-    state.zone = 'America/Phoenix';
-    clock.advanceTo(at('2026-03-08T09:30:00Z'));
-    expect(offers.map((offer) => offer.at)).toEqual([at('2026-03-08T09:30:00Z')]);
+    scheduler.set([daily('a', '08:00')]);
+    clock.sleep(at('2026-06-10T18:00:30Z') - clock.now());
+    state.zone = 'Pacific/Pago_Pago';
+    scheduler.rearm();
+    clock.advanceTo(at('2026-06-10T18:30:00Z'));
+    scheduler.rearm();
+    scheduler.set([daily('a', '08:00')]);
+    clock.advanceTo(at('2026-06-11T18:59:00Z'));
+    expect(offers).toEqual([]);
+    clock.advanceTo(at('2026-06-12T19:00:00Z'));
+    expect(offers.map((offer) => offer.at)).toEqual([
+      at('2026-06-11T19:00:00Z'),
+      at('2026-06-12T19:00:00Z'),
+    ]);
+  });
+
+  it('lets go of the held time at the next change of the zone, and works the times out in the new one', () => {
+    const { clock, scheduler, offers, state } = setup({
+      zone: 'Pacific/Kiritimati',
+      start: at('2026-06-10T17:59:30Z'),
+    });
+    scheduler.set([daily('a', '08:00')]);
+    clock.sleep(at('2026-06-10T18:00:30Z') - clock.now());
+    state.zone = 'Pacific/Pago_Pago';
+    scheduler.rearm();
+    state.zone = 'Pacific/Kiritimati';
+    scheduler.rearm();
+    clock.advanceTo(at('2026-06-11T18:00:00Z'));
+    expect(offers.map((offer) => offer.at)).toEqual([
+      at('2026-06-10T18:00:00Z'),
+      at('2026-06-11T18:00:00Z'),
+    ]);
   });
 
   it('offers a time of every few minutes as it was due after a change of the zone, for it knows no zone', () => {
