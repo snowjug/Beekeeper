@@ -12,11 +12,16 @@ export class EdgeGlowController {
   private hideTimer: NodeJS.Timeout | null = null;
   private active = false;
   private clickThrough = false;
+  /** Where the glow was shown, and whether it is put aside for a picture of the screen. */
+  private display: Display | null = null;
+  private suspended = false;
 
   constructor(private readonly windows: WindowManager) {}
 
   show(display: Display): void {
     this.active = true;
+    this.suspended = false;
+    this.display = display;
     if (this.hideTimer) {
       clearTimeout(this.hideTimer);
       this.hideTimer = null;
@@ -47,8 +52,9 @@ export class EdgeGlowController {
     }, FADE_MS);
   }
 
-  /** Hides the glow at once, without its fade-out (e.g. before a screenshot). True when it was on. */
+  /** Hides the glow at once, without its fade-out, and for good (e.g. when the microphone is taken away). True when it was on. */
   hideImmediately(): boolean {
+    this.suspended = false;
     const win = this.windows.get('edgeGlow');
     const wasShown = this.active || Boolean(win?.isVisible());
     if (!wasShown) return false;
@@ -63,6 +69,21 @@ export class EdgeGlowController {
     });
     win?.hide();
     return true;
+  }
+
+  /** Takes the glow off for a picture of the screen, to be put back by `resume` if the assistant still listens then. True when it was on the screen. */
+  suspend(): boolean {
+    const wasOn = this.active;
+    const shown = this.hideImmediately();
+    this.active = wasOn;
+    this.suspended = wasOn;
+    return shown;
+  }
+
+  resume(): void {
+    if (!this.suspended) return;
+    this.suspended = false;
+    if (this.active && this.display) this.show(this.display);
   }
 
   isActive(): boolean {

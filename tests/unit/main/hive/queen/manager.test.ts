@@ -1176,6 +1176,28 @@ describe('a question for the user', () => {
 });
 
 describe('a change of the request', () => {
+  // A no was said to the request as it was. It is forgotten once, as the change is made, so that a no said after it holds, whoever reads the change later.
+  it('forgets what the user said no to as the change is made, and keeps a no said after it', async () => {
+    const { manager, begin, heldAt } = setup({
+      turns: [
+        [call('open_app', {}, 'a'), done],
+        [text('Done.'), done],
+      ],
+    });
+    const id = begin('mail the report to Priya');
+    await tick();
+    const { tree } = heldAt(0).task;
+    tree.decline('send to Priya', 'root/worker-1');
+
+    expect(manager.amend(id, 'send it to Sam instead')).toBe(true);
+    expect(tree.declinedByOther('send to Priya', 'root')).toBe(false);
+    tree.decline('send to Sam', 'root/worker-1');
+    heldAt(0).release();
+    await manager.idle();
+
+    expect(tree.declinedByOther('send to Sam', 'root')).toBe(true);
+  });
+
   it('is on the timeline at once, and reaches the model before its next turn', async () => {
     const { manager, requests, begin, heldAt } = setup({
       turns: [

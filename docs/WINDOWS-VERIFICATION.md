@@ -2619,6 +2619,8 @@ This covers what a task that works the screen shows. Same set-up as DR-02.
    right-clicking it has **Stop the task that is using your screen** at the top: choose it and the task stops, the dot goes and the item is gone. The dot also stays while the icon animates for the microphone.
 6. Ask `look at my screen and tell me what is open`. When the task has answered, its card says "This task looked at your screen." under the answer, and a task that did not look (`what time is it`) says
    nothing of the kind.
+7. Start a live conversation (or push to talk), and while it listens take a screenshot with the capture shortcut: the glow around the screen is not in the picture, and it is back once the picture is taken. The same
+   with Circle to Search.
 
 ### GU-04: Emergency stop independent of AI reasoning
 

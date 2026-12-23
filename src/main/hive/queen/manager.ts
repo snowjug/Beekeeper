@@ -639,6 +639,8 @@ export class TaskManager {
     run.amendLog.push(change);
     run.said.push(change);
     run.task.tree.hear(change);
+    // What the user said no to was said to the request as it was: no agent of it holds a no against the request as it is now. Forgotten here, once, so that a no said after the change holds.
+    run.task.tree.forgetDeclines();
     run.view.steps.push({
       id: `${run.view.id}:change:${run.amended}`,
       tool: 'change',
