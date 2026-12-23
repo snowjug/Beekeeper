@@ -151,6 +151,11 @@ impl Engine {
         whisper_size(preferred, |pack| self.ready(pack))
     }
 
+    /// Whether there is a Whisper model to hear with, and the library to run it.
+    pub fn can_hear(&self) -> bool {
+        self.library.is_file() && self.size("small").is_some()
+    }
+
     /// The `SpeechState` of the app's pages. A pack is ready only where its library is there to run it.
     pub fn status(&self) -> Value {
         let usable = self.library.is_file();

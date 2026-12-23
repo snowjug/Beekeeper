@@ -4,6 +4,7 @@ pub mod actions;
 pub mod apps;
 pub mod bar;
 pub mod commands;
+pub mod dictation;
 pub mod failure;
 pub mod gate;
 pub mod guardian;

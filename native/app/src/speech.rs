@@ -60,6 +60,11 @@ impl Speech {
         self.0.status()
     }
 
+    /// Whether what is said to the bar can be turned into text.
+    pub fn hears(&self) -> bool {
+        self.0.can_hear()
+    }
+
     /// Loads in the background what the page says it will need.
     pub fn preload(&self, input: &Value, settings: &Value) {
         let (tts, stt) = (input["tts"] == true, input["stt"] == true);

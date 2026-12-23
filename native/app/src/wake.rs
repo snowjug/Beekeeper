@@ -1,5 +1,5 @@
 //! The wake word: the microphone, on its own thread, is heard by the listener, and a wake shows the bar. It listens only
-//! while the settings allow it, and lets the microphone go as soon as they no longer do.
+//! while the settings allow it and the bar is closed, and lets the microphone go as soon as they no longer do.
 
 use std::error::Error;
 use std::path::{Path, PathBuf};
@@ -108,6 +108,8 @@ fn listen(
 ) -> Result<(), Box<dyn Error>> {
     let model = model(app, electron_data)?;
     let mut listener = WakeListener::new(model, phrase).ok_or("the wake phrase is not valid")?;
+    // While the bar is open its page has the microphone, and what is said there is not a wake word.
+    let paused = || shell::visible(app);
     listener.listen_until(
         || {
             let (sender, receiver) = sync_channel(WAITING);
@@ -126,6 +128,7 @@ fn listen(
             Ok((receiver, rate, microphone))
         },
         stop,
+        &paused,
         RETRY,
         |told| match told {
             Listening::Woke => {

@@ -3,29 +3,30 @@
 The Electron app stays the one to install until every row here says **done**. The Rust app reads the Electron app's
 settings file and changes nothing in it; a change of the file takes effect within a second or two.
 
-| Step | Part                                            | State                          |
-| ---- | ----------------------------------------------- | ------------------------------ |
-| 1    | Assistant bar: shortcut, tray, second launch    | done                           |
-| 1    | Bar on the pointer's screen; hides on Esc, blur | done                           |
-| 1    | Wake word                                       | done                           |
-| 2    | Commands (typed or spoken)                      | partly                         |
-| 3    | Screenshot, Capture Studio, scroll capture      | partly (see below)             |
-| 4    | Speech in and out, push-to-talk, dictation      | partly (see below)             |
-| 5    | Settings window, first-run tour                 | not yet                        |
-| 5    | Edge glow while the bar listens                 | done (lit when step 4 listens) |
-| 5    | Circle to Search                                | not yet                        |
-| 5    | Memory, workflows, bees, guardian, focus mode   | not yet                        |
-| 5    | Installer, updates, autostart                   | not yet                        |
+| Step | Part                                            | State              |
+| ---- | ----------------------------------------------- | ------------------ |
+| 1    | Assistant bar: shortcut, tray, second launch    | done               |
+| 1    | Bar on the pointer's screen; hides on Esc, blur | done               |
+| 1    | Wake word                                       | done               |
+| 2    | Commands (typed or spoken)                      | partly             |
+| 3    | Screenshot, Capture Studio, scroll capture      | partly (see below) |
+| 4    | Speech in and out, push-to-talk, dictation      | partly (see below) |
+| 5    | Settings window, first-run tour                 | not yet            |
+| 5    | Edge glow while the bar listens                 | done               |
+| 5    | Circle to Search                                | not yet            |
+| 5    | Memory, workflows, bees, guardian, focus mode   | not yet            |
+| 5    | Installer, updates, autostart                   | not yet            |
 
 The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
-hour of noise). It opens the bar, which does not listen for a command yet (step 4). It needs the speech model that the
+hour of noise). It opens the bar listening, and is paused while the bar is open. It needs the speech model that the
 Electron app downloads, `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it
 does not pause in battery saver.
 
 Speech in and out use the Electron app's downloaded Whisper and natural voice packs with the same sherpa-onnx, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
-bar does not listen on the shortcut or wake word yet, and ElevenLabs, Azure, pack downloads, push-to-talk and dictation
-are not there yet.
+shortcut, the tray and the wake word open the bar listening, where a Whisper pack is there, and a question of a command
+is listened to for its answer; push-to-talk sends the words when the shortcut is let go. ElevenLabs, Azure, pack
+downloads and dictation are not there yet.
 
 ## Commands
 

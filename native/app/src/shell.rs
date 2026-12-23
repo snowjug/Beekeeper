@@ -28,6 +28,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::glow;
+use crate::microphone;
 use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
@@ -187,11 +188,26 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
+    .on_permission_request(|webview, kind| microphone::permission(webview.app_handle(), kind))
     .build()?;
     // Else Windows 11 draws a box around the see-through window.
     #[cfg(windows)]
     beekeeper_platform::borderless(window.hwnd()?.0 as isize);
+    microphone::prepare(&window);
     Ok(window)
+}
+
+/// GU-01: a page that records keeps its stream whatever it is told, so it is hidden and loaded anew, which ends it.
+fn revoke_microphone(app: &AppHandle) {
+    hide(app, HideReason::Api);
+    hide_window(app);
+    // What is sent meanwhile waits for the new page.
+    lock(&app.state::<Shell>().pages).remove(ASSISTANT);
+    if let Some(window) = assistant(app)
+        && let Err(error) = window.reload()
+    {
+        eprintln!("The page that may record could not be loaded anew: {error}");
+    }
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -263,12 +279,13 @@ pub fn show(app: &AppHandle, source: &str) {
     if let Err(error) = window.show().and_then(|()| window.set_focus()) {
         eprintln!("The bar could not be shown: {error}");
     }
-    // Listening waits for speech in Rust (PARITY.md).
+    // The shortcut, the tray and the wake word open it to be spoken to, where there is a model to hear with.
+    let listen = matches!(source, "hotkey" | "tray" | "wake") && app.state::<Speech>().hears();
     send(
         app,
         ASSISTANT,
         "assistant:show",
-        json!({ "listen": false, "source": source }),
+        json!({ "listen": listen, "source": source }),
     );
     if glow::demo() {
         glow::set(app, true);
@@ -314,11 +331,11 @@ pub fn finish_hide(app: &AppHandle) {
     }
 }
 
-pub fn toggle(app: &AppHandle) {
+pub fn toggle(app: &AppHandle, source: &str) {
     if visible(app) {
         hide(app, HideReason::Hotkey);
     } else {
-        show(app, "hotkey");
+        show(app, source);
     }
 }
 
@@ -424,7 +441,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                on_main(app, toggle);
+                on_main(app, |app| toggle(app, "hotkey"));
             }
         })
         .build()
@@ -456,7 +473,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
-            "open" => show(app, "tray"),
+            "open" => toggle(app, "tray"),
             "quit" => desk::quit(app),
             _ => {}
         })
@@ -467,7 +484,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
                 ..
             } = event
             {
-                show(tray.app_handle(), "tray");
+                toggle(tray.app_handle(), "tray");
             }
         });
     if let Some(icon) = app.default_window_icon() {
@@ -490,6 +507,10 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
         register_shortcut(app);
     }
     app.state::<Wake>().apply(app, &settings);
+    if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
+    {
+        revoke_microphone(app);
+    }
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
     };
