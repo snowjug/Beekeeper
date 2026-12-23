@@ -51,17 +51,27 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     }
 }
 
-/// The windows of the desktop, as `wmctrl` lists them (X11).
-fn window_list() -> Result<Vec<(String, u32, String)>, SystemError> {
+/// The windows of the desktop, as `wmctrl` lists them (X11), without the panels and the desktop.
+fn window_list() -> Result<Vec<parse::WmWindow>, SystemError> {
     let ran = run("wmctrl", &["-l", "-p"], TIMEOUT)?;
-    if ran.success {
-        Ok(parse::wmctrl(&ran.stdout))
-    } else {
-        Err(SystemError::new(
+    if !ran.success {
+        return Err(SystemError::new(
             ErrorKind::Failed,
             "The open windows could not be listed.",
-        ))
+        ));
     }
+    let mut windows = parse::wmctrl(&ran.stdout);
+    // Without xprop they stay: the desktop's own programs are still left out.
+    windows.retain(|window| {
+        !window.sticky
+            || !run(
+                "xprop",
+                &["-id", &window.id, "_NET_WM_WINDOW_TYPE"],
+                TIMEOUT,
+            )
+            .is_ok_and(|ran| parse::is_dock_or_desktop(&ran.stdout))
+    });
+    Ok(windows)
 }
 
 /// The file of the program, else its (shortened) name.
@@ -79,7 +89,7 @@ fn program_name(pid: u32) -> Option<String> {
 }
 
 /// The desktop's own programs, which are never closed.
-const SHELL: [&str; 8] = [
+const SHELL: [&str; 11] = [
     "gnome-shell",
     "plasmashell",
     "xfdesktop",
@@ -88,14 +98,21 @@ const SHELL: [&str; 8] = [
     "kwin_x11",
     "kwin_wayland",
     "cinnamon",
+    "lxpanel",
+    "mate-panel",
+    "budgie-panel",
 ];
 
 pub(crate) fn open_windows(_: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
     Ok(window_list()?
         .into_iter()
-        .filter_map(|(_, pid, title)| {
-            let name = program_name(pid)?;
-            (!SHELL.contains(&name.as_str())).then_some(RunningProcess { pid, name, title })
+        .filter_map(|window| {
+            let name = program_name(window.pid)?;
+            (!SHELL.contains(&name.as_str())).then_some(RunningProcess {
+                pid: window.pid,
+                name,
+                title: window.title,
+            })
         })
         .collect())
 }
@@ -106,17 +123,17 @@ pub(crate) fn close_windows(
     programs: &[RunningProcess],
 ) -> Result<Vec<u32>, SystemError> {
     let wanted = |pid: u32| programs.iter().any(|program| program.pid == pid);
-    for (id, _, _) in window_list()?
+    for window in window_list()?
         .into_iter()
-        .filter(|(_, pid, _)| wanted(*pid))
+        .filter(|window| wanted(window.pid))
     {
-        run("wmctrl", &["-i", "-c", &id], TIMEOUT)?;
+        run("wmctrl", &["-i", "-c", &window.id], TIMEOUT)?;
     }
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
         let mut left: Vec<u32> = window_list()?
             .into_iter()
-            .map(|(_, pid, _)| pid)
+            .map(|window| window.pid)
             .filter(|&pid| wanted(pid))
             .collect();
         left.sort_unstable();

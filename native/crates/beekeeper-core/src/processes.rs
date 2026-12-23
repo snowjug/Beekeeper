@@ -52,6 +52,18 @@ static NOT_ALNUM: LazyLock<Regex> =
 static TITLE_SEPARATOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s[-\u{2013}\u{2014}|]\s").expect("a valid pattern"));
 
+/// The programs whose windows show folders.
+const FILE_MANAGERS: [&str; 8] = [
+    "explorer",
+    "nautilus",
+    "dolphin",
+    "thunar",
+    "nemo",
+    "pcmanfm",
+    "pcmanfmqt",
+    "caja",
+];
+
 fn compact(name: &str) -> String {
     NOT_ALNUM.replace_all(&name.to_lowercase(), "").into_owned()
 }
@@ -109,14 +121,14 @@ pub fn match_processes(query: &str, windows: &[RunningProcess], self_pid: u32) -
         .filter(|(score, _)| *score >= 0.8)
         .collect();
     let top = scored.iter().map(|(score, _)| *score).fold(0.0, f64::max);
-    // A folder or a place is a window of Explorer, and closing Explorer closes every folder that is open.
+    // A folder or a place is a window of a file manager, and closing that program closes every folder that is open.
     let place = hits.iter().any(|(alias, _)| alias.place);
     let mut found = ProcessMatches::default();
     let mut blocked = None;
     for (_, window) in scored.iter().filter(|(score, _)| *score >= top - 0.05) {
         if window.pid == self_pid
             || is_protected(&window.name)
-            || (place && compact(&window.name) == "explorer")
+            || (place && FILE_MANAGERS.contains(&compact(&window.name).as_str()))
         {
             blocked.get_or_insert_with(|| window.name.clone());
         } else if !found.matches.iter().any(|kept| kept.pid == window.pid) {
