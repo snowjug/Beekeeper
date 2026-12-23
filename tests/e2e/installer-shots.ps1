@@ -202,8 +202,18 @@ function Start-Walk([string]$prefix, [int]$seconds) {
     Save-Window "$prefix-$page" $window
     $before = Get-Signature $window
     # WM_COMMAND of the forward button, which works without the focus.
-    [void][BkShots]::PostMessage($window, 0x111, [IntPtr]1, $forward)
-    if ($last) { return $true }
+    if (-not [BkShots]::PostMessage($window, 0x111, [IntPtr]1, $forward)) {
+      Add-Note "$prefix page $page : Windows did not take the click"
+      return $false
+    }
+    if ($last) {
+      # Walked only once the wizard is gone.
+      $closed = (Get-Date).AddSeconds(30)
+      while ((Find-Wizard) -and (Get-Date) -lt $closed) { Start-Sleep -Milliseconds 500 }
+      if (-not (Find-Wizard)) { return $true }
+      Add-Note "$prefix : the wizard stayed open after $label"
+      return $false
+    }
     $busy = $false
     $changed = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $changed) {
@@ -244,11 +254,16 @@ try {
 
   $setup = Start-Process -FilePath $Installer -PassThru
   $result.walked = Start-Walk 'installer-page' 240
-  if (-not $setup.WaitForExit(60000)) { Add-Note 'the installer was still open'; $setup.Kill() }
+  if (-not $setup.WaitForExit(60000)) {
+    Add-Note 'the installer was still open'
+    $setup.Kill()
+    $result.walked = $false
+  }
   Stop-Beekeeper
 
   if (-not (Get-Entry)) {
     Add-Note 'the walk did not install it: installing silently'
+    $result.walked = $false
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
   }
   $entry = Get-Entry
@@ -291,6 +306,7 @@ try {
   while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
   if (Test-Path -LiteralPath $exe) {
     Add-Note 'the walk did not remove it: uninstalling silently'
+    $result.uninstallWalked = $false
     $silent = Start-Process -FilePath $uninstaller -ArgumentList "$uninstallerArguments /S" -PassThru
     if (-not $silent.WaitForExit(120000)) { Add-Note 'the silent uninstaller was still open'; $silent.Kill() }
     $until = (Get-Date).AddSeconds(60)

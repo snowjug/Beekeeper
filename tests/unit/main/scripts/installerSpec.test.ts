@@ -69,4 +69,8 @@ describe('the installer spec', () => {
     const pictures = GOOD.pictures.filter((name) => name !== 'installer-icons-installed');
     expect(() => verify({ ...GOOD, pictures, notes: ['no icons'] })).toThrow(/no icons/);
   });
+
+  it('fails when the script had to close the installer itself', () => {
+    expect(() => verify({ ...GOOD, notes: ['the installer was still open'] })).toThrow();
+  });
 });

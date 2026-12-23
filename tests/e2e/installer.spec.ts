@@ -43,7 +43,8 @@ test('the installer installs Beekeeper with its shortcuts and the uninstaller re
   const line = printed.trim().split('\n').at(-1) ?? '';
   const summary: unknown = JSON.parse(line);
   // The line is the message, so that the script's notes reach the report of the run. The silent install and removal of
-  // the script only clean the runner up: a wizard that could not be walked, or a picture that is missing, still fails.
+  // the script only clean the runner up: a wizard that could not be walked, a picture that is missing, or anything
+  // that the script had to note, still fails.
   expect(summary, line).toMatchObject({
     installed: true,
     walked: true,
@@ -51,6 +52,7 @@ test('the installer installs Beekeeper with its shortcuts and the uninstaller re
     startShortcut: true,
     uninstallWalked: true,
     removed: true,
+    notes: [],
     pictures: expect.arrayContaining([
       'installer-icons-before',
       'installer-page-1',
