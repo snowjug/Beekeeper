@@ -1,0 +1,80 @@
+{
+  "fields": {
+    "assistant": {
+      "voice": [
+        "microphoneAllowed",
+        "ttsEnabled",
+        "ttsVoiceUri",
+        "ttsRate",
+        "pushToTalk",
+        "earcons",
+        "bargeIn",
+        "liveConversation",
+        "sttEngine",
+        "ttsEngine",
+        "whisperModel",
+        "micDeviceId",
+        "elevenLabsVoiceId",
+        "azureVoice"
+      ],
+      "hotkeys": [
+        "assistant"
+      ],
+      "ai": [
+        "useAzureSpeech"
+      ],
+      "memory": [
+        "learn",
+        "suggestions"
+      ],
+      "tools": [
+        "palette"
+      ]
+    },
+    "circle": {
+      "voice": [
+        "ttsEngine",
+        "ttsVoiceUri",
+        "ttsRate"
+      ]
+    },
+    "studio": {
+      "capture": [
+        "shutterSound"
+      ],
+      "voice": [
+        "earcons"
+      ]
+    },
+    "onboarding": {
+      "voice": [
+        "microphoneAllowed",
+        "micDeviceId",
+        "wakeWord",
+        "wakePhrase",
+        "pushToTalk",
+        "ttsEnabled",
+        "language",
+        "sttEngine",
+        "ttsEngine",
+        "whisperModel"
+      ],
+      "hotkeys": [
+        "assistant",
+        "circle",
+        "capture",
+        "dictation"
+      ]
+    },
+    "edgeGlow": {},
+    "worker": {},
+    "pin": {},
+    "dictation": {}
+  },
+  "keysSaved": {
+    "assistant": [
+      "speechKey",
+      "elevenLabsKey"
+    ]
+  }
+}
