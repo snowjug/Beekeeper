@@ -111,12 +111,23 @@ const CHAIN_NODES = 10_000;
  * The words (without spaces and hyphens) that make up a value between them in whatever order they are read, as columns are
  * read one between the other and a line of a column shares its piece with the next column: one that ends with the start of
  * the value, whole words that go on with it, and one that begins with its end, each used no more often than it is there.
+ * The first and the last may have marks around them, as no value begins or ends with one.
  */
 function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterable<string> {
   const words = [...counts.keys()];
+  /** Whether the word ends with `part`, but for marks after it. */
+  const ends = (word: string, part: string): boolean => {
+    const at = word.lastIndexOf(part);
+    return at >= 0 && !LETTER_OR_NUMBER.test(word.slice(at + part.length));
+  };
+  /** Whether the word begins with `part`, but for marks before it. */
+  const begins = (word: string, part: string): boolean => {
+    const at = word.indexOf(part);
+    return at >= 0 && !LETTER_OR_NUMBER.test(word.slice(0, at));
+  };
   // The words that complete a value from the character at each index.
   const completing = Array.from({ length: value.length }, (_, at) =>
-    at === 0 ? [] : words.filter((word) => word.startsWith(value.slice(at))),
+    at === 0 ? [] : words.filter((word) => begins(word, value.slice(at))),
   );
   const left = new Map(counts);
   const path: string[] = [];
@@ -140,7 +151,7 @@ function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterabl
   };
   for (const word of words) {
     for (let end = 1; end < value.length; end += 1) {
-      if (word.endsWith(value.slice(0, end))) take(word, end);
+      if (ends(word, value.slice(0, end))) take(word, end);
     }
   }
   // A screen that would take too long to search is held back whole.
