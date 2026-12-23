@@ -34,6 +34,7 @@ function setup() {
     markReady: vi.fn(),
     touch: vi.fn(),
     acknowledgeClosed: vi.fn(),
+    scrollCapture: vi.fn(() => Promise.resolve({ ok: true })),
   };
   const pins = { info: vi.fn(() => null), act: vi.fn(() => Promise.resolve()) };
   const restore = vi.fn<RestoreWindow>();

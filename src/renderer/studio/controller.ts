@@ -1,6 +1,7 @@
 import { showToast } from '@renderer/components/Toast';
 import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { SpeechPlayer } from '@renderer/lib/voice/player';
+import type { Rect, Size } from '@shared/geometry';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
   StudioActionResult,
@@ -8,6 +9,8 @@ import type {
   StudioShareTarget,
   SynthesizeResult,
 } from '@shared/ipc/types';
+import { clampCrop, isFullCrop } from './edit/crop';
+import { isUnedited, nextOpId } from './edit/editor';
 import { flattenToPng, type Flattener, type PngBytes } from './edit/flatten';
 import {
   activeBoxes,
@@ -16,7 +19,7 @@ import {
   removeBox,
   toggleBox,
 } from './edit/redaction';
-import type { EditState } from './edit/types';
+import { EMPTY_EDIT, type EditState } from './edit/types';
 import { Shutter, type ShutterSound } from './shutter';
 import { createStudioStore, isBusy, type ActionId, type MenuId, type StudioStore } from './store';
 
@@ -60,6 +63,9 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
+const sameRect = (a: Rect, b: Rect): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
 /**
  * Everything the Capture Studio page does besides drawing: it receives the capture from the main
  * process, runs the toolbar actions through the bridge (with busy / done states and toasts), owns
@@ -80,6 +86,9 @@ export class StudioController {
   private sessionId: string | null = null;
   private closing: string | null = null;
   private image: HTMLImageElement | null = null;
+  /** The picture as it was taken: every edit is made on it, so what was cut off can be had again. */
+  private original: { image: HTMLImageElement; url: string; size: Size } | null = null;
+  private edit: EditState = EMPTY_EDIT;
   private editedPng: PngBytes | null = null;
   private objectUrl: string | null = null;
   private exitTimer: number | null = null;
@@ -127,9 +136,19 @@ export class StudioController {
     };
   }
 
-  /** The decoded picture that is shown (edited or not): the editor draws from it. */
+  /** The decoded picture that is shown (edited or not). */
   get currentImage(): HTMLImageElement | null {
     return this.image;
+  }
+
+  /** The picture as it was taken: the editor draws on it, and the preview shows what an edit cut off. */
+  get originalImage(): HTMLImageElement | null {
+    return this.original?.image ?? null;
+  }
+
+  /** What was done to the picture so far. */
+  get appliedEdit(): EditState {
+    return this.edit;
   }
 
   // ---- session lifecycle ---------------------------------------------------------------------------
@@ -159,7 +178,9 @@ export class StudioController {
       width: image.naturalWidth || session.width,
       height: image.naturalHeight || session.height,
     };
+    this.original = { image, url: session.imageUrl, size };
     const next = this.store.getState();
+    next.setOriginalSize(size);
     next.setImage(session.imageUrl, size, false);
     next.setVisible(true);
     next.announce('Screenshot ready. Use the toolbar below to edit, pin, copy, share or save it.');
@@ -267,6 +288,19 @@ export class StudioController {
     } else if (result.message) {
       // A cancelled "Save as" dialog has no message and needs no toast.
       this.failed('Could not save the screenshot', result);
+    }
+  }
+
+  /** Scrolls the window under the picture; the long picture arrives as a new screenshot. */
+  async scrollCapture(): Promise<void> {
+    const session = this.session();
+    if (!session) return;
+    const result = await this.perform('scroll', () =>
+      this.bridge.invoke('studio:scroll', { sessionId: session.id }),
+    );
+    if (result && !result.ok && result.message) {
+      showToast({ title: result.message, tone: 'info' });
+      this.store.getState().announce(result.message);
     }
   }
 
@@ -532,18 +566,21 @@ export class StudioController {
 
   /** Blurs the boxes that are still selected into the picture. */
   async applyRedaction(): Promise<void> {
-    const image = this.image;
-    const size = this.store.getState().imageSize;
     const boxes = activeBoxes(this.store.getState().redaction.boxes);
-    if (!image || !size) return;
+    if (!this.original) return;
     if (boxes.length === 0) {
       this.cancelRedaction();
       return;
     }
     this.store.getState().setRedaction({ status: 'applying' });
+    // The boxes are on the picture that is shown: on the one that was taken they are moved by the crop.
+    const { ops, crop } = this.edit;
+    const blurs = redactionOps(boxes, nextOpId(this.edit)).map((op) => ({
+      ...op,
+      rect: { ...op.rect, x: op.rect.x + (crop?.x ?? 0), y: op.rect.y + (crop?.y ?? 0) },
+    }));
     try {
-      const png = await this.flatten(image, size, { ops: redactionOps(boxes, 1), crop: null });
-      await this.replaceImage(png);
+      await this.applyEdit({ ops: [...ops, ...blurs], crop });
       this.store.getState().setRedaction({ status: 'idle', boxes: [] });
       showToast({
         title: 'Sensitive info hidden',
@@ -568,23 +605,38 @@ export class StudioController {
     this.store.getState().setMode('view');
   }
 
-  /** Done: flatten the edits into a new picture (at native resolution) and show it. */
+  /** Done: makes the edits on the picture as it was taken (at native resolution) and shows it. */
   async completeEdit(edit: EditState): Promise<void> {
-    const image = this.image;
-    const size = this.store.getState().imageSize;
-    if (!image || !size) return;
-    if (edit.ops.length === 0 && edit.crop === null) {
+    if (!this.original) return;
+    if (isUnedited(edit) && isUnedited(this.edit)) {
       this.cancelEdit();
       return;
     }
+    await this.change(edit, 'Changes applied. Save or copy to keep them.', () =>
+      this.store.getState().setMode('view'),
+    );
+  }
+
+  /** The preview's edges were dragged: cuts the picture as it was taken anew, narrower or wider. */
+  async resize(crop: Rect): Promise<void> {
+    const original = this.original;
+    if (!original || this.store.getState().actions.edit === 'busy') return;
+    const clamped = clampCrop(crop, original.size);
+    const next = isFullCrop(clamped, original.size) ? null : clamped;
+    const now = this.edit.crop;
+    if (next === null && now === null) return;
+    if (next && now && sameRect(next, now)) return;
+    await this.change({ ops: this.edit.ops, crop: next }, `${clamped.width} × ${clamped.height}`);
+  }
+
+  private async change(edit: EditState, done: string, then?: () => void): Promise<void> {
     this.store.getState().setAction('edit', 'busy');
     try {
-      const png = await this.flatten(image, size, edit);
-      await this.replaceImage(png);
-      this.store.getState().setMode('view');
+      await this.applyEdit(edit);
+      then?.();
       this.store.getState().setAction('edit', 'done');
       this.after(FLASH_MS, () => this.store.getState().setAction('edit', 'idle'));
-      this.store.getState().announce('Changes applied. Save or copy to keep them.');
+      this.store.getState().announce(done);
     } catch {
       this.store.getState().setAction('edit', 'error');
       this.after(FLASH_MS, () => this.store.getState().setAction('edit', 'idle'));
@@ -634,8 +686,20 @@ export class StudioController {
     showToast({ title, ...(result.message ? { message: result.message } : {}), tone: 'error' });
   }
 
-  /** Replaces the picture with an edited PNG and frees the previous edited picture. */
-  private async replaceImage(png: PngBytes): Promise<void> {
+  /** Shows the picture as `edit` makes it from the one that was taken. */
+  private async applyEdit(edit: EditState): Promise<void> {
+    const original = this.original;
+    if (!original) return;
+    if (isUnedited(edit)) {
+      if (this.objectUrl) this.revokeObjectUrl(this.objectUrl);
+      this.objectUrl = null;
+      this.image = original.image;
+      this.edit = edit;
+      this.editedPng = null;
+      this.store.getState().setImage(original.url, original.size, false);
+      return;
+    }
+    const png = await this.flatten(original.image, original.size, edit);
     const url = this.createObjectUrl(new Blob([png], { type: 'image/png' }));
     let image: HTMLImageElement;
     try {
@@ -644,13 +708,19 @@ export class StudioController {
       this.revokeObjectUrl(url);
       throw error;
     }
+    // Another screenshot came meanwhile.
+    if (this.original !== original) {
+      this.revokeObjectUrl(url);
+      return;
+    }
     if (this.objectUrl) this.revokeObjectUrl(this.objectUrl);
     this.objectUrl = url;
     this.image = image;
+    this.edit = edit;
     this.editedPng = png;
     this.store
       .getState()
-      .setImage(url, { width: image.naturalWidth, height: image.naturalHeight }, true);
+      .setImage(url, { width: image.naturalWidth, height: image.naturalHeight }, true, edit.crop);
   }
 
   private closeAfter(ms: number): void {
@@ -683,6 +753,8 @@ export class StudioController {
     if (this.objectUrl) this.revokeObjectUrl(this.objectUrl);
     this.objectUrl = null;
     this.image = null;
+    this.original = null;
+    this.edit = EMPTY_EDIT;
     this.editedPng = null;
   }
 

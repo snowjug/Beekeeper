@@ -1,0 +1,117 @@
+import { act, fireEvent, screen, waitFor } from '@testing-library/react';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { useToastStore } from '@renderer/components/Toast';
+import { renderStudio } from './support';
+
+afterEach(() => {
+  useToastStore.setState({ toasts: [] });
+  vi.restoreAllMocks();
+});
+
+const surface = (): HTMLElement => screen.getByTestId('resize-surface');
+const picture = (): HTMLElement => screen.getByTestId('studio-image');
+
+/** CSS pixels per pixel of the 1920 × 1080 picture, as the preview shows it. */
+function scale(): number {
+  return Number.parseFloat(screen.getByTestId('studio-frame').style.width) / 1920;
+}
+
+/** Presses on the picture at one of its pixels, moves to another and lets go. */
+async function drag(from: [number, number], to: [number, number]): Promise<void> {
+  const k = scale();
+  const at = ([x, y]: [number, number]) => ({ clientX: x * k, clientY: y * k });
+  await act(async () => {
+    fireEvent.pointerDown(surface(), { pointerId: 1, button: 0, ...at(from) });
+    fireEvent.pointerMove(surface(), { pointerId: 1, ...at(to) });
+    fireEvent.pointerUp(surface(), { pointerId: 1 });
+    await Promise.resolve();
+  });
+}
+
+/** The crop of the last picture that was made. */
+function lastCrop(flatten: Awaited<ReturnType<typeof renderStudio>>['flatten']) {
+  return flatten.mock.calls.at(-1)?.[2].crop;
+}
+
+describe('the edges of the preview', () => {
+  it('cut the screen narrower, and let it out again up to the whole of it', async () => {
+    const studio = await renderStudio();
+    await drag([1920, 540], [960, 540]);
+    await waitFor(() => expect(picture()).toHaveAttribute('src', 'blob:edited-1'));
+    const crop = lastCrop(studio.flatten);
+    expect(crop).toMatchObject({ x: 0, y: 0, height: 1080 });
+    expect(crop?.width).toBeCloseTo(960, -1);
+    // What was cut off stays visible, dimmed, to be taken again.
+    expect(screen.getByTestId('studio-backdrop-screen')).toBeInTheDocument();
+    expect(screen.getByTestId('crop-overlay')).toBeInTheDocument();
+
+    await drag([crop!.width, 540], [1920, 540]);
+    await waitFor(() =>
+      expect(picture()).toHaveAttribute('src', 'beekeeper://app/capture/session-1.png'),
+    );
+    expect(studio.flatten).toHaveBeenCalledTimes(1);
+    expect(studio.store.getState()).toMatchObject({ edited: false, crop: null });
+    expect(screen.queryByTestId('crop-overlay')).not.toBeInTheDocument();
+  });
+
+  it('take nothing from a press in the middle of the whole picture', async () => {
+    const studio = await renderStudio();
+    await drag([960, 540], [400, 300]);
+    expect(studio.flatten).not.toHaveBeenCalled();
+    expect(picture()).toHaveAttribute('src', 'beekeeper://app/capture/session-1.png');
+  });
+
+  it('are where the editor begins, which can give back what was cut off', async () => {
+    const studio = await renderStudio();
+    await drag([960, 1080], [960, 600]);
+    await waitFor(() => expect(picture()).toHaveAttribute('src', 'blob:edited-1'));
+    await studio.user.click(screen.getByRole('button', { name: 'Edit' }));
+    await studio.user.click(screen.getByTestId('editor-done'));
+    // Nothing was changed there: the picture is not made again.
+    expect(studio.flatten).toHaveBeenCalledTimes(1);
+    expect(picture()).toHaveAttribute('src', 'blob:edited-1');
+
+    await studio.user.click(screen.getByRole('button', { name: 'Edit' }));
+    await studio.user.click(screen.getByTestId('editor-reset'));
+    await studio.user.click(screen.getByTestId('editor-done'));
+    await waitFor(() =>
+      expect(picture()).toHaveAttribute('src', 'beekeeper://app/capture/session-1.png'),
+    );
+  });
+
+  it('are not there while sensitive areas are looked over, and a blur goes where it was found', async () => {
+    const studio = await renderStudio({
+      handlers: {
+        'studio:assist': () => ({
+          ok: true,
+          task: 'sensitive',
+          regions: [{ rect: { x: 10, y: 80, width: 300, height: 30 }, kind: 'email', label: 'a' }],
+        }),
+      },
+    });
+    await drag([0, 540], [480, 540]);
+    await waitFor(() => expect(picture()).toHaveAttribute('src', 'blob:edited-1'));
+    const left = lastCrop(studio.flatten)!.x;
+    await act(async () => {
+      await studio.controller.hideSensitive();
+    });
+    expect(screen.queryByTestId('resize-surface')).not.toBeInTheDocument();
+    await act(async () => {
+      await studio.controller.applyRedaction();
+    });
+    const edit = studio.flatten.mock.calls.at(-1)![2];
+    expect(edit.crop?.x).toBe(left);
+    expect(edit.ops).toEqual([
+      expect.objectContaining({
+        kind: 'blur',
+        rect: { x: 10 + left, y: 80, width: 300, height: 30 },
+      }),
+    ]);
+  });
+
+  it('leave a long scroll capture to be scrolled in', async () => {
+    await renderStudio({ image: { width: 1000, height: 9000 } });
+    expect(screen.getByTestId('studio-tall')).toContainElement(picture());
+    expect(screen.queryByTestId('resize-surface')).not.toBeInTheDocument();
+  });
+});
