@@ -74,10 +74,10 @@ export interface WindowProbe {
   /**
    * Gives the keys to a window that was listed, as the user does by clicking it, and says whether it is the window in
    * front afterwards. A handle that does not belong to the window that was listed any more (another process or another
-   * program has it now) is left alone, and so is every window once the signal is aborted: nothing is asked of Windows
-   * after a stop. Never throws.
+   * program has it now) is left alone, as is one that `stillThere` says no to (asked right before the keys are given), and
+   * so is every window once the signal is aborted: nothing is asked of Windows after a stop. Never throws.
    */
-  activate(window: ProbedWindow, signal: AbortSignal): Promise<boolean>;
+  activate(window: ProbedWindow, signal: AbortSignal, stillThere?: () => boolean): Promise<boolean>;
   /**
    * The program that a process runs, as the name of its file in lower case, the same name that a window of it is told by in
    * `app`; null when Windows will not say. It is for a process that has no window on the list: what a window shows that belongs
