@@ -81,6 +81,24 @@ function end(pids: readonly number[]): void {
   }
 }
 
+function powershell(command: string): string {
+  return execFileSync('powershell.exe', [...POWERSHELL, '-Command', command], {
+    encoding: 'utf8',
+    windowsHide: true,
+    timeout: 60_000,
+  }).trim();
+}
+
+const EXPLORER_WINDOWS = '(New-Object -ComObject Shell.Application).Windows()';
+
+/** The folders that the windows of Explorer show. */
+const shownFolders = (): string[] =>
+  powershell(
+    `${EXPLORER_WINDOWS} | ForEach-Object { try { $_.Document.Folder.Self.Path } catch {} }`,
+  )
+    .split(/\r?\n/)
+    .map((path) => path.trim().toLowerCase());
+
 async function ask(launched: Launched, text: string): Promise<Page> {
   const page = await openAssistant(launched.app);
   const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
@@ -169,6 +187,20 @@ test.describe('everyday commands, typed', () => {
       await effect(launched, () => pidsOf('notepad.exe').length === 0);
     } finally {
       end(pidsOf('notepad.exe').filter((pid) => !before.includes(pid)));
+    }
+  });
+
+  test('opens the Downloads folder', async ({ launched }) => {
+    const folder = powershell(
+      "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path",
+    ).toLowerCase();
+    try {
+      await ask(launched, 'open downloads');
+      await effect(launched, () => shownFolders().includes(folder));
+    } finally {
+      powershell(
+        `${EXPLORER_WINDOWS} | Where-Object { try { $_.Document.Folder.Self.Path -eq '${folder.replace(/'/g, "''")}' } catch { $false } } | ForEach-Object { $_.Quit() }`,
+      );
     }
   });
 
