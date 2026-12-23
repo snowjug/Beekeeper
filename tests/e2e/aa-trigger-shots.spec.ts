@@ -235,4 +235,34 @@ for (const theme of ['dark', 'light'] as const) {
       await launched.close();
     }
   });
+
+  test(`the dictation pill, ${theme}`, async () => {
+    const launched = await launchApp({
+      settings: { general: { theme }, dictation: { silenceSeconds: 8 } },
+      fakeMic: speechWav('hello world', 1500),
+    });
+    try {
+      const { app } = launched;
+      await plainBackground(app);
+      await app.evaluate(() => {
+        const hooks = globalThis as unknown as {
+          __beekeeper: { features: { dictation: { toggle: (source: string) => void } } };
+        };
+        hooks.__beekeeper.features.dictation.toggle('hotkey');
+      });
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (window) => window.webContents.getURL().includes('/dictation/') && window.isVisible(),
+            ),
+          ),
+        )
+        .toBe(true);
+      await new Promise((done) => setTimeout(done, 2500));
+      await picture(app, `dictation-${theme}`);
+    } finally {
+      await launched.close();
+    }
+  });
 }

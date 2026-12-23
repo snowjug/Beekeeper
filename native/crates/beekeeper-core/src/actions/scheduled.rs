@@ -270,6 +270,9 @@ fn cancel(kind: TimerKind, target: &Value, run: &Run) -> Outcome {
         let card = run.status("warning", icon(kind), &title, Some(&detail));
         return run.reply(card, format!("{title}."), 4000);
     };
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     for record in &selected {
         book.cancel(&record.id);
     }
@@ -337,10 +340,15 @@ fn start_timer(slots: &Value, run: &Run) -> Outcome {
         );
         return run.reply(card, "Timers can run for up to 24 hours.", 5000);
     }
-    let record = book(run).start_timer((run.new_id)(), duration_ms, label, run.context.now);
+    let mut book = book(run);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let record = book.start_timer((run.new_id)(), duration_ms, label, run.context.now);
     let Some(record) = record else {
         return run.crashed();
     };
+    drop(book);
     let called = label.map_or_else(String::new, |label| format!(" called {label}"));
     Outcome {
         cards: vec![timer_card(run, &record, "running")],
@@ -388,7 +396,11 @@ fn set_alarm(slots: &Value, run: &Run) -> Outcome {
         let limit = "I can set alarms up to a year ahead.";
         return warn(run, "alarm", "That's too far away", limit, limit);
     }
-    let record = book(run).schedule(
+    let mut book = book(run);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let record = book.schedule(
         (run.new_id)(),
         TimerKind::Alarm,
         at,
@@ -398,6 +410,7 @@ fn set_alarm(slots: &Value, run: &Run) -> Outcome {
     let Some(record) = record else {
         return run.crashed();
     };
+    drop(book);
     let title = format!("Alarm set for {}", format_clock(record.ends_at, run));
     let mut detail = format!("In {}", format_duration(time_left(&record, run)));
     if slots["repeating"] == true {
@@ -483,7 +496,11 @@ fn set_reminder(slots: &Value, run: &Run) -> Outcome {
     }
     let text = slots["text"].as_str().unwrap_or_default();
     let label = capitalize(topic(text).unwrap_or(text));
-    let record = book(run).schedule(
+    let mut book = book(run);
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let record = book.schedule(
         (run.new_id)(),
         TimerKind::Reminder,
         at,
@@ -493,6 +510,7 @@ fn set_reminder(slots: &Value, run: &Run) -> Outcome {
     let Some(record) = record else {
         return run.crashed();
     };
+    drop(book);
     // "to call mom" for a task, "about the meeting" for a topic.
     let what = match topic(text) {
         Some(_) => text.to_string(),

@@ -961,7 +961,7 @@ studio`. The card "Which one did you mean?" lists every choice in full: the butt
 1. Turn the wake word on, leave the bar closed, and talk or play a video for 30 minutes without the phrase: the bar never opens. Say "hey bookkeeper" and "they be keeping it": it stays closed. Say "Hey Beekeeper" ten times: write down how many opened it.
 2. Wake it and say nothing: after a few seconds the bar closes by itself, with no card and no browser.
 3. Wake it and say something that is no command and asks nothing (`we went to the market`): a card shows the words that were heard, with a **Search** button. No browser opens by itself. With an AI model set up, `who wrote Hamlet` after the wake word is answered.
-4. With Notepad open, say `close this window` (it asks about unsaved text), `switch to chrome`, `pause` and `next song`: each does that and nothing else. With read-only mode on, `close this window` is refused.
+4. Play a playlist of two songs or more in Chrome, and open Notepad and type a few words. Click into Notepad, press the hotkey and say `close this window`: Notepad closes as its close button would (it asks about the words when Notepad is set to ask). Click into Chrome, open the bar again and say `pause` (the music stops), `play` (it goes on) and `next song` (the next one plays), opening the bar for each. Open Notepad again, click into Chrome and say `switch to notepad`: Notepad comes to the front and the bar goes away. With read-only mode on, `close this window` is refused.
 
 ## HiveLive
 
@@ -3620,7 +3620,7 @@ Set-up: the packaged app on a Windows 11 PC, with the theme **System** at first.
 4. Both themes. With a color chosen, switch Theme to Light and Dark (and set System and change the scheme of Windows): the shades change and the text stays readable in both (check a selected button, a link, a switch and the battery card).
 5. Warnings stay amber. With Blue chosen, turn on **Read-only mode** in Settings > Guardian and say `snap this window left`: the card that says that read-only mode is on is amber with a lock, not blue.
 6. The other windows. Capture Studio (Alt+Shift+S), Circle to Search (Alt+Shift+C), the welcome tour (Settings > General > Replay) and a pinned screenshot use the chosen color; change the color with a pin open and
-   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
+   with a screenshot under way: the pin follows. In dictation (Alt+Shift+D) the language badge (shown when a language is chosen) and the ring around the microphone use it; the orb and the wave keep Beekeeper's own colors, as in the bar.
 7. Over a restart. Quit and start again: the color is the one that you chose (a window that is made on demand may show honey for a moment before it is told the color: write down if you see it).
 8. High contrast. Turn on a Windows contrast theme: the names of the colors and the check mark of the chosen one can be seen in Settings.
 

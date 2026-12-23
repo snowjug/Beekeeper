@@ -2770,6 +2770,16 @@ describe('a request for the Queen', () => {
       },
     );
 
+    // What the bar asks before it takes a spoken answer such as "Subscribe" for noise.
+    it('says that an answer is awaited while a command has asked for one', async () => {
+      const { service } = setup();
+      expect(service.awaitsAnswer()).toBe(false);
+      await service.submit('take a note', 'voice');
+      expect(service.awaitsAnswer()).toBe(true);
+      await service.submit('buy milk', 'voice');
+      expect(service.awaitsAnswer()).toBe(false);
+    });
+
     it('asks before it begins a task, and begins it after the yes', async () => {
       const { port, start } = queen();
       const { service, questions } = setup({ queen: port });

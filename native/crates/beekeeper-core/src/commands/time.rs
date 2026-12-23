@@ -47,7 +47,7 @@ struct Piece {
 
 static GLUED_PARTS: LazyLock<Regex> = LazyLock::new(|| regex(r"[0-9]+(?:[.:][0-9]+)?|[a-z]+"));
 static CLOCK_LIKE: LazyLock<Regex> =
-    LazyLock::new(|| regex(r"^(?:[0-9]{1,2}(?::[0-9]{2})?|oclock)$"));
+    LazyLock::new(|| regex(r"^(?:[0-9]{1,2}(?:[:.][0-9]{2})?|oclock)$"));
 static NUMERAL: LazyLock<Regex> = LazyLock::new(|| regex(r"^(?:[0-9]+(?:\.[0-9]+)?|\.[0-9]+)$"));
 
 const NUMBER_WORDS: &[&str] = &[
