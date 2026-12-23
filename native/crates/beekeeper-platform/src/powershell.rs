@@ -7,7 +7,7 @@ use beekeeper_core::actions::{ErrorKind, SystemError};
 use serde_json::Value;
 
 /// The helpers that the Rust app runs, written beside each other (each dot-sources `_common.ps1`).
-pub const HELPERS: [(&str, &str); 7] = [
+pub const HELPERS: [(&str, &str); 8] = [
     (
         "_common.ps1",
         include_str!("../../../../resources/scripts/_common.ps1"),
@@ -27,6 +27,10 @@ pub const HELPERS: [(&str, &str); 7] = [
     (
         "close-windows.ps1",
         include_str!("../../../../resources/scripts/close-windows.ps1"),
+    ),
+    (
+        "media-session.ps1",
+        include_str!("../../../../resources/scripts/media-session.ps1"),
     ),
     (
         "uwp-apps.ps1",

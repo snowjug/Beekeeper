@@ -22,7 +22,30 @@ pub const MATCHERS: &[(&str, Matcher)] = &[
     // Guards: "volume setting" is a settings page, and "scan my screen" (near "snap my screen") is Circle to Search.
     ("settings-pages", guards::settings_pages),
     ("circle-to-search", guards::circle_to_search),
+    ("media", media),
 ];
+
+/// Bare forms only: "play lofi beats on youtube" is a request of its own.
+static MEDIA: LazyLock<[(Regex, &'static str); 5]> = LazyLock::new(|| {
+    let what = r"(?:\s+(?:the\s+|my\s+|this\s+)?(?:music|song|video|media|track|playback))";
+    [
+        (
+            regex(&format!(r"^(?:play|resume)(?:{what}|\s+it)?$")),
+            "play",
+        ),
+        (regex(&format!(r"^pause(?:{what}|\s+it)?$")), "pause"),
+        (regex(&format!(r"^stop{what}$")), "stop"),
+        (regex(&format!(r"^(?:next|skip){what}?$")), "next"),
+        (regex(&format!(r"^previous{what}$")), "previous"),
+    ]
+});
+
+fn media(input: &Input, _: &Context) -> Option<Found> {
+    MEDIA
+        .iter()
+        .find(|(pattern, _)| matches(pattern, &input.text))
+        .map(|(_, action)| found(0.9, json!({ "action": action })))
+}
 
 fn regex(pattern: &str) -> Regex {
     Regex::new(pattern).expect("a pattern of the system commands")

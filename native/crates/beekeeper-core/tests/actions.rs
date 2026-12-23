@@ -4,8 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, Machine, NoteBook, Outcome, Pending, Platform, Run, Stops,
-    SystemError, TimerBook, Volume, WeatherCache, answer, confirm, submit,
+    Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
+    Pending, Platform, Run, Stops, SystemError, TimerBook, Volume, WeatherCache, answer, confirm,
+    submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -107,6 +108,18 @@ impl Platform for Fake {
     fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
         self.note(format!("end {}", program.name));
         self.press_esc();
+        Ok(())
+    }
+    fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
+        self.note(format!("media {action:?}"));
+        Ok(MediaOutcome::Done)
+    }
+    fn close_noted(&self) -> Result<String, SystemError> {
+        self.note("close noted".into());
+        Ok("notepad".to_string())
+    }
+    fn activate(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        self.note(format!("activate {}", program.name));
         Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
@@ -495,6 +508,30 @@ fn a_newer_request_ends_the_one_before_but_no_yes() {
     assert!(first.ended() && !second.ended() && !yes.ended());
     stops.stop();
     assert!(second.ended() && yes.ended());
+}
+
+#[test]
+fn what_plays_is_controlled_and_windows_are_closed_and_gone_to() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let paused = send(&fake, &kept, "pause", &json!({}));
+    assert_eq!(paused["cards"][0]["title"], "Paused");
+    // Nothing is said over what plays.
+    assert!(paused.get("speech").is_none());
+    let closed = send(&fake, &kept, "close this window", &json!({}));
+    assert_eq!(closed["cards"][0]["title"], "Closing notepad");
+    let switched = send(&fake, &kept, "switch to chrome", &json!({}));
+    assert_eq!(switched["cards"][0]["title"], "chrome");
+    assert_eq!(switched["closeNow"], true);
+    let missing = send(&fake, &kept, "switch to spotify", &json!({}));
+    assert_eq!(missing["cards"][0]["title"], "spotify is not open");
+    let read_only = json!({ "guardian": { "readOnly": true } });
+    let refused = send(&fake, &kept, "next song", &read_only);
+    assert_eq!(refused["cards"][0]["title"], "Read-only mode is on");
+    assert_eq!(
+        *fake.log.borrow(),
+        ["media Pause", "close noted", "activate chrome"]
+    );
 }
 
 #[test]

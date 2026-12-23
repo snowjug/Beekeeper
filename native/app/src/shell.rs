@@ -246,6 +246,10 @@ pub fn show(app: &AppHandle, source: &str) {
         return;
     };
     let shell = app.state::<Shell>();
+    // "This window" is the one that has the keys before the bar takes them.
+    if !visible(app) {
+        app.state::<SystemPlatform>().note_front();
+    }
     if let Err(error) = place(app, &window) {
         eprintln!("The bar could not be placed: {error}");
     }
