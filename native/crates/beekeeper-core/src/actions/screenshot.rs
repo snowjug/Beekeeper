@@ -55,15 +55,19 @@ pub(super) fn screenshot(slots: &Value, run: &Run) -> Outcome {
     if run.ticket.ended() {
         return match run.platform.remove_picture(&path) {
             Ok(()) => Outcome::default(),
-            Err(_) => Outcome {
-                cards: vec![run.status(
-                    "warning",
-                    "screenshot",
-                    "A screenshot was left behind",
-                    Some(&path),
-                )],
-                ..Outcome::default()
-            },
+            Err(_) => {
+                // The bar drops the answer of a stopped request, so it is said outside it too.
+                run.platform.notify("A screenshot was left behind", &path);
+                Outcome {
+                    cards: vec![run.status(
+                        "warning",
+                        "screenshot",
+                        "A screenshot was left behind",
+                        Some(&path),
+                    )],
+                    ..Outcome::default()
+                }
+            }
         };
     }
     run.platform.preview_picture(&picture, &path);

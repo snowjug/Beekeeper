@@ -141,6 +141,8 @@ pub trait Platform {
     fn remove_picture(&self, _path: &str) -> Result<(), SystemError> {
         Ok(())
     }
+    /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
+    fn notify(&self, _title: &str, _body: &str) {}
     /// Puts a PNG on the clipboard.
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         Err(SystemError::new(

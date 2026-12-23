@@ -27,6 +27,8 @@ struct Fake {
     cancel: Option<Arc<Mutex<Confirmations>>>,
     /// An app called "Browser" is installed too.
     browser_app: bool,
+    /// Stops while a picture is saved, which then cannot be taken away.
+    stuck: Option<Stops>,
 }
 
 impl Fake {
@@ -142,6 +144,9 @@ impl Platform for Fake {
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
+        if let Some(stops) = &self.stuck {
+            stops.stop();
+        }
         Ok(format!("/pictures/{stem}.png"))
     }
     fn overwrite_picture(&self, path: &str, _png: &[u8]) -> Result<(), SystemError> {
@@ -150,7 +155,13 @@ impl Platform for Fake {
     }
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("remove {path}"));
-        Ok(())
+        match self.stuck {
+            Some(_) => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            None => Ok(()),
+        }
+    }
+    fn notify(&self, title: &str, body: &str) {
+        self.note(format!("notify {title}: {body}"));
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -464,6 +475,22 @@ fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
     let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
     assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_screenshot_that_cannot_be_taken_away_is_told_outside_the_bar() {
+    let kept = Kept::default();
+    let fake = Fake {
+        stuck: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "take a screenshot", &json!({}));
+    let log = fake.log.borrow();
+    assert!(
+        log.last()
+            .is_some_and(|line| line.starts_with("notify A screenshot was left behind: /pictures/")),
+        "{log:?}"
+    );
 }
 
 #[test]
