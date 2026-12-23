@@ -24,7 +24,8 @@ describe.skipIf(!enabled)('the plug-ins folder, on the real file system of Windo
   });
 
   afterAll(() => {
-    if (root !== '') rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+    if (root !== '')
+      rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
   });
 
   it('[AG-17] takes the folders that are there for plug-ins, and no junction', async () => {
