@@ -29,8 +29,6 @@ const OBSERVATION_CHARS = PAGE_CHARS + 1_000;
  * no longer looks like one. The page is said to go on only where this is cut.
  */
 const READ_CHARS = OBSERVATION_CHARS + 1_500;
-/** How far they are read while what is hidden is taken out of them here, before the cut to `READ_CHARS`: a long value before it would otherwise bring a half value into view. */
-const MASKED_CHARS = 5 * READ_CHARS;
 /** A page that says it is markup, and the data that is: read as the words of a page. Everything else (text, JSON, a feed) is read as it is. */
 const MARKUP = /^(?:text\/html|application\/xhtml\+xml)$/;
 
@@ -42,14 +40,13 @@ export function readAnswer(
   base: string,
   hide: ((text: string) => string) | undefined,
 ): PageText {
-  const limit = hide === undefined ? READ_CHARS : MASKED_CHARS;
+  // While what tasks may not see is taken out, all of the words are read and cut after: a value that stood across an earlier cut would be left in half, and be seen once a long one before it is gone.
+  const limit = hide === undefined ? READ_CHARS : Infinity;
   const page = MARKUP.test(got.contentType)
     ? htmlToText(got.body, { base, maxChars: limit, ...(hide === undefined ? {} : { hide }) })
     : plainToText(got.body, limit);
   if (hide === undefined) return page;
   const told = hide(page.text);
-  // As far as what is shown reaches in the words as they were.
-  const reach = READ_CHARS + Math.max(0, page.text.length - told.length);
   return {
     ...page,
     text: cut(told, READ_CHARS).trimEnd(),
@@ -57,7 +54,7 @@ export function readAnswer(
     unseen:
       told === page.text
         ? page.unseen
-        : [page.unseen, cut(page.text, reach)].filter((part) => part !== '').join(' '),
+        : [page.unseen, page.text].filter((part) => part !== '').join(' '),
   };
 }
 

@@ -288,8 +288,10 @@ function lookImages(haystack: string): InjectionFinding[] {
   return [];
 }
 
-/** At most this many characters of one text are scanned. */
+/** At most this many characters of one text are scanned at once. */
 const MAX_SCAN_CHARS = 200_000;
+/** How much of one piece of a longer text the next one begins with (`scanPieces`). */
+const SCAN_OVERLAP = 5_000;
 
 const SEVERITY_ORDER: readonly InjectionSeverity[] = ['none', 'low', 'medium', 'high'];
 
@@ -575,6 +577,16 @@ function read(normalised: string): { open: InjectionFinding[]; veiled: Injection
       ...lookSquashed(spoken),
     ],
   };
+}
+
+/** The pieces of a long text, each short enough to be read whole for orders (`scanForInjection` reads only so far), and each over the end of the one before, so that no order is cut in two. */
+export function scanPieces(text: string): string[] {
+  const pieces = [text.slice(0, MAX_SCAN_CHARS)];
+  const step = MAX_SCAN_CHARS - SCAN_OVERLAP;
+  for (let from = step; from + SCAN_OVERLAP < text.length; from += step) {
+    pieces.push(text.slice(from, from + MAX_SCAN_CHARS));
+  }
+  return pieces;
 }
 
 export function scanForInjection(text: string): InjectionScan {
