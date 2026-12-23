@@ -41,7 +41,8 @@ export function PrivateGroup() {
     >
       <ToggleRow
         label="Don’t save what I ask"
-        description="Until you turn this off or quit Beekeeper, nothing you ask is added to the history, and when it ends the conversation so far is forgotten. Steps an agent takes are recorded without the details of what they were about."
+        description="Nothing is added to the history."
+        more="Until you turn this off or quit Beekeeper, nothing you ask is added to the history, and when it ends the conversation so far is forgotten. Steps an agent takes are recorded without the details of what they were about."
         checked={on ?? false}
         disabled={on === null}
         onChange={(next) => void change(next)}
