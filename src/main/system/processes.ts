@@ -1,3 +1,4 @@
+import { BROWSERS, TERMINALS } from '@shared/hive/tools/clipboard/transfer';
 import { levenshtein, readsExactly, similarity, typoBudget } from '../commands/text';
 import { matchAliases, normalizeAppName, queryVariants, type AliasHit } from './appAliases';
 import { isRecord } from './guards';
@@ -63,18 +64,12 @@ const OTHER_PROGRAM_SIGNS = /\+\+|#/;
 
 /**
  * Programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of which
- * a close ends: what is said aloud names them by their own name, never by the title of one of those things.
+ * a close ends: they are taken by their own names only, never by the title of one of those things.
  */
 const HOLDS_MANY: ReadonlySet<string> = new Set([
-  'windowsterminal',
-  'conhost',
+  ...TERMINALS,
+  ...BROWSERS,
   'openconsole',
-  'chrome',
-  'msedge',
-  'firefox',
-  'brave',
-  'opera',
-  'vivaldi',
   'explorer',
 ]);
 
@@ -113,7 +108,10 @@ function scoreWindow(
   hits: readonly AliasHit[],
 ): number {
   const image = compactName(window.name);
-  const tail = readsExactly() && HOLDS_MANY.has(image) ? '' : titleTail(window.title);
+  const program = window.name.toLowerCase();
+  // A request for a folder or a place never closes Explorer (see below): its title still says that one was meant.
+  const place = program === 'explorer' && hits.some(({ alias }) => alias.place === true);
+  const tail = HOLDS_MANY.has(program) && !place ? '' : titleTail(window.title);
   let best = 0;
 
   for (const { alias, exact } of hits) {

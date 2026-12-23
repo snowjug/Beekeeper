@@ -739,7 +739,8 @@ architecture is built around "renderers cannot do anything the main process has 
   be had makes the step ask, and then no app is opened for the name, whatever the answer was, since none was checked: the
   page of that name is still held to the rules for the browser). An app that is closed by a name is held to the programs
   that the name comes to, and not to the name: a name that is the start of the name of a password manager, or that ends
-  the title of a window of a shell, is a request to close that program, so the windows are listed and matched as the
+  the title of its window, is a request to close that program (a terminal, a browser or File Explorer is never taken by a
+  title, since closing it ends every tab or folder window in it), so the windows are listed and matched as the
   closing will match them before Guardian is asked, every program that would be closed is held to your rules and to the
   list of programs that are never touched (the question to force the app is about the same programs), and the closing,
   politely or by force, ends those processes (the same id and the same name) and no others: when the name has come to mean
