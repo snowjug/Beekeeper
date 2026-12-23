@@ -739,7 +739,8 @@ architecture is built around "renderers cannot do anything the main process has 
   be had makes the step ask, and then no app is opened for the name, whatever the answer was, since none was checked: the
   page of that name is still held to the rules for the browser). An app that is closed by a name is held to the programs
   that the name comes to, and not to the name: a name that is the start of the name of a password manager, or that ends
-  the title of a window of a shell, is a request to close that program, so the windows are listed and matched as the
+  the title of its window, is a request to close that program (a terminal, a browser or File Explorer is never taken by a
+  title, since closing it ends every tab or folder window in it), so the windows are listed and matched as the
   closing will match them before Guardian is asked, every program that would be closed is held to your rules and to the
   list of programs that are never touched (the question to force the app is about the same programs), and the closing,
   politely or by force, ends those processes (the same id and the same name) and no others: when the name has come to mean
@@ -1862,11 +1863,17 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   do yet.
 - Capture Studio gets the picture in memory and may only act on it: copy it, save it or its edit into
   Pictures/Beekeeper (an edit never over the picture as taken), and move those files to the bin.
+- "Scroll capture" turns the mouse wheel only over the window of the picture, brought to the front, and takes only that
+  window's part of the screen. It never scrolls a program of the built-in list (password managers, shells, the registry
+  editor) or one that a rule says "never", is refused while "Black out sensitive programs" or read-only mode is on, and
+  Esc, "stop", a key, a mouse button or moving the mouse ends it. Read-only mode that comes on while it scrolls ends it
+  too: what was scrolled is only shown, neither saved nor copied.
 - Esc or "stop" ends everything under way, and a newer request ends the request before it: nothing more is opened,
   closed or changed for it, and a helper that runs for it is ended. A force close that you said yes to runs until Esc,
   "stop" or its Cancel; a newer request does not end it.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
-  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root.
+  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
+  questions on this PC" on, a request that no command reads is not sent to a search engine either.
 
 ## Dependencies
 

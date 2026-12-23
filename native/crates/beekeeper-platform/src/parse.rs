@@ -93,6 +93,24 @@ pub fn playing_player<'a>(players: &[(&'a str, String)]) -> Option<&'a str> {
         .map(|(player, _)| *player)
 }
 
+/// `GetSystemPowerStatus`: BatteryFlag 128 is no battery, 8 charging and 255 unknown, which says nothing (None).
+pub fn windows_battery(flag: u8, ac_line: u8, percent: u8, seconds_left: u32) -> Option<Battery> {
+    if flag == 255 {
+        return None;
+    }
+    let has_battery = flag & 128 == 0;
+    let on_ac = ac_line == 1;
+    Some(Battery {
+        has_battery,
+        percent: (has_battery && percent <= 100).then_some(percent),
+        charging: has_battery && flag & 8 != 0,
+        on_ac: !has_battery || on_ac,
+        minutes_remaining: (has_battery && !on_ac && seconds_left != u32::MAX)
+            .then_some(seconds_left / 60)
+            .filter(|&minutes| minutes > 0),
+    })
+}
+
 /// `pmset -g batt`.
 pub fn pmset(out: &str) -> Battery {
     let on_ac = out.contains("'AC Power'");

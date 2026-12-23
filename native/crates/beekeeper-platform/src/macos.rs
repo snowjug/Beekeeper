@@ -6,6 +6,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::service::ScrollSystem;
 use core_graphics::display::{CGDisplay, CGRect};
 use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
@@ -27,6 +28,10 @@ pub(crate) fn open_file(path: &Path) -> bool {
 pub(crate) fn reveal(path: &Path) -> bool {
     path.to_str()
         .is_some_and(|path| start("/usr/bin/open", &["-R", path]))
+}
+
+pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
+    Err(unsupported("Scroll capture isn't on macOS yet."))
 }
 
 /// The screen under the pointer, by `screencapture` (which needs the Screen Recording permission).

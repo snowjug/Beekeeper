@@ -24,12 +24,19 @@ struct Lists {
     /// May be asked to close, and is never ended.
     #[serde(rename = "noForce")]
     no_force: Vec<String>,
+    /// Never scrolled, whatever the rules say: secrets and shells.
+    blocked: Vec<String>,
 }
 
 static LISTS: LazyLock<Lists> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../generated/processes.json"))
         .expect("generated/processes.json is written by gen/generate.mjs")
 });
+
+/// Whether a program of this name (lower case, without ".exe") is on the built-in list of secrets and shells.
+pub fn is_blocked(name: &str) -> bool {
+    LISTS.blocked.iter().any(|blocked| blocked == name)
+}
 
 /// The programs of the system, which are never closed, the Finder of macOS among them.
 pub fn is_protected(name: &str) -> bool {
@@ -49,8 +56,6 @@ pub struct ProcessMatches {
     pub protected: Option<String>,
 }
 
-static NOT_ALNUM: LazyLock<Regex> =
-    LazyLock::new(|| Regex::new(r"[^\p{L}\p{N}]+").expect("a valid pattern"));
 static TITLE_SEPARATOR: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\s[-\u{2013}\u{2014}|]\s").expect("a valid pattern"));
 
@@ -66,8 +71,24 @@ const FILE_MANAGERS: [&str; 8] = [
     "caja",
 ];
 
+/// The programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of
+/// which a close ends: what is said aloud names them by their own name, never by the title of one of those things.
+const HOLDS_MANY: [&str; 10] = [
+    "windowsterminal",
+    "conhost",
+    "openconsole",
+    "chrome",
+    "msedge",
+    "firefox",
+    "brave",
+    "opera",
+    "vivaldi",
+    "explorer",
+];
+
+/// A name without its separators, and with the signs that make it another program kept: "notepad++" is not "notepad".
 fn compact(name: &str) -> String {
-    NOT_ALNUM.replace_all(&name.to_lowercase(), "").into_owned()
+    normalize_app_name(name).replace(' ', "")
 }
 
 /// "New Tab - Google Chrome" -> "google chrome".
@@ -85,10 +106,18 @@ pub fn match_processes(query: &str, windows: &[RunningProcess], self_pid: u32) -
     if variants.is_empty() {
         return ProcessMatches::default();
     }
-    let hits = match_aliases(&variants);
+    // What was said aloud is matched to real names only ("crow" is no Chrome to close).
+    let hits = match_aliases(&variants, !reads_exactly());
     let score = |window: &RunningProcess| {
         let image = compact(&window.name);
-        let tail = title_tail(&window.title);
+        let tail = if reads_exactly() && HOLDS_MANY.contains(&image.as_str()) {
+            String::new()
+        } else {
+            title_tail(&window.title)
+        };
+        // Heard words that only begin a program's name are another word, and so are words without its "++" or "#".
+        let shortened =
+            !reads_exactly() && !window.name.contains("++") && !window.name.contains('#');
         let mut best: f64 = 0.0;
         for (alias, exact) in &hits {
             if alias.processes.iter().any(|name| compact(name) == image) {
@@ -104,8 +133,7 @@ pub fn match_processes(query: &str, windows: &[RunningProcess], self_pid: u32) -
                 best = 1.0;
             }
             let long = said.chars().count() >= 5;
-            // Heard words that only begin a program's name are another word.
-            if long && !reads_exactly() && image.starts_with(&said) {
+            if long && shortened && image.starts_with(&said) {
                 best = best.max(0.88);
             }
             let budget = typo_budget(image.chars().count());

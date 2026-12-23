@@ -10,7 +10,8 @@ use crate::processes::{RunningProcess, match_processes};
 
 pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
     let query = slots["query"].as_str().unwrap_or_default();
-    let name = display_name(query);
+    // What was said aloud is not called by a name it is only like ("crome" is no Chrome).
+    let name = words::exactly(slots["heard"] == true, || display_name(query));
     let action = format!("close {name}");
     let windows = match run.platform.open_windows() {
         Ok(windows) => windows,

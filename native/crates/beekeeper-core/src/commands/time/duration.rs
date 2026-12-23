@@ -198,8 +198,8 @@ fn near_unit(word: &str) -> bool {
 /// A word that may stand between a misheard length and what belongs to it ("a minuet and 30 seconds").
 const JOINERS: [&str; 8] = ["and", "plus", "then", "or", "uh", "um", "er", "hmm"];
 
-/// Words said before a length or a time that change nothing of it ("and about", "and another").
-const MODIFIERS: [&str; 9] = [
+/// Words said before a length or a time that change nothing of it ("and about", "or so", "and another").
+const MODIFIERS: [&str; 10] = [
     "about",
     "around",
     "roughly",
@@ -209,31 +209,37 @@ const MODIFIERS: [&str; 9] = [
     "just",
     "like",
     "maybe",
+    "so",
 ];
 
-/// Prepositions that, like the modifiers, join a misheard length said as a time to what follows it ("and for", "at").
+/// Prepositions before a time, which join a misheard length that was said as a time to it ("5 minuses at 6 pm").
 const TIME_PREPOSITIONS: [&str; 7] = ["for", "in", "after", "at", "by", "on", "within"];
 
 /// The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints").
-const BEFORE_A_TIME: [&str; 12] = [
-    "for", "in", "after", "at", "by", "within", "set", "timer", "alarm", "reminder", "am", "pm",
+const BEFORE_A_TIME: [&str; 9] = [
+    "for", "in", "after", "at", "by", "within", "set", "timer", "alarm",
 ];
 
-/// A word of how much of a unit was said ("5", "a", "half an", "and a half"), or a filler before the unit.
-fn is_quantity_word(word: &str) -> bool {
-    is_numberish(word) || fraction(word).is_some() || word == "of" || JOINERS.contains(&word)
+/// A word of how much of a unit was said ("5", "a", "half of a", "and a half"), or a filler before the unit.
+fn is_quantity_word(words: &[String], index: usize) -> bool {
+    let word = word_at(words, index);
+    // "half of a minute", not "remind me of two tours".
+    if word == "of" {
+        return fraction(word_before(words, index)).is_some();
+    }
+    is_numberish(word) || fraction(word).is_some() || JOINERS.contains(&word)
 }
 
 /// The words from `start` to `end` of a length that was heard off.
 pub(super) struct Misheard {
     start: usize,
     end: usize,
-    /// Said as a time ("for 5 minuses") and not as a thing ("3 mints").
+    /// Said as a time ("for 5 minuses") and not as a thing ("3 mints", "about two tours").
     timed: bool,
 }
 
 /// The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a
-/// minuet"). Only what was heard is read so.
+/// minuet and a half"). Only what was heard is read so.
 pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
     if !reads_exactly() {
         return Vec::new();
@@ -242,7 +248,7 @@ pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
         .filter(|&index| near_unit(word_at(words, index)))
         .filter_map(|index| {
             let mut start = index;
-            while start > 0 && is_quantity_word(word_at(words, start - 1)) {
+            while start > 0 && is_quantity_word(words, start - 1) {
                 start -= 1;
             }
             let said_how_much = words[start..index]
@@ -258,19 +264,33 @@ pub(super) fn misheard_lengths(words: &[String]) -> Vec<Misheard> {
                 after -= 1;
             }
             let said = word_before(words, after);
-            Some(Misheard {
-                start,
-                end: index + 1,
-                timed: after == 0 || BEFORE_A_TIME.contains(&said) || unit_ms(said).is_some(),
-            })
+            // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes
+            // and 30 minuses").
+            let finished = unit_ms(said).is_some() || said == "am" || said == "pm";
+            let timed = start == 0
+                || BEFORE_A_TIME.contains(&said)
+                || (finished
+                    && words[after..index]
+                        .iter()
+                        .any(|part| JOINERS.contains(&part.as_str())));
+            // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
+            let mut next = index + 1;
+            while JOINERS.contains(&word_at(words, next)) || is_article(word_at(words, next)) {
+                next += 1;
+            }
+            let end = match fraction(word_at(words, next)) {
+                Some(_) => next + 1,
+                None => index + 1,
+            };
+            Some(Misheard { start, end, timed })
         })
         .collect()
 }
 
 /// Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it,
-/// or joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds"). No part of it is taken then, as any part
-/// may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "book two tours at 6 pm")
-/// is no part of it.
+/// or joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "for 5 minuses at 6 pm"). No part of it is
+/// taken then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints",
+/// "in 10 minutes for a mint") is no part of it.
 pub(super) fn half_heard(
     misheard: &[Misheard],
     words: &[String],
@@ -281,16 +301,19 @@ pub(super) fn half_heard(
         if length.start < end && length.end > start {
             return true;
         }
-        let between = if length.end <= start {
+        let before = length.end <= start;
+        let between = if before {
             &words[length.end..start]
         } else {
             &words[end..length.start]
         };
+        // A lone "at" or "for" joins only what comes after the misheard length; before it, "and" or "or" has to say so.
+        let joins = before || between.iter().any(|word| JOINERS.contains(&word.as_str()));
         between.iter().all(|word| {
             let word = word.as_str();
             JOINERS.contains(&word)
                 || (length.timed
-                    && (TIME_PREPOSITIONS.contains(&word) || MODIFIERS.contains(&word)))
+                    && (MODIFIERS.contains(&word) || (joins && TIME_PREPOSITIONS.contains(&word))))
         })
     })
 }

@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::{Session, Taken, new_capture};
+use beekeeper_core::studio::{Session, Taken, keep_long, new_capture};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -162,6 +162,10 @@ impl Platform for Fake {
     }
     fn notify(&self, title: &str, body: &str) {
         self.note(format!("notify {title}: {body}"));
+    }
+    fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
+        self.note("copy".into());
+        Ok(())
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -542,6 +546,31 @@ fn new_capture_writes_nothing_once_ended_or_read_only() {
 }
 
 #[test]
+fn a_long_picture_is_neither_saved_nor_copied_once_read_only() {
+    let fake = Fake::default();
+    let picture = Picture {
+        png: vec![1],
+        width: 1,
+        height: 2,
+    };
+    let settings = json!({ "capture": { "autoCopy": true } });
+    // Read-only mode came on while it scrolled.
+    let kept = keep_long(&settings, &fake, "Long", &picture, &|| true);
+    assert_eq!((kept.saved, kept.unsaved), (None, false));
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+
+    // Or while it was saved.
+    let after_the_save = || !fake.log.borrow().is_empty();
+    let kept = keep_long(&settings, &fake, "Long", &picture, &after_the_save);
+    assert_eq!(kept.saved.as_deref(), Some("/pictures/Long.png"));
+    assert_eq!(*fake.log.borrow(), ["save Long"]);
+
+    fake.log.borrow_mut().clear();
+    keep_long(&settings, &fake, "Long", &picture, &|| false);
+    assert_eq!(*fake.log.borrow(), ["save Long", "copy"]);
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -573,6 +602,33 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
             "trash /pictures/Beekeeper.png",
         ]
     );
+}
+
+#[test]
+fn a_file_at_a_root_is_never_searched_on_the_web() {
+    for text in [
+        r"read \a",
+        r"open \x",
+        "read /x",
+        r"read \a:private",
+        "read /$payroll",
+        "open /+medical",
+        "read /[payroll]",
+        r"read \[payroll]",
+        r"open \+medical",
+        r"read \$payroll",
+        "read /x/secret-payroll",
+        "read /private-report.txt",
+        "read /x:private-medical-records",
+        r"read \x:private-medical-records",
+        "read the file /[payroll]",
+        "open file /$payroll",
+        r#"read "/[payroll]""#,
+    ] {
+        let fake = Fake::default();
+        let result = send(&fake, &Kept::default(), text, &json!({}));
+        assert!(fake.log.borrow().is_empty(), "{text}: {result}");
+    }
 }
 
 #[test]

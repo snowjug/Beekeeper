@@ -138,10 +138,10 @@ function range(start: number, end: number): number[] {
  * "in 10 minutes", "after an hour", "10 minutes from now", "10 minutes later", or "for 10 minutes"
  * as the first words. A duration without such a cue is part of the sentence, not a time.
  */
-function findRelativeTime(tokens: readonly string[]): RelativeTime | null {
+function findRelativeTime(tokens: readonly string[], subjects: boolean): RelativeTime | null {
   let from = 0;
   for (;;) {
-    const found = findDuration(tokens, from);
+    const found = findDuration(tokens, from, subjects);
     if (found === null) return null;
     const before = tokens[found.start - 1] ?? '';
     const cued = RELATIVE_MARKERS.has(before) || (before === 'for' && found.start === 1);
@@ -177,7 +177,7 @@ export function findScheduleTime(
   now: Date,
   options?: ClockTimeOptions,
 ): ScheduleTime | null {
-  const relative = findRelativeTime(tokens);
+  const relative = findRelativeTime(tokens, options?.subjects === true);
   const clock = findClockTime(tokens, now, options);
   const relativeStart = relative === null ? Infinity : Math.min(...relative.consumed);
   const clockStart = clock === null ? Infinity : Math.min(...clock.consumed);

@@ -1,5 +1,6 @@
 //! Which programs a name means, against the TypeScript on the windows of a made-up PC.
 
+use beekeeper_core::commands::words::exactly;
 use beekeeper_core::processes::{RunningProcess, match_processes};
 use serde_json::{Value, json};
 
@@ -34,6 +35,29 @@ fn the_finder_is_known_as_part_of_the_system() {
     let found = match_processes("finder", &windows, 4242);
     assert!(found.matches.is_empty(), "{found:?}");
     assert_eq!(found.protected.as_deref(), Some("Finder"));
+}
+
+#[test]
+fn what_is_said_aloud_closes_by_real_names_alone() {
+    let window = |pid, name: &str, title: &str| RunningProcess {
+        pid,
+        name: name.to_string(),
+        title: title.to_string(),
+    };
+    let windows = [
+        window(10, "chrome", "Payroll"),
+        window(21, "notepad++", "new 1 - Notepad++"),
+        window(20, "notepad", "Untitled - Notepad"),
+    ];
+    let pids = |query: &str, heard: bool| {
+        let found = exactly(heard, || match_processes(query, &windows, 4242));
+        found.matches.iter().map(|m| m.pid).collect::<Vec<_>>()
+    };
+    // "crow" is no Chrome, and a page's title no browser, to close what was heard.
+    assert_eq!(pids("crow", true), Vec::<u32>::new());
+    assert_eq!(pids("payroll", true), Vec::<u32>::new());
+    assert_eq!(pids("crow", false), [10]);
+    assert_eq!(pids("notepad", false), [20]);
 }
 
 #[test]

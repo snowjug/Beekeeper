@@ -1,8 +1,25 @@
 //! The bar's place on the screen and its showing and hiding.
 
+use std::sync::atomic::{AtomicU64, Ordering};
+
 use beekeeper_core::bar::{
-    BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, pick_screen, sizes, theme,
+    BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, numbered, pick_screen, sizes, theme,
 };
+
+#[test]
+fn a_look_that_changed_while_it_was_read_is_read_again() {
+    let number = AtomicU64::new(1);
+    let mut looks = ["old", "new"].into_iter();
+    let read = numbered(&number, || {
+        let look = looks.next().unwrap();
+        // The theme changes while the first one is read.
+        if look == "old" {
+            number.fetch_add(1, Ordering::SeqCst);
+        }
+        look
+    });
+    assert_eq!(read, (2, "new"));
+}
 
 #[test]
 fn a_chosen_theme_stands_and_system_follows_the_system() {

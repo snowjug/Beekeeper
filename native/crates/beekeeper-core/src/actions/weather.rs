@@ -65,6 +65,9 @@ struct Forecast {
     units: &'static str,
     current: Current,
     days: Vec<Day>,
+    /// Every date of the forecast, one without values too: the day asked about is a calendar day.
+    #[serde(skip)]
+    dates: Vec<String>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -407,6 +410,7 @@ fn read_forecast(
             wind_unit: if units == "imperial" { "mph" } else { "km/h" },
         },
         days,
+        dates: daily.time.clone(),
     })
 }
 
@@ -453,19 +457,25 @@ fn forecast(run: &Run, asked: Option<&str>) -> Result<Forecast, WeatherError> {
 }
 
 /// The day of the forecast that is asked about: the calendar day that a follow-up keeps, wherever midnight has put it,
-/// and otherwise the offset from today.
-fn day_of(days: &[Day], slots: &Value) -> usize {
+/// and otherwise the offset from today. None when the forecast has that date without its values.
+fn day_of(forecast: &Forecast, slots: &Value) -> Option<usize> {
+    let days = &forecast.days;
+    let at = |date: &str| days.iter().position(|day| day.date == date);
     if let Some(date) = slots["date"].as_str() {
-        if let Some(kept) = days.iter().position(|day| day.date == date) {
-            return kept;
+        if let Some(kept) = at(date) {
+            return Some(kept);
+        }
+        if forecast.dates.iter().any(|listed| listed == date) {
+            return None;
         }
         // A day that has passed is not in a forecast any more: today is what there is of it.
         if days.first().is_some_and(|first| date < first.date.as_str()) {
-            return 0;
+            return Some(0);
         }
     }
     let asked = slots["day"].as_f64().unwrap_or(0.0).max(0.0) as usize;
-    asked.min(days.len().saturating_sub(1))
+    let last = forecast.dates.len().saturating_sub(1);
+    at(forecast.dates.get(asked.min(last))?)
 }
 
 fn degrees(value: i64) -> String {
@@ -628,8 +638,9 @@ pub(super) fn weather(slots: &Value, run: &Run) -> Outcome {
         Ok(forecast) => forecast,
         Err(error) => return failed(error, slots, run),
     };
-    let focus = day_of(&forecast.days, slots);
-    let Some(day) = forecast.days.get(focus) else {
+    let Some((focus, day)) =
+        day_of(&forecast, slots).and_then(|focus| Some((focus, forecast.days.get(focus)?)))
+    else {
         return failed(WeatherError::BadResponse, slots, run);
     };
     let city = forecast
