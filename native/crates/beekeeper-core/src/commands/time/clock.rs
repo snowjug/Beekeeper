@@ -233,14 +233,28 @@ fn scan_numeric(words: &[String], index: usize) -> Option<Core> {
     if let Ok(Some(dotted)) = DOTTED_TIME.captures(word) {
         let hour = number_of(&dotted, 1);
         let minute = number_of(&dotted, 2);
-        let meridiem = meridiem_at(words, index + 1)?;
-        if minute > 59 || !is_valid_hour12(hour) {
+        if minute > 59 || hour > 23 {
             return None;
         }
-        return Some(core(
-            twelve_hour(hour, minute as i32, Some(meridiem)),
-            index + 2,
-        ));
+        if let Some(meridiem) = meridiem_at(words, index + 1) {
+            return is_valid_hour12(hour)
+                .then(|| core(twelve_hour(hour, minute as i32, Some(meridiem)), index + 2));
+        }
+        // "6.15" is a time after a word that says so ("at 6.15"); on its own it may be any number.
+        let previous = index.checked_sub(1).map_or("", |at| word_at(words, at));
+        if !BARE_PREPOSITIONS.contains(&previous) && !(previous == "for" && index == 1) {
+            return None;
+        }
+        if unit_ms(word_at(words, index + 1)).is_some() {
+            return None;
+        }
+        let written_with_zero = dotted.get(1).is_some_and(|m| m.as_str().starts_with('0'));
+        let spec = if hour == 0 || hour >= 12 || written_with_zero {
+            fixed((hour * 60 + minute) as i32)
+        } else {
+            twelve_hour(hour, minute as i32, None)
+        };
+        return Some(core(spec, index + 1));
     }
 
     let (hour, spoken) = hour_token(word)?;

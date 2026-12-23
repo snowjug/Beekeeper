@@ -154,6 +154,29 @@ fn a_follow_up_answers_the_question_that_was_asked() {
     );
 }
 
+/// "6.15" after "at" is a time, as "6:15" is; on its own it may be any number.
+#[test]
+fn a_dot_makes_a_time_after_a_word_that_says_one() {
+    // Monday 15 June 2026, 10:30 UTC.
+    let context = Context {
+        now: 1_781_519_400_000,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    let read = |text: &str| commands::parse(text, &context).map(|i| (i.id, i.slots["at"].clone()));
+    // An alarm reads an unmarked hour as the morning (06:15 tomorrow), a reminder as the next one (18:15).
+    assert_eq!(
+        read("wake me up at 6.15"),
+        Some(("alarm", json!(1781590500000_i64)))
+    );
+    assert_eq!(
+        read("remind me at 6.15 to call mom"),
+        Some(("reminder", json!(1781547300000_i64)))
+    );
+    assert_eq!(read("wake me up 6.15"), None);
+}
+
 /// Central European time in 2026, without chrono's own mapping of local times.
 #[derive(Clone, Copy)]
 struct Berlin2026;
