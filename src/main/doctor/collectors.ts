@@ -32,6 +32,8 @@ export const SAMPLE_MS = 1000;
  * given that long beyond the time of its own work, and one that takes longer is stuck.
  */
 const START_MS = 40_000;
+/** The lookup of the user's Documents folder, which a check waits for beside its readings. */
+export const DOCUMENTS_TIMEOUT_MS = START_MS + 5_000;
 const HEALTH_TIMEOUT_MS = START_MS + 5_000;
 const PROGRAMS_TIMEOUT_MS = START_MS + 5_000;
 const NETWORK_TIMEOUT_MS = START_MS + 5_000;
