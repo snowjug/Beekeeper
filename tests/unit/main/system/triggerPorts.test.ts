@@ -1,5 +1,5 @@
 import { realpathSync } from 'node:fs';
-import { mkdir, mkdtemp, rm, writeFile } from 'node:fs/promises';
+import { mkdir, mkdtemp, rename, rm, writeFile } from 'node:fs/promises';
 import { tmpdir } from 'node:os';
 import { basename, join } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
@@ -53,6 +53,7 @@ describe('the folder of a trigger', () => {
       {
         readdir: () => Promise.resolve([]),
         lstat: () => Promise.reject(new Error('none')),
+        stat: () => Promise.reject(new Error('none')),
         realpath: (path) => {
           asked.push(path);
           return long;
@@ -81,6 +82,20 @@ describe('the folder of a trigger', () => {
       ),
     ).toThrow();
     await expect(ports.filesIn(folder)).rejects.toThrow();
+  });
+
+  it('is told apart from another folder that takes its place, and is said to be gone when there is none', async () => {
+    const root = await tempFolder();
+    const folder = join(root, 'in');
+    await mkdir(folder);
+    const first = await ports.folderAt(folder);
+    await expect(ports.folderAt(folder)).resolves.toBe(first);
+    await rename(folder, join(root, 'moved'));
+    await expect(ports.folderAt(folder)).resolves.toBeNull();
+    await mkdir(folder);
+    const second = await ports.folderAt(folder);
+    expect(second).not.toBeNull();
+    expect(second).not.toBe(first);
   });
 });
 
@@ -116,6 +131,7 @@ describe('the files of the folder of a trigger', () => {
           }
           return Promise.resolve({ isFile: () => path.endsWith('cloud.docx') });
         },
+        stat: () => Promise.reject(new Error('none')),
         realpath: (path) => path,
       },
     );

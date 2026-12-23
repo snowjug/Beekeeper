@@ -313,7 +313,13 @@ export class WorkflowScheduler {
       const same =
         entry.schedule.kind === 'every' || from === null || to === null
           ? null
-          : atTimeOnThatDay(at, entry.schedule.at, from, to);
+          : atTimeOnThatDay(
+              at,
+              entry.schedule.at,
+              from,
+              to,
+              entry.schedule.kind === 'weekly' ? entry.schedule.days : null,
+            );
       if (same !== null && same > now - SCHEDULER_GRACE_MS) {
         entry.next = same;
         entry.held = same;

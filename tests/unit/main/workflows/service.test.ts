@@ -784,6 +784,17 @@ describe('what the page is told of the history of the runs', () => {
         durationMs: result === 'not-reached' ? 0 : 10,
       }));
     });
+  /** The same run, of the workflow as it is kept now. */
+  const ranNow = (
+    w: ReturnType<typeof world>,
+    n: number,
+    workflowId: string,
+    results: readonly string[],
+    ending = 'done',
+  ): RunRecord => ({
+    ...ran(n, workflowId, results, ending),
+    digest: w.store.get(workflowId)!.digest,
+  });
 
   it('lists the runs newest first, each with the name that its workflow has now (none for one that is not in the list), how it ended, how many steps went well and how long it took', async () => {
     const w = world();
@@ -914,14 +925,26 @@ describe('what the page is told of the history of the runs', () => {
       const w = world();
       const id = await w.keep(1);
       w.history.runs = [
-        ran(5, id, ['done', 'failed', 'done']),
-        ran(4, id, ['done', 'refused', 'done']),
-        ran(3, id, ['denied', 'done', 'done']),
-        ran(2, id, ['done', 'done', 'done']),
-        ran(1, id, ['done', 'declined', 'not-reached'], 'declined'),
+        ranNow(w, 5, id, ['done', 'failed', 'done']),
+        ranNow(w, 4, id, ['done', 'refused', 'done']),
+        ranNow(w, 3, id, ['denied', 'done', 'done']),
+        ranNow(w, 2, id, ['done', 'done', 'done']),
+        ranNow(w, 1, id, ['done', 'declined', 'not-reached'], 'declined'),
       ];
       expect(w.service.view().history.trouble).toEqual([
         { id, name: 'Workflow 1', step: 2, notWorking: 2, runs: 5 },
+      ]);
+    });
+
+    it('does not count the runs of a workflow as it was before a change, whose steps are others', async () => {
+      const w = world();
+      const id = await w.keep(1);
+      // The digest of these is not that of the workflow as it is.
+      w.history.runs = [ran(2, id, ['done', 'failed']), ran(1, id, ['done', 'failed'])];
+      expect(w.service.view().history.trouble).toEqual([]);
+      w.history.runs.unshift(ranNow(w, 3, id, ['done', 'failed']));
+      expect(w.service.view().history.trouble).toEqual([
+        { id, name: 'Workflow 1', step: 2, notWorking: 1, runs: 1 },
       ]);
     });
 
@@ -930,7 +953,7 @@ describe('what the page is told of the history of the runs', () => {
       async (result) => {
         const w = world();
         const id = await w.keep(1);
-        w.history.runs = [ran(2, id, ['done', result]), ran(1, id, ['done', result])];
+        w.history.runs = [ranNow(w, 2, id, ['done', result]), ranNow(w, 1, id, ['done', result])];
         expect(w.service.view().history.trouble).toEqual([
           { id, name: 'Workflow 1', step: 2, notWorking: 2, runs: 2 },
         ]);
@@ -941,9 +964,9 @@ describe('what the page is told of the history of the runs', () => {
       const w = world();
       const id = await w.keep(1);
       w.history.runs = [
-        ran(3, id, ['declined', 'not-reached'], 'declined'),
-        ran(2, id, ['done', 'stopped'], 'stopped'),
-        ran(1, id, ['stopped', 'not-reached'], 'stopped'),
+        ranNow(w, 3, id, ['declined', 'not-reached'], 'declined'),
+        ranNow(w, 2, id, ['done', 'stopped'], 'stopped'),
+        ranNow(w, 1, id, ['stopped', 'not-reached'], 'stopped'),
       ];
       expect(w.service.view().history.trouble).toEqual([]);
     });
@@ -951,7 +974,7 @@ describe('what the page is told of the history of the runs', () => {
     it('is the first of the steps that did not work equally often', async () => {
       const w = world();
       const id = await w.keep(1);
-      w.history.runs = [ran(2, id, ['done', 'failed']), ran(1, id, ['failed', 'done'])];
+      w.history.runs = [ranNow(w, 2, id, ['done', 'failed']), ranNow(w, 1, id, ['failed', 'done'])];
       expect(w.service.view().history.trouble).toEqual([
         { id, name: 'Workflow 1', step: 1, notWorking: 1, runs: 2 },
       ]);
@@ -965,9 +988,9 @@ describe('what the page is told of the history of the runs', () => {
         ran(6, idOf(9), ['failed']),
         ran(5, idOf(9), ['failed']),
         ran(4, idOf(9), ['failed']),
-        ran(3, second, ['failed']),
-        ran(2, second, ['failed']),
-        ran(1, first, ['failed']),
+        ranNow(w, 3, second, ['failed']),
+        ranNow(w, 2, second, ['failed']),
+        ranNow(w, 1, first, ['failed']),
       ];
       expect(w.service.view().history.trouble).toEqual([
         { id: second, name: 'Workflow 2', step: 1, notWorking: 2, runs: 2 },
