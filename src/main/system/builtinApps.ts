@@ -44,11 +44,20 @@ const BUILTIN_APPS: readonly BuiltinApp[] = [
   { name: 'Magnifier', target: 'magnify.exe', program: 'magnify' },
   { name: 'Character Map', target: 'charmap.exe', program: 'charmap' },
   { name: 'Event Viewer', target: 'eventvwr.msc' },
+  // The user's own folders and places of Explorer, which Explorer opens by these names; their windows cannot be told apart.
+  { name: 'Downloads', target: 'shell:Downloads' },
+  { name: 'Documents', target: 'shell:Personal' },
+  { name: 'Pictures', target: 'shell:My Pictures' },
+  { name: 'Desktop', target: 'shell:Desktop' },
+  { name: 'Music Folder', target: 'shell:My Music' },
+  { name: 'Videos Folder', target: 'shell:My Video' },
+  { name: 'This PC', target: 'shell:MyComputerFolder' },
+  { name: 'Recycle Bin', target: 'shell:RecycleBinFolder' },
 ];
 
-/** URI-style targets (ms-settings:) are handed to the shell, executables to `cmd /c start`. */
+/** URI-style targets (ms-settings:, shell:Downloads) are handed to the shell, executables to `cmd /c start`. */
 export function isUriTarget(target: string): boolean {
-  return /^[a-z][a-z0-9.+-]*:$/i.test(target);
+  return /^(?:[a-z][a-z0-9.+-]*:|shell:[a-z]+(?: [a-z]+)*)$/i.test(target);
 }
 
 const asInstalledApp = (app: BuiltinApp): InstalledApp => ({

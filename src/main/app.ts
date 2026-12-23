@@ -62,7 +62,7 @@ import { EngineManager } from './drive/engineManager';
 import { registerDriveHandlers } from './drive/handlers';
 import { createSpawnLauncher } from './drive/spawnSidecar';
 import { loadDotEnvFiles, readAzureEnv } from './env';
-import { HotkeyManager } from './hotkeys';
+import { HotkeyManager, takenNotice } from './hotkeys';
 import { createFeatures, type Features } from './features';
 import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
@@ -2021,10 +2021,12 @@ export function bootstrap(mainDir: string): AppContext {
 
   // ---- hotkeys, pre-created windows, first run -------------------------------------------------------
   const status = hotkeys.registerAll();
-  if (Object.values(status).some((entry) => !entry.registered)) {
+  const taken = takenNotice(status, () => openers.openSettings('hotkeys'));
+  if (taken !== null) {
     logger.warn(
       'Some hotkeys could not be registered; the user can pick others in Settings > Hotkeys',
     );
+    notifier.notify(taken);
   }
   setTimeout(() => {
     assistant.preload();
