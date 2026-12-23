@@ -34,7 +34,8 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     };
     desk.reread();
     let result = actions::submit(input, &shell.settings(), &machine);
-    desk.changed();
+    // The answer saved what it says it saved; the clock looks at the new times.
+    desk.wake_clock();
     result
 }
 

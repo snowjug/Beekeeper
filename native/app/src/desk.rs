@@ -151,10 +151,15 @@ impl Desk {
         saved
     }
 
-    /// After a request or a button changed a book: it is written, and the clock looks at the new times.
+    /// The clock looks at the books again, and writes what is not written.
+    pub fn wake_clock(&self) {
+        let _ = self.clock.send(());
+    }
+
+    /// After a button changed a book: it is written, and the clock looks at the new times.
     pub fn changed(&self) -> bool {
         let saved = self.save();
-        let _ = self.clock.send(());
+        self.wake_clock();
         saved
     }
 

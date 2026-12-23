@@ -271,8 +271,11 @@ struct Kept {
     turns: Mutex<Vec<Turn>>,
     confirms: Mutex<Confirmations>,
     ids: Cell<u32>,
-    /// Writes fail.
+    /// When the next request is asked, after `NOW`.
+    at: Cell<i64>,
+    /// Writes that fail: all of them, or only the first.
     full_disk: bool,
+    held_once: Cell<bool>,
     /// Read-only mode is switched on right after the next request is let through.
     switched_on: Option<Cell<bool>>,
 }
@@ -280,7 +283,7 @@ struct Kept {
 /// What `assistant:submit` does with the bar's input and the settings of the moment.
 fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
     let machine = Machine {
-        now: NOW,
+        now: NOW + kept.at.get(),
         zone: &Utc,
         zone_name: "UTC",
         platform: fake,
@@ -292,7 +295,7 @@ fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
-        save: &|| !kept.full_disk,
+        save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now: &|| kept.switched_on.as_ref().is_some_and(|on| on.replace(true)),
         confirms: &kept.confirms,
     };
@@ -453,6 +456,27 @@ fn a_change_that_is_not_on_the_disk_is_not_called_done() {
     // What changes nothing needs no disk.
     let time = send(&fake, &kept, "what time is it", &json!({}));
     assert_ne!(time["speech"], "I couldn't save that yet.");
+    // A lock that clears is no failure.
+    let held = Kept {
+        held_once: Cell::new(true),
+        ..Kept::default()
+    };
+    let note = send(&fake, &held, "take a note buy bread", &json!({}));
+    assert_eq!(titles(&note), ["Note saved"]);
+}
+
+#[test]
+fn a_late_answer_does_not_become_the_latest_question() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    // "take a note" was asked after the time and answered first.
+    kept.at.set(1000);
+    send(&fake, &kept, "take a note", &json!({}));
+    kept.at.set(0);
+    send(&fake, &kept, "what time is it", &json!({}));
+    kept.at.set(2000);
+    let answered = send(&fake, &kept, "buy milk", &json!({}));
+    assert_eq!(answered["cards"][0]["title"], "Note saved");
 }
 
 #[test]

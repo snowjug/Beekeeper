@@ -273,8 +273,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     let before = revisions();
     let mut outcome = answer(text, intent.as_ref(), &run);
-    // A change is on the disk before it is said to be done.
-    if revisions() != before && !(machine.save)() {
+    // A change is on the disk before it is said to be done; a lock that just cleared is tried once more.
+    if revisions() != before && !(machine.save)() && !(machine.save)() {
         outcome = run.not_saved(outcome);
     }
     let turn = Turn {
@@ -284,7 +284,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         at: machine.now,
     };
     let mut kept = lock(machine.turns);
-    kept.push(turn);
+    // In the order they were asked: a slow answer that ends after a later one does not become the latest.
+    let place = kept.partition_point(|earlier| earlier.at <= turn.at);
+    kept.insert(place, turn);
     let extra = kept.len().saturating_sub(MAX_TURNS);
     kept.drain(..extra);
     drop(kept);
