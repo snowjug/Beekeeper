@@ -93,16 +93,16 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
 const INSIDE_LENGTH = 3;
 /** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
 const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
-/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes here: the OCR reads one for another. */
-const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
+/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes and the minus sign here: the OCR reads one for another. */
+const BROKEN_VALUE = /[\p{Pd}\u2212][^\p{L}\p{N}]*$/u;
 /** A hyphen that begins the rest of a value, also after quotes or brackets. */
-const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
+const CONTINUES_VALUE = /^[^\p{L}\p{N}]*[\p{Pd}\u2212]/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
 const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 /** A piece or a word of a hyphen and no letter or number: punctuation may stand around it. */
-const LONE_HYPHEN = /^[^\p{L}\p{N}]*\p{Pd}[^\p{L}\p{N}]*$/u;
+const LONE_HYPHEN = /^[^\p{L}\p{N}]*[\p{Pd}\u2212][^\p{L}\p{N}]*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
-const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
+const unbroken = (text: string): string => text.replace(/[\s\p{Pd}\u2212]+/gu, '');
 
 /** The most words that are tried in making up one value; past it every word of the pieces is held. */
 const CHAIN_NODES = 10_000;
