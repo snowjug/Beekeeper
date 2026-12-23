@@ -335,6 +335,17 @@ fn a_file_that_cannot_be_read_is_said_and_left_alone() {
     assert_eq!(said(&note), "That note was not saved.");
     let clear = desk.say(NOW, "clear all my notes");
     assert_eq!(clear.cards[0]["title"], "Your notes were not deleted");
+    // Nothing is shown as empty: it is only that it cannot be read.
+    for (request, title) in [
+        ("show my notes", "Your notes cannot be shown"),
+        ("show my timers", "Your timers cannot be shown"),
+        ("show my alarms", "Your alarms cannot be shown"),
+        ("show my reminders", "Your reminders cannot be shown"),
+    ] {
+        let listed = desk.say(NOW, request);
+        assert_eq!(listed.cards[0]["title"], title, "{request}");
+        assert_eq!(listed.cards[0]["tone"], "error", "{request}");
+    }
     assert_eq!(desk.timers.lock().unwrap().unsaved(), None);
     assert_eq!(desk.notes.lock().unwrap().unsaved(), None);
 }
