@@ -14,8 +14,11 @@ const RESERVE_BOTTOM = 104;
 /** The note of a scroll capture above the pills, with the gap below it. */
 const NOTE_ROOM = 52;
 
-/** The picture in its glowing frame with the pills above and the toolbar below; the editor takes over while editing. */
-export function Stage() {
+/**
+ * The picture in its glowing frame with the pills above and the toolbar below; the editor takes over while editing. It
+ * draws the screenshot `sessionId` only: the preview that fades out as another replaces it would otherwise draw that one.
+ */
+export function Stage({ sessionId }: { sessionId: string }) {
   const controller = useController();
   const session = useStudio((state) => state.session);
   const imageUrl = useStudio((state) => state.imageUrl);
@@ -26,7 +29,7 @@ export function Stage() {
   const sheetOpen = useStudio((state) => state.sheet.open);
   const note = useStudio((state) => state.note);
   const viewport = useViewport();
-  if (!session || !imageUrl || !imageSize || !originalSize) return null;
+  if (session?.id !== sessionId || !imageUrl || !imageSize || !originalSize) return null;
 
   const original = controller.originalImage;
   if (mode === 'edit' && original) {

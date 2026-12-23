@@ -59,6 +59,23 @@ const MATCH_MIN_SCORE = 0.8;
 const SELECTION_SLACK = 0.05;
 const TITLE_SEPARATOR = /\s[-\u2013\u2014|]\s/;
 
+/**
+ * Programs whose one process has the windows of many things (the tabs of shells and of web pages, folders), all of which
+ * a close ends: what is said aloud names them by their own name, never by the title of one of those things.
+ */
+const HOLDS_MANY: ReadonlySet<string> = new Set([
+  'windowsterminal',
+  'conhost',
+  'openconsole',
+  'chrome',
+  'msedge',
+  'firefox',
+  'brave',
+  'opera',
+  'vivaldi',
+  'explorer',
+]);
+
 export function isProtectedProcess(candidate: RunningProcess, selfPid: number): boolean {
   return candidate.pid === selfPid || PROTECTED_PROCESSES.has(candidate.name.toLowerCase());
 }
@@ -77,8 +94,9 @@ export function parseWindowList(data: unknown): RunningProcess[] {
   return windows;
 }
 
+/** A name without its separators, and with the signs that make it another program kept: "notepad++" is not "notepad". */
 function compactName(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return normalizeAppName(text).replaceAll(' ', '');
 }
 
 /** "New Tab - Google Chrome" -> "google chrome". */
@@ -93,7 +111,7 @@ function scoreWindow(
   hits: readonly AliasHit[],
 ): number {
   const image = compactName(window.name);
-  const tail = titleTail(window.title);
+  const tail = readsExactly() && HOLDS_MANY.has(image) ? '' : titleTail(window.title);
   let best = 0;
 
   for (const { alias, exact } of hits) {
@@ -134,7 +152,8 @@ export function matchProcesses(
 ): ProcessMatches {
   const variants = queryVariants(query);
   if (variants.length === 0) return { matches: [], protectedName: null };
-  const hits = matchAliases(variants);
+  // What was said aloud is matched to real names only ("crow" is no Chrome to close).
+  const hits = matchAliases(variants, !readsExactly());
 
   const scored = windows
     .map((window) => ({ window, score: scoreWindow(window, variants, hits) }))

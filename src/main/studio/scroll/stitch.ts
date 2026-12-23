@@ -420,6 +420,8 @@ interface Sighting {
   length: number;
   /** A row of the newer frame on its track, beside it. */
   track: number;
+  /** Whether part of it would still be on screen, had it moved with the page: its absence there says it did not. */
+  proving: boolean;
 }
 
 /**
@@ -457,7 +459,9 @@ function thumbOf(
     if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return null;
     if (!even(next, x, from + 3, to - 3)) return null;
     const track = from - 3 >= top ? from - 3 : Math.min(end - 1, to + 2);
-    return { moved: from - before[0], length, track };
+    // A row of it, moved up with the page, would be among those looked at (and make a second new mark).
+    const proving = before[1] - offset > top;
+    return { moved: from - before[0], length, track, proving };
   };
   for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
     const seen = goesDown(width - back);
@@ -496,7 +500,12 @@ export class Stitcher {
   private fill = new Map<number, number>();
   private readonly bars = new Set<number>();
   /** Thumbs that steps may have shown, and how far from the right edge the one reaches that two of them agree on. */
-  private readonly sightings: Array<{ speed: number; length: number; offset: number }> = [];
+  private readonly sightings: Array<{
+    speed: number;
+    length: number;
+    offset: number;
+    proving: boolean;
+  }> = [];
   private thumb = 0;
 
   constructor(first: Frame) {
@@ -573,16 +582,22 @@ export class Stitcher {
 
   /**
    * A mark that went down as a thumb does is one once another step agrees on its length and on how far it goes for the
-   * page's move: two frames alone cannot tell it from marks of the page spaced alike. Its columns show their track then.
+   * page's move, and one of the two shows that it is no part of the page: blocks spaced like the steps look like a thumb
+   * in every frame otherwise. Its columns show their track then.
    */
-  private note({ reach, moved, length, track }: Sighting, offset: number, frame: Frame): void {
+  private note(
+    { reach, moved, length, track, proving }: Sighting,
+    offset: number,
+    frame: Frame,
+  ): void {
     const speed = moved / offset;
     const agrees = this.sightings.some(
       (one) =>
+        (one.proving || proving) &&
         Math.abs(one.length - length) <= 4 &&
         Math.abs(one.speed - speed) <= 2 / one.offset + 2 / offset,
     );
-    this.sightings.push({ speed, length, offset });
+    this.sightings.push({ speed, length, offset, proving });
     if (!agrees) return;
     this.thumb = Math.max(this.thumb, reach);
     for (let x = this.width - this.thumb; x < this.width; x += 1) {

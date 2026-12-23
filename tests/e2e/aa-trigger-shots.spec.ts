@@ -150,7 +150,18 @@ for (const scale of [1, 1.5, 2]) {
         };
         hooks.__beekeeper.ctx.edgeGlow.show(screen.getPrimaryDisplay());
       });
-      await new Promise((done) => setTimeout(done, 1500));
+      // The glow's window loads its page the first time it is shown, which takes a while on a busy PC.
+      await expect
+        .poll(() =>
+          app.evaluate(({ BrowserWindow }) =>
+            BrowserWindow.getAllWindows().some(
+              (window) =>
+                window.webContents.getURL().includes('/edge-glow/') &&
+                !window.webContents.isLoading(),
+            ),
+          ),
+        )
+        .toBe(true);
       // The size that the app gave its window, in the pixels that a real scale factor would give it: a window that the
       // app made too small stays too small.
       await app.evaluate(({ BrowserWindow }, factor) => {
@@ -165,33 +176,39 @@ for (const scale of [1, 1.5, 2]) {
           height: Math.ceil(height * factor),
         });
       }, times);
-      await new Promise((done) => setTimeout(done, 1000));
-      await picture(app, after);
 
-      // The light runs along the whole of the screen: its top and left edges, and it reaches the right and bottom ones.
-      const shown = await pictureSize(app, after);
-      const along = async (points: Array<[number, number]>) =>
-        litLength(await changes(app, before, after, points));
-      const width = await along(Array.from({ length: shown.width }, (_, x) => [x, 1]));
-      const height = await along(Array.from({ length: shown.height }, (_, y) => [1, y]));
-      expect({ width, height }).toEqual(shown);
+      // Looked at again until it is as it should be: the page fades in, and draws its mask again for a new size.
+      await expect(async () => {
+        await picture(app, after);
 
-      const [middleX, middleY] = [Math.round(width / 2), Math.round(height / 2)];
-      const [right, bottom, centre] = await changes(app, before, after, [
-        [width - 2, middleY],
-        [middleX, height - 2],
-        [middleX, middleY],
-      ]);
-      expect(right).toBeGreaterThan(40);
-      expect(bottom).toBeGreaterThan(40);
-      expect(centre).toBeLessThan(8);
-      // A line into the screen from the left edge, past where the light ends.
-      const inward = Array.from({ length: Math.floor(width / 3) }, (_, x) => [x, middleY] as const);
-      const line = await changes(app, before, after, inward);
-      // A box has a step where its edge is; a soft light only fades, from the very first pixel on.
-      const step = Math.max(...line.slice(1).map((value, i) => Math.abs(value - line[i]!)));
-      expect(step).toBeLessThan(40);
-      expect(line[line.length - 1]!).toBeLessThan(8);
+        // The light runs along the whole of the screen: its top and left edges, and it reaches the right and bottom ones.
+        const shown = await pictureSize(app, after);
+        const along = async (points: Array<[number, number]>) =>
+          litLength(await changes(app, before, after, points));
+        const width = await along(Array.from({ length: shown.width }, (_, x) => [x, 1]));
+        const height = await along(Array.from({ length: shown.height }, (_, y) => [1, y]));
+        expect({ width, height }).toEqual(shown);
+
+        const [middleX, middleY] = [Math.round(width / 2), Math.round(height / 2)];
+        const [right, bottom, centre] = await changes(app, before, after, [
+          [width - 2, middleY],
+          [middleX, height - 2],
+          [middleX, middleY],
+        ]);
+        expect(right).toBeGreaterThan(40);
+        expect(bottom).toBeGreaterThan(40);
+        expect(centre).toBeLessThan(8);
+        // A line into the screen from the left edge, past where the light ends.
+        const inward = Array.from(
+          { length: Math.floor(width / 3) },
+          (_, x) => [x, middleY] as const,
+        );
+        const line = await changes(app, before, after, inward);
+        // A box has a step where its edge is; a soft light only fades, from the very first pixel on.
+        const step = Math.max(...line.slice(1).map((value, i) => Math.abs(value - line[i]!)));
+        expect(step).toBeLessThan(40);
+        expect(line[line.length - 1]!).toBeLessThan(8);
+      }).toPass({ timeout: 20_000, intervals: [1000] });
     } finally {
       await launched.close();
     }

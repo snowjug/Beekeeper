@@ -130,7 +130,7 @@ describe('matchAliases and displayNameFor', () => {
     const phrases = new Set<string>();
     for (const alias of APP_ALIASES) {
       expect(alias.names.length, alias.display).toBeGreaterThan(0);
-      for (const phrase of alias.phrases) {
+      for (const phrase of [...alias.phrases, ...(alias.mishearings ?? [])]) {
         expect(normalizeAppName(phrase), phrase).toBe(phrase);
         expect(phrases.has(phrase), `duplicate phrase ${phrase}`).toBe(false);
         phrases.add(phrase);
