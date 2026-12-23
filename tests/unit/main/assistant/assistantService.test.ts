@@ -1605,6 +1605,10 @@ describe('a request for the Queen', () => {
     'copy the PDFs in my downloads, mentioning acquisition-917, to documents',
     // c-cor 040644 F1.
     'search the web for weather and what is the acquisition-917 price in d: then show the forecast',
+    // A count of what mentions something asks about what is in them.
+    'go over my notes about the acquisition and then tell me how many there are',
+    'go over my notes and then tell me how many mention the acquisition',
+    'go over my notes and then tell me how many there are and what they say',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1619,6 +1623,9 @@ describe('a request for the Queen', () => {
     // The TO-07 check of a task that renames.
     'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
     'copy my old photos and videos from my downloads to my pictures folder',
+    // The GU-07 check of a task that reads notes: a count asks nothing of what they say.
+    'go over my notes and then tell me how many there are',
+    'check my downloads, then tell me how many files there are',
   ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
