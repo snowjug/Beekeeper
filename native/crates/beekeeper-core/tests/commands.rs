@@ -162,6 +162,27 @@ fn a_follow_up_answers_the_question_that_was_asked() {
         read("yes", "notes", json!({ "awaiting": "notes-clear" }), 0),
         json!(["notes", { "action": "clear", "confirmed": true }])
     );
+
+    // The page listens after a question, for as long as it waits.
+    let asked = |context: Value, at: i64| Turn {
+        context,
+        at,
+        ..Turn::default()
+    };
+    let awaits = |turns: &[Turn]| commands::awaits_answer(turns, now);
+    assert!(awaits(&[asked(
+        json!({ "awaiting": "note-text" }),
+        now - 120_000
+    )]));
+    assert!(!awaits(&[asked(
+        json!({ "awaiting": "note-text" }),
+        now - 120_001
+    )]));
+    assert!(!awaits(&[
+        asked(json!({ "awaiting": "note-text" }), now),
+        asked(json!({ "city": "Pune" }), now)
+    ]));
+    assert!(!awaits(&[]));
 }
 
 /// A button of "which one did you mean" is that choice, whatever its words: a long key, or one another command reads.

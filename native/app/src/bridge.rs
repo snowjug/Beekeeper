@@ -1,6 +1,9 @@
 //! The one command that the pages call: the channels of the app, each allowed only to the windows that may use it.
 
+use std::sync::PoisonError;
+
 use beekeeper_core::bar::HideReason;
+use beekeeper_core::commands::awaits_answer;
 use beekeeper_core::failure::{failure_from_window, log_scope};
 use beekeeper_core::speech::{language, recording, speak_request};
 use beekeeper_core::{ipc as contract, settings};
@@ -168,6 +171,11 @@ pub fn ipc(
         "voice:modelStatus" => json!({ "state": "missing", "receivedBytes": 0, "totalBytes": 0,
             "bytesPerSecond": 0, "etaSeconds": null, "attempt": 0, "maxAttempts": 0 }),
         "hive:tasks" => json!([]),
+        "assistant:awaitsAnswer" => {
+            let desk = app.state::<Desk>();
+            let turns = desk.turns.lock().unwrap_or_else(PoisonError::into_inner);
+            Value::Bool(awaits_answer(&turns, chrono::Utc::now().timestamp_millis()))
+        }
         "assistant:timers" => app.state::<Desk>().running(),
         "assistant:history" => json!({ "entries": [], "total": 0 }),
         "assistant:recall" | "suggestions:next" => Value::Null,

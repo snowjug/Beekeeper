@@ -154,6 +154,16 @@ pub fn warm_up() {
     }
 }
 
+/// How long a question of a command waits for its answer.
+const ANSWER_WINDOW_MS: i64 = 2 * 60 * 1000;
+
+/// Whether the last request asked a question whose answer is welcome (`awaitsAnswer`).
+pub fn awaits_answer(turns: &[Turn], now: i64) -> bool {
+    turns.last().is_some_and(|turn| {
+        turn.context["awaiting"].is_string() && now - turn.at <= ANSWER_WINDOW_MS
+    })
+}
+
 /// The command whose question waits for words, if one does.
 fn asking<'a>(context: &'a Context) -> Option<&'a str> {
     let turn = context.turns.last()?;
