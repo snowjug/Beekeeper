@@ -74,10 +74,10 @@ function world(options: { identities?: boolean } = {}) {
     logger,
     ...(options.identities === true
       ? {
-          folderAt: async (path: string) => {
-            if (broken.identity.has(path)) throw new Error('EBUSY');
-            return identities.get(path) ?? null;
-          },
+          folderAt: (path: string) =>
+            broken.identity.has(path)
+              ? Promise.reject(new Error('EBUSY'))
+              : Promise.resolve(identities.get(path) ?? null),
         }
       : {}),
   });
