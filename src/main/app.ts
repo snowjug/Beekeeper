@@ -439,6 +439,7 @@ export function bootstrap(mainDir: string): AppContext {
     png: Buffer;
     width: number;
     height: number;
+    display: number;
   }> => {
     const barHidden = assistant.suspend();
     const glowHidden = edgeGlow.suspend();
@@ -448,7 +449,12 @@ export function bootstrap(mainDir: string): AppContext {
       const display =
         screen.getAllDisplays().find((each) => each.id === displayId) ?? displayUnderCursor();
       const capture = await takePicture(display);
-      return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
+      return {
+        png: capture.image.toPNG(),
+        width: capture.width,
+        height: capture.height,
+        display: display.id,
+      };
     } finally {
       edgeGlow.resume();
       assistant.resume();
@@ -779,6 +785,7 @@ export function bootstrap(mainDir: string): AppContext {
     getSettings: () => settings.get(),
     logger,
     streamer: ai,
+    takeWake: () => assistant.takeWake(),
     queen: {
       takes: (text) => queen?.port.takes(text) ?? false,
       // A command that is sure of a request (the figure of the whole PC for "what is using my memory") leaves it to the Queen when a family of her tools says that it is for it all the same.

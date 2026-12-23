@@ -114,7 +114,7 @@ export function createSystemApi(options: SystemApiOptions): SystemApiRuntime {
       ...(options.programForFile === undefined ? {} : { programForFile: options.programForFile }),
     }),
     ...createAudioApi(runner),
-    ...createMediaApi({ platform }),
+    ...createMediaApi({ platform, runner }),
     ...createDisplayApi(runner),
     ...createBatteryApi(runner),
     ...createSystemInfoApi({ host: options.host ?? nodeHost, env, platform, sleep }),

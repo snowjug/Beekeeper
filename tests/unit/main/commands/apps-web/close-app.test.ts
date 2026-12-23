@@ -114,6 +114,32 @@ describe('close-app run', () => {
     expect(result.speech).toBe("Google Chrome isn't running.");
   });
 
+  it('closes its own settings window by the names that open it, and else the app', async () => {
+    const closeApp = vi.fn(() =>
+      Promise.resolve<CloseAppResult>({ status: 'not-running', processes: [] }),
+    );
+    const harness = createHarness({ system: { closeApp } });
+    harness.ui.closeSettings.mockReturnValue(true);
+    for (const text of ['close settings', 'close the settings window', 'close my dashboard']) {
+      const result = await runCommand(
+        closeAppCommand,
+        slotsOf(closeAppCommand, text) ?? { query: '' },
+        harness,
+      );
+      expect(result.speech).toBe('Closed settings.');
+    }
+    expect(closeApp).not.toHaveBeenCalled();
+
+    // Windows' own Settings keeps its names, and so does a task, which names the processes it was asked about.
+    await runCommand(closeAppCommand, { query: 'windows settings' }, harness);
+    await runCommand(closeAppCommand, { query: 'settings', only: [] }, harness);
+    expect(closeApp).toHaveBeenCalledTimes(2);
+
+    harness.ui.closeSettings.mockReturnValue(false);
+    await runCommand(closeAppCommand, { query: 'settings' }, harness);
+    expect(closeApp).toHaveBeenLastCalledWith('settings', { signal: harness.ctx.signal });
+  });
+
   it('asks before force closing and only then kills', async () => {
     const closeApp = vi.fn((_query: string, options?: { force?: boolean }) =>
       Promise.resolve<CloseAppResult>(
