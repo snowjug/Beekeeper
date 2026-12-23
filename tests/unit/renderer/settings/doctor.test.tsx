@@ -603,6 +603,31 @@ describe('PC doctor page', () => {
       h.stop();
     });
 
+    // The answer that a page is given back after a private session began or ended is not taken either.
+    it('takes nothing from before a private session of what the page is given back', async () => {
+      let answer: (value: unknown) => void = () => undefined;
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:pendingCheck': () => new Promise((resolve) => (answer = resolve as never)),
+        },
+      });
+      await waitFor(() => expect(h.inputsOf('doctor:pendingCheck')).toHaveLength(1));
+      h.emit('guardian:state', { privateSession: true });
+      await act(async () => {
+        answer({
+          ok: true,
+          takenAt: Date.now(),
+          headline: '1 warning or note',
+          findings: [{ severity: 'warning', title: 'Memory', summary: 'From before.' }],
+          figures: [],
+          unread: [],
+        });
+        await new Promise(setImmediate);
+      });
+      expect(screen.queryByText(/From before/)).toBeNull();
+      h.stop();
+    });
+
     // c-cor 192159 F1: switching the history off and on again does not bring back what a check found with it.
     it('lets go of what a check found when the history is switched off and on again', async () => {
       const main = mainCheck();

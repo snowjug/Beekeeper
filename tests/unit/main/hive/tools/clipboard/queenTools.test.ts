@@ -31,6 +31,8 @@ interface Options {
   onActivate?: (settings: Settings) => void;
   onModel?: (settings: Settings) => void;
   onKeys?: () => void;
+  /** After the keys of a paste were sent. */
+  afterKeys?: () => void;
   /** What Windows makes of the keys of a paste. */
   keys?: 'refused';
 }
@@ -104,6 +106,7 @@ async function pc(
         options.onKeys?.();
         if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' } as const);
         pasted.push(clipboard.content);
+        options.afterKeys?.();
         return Promise.resolve(
           options.keys === 'refused'
             ? ({ status: 'failed', reason: 'refused' } as const)
@@ -473,6 +476,40 @@ describe('the clipboard tools of the Queen', () => {
       expect(world.notes.at(-1)).toMatchObject({ phase: 'end', private: true });
     },
   );
+
+  it.each([
+    ['copy_clipboard_item', { item: 1 }, 'The item may be on your clipboard.'],
+    ['rewrite_clipboard', { action: 'proofread' }, 'The result may be on your clipboard.'],
+    ['paste_clipboard', { app: 'notepad' }, 'The text may be in notepad.'],
+  ])(
+    'tells a task nothing of what %s did as its private session ended (c-wire 080804 F1)',
+    async (name, args, left) => {
+      const change = (): void => changedInPrivate(world);
+      const world: Awaited<ReturnType<typeof pc>> = await pc([list, turn(name, args, 'c2'), last], {
+        afterKeys: change,
+      });
+      const write = world.clipboard.write.bind(world.clipboard);
+      world.clipboard.write = async (words) => {
+        await write(words);
+        change();
+      };
+      await world.ask();
+      expect(world.told()[1]).toContain(`The private session ended. ${left}`);
+    },
+  );
+
+  it('says that an item may be on the clipboard when its paste is dropped after it was put there (c-cor 090433 F1)', async () => {
+    const world: Awaited<ReturnType<typeof pc>> = await pc(
+      [list, turn('paste_clipboard', { app: 'notepad', item: 1 }, 'c2'), last],
+      { onKeys: () => changedInPrivate(world) },
+    );
+    await world.ask();
+    expect(world.pasted).toEqual([]);
+    expect(world.clipboard.writes).toEqual([COPIED]);
+    expect(world.told()[1]).toContain(
+      'The private session ended. Nothing was pasted. The item may be on your clipboard.',
+    );
+  });
 
   it('notes a rewrite without words once its task turned private while the model worked (c-adv 074147 F2)', async () => {
     const world: Awaited<ReturnType<typeof pc>> = await pc(

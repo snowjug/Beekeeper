@@ -74,6 +74,8 @@ export interface TransferRefused {
   detail?: string;
   /** The program that was asked for, or that was found. */
   app?: string;
+  /** The history item was put on the clipboard for the keys, and stays there. */
+  put?: boolean;
 }
 
 export interface TransferWindows {
@@ -519,9 +521,11 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         }
       };
       if (!note('begin')) return refused('no-record');
+      /** Whether the history item was put on the clipboard for the keys: it stays there when they are not sent. */
+      let put = false;
       const failed = (reason: TransferRefusal): TransferRefused => {
         note('end', false);
-        return refused(reason, { app });
+        return { ...refused(reason, { app }), ...(put ? { put } : {}) };
       };
       if (!(await deps.windows.activate(current, signal))) {
         return failed(signal.aborted ? 'stopped' : 'not-activated');
@@ -561,6 +565,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
         } catch {
           return failed('write-failed');
         }
+        put = true;
         // Another program may have copied since the write: the keys go only for a clipboard that holds these words, at a number that did not change while they were read.
         const written = await readCurrentCopy(deps);
         if (!written.ok || withUnixLines(written.text) !== withUnixLines(original)) {
