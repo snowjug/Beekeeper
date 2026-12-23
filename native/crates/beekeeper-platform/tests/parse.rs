@@ -23,6 +23,25 @@ fn volume_tools() {
 }
 
 #[test]
+fn the_windows_of_a_linux_desktop() {
+    let out = "0x02000003  0 1234   vm New Tab - Google Chrome\n\
+               0x0280000a -1 1500   vm Desktop panel\n\
+               0x03000001  1 0      vm no program\n\
+               0x03200002  1 77     vm   main.rs  — Code\n";
+    assert_eq!(
+        parse::wmctrl(out),
+        [
+            (
+                "0x02000003".to_string(),
+                1234,
+                "New Tab - Google Chrome".to_string()
+            ),
+            ("0x03200002".to_string(), 77, "main.rs  — Code".to_string()),
+        ]
+    );
+}
+
+#[test]
 fn mac_battery() {
     let draining = parse::pmset(
         "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4587619)\t87%; discharging; 4:12 remaining present: true\n",

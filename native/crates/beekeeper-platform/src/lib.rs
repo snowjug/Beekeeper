@@ -2,6 +2,7 @@
 //! helpers for volume and brightness (so they behave the same) and calls Win32 for the rest; macOS and Linux use the
 //! tools of the system.
 
+pub mod apps;
 mod clipboard;
 pub mod documents;
 mod http;
@@ -16,14 +17,17 @@ mod macos;
 #[cfg(windows)]
 mod windows;
 
-use std::path::PathBuf;
-use std::time::Duration;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+use beekeeper_core::apps::InstalledApp;
+use beekeeper_core::processes::RunningProcess;
 
 pub use clipboard::copy_text;
 #[cfg(windows)]
-pub use windows::borderless;
+pub use windows::{borderless, packaged_apps};
 
 #[cfg(all(unix, not(target_os = "macos")))]
 use linux as os;
@@ -32,15 +36,37 @@ use macos as os;
 #[cfg(windows)]
 use windows as os;
 
+/// How long a list of apps serves before it is read again, and how soon one that came short is.
+const APPS_KEPT: Duration = Duration::from_secs(600);
+const APPS_SHORT: Duration = Duration::from_secs(30);
+
+struct AppList {
+    read: Instant,
+    keep: Duration,
+    apps: Vec<InstalledApp>,
+}
+
+fn read_apps(data_dir: &Path) -> AppList {
+    let (apps, complete) = os::installed_apps(data_dir);
+    AppList {
+        read: Instant::now(),
+        keep: if complete { APPS_KEPT } else { APPS_SHORT },
+        apps,
+    }
+}
+
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
-    #[cfg_attr(not(windows), allow(dead_code))]
     data_dir: PathBuf,
+    apps: Arc<Mutex<Option<AppList>>>,
 }
 
 impl SystemPlatform {
     pub fn new(data_dir: PathBuf) -> Self {
-        Self { data_dir }
+        Self {
+            data_dir,
+            apps: Arc::default(),
+        }
     }
 }
 
@@ -94,5 +120,41 @@ impl Platform for SystemPlatform {
 
     fn lock(&self) -> Result<(), SystemError> {
         os::lock()
+    }
+
+    fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
+        os::open_windows(self)
+    }
+
+    fn close_windows(&self, programs: &[RunningProcess]) -> Result<Vec<u32>, SystemError> {
+        os::close_windows(self, programs)
+    }
+
+    fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        os::end_process(program)
+    }
+
+    fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
+        let mut list = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some(known) = list.as_mut() else {
+            let first = read_apps(&self.data_dir);
+            let apps = first.apps.clone();
+            *list = Some(first);
+            return Ok(apps);
+        };
+        if known.read.elapsed() >= known.keep {
+            // The old list serves while it is read again.
+            known.read = Instant::now();
+            let (data_dir, shared) = (self.data_dir.clone(), Arc::clone(&self.apps));
+            std::thread::spawn(move || {
+                let read = read_apps(&data_dir);
+                *shared.lock().unwrap_or_else(PoisonError::into_inner) = Some(read);
+            });
+        }
+        Ok(known.apps.clone())
+    }
+
+    fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
+        os::launch(app)
     }
 }

@@ -175,9 +175,29 @@ fn of_kind(kind: TimerKind, book: &mut TimerBook, run: &Run) -> Vec<TimerRecord>
     records
 }
 
+/// A file that another program holds: nothing is shown or cancelled, and it is not said that there is nothing there.
+fn in_use(run: &Run, kind: TimerKind, title: &str) -> Outcome {
+    let card = run.status(
+        "error",
+        icon(kind),
+        title,
+        Some(
+            "The file of your timers, alarms and reminders is in use by another program. Try again in a moment.",
+        ),
+    );
+    let speech = format!("{title}: the file of your timers is in use by another program.");
+    run.reply(card, speech, 4000)
+}
+
 /// One card per running record, the soonest first.
 fn list(kind: TimerKind, run: &Run) -> Outcome {
-    let records = of_kind(kind, &mut book(run), run);
+    let mut guard = book(run);
+    if !guard.readable() {
+        let title = format!("Your {}s cannot be shown", kind.name());
+        return in_use(run, kind, &title);
+    }
+    let records = of_kind(kind, &mut guard, run);
+    drop(guard);
     let Some(first) = records.first() else {
         let (title, speech, hint) = none_of(kind);
         let card = run.status("neutral", icon(kind), title, Some(hint));
@@ -240,16 +260,7 @@ fn cancel(kind: TimerKind, target: &Value, run: &Run) -> Outcome {
     let name = kind.name();
     let mut book = book(run);
     if !book.readable() {
-        let card = run.status(
-            "error",
-            icon(kind),
-            "Nothing was cancelled",
-            Some(
-                "The file of your timers, alarms and reminders is in use by another program. Try again in a moment.",
-            ),
-        );
-        let speech = "Nothing was cancelled: the file of your timers is in use by another program.";
-        return run.reply(card, speech, 4000);
+        return in_use(run, kind, "Nothing was cancelled");
     }
     let running = of_kind(kind, &mut book, run);
     if running.is_empty() {

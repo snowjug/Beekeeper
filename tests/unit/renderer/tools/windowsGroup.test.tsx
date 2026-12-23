@@ -28,7 +28,9 @@ describe('Settings > Tools > Windows', () => {
     expect(screen.getByRole('switch', { name: SWITCH })).toHaveAttribute('aria-checked', 'false');
     expect(screen.getByRole('heading', { name: 'Windows' })).toBeInTheDocument();
     expect(screen.getByText(/it never closes one/)).toBeInTheDocument();
-    expect(screen.getByText(/in memory, for ten minutes/)).toBeInTheDocument();
+    expect(
+      screen.getByText(/in memory, for ten minutes, also while this is off/),
+    ).toBeInTheDocument();
     h.stop();
   });
 

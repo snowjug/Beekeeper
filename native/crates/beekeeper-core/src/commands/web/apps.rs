@@ -1,13 +1,13 @@
-//! Open and close an app (`apps-web/open-app.ts`, `close-app.ts`), with what they read of a name: the known apps
-//! (`system/appAliases.ts`), sites (`sites.ts`), "my browser" (`memory/typed.ts`) and the Windows settings pages that
-//! are not apps (`system-control/settings-pages.ts`).
+//! Open and close an app (`apps-web/open-app.ts`, `close-app.ts`), with what they read of a name: the known apps and
+//! sites (`apps`), "my browser" (`memory/typed.ts`) and the Windows settings pages that are not apps
+//! (`system-control/settings-pages.ts`).
 
-use icu_normalizer::{ComposingNormalizerBorrowed, DecomposingNormalizerBorrowed};
 use serde_json::{Value, json};
 
 use super::domain::parse_website;
 use super::js::{self, patterns};
-use crate::commands::words::{fuzzy_equals, match_leading_verb, match_phrase, strip_articles};
+use crate::apps::{is_known_app, known_site};
+use crate::commands::words::{match_leading_verb, match_phrase, strip_articles};
 use crate::commands::{Context, Found, Input, Turn};
 use crate::text::as_read;
 
@@ -111,154 +111,6 @@ const COMPUTER_WORDS: [&str; 13] = [
     "everything",
 ];
 
-/// The phrases that people call each app of the alias table by.
-const APP_PHRASES: &[&[&str]] = &[
-    &[
-        "vs code",
-        "vscode",
-        "visual studio code",
-        "code",
-        "v s code",
-        "visual code",
-    ],
-    &[
-        "explorer",
-        "file explorer",
-        "files",
-        "file manager",
-        "windows explorer",
-        "my files",
-    ],
-    &["task manager", "taskmanager", "task mgr", "taskmgr"],
-    &[
-        "settings",
-        "windows settings",
-        "system settings",
-        "pc settings",
-    ],
-    &["calculator", "calc", "windows calculator"],
-    &["notepad", "note pad", "text editor"],
-    &["edge", "microsoft edge", "ms edge"],
-    &[
-        "chrome",
-        "google chrome",
-        "crome",
-        "chrom",
-        "krome",
-        "crow",
-        "chrome browser",
-    ],
-    &["firefox", "mozilla firefox", "fire fox"],
-    &["teams", "microsoft teams", "ms teams", "team", "tims"],
-    &["outlook", "microsoft outlook", "ms outlook"],
-    &[
-        "spotify",
-        "spotify music",
-        "spotty fi",
-        "spot a fi",
-        "spotifi",
-    ],
-    &["word", "ms word", "microsoft word"],
-    &["excel", "ms excel", "microsoft excel"],
-    &[
-        "powerpoint",
-        "power point",
-        "ms powerpoint",
-        "microsoft powerpoint",
-        "ppt",
-    ],
-    &["onenote", "one note", "microsoft onenote"],
-    &["terminal", "windows terminal", "wt"],
-    &["cmd", "command prompt", "command line", "console"],
-    &["powershell", "power shell", "windows powershell"],
-    &["paint", "ms paint", "mspaint", "microsoft paint"],
-    &[
-        "snipping tool",
-        "snip",
-        "snipping",
-        "snip and sketch",
-        "screen snip",
-    ],
-    &["control panel", "control"],
-    &["store", "microsoft store", "app store", "windows store"],
-    &["regedit", "registry editor"],
-    &[
-        "downloads",
-        "downloads folder",
-        "download folder",
-        "my downloads",
-    ],
-    &[
-        "documents",
-        "documents folder",
-        "docs folder",
-        "my documents",
-    ],
-    &[
-        "pictures",
-        "pictures folder",
-        "picture folder",
-        "photos folder",
-        "my pictures",
-    ],
-    &["desktop", "desktop folder"],
-    &["music", "music folder"],
-    &["videos", "videos folder", "video folder"],
-    &[
-        "this pc",
-        "my pc",
-        "computer",
-        "my computer",
-        "this computer",
-    ],
-    &["recycle bin", "trash", "bin"],
-];
-
-/// The spoken names of the sites that "open <name>" opens when no installed app has the name.
-const SITE_NAMES: &[&str] = &[
-    "youtube",
-    "you tube",
-    "gmail",
-    "google mail",
-    "github",
-    "git hub",
-    "reddit",
-    "x",
-    "twitter",
-    "x twitter",
-    "facebook",
-    "instagram",
-    "insta",
-    "netflix",
-    "amazon",
-    "linkedin",
-    "linked in",
-    "wikipedia",
-    "wiki",
-    "stack overflow",
-    "stackoverflow",
-    "chatgpt",
-    "chat gpt",
-    "outlook web",
-    "outlook web app",
-    "outlook online",
-    "outlook on the web",
-    "google",
-    "bing",
-    "google maps",
-    "google drive",
-    "google docs",
-    "google calendar",
-    "google translate",
-    "twitch",
-    "tiktok",
-    "tik tok",
-    "pinterest",
-    "hacker news",
-    "duckduckgo",
-    "duck duck go",
-];
-
 /// What people call each Windows settings page.
 const SETTINGS_PAGES: &[&str] = &[
     "wifi",
@@ -294,11 +146,10 @@ patterns! {
     DOWN = r"^down\s+";
     A_TASK = r"^task\s+(?!manager$|mgr$)\S";
     TASK = r"^task\s+";
-    APP_WORD = r"\s+(?:app|application|program|window|windows|process)$";
+    WINDOW_WORD = r"\s+(?:window|windows|process)$";
+    APP_WORD = r"\s+(?:app|application|program)$";
+    SETTINGS_APP = r"^settings\s+(?:app|application|program)$";
     PATH_MARK = r"[\\/:]";
-    NOT_IN_NAMES = r"[^\p{L}\p{M}\p{N}]+";
-    GENERIC_SUFFIX = r"\s+(?:app|application|program|software|browser|client)$";
-    SITE_SUFFIX = r"\s+(?:website|web site|site|web)$";
     BROWSER_REQUEST = r"^(?:(?:my|the) )?(?:(?:default web|default|main|favou?rite|preferred|usual|web|internet) )?browser[.!?]?$";
     WITH_SUFFIX = r"^(?:(?:open|show(?:\s+me)?|go\s+to|take\s+me\s+to|launch|view|bring\s+up|pull\s+up|check|adjust|manage|configure|access|change|see)\s+)?(?:(?:the|my|windows|system|pc)\s+)*(.+?)\s+(?:settings|setting|options|preferences|page|panel)$";
     BARE = r"^(?:open|show(?:\s+me)?|go\s+to|launch|view)\s+(?:the\s+|my\s+)?(wi-?fi|wi\s+fi|bluetooth)$";
@@ -320,57 +171,8 @@ fn asks_settings_page(text: &str) -> bool {
         })
 }
 
-fn normalize_app_name(name: &str) -> String {
-    let plain: String = DecomposingNormalizerBorrowed::new_nfkd()
-        .normalize(name)
-        .chars()
-        .filter(|c| !('\u{300}'..='\u{36f}').contains(c))
-        .collect();
-    let written = ComposingNormalizerBorrowed::new_nfc()
-        .normalize(&plain)
-        .to_lowercase()
-        .replace("++", " plus plus ")
-        .replace('#', " sharp ")
-        .replace('&', " and ");
-    js::replace_all(&NOT_IN_NAMES, &written, " ")
-        .trim()
-        .to_string()
-}
-
-/// "the Calculator app" -> ["calculator app", "calculator"].
-fn query_variants(raw: &str) -> Vec<String> {
-    let name = normalize_app_name(raw);
-    let literal = strip_articles(&name);
-    if literal.is_empty() {
-        return Vec::new();
-    }
-    let bare = js::replace_first(&GENERIC_SUFFIX, literal, "");
-    let mut variants = vec![literal.to_string()];
-    if !bare.is_empty() && bare != literal {
-        variants.push(bare);
-    }
-    variants
-}
-
-/// Whether the name is one that an app of the alias table is called by, or a typo of one.
-fn is_known_app(query: &str) -> bool {
-    let variants = query_variants(query);
-    APP_PHRASES
-        .iter()
-        .copied()
-        .flatten()
-        .any(|phrase| variants.iter().any(|variant| fuzzy_equals(variant, phrase)))
-}
-
-fn is_known_site(query: &str) -> bool {
-    let spaced = js::single_spaces(&query.trim().to_lowercase());
-    let text = strip_articles(&spaced);
-    !text.is_empty()
-        && (match_phrase(text, SITE_NAMES).is_some()
-            || match_phrase(&js::replace_first(&SITE_SUFFIX, text, ""), SITE_NAMES).is_some())
-}
-
-fn is_browser_request(query: &str) -> bool {
+/// Whether "my browser" or the like was said.
+pub(crate) fn is_browser_request(query: &str) -> bool {
     let plain = js::single_spaces(&as_read(query)).trim().to_lowercase();
     js::test(&BROWSER_REQUEST, &plain)
 }
@@ -459,7 +261,8 @@ pub fn open_app(input: &Input, context: &Context) -> Option<Found> {
         return None;
     }
     // "my browser" names no app: it is the browser that the user told about.
-    let certain = is_known_app(&query) || is_known_site(&query) || is_browser_request(&query);
+    let certain =
+        is_known_app(&query) || known_site(&query).is_some() || is_browser_request(&query);
     let words = query.split(' ').count();
     let score = if !verb.exact {
         certain.then_some(0.85)?
@@ -482,7 +285,11 @@ fn clean_close_query(rest: &str) -> String {
     if js::test(&A_TASK, &query) {
         query = js::replace_first(&TASK, &query, "");
     }
-    let query = js::replace_first(&APP_WORD, &query, "");
+    let mut query = js::replace_first(&WINDOW_WORD, &query, "");
+    // "The settings app" is Windows' Settings, as "open the settings app" opens it, so it keeps its "app".
+    if !js::test(&SETTINGS_APP, &query) {
+        query = js::replace_first(&APP_WORD, &query, "");
+    }
     strip_articles(&query).trim().to_string()
 }
 

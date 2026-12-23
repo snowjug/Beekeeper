@@ -1,7 +1,9 @@
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
+use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
@@ -12,10 +14,13 @@ use windows_sys::Win32::System::Shutdown::LockWorkStation;
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
 
-use crate::process::run;
-use crate::{SystemPlatform, powershell};
+use crate::process::{run, spawn};
+use crate::{SystemPlatform, apps, powershell};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
+/// How long Windows is given to list the packaged apps.
+const LIST_TIMEOUT: Duration = Duration::from_secs(30);
+const CLOSE_TIMEOUT: Duration = Duration::from_secs(20);
 
 /// Windows 11 rounds a see-through window's corners and draws the accent colour around it, which shows as a box around
 /// the bar (the Electron app turns both off too). Older Windows has neither and refuses the calls. `window` is its HWND.
@@ -69,8 +74,17 @@ fn powershell_exe() -> String {
 }
 
 /// Runs one of the embedded helpers; `args` are its parameters as they are.
-fn helper(platform: &SystemPlatform, name: &str, args: &[&str]) -> Result<Value, SystemError> {
-    let dir = platform.data_dir.join("scripts");
+fn helper(data_dir: &Path, name: &str, args: &[&str]) -> Result<Value, SystemError> {
+    helper_within(data_dir, name, args, TIMEOUT)
+}
+
+fn helper_within(
+    data_dir: &Path,
+    name: &str,
+    args: &[&str],
+    timeout: Duration,
+) -> Result<Value, SystemError> {
+    let dir = data_dir.join("scripts");
     powershell::write_helpers(&dir).map_err(|_| {
         SystemError::new(
             ErrorKind::Failed,
@@ -90,7 +104,7 @@ fn helper(platform: &SystemPlatform, name: &str, args: &[&str]) -> Result<Value,
         &script,
     ];
     argv.extend_from_slice(args);
-    let ran = run(&powershell_exe(), &argv, TIMEOUT)?;
+    let ran = run(&powershell_exe(), &argv, timeout)?;
     if !ran.success {
         return Err(SystemError::new(
             ErrorKind::Failed,
@@ -100,15 +114,170 @@ fn helper(platform: &SystemPlatform, name: &str, args: &[&str]) -> Result<Value,
     powershell::reply(name, &ran.stdout)
 }
 
-fn audio(platform: &SystemPlatform, args: &[&str]) -> Result<Volume, SystemError> {
-    let cache = platform
+/// The packaged (Store) apps that Windows lists, which takes a second or two.
+pub fn packaged_apps(data_dir: &Path) -> Result<Vec<InstalledApp>, SystemError> {
+    let data = helper_within(data_dir, "uwp-apps", &[], LIST_TIMEOUT)?;
+    Ok(apps::packaged(&data))
+}
+
+/// Where Windows keeps a program of its own, named without a path (the current folder is never looked in).
+fn locate(program: &str) -> Option<PathBuf> {
+    let root =
+        PathBuf::from(std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into()));
+    let aliases = std::env::var_os("LOCALAPPDATA")
+        .filter(|folder| !folder.is_empty())
+        .map(|folder| PathBuf::from(folder).join("Microsoft\\WindowsApps"));
+    [
+        root.join("System32"),
+        root.clone(),
+        root.join("System32\\WindowsPowerShell\\v1.0"),
+    ]
+    .into_iter()
+    .chain(aliases)
+    .map(|folder| folder.join(program))
+    .find(|path| path.exists())
+}
+
+/// The built-ins, the Start menu's shortcuts and the packaged apps; false when the last could not be listed.
+pub(crate) fn installed_apps(data_dir: &Path) -> (Vec<InstalledApp>, bool) {
+    let builtins = windows_builtins()
+        .into_iter()
+        .filter(|builtin| !builtin.removable || locate(&builtin.target).is_some())
+        .map(|builtin| InstalledApp::new(builtin.name, AppKind::Builtin, builtin.target));
+    let roots: Vec<PathBuf> = ["APPDATA", "ProgramData"]
+        .iter()
+        .filter_map(|name| std::env::var_os(name).filter(|folder| !folder.is_empty()))
+        .map(|folder| PathBuf::from(folder).join("Microsoft\\Windows\\Start Menu\\Programs"))
+        .collect();
+    let (packaged, complete) = match packaged_apps(data_dir) {
+        Ok(packaged) => (packaged, true),
+        Err(error) => {
+            eprintln!("The packaged apps could not be listed: {}", error.message);
+            (Vec::new(), false)
+        }
+    };
+    let all = builtins.chain(apps::shortcuts(&roots)).chain(packaged);
+    (merge_apps(all), complete)
+}
+
+/// Opens an app as a double click does (Explorer), which also opens packaged apps and the system's addresses.
+pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
+    let file = match app.kind {
+        AppKind::Shortcut if !Path::new(&app.target).exists() => {
+            return Err(SystemError::new(
+                ErrorKind::NotFound,
+                format!("The shortcut for {} no longer exists.", app.name),
+            ));
+        }
+        AppKind::Shortcut => app.target.clone(),
+        AppKind::Packaged => format!("shell:AppsFolder\\{}", app.target),
+        // "ms-settings:" and "shell:Downloads" are addresses; a program is opened by its whole path.
+        AppKind::Builtin if app.target.contains(':') => app.target.clone(),
+        AppKind::Builtin => locate(&app.target)
+            .ok_or_else(|| {
+                SystemError::new(
+                    ErrorKind::NotFound,
+                    format!("{} is not where Windows keeps it.", app.name),
+                )
+            })?
+            .to_string_lossy()
+            .into_owned(),
+    };
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let explorer = PathBuf::from(root).join("explorer.exe");
+    // Explorer's exit code says nothing of whether the app started.
+    if spawn(&explorer.to_string_lossy(), &[&file]) {
+        Ok(())
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("Windows could not start {}.", app.name),
+        ))
+    }
+}
+
+/// The windows that a user can close, by their program (`windows.ps1`).
+pub(crate) fn open_windows(platform: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
+    let data = helper(
+        &platform.data_dir,
+        "windows",
+        &["-CacheDir", &cache_dir(platform)],
+    )?;
+    Ok(apps::windows_list(&data))
+}
+
+/// Posts each window what its close button posts, and waits (`close-windows.ps1`).
+pub(crate) fn close_windows(
+    platform: &SystemPlatform,
+    programs: &[RunningProcess],
+) -> Result<Vec<u32>, SystemError> {
+    let targets: Vec<String> = programs
+        .iter()
+        .map(|program| format!("{}:{}", program.pid, program.name))
+        .collect();
+    let data = helper_within(
+        &platform.data_dir,
+        "close-windows",
+        &[
+            "-Targets",
+            &targets.join("|"),
+            "-WaitMs",
+            "3000",
+            "-CacheDir",
+            &cache_dir(platform),
+        ],
+        CLOSE_TIMEOUT,
+    )?;
+    data["remaining"]
+        .as_array()
+        .map(|pids| {
+            pids.iter()
+                .filter_map(|pid| pid.as_u64().and_then(|pid| u32::try_from(pid).ok()))
+                .collect()
+        })
+        .ok_or_else(|| {
+            SystemError::new(
+                ErrorKind::Failed,
+                "The \"close-windows\" helper returned an unexpected reply.",
+            )
+        })
+}
+
+/// Ends the process if it is still the program that was checked (pids are used again).
+pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    let taskkill = PathBuf::from(root).join("System32\\taskkill.exe");
+    let pid = format!("PID eq {}", program.pid);
+    let image = format!("IMAGENAME eq {}.exe", program.name);
+    let ran = run(
+        &taskkill.to_string_lossy(),
+        &["/F", "/FI", &pid, "/FI", &image],
+        TIMEOUT,
+    )?;
+    // With filters, taskkill succeeds when nothing matched: the program is gone.
+    if ran.success {
+        Ok(())
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("Windows would not end {}.", program.name),
+        ))
+    }
+}
+
+fn cache_dir(platform: &SystemPlatform) -> String {
+    platform
         .data_dir
         .join("ps-cache")
         .to_string_lossy()
-        .into_owned();
+        .into_owned()
+}
+
+fn audio(platform: &SystemPlatform, args: &[&str]) -> Result<Volume, SystemError> {
+    let cache = cache_dir(platform);
     let mut all = args.to_vec();
     all.extend(["-CacheDir", &cache]);
-    let data = helper(platform, "audio", &all)?;
+    let data = helper(&platform.data_dir, "audio", &all)?;
     match (data["percent"].as_f64(), data["muted"].as_bool()) {
         (Some(percent), Some(muted)) => Ok(Volume {
             percent: percent.round().clamp(0.0, 100.0) as u8,
@@ -156,7 +325,7 @@ fn level(data: &Value) -> Option<u8> {
 }
 
 pub(crate) fn brightness(platform: &SystemPlatform) -> Result<Option<u8>, SystemError> {
-    match helper(platform, "brightness", &["-Action", "get"]) {
+    match helper(&platform.data_dir, "brightness", &["-Action", "get"]) {
         Ok(data) => Ok(level(&data)),
         Err(error) if error.kind == ErrorKind::Unsupported => Ok(None),
         Err(error) => Err(error),
@@ -165,7 +334,7 @@ pub(crate) fn brightness(platform: &SystemPlatform) -> Result<Option<u8>, System
 
 pub(crate) fn set_brightness(platform: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
     let data = helper(
-        platform,
+        &platform.data_dir,
         "brightness",
         &["-Action", "set", "-Percent", &percent.to_string()],
     )?;

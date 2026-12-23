@@ -32,12 +32,14 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Time and date, battery, volume, brightness, lock, stop       | done                                  |
 | Weather                                                      | done                                  |
 | Timers, alarms, reminders, notes                             | done (copied from the Electron app)   |
-| Web search, YouTube, websites                                | answered; their matchers are next     |
-| Open and close apps                                          | read, answered "Not in this version"  |
+| Web search, YouTube, websites                                | done                                  |
+| Open apps                                                    | done                                  |
+| Close apps                                                   | done (asks before force closing)      |
 | Screenshot                                                   | step 3                                |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 
-Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none.
+Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none. Closing apps
+needs `wmctrl` on Linux (X11); macOS asks once for permission to control other apps.
 
 ## What differs per system
 

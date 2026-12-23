@@ -1,6 +1,9 @@
 //! The operating system as the commands need it (`SystemApi` of the app). `beekeeper-platform` is the real one; the
 //! tests give their own.
 
+use crate::apps::InstalledApp;
+use crate::processes::RunningProcess;
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum ErrorKind {
     Unsupported,
@@ -68,4 +71,40 @@ pub trait Platform {
     fn set_brightness(&self, percent: u8) -> Result<u8, SystemError>;
     fn battery(&self) -> Result<Battery, SystemError>;
     fn lock(&self) -> Result<(), SystemError>;
+    /// The programs that have windows (`windows.ps1`).
+    fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Apps can't be closed here yet.",
+        ))
+    }
+    /// Asks their windows to close, as the close button does; the pids of those that still have one after a moment.
+    fn close_windows(&self, _programs: &[RunningProcess]) -> Result<Vec<u32>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Apps can't be closed here yet.",
+        ))
+    }
+    /// Ends a program at once; one that is gone is done.
+    fn end_process(&self, _program: &RunningProcess) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Apps can't be closed here yet.",
+        ))
+    }
+    /// The apps that can be opened: the Start menu's and the packaged ones on Windows, application bundles on macOS,
+    /// desktop entries on Linux.
+    fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Apps can't be listed here yet.",
+        ))
+    }
+    /// Opens an app of `installed_apps`.
+    fn launch_app(&self, _app: &InstalledApp) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Apps can't be opened here yet.",
+        ))
+    }
 }

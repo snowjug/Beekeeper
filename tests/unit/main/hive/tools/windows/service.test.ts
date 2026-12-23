@@ -212,6 +212,25 @@ describe('closing this window, and switching to another', () => {
     expect(world.placer.closed).toEqual(['1']);
   });
 
+  it('brings up no other window in place of one that takes no mark', async () => {
+    const world = windowsWorld([listed('1', 'notepad', undefined, { title: 'Quarterly report' })], {
+      hideMinimized: true,
+    });
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    world.placer.mark = (key) => ({ id: key.id, pid: key.pid });
+    let restore = (): void => undefined;
+    world.placer.gate = new Promise<void>((resolve) => {
+      restore = resolve;
+    });
+    const switching = world.arranger.switchTo('Quarterly report', world.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    world.placer.reuse('1', { x: 100, y: 100, width: 800, height: 600 });
+    world.screen.windows = [listed('1', 'notepad', undefined, { title: 'Another document' })];
+    restore();
+    expect(await switching).toMatchObject({ ok: false });
+    expect(world.probe.activated).toEqual([]);
+  });
+
   it('says when no window of that name is open, or Windows keeps it in the back', async () => {
     const world = threeWindows();
     expect(await world.arranger.switchTo('spotify', world.signal)).toEqual({

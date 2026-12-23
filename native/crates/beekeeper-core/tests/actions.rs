@@ -4,10 +4,12 @@ use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, Machine, NoteBook, Outcome, Platform, Run, SystemError, TimerBook, Volume,
-    WeatherCache, answer, submit,
+    Battery, Confirmations, ErrorKind, Machine, NoteBook, Outcome, Platform, Run, SystemError,
+    TimerBook, Volume, WeatherCache, answer, submit,
 };
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
+use beekeeper_core::processes::RunningProcess;
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -72,6 +74,47 @@ impl Platform for Fake {
         self.note("lock".into());
         Ok(())
     }
+    fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
+        let window = |pid: u32, name: &str, title: &str| RunningProcess {
+            pid,
+            name: name.to_string(),
+            title: title.to_string(),
+        };
+        Ok(vec![
+            window(10, "chrome", "New Tab - Google Chrome"),
+            window(20, "WINWORD", "Report - Word"),
+        ])
+    }
+    /// Word does not close: it asks to save.
+    fn close_windows(&self, programs: &[RunningProcess]) -> Result<Vec<u32>, SystemError> {
+        for program in programs {
+            self.note(format!("close {}", program.name));
+        }
+        Ok(programs
+            .iter()
+            .filter(|program| program.name == "WINWORD")
+            .map(|program| program.pid)
+            .collect())
+    }
+    fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        self.note(format!("end {}", program.name));
+        Ok(())
+    }
+    fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
+        let shortcut =
+            |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
+        Ok([
+            "Google Chrome",
+            "Visual Studio 2022",
+            "Visual Studio Installer",
+        ]
+        .map(shortcut)
+        .to_vec())
+    }
+    fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
+        self.note(format!("launch {}", app.target));
+        Ok(())
+    }
 }
 
 fn ask(
@@ -106,6 +149,7 @@ fn ask(
         weather: &weather,
         timers: &Mutex::default(),
         notes: &Mutex::default(),
+        confirms: &Mutex::default(),
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -225,6 +269,8 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
+    confirms: Mutex<Confirmations>,
+    ids: Cell<u32>,
     /// Writes fail.
     full_disk: bool,
     /// Read-only mode is switched on right after the next request is let through.
@@ -238,13 +284,17 @@ fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
         zone: &Utc,
         zone_name: "UTC",
         platform: fake,
-        new_id: &|| "1".to_string(),
+        new_id: &|| {
+            kept.ids.set(kept.ids.get() + 1);
+            kept.ids.get().to_string()
+        },
         weather: &kept.weather,
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
         save: &|| !kept.full_disk,
         read_only_now: &|| kept.switched_on.as_ref().is_some_and(|on| on.replace(true)),
+        confirms: &kept.confirms,
     };
     submit(
         &json!({ "text": text, "source": "text" }),
@@ -290,6 +340,86 @@ fn a_search_of_the_users_own_things_is_never_the_webs() {
 }
 
 #[test]
+fn an_app_is_opened_asked_about_or_not_found() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    let opened = send(&fake, &kept, "open chrome", &settings);
+    assert_eq!(opened["cards"][0]["title"], "Opening Google Chrome");
+    // Two apps are as close: a question, and its button picks among what was offered.
+    let asked = send(&fake, &kept, "open visual studio", &settings);
+    assert_eq!(asked["cards"][0]["title"], "Which one did you mean?");
+    let button = &asked["cards"][0]["actions"][1];
+    assert_eq!(button["label"], "Open Visual Studio Installer");
+    let picked = send(&fake, &kept, button["text"].as_str().unwrap(), &settings);
+    assert_eq!(
+        picked["cards"][0]["title"],
+        "Opening Visual Studio Installer"
+    );
+    // No app of the name: a site of it, or a web search offered.
+    send(&fake, &kept, "open youtube", &settings);
+    let missing = send(&fake, &kept, "open zzqxv", &settings);
+    assert_eq!(missing["cards"][0]["title"], "I couldn't find \"zzqxv\"");
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "launch Google Chrome.lnk",
+            "launch Visual Studio Installer.lnk",
+            "open https://www.youtube.com/",
+        ]
+    );
+}
+
+#[test]
+fn an_app_that_does_not_close_is_ended_only_after_a_yes() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    let closed = send(&fake, &kept, "close chrome", &settings);
+    assert_eq!(closed["cards"][0]["title"], "Closed Google Chrome");
+    let ask = || {
+        let asked = send(&fake, &kept, "close word", &settings);
+        assert_eq!(asked["cards"][0]["kind"], "confirm");
+        assert_eq!(asked["cards"][0]["title"], "Word didn't close");
+        asked["cards"][0]["confirmId"].as_str().unwrap().to_string()
+    };
+    let yes = |id: &str, read_only: bool| {
+        kept.confirms
+            .lock()
+            .unwrap()
+            .confirm(id, NOW, &|| read_only, &fake)
+    };
+    let id = ask();
+    let refused = yes(&id, true);
+    assert_eq!(refused["status"], "failed");
+    assert!(
+        refused["message"]
+            .as_str()
+            .unwrap()
+            .contains("Read-only mode is on")
+    );
+    // The same question, answered twice, ends the app once.
+    let id = ask();
+    assert_eq!(yes(&id, false), json!({ "status": "executed" }));
+    assert_eq!(yes(&id, false), json!({ "status": "executed" }));
+    let id = ask();
+    send(&fake, &kept, "stop", &settings);
+    assert_eq!(yes(&id, false), json!({ "status": "unknown" }));
+    let gone = send(&fake, &kept, "close zzqxv", &settings);
+    assert_eq!(gone["cards"][0]["title"], "Zzqxv isn't running");
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "close chrome",
+            "close WINWORD",
+            "close WINWORD",
+            "end WINWORD",
+            "close WINWORD",
+        ]
+    );
+}
+
+#[test]
 fn a_change_that_is_not_on_the_disk_is_not_called_done() {
     let fake = Fake::default();
     let kept = Kept {
@@ -329,6 +459,8 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
         "delete the last note",
         "take a note eggs",
         "cancel the timer",
+        "open chrome",
+        "close chrome",
         "set a timer for 5 minutes",
         "set an alarm for 7 am",
         "remind me in 10 minutes to call mom",

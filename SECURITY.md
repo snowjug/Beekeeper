@@ -1612,7 +1612,7 @@ architecture is built around "renderers cannot do anything the main process has 
   seen), and it does not move a window that Windows keeps from being moved. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows.
 - **The bar's commands "close this window", "switch to …" and the media controls.** They are direct commands of the bar: no task and no model is offered them, they need no switch, read-only mode refuses them, and, like every direct command, they do not apply Guardian's never-touch list or the rules for apps.
   "Close this window" posts `WM_CLOSE` (`PostMessageW`), as the window's close button does (a program with unsaved work asks; nothing is forced or ended), to the window that had the keys when the bar was opened, always on top or not, and to no other: it is refused when that window is gone or was replaced by a new one with its handle (the mark tells), takes no mark (a program that runs as administrator), is Beekeeper's own, or is the desktop or the taskbar. "Switch to <name>" gives the keys (`SetForegroundWindow`) to a window of the program
-  that was named (the names of programs before the titles of windows), restoring a minimized one as it was; a window that is hidden in the tray or on another desktop is left where it is. "Play" and "pause" run `resources/scripts/media-session.ps1` (by `-File`, with one of those two actions), which asks the media session of Windows; "stop the music", "next song" and "previous song" press the media key (`SendInput`). Unit-tested against fakes; not tried by hand.
+  that was named (the names of programs before the titles of windows), restoring a minimized one as it was; a window that is hidden in the tray or on another desktop is left where it is, and the picked window is checked again right before it is given the keys (by its mark, or by its title when it takes none). "Play" and "pause" run `resources/scripts/media-session.ps1` (by `-File`, with one of those two actions), which asks the media session of Windows; "stop the music", "next song" and "previous song" press the media key (`SendInput`). Unit-tested against fakes; not tried by hand.
 - **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
   (https only, no name and password in it). It has its own switch (Settings > Tools > Start workspaces, off), not the one of arranging windows, and is ended by one service
   (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
@@ -1846,6 +1846,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   file, what was read before stands, and at start the locked settings (microphone off) stand for it.
 - It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
+- It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries) or a website
+  of its list of known sites, when a request names one.
+- It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
+  program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
 
 ## Dependencies
 
