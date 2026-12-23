@@ -284,7 +284,8 @@ try {
   if ($uninstallerArguments) { $arguments.ArgumentList = $uninstallerArguments }
   [void](Start-Process @arguments)
   # The uninstaller copies itself to the temporary folder and runs from there.
-  $result.uninstallWalked = Start-Walk 'uninstaller-page' 120
+  # Named so that they sort with the installer's: the tester keeps the first 40 pictures of a run.
+  $result.uninstallWalked = Start-Walk 'installer-uninstall' 120
   $until = (Get-Date).AddSeconds(30)
   while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
   if (Test-Path -LiteralPath $exe) {
