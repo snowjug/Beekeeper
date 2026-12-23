@@ -1781,7 +1781,7 @@ Set-up: **Keep tasks as workflows, and run them** on; Notepad closed; the volume
 3. Press **Stop and review…**: a window shows `Open Notepad`, the volume set to 20 and dark mode. Press **Save workflow**: the workflow is listed as recorded from what you did, and **Run** does the same.
 4. Record again, then right-click the tray icon and press **Stop recording what you do**: the page offers **Review…**; **Discard** removes it. Record again and say `Hey Beekeeper, stop`: the recording ends and
    waits. Record again and start a private session: the recording is gone.
-5. None of this has been seen by a person on Windows. `tests/e2e/workflows.spec.ts` starts a recording in the built app, sees Notepad noticed as it opens, and discards it; the tray, the settings and a kept recording are tested with fakes.
+5. None of this has been seen by a person on Windows. `tests/e2e/workflows.spec.ts` starts a recording in the built app, sees Notepad noticed as it opens, and discards it; a second test stops such a recording and keeps it on the yes of its window (it is skipped, saying so, where no installed app starts Notepad). The tray and a change of a setting are tested with fakes.
 
 ### LE-11: A workflow edited
 
@@ -1810,7 +1810,7 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered. Make `bk-trigger` again, give it to the workflow, rename it to `bk-old` in File Explorer and make a new `bk-trigger`: after a
    minute, a file put in the new one brings the notice, and one put in `bk-old` brings none.
 6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder, on a folder that was renamed and made again, and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
-   file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen by a person on Windows.
+   file in the folder of a trigger of the built app, or opens windows of a PowerShell until the trigger of that program brings its notice, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen by a person on Windows.
 
 ### LE-07: A workflow offered at its time
 
