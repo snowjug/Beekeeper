@@ -81,6 +81,31 @@ describe('a change of the picture that fails', () => {
     });
     expect(harness.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-1' }]);
   });
+
+  it('leaves the export of the next picture alone when it was of the one before', async () => {
+    const harness = createHarness();
+    await open(harness);
+    const made = gate();
+    harness.flatten.mockImplementationOnce(async () => {
+      await made.promise;
+      throw new Error('Canvas allocation failed');
+    });
+    let resizing: Promise<void> | undefined;
+    await act(async () => {
+      resizing = harness.controller.resize({ x: 0, y: 0, width: 300, height: 300 });
+      await harness.controller.onSession(makeSession({ id: 'session-2' }));
+    });
+    await act(async () => {
+      const release = harness.controller.holdExports();
+      const copying = harness.controller.copy();
+      made.open();
+      await resizing;
+      release();
+      await copying;
+    });
+    expect(harness.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-2' }]);
+    expect(toastTitles()).not.toContain('Could not apply the changes');
+  });
 });
 
 describe('a new capture', () => {

@@ -194,9 +194,13 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     const verb = matchLeadingVerb(input.text, OPEN_VERBS);
     if (verb === null) return null;
     const query = cleanQuery(verb.rest);
-    if (query === '' || query.split(' ').length > MAX_QUERY_WORDS || NOT_AN_APP.has(query)) {
+    if (query === '') return null;
+    const slots = afterQuestion({ query }, verb.rest, ctx);
+    // A button of the last question names one of its apps: the limits on a spoken name are not for it, "settings" (command 27's) included.
+    const button = slots.pick !== undefined;
+    if (button && BEEKEEPER_SETTINGS.has(query)) return { slots, score: 0.98 };
+    if (!button && (query.split(' ').length > MAX_QUERY_WORDS || NOT_AN_APP.has(query)))
       return null;
-    }
     // Other commands own these: Windows settings pages (22), Beekeeper's settings (27), websites (5).
     if (settingsPageFromText(input.text) !== null || BEEKEEPER_SETTINGS.has(query)) return null;
     if (looksLikeAddress(query)) return null;
@@ -204,7 +208,7 @@ export const openAppCommand = defineCommand<OpenAppSlots>({
     const known = matchAliases(queryVariants(query)).length > 0 || findKnownSite(query) !== null;
     // "my browser" names no app: it is the browser that the user told about, which is looked up when the command runs.
     const certain = known || isBrowserRequest(query);
-    const hit = (score: number) => ({ slots: afterQuestion({ query }, verb.rest, ctx), score });
+    const hit = (score: number) => ({ slots, score });
     if (!verb.exact) return certain ? hit(0.85) : null;
     if (certain) return hit(0.93);
     if (!AMBIGUOUS_VERBS.has(verb.verb)) return hit(0.62);

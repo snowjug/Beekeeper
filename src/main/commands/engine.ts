@@ -1,7 +1,7 @@
 import { failureForLog } from '@shared/failure';
 import { silentLogger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
-import { keepsWords } from './lib/thisPc';
+import { keepsSaid } from './lib/thisPc';
 import { normalizeInput, readExactly } from './text';
 import type { AnyCommandModule, ParseContext, ParsedIntent } from './types';
 
@@ -56,7 +56,7 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
         input.text.length === 0 && input.raw.trim() !== '' ? asking(ctx) : undefined;
       if (input.text.length === 0 && answering === undefined) return null;
       // A search of the user's own things on this PC is never taken by a command that sends words out of it.
-      const local = ctx.keepWords === true || keepsWords(input.text);
+      const local = ctx.keepWords === true || keepsSaid(input.raw);
 
       const best = readExactly(ctx.heard === true, () => {
         let found: { module: AnyCommandModule; score: number; slots: unknown } | null = null;

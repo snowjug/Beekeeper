@@ -109,11 +109,13 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
                     ? 'copy'
                     : card.action === 'workspace'
                       ? 'app'
-                      : card.action === 'workspace-delete'
+                      : card.action === 'workspace-delete' || card.action === 'note-delete'
                         ? 'trash'
-                        : card.action === 'agent-action' || card.action === 'start-task'
-                          ? 'sparkle'
-                          : 'power';
+                        : card.action === 'timers-cancel'
+                          ? 'timer'
+                          : card.action === 'agent-action' || card.action === 'start-task'
+                            ? 'sparkle'
+                            : 'power';
 
   return (
     <CardShell

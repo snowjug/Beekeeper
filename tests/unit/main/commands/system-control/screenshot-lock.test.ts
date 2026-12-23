@@ -100,6 +100,16 @@ describe('screenshot run', () => {
     expect(result.speech).toBe('Screenshot saved.');
   });
 
+  it('takes nothing for a window or a page alone, and offers the whole screen', async () => {
+    const takeScreenshot = vi.fn();
+    const harness = createHarness({ system: { takeScreenshot } });
+    const slots = match(screenshotCommand, 'capture this window')?.slots ?? {};
+    const result = await runCommand(screenshotCommand, slots, harness);
+    expect(takeScreenshot).not.toHaveBeenCalled();
+    expect(result.cards[0]).toMatchObject({ actions: [{ text: 'take a screenshot' }] });
+    expect(match(screenshotCommand, 'screenshot this')?.slots).toEqual({});
+  });
+
   it('opens the saved screenshot in Capture Studio', async () => {
     const path = 'C:\\Users\\me\\Pictures\\Beekeeper\\Screenshot 2026-11-10 16-20-53.png';
     const harness = createHarness({

@@ -194,7 +194,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
         const after = await visible();
         // A walk that failed, or ended above the window that is scrolled, does not tell what this picture shows: it is
         // thrown away and taken again, never checked by a later walk.
-        if (after && (look === LOOKS || after.some((each) => each.id === window.id))) {
+        if (after?.some((each) => each.id === window.id)) {
           const parts = [
             ...excludedParts(before, rect, excluded),
             ...excludedParts(after, rect, excluded),
@@ -291,7 +291,8 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     void deps.mouse();
     const front = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
     const windows = await survey(sleep, front?.id);
-    if (!windows) return null;
+    // Without the window in front among them, another one must not be taken for it.
+    if (!windows || (front && !windows.some((window) => window.id === front.id))) return null;
     const window = pickTarget(windows, deps.physical(display), front?.id)?.window;
     return window ? { id: window.id, pid: window.pid, app: window.app } : null;
   };

@@ -359,6 +359,8 @@ const PHRASES: readonly Phrase[] = [
   ),
   pattern(/^(Dark|Light) mode on$/, (theme) => `${theme === 'Dark' ? 'डार्क' : 'लाइट'} मोड चालू`),
   exact('Screenshot saved', 'स्क्रीनशॉट सेव हो गया'),
+  exact('I can only take the whole screen', 'मैं सिर्फ़ पूरी स्क्रीन ले सकता हूँ'),
+  exact('Whole screen', 'पूरी स्क्रीन'),
   exact('Locking your PC', 'आपका पीसी लॉक कर रहा हूँ'),
 
   // Power and recycle bin confirmations

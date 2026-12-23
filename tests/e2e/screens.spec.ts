@@ -1,4 +1,4 @@
-import { mkdirSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import type { ElectronApplication, Page } from '@playwright/test';
 import {
@@ -43,12 +43,20 @@ async function paragraphs(page: Page): Promise<string[]> {
   );
 }
 
-// The tester keeps 40 pictures of a run, of every spec: on Windows only the screens that he meets first are saved.
+// The tester keeps at most 60 pictures of a run, of every spec and the Rust app: on Windows only the screens that he
+// meets first, the picture windows and the pages that grow most with every feature on are saved.
 const saved = (name: string): boolean =>
   process.platform !== 'win32' ||
   name.startsWith('first-run-') ||
-  name === 'settings-general' ||
-  name === 'settings-voice';
+  [
+    'settings-general',
+    'settings-voice',
+    'settings-ai-on',
+    'settings-memory-on',
+    'settings-tools-on',
+    'studio',
+    'circle',
+  ].includes(name);
 
 async function capture(page: Page, name: string): Promise<string[]> {
   // Animated entrances finish, then the text is read and the picture taken.
@@ -195,6 +203,9 @@ test('the picture windows are short and photographed', async () => {
     await lassoAround(circle, title);
     await expect(circle.getByTestId('circle-selection')).toBeVisible({ timeout: 30_000 });
     expect(await capture(circle, 'circle')).toEqual([]);
+    for (const name of ['studio', 'circle']) {
+      expect(existsSync(join(shots, `${name}.png`))).toBe(true);
+    }
   } finally {
     await launched.close();
   }

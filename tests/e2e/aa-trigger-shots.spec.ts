@@ -56,7 +56,10 @@ async function plainBackground(app: ElectronApplication, factor = 1): Promise<vo
   await new Promise((done) => setTimeout(done, 500));
 }
 
-/** Takes the primary screen as it is shown, keeps it under `name` in the main process, and writes it to ci-out/shots. */
+/**
+ * Takes the primary screen as it is shown and keeps it under `name` in the main process. All but the "before" pictures,
+ * which are only compared with, are written to ci-out/shots for a person to look at (the report takes a limited number).
+ */
 async function picture(app: ElectronApplication, name: string): Promise<void> {
   const png = await app.evaluate(async ({ desktopCapturer, screen }, key) => {
     const display = screen.getPrimaryDisplay();
@@ -72,6 +75,7 @@ async function picture(app: ElectronApplication, name: string): Promise<void> {
     store.__shots[key] = source.thumbnail;
     return source.thumbnail.toPNG().toString('base64');
   }, name);
+  if (name.endsWith('-before')) return;
   mkdirSync(SHOTS, { recursive: true });
   writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(png, 'base64'));
 }
