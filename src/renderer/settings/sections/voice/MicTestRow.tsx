@@ -22,11 +22,11 @@ function Feedback({ state }: { state: MicTestState }) {
   if (state.status === 'done') {
     return state.heard ? (
       <InlineNotice tone="success" live>
-        Your microphone works. I heard you loud and clear.
+        Your microphone works.
       </InlineNotice>
     ) : (
       <InlineNotice tone="warning" live>
-        I could not hear anything. Check the device, or raise its input volume in Windows.
+        I could not hear anything. Turn up the input volume.
       </InlineNotice>
     );
   }
@@ -49,7 +49,6 @@ export function MicTestRow({ deviceId, allowed }: { deviceId: string; allowed: b
   return (
     <SettingRow
       label="Test microphone"
-      description="Speak for a few seconds and watch the level move."
       below={
         <div className="space-y-2.5">
           <LevelMeter levelRef={levelRef} active={listening} label="Microphone level" />

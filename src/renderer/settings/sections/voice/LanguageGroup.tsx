@@ -19,11 +19,7 @@ export function LanguageGroup() {
   const setVoice = useSetter('voice');
   return (
     <SettingsGroup title="Language">
-      <SettingRow
-        stacked
-        label="Language you speak"
-        description="Beekeeper understands Hindi, English and Hinglish. Auto picks the language for every sentence, so you can mix them."
-      >
+      <SettingRow stacked label="Language you speak" description="Auto mixes Hindi and English.">
         <Segmented
           label="Language you speak"
           value={voice.language}

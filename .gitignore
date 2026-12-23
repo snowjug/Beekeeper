@@ -27,6 +27,8 @@ resources/tessdata/
 
 # Test output
 test-results/
+# Pictures and reports that the Windows test run collects.
+ci-out/
 playwright-report/
 windows-verification-report.md
 blob-report/

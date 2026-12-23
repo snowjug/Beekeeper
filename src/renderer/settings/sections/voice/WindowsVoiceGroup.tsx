@@ -30,10 +30,7 @@ export function WindowsVoiceGroup() {
 
   return (
     <SettingsGroup title="Windows voices">
-      <SettingRow
-        label="Voice"
-        description="Automatic picks the best English voice that is installed."
-      >
+      <SettingRow label="Voice">
         <SelectField
           label="Voice"
           value={choices.value}
@@ -42,7 +39,7 @@ export function WindowsVoiceGroup() {
           onChange={(uri) => setVoice('ttsVoiceUri', uri)}
         />
       </SettingRow>
-      <SettingRow label="Speaking speed" description="From half speed to double speed.">
+      <SettingRow label="Speaking speed">
         <SliderField
           label="Speaking speed"
           value={voice.ttsRate}
@@ -53,10 +50,7 @@ export function WindowsVoiceGroup() {
           onCommit={(rate) => setVoice('ttsRate', rate)}
         />
       </SettingRow>
-      <SettingRow
-        label="Preview"
-        description="Plays a short sentence with the voice and speed above."
-      >
+      <SettingRow label="Preview">
         <Button
           size="sm"
           icon={preview.speaking ? 'stop' : 'play'}

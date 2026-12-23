@@ -4,10 +4,11 @@ import { Icon, type IconName } from '@renderer/components/Icon';
 export interface FeatureItem {
   icon: IconName;
   title: string;
-  text: ReactNode;
+  /** At most a few words; most titles need none. */
+  text?: ReactNode;
 }
 
-/** A short "how it works" list: round icon, bold title and one line of explanation per item. */
+/** A short "how it works" list: round icon, title and, where the title is not enough, a few words. */
 export function FeatureList({ items }: { items: readonly FeatureItem[] }) {
   return (
     <ul className="divide-y divide-line">
@@ -18,7 +19,9 @@ export function FeatureList({ items }: { items: readonly FeatureItem[] }) {
           </span>
           <div className="min-w-0">
             <p className="text-[14px] leading-5 font-medium text-fg">{item.title}</p>
-            <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">{item.text}</p>
+            {item.text ? (
+              <p className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">{item.text}</p>
+            ) : null}
           </div>
         </li>
       ))}

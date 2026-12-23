@@ -16,7 +16,7 @@ describe('sections', () => {
     expect(sectionMeta('ai').title).toBe('AI (optional)');
   });
 
-  it('has the Memory page between AI and Privacy, with the heading, the sentence and the icon that it is given', () => {
+  it('has the Memory page between AI and Privacy, with the heading and the icon that it is given', () => {
     const ids = SECTIONS.map((section) => section.id);
     expect(ids.indexOf('memory')).toBe(ids.indexOf('ai') + 1);
     expect(ids.indexOf('workflows')).toBe(ids.indexOf('memory') + 1);
@@ -26,33 +26,28 @@ describe('sections', () => {
       id: 'memory',
       label: 'Memory',
       title: 'Memory',
-      description:
-        'What Beekeeper remembers when you ask it to. It stays on this PC and is sealed so that only you, on this PC, can read it.',
       icon: 'note',
     });
     expect(isSettingsPage('memory')).toBe(true);
     expect(parseSection('?section=memory')).toBe('memory');
   });
 
-  it('has the Workflows page after Memory, with the heading, the sentence and the icon that it is given', () => {
+  it('has the Workflows page after Memory, with the heading and the icon that it is given', () => {
     expect(sectionMeta('workflows')).toEqual({
       id: 'workflows',
       label: 'Workflows',
       title: 'Workflows',
-      description:
-        'Steps that you kept from a task. A workflow runs only when you press Run and confirm every step in a window of Windows.',
       icon: 'bolt',
     });
     expect(isSettingsPage('workflows')).toBe(true);
     expect(parseSection('?section=workflows')).toBe('workflows');
   });
 
-  it('has the Hive page after Workflows, with the heading, the sentence and the icon that it is given', () => {
+  it('has the Hive page after Workflows, with the heading and the icon that it is given', () => {
     expect(sectionMeta('hive')).toEqual({
       id: 'hive',
       label: 'Hive',
       title: 'Hive',
-      description: 'What your bees are doing right now, and how the tasks of this session went.',
       icon: 'history',
     });
     expect(isSettingsPage('hive')).toBe(true);

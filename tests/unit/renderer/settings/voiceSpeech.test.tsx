@@ -245,11 +245,16 @@ describe('Voice section: the wake phrase', () => {
     const user = userEvent.setup();
     const { h } = await mount({ model: READY });
     const field = screen.getByRole('textbox', { name: FIELD });
+    const about = screen.getByLabelText(`More about ${WAKE}`);
     await user.click(field);
     await user.tab({ shift: true });
     expect(screen.getByRole('switch', { name: WAKE })).toHaveFocus();
     await user.tab({ shift: true });
+    expect(about).toHaveFocus();
+    await user.tab({ shift: true });
     expect(screen.getByRole('switch', { name: 'Push-to-talk' })).toHaveFocus();
+    await user.tab();
+    expect(about).toHaveFocus();
     await user.tab();
     expect(screen.getByRole('switch', { name: WAKE })).toHaveFocus();
     await user.tab();
@@ -370,7 +375,7 @@ describe('Voice section: recognition engine and toggles', () => {
   it('push-to-talk names the current hotkey and every toggle sends one minimal patch', async () => {
     const user = userEvent.setup();
     const { h } = await mount();
-    expect(screen.getByText(/Hold Ctrl\+Shift\+Space to talk/)).toBeInTheDocument();
+    expect(screen.getByText('Press Ctrl+Shift+Space, then talk.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('switch', { name: 'Push-to-talk' }));
     await user.click(screen.getByRole('switch', { name: 'Sound effects' }));
@@ -494,7 +499,7 @@ describe('Voice section: Windows voices', () => {
     });
     expect(screen.queryByRole('combobox', { name: 'Voice' })).toBeNull();
     expect(screen.queryByRole('button', { name: 'Preview' })).toBeNull();
-    expect(screen.getByText(/Azure voices can only be heard in the assistant/)).toBeInTheDocument();
+    expect(screen.getByText('Azure voices play only in the assistant.')).toBeInTheDocument();
 
     const name = screen.getByRole('textbox', { name: 'Azure voice' });
     await user.clear(name);
