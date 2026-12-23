@@ -664,17 +664,25 @@ function stepRunner(
       ) {
         return;
       }
-      await keepReceipt({
-        undo: planned.undo,
-        before: baseline.value,
-        services: deps.services(),
-        taskId: task.taskId,
-        isPrivate: task.tree.isPrivate,
-        origin,
-        signal: task.signal,
-        rollback: deps.rollback,
-        logger: deps.logger,
-      });
+      // A stop does not wait for a slow reading: what the step changed is kept all the same, when the reading comes.
+      const rollback = deps.rollback;
+      const undo = planned.undo;
+      const kept = baseline.value;
+      await untilStopped(
+        () =>
+          keepReceipt({
+            undo,
+            before: kept,
+            services: deps.services(),
+            taskId: task.taskId,
+            isPrivate: task.tree.isPrivate,
+            origin,
+            signal: task.signal,
+            rollback,
+            logger: deps.logger,
+          }),
+        task.signal,
+      );
     };
     let result: CommandResult;
     if (gate !== null) {
