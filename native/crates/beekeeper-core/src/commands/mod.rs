@@ -5,6 +5,7 @@
 //! The parity test (tests/commands.rs) holds the matchers to the TypeScript engine on thousands of sentences: a matcher
 //! gives the app's slots for the sentences that the app reads as its command, and nothing for any other.
 
+pub mod datetime;
 pub mod info;
 pub mod normalize;
 pub mod productivity;
@@ -16,7 +17,7 @@ pub mod words;
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, NaiveDateTime, TimeDelta, TimeZone};
+use chrono::{DateTime, NaiveDateTime, Offset, TimeDelta, TimeZone};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -38,14 +39,17 @@ impl<Tz: TimeZone> Zone for Tz {
     }
 
     fn epoch_ms(&self, local: NaiveDateTime) -> i64 {
-        // As JavaScript: a time that happens twice is the first one, one that is skipped is after the gap.
-        match self.from_local_datetime(&local).earliest() {
-            Some(instant) => instant.timestamp_millis(),
-            None => self
-                .from_local_datetime(&(local + TimeDelta::hours(1)))
-                .earliest()
-                .map_or(0, |instant| instant.timestamp_millis()),
-        }
+        // As JavaScript: a time that happens twice is the first one, one that is skipped is after the gap. Worked out
+        // from the offsets a day either side, as chrono's `Local` misreads the ends of a change.
+        let offset = |utc: NaiveDateTime| self.offset_from_utc_datetime(&utc).fix();
+        let before = offset(local - TimeDelta::days(1));
+        let after = offset(local + TimeDelta::days(1));
+        let utc = [before, after]
+            .into_iter()
+            .map(|by| local - by)
+            .find(|&utc| utc + offset(utc) == local)
+            .unwrap_or(local - before);
+        utc.and_utc().timestamp_millis()
     }
 }
 
@@ -55,6 +59,8 @@ pub struct Turn {
     pub command_id: Option<String>,
     pub slots: Value,
     pub context: Value,
+    /// When it was made, in milliseconds since the epoch.
+    pub at: i64,
 }
 
 pub struct Context<'a> {

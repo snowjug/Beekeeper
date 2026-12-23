@@ -70,9 +70,7 @@ describe('setting a reminder', () => {
   it('says one-time when the user asked for a repeating reminder', async () => {
     const h = createHarness();
     const result = await execute(h, reminderCommand, 'remind me every day at 9am to take vitamins');
-    expect(statusOf(result.cards[0]).detail).toContain(
-      'I can only set one-time reminders for now.',
-    );
+    expect(statusOf(result.cards[0]).detail).toContain('Once only.');
     expect(h.timers.list()).toHaveLength(1);
     expect(h.timers.list()[0]?.label).toBe('Take vitamins');
   });
@@ -85,7 +83,7 @@ describe('setting a reminder', () => {
   ])('also recognises the repeat in %j', async (phrase) => {
     const h = createHarness();
     const result = await execute(h, reminderCommand, phrase);
-    expect(statusOf(result.cards[0]).detail).toContain('one-time');
+    expect(statusOf(result.cards[0]).detail).toContain('Once only.');
     expect(h.timers.list()[0]?.label).toBe('Water the plants');
   });
 
@@ -277,7 +275,7 @@ describe('listing and cancelling reminders', () => {
       ['reminder', 'Call mom'],
       ['reminder', 'Email john'],
     ]);
-    expect(result.speech).toBe('You have 2 reminders. The next one is at 4:32 PM: Call mom.');
+    expect(result.speech).toBe('You have 2 reminders; the next is at 4:32 PM: Call mom.');
     expect(result.pin).toBe(true);
   });
 

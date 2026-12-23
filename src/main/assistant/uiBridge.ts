@@ -37,6 +37,11 @@ export function createUiBridge(deps: UiBridgeDeps): UiBridge {
     openDashboard() {
       deps.openers.openDashboard();
     },
+    closeSettings() {
+      if (deps.windows.get('settings')?.isVisible() !== true) return false;
+      deps.openers.close('settings');
+      return true;
+    },
     openCircleToSearch() {
       deps.startCircle();
     },

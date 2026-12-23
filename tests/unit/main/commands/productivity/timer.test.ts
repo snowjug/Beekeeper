@@ -170,7 +170,7 @@ describe('listing timers', () => {
       5 * MINUTE,
       10 * MINUTE,
     ]);
-    expect(result.speech).toBe('You have 3 timers running. The next one has 2 minutes left.');
+    expect(result.speech).toBe('You have 3 timers running; the next has 2 minutes left.');
   });
 
   it('only lists timers, not alarms or reminders', async () => {

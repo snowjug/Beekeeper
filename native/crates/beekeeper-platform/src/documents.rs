@@ -1,0 +1,91 @@
+//! The app's saved documents on disk (`JsonStore`): read with a few tries while another program has them, written beside
+//! and renamed over, so that a write cut short leaves the old one.
+
+use std::fs::{self, File};
+use std::io::{ErrorKind, Write};
+use std::path::Path;
+use std::thread::sleep;
+use std::time::Duration;
+
+#[derive(Debug, PartialEq, Eq)]
+pub enum Document {
+    Missing,
+    Text(String),
+    /// It is there and cannot be read now (antivirus or a sync program has it).
+    Unreadable,
+}
+
+pub fn read(path: &Path) -> Document {
+    let mut attempt = 0;
+    loop {
+        match fs::read(path) {
+            Ok(bytes) => {
+                let text = String::from_utf8_lossy(&bytes);
+                return Document::Text(text.trim_start_matches('\u{feff}').to_string());
+            }
+            Err(error)
+                if matches!(error.kind(), ErrorKind::NotFound | ErrorKind::NotADirectory) =>
+            {
+                return Document::Missing;
+            }
+            Err(_) if attempt < 4 => {
+                attempt += 1;
+                sleep(Duration::from_millis(50 * attempt));
+            }
+            Err(_) => return Document::Unreadable,
+        }
+    }
+}
+
+pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
+    if let Some(folder) = path.parent() {
+        fs::create_dir_all(folder)?;
+    }
+    let temporary = path.with_extension("tmp");
+    let mut file = File::create(&temporary)?;
+    file.write_all(text.as_bytes())?;
+    file.sync_all()?;
+    drop(file);
+    let mut attempt = 0;
+    loop {
+        match fs::rename(&temporary, path) {
+            Err(_) if attempt < 5 => {
+                attempt += 1;
+                sleep(Duration::from_millis(20 * attempt));
+            }
+            result => return result,
+        }
+    }
+}
+
+/// Opens a document. One that is missing is first copied from `earlier` (the Electron app's), when that one reads; one
+/// that is not what it should be is put aside as `<name>.corrupt-<now>`, and the app starts fresh.
+pub fn open<T: Default>(
+    path: &Path,
+    earlier: Option<&Path>,
+    now: i64,
+    load: impl Fn(&str) -> Result<T, String>,
+    unreadable: impl FnOnce() -> T,
+) -> T {
+    if read(path) == Document::Missing
+        && let Some(earlier) = earlier
+        && let Document::Text(text) = read(earlier)
+        && load(&text).is_ok()
+        && let Err(error) = write(path, &text)
+    {
+        eprintln!("The Electron app's file could not be copied: {error}");
+    }
+    match read(path) {
+        Document::Missing => T::default(),
+        Document::Unreadable => unreadable(),
+        Document::Text(text) => load(&text).unwrap_or_else(|why| {
+            eprintln!("A file of Beekeeper could not be read and is put aside: {why}");
+            let mut aside = path.as_os_str().to_owned();
+            aside.push(format!(".corrupt-{now}"));
+            if let Err(error) = fs::rename(path, aside) {
+                eprintln!("It could not be put aside: {error}");
+            }
+            T::default()
+        }),
+    }
+}

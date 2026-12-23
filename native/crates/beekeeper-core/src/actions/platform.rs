@@ -42,9 +42,22 @@ pub struct Battery {
     pub minutes_remaining: Option<u32>,
 }
 
+/// Why a JSON request failed (`HttpFailure`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FetchError {
+    Network,
+    Timeout,
+    Status(u16),
+    Json,
+}
+
 pub trait Platform {
     /// Opens an http(s) address in the default browser; false when it could not.
     fn open_url(&self, url: &str) -> bool;
+    /// GETs a JSON document over https; the timeout covers the whole exchange.
+    fn get_json(&self, _url: &str, _timeout_ms: u64) -> Result<serde_json::Value, FetchError> {
+        Err(FetchError::Network)
+    }
     fn volume(&self) -> Result<Volume, SystemError>;
     fn set_volume(&self, percent: u8) -> Result<Volume, SystemError>;
     /// Raising the level also unmutes, as the volume keys do.

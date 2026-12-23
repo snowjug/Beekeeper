@@ -36,7 +36,7 @@ const GOOD = {
     'installer-page-2',
     'installer-icons-installed',
     'installer-desktop',
-    'uninstaller-page-1',
+    'installer-uninstall-1',
   ],
   notes: [],
 };

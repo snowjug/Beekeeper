@@ -1,5 +1,6 @@
 import type { RecordingView } from '@shared/hive/workflowRecording';
 import { Button } from '@renderer/components/Button';
+import { More } from '@renderer/components/More';
 import { pluralize } from '../../lib/format';
 
 export interface RecordingPanelProps {
@@ -22,10 +23,13 @@ export function RecordingPanel({
   if (recording === null) {
     return (
       <div className="flex items-center gap-3">
-        <p className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
-          Or show it: Beekeeper notes the programs that you open and your changes to the volume, the
-          brightness and dark mode, and you check the steps before anything is kept.
-        </p>
+        <div className="min-w-0 flex-1 text-[12px] leading-[18px] text-fg-muted">
+          Or record it: programs, volume, brightness, dark mode.
+          <More about="recording">
+            Beekeeper notes the programs that you open and your changes to the volume, the
+            brightness and dark mode, and you check the steps before anything is kept.
+          </More>
+        </div>
         <Button size="sm" disabled={disabled} onClick={onRecord}>
           Record what you do…
         </Button>

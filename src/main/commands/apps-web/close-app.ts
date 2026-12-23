@@ -30,6 +30,9 @@ const TYPO_TOLERATED_VERBS: ReadonlySet<string> = new Set(['close', 'quit']);
 /** Blunt verbs score lower for unknown names so that a better matching command can win. */
 const BLUNT_VERBS: ReadonlySet<string> = new Set(['kill', 'terminate', 'end', 'exit']);
 const MAX_QUERY_WORDS = 4;
+/** "Open settings" and "open dashboard" show Beekeeper's own window, so closing by these names closes it first. */
+const OWN_WINDOW =
+  /^(?:(?:beekeeper|assistant)\s+)?(?:settings|preferences|dashboard)(?:\s+(?:page|panel))?$/;
 /** What these words stand for is not an app (command 28 and the UI handle them). */
 const NOT_AN_APP: ReadonlySet<string> = new Set([
   'it',
@@ -133,6 +136,14 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
 
   async run({ query, only }, ctx) {
     const { system, confirm } = ctx.services;
+    // A task names the processes it was asked about, so only words of the user's close Beekeeper's own window.
+    if (only === undefined && OWN_WINDOW.test(query) && ctx.services.ui.closeSettings()) {
+      return {
+        cards: [statusCard(ctx, { tone: 'success', icon: 'settings', title: 'Closed settings' })],
+        speech: 'Closed settings.',
+        autoCloseMs: 1500,
+      };
+    }
     const name = displayNameFor(query);
     const checked = only === undefined ? {} : { only };
 

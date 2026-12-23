@@ -398,7 +398,7 @@ function listNotes(query: string | undefined, ctx: RunContext): CommandResult {
       ? `I found ${count(total, 'note')} about ${query}.`
       : total === 1
         ? `You have one note: ${snippet(latest.text, 120)}`
-        : `You have ${total} notes. The latest says: ${snippet(latest.text, 120)}`;
+        : `You have ${total} notes; the latest says: ${snippet(latest.text, 120)}`;
   return { cards: [notesCard(ctx, notes, total, query)], speech, pin: true };
 }
 

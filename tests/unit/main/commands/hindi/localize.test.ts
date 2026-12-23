@@ -119,9 +119,7 @@ describe('time and date', () => {
 describe('weather', () => {
   it('describes the weather now', async () => {
     const { english, hindi } = await converse('मौसम कैसा है');
-    expect(hindi.speech).toBe(
-      'Paris में अभी तापमान 18 डिग्री है और आसमान में कुछ बादल हैं। आज अधिकतम तापमान 21 डिग्री रहेगा।',
-    );
+    expect(hindi.speech).toBe('Paris में अभी तापमान 18 डिग्री है और आसमान में कुछ बादल हैं।');
     const weather = card(hindi, 'weather');
     expect(weather.id).toBe(card(english, 'weather').id);
     expect(weather.place).toBe('Paris, France');
@@ -132,16 +130,16 @@ describe('weather', () => {
 
   it('answers the rain question for tomorrow', async () => {
     const { hindi } = await converse('कल बारिश होगी क्या');
-    expect(hindi.speech).toBe('हाँ, कल Paris में बारिश की संभावना है। संभावना 80 प्रतिशत है।');
+    expect(hindi.speech).toBe('हाँ, कल Paris में बारिश की 80 प्रतिशत संभावना है।');
     expect(card(hindi, 'weather').verdict).toBe('हाँ — कल बारिश की संभावना है (80%)');
   });
 
   it('answers the temperature question and a forecast for a weekday', async () => {
     expect(await speech('कितनी गर्मी है')).toBe(
-      'Paris में अभी 18 डिग्री है, महसूस 17 डिग्री हो रहा है। आज अधिकतम 21 डिग्री और न्यूनतम 12 डिग्री रहेगा।',
+      'Paris में अभी 18 डिग्री है, महसूस 17 डिग्री हो रहा है।',
     );
     expect(await speech('शनिवार को मौसम कैसा रहेगा')).toBe(
-      'शनिवार को Paris में हल्की फुहार पड़ेगी। अधिकतम तापमान 14 डिग्री, न्यूनतम 9 डिग्री और बारिश की संभावना 45 प्रतिशत है।',
+      'शनिवार को Paris में हल्की फुहार पड़ेगी, अधिकतम 14 डिग्री, न्यूनतम 9 डिग्री और बारिश की संभावना 45 प्रतिशत।',
     );
     expect(await speech('कल का तापमान कितना रहेगा')).toBe(
       'कल Paris में अधिकतम तापमान 17 डिग्री और न्यूनतम 11 डिग्री रहेगा।',
@@ -149,9 +147,9 @@ describe('weather', () => {
   });
 
   it.each([
-    [80, 'हाँ, आज Paris में बारिश की संभावना है। संभावना 80 प्रतिशत है।'],
-    [35, 'हो सकता है। Paris में आज बारिश की 35 प्रतिशत संभावना है।'],
-    [15, 'शायद नहीं। Paris में आज बारिश की संभावना सिर्फ़ 15 प्रतिशत है।'],
+    [80, 'हाँ, आज Paris में बारिश की 80 प्रतिशत संभावना है।'],
+    [35, 'हो सकता है, Paris में आज बारिश की 35 प्रतिशत संभावना है।'],
+    [15, 'शायद नहीं, Paris में आज बारिश की संभावना सिर्फ़ 15 प्रतिशत है।'],
     [0, 'नहीं, आज Paris में बारिश की संभावना नहीं है।'],
   ])('rain chance of %d%% today', async (percent, expected) => {
     const base = sampleForecast();
@@ -194,9 +192,7 @@ describe('weather', () => {
     const services = fakes({
       weather: { forecast: () => Promise.reject(new Error('offline')) },
     });
-    expect(await speech('मौसम कैसा है', services)).toBe(
-      'माफ़ कीजिए, कुछ गड़बड़ हो गई। कृपया फिर कोशिश कीजिए।',
-    );
+    expect(await speech('मौसम कैसा है', services)).toBe('माफ़ कीजिए, कुछ गड़बड़ हो गई।');
   });
 });
 
@@ -236,7 +232,7 @@ describe('timers, alarms and reminders', () => {
       timers: timersWith([record(), record({ id: 'timer-2', label: 'Chai' })]),
     });
     expect(await speech('मेरे टाइमर दिखाओ', two)).toBe(
-      'आपके 2 टाइमर चल रहे हैं। अगले टाइमर में 4 मिनट 30 सेकंड बचे हैं।',
+      'आपके 2 टाइमर चल रहे हैं, अगले टाइमर में 4 मिनट 30 सेकंड बचे हैं।',
     );
     const cancelled = await converse('सारे टाइमर रद्द करो', two);
     expect(cancelled.hindi.speech).toBe('सभी 2 टाइमर रद्द कर दिए');
@@ -260,7 +256,7 @@ describe('timers, alarms and reminders', () => {
       ]),
     });
     expect(await speech('मेरे अलार्म दिखाओ', alarms)).toBe(
-      'आपके 2 अलार्म सेट हैं। अगला अलार्म कल सुबह 7:42 बजे के लिए है।',
+      'आपके 2 अलार्म सेट हैं, अगला अलार्म कल सुबह 7:42 बजे के लिए है।',
     );
 
     const soon = NOW.getTime() + 2 * 3_600_000;
@@ -271,7 +267,7 @@ describe('timers, alarms and reminders', () => {
       ]),
     });
     expect(await speech('मेरे रिमाइंडर दिखाओ', reminders)).toBe(
-      'आपके 2 रिमाइंडर हैं। अगला आज शाम 5:42 बजे: दूध लाना।',
+      'आपके 2 रिमाइंडर हैं, अगला आज शाम 5:42 बजे: दूध लाना।',
     );
   });
 
@@ -334,7 +330,7 @@ describe('notes', () => {
   it('lists and searches notes without touching their text', async () => {
     const services = fakes({ notes: notesWith(['दूध लाना है', 'बैंक जाना है']) });
     const listed = await converse('मेरे नोट्स दिखाओ', services);
-    expect(listed.hindi.speech).toBe('आपके पास 2 नोट्स हैं। सबसे नया नोट है: दूध लाना है');
+    expect(listed.hindi.speech).toBe('आपके पास 2 नोट्स हैं, सबसे नया: दूध लाना है');
     expect(card(listed.hindi, 'notes').title).toBe('आपके नोट्स');
     expect(card(listed.hindi, 'notes').copyText).toBe('- दूध लाना है\n- बैंक जाना है');
 
@@ -448,14 +444,14 @@ describe('battery and system information', () => {
       'आपकी बैटरी 80 प्रतिशत है और चार्ज हो रही है।',
     );
     expect(await speech('क्या चार्जिंग हो रही है', charging)).toBe(
-      'हाँ, आपकी बैटरी चार्ज हो रही है। यह 80 प्रतिशत है।',
+      'हाँ, आपकी बैटरी चार्ज हो रही है, 80 प्रतिशत पर।',
     );
     const plugged = battery({ onAc: true });
     expect(await speech('बैटरी कितनी बची है', plugged)).toBe(
       'आपकी बैटरी 80 प्रतिशत है और प्लग इन है।',
     );
     expect(await speech('क्या चार्जिंग हो रही है', plugged)).toBe(
-      'नहीं, पीसी प्लग इन है लेकिन बैटरी चार्ज नहीं हो रही। बैटरी 80 प्रतिशत है।',
+      'नहीं, पीसी प्लग इन है लेकिन बैटरी चार्ज नहीं हो रही, वह 80 प्रतिशत है।',
     );
     expect(await speech('क्या चार्जिंग हो रही है')).toBe(
       'नहीं, आपका पीसी बैटरी पावर पर चल रहा है और बैटरी 62 प्रतिशत है।',
@@ -469,7 +465,7 @@ describe('battery and system information', () => {
       }),
     });
     const { hindi } = await converse('बैटरी कितनी बची है', desktop);
-    expect(hindi.speech).toBe('इस पीसी में बैटरी नहीं है। यह एसी पावर पर चल रहा है।');
+    expect(hindi.speech).toBe('इस पीसी में बैटरी नहीं है।');
     expect(card(hindi, 'battery').copyText).toBe('इस पीसी में बैटरी नहीं है');
   });
 
@@ -483,7 +479,7 @@ describe('battery and system information', () => {
     ['कंप्यूटर कब से चालू है', 'आपका पीसी 3 दिन 4 घंटे 30 मिनट से चालू है।'],
     [
       'सिस्टम की जानकारी दिखाओ',
-      'Windows 11 Pro। सीपीयू 12 प्रतिशत, मेमोरी 50 प्रतिशत इस्तेमाल में, ड्राइव C: पर 119.2 GB खाली। पीसी 3 दिन 4 घंटे 30 मिनट से चालू है।',
+      'सीपीयू 12 प्रतिशत, मेमोरी 50 प्रतिशत, ड्राइव C: पर 119.2 GB खाली।',
     ],
   ])('%s', async (text, expected) => {
     expect(await speech(text)).toBe(expected);
@@ -586,24 +582,20 @@ describe('controlling the PC', () => {
 
   it('asks before shutting down, restarting or sleeping, and keeps the confirmation card', async () => {
     const shutdown = await converse('कंप्यूटर बंद करो');
-    expect(shutdown.hindi.speech).toBe('क्या आपका पीसी बंद कर दूँ? कृपया पुष्टि कीजिए।');
+    expect(shutdown.hindi.speech).toBe('क्या आपका पीसी बंद कर दूँ?');
     const confirm = card(shutdown.hindi, 'confirm');
     expect(confirm.title).toBe('क्या इस पीसी को बंद कर दूँ?');
     expect(confirm.confirmLabel).toBe('बंद करें');
     expect(confirm.confirmId).toBe(card(shutdown.english, 'confirm').confirmId);
     expect(confirm.action).toEqual(card(shutdown.english, 'confirm').action);
 
-    expect(await speech('कंप्यूटर रीस्टार्ट करो')).toBe(
-      'क्या आपका पीसी रीस्टार्ट कर दूँ? कृपया पुष्टि कीजिए।',
-    );
-    expect(await speech('कंप्यूटर को स्लीप में डालो')).toBe(
-      'क्या आपका पीसी स्लीप में डाल दूँ? कृपया पुष्टि कीजिए।',
-    );
+    expect(await speech('कंप्यूटर रीस्टार्ट करो')).toBe('क्या आपका पीसी रीस्टार्ट कर दूँ?');
+    expect(await speech('कंप्यूटर को स्लीप में डालो')).toBe('क्या आपका पीसी स्लीप में डाल दूँ?');
   });
 
   it('asks before emptying the recycle bin', async () => {
     const { hindi } = await converse('रीसायकल बिन खाली करो');
-    expect(hindi.speech).toBe('क्या रीसायकल बिन खाली कर दूँ? इसे वापस नहीं किया जा सकता।');
+    expect(hindi.speech).toBe('क्या रीसायकल बिन हमेशा के लिए खाली कर दूँ?');
     expect(card(hindi, 'confirm').confirmLabel).toBe('रीसायकल बिन खाली करें');
   });
 
@@ -784,8 +776,7 @@ describe('the assistant itself', () => {
     const dictate = await converse('डिक्टेशन शुरू करो');
     expect(card(dictate.hindi, 'status')).toMatchObject({
       title: 'डिक्टेशन',
-      detail:
-        'बोलिए, मैं उसे वहीं टाइप कर दूँगा जहाँ आपका कर्सर है। रोकने के लिए हॉटकी या Esc दबाइए।',
+      detail: 'बोलिए; रोकने के लिए Esc दबाइए।',
     });
   });
 });

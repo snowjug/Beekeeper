@@ -283,6 +283,8 @@ export interface UiBridge {
   ): void;
   /** The dashboard: the settings window on its first page, in full screen (UX-10). */
   openDashboard(): void;
+  /** Closes Beekeeper's settings window (the dashboard too). False when it is not open. */
+  closeSettings(): boolean;
   openCircleToSearch(): void;
   /** Captures the display under the cursor and opens it in Capture Studio. */
   startCapture(source?: 'hotkey' | 'voice' | 'tray' | 'ui'): void;

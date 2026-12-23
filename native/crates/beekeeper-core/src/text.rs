@@ -17,9 +17,14 @@ fn is_hidden(c: char) -> bool {
         )
 }
 
-/// `String.prototype.trim` of JavaScript: it takes the byte order mark too, and not U+0085.
+/// The white space of JavaScript (`\s`): it takes the byte order mark too, and not U+0085.
+pub fn is_js_space(c: char) -> bool {
+    c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}')
+}
+
+/// `String.prototype.trim` of JavaScript.
 pub fn js_trim(text: &str) -> &str {
-    text.trim_matches(|c: char| c == '\u{FEFF}' || (c.is_whitespace() && c != '\u{85}'))
+    text.trim_matches(is_js_space)
 }
 
 pub fn strip_hidden(text: &str) -> String {

@@ -84,6 +84,8 @@ function setup(
     workflowPhrase?: (said: string) => CommandResult | null;
     /** Told when the service changes the saved requests by itself. */
     historyChanged?: () => void;
+    /** Whether the wake word opened the bar for the request. */
+    takeWake?: () => boolean;
     /** Told when the turns of the conversation change (LV-14). */
     conversationChanged?: () => void;
     /** The confirmations that are asked for, in place of the fake ones. */
@@ -133,6 +135,7 @@ function setup(
     ...(options.notify === undefined ? {} : { notify: options.notify }),
     ...(options.memory === undefined ? {} : { memory: options.memory }),
     ...(options.workflowPhrase === undefined ? {} : { workflowPhrase: options.workflowPhrase }),
+    ...(options.takeWake === undefined ? {} : { takeWake: options.takeWake }),
     ...(options.historyChanged === undefined ? {} : { historyChanged: options.historyChanged }),
     ...(options.conversationChanged === undefined
       ? {}
@@ -2164,6 +2167,14 @@ describe('a request for the Queen', () => {
     'read the files from documents/photos',
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price on the D: drive?',
     'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nwhat is the price on the D: drive?',
+    // c-sec 122235 F1: a loop's words in a question are no code.
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price for acme in D:',
+    // c-cor 122900 F1, F2: a pair after "from" or an adjective; "for … in d:" beside a compiler line.
+    'copy from documents/photos',
+    'read from documents/photos',
+    'read the tax documents/photos',
+    'search the web for weather copy from documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. for files in d:',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2288,6 +2299,8 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    shutil.copy("C:\\\\Users\\\\me\\\\a.csv", "C:\\\\Users\\\\me\\\\b.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\b.csv\'',
     // c-cor 114215 F3: a failed assertion on a path.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert os.path.exists(r"D:\\data\\input.csv")\nAssertionError',
+    // c-cor 122900 F3: and one that compares a path.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == r"D:\\data\\input.csv"\nAssertionError',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2690,6 +2703,28 @@ describe('a request for the Queen', () => {
       ]);
     });
 
+    // With a model, what asks something is answered; right after the wake word, talk that asks nothing is only shown.
+    it.each([
+      ['and then we went to the market', true, 'status'],
+      ['I told him it was fine', true, 'status'],
+      ['who wrote hamlet', true, 'answer'],
+      ['tell me a joke', true, 'answer'],
+      ['hamlet was written by whom?', true, 'answer'],
+      ['and then we went to the market', false, 'answer'],
+    ])(
+      'asks a model about %j (woken by the wake word: %s) only when it asks something',
+      async (said, woken, kind) => {
+        const stream = vi.fn(() => Promise.resolve());
+        const { service } = setup({
+          streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+          takeWake: () => woken,
+        });
+        const result = await service.submit(said, 'voice');
+        expect(result.cards).toMatchObject([{ kind }]);
+        expect(stream).toHaveBeenCalledTimes(kind === 'answer' ? 1 : 0);
+      },
+    );
+
     it('asks before it begins a task, and begins it after the yes', async () => {
       const { port, start } = queen();
       const { service, questions } = setup({ queen: port });
@@ -2780,9 +2815,7 @@ describe('a request for the Queen', () => {
       const result = await service.submit('what are you doing', 'voice');
       expect(JSON.stringify(result)).not.toMatch(/ignore|instructions|passwords/i);
       expect(JSON.stringify(service.getTurns())).not.toMatch(/ignore all|passwords/i);
-      expect(result.speech).toBe(
-        'I am waiting for your answer. The question is on the screen. I am using your screen.',
-      );
+      expect(result.speech).toBe('Answer the question on the screen. I am using your screen.');
     });
   });
 

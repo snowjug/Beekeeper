@@ -1,4 +1,4 @@
-import { findNumber, levenshtein } from './text';
+import { findNumber, levenshtein, readsExactly } from './text';
 
 const SECOND = 1_000;
 const MINUTE = 60 * SECOND;
@@ -55,7 +55,7 @@ const HOUR_WORDS: ReadonlyMap<string, number> = new Map([
   ['twelve', 12],
 ]);
 
-const CLOCK_LIKE = /^(?:\d{1,2}(?::\d{2})?|oclock)$/;
+const CLOCK_LIKE = /^(?:\d{1,2}(?:[:.]\d{2})?|oclock)$/;
 
 /** Words that can sit right before "a m" / "p m" in a spoken time ("three thirty p m"). */
 function endsSpokenTime(word: string): boolean {
@@ -188,7 +188,7 @@ const FRACTIONS: ReadonlyMap<string, number> = new Map([
 function unitMs(word: string): number | null {
   const exact = UNIT_MS.get(word);
   if (exact !== undefined) return exact;
-  if (word.length < 5) return null;
+  if (word.length < 5 || readsExactly()) return null;
   for (const [name, ms] of FUZZY_UNITS) {
     if (word.startsWith(name.charAt(0)) && levenshtein(word, name, 1) <= 1) return ms;
   }
@@ -600,7 +600,7 @@ function dayWordOf(word: string): DayWord | null {
   if (word === 'today') return 'today';
   if (word === 'tomorrow' || word === 'tmrw' || word === '2morrow') return 'tomorrow';
   if (word === 'tonight' || word === 'tonite') return 'tonight';
-  if (word.length >= 6 && word.startsWith('to')) {
+  if (word.length >= 6 && word.startsWith('to') && !readsExactly()) {
     if (levenshtein(word, 'tomorrow', 2) <= 2) return 'tomorrow';
     if (levenshtein(word, 'tonight', 1) <= 1) return 'tonight';
   }

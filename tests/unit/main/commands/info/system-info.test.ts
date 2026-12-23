@@ -106,10 +106,7 @@ describe('system info: answers', () => {
     ['cpu', 'CPU usage is 12 percent on your 8-core Intel Core i7-1165G7.'],
     ['disk', 'You have 119.2 GB free on drive C:, out of 475.9 GB.'],
     ['uptime', 'Your PC has been on for 3 days and 4 hours.'],
-    [
-      'overview',
-      'Windows 11 Pro. CPU at 12 percent, memory 50 percent used, 119.2 GB free on drive C:. Up for 3 days and 4 hours.',
-    ],
+    ['overview', 'CPU 12 percent, memory 50 percent, 119.2 GB free on drive C:.'],
   ])('speaks the %s answer', async (focus, speech) => {
     expect((await run(focus)).result.speech).toBe(speech);
   });

@@ -1,0 +1,205 @@
+//! What the app keeps between requests: the timers and notes with their files, the latest requests and the weather that
+//! was fetched; and the clock that fires what is due.
+
+use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
+use std::sync::{Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use beekeeper_core::actions::{Fired, NoteBook, TimerBook, TimerKind, WeatherCache};
+use beekeeper_core::commands::Turn;
+use beekeeper_platform::documents;
+use chrono::Utc;
+use serde_json::{Value, json};
+use tauri::{AppHandle, Manager};
+use tauri_plugin_notification::NotificationExt;
+
+use crate::shell::{self, ASSISTANT};
+
+/// The clock looks at least this often, so that a change of the time or a wake from sleep is soon seen.
+const LOOK: i64 = 30_000;
+/// A wait that took this much longer than asked is a PC that slept: what came due meanwhile is missed.
+const SLEPT: i64 = 60_000;
+
+pub struct Desk {
+    pub weather: Mutex<WeatherCache>,
+    pub timers: Mutex<TimerBook>,
+    pub notes: Mutex<NoteBook>,
+    pub turns: Mutex<Vec<Turn>>,
+    timers_file: PathBuf,
+    notes_file: PathBuf,
+    /// Wakes the clock after a change.
+    clock: Sender<()>,
+    started: i64,
+    ids: AtomicU64,
+}
+
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+fn now() -> i64 {
+    Utc::now().timestamp_millis()
+}
+
+fn load_timers(file: &Path, earlier: Option<&Path>) -> TimerBook {
+    let at = now();
+    documents::open(
+        file,
+        earlier,
+        at,
+        |text| TimerBook::load(text, at),
+        TimerBook::unreadable,
+    )
+}
+
+fn load_notes(file: &Path, earlier: Option<&Path>) -> NoteBook {
+    documents::open(file, earlier, now(), NoteBook::load, NoteBook::unreadable)
+}
+
+fn write(file: &Path, revision: u64, text: &str) -> Option<u64> {
+    match documents::write(file, text) {
+        Ok(()) => Some(revision),
+        Err(error) => {
+            eprintln!("A file of Beekeeper could not be saved: {error}");
+            None
+        }
+    }
+}
+
+impl Desk {
+    /// The books of the app's data folder; the Electron app's are copied there the first time.
+    pub fn open(data: &Path, electron: Option<&Path>) -> (Desk, Receiver<()>) {
+        let timers_file = data.join("timers.json");
+        let notes_file = data.join("notes.json");
+        let earlier = |name: &str| electron.map(|folder| folder.join(name));
+        let (clock, wake) = channel();
+        let desk = Desk {
+            weather: Mutex::default(),
+            timers: Mutex::new(load_timers(&timers_file, earlier("timers.json").as_deref())),
+            notes: Mutex::new(load_notes(&notes_file, earlier("notes.json").as_deref())),
+            turns: Mutex::default(),
+            timers_file,
+            notes_file,
+            clock,
+            started: now(),
+            ids: AtomicU64::new(1),
+        };
+        (desk, wake)
+    }
+
+    /// An id that does not repeat after a restart: timers and notes keep theirs.
+    pub fn new_id(&self) -> String {
+        format!(
+            "r{:x}-{}",
+            self.started,
+            self.ids.fetch_add(1, Ordering::Relaxed)
+        )
+    }
+
+    /// A book that another program held is read again.
+    pub fn reread(&self) {
+        let mut timers = lock(&self.timers);
+        if !timers.readable() {
+            *timers = load_timers(&self.timers_file, None);
+        }
+        drop(timers);
+        let mut notes = lock(&self.notes);
+        if !notes.readable() {
+            *notes = load_notes(&self.notes_file, None);
+        }
+    }
+
+    fn save(&self) {
+        let mut timers = lock(&self.timers);
+        if let Some((revision, text)) = timers.unsaved()
+            && let Some(revision) = write(&self.timers_file, revision, &text)
+        {
+            timers.saved(revision);
+        }
+        drop(timers);
+        let mut notes = lock(&self.notes);
+        if let Some((revision, text)) = notes.unsaved()
+            && let Some(revision) = write(&self.notes_file, revision, &text)
+        {
+            notes.saved(revision);
+        }
+    }
+
+    /// After a request or a button changed a book: it is written, and the clock looks at the new times.
+    pub fn changed(&self) {
+        self.save();
+        let _ = self.clock.send(());
+    }
+
+    pub fn running(&self) -> Value {
+        let running = lock(&self.timers).list(now());
+        Value::Array(running.iter().map(|record| record.to_json()).collect())
+    }
+
+    pub fn cancel(&self, id: &str) -> bool {
+        let cancelled = lock(&self.timers).cancel(id);
+        self.changed();
+        cancelled
+    }
+}
+
+/// A notification, the bar with the finished card and its chime (`timers.onFire` of the app).
+fn tell(app: &AppHandle, fired: Fired) {
+    let title = match fired.record.kind {
+        TimerKind::Timer => "Time's up",
+        TimerKind::Alarm => "Alarm",
+        TimerKind::Reminder => "Reminder",
+    };
+    if let Err(error) = app
+        .notification()
+        .builder()
+        .title(title)
+        .body(&fired.record.label)
+        .show()
+    {
+        eprintln!("The notification could not be shown: {error}");
+    }
+    let event = json!({ "timer": fired.record.to_json(), "missed": fired.missed });
+    shell::on_main(app, move |app| {
+        shell::show(app, "api");
+        shell::send(app, ASSISTANT, "assistant:timerFired", event);
+    });
+}
+
+/// Fires what is due, on a thread of its own, until the app ends.
+pub fn run_clock(app: AppHandle, wake: Receiver<()>) {
+    let spawned = std::thread::Builder::new()
+        .name("clock".into())
+        .spawn(move || {
+            let desk = app.state::<Desk>();
+            // What came due while the app was not running is missed.
+            let mut fired = lock(&desk.timers).start(now());
+            loop {
+                for timer in fired {
+                    tell(&app, timer);
+                }
+                desk.save();
+                let asked = lock(&desk.timers)
+                    .next_due()
+                    .map_or(LOOK, |due| (due - now()).clamp(0, LOOK));
+                let before = now();
+                let wait = Duration::from_millis(u64::try_from(asked).unwrap_or_default());
+                if wake.recv_timeout(wait) == Err(RecvTimeoutError::Disconnected) {
+                    return;
+                }
+                desk.reread();
+                let at = now();
+                let mut timers = lock(&desk.timers);
+                fired = if at - before > asked + SLEPT {
+                    timers.start(at)
+                } else {
+                    timers.fire_due(at)
+                };
+            }
+        });
+    if let Err(error) = spawned {
+        eprintln!("Timers and alarms cannot fire: {error}");
+    }
+}

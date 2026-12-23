@@ -133,7 +133,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
     adjustVolume: vi.fn(() => Promise.resolve({ percent: 50, muted: false })),
     setMuted: vi.fn(() => Promise.resolve({ percent: 40, muted: true })),
     restoreVolume: vi.fn(() => Promise.resolve({ percent: 40, muted: false })),
-    pressMediaKey: vi.fn(() => Promise.resolve()),
+    controlMedia: vi.fn(() => Promise.resolve(true)),
     getBrightness: vi.fn(() => Promise.resolve(60)),
     setBrightness: vi.fn(() => Promise.resolve(60)),
     getBattery: vi.fn(() =>
@@ -153,6 +153,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
 export interface FakeUi {
   openSettings: Mock<UiBridge['openSettings']>;
   openDashboard: Mock<UiBridge['openDashboard']>;
+  closeSettings: Mock<UiBridge['closeSettings']>;
   openCircleToSearch: Mock<UiBridge['openCircleToSearch']>;
   startCapture: Mock<UiBridge['startCapture']>;
   openCaptureStudio: Mock<UiBridge['openCaptureStudio']>;
@@ -225,6 +226,7 @@ export function createFakeServices(
     ui: {
       openSettings: vi.fn(),
       openDashboard: vi.fn(),
+      closeSettings: vi.fn(() => false),
       openCircleToSearch: vi.fn(),
       startCapture: vi.fn(),
       openCaptureStudio: vi.fn(),
