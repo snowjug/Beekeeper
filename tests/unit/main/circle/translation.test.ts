@@ -296,6 +296,20 @@ describe('what is kept from the model', () => {
       [['Please', 'save', 'the', 'corr-'], ['ect'], ['horse']],
       [0, 1],
     ],
+    [
+      'and see the hyphen that stood beside one of them (c-cor 043137 F1)',
+      'a-b',
+      ['This word is pa -', 'b', 'Open'],
+      [['This', 'word', 'is', 'p-'], ['a', '-'], ['b'], ['Open']],
+      [1],
+    ],
+    [
+      'and not count one of them twice for a short value (c-cor 043137 F2)',
+      'a-a',
+      ['This word is px.a-', 'Open'],
+      [['This', 'word', 'is', 'p-'], ['x.a-'], ['Open']],
+      [],
+    ],
   ])(
     'takes the words that a word was put together from %s',
     (_how, secret, pieces, lines, held) => {
