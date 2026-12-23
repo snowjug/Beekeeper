@@ -1,6 +1,7 @@
 import { Resvg } from '@resvg/resvg-js';
 import { describe, expect, it } from 'vitest';
 import { movement, Stitcher, type Frame } from '../../../../../src/main/studio/scroll/stitch';
+import { pageRows, WIDTH as NARROW } from './page';
 
 /** A picture of `svg` as Windows gives one: BGRA rows, top first. */
 function render(width: number, height: number, body: string): Frame {
@@ -155,6 +156,39 @@ describe('how the content moved between two frames', () => {
     for (let at = 0; at < next.data.length; at += 4)
       next.data[at] = Math.min(255, next.data[at]! + ((at / 4) % 3));
     expect(movement(screenshot(0), next)).toMatchObject({ offset: 96 });
+  });
+});
+
+describe('what only looks like a scroll bar or a page that stood still', () => {
+  it('keeps marks at the right edge that are not a scroll bar', () => {
+    const page = pageRows(1000);
+    for (let y = 0; y < 1000; y += 1) {
+      for (let x = NARROW - 40; x < NARROW; x += 1) {
+        // A badge every 300 rows: one leaves the top of the window as the next comes in at its bottom.
+        const badge = x >= NARROW - 32 && x < NARROW - 8 && y % 300 >= 50 && y % 300 < 66;
+        page.writeUInt32LE(badge ? 0xff202020 : 0xffffffff, (y * NARROW + x) * 4);
+      }
+    }
+    const view = (at: number): Frame => ({
+      width: NARROW,
+      height: 300,
+      data: Buffer.from(page.subarray(at * NARROW * 4, (at + 300) * NARROW * 4)),
+    });
+    const stitcher = new Stitcher(view(0));
+    expect(stitcher.add(view(100), 100)).toEqual({ status: 'moved', offset: 100 });
+    expect(stitcher.result().data.readUInt32LE((350 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
+  });
+
+  it('sees the page move above a footer that fills most of the window', () => {
+    const page = pageRows(1000);
+    const footer = pageRows(340);
+    const view = (at: number): Frame => {
+      const data = Buffer.alloc(NARROW * 400 * 4);
+      page.copy(data, 0, at * NARROW * 4, (at + 60) * NARROW * 4);
+      footer.copy(data, 60 * NARROW * 4);
+      return { width: NARROW, height: 400, data };
+    };
+    expect(movement(view(0), view(20), 20)).toMatchObject({ offset: 20, bottom: 340 });
   });
 });
 
@@ -323,13 +357,15 @@ describe('the long picture', () => {
     expect(rows(result, VIEW.top + content, result.height).equals(rows(banner, 0, 260))).toBe(true);
   });
 
-  it('leaves the scroll bar out of what is added, though its thumb is small and goes slowly', () => {
-    // As Edge draws it at the right of a long page of short lines: a small thumb that goes a sixth as far as the page.
+  it('leaves the scroll bar out of what is added, also where the rows compared miss its thumb', () => {
+    // As a browser draws it at the right of a page of short lines: a thumb as long as the window is of the page, which
+    // goes down by that share of what the page goes up. A long step can leave only where it was among the rows compared.
+    const share = 0.178;
     const frame = (at: number): Frame => {
       const shown = screenshot(at, { header: true, footer: true });
-      const thumb = VIEW.top + 6 + Math.round(at * 0.155);
+      const thumb = VIEW.top + 6 + Math.round(at * share);
       for (let y = VIEW.top; y < VIEW.height - VIEW.bottom; y += 1) {
-        const value = y >= thumb && y < thumb + 30 ? 0x8b : 0xfc;
+        const value = y >= thumb && y < thumb + 68 ? 0x8b : 0xfc;
         shown.data.fill(
           Buffer.from([value, value, value, 0xff]),
           (y * WIDTH + WIDTH - 12) * 4,
@@ -339,9 +375,9 @@ describe('the long picture', () => {
       return shown;
     };
     const stitcher = new Stitcher(frame(0));
-    for (let at = 200; at <= 1400; at += 200) stitcher.add(frame(at), 200);
+    for (let at = 240; at <= 1200; at += 240) stitcher.add(frame(at), 240);
     const result = stitcher.result();
-    expect(result.height).toBe(VIEW.height + 1400);
+    expect(result.height).toBe(VIEW.height + 1200);
     const thumbRows = Array.from({ length: result.height }, (_, y) => y).filter(
       (y) => result.data[(y * WIDTH + WIDTH - 8) * 4] === 0x8b,
     );

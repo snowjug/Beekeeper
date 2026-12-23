@@ -374,10 +374,15 @@ export class AssistantController {
     this.store.getState().setVisible(false);
   }
 
-  /** A bar that the wake word opened heard no request: it goes away again without a word, unless it holds something. */
+  /** A bar that the wake word opened heard no request: it goes away again without a word, unless it holds something or the user went on to another view (History). */
   dismissUnheard(): void {
     const state = this.store.getState();
-    const holds = state.pinned || state.pending || state.input !== '' || state.cards.length > 0;
+    const holds =
+      state.pinned ||
+      state.pending ||
+      state.view !== 'home' ||
+      state.input !== '' ||
+      state.cards.length > 0;
     if (!holds) void this.close('auto').catch(() => undefined);
   }
 

@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
+import { physicalBounds } from '../../../../../src/main/capture/screen';
 import type { ProbedWindow } from '../../../../../src/main/hive/drive/windows';
-import { leavesProtectedOut, physicalArea } from '../../../../../src/main/studio/scroll/electron';
+import { leavesProtectedOut } from '../../../../../src/main/studio/scroll/electron';
 import { bindMouse, wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
 import {
   createScrollCapture,
@@ -223,11 +224,11 @@ describe('scroll capture on this PC', () => {
   });
 
   it('measures a display scaled unlike the primary one by its own scale', () => {
-    // A 150 % display to the right of a 100 % primary one: Windows places its corner.
-    toScreenPoint.mockReturnValue({ x: 1920, y: 0 });
-    const display = { workArea: { x: 1920, y: 0, width: 1280, height: 680 }, scaleFactor: 1.5 };
-    expect(physicalArea(display)).toEqual({ x: 1920, y: 0, width: 1920, height: 1020 });
-    expect(toScreenPoint).toHaveBeenCalledWith({ x: 1920, y: 0 });
+    // A 150 % display left of a 100 % primary one: Windows places its corner.
+    toScreenPoint.mockReturnValue({ x: -1920, y: 0 });
+    const workArea = { x: -1280, y: 0, width: 1280, height: 680 };
+    expect(physicalBounds(workArea, 1.5)).toEqual({ x: -1920, y: 0, width: 1920, height: 1020 });
+    expect(toScreenPoint).toHaveBeenCalledWith({ x: -1280, y: 0 });
   });
 
   it('shows its mark only where Windows leaves it out of pictures', () => {

@@ -32,8 +32,20 @@ describe('isNotSpeech', () => {
     'open notepad (the editor)',
     'मौसम कैसा है',
     'thank you',
+    'open amara.org',
+    'what is amara.org',
+    'यूट्यूब पर सब्सक्राइब कैसे करें',
   ])('takes %j for speech', (text) => {
     expect(isNotSpeech(text)).toBe(false);
+  });
+
+  it.each([
+    'Amara.org',
+    'by the Amara.org community',
+    'चैनल को सब्सक्राइब करें',
+    'कृपया हमारे चैनल को लाइक, शेयर और सब्सक्राइब करें। धन्यवाद',
+  ])('takes the line of credits %j for no speech', (text) => {
+    expect(isNotSpeech(text)).toBe(true);
   });
 });
 

@@ -1641,6 +1641,8 @@ describe('a request for the Queen', () => {
     // c-adv 131949 F1.
     'copy files from the tax documents/photos',
     'read all of documents/photos',
+    // c-sec 141035.
+    'read only the documents/photos about acquisition-917',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2195,6 +2197,12 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main for files in d: what is the acquisition-917 price?',
     'look through documents/photos',
     'search in documents/photos for the payslip',
+    // c-sec 141035: words before the folder's own.
+    'search the web for weather read only the documents/photos about acquisition-917',
+    'read only the documents/photos about acquisition-917',
+    'read just my documents/photos',
+    'read the report about the acquisition in documents/photos',
+    'copy the files for tax season and the receipts from documents/photos',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2354,6 +2362,8 @@ describe('a request for the Queen', () => {
     // c-adv 131949 F4: open-source software is no folder to open.
     'search google for open source desktop/mobile apps',
     'search google for open source desktop/web frameworks',
+    'search google for read about desktop/web',
+    'search google for new features to share in desktop/mobile apps',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
@@ -2753,6 +2763,16 @@ describe('a request for the Queen', () => {
         expect(stream).toHaveBeenCalledTimes(kind === 'answer' ? 1 : 0);
       },
     );
+
+    // What the bar asks before it takes a spoken answer such as "Subscribe" for noise.
+    it('says that an answer is awaited while a command has asked for one', async () => {
+      const { service } = setup();
+      expect(service.awaitsAnswer()).toBe(false);
+      await service.submit('take a note', 'voice');
+      expect(service.awaitsAnswer()).toBe(true);
+      await service.submit('buy milk', 'voice');
+      expect(service.awaitsAnswer()).toBe(false);
+    });
 
     it('asks before it begins a task, and begins it after the yes', async () => {
       const { port, start } = queen();

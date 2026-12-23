@@ -50,7 +50,7 @@ import { withIdleRelease } from './capture/ocrIdle';
 import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
-import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
+import { captureDisplay, loadScreenGrabber, nativeSize, physicalBounds } from './capture/screen';
 import { captureExcluding } from './capture/exclude';
 import { createCircleActions } from './circle/actions';
 import { CircleService } from './circle/service';
@@ -430,7 +430,7 @@ export function bootstrap(mainDir: string): AppContext {
             programsOf,
           ),
       },
-      () => screen.dipToScreenRect(null, display.bounds),
+      () => physicalBounds(display.bounds, display.scaleFactor),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
     );
   const captureWithoutOverlays = async (

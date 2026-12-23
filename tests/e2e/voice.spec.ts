@@ -42,11 +42,13 @@ test.describe('offline voice', () => {
     }
   });
 
-  // Speech that the wake word's grammar alone wrote as "hey beekeeper" more often than not when it was measured with the model of the app.
-  test('what only sounds like "Hey Beekeeper" does not wake the assistant', async () => {
+  // Speech that the wake word's grammar alone wrote as "hey beekeeper" more often than not when it was measured with the model of the app, then, after half a
+  // minute of silence, the phrase itself. The recognizer hears the sound in order, so the phrase can only wake the bar after the others were heard.
+  test('what only sounds like "Hey Beekeeper" does not wake the assistant, and the phrase after it does', async () => {
+    const decoys = 'hey bookkeeper | they be keeping it | hey bigger | hey speaker';
     const launched = await launchApp({
       model: true,
-      fakeMic: speechWav('hey bookkeeper | they be keeping it | hey bigger | hey speaker', LEAD_MS),
+      fakeMic: speechWav(`${decoys}${' |'.repeat(17)} hey beekeeper`, LEAD_MS),
       settings: { voice: { ttsEnabled: false, earcons: false, wakeWord: true } },
     });
     try {
@@ -65,11 +67,16 @@ test.describe('offline voice', () => {
           return { wake: ctx.wake.status.state, bar: ctx.assistant.isVisible() };
         });
       await expect.poll(async () => (await look()).wake, { timeout: 90_000 }).toBe('armed');
-      // The words and pauses take some 12 seconds from the moment the microphone opens; a wake would follow its words at once.
-      for (let waited = 0; waited < 25_000; waited += 500) {
-        expect((await look()).bar, `the bar opened after ${waited} ms`).toBe(false);
+      // The decoys end some 12 seconds after the microphone opens and the phrase comes some 30 seconds later: a wake in the first 30 seconds is one of theirs,
+      // however long the model took to load.
+      for (let waited = 0; waited < 30_000; waited += 500) {
+        const now = await look();
+        expect(now.bar, `the bar opened after ${waited} ms`).toBe(false);
+        expect(now.wake).toBe('armed');
         await sleep(500);
       }
+      // Without this, a recognizer that heard nothing at all would pass.
+      await expect.poll(async () => (await look()).bar, { timeout: 60_000 }).toBe(true);
     } finally {
       await launched.close();
     }

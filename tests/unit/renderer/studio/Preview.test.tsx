@@ -137,6 +137,30 @@ describe('the edges of the preview', () => {
     expect(right).toHaveAttribute('aria-valuetext', '1810 × 1080');
   });
 
+  it('give an export the last box that the arrow keys asked for', async () => {
+    const studio = await renderStudio();
+    const first = gate();
+    const second = gate();
+    const last = new Uint8Array([2]);
+    studio.flatten
+      .mockImplementationOnce(() => first.promise.then(() => EDITED_BYTES))
+      .mockImplementationOnce(() => second.promise.then(() => last));
+    const right = screen.getByRole('slider', { name: 'Right edge' });
+    act(() => void fireEvent.keyDown(right, { key: 'ArrowLeft' }));
+    act(() => void fireEvent.keyDown(right, { key: 'ArrowLeft' }));
+    const copying = studio.controller.copy();
+    await act(async () => {
+      first.open();
+      await first.promise;
+    });
+    expect(studio.inputsOf('studio:copy')).toEqual([]);
+    await act(async () => {
+      second.open();
+      await copying;
+    });
+    expect(studio.inputsOf('studio:copy')).toEqual([{ sessionId: 'session-1', png: last }]);
+  });
+
   it('give an export that comes while the picture is cut the cut picture', async () => {
     const studio = await renderStudio();
     const made = gate();
