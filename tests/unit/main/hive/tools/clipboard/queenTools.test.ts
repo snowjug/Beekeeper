@@ -2,7 +2,7 @@
  * The tools of the Queen for what was copied (TO-04, TO-05, TO-18), through the Queen as the app puts her together: the real tool runner and Guardian gate, the services that `createHiveTools` makes, and a
  * PC that is a clipboard, a window and a model that rewrites. What is copied must reach no model that plans, no question and no log.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { pasteRules } from '@main/hive/tools/clipboard/pasteRules';
@@ -380,6 +380,50 @@ describe('the clipboard tools of the Queen', () => {
       expect(world.told()[0]).toContain('The private session ended');
     },
   );
+
+  it.each([
+    ['in its first private session', false, false],
+    ['after an earlier, unrelated session', true, false],
+    ['whose session then ends', true, true],
+  ])(
+    'a task that turns private %s: its session alone is held against it (c-adv 034159 F3)',
+    async (_when, earlier, ends) => {
+      const world = await pc([
+        turn('ask_user', { question: 'What should I proofread?' }, 'q1'),
+        turn('rewrite_clipboard', { action: 'proofread' }, 'c1'),
+        last,
+      ]);
+      world.queen.port.start('help me proofread');
+      await vi.waitFor(() => expect(world.queen.manager.current()?.questionId).toBeDefined());
+      const view = world.queen.manager.current();
+      if (earlier) {
+        world.privateSession(true);
+        world.privateSession(false);
+      }
+      world.privateSession(true);
+      if (ends) world.approvals.onAsk = () => world.privateSession(false);
+      world.queen.manager.answer(view?.id ?? '', view?.questionId ?? 0, 'what I copied');
+      await world.queen.manager.idle();
+      expect(world.clipboard.writes).toEqual(ends ? [] : ['REWRITTEN words']);
+    },
+  );
+
+  it('stops at once while the module of the clipboard is still loading (c-adv 034159 F2)', async () => {
+    const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last]);
+    let looked = (): void => undefined;
+    const looking = new Promise<void>((resolve) => {
+      looked = resolve;
+    });
+    (world.clipboard as ClipboardProbe).ready = () => {
+      looked();
+      return new Promise<void>(() => undefined);
+    };
+    world.queen.port.start('tidy up what I copied');
+    await looking;
+    world.stop.trigger('esc');
+    await world.queen.manager.idle();
+    expect(world.clipboard.writes).toEqual([]);
+  });
 
   it('is offered only while its switch is on', async () => {
     const world = await pc([last], {
