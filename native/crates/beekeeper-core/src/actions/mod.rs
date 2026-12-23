@@ -124,14 +124,42 @@ impl Run<'_> {
     }
 }
 
-/// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand`): everything but looking
-/// something up and stopping.
+/// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the
+/// action catalog): everything but looking something up, stopping and the ways out of a mode.
 pub fn changes(id: &str, slots: &Value) -> bool {
     let action = slots.get("action").and_then(Value::as_str);
     match id {
-        "datetime" | "weather" | "battery" | "stop" => false,
+        "weather"
+        | "define"
+        | "calculate"
+        | "convert"
+        | "datetime"
+        | "briefing"
+        | "battery"
+        | "system-info"
+        | "search-files"
+        | "suggest-organization"
+        | "find-duplicates"
+        | "summarize-document"
+        | "clipboard-writing"
+        | "search-everything"
+        | "circle-to-search"
+        | "stop"
+        | "settings-and-help"
+        | "repeat"
+        | "task-status" => false,
         "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
         "volume" | "brightness" => action != Some("get"),
+        "workspace" => !matches!(action, Some("list" | "show" | "delete")),
+        "focus" => match action {
+            Some("start") => slots["doNotDisturb"] != true,
+            other => !matches!(other, Some("end" | "status")),
+        },
+        "clipboard-history" => !matches!(action, Some("list" | "delete" | "clear")),
+        "routines" => match action {
+            Some("start") => slots["durationMs"].is_number(),
+            other => !matches!(other, Some("show" | "wrap" | "end")),
+        },
         _ => true,
     }
 }
