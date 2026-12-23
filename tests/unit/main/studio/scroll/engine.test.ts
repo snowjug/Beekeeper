@@ -21,9 +21,9 @@ function document(rows: number): Buffer {
     return (mixed ^ (mixed >>> 16)) >>> 24;
   };
   for (let y = 0; y < rows; y += 1) {
-    for (let x = 0; x < WIDTH; x += 1) {
-      const value = mix(y * 4096 + (x >> 3) + 1);
-      data.fill(value, (y * WIDTH + x) * 4, (y * WIDTH + x) * 4 + 3);
+    for (let x = 0; x < WIDTH; x += 8) {
+      const at = (y * WIDTH + x) * 4;
+      data.fill(mix(y * 4096 + (x >> 3) + 1), at, at + 8 * 4);
     }
   }
   return data;
@@ -166,10 +166,18 @@ describe('scroll capture', () => {
     expect(result).toMatchObject({ end: 'lost', scrolled: 0 });
   });
 
-  it('ends a page without end at its limit', async () => {
-    const fake = fakeWindow({ rows: 60_000, perNotch: 100 });
-    const result = await scrollAndStitch(fake.ports, request());
-    expect(result.end).toBe('limit');
-    expect(result.frame.height).toBeLessThanOrEqual(SCROLL_LIMITS.height + HEIGHT);
-  });
+  it('ends a page without end after so many steps, or so many rows', async () => {
+    const steps = await scrollAndStitch(
+      fakeWindow({ rows: 10_000, perNotch: 100 }).ports,
+      request(),
+    );
+    expect(steps).toMatchObject({ end: 'limit', scrolled: SCROLL_LIMITS.steps * 100 });
+    const rows = await scrollAndStitch(
+      fakeWindow({ rows: 25_000, perNotch: 260 }).ports,
+      request(),
+    );
+    expect(rows.end).toBe('limit');
+    expect(rows.frame.height).toBeGreaterThanOrEqual(SCROLL_LIMITS.height);
+    expect(rows.frame.height).toBeLessThan(SCROLL_LIMITS.height + HEIGHT);
+  }, 30_000);
 });
