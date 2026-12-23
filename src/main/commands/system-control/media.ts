@@ -1,4 +1,4 @@
-import type { MediaAction } from '../../system/types';
+import type { MediaAction, MediaOutcome } from '../../system/types';
 import { failureResult, statusCard } from '../apps-web/cards';
 import { defineCommand } from '../types';
 
@@ -37,16 +37,23 @@ export const mediaCommand = defineCommand<Slots>({
   },
 
   async run({ action }, ctx) {
-    let done: boolean;
+    let outcome: MediaOutcome;
     try {
-      done = await ctx.services.system.controlMedia(action, ctx.signal);
+      outcome = await ctx.services.system.controlMedia(action, ctx.signal);
     } catch (error) {
       return failureResult(ctx, 'do that', error);
     }
-    const card = done
-      ? statusCard(ctx, { tone: 'success', icon: 'check', title: TITLES[action] })
-      : statusCard(ctx, { tone: 'neutral', icon: 'youtube', title: 'Nothing is playing' });
     // Nothing is said: it would talk over what plays.
-    return { cards: [card], autoCloseMs: done ? 1000 : 2500 };
+    if (outcome === 'done') {
+      const card = statusCard(ctx, { tone: 'success', icon: 'check', title: TITLES[action] });
+      return { cards: [card], autoCloseMs: 1000 };
+    }
+    const nothing = outcome === 'nothing';
+    const card = statusCard(ctx, {
+      tone: nothing ? 'neutral' : 'warning',
+      icon: 'youtube',
+      title: nothing ? 'Nothing is playing' : 'The player did not take it',
+    });
+    return { cards: [card], autoCloseMs: 2500, ...(nothing ? {} : { failed: true }) };
   },
 });

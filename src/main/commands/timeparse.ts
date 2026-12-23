@@ -303,20 +303,26 @@ export interface DurationMatch {
   end: number;
 }
 
+/** Words that may stand between two parts of one length, as it is said. */
+const BETWEEN_PARTS: ReadonlySet<string> = new Set(['and', 'uh', 'um', 'er', 'erm', 'hmm']);
+
+/** A unit that was heard a letter or two off ("minuses", "secants"): the number before it began a length that was not understood. */
+function nearUnit(word: string): boolean {
+  if (word.length < 4 || unitMs(word) !== null) return false;
+  return FUZZY_UNITS.some(([name]) => {
+    const distance = levenshtein(word, name, 2);
+    return distance <= 1 || (distance === 2 && word.charAt(0) === name.charAt(0));
+  });
+}
+
 /**
- * Whether a length of time starts in the middle of one that was not understood: a number with a word that is no unit, then
- * "and" ("5 minuses and 30 seconds"), stands before it.
+ * Whether a length of time starts in the middle of one that was not understood ("5 minuses 30 seconds", "5 minuses uh and 30
+ * seconds"): a number with a unit that was heard off stands just before it.
  */
 function cutShort(words: readonly string[], index: number): boolean {
-  const word = wordAt(words, index - 2);
-  return (
-    wordAt(words, index - 1) === 'and' &&
-    word !== 'am' &&
-    word !== 'pm' &&
-    unitMs(word) === null &&
-    numberAt(words, index - 2) === null &&
-    numberAt(words, index - 3) !== null
-  );
+  let at = index - 1;
+  while (BETWEEN_PARTS.has(wordAt(words, at))) at -= 1;
+  return nearUnit(wordAt(words, at)) && numberAt(words, at - 1) !== null;
 }
 
 /**
