@@ -373,70 +373,80 @@ describe('a private session', () => {
     expect(world.texts()).toEqual(['copied after']);
   });
 
-  it('records nothing of a copy that a busy program gives late, after the private session that it was asked in (c-wire 221541 F1)', async () => {
-    const world = historyWorld();
-    await world.baseline();
-    world.flags.private = true;
-    world.history.refresh();
-    const window = (id: string, pid: number, app: string): ProbedWindow => ({
-      id,
-      pid,
-      app,
-      title: app,
-      titleCut: false,
-      bounds: { x: 0, y: 0, width: 800, height: 600 },
-      own: false,
-    });
-    const word = window('7', 300, 'winword.exe');
-    const transfer = createClipboardTransfer({
-      probe: world.clipboard,
-      text: world.clipboard,
-      history: world.history,
-      selfPid: SELF_PID,
-      windows: {
-        visible: () => Promise.resolve([word, window('2', 100, 'notepad.exe')]),
-        activate: () => Promise.resolve(true),
-        foregroundNow: () => word,
-        classOf: () => 'X',
-        blocksInput: () => false,
-      },
-      pasteKeys: () => Promise.resolve({ status: 'ok' }),
-      // The program is busy: it takes the keys now and answers much later.
-      copyKeys: (guard) =>
-        Promise.resolve(guard() ? { status: 'ok' } : { status: 'failed', reason: 'interrupted' }),
-      sleep: () => Promise.resolve(),
-      now: () => world.clock.now,
-      programsOfName: () => [],
-      mayPaste: () => ({ allowed: true, warnings: [] }),
-      enabled: () => true,
-      isPrivate: () => world.flags.private,
-      audit: () => true,
-    });
-    const asked = { kind: 'selection', from: 'winword' } as const;
-    expect(await transfer.prepare('notepad', asked, new AbortController().signal)).toMatchObject({
-      reason: 'nothing-selected',
-    });
-    world.flags.private = false;
-    transfer.endPrivateSession();
-    world.history.refresh();
-    world.clock.now += 5_250;
-    await world.history.poll();
-    // Another program copies: it is kept as always.
-    await world.copyAndPoll('from the browser', chrome);
-    // A program that cannot be told (one that has closed) is left out too.
-    await world.copyAndPoll('from no program that can be told', null);
-    world.clock.now += 60_000;
-    // Another window of the program, and another copy of the same process, stand for nothing that is owed (c-sec 231540 F1).
-    await world.copyAndPoll('from another Word', { pid: 301, app: word.app });
-    await world.copyAndPoll('something else by this Word', { pid: word.pid, app: word.app });
-    await world.copyAndPoll('selected in private', { pid: word.pid, app: word.app });
-    expect(world.texts()).toEqual(['from the browser']);
-    expect(world.clipboard.reads).toBe(1);
-    // Ten minutes after the keys, what the program copies is kept again.
-    world.clock.now += 10 * 60_000;
-    await world.copyAndPoll('copied afterwards', { pid: word.pid, app: word.app });
-    expect(world.texts()).toEqual(['copied afterwards', 'from the browser']);
-  });
+  it.each([
+    ['gives nothing at first', null, { ok: false, reason: 'nothing-selected' }],
+    ['writes something else of its own first', 'something unrelated', { ok: true }],
+  ])(
+    'records nothing of a copy that a busy program gives late, after the private session that it was asked in, when it %s (c-wire 221541 F1, c-sec 000927 F1)',
+    async (_what, unrelated, answer) => {
+      const world = historyWorld();
+      await world.baseline();
+      world.flags.private = true;
+      world.history.refresh();
+      const window = (id: string, pid: number, app: string): ProbedWindow => ({
+        id,
+        pid,
+        app,
+        title: app,
+        titleCut: false,
+        bounds: { x: 0, y: 0, width: 800, height: 600 },
+        own: false,
+      });
+      const word = window('7', 300, 'winword.exe');
+      const transfer = createClipboardTransfer({
+        probe: world.clipboard,
+        text: world.clipboard,
+        history: world.history,
+        selfPid: SELF_PID,
+        windows: {
+          visible: () => Promise.resolve([word, window('2', 100, 'notepad.exe')]),
+          activate: () => Promise.resolve(true),
+          foregroundNow: () => word,
+          classOf: () => 'X',
+          blocksInput: () => false,
+        },
+        pasteKeys: () => Promise.resolve({ status: 'ok' }),
+        // The program is busy: it takes the keys now and answers much later.
+        copyKeys: (guard) => {
+          if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' });
+          if (unrelated !== null) world.clipboard.copy(unrelated, { pid: 300, app: word.app });
+          return Promise.resolve({ status: 'ok' });
+        },
+        sleep: () => Promise.resolve(),
+        now: () => world.clock.now,
+        programsOfName: () => [],
+        mayPaste: () => ({ allowed: true, warnings: [] }),
+        enabled: () => true,
+        isPrivate: () => world.flags.private,
+        audit: () => true,
+      });
+      const asked = { kind: 'selection', from: 'winword' } as const;
+      expect(await transfer.prepare('notepad', asked, new AbortController().signal)).toMatchObject(
+        answer,
+      );
+      world.flags.private = false;
+      transfer.endPrivateSession();
+      world.history.refresh();
+      world.clock.now += 5_250;
+      await world.history.poll();
+      const reads = world.clipboard.reads;
+      // Another program copies: it is kept as always.
+      await world.copyAndPoll('from the browser', chrome);
+      // A program that cannot be told (one that has closed) is left out too.
+      await world.copyAndPoll('from no program that can be told', null);
+      world.clock.now += 60_000;
+      // Another window of the program, and another copy of the same process, stand for nothing that is owed (c-sec 231540 F1).
+      await world.copyAndPoll('from another Word', { pid: 301, app: word.app });
+      await world.copyAndPoll('something else by this Word', { pid: word.pid, app: word.app });
+      await world.copyAndPoll('selected in private', { pid: word.pid, app: word.app });
+      expect(world.texts()).toEqual(['from the browser']);
+      expect(world.clipboard.reads - reads).toBe(1);
+      // Ten minutes after the keys, what the program copies is kept again.
+      world.clock.now += 10 * 60_000;
+      await world.copyAndPoll('copied afterwards', { pid: word.pid, app: word.app });
+      expect(world.texts()).toEqual(['copied afterwards', 'from the browser']);
+    },
+  );
 
   it('weighs a copy that lands while the maker of another is asked at the next look (c-cor 230751 F1)', async () => {
     const world = historyWorld();

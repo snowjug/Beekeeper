@@ -551,18 +551,20 @@ describe('pasting what is selected in one app into another (TO-18)', () => {
       expect(wordless(world.notes)).toBe(true);
     });
 
-    it('owes the copy of the window until its own process gives it, not another of the program (c-sec 231540 F1)', async () => {
-      for (const [copiedBy, owed] of [
-        [{ pid: 999, app: 'winword.exe' }, [WORD.pid]],
-        [null, []],
+    it('keeps owing the copy of a private request whoever gives one, and settles a plain one by the window (c-sec 231540 F1, 000927 F1)', async () => {
+      for (const [privately, copiedBy, owed] of [
+        [true, { pid: 999, app: 'winword.exe' }, [WORD.pid]],
+        [true, null, [WORD.pid]],
+        [false, null, []],
       ] as const) {
         const { world, transfer } = pc();
         world.windows = [WORD, NOTEPAD];
-        world.private = true;
+        world.private = privately;
         world.copiedBy = copiedBy;
         expect(await transfer.prepare('notepad', selection('word'), signal)).toMatchObject({
           ok: true,
         });
+        world.private = true;
         end(world, transfer);
         expect(world.disowned).toEqual(owed);
       }
