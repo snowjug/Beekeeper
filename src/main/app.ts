@@ -1196,10 +1196,8 @@ export function bootstrap(mainDir: string): AppContext {
     trends: doctorTrends,
     logger,
   });
-  // What a check of the Doctor page finds after a private session began is shown to no page that asks later.
-  privateSession.onChange((on) => {
-    if (on) doctorPage.letGo();
-  });
+  // What a check of the Doctor page found is shown to no page that asks after a private session began or ended: a check made during one is not kept after it.
+  privateSession.onChange(() => doctorPage.letGo());
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
   // times of the notices are kept, sealed. Nothing is looked at in a private session, while Guardian says Never for what runs on this PC, or while the session is locked.
   const doctorNotices = createNoticeStore({
