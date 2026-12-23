@@ -31,8 +31,9 @@ command takes are searched on the web; spoken ones show the words with a Search 
 | Time and date, battery, volume, brightness, lock, stop       | done                                  |
 | Weather                                                      | done                                  |
 | Timers, alarms, reminders, notes                             | done (copied from the Electron app)   |
-| Web search, YouTube, websites                                | answered; their matchers are next     |
-| Open and close apps                                          | read, answered "Not in this version"  |
+| Web search, YouTube, websites                                | done                                  |
+| Open apps                                                    | done                                  |
+| Close apps                                                   | read, answered "Not in this version"  |
 | Screenshot                                                   | step 3                                |
 | Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
 

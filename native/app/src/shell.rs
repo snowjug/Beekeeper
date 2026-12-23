@@ -5,6 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use beekeeper_core::actions::Platform;
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
@@ -398,9 +399,14 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);
+    let platform = app.clone();
     let warm_up = std::thread::Builder::new()
         .name("warm-up".into())
-        .spawn(commands::warm_up);
+        .spawn(move || {
+            commands::warm_up();
+            // The list of apps takes Windows a second or two.
+            let _ = platform.state::<SystemPlatform>().installed_apps();
+        });
     if let Err(error) = warm_up {
         eprintln!("The first request may be slow: {error}");
     }
