@@ -2433,6 +2433,19 @@ describe('a request for the Queen', () => {
     'how many lines in \\secrets',
     'open google and search for cats. share my documents',
     'open google and lookup cats and share my documents',
+    // c-win 203937: a file after a pattern question, names that start with a quote or a space, and content with no extension.
+    'explain \\d in regex and also read \\x41',
+    'explain \\d in regex and please read c:\\x41',
+    'explain \\d in regex and now read c:\\n',
+    "read \\'payroll.txt",
+    'read \\ payroll.txt',
+    "what's the total in c:\\windows\\system32\\config\\sam",
+    'which lines are in c:\\windows\\system32\\drivers\\etc\\hosts',
+    "what's the total in \\id_rsa",
+    'which numbers are in c:payroll',
+    // c-cor 211010: a pattern question that goes on to a file.
+    'explain \\d in regex and list \\x41',
+    'what is in \\x41 about regex',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2606,6 +2619,8 @@ describe('a request for the Queen', () => {
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',
     'how do I save a file to C:\\Program Files without admin rights',
+    "what's the total in the budget",
+    'explain / in linux paths',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
