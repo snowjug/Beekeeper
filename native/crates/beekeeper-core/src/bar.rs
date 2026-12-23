@@ -64,7 +64,7 @@ pub struct Rect {
 pub fn assistant_bounds(screen: Rect, work: Rect, scale: f64) -> Rect {
     let sizes = sizes();
     let px = |points: f64| (points * scale).round();
-    let width = px(sizes.width + sizes.padding * 2.0);
+    let width = px(sizes.width + sizes.padding * 2.0).min(work.width);
     let available = work.height - px(sizes.bottom_margin);
     let height = px(240.0).max(px(sizes.max_height + sizes.padding * 2.0).min(available));
     let x = (work.x + (work.width - width) / 2.0).round();
