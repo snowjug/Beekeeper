@@ -39,7 +39,9 @@ export interface StudioControllerDeps {
   settings: () => StudioSettings;
   captures: Pick<CaptureStore, 'put' | 'delete'>;
   /** A picture of the screen of a display (by default the one under the pointer), without Beekeeper's overlays. */
-  captureScreen: (displayId?: number) => Promise<{ png: Buffer; width: number; height: number }>;
+  captureScreen: (
+    displayId?: number,
+  ) => Promise<{ png: Buffer; width: number; height: number; display?: number }>;
   fs: Pick<StudioFs, 'readFile'>;
   /** Writes a PNG into the screenshots folder with a free "Beekeeper <date> <time>.png" name. */
   saveNew: (png: Buffer) => Promise<string>;
@@ -173,7 +175,16 @@ export class StudioController implements SessionAccess {
       bringBack(!settings.capture.openStudio);
       if (token !== this.generation) return;
 
-      const record = this.newRecord(shot.png, shot, display, source, null, target);
+      // The display was gone meanwhile: the picture is of another one, whose windows were not asked about.
+      const elsewhere = shot.display !== undefined && shot.display !== display.id;
+      const record = this.newRecord(
+        shot.png,
+        shot,
+        display,
+        source,
+        null,
+        elsewhere ? null : target,
+      );
       if (!settings.capture.openStudio) {
         await this.finishWithoutStudio(record, settings);
         if (token === this.generation) this.phase = 'idle';
@@ -509,7 +520,7 @@ export class StudioController implements SessionAccess {
       this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       this.deps.platform.notify({
         title: 'Screenshot not saved',
-        body: 'Beekeeper could not write the file. Use Save in the preview to pick another folder.',
+        body: 'Use Save in the preview to pick another folder.',
       });
     }
   }
@@ -550,7 +561,7 @@ export class StudioController implements SessionAccess {
     if (!path && !copied) {
       this.deps.platform.notify({
         title: 'Screenshot not saved',
-        body: 'Beekeeper could not save or copy the screenshot.',
+        body: 'It could not be saved or copied.',
       });
       return;
     }

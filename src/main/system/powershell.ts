@@ -24,6 +24,7 @@ export type PowerShellScript =
   | 'doctor-documents'
   | 'doctor-startup'
   | 'doctor-startup-off'
+  | 'media-session'
   | 'recycle-bin'
   | 'sleep'
   | 'theme'

@@ -1,5 +1,5 @@
 import type { CommandResult } from '@shared/cards';
-import { stripArticles } from '../text';
+import { readsExactly, stripArticles } from '../text';
 import { findDuration, formatDuration, parseDuration, type DurationMatch } from '../timeparse';
 import {
   defineCommand,
@@ -108,6 +108,16 @@ function parseStart(input: NormalizedInput): StartHit | null {
   }
   if (nounAt < 0) nounAt = searchNoun(tokens, index, verb === null ? 2 : 5);
   if (nounAt < 0) return null;
+  // Heard with no "set" before it, only the length and words like "a" may lead "timer": "sat timer ..." is a near miss of
+  // "set", not a timer called "Sat".
+  if (readsExactly() && verb === null) {
+    const inLength = (at: number): boolean =>
+      before !== null && at >= before.start && at < before.end;
+    const lead = tokens.slice(0, nounAt);
+    if (!lead.every((token, at) => inLength(at) || ARTICLES.has(token) || FILLERS.has(token))) {
+      return null;
+    }
+  }
 
   const duration = before ?? findDuration(tokens, nounAt + 1);
   if (verb === null && duration === null) return null;

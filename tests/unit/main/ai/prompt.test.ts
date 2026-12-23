@@ -10,15 +10,16 @@ import {
   styleText,
 } from '@main/ai/prompt';
 
-/** What Beekeeper has always told a model: a user who sets nothing must keep getting exactly this. */
+/** What Beekeeper tells a model when the user sets nothing: the answers are one short sentence, as the owner asked. */
 const ORIGINAL_SYSTEM_PROMPT =
-  'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer directly in a ' +
-  'few sentences or a short list. Use light Markdown only when it helps. The reply may be read ' +
-  'aloud, so avoid long URLs and avoid code unless asked.';
+  'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer in one short ' +
+  'sentence unless the user asks for more. Use light Markdown only when it helps. The reply may ' +
+  'be read aloud, so avoid long URLs and avoid code unless asked.';
 
 const ORIGINAL_VISION_PROMPT =
   'You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, ' +
-  'answer their question if they asked one, and quote exact text when that is useful. Be concise.';
+  'answer their question if they asked one, and quote exact text when that is useful. Answer in one ' +
+  'or two short sentences.';
 
 const TURNS = [
   { id: '1', at: 1, text: "what's the weather", commandId: 'weather' },

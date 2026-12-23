@@ -158,8 +158,11 @@ describe('Settings window', () => {
     expect(await heading('Memory')).toBeInTheDocument();
     expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
 
-    // Each row's "More" comes before its switch.
+    // Each row's "More" comes before its switch, as on the screen.
     await user.tab();
+    expect(document.activeElement).toHaveAccessibleName(
+      'More about Remember what I ask Beekeeper to remember',
+    );
     await user.tab();
     const remember = screen.getByRole('switch', {
       name: 'Remember what I ask Beekeeper to remember',

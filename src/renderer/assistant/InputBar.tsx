@@ -130,10 +130,11 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             <div className="bk-ring" aria-hidden />
           </>
         ) : null}
-        {/* The ring of the keyboard is drawn round the pill, not as a box inside it (c-ui 232113 F3); outside the ring of colour while it listens. */}
+        {/* The ring of the keyboard is drawn round the pill, not as a box inside it (c-ui 232113 F3). The ring of colour reaches 2px past
+            the pill while it listens: the two sit flush and read as one ring, not as a frame round a frame. */}
         <div
           data-pill
-          className={`bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[color:var(--bk-focus)] ${spoken ? 'has-[input:focus-visible]:outline-offset-[3px]' : 'has-[input:focus-visible]:outline-offset-2'}`}
+          className="bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[color:var(--bk-focus)]"
         >
           <div className="bk-orb">
             <Orb state={orb} size={30} levelRef={levelRef} pulseSignal={pulse} decorative />

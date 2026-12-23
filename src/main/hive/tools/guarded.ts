@@ -30,7 +30,7 @@ export const GUARDED_CALLS = {
       'setMuted',
       'restoreVolume',
       'setBrightness',
-      'pressMediaKey',
+      'controlMedia',
     ],
     sync: [],
   },
@@ -73,7 +73,7 @@ const GIVEN_THE_SIGNAL: ReadonlyMap<string, GiveTheSignal> = new Map<string, Giv
   ['setMuted', LAST_ARGUMENT],
   ['restoreVolume', LAST_ARGUMENT],
   ['setBrightness', LAST_ARGUMENT],
-  ['pressMediaKey', LAST_ARGUMENT],
+  ['controlMedia', LAST_ARGUMENT],
   [
     'closeApp',
     ([query, options], signal) => [query, { ...(isRecord(options) ? options : {}), signal }],

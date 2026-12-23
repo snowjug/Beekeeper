@@ -1,5 +1,5 @@
+import { BrandMark } from '@renderer/components/BrandMark';
 import { Button } from '@renderer/components/Button';
-import { BrandMark } from './ui/BrandMark';
 
 /**
  * Space on the right taken by the native caption buttons (Windows draws them over the page): the

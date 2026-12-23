@@ -31,6 +31,20 @@ fn a_missing_document_takes_the_electron_apps_once() {
 }
 
 #[test]
+fn the_settings_are_read_as_the_electron_app_reads_them() {
+    let dir = folder("settings");
+    let file = dir.join("settings.json");
+    // Notepad and Windows PowerShell 5.1 put a byte order mark first.
+    let text = "\u{feff}{\"hotkeys\":{\"assistant\":\"Ctrl+Alt+J\"}}";
+    fs::write(&file, text).unwrap();
+    let read = documents::settings(&file).unwrap();
+    assert_eq!(read["hotkeys"]["assistant"], "Ctrl+Alt+J");
+    // A file that is there and cannot be read is not a missing one: a folder stands for one that is held.
+    assert_eq!(documents::settings(&dir), None);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_broken_document_is_put_aside() {
     let dir = folder("broken");
     let path = dir.join("notes.json");

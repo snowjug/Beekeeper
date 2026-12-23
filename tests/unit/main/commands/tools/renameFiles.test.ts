@@ -226,7 +226,7 @@ describe('renaming files from the bar', () => {
     expect(status(result.cards[0])).toMatchObject({
       title: 'I only looked at part of that folder',
       detail:
-        'Your downloads folder has more files than I look at in one go, and I found none to rename among those that I looked at. Say a kind or an extension of file (photos, pdf) to look at fewer. Left as they are: 5000 files that the steps leave as they are.',
+        'No file to rename among those I looked at; try a kind, like photos or pdf. Left as they are: 5000 files that the steps leave as they are.',
     });
     expect(result.speech).toBe('I only looked at part of that folder.');
     expect(questions(services)).toBe(0);
@@ -370,8 +370,7 @@ describe('taking a renaming back', () => {
     const result = await undoFileChangesCommand.run({ kind: 'organize' }, renamed.ctx);
     expect(status(result.cards[0])).toMatchObject({
       title: 'The last change was a renaming',
-      detail:
-        'You asked about a sorting. Nothing was put back: say "undo" to put back the last change.',
+      detail: 'Nothing was put back: say "undo" for the last change.',
     });
     expect(questions(renamed.services)).toBe(0);
 

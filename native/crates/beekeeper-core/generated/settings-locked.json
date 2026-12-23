@@ -1,0 +1,167 @@
+{
+  "general": {
+    "startWithWindows": false,
+    "theme": "system",
+    "accent": "honey",
+    "accentCustom": "#3b82f6",
+    "language": "en-US",
+    "units": "metric",
+    "weatherLocation": {
+      "mode": "auto",
+      "city": ""
+    }
+  },
+  "voice": {
+    "microphoneAllowed": false,
+    "micDeviceId": "default",
+    "ttsEnabled": true,
+    "ttsVoiceUri": "",
+    "ttsRate": 1,
+    "pushToTalk": false,
+    "wakeWord": false,
+    "wakePhrase": "",
+    "wakeWordPauseOnBatterySaver": true,
+    "bargeIn": false,
+    "earcons": true,
+    "liveConversation": false,
+    "liveService": "",
+    "liveModel": "",
+    "sttEngine": "whisper",
+    "ttsEngine": "natural",
+    "language": "auto",
+    "whisperModel": "small",
+    "naturalVoice": "asha",
+    "naturalSpeed": 1,
+    "elevenLabsVoiceId": "",
+    "elevenLabsModel": "eleven_flash_v2_5",
+    "azureVoice": "en-US-AriaNeural"
+  },
+  "hotkeys": {
+    "assistant": "Ctrl+Shift+Space",
+    "circle": "Alt+Shift+C",
+    "capture": "Alt+Shift+S",
+    "dictation": "Alt+Shift+D"
+  },
+  "circle": {
+    "defaultAction": "show",
+    "translateTo": "hi"
+  },
+  "capture": {
+    "openStudio": true,
+    "glowFrame": true,
+    "autoSave": true,
+    "autoCopy": false,
+    "saveFolder": "",
+    "dismissAfterSeconds": 0,
+    "shutterSound": true
+  },
+  "dictation": {
+    "enabled": true,
+    "language": "inherit",
+    "method": "type",
+    "silenceSeconds": 2,
+    "spokenPunctuation": true
+  },
+  "tools": {
+    "files": false,
+    "fileChanges": false,
+    "duplicates": false,
+    "summaries": false,
+    "searchFiles": false,
+    "searchNotes": false,
+    "searchReminders": false,
+    "searchHistory": false,
+    "searchApps": false,
+    "searchWorkspaces": false,
+    "searchClipboard": false,
+    "palette": false,
+    "paletteFiles": false,
+    "clipboardHistory": false,
+    "clipboardKeepOnDisk": false,
+    "clipboardAi": false,
+    "transfer": false,
+    "windows": false,
+    "workspaces": false,
+    "focus": false,
+    "focusApps": [],
+    "routines": false,
+    "cloudText": false,
+    "downloadRules": []
+  },
+  "ai": {
+    "useAzureSpeech": false,
+    "speechRegion": "",
+    "useAzureOpenAi": false,
+    "openAiEndpoint": "",
+    "openAiDeployment": "",
+    "openAiApiVersion": "2024-10-21",
+    "azureTier": "balanced",
+    "azureVision": true,
+    "azurePrice": null,
+    "llmProviders": [],
+    "answerMode": "fast",
+    "preferredFast": "",
+    "preferredDeliberate": "",
+    "localOnly": true,
+    "monthlyLimitUsd": null,
+    "personality": "balanced",
+    "instructions": "",
+    "agentEnabled": false,
+    "driveEnabled": false,
+    "agentActiveContext": false,
+    "agentMaxSteps": 24,
+    "agentMaxMinutes": 10,
+    "agentMode": "deliberate",
+    "agentTeamEnabled": false,
+    "agentReadPages": false,
+    "agentPlugins": false,
+    "agentDeveloper": false,
+    "agentDeveloperEdits": false,
+    "developerTestCommand": "",
+    "developerFolder": "",
+    "guardianReview": "off",
+    "guardianReviewRequired": false,
+    "customBees": []
+  },
+  "privacy": {
+    "saveHistory": false,
+    "keepConversation": false
+  },
+  "guardian": {
+    "autonomy": "ask",
+    "readOnly": true,
+    "hideSecrets": true,
+    "coverInCaptures": true,
+    "screenAccess": "ask",
+    "clipboardAccess": "deny",
+    "fileAccess": "ask",
+    "diagnosticsAccess": "ask",
+    "appRules": []
+  },
+  "updates": {
+    "autoUpdate": false
+  },
+  "onboarding": {
+    "completed": false
+  },
+  "memory": {
+    "enabled": false,
+    "useWithCloud": false,
+    "learn": false,
+    "suggestions": false
+  },
+  "workflows": {
+    "enabled": false,
+    "history": false,
+    "offers": false
+  },
+  "doctor": {
+    "enabled": false,
+    "internetChecks": false,
+    "history": false,
+    "historyDays": 7,
+    "monitor": false,
+    "notify": false,
+    "remember": false
+  }
+}

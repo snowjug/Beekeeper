@@ -152,10 +152,15 @@ const run = (deps: ScrollCaptureDeps, signal = new AbortController().signal, tar
 /** The mouse adapter over a keyboard whose key states the test sets. */
 function keyboard() {
   const states = new Map<number, number>();
+  // As GetAsyncKeyState tells it: "pressed since" is told once, down for as long as it is.
+  const read = (key: number): number => {
+    const state = states.get(key) ?? 0;
+    states.set(key, state & ~1);
+    return state;
+  };
   const mouse = bindMouse({
     load: () => ({
-      func: (definition: string) =>
-        definition.includes('GetAsyncKeyState') ? (key: number) => states.get(key) ?? 0 : () => 1,
+      func: (definition: string) => (definition.includes('GetAsyncKeyState') ? read : () => 1),
     }),
   });
   return { mouse, states };
@@ -419,6 +424,13 @@ describe('scroll capture on this PC', () => {
     expect(acted()).toBe(false);
     states.set(0x0d, 0x0001);
     expect(acted()).toBe(true);
+    // Let go and pressed again between two looks, still down or already up.
+    for (const state of [-0x7fff, 0x0001]) {
+      states.set(0x0d, -0x8000);
+      const again = mouse.watchKeys();
+      states.set(0x0d, state);
+      expect(again()).toBe(true);
+    }
   });
 
   it('stops before anything moves for a key tapped while it loads or brings the window forward', async () => {

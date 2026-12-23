@@ -264,7 +264,7 @@ fn list(query: Option<&str>, run: &Run) -> Outcome {
         Some(query) => format!("I found {} about {query}.", count(total as u64, "note")),
         None if total == 1 => format!("You have one note: {}", snippet(&latest.text, 120)),
         None => format!(
-            "You have {total} notes. The latest says: {}",
+            "You have {total} notes; the latest says: {}",
             snippet(&latest.text, 120)
         ),
     };

@@ -18,7 +18,7 @@ vi.mock('../../../e2e/fixtures', async () => {
       (_name: string, body: () => void) => {
         fake.body = body;
       },
-      { skip: () => undefined, setTimeout: () => undefined },
+      { skip: () => undefined, setTimeout: () => undefined, describe: { configure: () => {} } },
     ),
   };
 });
@@ -68,5 +68,9 @@ describe('the installer spec', () => {
   it('fails when a picture is missing, and says what the script noted', () => {
     const pictures = GOOD.pictures.filter((name) => name !== 'installer-icons-installed');
     expect(() => verify({ ...GOOD, pictures, notes: ['no icons'] })).toThrow(/no icons/);
+  });
+
+  it('fails when the script had to close the installer itself', () => {
+    expect(() => verify({ ...GOOD, notes: ['the installer was still open'] })).toThrow();
   });
 });

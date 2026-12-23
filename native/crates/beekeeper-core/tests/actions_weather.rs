@@ -132,7 +132,7 @@ fn a_named_place_and_a_question_about_rain() {
     assert_eq!(card["verdict"], "Yes — rain is likely tomorrow (80%)");
     assert_eq!(
         rain.speech.as_deref(),
-        Some("Yes, rain is likely tomorrow in Paris. There's an 80 percent chance.")
+        Some("Yes: an 80 percent chance of rain tomorrow in Paris.")
     );
     let labels: Vec<&str> = (0..3)
         .filter_map(|i| card["days"][i]["label"].as_str())
@@ -154,7 +154,7 @@ fn where_this_pc_is_asked_once_and_the_answer_is_kept() {
     assert_eq!(here.cards[0]["place"], "Pune, India");
     assert_eq!(
         here.speech.as_deref(),
-        Some("It's 19 degrees and partly cloudy in Pune. Today's high is 21.")
+        Some("It's 19 degrees and partly cloudy in Pune.")
     );
     let asked = web.asked.borrow().len();
     ask(&web, &cache, json!({ "day": 0, "question": "general" }));
