@@ -343,8 +343,8 @@ pub(super) fn cancel_asked(kind: TimerKind, ids: &[String], run: &Run) -> Done {
     if !book.readable() {
         return Done::Executed(in_use(run, kind, "Nothing was cancelled").cards.pop());
     }
-    if run.ticket.ended() {
-        return Done::Stopped;
+    if let Some(refused) = run.refused_yes() {
+        return refused;
     }
     let cancelled = ids.iter().filter(|id| book.cancel(id)).count();
     Done::Executed(Some(if cancelled == 0 {

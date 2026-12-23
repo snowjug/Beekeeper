@@ -94,6 +94,17 @@ pub(super) enum Done {
     Stopped,
 }
 
+impl Run<'_> {
+    /// Asked again for a yes once what it changes is held, right before the change: it may have waited for it while the
+    /// user pressed Esc or switched read-only mode on.
+    pub(super) fn refused_yes(&self) -> Option<Done> {
+        if self.ticket.ended() {
+            return Some(Done::Stopped);
+        }
+        (self.read_only)().then(|| Done::Failed(READ_ONLY.to_string()))
+    }
+}
+
 struct Entry {
     id: String,
     expires: i64,

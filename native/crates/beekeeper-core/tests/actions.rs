@@ -610,6 +610,27 @@ fn read_only_switched_on_during_a_force_close_ends_no_more_programs() {
 }
 
 #[test]
+fn read_only_switched_on_while_a_yes_waits_for_a_book_changes_nothing() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    send(&fake, &kept, "set a timer for 5 minutes", &settings);
+    send(&fake, &kept, "take a note buy milk", &settings);
+    let timers = send_from(&fake, &kept, "voice", "cancel all timers", &settings);
+    let note = send_from(&fake, &kept, "voice", "delete my last note", &settings);
+    // True only while a book is held: read-only mode came on while the yes waited for it.
+    let held = || kept.timers.try_lock().is_err() || kept.notes.try_lock().is_err();
+    for asked in [timers, note] {
+        let id = asked["cards"][0]["confirmId"].as_str().unwrap();
+        let ticket = kept.stops.confirmed();
+        let answer = with_machine(&fake, &kept, &ticket, &held, |machine| confirm(id, machine));
+        assert_eq!(answer["status"], "failed", "{answer}");
+    }
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
+    assert_eq!(kept.notes.lock().unwrap().list(None, 9).1, 1);
+}
+
+#[test]
 fn what_is_said_aloud_asks_before_it_deletes_a_note_or_cancels_every_timer() {
     let fake = Fake::default();
     let kept = Kept::default();
