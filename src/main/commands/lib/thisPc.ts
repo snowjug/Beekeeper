@@ -520,9 +520,9 @@ const ACTS = String.raw`${OPENERS}|${FILE_VERBS}`;
 /** A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression", "explain \d+"): never a request to read or act on a file. */
 const REGEX_HELP =
   /^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))/;
-/** What such a question asks about, right after its first words ("explain \d, \s and \w"): these escapes are no paths, and nothing else of the words is left out. */
+/** What such a question asks about, right after its first words ("explain \d, \s and \w", 'explain "\d+"'): these escapes are no paths, and nothing else of the words is left out. */
 const REGEX_SUBJECTS =
-  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)(\\[^\s,]+(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)\\[^\s,]+)*)/;
+  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)/;
 const SENTENCE_END = /((?<!\\)[.?!;]\s+)/;
 const EACH_ESCAPE = new RegExp(REGEX_ESCAPE, 'g');
 /** The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
