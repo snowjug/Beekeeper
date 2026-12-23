@@ -246,11 +246,16 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     await deps.probe?.ready?.();
   };
 
-  /** Why a step of a task asked in a private session that has ended is not done. */
-  const dropped = (ctx: RunContext, asked: Asked): CommandResult | null =>
-    asked.over()
-      ? notWritten(ctx, 'The private session ended', 'What was asked in it was dropped.')
-      : null;
+  /**
+   * Why a step of a task asked in a private session that has ended is not done. Asked again after the last wait of a step that changed something: the session may have ended meanwhile, and the task is then
+   * told what may have changed and nothing of what it was.
+   */
+  const dropped = (
+    ctx: RunContext,
+    asked: Asked,
+    detail = 'What was asked in it was dropped.',
+  ): CommandResult | null =>
+    asked.over() ? notWritten(ctx, 'The private session ended', detail) : null;
 
   /** What a paste or a rewrite is of, or why it cannot be told. */
   const wanted = (
@@ -468,16 +473,18 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           held?.release();
         }
         if (!done.ok) return failed(failureCard(ctx, done.reason));
-        return {
-          cards: [
-            statusCard(ctx, {
-              tone: 'success',
-              icon: 'copy',
-              title: `Item ${String(number)} is on the clipboard`,
-              detail: `It is ${describeItem(done.value, ctx.now.getTime())}.`,
-            }),
-          ],
-        };
+        return (
+          dropped(ctx, slots as CopySlots, 'The item may be on your clipboard.') ?? {
+            cards: [
+              statusCard(ctx, {
+                tone: 'success',
+                icon: 'copy',
+                title: `Item ${String(number)} is on the clipboard`,
+                detail: `It is ${describeItem(done.value, ctx.now.getTime())}.`,
+              }),
+            ],
+          }
+        );
       },
     ),
     hiddenModule(
@@ -543,7 +550,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           return dropped(ctx, asked) ?? failed(transferRefusalCard(ctx, done));
         }
         // What was pasted can be read back off the window: the task asks before what it does next.
-        return { cards: [transferredCard(ctx, done)], sensitive: 'clipboard' };
+        const late = dropped(ctx, asked, `The text may be in ${app}.`);
+        return { ...(late ?? { cards: [transferredCard(ctx, done)] }), sensitive: 'clipboard' };
       },
     ),
     hiddenModule(
@@ -634,6 +642,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
               'Another program may have it open.',
             );
           }
+          const after = dropped(ctx, slots as RewriteSlots, 'The result may be on your clipboard.');
+          if (after !== null) return after;
           return {
             cards: [
               statusCard(ctx, {
