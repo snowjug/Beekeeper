@@ -212,11 +212,15 @@ describe('builtinApps', () => {
     const builtins = builtinApps();
     expect(builtins.every((builtin) => builtin.kind === 'builtin')).toBe(true);
     for (const builtin of builtins) {
-      expect(builtin.target, builtin.name).toMatch(/^[a-z0-9.-]+\.(?:exe|msc)$|^[a-z-]+:$/);
+      expect(builtin.target, builtin.name).toMatch(
+        /^[a-z0-9.-]+\.(?:exe|msc)$|^[a-z-]+:$|^shell:[A-Za-z]+(?: [A-Za-z]+)?$/,
+      );
     }
     expect(isUriTarget('ms-settings:')).toBe(true);
+    expect(isUriTarget('shell:My Pictures')).toBe(true);
     expect(isUriTarget('notepad.exe')).toBe(false);
     expect(isUriTarget('ms-settings:network')).toBe(false);
+    expect(isUriTarget('shell:Downloads\\x.exe')).toBe(false);
   });
 
   it('says which program shows the windows of each: the file of its target, as a shortcut to it would say, except where the target only hands over, and none where a console or the shell draws them or where many apps share one', () => {
@@ -224,13 +228,21 @@ describe('builtinApps', () => {
       Calculator: 'calculatorapp',
       Settings: 'systemsettings',
     };
-    // The consoles of Windows run in "mmc", whose windows do not tell which console they are.
+    // The consoles of Windows run in "mmc", whose windows do not tell which console they are; the folders are all windows of Explorer.
     const noneToldApart = [
       'Command Prompt',
       'Windows PowerShell',
       'Control Panel',
       'Device Manager',
       'Event Viewer',
+      'Downloads',
+      'Documents',
+      'Pictures',
+      'Desktop',
+      'Music Folder',
+      'Videos Folder',
+      'This PC',
+      'Recycle Bin',
     ];
     for (const builtin of builtinApps()) {
       if (noneToldApart.includes(builtin.name)) {

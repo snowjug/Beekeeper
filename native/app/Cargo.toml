@@ -1,0 +1,32 @@
+[package]
+name = "beekeeper-app"
+description = "Beekeeper for Windows, macOS and Linux: the pages of the app in Tauri, everything else in Rust."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[[bin]]
+name = "beekeeper"
+path = "src/main.rs"
+# No unit tests here (the rules are in the core), and a test harness of a Tauri binary does not start on Windows.
+test = false
+
+[build-dependencies]
+tauri-build = { version = "2", features = [] }
+
+[dependencies]
+beekeeper-core = { path = "../crates/beekeeper-core" }
+serde.workspace = true
+serde_json.workspace = true
+tauri = { version = "2", features = ["image-png", "macos-private-api", "tray-icon"] }
+tauri-plugin-global-shortcut = "2"
+tauri-plugin-single-instance = "2"
+
+[features]
+default = ["custom-protocol"]
+custom-protocol = ["tauri/custom-protocol"]
+
+[lints]
+workspace = true

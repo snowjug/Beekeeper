@@ -1126,7 +1126,28 @@ describe('verify-windows.mjs on Windows (with a fake Vitest)', () => {
       '--outputFile',
     ]);
     expect(args[5]).toMatch(/\.json$/);
-    expect(args.slice(6)).toEqual(['--maxWorkers=1']);
+    expect(args.slice(6)).toEqual(['--reporter=default', '--maxWorkers=1']);
+  });
+
+  it('puts what Vitest printed in the report when the JSON report gives no reason', async () => {
+    const hook = {
+      testResults: [
+        {
+          name: '/r/tests/windows/a.windows.test.ts',
+          status: 'failed',
+          message: '',
+          assertionResults: passing.testResults[0]!.assertionResults,
+        },
+      ],
+    };
+    const printed = vitestThat(hook, 1).replace(
+      'process.exit(',
+      "console.log('Error: EBUSY: resource busy or locked');\nprocess.exit(",
+    );
+    const done = await run(printed);
+    expect(done.code).toBe(1);
+    expect(done.report).toContain('did not end cleanly');
+    expect(done.report).toContain('EBUSY: resource busy or locked');
   });
 
   it('prints a line per row, writes the report and exits 0 when the checks pass', async () => {

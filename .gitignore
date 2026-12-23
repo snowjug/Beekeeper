@@ -34,6 +34,11 @@ windows-verification-report.md
 blob-report/
 .vitest-cache/
 
+# The Rust app (native/)
+native/target/
+native/ui/dist/
+native/app/gen/
+
 # Build artifacts
 *.exe
 *.blockmap

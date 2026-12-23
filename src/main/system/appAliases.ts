@@ -160,6 +160,33 @@ export const APP_ALIASES: readonly AppAlias[] = [
     names: ['registry editor'],
     processes: ['regedit'],
   },
+  // Folders and places: no processes, so that "close" never takes them for Explorer.
+  {
+    display: 'Downloads',
+    phrases: ['downloads folder', 'download folder', 'my downloads'],
+    names: ['downloads'],
+  },
+  {
+    display: 'Documents',
+    phrases: ['documents folder', 'docs folder', 'my documents'],
+    names: ['documents'],
+  },
+  {
+    display: 'Pictures',
+    phrases: ['pictures folder', 'picture folder', 'photos folder', 'my pictures'],
+    names: ['pictures'],
+  },
+  { display: 'Desktop', phrases: ['desktop folder'], names: ['desktop'] },
+  {
+    display: 'This PC',
+    phrases: ['this pc', 'my pc', 'computer', 'my computer', 'this computer'],
+    names: ['this pc'],
+  },
+  {
+    display: 'Recycle Bin',
+    phrases: ['recycle bin', 'trash', 'bin'],
+    names: ['recycle bin'],
+  },
 ];
 
 /**
