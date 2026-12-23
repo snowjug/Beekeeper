@@ -1,0 +1,1078 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "type": "object",
+  "properties": {
+    "general": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "startWithWindows": {
+          "default": false,
+          "type": "boolean"
+        },
+        "theme": {
+          "default": "system",
+          "type": "string",
+          "enum": [
+            "system",
+            "light",
+            "dark"
+          ]
+        },
+        "accent": {
+          "default": "honey",
+          "type": "string",
+          "enum": [
+            "honey",
+            "coral",
+            "violet",
+            "cyan",
+            "blue",
+            "green",
+            "pink",
+            "graphite",
+            "custom"
+          ]
+        },
+        "accentCustom": {
+          "default": "#3b82f6",
+          "type": "string",
+          "pattern": "^#[0-9a-f]{6}$"
+        },
+        "language": {
+          "default": "en-US",
+          "type": "string",
+          "const": "en-US"
+        },
+        "units": {
+          "default": "metric",
+          "type": "string",
+          "enum": [
+            "metric",
+            "imperial"
+          ]
+        },
+        "weatherLocation": {
+          "default": {
+            "mode": "auto",
+            "city": ""
+          },
+          "type": "object",
+          "properties": {
+            "mode": {
+              "default": "auto",
+              "type": "string",
+              "enum": [
+                "auto",
+                "manual"
+              ]
+            },
+            "city": {
+              "default": "",
+              "type": "string",
+              "maxLength": 80,
+              "x-trim": true
+            }
+          }
+        }
+      }
+    },
+    "voice": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "microphoneAllowed": {
+          "default": true,
+          "type": "boolean"
+        },
+        "micDeviceId": {
+          "default": "default",
+          "type": "string",
+          "maxLength": 300
+        },
+        "ttsEnabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "ttsVoiceUri": {
+          "default": "",
+          "type": "string",
+          "maxLength": 300
+        },
+        "ttsRate": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.5,
+          "maximum": 2
+        },
+        "pushToTalk": {
+          "default": false,
+          "type": "boolean"
+        },
+        "wakeWord": {
+          "default": false,
+          "type": "boolean"
+        },
+        "wakePhrase": {
+          "default": "",
+          "type": "string",
+          "maxLength": 80,
+          "x-trim": true
+        },
+        "wakeWordPauseOnBatterySaver": {
+          "default": true,
+          "type": "boolean"
+        },
+        "bargeIn": {
+          "default": false,
+          "type": "boolean"
+        },
+        "earcons": {
+          "default": true,
+          "type": "boolean"
+        },
+        "liveConversation": {
+          "default": false,
+          "type": "boolean"
+        },
+        "liveService": {
+          "default": "",
+          "type": "string",
+          "maxLength": 40,
+          "x-trim": true
+        },
+        "liveModel": {
+          "default": "",
+          "type": "string",
+          "maxLength": 128,
+          "x-trim": true
+        },
+        "sttEngine": {
+          "default": "whisper",
+          "type": "string",
+          "enum": [
+            "whisper",
+            "offline",
+            "azure"
+          ]
+        },
+        "ttsEngine": {
+          "default": "natural",
+          "type": "string",
+          "enum": [
+            "natural",
+            "system",
+            "elevenlabs",
+            "azure"
+          ]
+        },
+        "language": {
+          "default": "auto",
+          "type": "string",
+          "enum": [
+            "auto",
+            "en",
+            "hi"
+          ]
+        },
+        "whisperModel": {
+          "default": "small",
+          "type": "string",
+          "enum": [
+            "small",
+            "base"
+          ]
+        },
+        "naturalVoice": {
+          "default": "asha",
+          "type": "string",
+          "enum": [
+            "asha",
+            "anaya",
+            "meera",
+            "diya",
+            "kavya",
+            "arjun",
+            "vihaan",
+            "rohan",
+            "kabir",
+            "dev"
+          ]
+        },
+        "naturalSpeed": {
+          "default": 1,
+          "type": "number",
+          "minimum": 0.7,
+          "maximum": 1.4
+        },
+        "elevenLabsVoiceId": {
+          "default": "",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9]{0,40}$",
+          "x-trim": true
+        },
+        "elevenLabsModel": {
+          "default": "eleven_flash_v2_5",
+          "type": "string",
+          "enum": [
+            "eleven_flash_v2_5",
+            "eleven_multilingual_v2"
+          ]
+        },
+        "azureVoice": {
+          "default": "en-US-AriaNeural",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9-]{1,64}$",
+          "x-trim": true
+        }
+      }
+    },
+    "hotkeys": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "assistant": {
+          "default": "Ctrl+Shift+Space",
+          "type": "string"
+        },
+        "circle": {
+          "default": "Alt+Shift+C",
+          "type": "string"
+        },
+        "capture": {
+          "default": "Alt+Shift+S",
+          "type": "string"
+        },
+        "dictation": {
+          "default": "Alt+Shift+D",
+          "type": "string"
+        }
+      }
+    },
+    "circle": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "defaultAction": {
+          "default": "show",
+          "type": "string",
+          "enum": [
+            "show",
+            "copy",
+            "search",
+            "translate"
+          ]
+        },
+        "translateTo": {
+          "default": "hi",
+          "type": "string",
+          "enum": [
+            "en",
+            "hi",
+            "es",
+            "fr",
+            "de",
+            "pt",
+            "it",
+            "ja",
+            "zh",
+            "ko",
+            "ar",
+            "ru",
+            "bn",
+            "ta",
+            "te",
+            "mr",
+            "gu",
+            "ur"
+          ]
+        }
+      }
+    },
+    "capture": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "openStudio": {
+          "default": true,
+          "type": "boolean"
+        },
+        "glowFrame": {
+          "default": true,
+          "type": "boolean"
+        },
+        "autoSave": {
+          "default": true,
+          "type": "boolean"
+        },
+        "autoCopy": {
+          "default": false,
+          "type": "boolean"
+        },
+        "saveFolder": {
+          "default": "",
+          "type": "string",
+          "maxLength": 260,
+          "x-trim": true
+        },
+        "dismissAfterSeconds": {
+          "default": 0,
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 60
+        },
+        "shutterSound": {
+          "default": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "dictation": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": true,
+          "type": "boolean"
+        },
+        "language": {
+          "default": "inherit",
+          "type": "string",
+          "enum": [
+            "inherit",
+            "auto",
+            "en",
+            "hi"
+          ]
+        },
+        "method": {
+          "default": "type",
+          "type": "string",
+          "enum": [
+            "type",
+            "paste"
+          ]
+        },
+        "silenceSeconds": {
+          "default": 2,
+          "type": "number",
+          "minimum": 0.8,
+          "maximum": 8
+        },
+        "spokenPunctuation": {
+          "default": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "tools": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "files": {
+          "default": false,
+          "type": "boolean"
+        },
+        "fileChanges": {
+          "default": false,
+          "type": "boolean"
+        },
+        "duplicates": {
+          "default": false,
+          "type": "boolean"
+        },
+        "summaries": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchFiles": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchNotes": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchReminders": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchHistory": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchApps": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchWorkspaces": {
+          "default": false,
+          "type": "boolean"
+        },
+        "searchClipboard": {
+          "default": false,
+          "type": "boolean"
+        },
+        "palette": {
+          "default": false,
+          "type": "boolean"
+        },
+        "paletteFiles": {
+          "default": false,
+          "type": "boolean"
+        },
+        "clipboardHistory": {
+          "default": false,
+          "type": "boolean"
+        },
+        "clipboardKeepOnDisk": {
+          "default": false,
+          "type": "boolean"
+        },
+        "clipboardAi": {
+          "default": false,
+          "type": "boolean"
+        },
+        "transfer": {
+          "default": false,
+          "type": "boolean"
+        },
+        "windows": {
+          "default": false,
+          "type": "boolean"
+        },
+        "workspaces": {
+          "default": false,
+          "type": "boolean"
+        },
+        "focus": {
+          "default": false,
+          "type": "boolean"
+        },
+        "focusApps": {
+          "default": [],
+          "maxItems": 10,
+          "type": "array",
+          "items": {
+            "type": "string",
+            "minLength": 1,
+            "maxLength": 60,
+            "x-trim": true
+          }
+        },
+        "routines": {
+          "default": false,
+          "type": "boolean"
+        },
+        "cloudText": {
+          "default": false,
+          "type": "boolean"
+        },
+        "downloadRules": {
+          "default": [],
+          "maxItems": 20,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "folder": {
+                "type": "string",
+                "x-trim": true
+              },
+              "extensions": {
+                "default": [],
+                "maxItems": 10,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "pattern": "^[a-z0-9]{1,10}$",
+                  "x-trim": true
+                }
+              },
+              "nameContains": {
+                "default": [],
+                "maxItems": 5,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "minLength": 1,
+                  "maxLength": 40,
+                  "x-trim": true
+                }
+              }
+            },
+            "required": [
+              "folder"
+            ]
+          }
+        }
+      }
+    },
+    "ai": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "useAzureSpeech": {
+          "default": false,
+          "type": "boolean"
+        },
+        "speechRegion": {
+          "default": "",
+          "type": "string",
+          "pattern": "^[a-z0-9-]{0,40}$",
+          "x-trim": true,
+          "x-ignore-case": true
+        },
+        "useAzureOpenAi": {
+          "default": false,
+          "type": "boolean"
+        },
+        "openAiEndpoint": {
+          "default": "",
+          "type": "string",
+          "maxLength": 300,
+          "x-trim": true
+        },
+        "openAiDeployment": {
+          "default": "",
+          "type": "string",
+          "pattern": "^[A-Za-z0-9._-]{0,64}$",
+          "x-trim": true
+        },
+        "openAiApiVersion": {
+          "default": "2024-10-21",
+          "type": "string",
+          "pattern": "^[0-9a-z-]{0,32}$",
+          "x-trim": true
+        },
+        "azureTier": {
+          "default": "balanced",
+          "type": "string",
+          "enum": [
+            "fast",
+            "balanced",
+            "deliberate"
+          ]
+        },
+        "azureVision": {
+          "default": true,
+          "type": "boolean"
+        },
+        "azurePrice": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "object",
+              "properties": {
+                "inputPerMillion": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000
+                },
+                "outputPerMillion": {
+                  "type": "number",
+                  "minimum": 0,
+                  "maximum": 10000
+                }
+              },
+              "required": [
+                "inputPerMillion",
+                "outputPerMillion"
+              ]
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "llmProviders": {
+          "default": [],
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^[a-z0-9][a-z0-9-]{0,30}$"
+              },
+              "label": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 60,
+                "x-trim": true
+              },
+              "baseUrl": {
+                "type": "string",
+                "maxLength": 300,
+                "x-trim": true
+              },
+              "model": {
+                "type": "string",
+                "pattern": "^[A-Za-z0-9][\\w.:/@+-]{0,99}$",
+                "x-trim": true
+              },
+              "tier": {
+                "default": "balanced",
+                "type": "string",
+                "enum": [
+                  "fast",
+                  "balanced",
+                  "deliberate"
+                ]
+              },
+              "tools": {
+                "default": true,
+                "type": "boolean"
+              },
+              "vision": {
+                "default": false,
+                "type": "boolean"
+              },
+              "price": {
+                "default": null,
+                "anyOf": [
+                  {
+                    "type": "object",
+                    "properties": {
+                      "inputPerMillion": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000
+                      },
+                      "outputPerMillion": {
+                        "type": "number",
+                        "minimum": 0,
+                        "maximum": 10000
+                      }
+                    },
+                    "required": [
+                      "inputPerMillion",
+                      "outputPerMillion"
+                    ]
+                  },
+                  {
+                    "type": "null"
+                  }
+                ]
+              },
+              "enabled": {
+                "default": true,
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "baseUrl",
+              "model"
+            ]
+          }
+        },
+        "answerMode": {
+          "default": "fast",
+          "type": "string",
+          "enum": [
+            "fast",
+            "deliberate"
+          ]
+        },
+        "preferredFast": {
+          "default": "",
+          "type": "string",
+          "maxLength": 40
+        },
+        "preferredDeliberate": {
+          "default": "",
+          "type": "string",
+          "maxLength": 40
+        },
+        "localOnly": {
+          "default": false,
+          "type": "boolean"
+        },
+        "monthlyLimitUsd": {
+          "default": null,
+          "anyOf": [
+            {
+              "type": "number",
+              "minimum": 0,
+              "maximum": 100000
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "personality": {
+          "default": "balanced",
+          "type": "string",
+          "enum": [
+            "balanced",
+            "brief",
+            "friendly",
+            "formal",
+            "teacher"
+          ]
+        },
+        "instructions": {
+          "default": "",
+          "type": "string",
+          "maxLength": 1500,
+          "x-trim": true
+        },
+        "agentEnabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "driveEnabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentActiveContext": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentMaxSteps": {
+          "default": 24,
+          "type": "integer",
+          "minimum": 4,
+          "maximum": 40
+        },
+        "agentMaxMinutes": {
+          "default": 10,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "agentMode": {
+          "default": "deliberate",
+          "type": "string",
+          "enum": [
+            "deliberate",
+            "fast",
+            "auto"
+          ]
+        },
+        "agentTeamEnabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentReadPages": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentPlugins": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentDeveloper": {
+          "default": false,
+          "type": "boolean"
+        },
+        "agentDeveloperEdits": {
+          "default": false,
+          "type": "boolean"
+        },
+        "developerTestCommand": {
+          "default": "",
+          "type": "string",
+          "maxLength": 200,
+          "pattern": "^[^\\r\\n\\0]*$",
+          "x-catch": ""
+        },
+        "developerFolder": {
+          "default": "",
+          "type": "string",
+          "x-catch": ""
+        },
+        "guardianReview": {
+          "default": "off",
+          "type": "string",
+          "enum": [
+            "off",
+            "risky",
+            "every"
+          ]
+        },
+        "guardianReviewRequired": {
+          "default": false,
+          "type": "boolean"
+        },
+        "customBees": {
+          "maxItems": 6,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "pattern": "^b[a-z0-9]{5}$"
+              },
+              "name": {
+                "type": "string",
+                "minLength": 2,
+                "maxLength": 24,
+                "pattern": "^[A-Za-z0-9]+(?:[ -][A-Za-z0-9]+)*$"
+              },
+              "purpose": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 200
+              },
+              "prompt": {
+                "type": "string",
+                "maxLength": 1600
+              },
+              "kits": {
+                "minItems": 1,
+                "type": "array",
+                "items": {
+                  "type": "string",
+                  "enum": [
+                    "calc",
+                    "web-lookup",
+                    "web",
+                    "launch",
+                    "local-info",
+                    "timers",
+                    "notes",
+                    "settings",
+                    "mail"
+                  ]
+                }
+              },
+              "maxSteps": {
+                "type": "integer",
+                "minimum": 1,
+                "maximum": 8
+              },
+              "enabled": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "id",
+              "name",
+              "purpose",
+              "prompt",
+              "kits",
+              "maxSteps",
+              "enabled"
+            ],
+            "additionalProperties": false
+          },
+          "default": []
+        }
+      }
+    },
+    "privacy": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "saveHistory": {
+          "default": true,
+          "type": "boolean"
+        },
+        "keepConversation": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "guardian": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "autonomy": {
+          "default": "ask",
+          "type": "string",
+          "enum": [
+            "suggest",
+            "ask",
+            "ask-risky",
+            "allow-list"
+          ]
+        },
+        "readOnly": {
+          "default": false,
+          "type": "boolean"
+        },
+        "hideSecrets": {
+          "default": false,
+          "type": "boolean"
+        },
+        "coverInCaptures": {
+          "default": false,
+          "type": "boolean"
+        },
+        "screenAccess": {
+          "default": "ask",
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "clipboardAccess": {
+          "default": "deny",
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "fileAccess": {
+          "default": "ask",
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "diagnosticsAccess": {
+          "default": "ask",
+          "type": "string",
+          "enum": [
+            "deny",
+            "ask",
+            "allow"
+          ]
+        },
+        "appRules": {
+          "default": [],
+          "maxItems": 100,
+          "type": "array",
+          "items": {
+            "type": "object",
+            "properties": {
+              "app": {
+                "type": "string",
+                "minLength": 1,
+                "maxLength": 80,
+                "pattern": "^[\\w .()+&-]+$",
+                "x-trim": true
+              },
+              "title": {
+                "type": "string",
+                "maxLength": 80,
+                "x-trim": true
+              },
+              "access": {
+                "type": "string",
+                "enum": [
+                  "never",
+                  "ask",
+                  "allow"
+                ]
+              }
+            },
+            "required": [
+              "app",
+              "access"
+            ]
+          }
+        }
+      }
+    },
+    "updates": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "autoUpdate": {
+          "default": true,
+          "type": "boolean"
+        }
+      }
+    },
+    "onboarding": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "completed": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "memory": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "useWithCloud": {
+          "default": false,
+          "type": "boolean"
+        },
+        "learn": {
+          "default": false,
+          "type": "boolean"
+        },
+        "suggestions": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "workflows": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "history": {
+          "default": false,
+          "type": "boolean"
+        },
+        "offers": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    },
+    "doctor": {
+      "default": {},
+      "type": "object",
+      "properties": {
+        "enabled": {
+          "default": false,
+          "type": "boolean"
+        },
+        "internetChecks": {
+          "default": false,
+          "type": "boolean"
+        },
+        "history": {
+          "default": false,
+          "type": "boolean"
+        },
+        "historyDays": {
+          "default": 7,
+          "type": "integer",
+          "minimum": 1,
+          "maximum": 30
+        },
+        "monitor": {
+          "default": false,
+          "type": "boolean"
+        },
+        "notify": {
+          "default": false,
+          "type": "boolean"
+        },
+        "remember": {
+          "default": false,
+          "type": "boolean"
+        }
+      }
+    }
+  }
+}

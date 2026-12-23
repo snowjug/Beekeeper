@@ -55,6 +55,24 @@ afterEach(() => {
   vi.useRealTimers();
 });
 
+describe('a bar that the wake word opened for nothing', () => {
+  it('closes when it holds nothing, and stays when it holds typed words or a card', async () => {
+    const bar = await startBar();
+    act(() => useAssistantStore.getState().setInput('open'));
+    bar.controller.dismissUnheard();
+    act(() => useAssistantStore.getState().setInput(''));
+    act(() => useAssistantStore.getState().addCards([ANSWER]));
+    bar.controller.dismissUnheard();
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+
+    act(() => useAssistantStore.getState().reset());
+    bar.controller.dismissUnheard();
+    await settle();
+    expect(bar.inputsOf('assistant:close')).toEqual([{ reason: 'auto' }]);
+    bar.stop();
+  });
+});
+
 describe('the answer to a request that was under way when the bar was closed', () => {
   it('is spoken and shown when nothing stopped it', async () => {
     const bar = await startBar({ 'assistant:submit': () => answerWith() });

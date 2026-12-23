@@ -2,10 +2,17 @@
  * What the Rust app takes from the TypeScript so that the two cannot drift: who may call which channel, what each window is
  * given of the settings, and the settings' defaults. Written to JSON by generate.mjs; the native CI checks it is current.
  */
+import { z } from 'zod';
+import modelManifest from '../../src/shared/model-manifest.json';
+import { allCommands, createCommandEngine } from '../../src/main/commands';
+import { timeZonesByName } from '../../src/main/commands/lib/timezones';
+import { kindOfCommand } from '../../src/main/hive/tools/effects';
+import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
+import phrases from './command-phrases.json';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
-import { SettingsSchema } from '../../src/shared/settings';
+import { parseStoredSettings, SettingsSchema } from '../../src/shared/settings';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '../../src/shared/settingsViews';
 import {
   ASSISTANT_BAR_WIDTH,
@@ -13,6 +20,74 @@ import {
   ASSISTANT_MAX_HEIGHT,
   ASSISTANT_WINDOW_PADDING,
 } from '../../src/shared/windows';
+import { STORED_SETTINGS } from './stored-settings';
+
+/**
+ * The settings' schema, with what JSON Schema leaves out of zod: trims (made before the other checks), `/i`, `.catch`,
+ * and the defaults that zod drops for a schema with a transform in it.
+ */
+const settingsSchema = z.toJSONSchema(SettingsSchema, {
+  io: 'input',
+  unrepresentable: 'any',
+  override: ({ zodSchema, jsonSchema }) => {
+    const marks = jsonSchema as Record<string, unknown>;
+    const inner = zodSchema._zod.def as {
+      type: string;
+      catchValue?: (context: never) => unknown;
+      defaultValue?: unknown;
+    };
+    if (inner.type === 'catch') marks['x-catch'] = inner.catchValue?.({} as never);
+    if (inner.type === 'default') marks['default'] ??= inner.defaultValue;
+    for (const check of zodSchema._zod.def.checks ?? []) {
+      const def = check._zod.def as { tx?: (text: string) => unknown; pattern?: RegExp };
+      if (def.tx?.(' x ') === 'x') marks['x-trim'] = true;
+      if (def.pattern?.flags.includes('i')) marks['x-ignore-case'] = true;
+    }
+  },
+});
+
+/** What the app reads from each stored file: the sections that differ from the defaults. */
+function settingsCases(): unknown[] {
+  const defaults: Record<string, unknown> = SettingsSchema.parse({});
+  return STORED_SETTINGS.map((stored) => {
+    const read: Record<string, unknown> = parseStoredSettings(stored);
+    const changed = Object.entries(read).filter(
+      ([section, value]) => JSON.stringify(value) !== JSON.stringify(defaults[section]),
+    );
+    return { stored, read: Object.fromEntries(changed) };
+  });
+}
+
+/** 2026-06-15 10:30 UTC, a Monday: the command cases are read then, in UTC (generate.mjs sets TZ). */
+const NOW = Date.UTC(2026, 5, 15, 10, 30);
+
+/** What the engine reads of each sentence, typed and (where that differs) heard, as [text, typed, heard?]. */
+function commandCases(): unknown {
+  const engine = createCommandEngine({ modules: allCommands });
+  const sentences = [
+    ...new Set([...allCommands.flatMap((command) => command.examples), ...phrases]),
+  ].sort();
+  const read = (text: string, heard: boolean): unknown => {
+    const intent = engine.parse(text, { now: new Date(NOW), turns: [], heard });
+    if (intent === null) return null;
+    const { id } = intent.command;
+    // Whether Guardian's read-only mode refuses it (`readOnlyRefusal`).
+    const kind = kindOfCommand(id, intent.slots);
+    const changes = !(
+      kind === 'none' ||
+      (kind !== null && ACTION_CATALOG[kind].risk === 'observe')
+    );
+    return [id, intent.slots, changes];
+  };
+  return {
+    now: NOW,
+    cases: sentences.map((text) => {
+      const typed = read(text, false);
+      const heard = read(text, true);
+      return JSON.stringify(typed) === JSON.stringify(heard) ? [text, typed] : [text, typed, heard];
+    }),
+  };
+}
 
 export default {
   channels: {
@@ -26,6 +101,8 @@ export default {
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
   'settings-defaults': SettingsSchema.parse({}),
+  'settings-schema': settingsSchema,
+  'settings-cases': settingsCases(),
   // The words that a page may write into the log (failureFromWindow).
   failure: {
     names: [...WINDOW_NAMES],
@@ -33,6 +110,17 @@ export default {
     statuses: [...HTTP_STATUSES],
     words: [...WINDOW_WORDS],
   },
+  // The speech model of the wake word, which the Electron app downloads.
+  'wake-model': modelManifest,
+  'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
+    id,
+    number,
+    priority,
+    sendsWords,
+  })),
+  'command-cases': commandCases(),
+  // The places that "what time is it in ..." knows.
+  'time-zones': timeZonesByName(),
   appearance: {
     accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
     assistant: {

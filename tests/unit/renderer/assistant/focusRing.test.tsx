@@ -47,6 +47,10 @@ describe('the focus ring of the fields of the bar', () => {
     const pill = field.closest('[data-pill]');
     expect(pill).toHaveClass('has-[input:focus-visible]:outline-2');
     expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-2');
+    // The field keeps the keyboard while the bar listens, and keeps its ring, outside the ring of colour (c-cor 111105 F2).
+    act(() => useAssistantStore.getState().setListening(true));
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-2');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-[3px]');
     vi.unstubAllGlobals();
   });
 

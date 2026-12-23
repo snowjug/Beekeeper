@@ -95,7 +95,8 @@ export async function scrollAndStitch(
   const rest = async (): Promise<Frame> => {
     await ports.sleep(SETTLE.first);
     let previous = await ports.grab(area);
-    for (let tries = 0; tries < SETTLE.tries && !stopped(); tries += 1) {
+    // The keys are looked at between pictures too, so that a short press is not missed.
+    for (let tries = 0; tries < SETTLE.tries && !stopped() && !userActs(); tries += 1) {
       await ports.sleep(SETTLE.between);
       const next = await ports.grab(area);
       if (settled(previous, next)) return next;
@@ -110,8 +111,10 @@ export async function scrollAndStitch(
     if (userActs()) return 'mouse';
     ports.moveCursor(wheelAt);
     const at = ports.cursor();
+    // Where the pointer cannot be told, nor can what the wheel would reach.
+    if (!at) return 'covered';
     // Someone else holds the mouse: the wheel would go to whatever is under it.
-    if (at && distance(at, wheelAt) > 2) {
+    if (distance(at, wheelAt) > 2) {
       takenOver = true;
       return 'mouse';
     }
@@ -133,6 +136,8 @@ export async function scrollAndStitch(
   let still = 0;
   let recoveries = 0;
   try {
+    // What was pressed before (the button that started this) does not count.
+    ports.pressed();
     ports.moveCursor(park);
     stitcher = new Stitcher(await rest());
     for (let step = 0; step < SCROLL_LIMITS.steps; step += 1) {

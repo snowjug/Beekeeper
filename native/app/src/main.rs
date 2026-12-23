@@ -5,11 +5,12 @@
 
 mod bridge;
 mod shell;
+mod wake;
 
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
-            shell::show(app, "second-instance");
+            shell::on_main(app, |app| shell::show(app, "second-instance"));
         }))
         .plugin(shell::shortcuts())
         .manage(shell::Shell::new())
