@@ -2059,6 +2059,13 @@ describe('a request for the Queen', () => {
     'read \\documents\\acquisition.txt',
     'read onedrive - contoso\\acquisition.xlsx',
     'read //a/(private)/acquisition.xlsx',
+    // c-adv 080413 F1, F3.
+    'search google for weather copy "D:\\Private\\acquisition.txt" to documents',
+    'search google for weather move "D:\\Private\\acquisition.txt" to desktop',
+    'search google for weather delete "D:\\Private\\acquisition.txt"',
+    'search google for weather email sam "D:\\Private\\acquisition.txt"',
+    'search google for weather send sam "D:\\Private\\acquisition.txt"',
+    "search google for EACCES: permission denied, open 'D:\\Private\\app.json' then read D:\\Private\\acquisition.txt",
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2152,6 +2159,10 @@ describe('a request for the Queen', () => {
     "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.\nAt line:1 char:1\n+ Get-Content 'C:\\Users\\me\\missing.txt'\n+ ~~~~~~~~~~~\n    + CategoryInfo          : ObjectNotFound: (C:\\Users\\me\\missing.txt:String) [Get-Content], ItemNotFoundException\n    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand",
     'At C:\\Users\\me\\Documents\\script.ps1:3 char:1, what is this error?',
     'why is %programw6432% so big',
+    // c-adv 080413 F2.
+    'why does this fail: TypeError: x is not a function\n    at run (C:\\Users\\Jane Smith\\app\\index.js:10:5)',
+    'why does this fail: TypeError: x is not a function\n    at run (file:///C:/Users/me/app/index.mjs:10:5)',
+    'why does this fail: TypeError: x is not a function\n    at C:\\Users\\me\\app\\index.js:10:5',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2172,6 +2183,8 @@ describe('a request for the Queen', () => {
     'search the web for how to open "D:\\Private\\acquisition.txt"',
     // c-cor 073443 F4: a verb inside quotes is part of what is searched for.
     'search google for "cannot open D:\\Private\\acquisition.txt"',
+    // c-adv 080413 F3.
+    "search google for EACCES: permission denied, open 'D:\\Private\\app.json'",
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');

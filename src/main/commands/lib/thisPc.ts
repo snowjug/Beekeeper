@@ -437,9 +437,13 @@ const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review
 const MY_PATHS = new RegExp(
   String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|[\w.$-]+\/)|(?!${SYSTEM_VARIABLES})%[\w()]+%[\\/]|${SYSTEM_VARIABLES}(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)(?:\\\\[\w.$-]{2,}|${PROFILE}\/(?=[^\s\\/]))`,
 );
-/** A path said after a word that opens or reads it: after a web search, it is asked after it, with nothing said between too ("… weather open d:\…"). */
+/** What may be done with a file that is named, besides opening it. */
+const ACTS = String.raw`${OPENERS}|copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
+/**
+ * A path said after a word for what to do with it, a few words between too ("email sam d:\…"): after a web search, it is asked after it, with nothing said between ("… weather delete d:\…").
+ */
 const OPENS_A_PATH = new RegExp(
-  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}|${PROFILE}\/))`,
+  String.raw`(?<!\bto)(?=\s+(?:${ACTS})\s+(?:[^\s"']+\s+){0,4}?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}|${PROFILE}\/))`,
   'g',
 );
 /** A path as a program writes it: quoted, or up to a space. */
@@ -463,13 +467,14 @@ const DIAGNOSTIC_SPANS = new RegExp(
     String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
     String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
     String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)`,
-    String.raw`\btraceback\b[^"]*\bfile\s+"[^"]*",\s*line\s+\d+`,
+    String.raw`\btraceback\b[^"]{0,200}?\bfile\s+"[^"]*",\s*line\s+\d+`,
     String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+${BRACKETED}`,
     String.raw`(?<=\b(?:error|exception|fails?|failed)\b[^()]*)${BRACKETED}`,
     String.raw`${BRACKETED}(?=[^()]*\b(?:error|exception)\b)`,
     String.raw`\bat\s+[\w.<>\x60$\[\]]+\([^()]*\)\s+in\s+[a-z]:[\\/][^"'<>|*?]*?:line\s+\d+`,
     String.raw`\bat\s+(?:async\s+)?file:\/\/\/[a-z]:\/[^\s"'()]*:\d+:\d+`,
     String.raw`\bat\s+[a-z]:[\\/][^"'<>|*?]*?:\d+\s+char:\d+`,
+    String.raw`(?<=\b\w*(?:error|exception)\b.*)\bat\s+[a-z]:[\\/][^"'<>|*?()]*?:\d+:\d+(?!\d)`,
     String.raw`${LINE_PATH}(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
@@ -481,18 +486,25 @@ const ASKS_ABOUT_OUTPUT =
 const ASKS_TO_DO =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete)(?![\w-]|\s*\()/;
 
+/** Where the words after a web search may begin: punctuation and joiners of `NEXT_CLAUSE` and `AFTER_WEB`, all of them. */
+const WEB_BOUNDARIES = [new RegExp(NEXT_CLAUSE, 'g'), new RegExp(AFTER_WEB, 'g')];
+
 /** A web search's own words and what is asked after them (none, when it is all one), or null when the request is no web search. */
 function webSearch(text: string): { search: string; rest: string } | null {
   if (!WEB_FIRST.test(text)) return null;
   const masked = maskQuotes(text);
+  // What a program wrote is searched for whole ("search google for EACCES: permission denied, open '…'"): nothing in it starts what comes after.
+  const records = [...text.matchAll(DIAGNOSTIC_SPANS)].map(({ 0: found, index }) => ({
+    from: index,
+    to: index + found.length,
+  }));
   // A verb inside quotes opens nothing: it is part of what is searched for.
-  const opener = [...text.matchAll(OPENS_A_PATH)].find(
+  const openers = [...text.matchAll(OPENS_A_PATH)].filter(
     ({ index }) => masked[index] === text[index],
   );
-  const ends = [
-    ...[NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)),
-    opener?.index ?? -1,
-  ].filter((at) => at >= 0);
+  const ends = [...WEB_BOUNDARIES.flatMap((boundary) => [...masked.matchAll(boundary)]), ...openers]
+    .map(({ index }) => index)
+    .filter((at) => !records.some(({ from, to }) => at >= from && at < to));
   const cut = ends.length === 0 ? text.length : Math.min(...ends);
   return { search: text.slice(0, cut), rest: text.slice(cut) };
 }
