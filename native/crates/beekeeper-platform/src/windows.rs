@@ -38,7 +38,10 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::process::{run, spawn};
-use crate::{Front, SystemPlatform, apps, parse, powershell, screen, windows_scroll};
+use crate::typing::TypingSystem;
+use crate::{
+    Front, SystemPlatform, apps, parse, powershell, screen, windows_scroll, windows_typing,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -74,6 +77,10 @@ fn wide(text: &str) -> Vec<u16> {
 
 pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
     Ok(Box::new(windows_scroll::Desktop::new()))
+}
+
+pub(crate) fn typing_system() -> Option<Box<dyn TypingSystem>> {
+    Some(Box::new(windows_typing::WindowsTyping))
 }
 
 pub(crate) fn open_url(url: &str) -> bool {

@@ -11,6 +11,7 @@ use beekeeper_core::bar::{
     Bar, HIDE_FALLBACK_MS, HideReason, Rect, accent_hex, assistant_bounds, numbered, pick_screen,
     theme,
 };
+use beekeeper_core::dictation::controller::{Cancel, Source};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_core::{commands, ipc, settings};
@@ -27,6 +28,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
+use crate::dictation;
 use crate::glow;
 use crate::microphone;
 use crate::speech::Speech;
@@ -167,6 +169,11 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
     app.get_webview_window(ASSISTANT)
 }
 
+/// A window that is made or loaded anew: what is sent to it waits for its page again.
+pub fn forget_page(app: &AppHandle, label: &str) {
+    lock(&app.state::<Shell>().pages).remove(label);
+}
+
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     let window = WebviewWindowBuilder::new(
         app,
@@ -201,8 +208,7 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
 fn revoke_microphone(app: &AppHandle) {
     hide(app, HideReason::Api);
     hide_window(app);
-    // What is sent meanwhile waits for the new page.
-    lock(&app.state::<Shell>().pages).remove(ASSISTANT);
+    forget_page(app, ASSISTANT);
     if let Some(window) = assistant(app)
         && let Err(error) = window.reload()
     {
@@ -314,6 +320,14 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
             }
         });
     });
+}
+
+/// Takes the bar off the screen at once, so that another window can have the keyboard.
+pub fn hide_now(app: &AppHandle) {
+    if visible(app) {
+        hide(app, HideReason::Api);
+        hide_window(app);
+    }
 }
 
 fn hide_window(app: &AppHandle) {
@@ -439,41 +453,76 @@ fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
 
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
-        .with_handler(|app, _shortcut, event| {
-            if event.state() == ShortcutState::Pressed {
+        .with_handler(|app, pressed, event| {
+            if event.state() != ShortcutState::Pressed {
+                return;
+            }
+            // Esc is registered only while a dictation can be cancelled.
+            if dictation::is_escape(pressed) {
+                dictation::cancel(app, Cancel::User);
+            } else if dictation::shortcut(&app.state::<Shell>().settings()).as_ref()
+                == Some(pressed)
+            {
+                dictation::toggle(app, Source::Hotkey);
+            } else {
                 on_main(app, |app| toggle(app, "hotkey"));
             }
         })
         .build()
 }
 
+/// The shortcuts of the settings: the assistant's and dictation's.
+const SHORTCUTS: [&str; 2] = ["assistant", "dictation"];
+
 fn register_shortcut(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
-    let chosen = settings["hotkeys"]["assistant"]
-        .as_str()
-        .unwrap_or_default();
-    let Some(accelerator) = Accelerator::parse(chosen) else {
-        eprintln!("The assistant's shortcut is not one that can be registered: {chosen}");
-        return;
-    };
-    if let Err(error) = app
-        .global_shortcut()
-        .register(accelerator.for_system().as_str())
-    {
-        eprintln!("The assistant's shortcut could not be registered: {error}");
+    for name in SHORTCUTS {
+        let chosen = settings["hotkeys"][name].as_str().unwrap_or_default();
+        let Some(accelerator) = Accelerator::parse(chosen) else {
+            eprintln!("The {name} shortcut is not one that can be registered: {chosen}");
+            continue;
+        };
+        if let Err(error) = app
+            .global_shortcut()
+            .register(accelerator.for_system().as_str())
+        {
+            eprintln!("The {name} shortcut could not be registered: {error}");
+        }
+    }
+}
+
+/// Lets go of the shortcuts of these settings.
+fn unregister_shortcuts(app: &AppHandle, settings: &Value) {
+    for name in SHORTCUTS {
+        let chosen = settings["hotkeys"][name].as_str().unwrap_or_default();
+        if let Some(accelerator) = Accelerator::parse(chosen)
+            && app
+                .global_shortcut()
+                .is_registered(accelerator.for_system().as_str())
+            && let Err(error) = app
+                .global_shortcut()
+                .unregister(accelerator.for_system().as_str())
+        {
+            eprintln!("The old {name} shortcut could not be let go: {error}");
+        }
     }
 }
 
 fn create_tray(app: &AppHandle) -> tauri::Result<()> {
     let open = MenuItem::with_id(app, "open", "Open", true, None::<&str>)?;
+    let dictate = MenuItem::with_id(app, "dictate", "Start dictation", true, None::<&str>)?;
     let quit = MenuItem::with_id(app, "quit", "Quit", true, None::<&str>)?;
-    let menu = Menu::with_items(app, &[&open, &PredefinedMenuItem::separator(app)?, &quit])?;
+    let menu = Menu::with_items(
+        app,
+        &[&open, &dictate, &PredefinedMenuItem::separator(app)?, &quit],
+    )?;
     let mut tray = TrayIconBuilder::new()
         .tooltip("Beekeeper")
         .menu(&menu)
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => toggle(app, "tray"),
+            "dictate" => dictation::toggle(app, Source::Tray),
             "quit" => desk::quit(app),
             _ => {}
         })
@@ -500,16 +549,16 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     if old == settings {
         return;
     }
-    if old["hotkeys"]["assistant"] != settings["hotkeys"]["assistant"] {
-        if let Err(error) = app.global_shortcut().unregister_all() {
-            eprintln!("The old shortcut could not be let go: {error}");
-        }
+    let changed = |name: &str| old["hotkeys"][name] != settings["hotkeys"][name];
+    if SHORTCUTS.iter().any(|name| changed(name)) {
+        unregister_shortcuts(app, &old);
         register_shortcut(app);
     }
     app.state::<Wake>().apply(app, &settings);
     if old["voice"]["microphoneAllowed"] != false && settings["voice"]["microphoneAllowed"] == false
     {
         revoke_microphone(app);
+        dictation::cancel(app, Cancel::MicOff);
     }
     let look = |settings: &Value| {
         ["theme", "accent", "accentCustom"].map(|name| settings["general"][name].clone())
@@ -539,6 +588,10 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(Studio::default());
     app.manage(Wake::new(electron_data()));
     app.manage(Speech::open(electron_data().as_deref()));
+    app.manage(dictation::state(app));
+    let dictating = app.clone();
+    app.state::<SystemPlatform>()
+        .dictate_with(move || dictation::toggle(&dictating, Source::Voice));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");

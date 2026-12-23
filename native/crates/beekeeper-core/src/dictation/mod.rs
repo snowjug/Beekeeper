@@ -13,6 +13,30 @@ const MIN_VOICED_RMS: f64 = 0.012;
 const FLOOR_MARGIN: f64 = 3.2;
 const FRAME_MS: u64 = 20;
 
+/// A key that types a part of a text.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Key {
+    Enter,
+    Tab,
+    Char(char),
+}
+
+/// The keys that type `text`, each with how many of its characters it stands for; control characters type nothing.
+pub fn keys(text: &str) -> Vec<(Option<Key>, usize)> {
+    let mut chars = text.chars().peekable();
+    let mut keys = Vec::new();
+    while let Some(c) = chars.next() {
+        keys.push(match c {
+            '\r' if chars.next_if_eq(&'\n').is_some() => (Some(Key::Enter), 2),
+            '\r' | '\n' => (Some(Key::Enter), 1),
+            '\t' => (Some(Key::Tab), 1),
+            c if c.is_control() => (None, 1),
+            c => (Some(Key::Char(c)), 1),
+        });
+    }
+    keys
+}
+
 /// Facts about a recording that help to tell speech from the noise Whisper likes to "transcribe".
 #[derive(Debug, Clone, Copy, PartialEq, serde::Deserialize)]
 #[serde(rename_all = "camelCase")]

@@ -31,6 +31,7 @@ export default defineConfig({
         assistant: resolve(root, 'assistant', 'index.html'),
         edgeGlow: resolve(root, 'edge-glow', 'index.html'),
         studio: resolve(root, 'studio', 'index.html'),
+        dictation: resolve(root, 'dictation', 'index.html'),
       },
     },
   },

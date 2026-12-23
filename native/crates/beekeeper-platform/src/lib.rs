@@ -10,6 +10,7 @@ pub mod parse;
 pub mod powershell;
 mod process;
 pub mod screen;
+pub mod typing;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
@@ -19,8 +20,12 @@ mod macos;
 mod windows;
 #[cfg(windows)]
 mod windows_scroll;
+#[cfg(windows)]
+mod windows_typing;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11_scroll;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod x11_typing;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -93,6 +98,8 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
+/// The app's dictation.
+type Dictate = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -104,6 +111,7 @@ pub struct SystemPlatform {
     capturing: Mutex<()>,
     preview: OnceLock<Preview>,
     notice: OnceLock<Notice>,
+    dictate: OnceLock<Dictate>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -117,6 +125,7 @@ impl SystemPlatform {
             capturing: Mutex::default(),
             preview: OnceLock::new(),
             notice: OnceLock::new(),
+            dictate: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -140,9 +149,19 @@ impl SystemPlatform {
         let _ = self.notice.set(Box::new(notify));
     }
 
+    /// Set once, by the app that can take dictation.
+    pub fn dictate_with(&self, dictate: impl Fn() + Send + Sync + 'static) {
+        let _ = self.dictate.set(Box::new(dictate));
+    }
+
     /// The system as a scroll capture uses it, where it can be done.
     pub fn scroll_system(&self) -> Result<Box<dyn ScrollSystem>, SystemError> {
         os::scroll_system()
+    }
+
+    /// The system as dictation types with it; none where typing is not possible (macOS for now, Wayland).
+    pub fn typing_system(&self) -> Option<Box<dyn typing::TypingSystem>> {
+        os::typing_system()
     }
 
     /// Opens the folder of the pictures, made if it is not there yet.
@@ -341,6 +360,10 @@ impl Platform for SystemPlatform {
         if let Some(notify) = self.notice.get() {
             notify(title, body);
         }
+    }
+
+    fn start_dictation(&self) -> bool {
+        self.dictate.get().map(|dictate| dictate()).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {

@@ -6,6 +6,7 @@
 mod ask;
 mod bridge;
 mod desk;
+mod dictation;
 mod glow;
 mod microphone;
 mod shell;
@@ -29,6 +30,7 @@ fn main() {
             bridge::ipc_slow,
             bridge::speech_synthesize,
             bridge::speech_transcribe,
+            bridge::dictation_submit,
             bridge::bridge_ready
         ])
         .setup(|app| {

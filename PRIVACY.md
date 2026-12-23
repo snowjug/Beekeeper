@@ -209,9 +209,9 @@ The **Rust app** in `native/` (not in the installer yet) reads the settings file
 it downloaded, and changes neither. With the wake word on and the microphone allowed, it listens on this PC for the
 phrase and keeps none of the sound; turning either off in Settings stops it within a second or two. What you say to the
 bar is turned into text on this PC by Whisper, and its replies are spoken by the natural voice on this PC; neither sound
-nor text of it is sent anywhere or written to disk, and nothing is taken while the microphone is off in Settings. It
-writes no log file; of a failure that its window reports, it prints to its console only the listed kind, never a
-message.
+nor text of it is sent anywhere or written to disk, and nothing is taken while the microphone is off in Settings. What
+you dictate is turned into text the same way and typed where you were. It writes no log file; of a failure that its
+window reports, it prints to its console only the listed kind, never a message.
 
 ## What can use the network
 

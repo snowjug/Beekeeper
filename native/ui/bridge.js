@@ -32,13 +32,16 @@
   const current = tauri.webviewWindow.getCurrentWebviewWindow();
 
   // Audio goes as bytes, not as JSON: a recording as its samples, the voice as a length, its description and its samples.
+  const bytesOf = (samples) =>
+    new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength);
   const speech = {
     'speech:transcribe': ({ samples, language }) =>
       tauri.core.invoke(
         'speech_transcribe',
-        new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength),
+        bytesOf(samples),
         language ? { headers: { language } } : undefined,
       ),
+    'dictation:submit': ({ samples }) => tauri.core.invoke('dictation_submit', bytesOf(samples)),
     'speech:synthesize': (input) =>
       tauri.core.invoke('speech_synthesize', { input }).then((answer) => {
         const bytes = new Uint8Array(answer);

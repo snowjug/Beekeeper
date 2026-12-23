@@ -12,6 +12,7 @@ use core_graphics::event::CGEvent;
 use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 
 use crate::process::{run, start};
+use crate::typing::TypingSystem;
 use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
@@ -32,6 +33,10 @@ pub(crate) fn reveal(path: &Path) -> bool {
 
 pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
     Err(unsupported("Scroll capture isn't on macOS yet."))
+}
+
+pub(crate) fn typing_system() -> Option<Box<dyn TypingSystem>> {
+    None
 }
 
 /// The screen under the pointer, by `screencapture` (which needs the Screen Recording permission).

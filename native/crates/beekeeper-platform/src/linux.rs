@@ -12,7 +12,10 @@ use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, ImageOrder};
 
 use crate::process::{run, start};
-use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported, x11_scroll};
+use crate::typing::TypingSystem;
+use crate::{
+    Front, SystemPlatform, apps, parse, screen, step, unsupported, x11_scroll, x11_typing,
+};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -32,6 +35,10 @@ pub(crate) fn reveal(path: &Path) -> bool {
 
 pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
     Ok(Box::new(x11_scroll::Desktop::new()?))
+}
+
+pub(crate) fn typing_system() -> Option<Box<dyn TypingSystem>> {
+    x11_typing::X11Typing::new().map(|typing| Box::new(typing) as Box<dyn TypingSystem>)
 }
 
 /// The screen under the pointer, read from the X server.

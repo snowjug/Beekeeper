@@ -25,8 +25,9 @@ does not pause in battery saver.
 Speech in and out use the Electron app's downloaded Whisper and natural voice packs with the same sherpa-onnx, which the
 program looks for beside itself (or `BEEKEEPER_SHERPA_LIB`); the voice makes the same audio as the Electron app's. The
 shortcut, the tray and the wake word open the bar listening, where a Whisper pack is there, and a question of a command
-is listened to for its answer; push-to-talk sends the words when the shortcut is let go. ElevenLabs, Azure, pack
-downloads and dictation are not there yet.
+is listened to for its answer; push-to-talk sends the words when the shortcut is let go. Dictation (its shortcut, the
+tray item or "start dictation") types into the window that has the keyboard on Windows and X11, and copies on macOS and
+Wayland; its paste method types too. ElevenLabs, Azure and pack downloads are not there yet.
 
 ## Commands
 
