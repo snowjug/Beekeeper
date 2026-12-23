@@ -1601,6 +1601,8 @@ describe('a request for the Queen', () => {
     // c-cor 030936 F2, c-wire 031852 F1: what follows the managing asks about the files.
     'move the pdfs in my downloads to documents then the files say the figure is high',
     'copy the documents in my downloads, then read their contents',
+    // c-sec 033020 F1.
+    'copy the PDFs in my downloads, mentioning acquisition-917, to documents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1788,6 +1790,10 @@ describe('a request for the Queen', () => {
     'what is the acquisition price in my documents',
     'anything in my documents about the acquisition',
     'the acquisition plan in my documents',
+    // c-sec 033020 F3: one note or document too.
+    'compare my note about confidential-acquisition-917',
+    'compare my document about confidential-acquisition-917',
+    'what is the acquisition price in my document',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1888,6 +1894,9 @@ describe('a request for the Queen', () => {
     'what is the invoice on the network drive',
     'what is the invoice on the shared drive',
     'what is the invoice in c:/users/me/budget.xlsx',
+    // c-sec 033020 F2, F3.
+    'search the web for weather then please check my files for acquisition-917',
+    'how do I find the acquisition price in my document',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1924,6 +1933,11 @@ describe('a request for the Queen', () => {
     'what is a chord progression in music',
     'how do I sync my photos with my phone',
     'what is a 1:2 ratio',
+    // Editing a document asks nothing of what it says.
+    'how do I add a table in my document',
+    'how do I change the font in my documents',
+    'how do I add a table of contents to my document',
+    'why is my document so big',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

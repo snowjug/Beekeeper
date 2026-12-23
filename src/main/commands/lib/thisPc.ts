@@ -63,7 +63,7 @@ export const POLITE = String.raw`(?:\s+(?:please|now|right\s+now|today|tonight|f
 
 const STUFF = String.raw`(?:all\s+(?:of\s+)?)?my\s+(?:stuff|things)`;
 /** The words for the user's own things: folders, and what Beekeeper keeps. */
-const OWN_NOUN = String.raw`(?:files|documents|docs|downloads|desktop|pictures|photos|folders?|notes|reminders|(?:browser\s+)?history|clipboard(?:\s+history)?)`;
+const OWN_NOUN = String.raw`(?:files?|documents?|docs?|downloads?|desktop|pictures?|photos?|folders?|notes?|reminders?|(?:browser\s+)?history|clipboard(?:\s+history)?)`;
 /** The user's own things by the word for them. */
 const OWN_THINGS = String.raw`(?:all\s+(?:of\s+)?)?my\s+${OWN_NOUN}`;
 /** The words with which a request looks for something. */
@@ -308,7 +308,13 @@ const WHY_SO = new RegExp(
 const TROUBLE = new RegExp(
   String.raw`^(?:why\s+(?:is|are|isn'?t|aren'?t)\s+)?(?:my|the)\s+(?:${OWN_NOUN}|videos|music|onedrive)(?:\s+folder)?(?:\s+(?:is|are))?(?:\s+not|n't)?\s+(?:syncing|working|opening|showing(?:\s+up)?|loading|updating)(?:\s+(?:from|to|in|on|with)\s+(?:(?:my|the)\s+)?${SOME_PLACE})*\s*[?.!]*$`,
 );
-const HELP: readonly RegExp[] = [UPKEEP_HELP, WHY_SO, TROUBLE, SEE_WHAT];
+/** What is done in an editor with what a document is made of, which asks nothing of what it says: "how do I add a table in my document". */
+const EDITING = String.raw`(?:add|insert|create|make|change|edit|format|remove|delete|resize|move|copy|center|align|number|print|export|convert|save|protect|sign|compress|rotate|crop|fix|undo|find)`;
+const DOCUMENT_PART = String.raw`(?:tables?|table\s+of\s+contents|page\s+numbers?|page\s+breaks?|page\s+orientation|headers?|footers?|footnotes?|fonts?|font\s+size|margins?|images?|pictures?|photos?|links?|hyperlinks?|comments?|signatures?|watermarks?|columns?|rows?|titles?|headings?|bullet\s+points?|line\s+spacing|sections?|text\s+box(?:es)?|charts?|graphs?|shapes?|symbols?|colou?rs?|borders?|spelling|grammar|word\s+count|formatting|text|it|them|one)`;
+const EDIT_HELP = new RegExp(
+  String.raw`^(?:how\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you))|(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to)\s+${EDITING}\s+(?:(?:a|an|the|my|some|all|new|another)\s+)?${DOCUMENT_PART}${AS_SUCH}`,
+);
+const HELP: readonly RegExp[] = [UPKEEP_HELP, EDIT_HELP, WHY_SO, TROUBLE, SEE_WHAT];
 
 /** A word that may stand before the noun of one's own thing: "my personal notes". */
 const QUALIFIER = String.raw`(?:(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)\s+)?`;
