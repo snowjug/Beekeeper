@@ -10,6 +10,7 @@ mod notes;
 mod open;
 mod platform;
 mod scheduled;
+mod screenshot;
 mod stops;
 mod store;
 mod system;
@@ -17,10 +18,12 @@ mod timers;
 mod weather;
 mod web;
 
+use confirm::Done;
 pub use confirm::{Confirmations, Pending, confirm};
 pub use notes::{Note, NoteBook};
 pub use platform::{
-    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Platform, SystemError, Volume,
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
+    Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -186,12 +189,47 @@ impl Run<'_> {
             .into_iter()
             .filter(|card| card["tone"] != "success")
             .collect();
-        cards.push(self.status("error", "error", "Not saved yet", Some("I'll keep trying.")));
+        cards.push(self.not_saved_card());
         Outcome {
             cards,
             speech: Some("I couldn't save that yet.".into()),
             pin: true,
             context: outcome.context,
+            ..Outcome::default()
+        }
+    }
+
+    fn not_saved_card(&self) -> Value {
+        self.status("error", "error", "Not saved yet", Some("I'll keep trying."))
+    }
+
+    /// A question with a button that does it once (`Confirmations`).
+    fn ask_first(
+        &self,
+        pending: Pending,
+        action: &str,
+        title: &str,
+        detail: Option<&str>,
+        confirm_label: &str,
+        speech: String,
+    ) -> Outcome {
+        let confirm_id = (self.new_id)();
+        let card = self.card(
+            "confirm",
+            json!({
+                "confirmId": confirm_id,
+                "action": action,
+                "title": title,
+                "detail": detail,
+                "confirmLabel": confirm_label,
+                "danger": true,
+            }),
+        );
+        lock(self.confirms).ask(confirm_id, self.context.now, pending);
+        Outcome {
+            cards: vec![card],
+            speech: Some(speech),
+            pin: true,
             ..Outcome::default()
         }
     }
@@ -246,6 +284,41 @@ pub struct Machine<'a> {
 /// As many requests as the app keeps for follow-ups.
 const MAX_TURNS: usize = 5;
 
+impl Machine<'_> {
+    /// What answers with, for this request or button.
+    fn run<'r>(
+        &'r self,
+        context: &'r Context<'r>,
+        read_only: &'r dyn Fn() -> bool,
+        settings: &'r Value,
+    ) -> Run<'r> {
+        Run {
+            context,
+            zone_name: self.zone_name,
+            read_only,
+            local_only: settings["ai"]["localOnly"] == true,
+            platform: self.platform,
+            new_id: self.new_id,
+            general: &settings["general"],
+            weather: self.weather,
+            timers: self.timers,
+            notes: self.notes,
+            confirms: self.confirms,
+            ticket: self.ticket,
+        }
+    }
+
+    fn revisions(&self) -> (u64, u64) {
+        (lock(self.timers).revision(), lock(self.notes).revision())
+    }
+
+    /// A change made since `before` is on the disk before it is said to be done; a lock that just cleared is tried once
+    /// more. False when it is not there.
+    fn keep(&self, before: (u64, u64)) -> bool {
+        self.revisions() == before || (self.save)() || (self.save)()
+    }
+}
+
 /// `assistant:submit`: the bar's request, answered as the settings of the moment say.
 pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Value, String> {
     let text = input["text"].as_str().map(js_trim).unwrap_or_default();
@@ -266,30 +339,10 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let intent = commands::parse(text, &context);
     let read_only_at_start = settings["guardian"]["readOnly"] == true;
     let read_only = || read_only_at_start || (machine.read_only_now)();
-    let run = Run {
-        context: &context,
-        zone_name: machine.zone_name,
-        read_only: &read_only,
-        local_only: settings["ai"]["localOnly"] == true,
-        platform: machine.platform,
-        new_id: machine.new_id,
-        general: &settings["general"],
-        weather: machine.weather,
-        timers: machine.timers,
-        notes: machine.notes,
-        confirms: machine.confirms,
-        ticket: machine.ticket,
-    };
-    let revisions = || {
-        (
-            lock(machine.timers).revision(),
-            lock(machine.notes).revision(),
-        )
-    };
-    let before = revisions();
+    let run = machine.run(&context, &read_only, settings);
+    let before = machine.revisions();
     let mut outcome = answer(text, intent.as_ref(), &run);
-    // A change is on the disk before it is said to be done; a lock that just cleared is tried once more.
-    if revisions() != before && !(machine.save)() && !(machine.save)() {
+    if !machine.keep(before) {
         outcome = run.not_saved(outcome);
     }
     let turn = Turn {
@@ -385,6 +438,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "open-app" => open::open_app(slots, run),
         "close-app" => close::close_app(slots, run),
         "media" => control::media(slots, run),
+        "screenshot" => screenshot::screenshot(slots, run),
         "window-control" => control::window_control(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),

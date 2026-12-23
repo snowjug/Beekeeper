@@ -10,14 +10,23 @@ publish.workspace = true
 [dependencies]
 arboard = { version = "3", default-features = false }
 beekeeper-core = { path = "../beekeeper-core" }
+png = "0.18"
 serde_json.workspace = true
 # The system's TLS and certificates, with no C to compile.
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
+
+[target.'cfg(all(unix, not(target_os = "macos")))'.dependencies]
+# The X protocol in Rust, for the screenshot.
+x11rb = { version = "0.13", features = ["randr"] }
+
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "0.25"
 
 [target.'cfg(windows)'.dependencies]
 windows-sys = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Graphics_Dwm",
+  "Win32_Graphics_Gdi",
   "Win32_System_Power",
   "Win32_System_Shutdown",
   "Win32_System_Threading",

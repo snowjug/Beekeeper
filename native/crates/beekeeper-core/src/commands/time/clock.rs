@@ -6,7 +6,7 @@ use std::sync::LazyLock;
 use chrono::{Days, NaiveDateTime};
 use fancy_regex::{Captures, Regex};
 
-use super::duration::{half_heard, is_article, unit_ms};
+use super::duration::{half_heard, is_article, misheard_lengths, unit_ms};
 use super::{Piece, hour_word, is_match, number_at, regex, to_pieces, word_at, word_before};
 use crate::commands::Context;
 use crate::commands::words::{levenshtein, reads_exactly};
@@ -465,10 +465,8 @@ pub fn find_clock_time(
 ) -> Option<ClockTime> {
     let pieces = to_pieces(tokens);
     let words: Vec<String> = pieces.iter().map(|piece| piece.word.clone()).collect();
-    if half_heard(&words) {
-        return None;
-    }
     let (mut start, found) = locate_core(&words)?;
+    let core_start = start;
     let mut end = found.end;
     let mut hint = None;
     let mut day = None;
@@ -507,6 +505,9 @@ pub fn find_clock_time(
     {
         day = Some(after);
         end += 1;
+    }
+    if half_heard(&misheard_lengths(&words), &words, core_start, end) {
+        return None;
     }
 
     let mut consumed_pieces: BTreeSet<usize> = (start..end).collect();

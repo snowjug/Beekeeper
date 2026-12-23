@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::store::{self, Revisions, number};
 use super::web::head;
-use super::{Outcome, Run, count};
+use super::{Done, Outcome, Pending, Run, count};
 use crate::text::{is_js_space, js_trim};
 
 const MAX_NOTE_LENGTH: usize = 2000;
@@ -198,7 +198,7 @@ fn nothing_to_delete(run: &Run) -> Outcome {
 pub(super) fn notes(slots: &Value, run: &Run) -> Outcome {
     match slots["action"].as_str() {
         Some("add") => add(slots["text"].as_str().unwrap_or_default(), run),
-        Some("delete-last") => delete_last(run),
+        Some("delete-last") => delete_last(slots["ask"] == true, run),
         Some("clear") => clear(slots["confirmed"] == true, run),
         _ => list(slots["query"].as_str(), run),
     }
@@ -307,7 +307,8 @@ fn list(query: Option<&str>, run: &Run) -> Outcome {
     }
 }
 
-fn delete_last(run: &Run) -> Outcome {
+/// Said aloud, a delete asks first.
+fn delete_last(ask: bool, run: &Run) -> Outcome {
     let mut book = book(run);
     if !book.readable() {
         return in_use(run, "trash", "Your note was not deleted");
@@ -315,14 +316,53 @@ fn delete_last(run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;
     }
+    if ask && let Some(latest) = book.list(None, 1).0.into_iter().next() {
+        drop(book);
+        let question = "Delete your last note?";
+        return run.ask_first(
+            Pending::DeleteNote { id: latest.id },
+            "note-delete",
+            question,
+            Some(&latest.text),
+            "Delete",
+            question.to_string(),
+        );
+    }
     let Some(note) = book.delete_last() else {
         return nothing_to_delete(run);
     };
+    run.reply(deleted(&note, run), "Deleted your last note", 5000)
+}
+
+/// The yes to that question: the note that was shown, and nothing once a newer one was saved or it is gone.
+pub(super) fn delete_asked(id: &str, run: &Run) -> Done {
+    let mut book = book(run);
+    if !book.readable() {
+        return Done::Failed(
+            "The file of your notes is in use by another program. Try again in a moment."
+                .to_string(),
+        );
+    }
+    if book
+        .list(None, 1)
+        .0
+        .first()
+        .is_none_or(|note| note.id != id)
+    {
+        return Done::Failed("Your notes changed since you asked, so nothing was deleted.".into());
+    }
+    if let Some(refused) = run.refused_yes() {
+        return refused;
+    }
+    Done::Executed(book.delete_last().map(|note| deleted(&note, run)))
+}
+
+fn deleted(note: &Note, run: &Run) -> Value {
     let undo = (note.text.encode_utf16().count() <= 300).then(|| {
         let again = format!("take a note {}", note.text);
         json!([{ "type": "command", "label": "Undo", "text": again }])
     });
-    let card = run.card(
+    run.card(
         "status",
         json!({
             "tone": "success",
@@ -331,8 +371,7 @@ fn delete_last(run: &Run) -> Outcome {
             "detail": note.text,
             "actions": undo,
         }),
-    );
-    run.reply(card, "Deleted your last note", 5000)
+    )
 }
 
 fn clear(confirmed: bool, run: &Run) -> Outcome {

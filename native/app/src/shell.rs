@@ -2,7 +2,7 @@
 
 use std::collections::HashMap;
 use std::path::PathBuf;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
@@ -46,6 +46,8 @@ pub struct Shell {
     pages: Mutex<HashMap<String, Page>>,
     /// Goes up at each change of the look, so that a page never paints an older one over it.
     looks: AtomicU64,
+    /// The bar is off the screen for a picture: losing the keys does not close it.
+    aside: AtomicBool,
 }
 
 /// A lock that a panic elsewhere cannot make unusable.
@@ -90,6 +92,7 @@ impl Shell {
             settings: Mutex::new(read_settings()),
             pages: Mutex::new(HashMap::new()),
             looks: AtomicU64::new(1),
+            aside: AtomicBool::new(false),
         }
     }
 
@@ -350,11 +353,62 @@ pub fn on_window_event(window: &Window, event: &WindowEvent) {
     if matches!(event, WindowEvent::Focused(false)) {
         let app = window.app_handle();
         let shell = app.state::<Shell>();
-        let hides = lock(&shell.bar).blur_hides(shell.now());
+        let hides = !shell.aside.load(Ordering::SeqCst) && lock(&shell.bar).blur_hides(shell.now());
         if hides {
             hide(app, HideReason::Blur);
         }
     }
+}
+
+/// Takes Beekeeper's own windows out of a picture of the screen; what it returns brings them back. Windows and macOS
+/// can leave them out of the picture where they are; on X11 those that show are hidden a moment.
+fn step_aside(app: &AppHandle) -> Box<dyn FnOnce()> {
+    let shown: Vec<WebviewWindow> = app
+        .webview_windows()
+        .into_values()
+        .filter(|window| window.is_visible().unwrap_or(false))
+        .collect();
+    if shown.is_empty() {
+        return Box::new(|| {});
+    }
+    let in_place = cfg!(any(windows, target_os = "macos"));
+    if !in_place {
+        app.state::<Shell>().aside.store(true, Ordering::SeqCst);
+    }
+    for window in &shown {
+        let gone = if in_place {
+            window.set_content_protected(true)
+        } else {
+            window.hide()
+        };
+        if let Err(error) = gone {
+            eprintln!("Beekeeper may be in the picture: {error}");
+        }
+    }
+    // The screen is drawn without them a moment later.
+    std::thread::sleep(Duration::from_millis(if in_place { 100 } else { 250 }));
+    let app = app.clone();
+    Box::new(move || {
+        if in_place {
+            for window in &shown {
+                let _ = window.set_content_protected(false);
+            }
+            return;
+        }
+        on_main(&app, move |app| {
+            for window in shown.iter().filter(|window| window.label() != ASSISTANT) {
+                let _ = window.show();
+            }
+            // The bar comes back only if it was not closed meanwhile.
+            if visible(app)
+                && let Some(window) = assistant(app)
+                && let Err(error) = window.show().and_then(|()| window.set_focus())
+            {
+                eprintln!("The bar could not be shown: {error}");
+            }
+            app.state::<Shell>().aside.store(false, Ordering::SeqCst);
+        });
+    })
 }
 
 pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
@@ -440,13 +494,22 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
     let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
-    app.manage(SystemPlatform::new(data));
+    let pictures = app
+        .path()
+        .picture_dir()
+        .or_else(|_| app.path().home_dir().map(|home| home.join("Pictures")))
+        .map(|folder| folder.join("Beekeeper"))
+        .ok();
+    app.manage(SystemPlatform::new(data, pictures));
     app.manage(desk);
     app.manage(Wake::new(electron_data()));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
     }
+    let windows = app.clone();
+    app.state::<SystemPlatform>()
+        .step_aside_for_pictures(move || step_aside(&windows));
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);

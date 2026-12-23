@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use super::shared::number;
 use crate::commands::Found;
 use crate::commands::time::find_duration;
-use crate::commands::words::match_leading_verb;
+use crate::commands::words::{match_leading_verb, reads_exactly};
 
 /// The word for one kind of record, and its usual typos.
 pub(super) struct Noun {
@@ -177,13 +177,19 @@ impl Manage {
         let Manage::Cancel(target) = self else {
             return json!({ "action": "list" });
         };
+        // Said aloud, cancelling them all asks first.
+        let ask = matches!(target, Target::All) && reads_exactly();
         let target = match target {
             Target::Latest => json!({ "kind": "latest" }),
             Target::All => json!({ "kind": "all" }),
             Target::Duration(ms) => json!({ "kind": "duration", "ms": number(*ms) }),
             Target::Label(words) => json!({ "kind": "label", "words": words }),
         };
-        json!({ "action": "cancel", "target": target })
+        let mut slots = json!({ "action": "cancel", "target": target });
+        if ask {
+            slots["ask"] = json!(true);
+        }
+        slots
     }
 
     /// Scores 0.9 for a list and `cancel_score` for a cancellation.

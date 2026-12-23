@@ -222,6 +222,28 @@ describe('what only looks like a scroll bar or a page that stood still', () => {
     expect(tinted.result().data.readUInt32LE((505 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
   });
 
+  it('keeps blocks of the page spaced like the steps, which look like a thumb in every frame', () => {
+    // Blocks at rows 50, 480 and 910, scrolled 320 at a time: each shows 110 below the one before, as a thumb would.
+    const page = pageRows(1400);
+    for (let y = 0; y < 1400; y += 1) {
+      for (let x = NARROW - 40; x < NARROW; x += 1) {
+        const block = x >= NARROW - 32 && x < NARROW - 8 && y % 430 >= 50 && y % 430 < 210;
+        page.writeUInt32LE(block ? 0xff202020 : 0xffffffff, (y * NARROW + x) * 4);
+      }
+    }
+    const view = (at: number): Frame => ({
+      width: NARROW,
+      height: 480,
+      data: Buffer.from(page.subarray(at * NARROW * 4, (at + 480) * NARROW * 4)),
+    });
+    const stitcher = new Stitcher(view(0));
+    for (const at of [320, 640]) expect(stitcher.add(view(at), 320).status).toBe('moved');
+    const result = stitcher.result();
+    for (const y of [505, 935]) {
+      expect(result.data.readUInt32LE((y * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
+    }
+  });
+
   it('leaves a scroll bar on a track of the page colour out, once two steps show it is one', () => {
     const page = pageRows(1440);
     // A thumb of 160 rows that goes down by a third of what the page goes up, on white.
@@ -457,8 +479,10 @@ describe('the long picture', () => {
     };
     const stitcher = new Stitcher(frame(0));
     for (let at = 240; at <= 1200; at += 240) stitcher.add(frame(at), 240);
+    // The last step at the end of a page is shorter: the thumb would then still show, had it moved with the page.
+    stitcher.add(frame(1300), 100);
     const result = stitcher.result();
-    expect(result.height).toBe(VIEW.height + 1200);
+    expect(result.height).toBe(VIEW.height + 1300);
     const thumbRows = Array.from({ length: result.height }, (_, y) => y).filter(
       (y) => result.data[(y * WIDTH + WIDTH - 8) * 4] === 0x8b,
     );

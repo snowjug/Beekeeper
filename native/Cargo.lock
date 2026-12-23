@@ -312,9 +312,12 @@ version = "0.1.0"
 dependencies = [
  "arboard",
  "beekeeper-core",
+ "core-graphics",
+ "png",
  "serde_json",
  "ureq",
  "windows-sys 0.61.2",
+ "x11rb",
 ]
 
 [[package]]

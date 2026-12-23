@@ -77,8 +77,9 @@ export function parseWindowList(data: unknown): RunningProcess[] {
   return windows;
 }
 
+/** A name without its separators, and with the signs that make it another program kept: "notepad++" is not "notepad". */
 function compactName(text: string): string {
-  return text.toLowerCase().replace(/[^\p{L}\p{N}]+/gu, '');
+  return normalizeAppName(text).replaceAll(' ', '');
 }
 
 /** "New Tab - Google Chrome" -> "google chrome". */

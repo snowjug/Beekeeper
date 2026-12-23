@@ -1432,13 +1432,28 @@ describe('closeApp', () => {
     const windows = [
       { pid: 100, name: 'steam', title: 'Steam' },
       { pid: 200, name: 'photoshop', title: 'Photoshop' },
+      { pid: 300, name: 'notepad++', title: 'new 1 - Notepad++' },
     ];
     const { api, calls } = setup({ windows });
-    for (const said of ['stream', 'photo']) {
+    for (const said of ['stream', 'photo', 'notepad']) {
       expect(await api.closeApp(said, { exact: true })).toMatchObject({ status: 'not-running' });
     }
     expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
     expect(await api.closeApp('steam', { exact: true })).toMatchObject({ status: 'closed' });
+    expect(await api.closeApp('notepad plus plus', { exact: true })).toMatchObject({
+      processes: [windows[2]],
+    });
+  });
+
+  it('keeps Notepad++ apart from Notepad when both run', async () => {
+    const windows = [
+      { pid: 100, name: 'notepad', title: 'Untitled - Notepad' },
+      { pid: 300, name: 'notepad++', title: 'new 1 - Notepad++' },
+    ];
+    const { api } = setup({ windows });
+    for (const options of [{ exact: true }, {}]) {
+      expect(await api.closeApp('notepad', options)).toMatchObject({ processes: [windows[0]] });
+    }
   });
 
   describe('with force', () => {

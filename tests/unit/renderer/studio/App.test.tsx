@@ -130,6 +130,22 @@ describe('toolbar buttons', () => {
     expect(screen.queryByTestId('studio-note')).not.toBeInTheDocument();
   });
 
+  it('draws nothing of a screenshot that replaced the one a fading preview was for', async () => {
+    const harness = await renderStudio();
+    const { render } = await import('@testing-library/react');
+    const { Stage } = await import('@renderer/studio/Stage');
+    const { ControllerContext } = await import('@renderer/studio/context');
+    // The fading dialog asks for the screenshot it showed (in a hidden window its fade can stay a while).
+    const { container } = render(
+      <ControllerContext.Provider value={harness.controller}>
+        <Stage sessionId="session-1" />
+      </ControllerContext.Provider>,
+    );
+    expect(container).not.toBeEmptyDOMElement();
+    await act(() => harness.controller.onSession(makeSession({ id: 'session-2' })));
+    expect(container).toBeEmptyDOMElement();
+  });
+
   it('Edit opens the editor', async () => {
     const harness = await renderStudio();
     await harness.user.click(screen.getByRole('button', { name: 'Edit' }));
