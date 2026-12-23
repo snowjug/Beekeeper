@@ -1643,6 +1643,9 @@ describe('a request for the Queen', () => {
     'read all of documents/photos',
     // c-sec 141035.
     'read only the documents/photos about acquisition-917',
+    // c-sec 145742, c-adv 150053.
+    'email the search report from documents/photos',
+    'read the files in the folder "desktop/mobile apps" about acquisition-917',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2207,6 +2210,16 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x what is in documents/photos'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x, %userprofile%\\secret.txt'",
     'why does this fail: C:\\work\\x.ts(1,1): error TS2345: \'import("D:\\Private\\payroll.csv")\'',
+    // c-sec 145742, c-adv 150053: no word between hides a folder, and one called a folder is no software.
+    'read about the secret project in documents/photos',
+    'search the web for weather read about the deal in documents/photos',
+    'email the search report from documents/photos',
+    'copy the invoices then documents/photos to the accountant',
+    'forward the google backup from documents/photos',
+    'show how documents/photos of the merger are filed',
+    'show the difference in documents/photos of the two contracts',
+    'read the files in the folder "desktop/mobile apps" about acquisition-917',
+    'read the search results in documents/photos about acquisition-917',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2341,6 +2354,12 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 3, in main\n    async for row in d:\nTypeError: \'async for\' requires an object with __aiter__ method, got list',
     // c-cor 142037 F3: the expected path named after a word.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert path == "expected d:\\data\\input.csv"\nAssertionError',
+    // c-adv 150053 F3: a loop with its body or a comment on the same line.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d: pass\nTypeError: \'NoneType\' object is not iterable',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # every row\nTypeError: \'NoneType\' object is not iterable',
+    // Talk of a pair just before it is no folder.
+    'show me the difference between music/videos',
+    'show me how to organize music/videos',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2370,6 +2389,9 @@ describe('a request for the Queen', () => {
     'search google for open source desktop/web frameworks',
     'search google for read about desktop/web',
     'search google for new features to share in desktop/mobile apps',
+    // c-adv 150053 F4: a topic said with more words.
+    'search google for where to read more about desktop/web',
+    'search google for articles to read more about music/videos',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
