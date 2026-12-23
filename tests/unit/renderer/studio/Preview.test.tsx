@@ -115,6 +115,13 @@ describe('the edges of the preview', () => {
     expect(screen.queryByTestId('resize-surface')).not.toBeInTheDocument();
   });
 
+  it('show why a scroll capture stopped above the picture, where it covers no button', async () => {
+    const studio = await renderStudio();
+    act(() => studio.store.getState().setNote('Not the whole page'));
+    expect(screen.getByTestId('studio-stage')).toContainElement(screen.getByTestId('studio-note'));
+    expect(screen.getByTestId('studio-note')).toHaveTextContent('Not the whole page');
+  });
+
   it('stay when a narrow cut is taller than wide, so that it can be widened again', async () => {
     const studio = await renderStudio();
     studio.decode.mockResolvedValueOnce(fakeImage(250, 1080));

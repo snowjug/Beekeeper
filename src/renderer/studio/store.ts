@@ -52,6 +52,8 @@ export interface StudioState {
   settings: StudioSettings | null;
   /** Spoken by screen readers (the visual feedback is a toast or an icon). */
   announcement: string;
+  /** Why a scroll capture gave no picture, or not the whole page: shown above the picture, where it covers nothing. */
+  note: string | null;
 }
 
 export interface StudioActions {
@@ -67,6 +69,7 @@ export interface StudioActions {
   setRedaction: (redaction: Partial<RedactionState>) => void;
   setSettings: (settings: StudioSettings) => void;
   announce: (message: string) => void;
+  setNote: (note: string | null) => void;
 }
 
 export const IDLE_ACTIONS: Record<ActionId, ActionStatus> = {
@@ -107,6 +110,7 @@ const initial: StudioState = {
   redaction: IDLE_REDACTION,
   settings: null,
   announcement: '',
+  note: null,
 };
 
 export type StudioStore = UseBoundStore<StoreApi<StudioState & StudioActions>>;
@@ -135,6 +139,7 @@ export function createStudioStore(): StudioStore {
       set((state) => ({ redaction: { ...state.redaction, ...redaction } })),
     setSettings: (settings) => set({ settings }),
     announce: (announcement) => set({ announcement }),
+    setNote: (note) => set({ note }),
   }));
 }
 

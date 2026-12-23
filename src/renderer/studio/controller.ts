@@ -306,11 +306,13 @@ export class StudioController {
     if (!session) return;
     // A close that is waiting (after copying as a file) must not take the page away while it scrolls.
     this.cancelClose();
+    this.store.getState().setNote(null);
     const result = await this.perform('scroll', () =>
       this.bridge.invoke('studio:scroll', { sessionId: session.id }),
     );
     if (result?.message) {
-      showToast({ title: result.message, tone: 'info' });
+      // Not a toast: that would lie over the buttons under the picture.
+      this.store.getState().setNote(result.message);
       this.store.getState().announce(result.message);
     }
   }
