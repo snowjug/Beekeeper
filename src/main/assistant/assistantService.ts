@@ -13,8 +13,10 @@ import {
   asksAboutContent,
   asksThisPc,
   handsOnWhatIsFound,
+  keepsSaid,
   keepsWords,
   looksThroughMine,
+  requestLines,
 } from '../commands/lib/thisPc';
 import { normalizeInput, readExactly } from '../commands/text';
 import { FOLLOW_UP_WINDOW_MS } from '../commands/productivity/shared';
@@ -148,7 +150,9 @@ const ASKS =
 /** The words as the commands may read them: as said, and as the Hindi pipeline rewrites them. */
 function readings(text: string): string[] {
   const spoken = normalizeUtterance(text);
-  return (spoken.changed ? [text, spoken.text] : [text]).map((said) => normalizeInput(said).text);
+  // A request on a line of its own is read by itself too (`requestLines`).
+  const said = spoken.changed ? [text, spoken.text] : [text];
+  return [...said, ...requestLines(text)].map((part) => normalizeInput(part).text);
 }
 
 /** Whether the words ask for something (`ASKS`), as they were heard or as the commands read them: a leading "um" or "just" is no part of a question. */
@@ -511,7 +515,7 @@ export class AssistantService {
     heard = false,
   ): ParsedIntent | null {
     // The rewriting of Hindi drops the words that say whose a thing is: what the words as said keep to this PC, both readings keep.
-    const parseContext = { now, turns, keepWords: keepsWords(normalizeInput(text).text), heard };
+    const parseContext = { now, turns, keepWords: keepsSaid(text), heard };
     const asSaid = (): ParsedIntent | null => this.deps.engine.parse(text, parseContext);
     const rewritten = (): ParsedIntent | null => this.deps.engine.parse(spoken.text, parseContext);
     if (!spoken.changed) return rewritten();
