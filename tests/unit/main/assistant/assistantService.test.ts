@@ -1629,6 +1629,10 @@ describe('a request for the Queen', () => {
     'read .\\documents\\acquisition.txt',
     // c-cor 082203 F1.
     'read /documents/acquisition.txt',
+    // c-cor 092049 F1.
+    'read documents/notes.txt',
+    // c-adv 094720 F5.
+    'read "\\\\a\\财务\\payroll.xlsx"',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2089,6 +2093,49 @@ describe('a request for the Queen', () => {
     'why did it fail at d:\\public\\script.ps1; read d:\\private\\acquisition.txt:3 char:1',
     'why does this fail: at d:\\public\\a.js; read d:\\private\\acquisition.txt:1:1',
     'search google for typeerror: x then zip d:\\private\\acquisition.txt at a (c:\\b.js:1:1)',
+    // c-win 092555 F1, c-cor 092049 F1: a pair is a folder's path when a file or a deeper folder follows it, or what it holds is asked.
+    'what is in Documents/notes.docx',
+    'what is in Documents/files/payroll.xlsx',
+    'what is in desktop/app.js',
+    'read documents/notes/acquisition.txt',
+    'what is in documents/photos',
+    'what are the files in documents/pdfs',
+    // c-win 092555 F2, c-cor 092049 F2: a program's message is no cover for what is asked after it.
+    'why does this fail in my script: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined\nWhat is in D:\\Private\\acquisition.txt?',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined\nand what is in my documents about the acquisition',
+    "why does this fail: C:\\work\\x.ts(12,5): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'. What is in D:\\Private\\acquisition.txt?",
+    // c-win 092555 F3: a question of how to run a script says nothing else.
+    'how do I run ./payroll.ps1, and what is in it?',
+    'how do I run .\\payroll.ps1, and what is in it?',
+    // c-sec 093358 F1-F4: a file after a pair's word; what follows a traceback's frame or a message's path, of any form; a name with no script's extension.
+    'read desktop/app/secrets.json',
+    'what is in pictures/photos/id.jpg',
+    'search the web for weather read documents/notes.txt',
+    'why did this fail traceback (most recent call last): file "c:\\app\\x.py", line 1 the invoice is d:\\private\\acquisition.txt',
+    'why did this fail traceback (most recent call last): file "c:\\app\\x.py", line 1 explain d:\\private\\acquisition.txt',
+    'why does this fail: typeerror: x //fileserver/hr/salaries.xlsx at run (node:fs:1:1)',
+    'why does this fail: typeerror: x documents/acquisition.txt at run (node:fs:1:1)',
+    'why does this fail: typeerror: x .\\acquisition.txt at run (node:fs:1:1)',
+    'why does this fail: typeerror: x ~\\documents\\acquisition.txt at run (node:fs:1:1)',
+    'why does this fail: typeerror: x %userprofile%/documents/acquisition.txt at run (node:fs:1:1)',
+    'how do I run ./passwords',
+    // c-adv 094720 F1-F5: a folder before a pair's word; a question after a traceback; a second path in a location; a long recipient before a path; a share named in any alphabet.
+    'read documents/files/acquisition.txt',
+    'read onedrive/documents/acquisition.txt',
+    'Traceback (most recent call last): File "D:\\Public\\a.py", line 3, in <module>\nNameError: x\nwhat is in D:\\Private\\acquisition.txt?',
+    'why did it fail at D:\\Public\\script.ps1 and read documents/acquisition.txt:3 char:1',
+    'why did it fail at D:\\Public\\script.ps1 and read .\\acquisition.txt:3 char:1',
+    'why does this fail: at App.Run() in D:\\Public\\a.cs and read documents\\acquisition.txt:line 3',
+    'why does this fail: at App.Run(documents\\acquisition.txt) in D:\\Public\\a.cs:line 3',
+    'why does this fail: at run (D:\\Public\\a.js and read documents/acquisition.txt:1:1)',
+    'why does this fail: D:\\Public\\a.ts and read documents\\acquisition.ts(1,1): error TS1: x',
+    'search google for weather email professor anna maria van der berg "D:\\Private\\acquisition.txt"',
+    'search google for weather email "Sam Smith" "D:\\Private\\acquisition.txt"',
+    'read "\\\\a\\财务\\payroll.xlsx"',
+    'read //a/财务/payroll.xlsx',
+    'read \\\\a\\---\\payroll.xlsx',
+    'whats in documents/photos',
+    'TypeError: x\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)\nwhat is in D:\\Private\\acquisition.txt?',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2195,6 +2242,17 @@ describe('a request for the Queen', () => {
     'how do I handle state in desktop/mobile apps',
     // c-cor 082203 F3.
     'why does this fail: C:\\Users\\Jane Doe\\app.targets(12,5): error',
+    // c-win 092555 F3, c-cor 092049 F3 (F4 of c-win): a script run on Windows, a compiler's words, a PowerShell record and paths in a traceback's source lines.
+    'how do I run .\\build.ps1 in PowerShell',
+    "why does this fail: C:\\work\\x.ts(12,5): error TS2345: Argument of type 'string' is not assignable to parameter of type 'number'",
+    "why does this fail: C:\\Users\\me\\Program.cs(7,19): error CS0103: The name 'foo' does not exist in the current context [C:\\Users\\me\\App.csproj]",
+    "why does this fail: C:\\work\\x.ts(3,1): error TS6133: 'x' is declared but its value is never read.",
+    "why does this fail: Get-Content : Cannot find path 'C:\\temp\\x.txt' because it does not exist.\nAt line:1 char:1\n+ Get-Content C:\\temp\\x.txt\n+ ~~~~~~~~~~~\n    + CategoryInfo          : ObjectNotFound: (C:\\temp\\x.txt:String) [Get-Content], ItemNotFoundException\n    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand",
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    data = open("C:\\\\Users\\\\me\\\\data.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\data.csv\'',
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 9, in <module>\n    main()\n  File "C:\\Users\\me\\a.py", line 5, in main\n    for row in f:\nKeyError: \'x\'',
+    // c-adv 094720 F6: V8's frames of a promise, and a folder of Windows' older name.
+    'TypeError: Cannot read properties of undefined\n    at C:\\Users\\me\\app.js:10:5\n    at async Promise.all (index 0)',
+    'why does this fail: TypeError: x\n    at new Promise (<anonymous>)\n    at run (C:\\Users\\me\\My Documents\\app.js:10:5)',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
