@@ -441,15 +441,15 @@ const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review
 const READS = String.raw`open(?!\s+source\b)|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+(?:at|in|inside|through)|search\s+(?:in|inside|through)|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of`;
 /** What changes, sends or runs a file. */
 const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
-/** What is taken from or put into a folder: "the files", "all the photos", "it". */
-const FOLDER_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?|every\s+)?(?:(?:the|these|those|my|your|our)\s+)?(?:files?|photos?|pictures?|documents?|pdfs?|folders?|stuff|things)|all|everything|it|them|these|those)`;
-/** Words that begin another clause or action, or talk of the pair itself: none is in the phrase of a folder ("the difference between desktop/mobile", "how to organize music/videos"). */
-const ENDS_A_FOLDER = String.raw`(?:about|how|what|why|which|when|where|to|of|for|on|with|and|or|then|between|vs|versus|is|are|a|an|the|my|your|our|i|you|search|find|google)(?=\s)`;
+/** Words that show that the pair after them is no folder: a question of how, a comparison, or another action. */
+const ENDS_A_FOLDER = String.raw`(?:how|difference|differences|then|search|google)(?=\s)`;
+/** Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, not a folder. */
+const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b`;
 /**
- * A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy the files out of the tax documents/photos"), as a path with "\" is. Each part is optional, and any
- * number of the folder's own words may stand before it.
+ * A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy just the files out of the tax documents/photos"), as a path with "\" is: any words may stand
+ * between, up to the end of a sentence, save those that show it is none ("read about desktop/web" is a topic).
  */
-const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:${FOLDER_OBJECT}\s+(?:on\s+)?)?(?:(?:out\s+of|in|inside|from|into|to|of|within|onto)\s+)?(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${WORDS_BEFORE}|(?:(?:the|this|that|all|every)\s+(?:of\s+(?:the\s+)?)?)?(?:(?!${ENDS_A_FOLDER})(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*)(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|on|within)\s+)?)?['"]?${PROFILE}[\\/](?=[^\s\\/])`;
+const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?!about\b)(?:(?!${ENDS_A_FOLDER})(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*['"]?(?!${SOFTWARE_PAIR})${PROFILE}[\\/](?=[^\s\\/])`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
