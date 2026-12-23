@@ -1739,6 +1739,11 @@ describe('a request for the Queen', () => {
     'here is how to help: did I write about the acquisition in my notes',
     'here is how to help go through my documents about the acquisition',
     'is there anything wrong with the acquisition terms in my documents',
+    // A sentence that names a place of the user's own asks about what is in it, with no word of looking or keeping.
+    'tell me about the acquisition in my documents',
+    'what is the acquisition price in my documents',
+    'anything in my documents about the acquisition',
+    'the acquisition plan in my documents',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1778,11 +1783,21 @@ describe('a request for the Queen', () => {
     'I mentioned the meeting. How do I save a file in my documents?',
     // c-cor 004836 F2: advice asked about, not anything looked up.
     'is there anything wrong with saving backups in my documents',
+    'how do I organize photos in my pictures folder',
+    'why is my documents folder so big',
+    'my photos are not syncing from my pictures folder',
+    'what should I put on my desktop',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
     await built.service.submit(text, 'text');
     expect(stream).toHaveBeenCalledTimes(1);
+  });
+
+  it('gives no search engine a sentence about what is in the user’s own documents', async () => {
+    const built = setup();
+    await built.service.submit('the acquisition plan in my documents', 'text');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
   it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {
