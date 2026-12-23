@@ -4,10 +4,11 @@ use std::fs;
 use std::path::PathBuf;
 
 use beekeeper_core::speech::{
-    detect_language, hearable, pack_ready, packs, split_for_whisper, transcribe, trim_silence,
-    voice_sid, whisper_size,
+    detect_language, hearable, language, pack_ready, packs, recording, speak_request,
+    split_for_whisper, transcribe, trim_silence, voice_sid, whisper_size,
 };
 use serde::Deserialize;
+use serde_json::json;
 
 #[derive(Deserialize)]
 struct Cases {
@@ -152,6 +153,33 @@ fn says_which_packs_are_there() {
     fs::write(folder.join("base-tokens.txt"), "cut off").expect("a change");
     assert!(!pack_ready(&root, "whisper-base"));
     fs::remove_dir_all(&root).expect("removed");
+}
+
+#[test]
+fn takes_only_what_the_contract_does() {
+    let spoken =
+        speak_request(&json!({ "text": "Hi", "voice": "meera", "speed": 1.5 })).expect("a request");
+    assert_eq!(spoken.lang, "auto");
+    assert_eq!(spoken.voice.as_deref(), Some("meera"));
+    assert_eq!(spoken.speed, Some(1.5));
+    for wrong in [
+        json!({}),
+        json!({ "text": "" }),
+        json!({ "text": "a".repeat(4001) }),
+        json!({ "text": "Hi", "lang": "fr" }),
+        json!({ "text": "Hi", "voice": "nobody" }),
+        json!({ "text": "Hi", "voice": null }),
+        json!({ "text": "Hi", "speed": 2.5 }),
+    ] {
+        assert_eq!(speak_request(&wrong), None, "{wrong}");
+    }
+    assert_eq!(language(Some(&json!("hi"))), Some("hi"));
+    assert_eq!(language(Some(&json!(1))), None);
+
+    let samples: Vec<u8> = (0..1600).flat_map(|_| 0.5f32.to_le_bytes()).collect();
+    assert_eq!(recording(&samples), Some(vec![0.5; 1600]));
+    assert_eq!(recording(&samples[4..]), None, "too short");
+    assert_eq!(recording(&[samples.as_slice(), &[0]].concat()), None);
 }
 
 #[test]

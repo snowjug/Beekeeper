@@ -8,6 +8,7 @@ mod bridge;
 mod desk;
 mod glow;
 mod shell;
+mod speech;
 mod studio;
 mod wake;
 mod watch;
@@ -25,6 +26,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             bridge::ipc,
             bridge::ipc_slow,
+            bridge::speech_synthesize,
+            bridge::speech_transcribe,
             bridge::bridge_ready
         ])
         .setup(|app| {

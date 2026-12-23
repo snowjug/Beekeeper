@@ -31,6 +31,28 @@
   const tauri = window.__TAURI__;
   const current = tauri.webviewWindow.getCurrentWebviewWindow();
 
+  // Audio goes as bytes, not as JSON: a recording as its samples, the voice as a length, its description and its samples.
+  const speech = {
+    'speech:transcribe': ({ samples, language }) =>
+      tauri.core.invoke(
+        'speech_transcribe',
+        new Uint8Array(samples.buffer, samples.byteOffset, samples.byteLength),
+        language ? { headers: { language } } : undefined,
+      ),
+    'speech:synthesize': (input) =>
+      tauri.core.invoke('speech_synthesize', { input }).then((answer) => {
+        const bytes = new Uint8Array(answer);
+        const length = new DataView(bytes.buffer).getUint32(0, true);
+        const about = JSON.parse(new TextDecoder().decode(bytes.subarray(4, 4 + length)));
+        return { ...about, data: bytes.slice(4 + length).buffer };
+      }),
+  };
+  const call = (channel, input) => {
+    if (speech[channel]) return speech[channel](input);
+    const command = slow.has(channel) ? 'ipc_slow' : 'ipc';
+    return tauri.core.invoke(command, { channel, input: input ?? null });
+  };
+
   const deliver = (channel, payload) => {
     for (const listener of [...(listeners.get(channel) ?? [])]) {
       try {
@@ -69,8 +91,7 @@
     value: Object.freeze({
       role,
       invoke(channel, input) {
-        const command = slow.has(channel) ? 'ipc_slow' : 'ipc';
-        return tauri.core.invoke(command, { channel, input: input ?? null }).catch((error) => {
+        return call(channel, input).catch((error) => {
           throw new Error(String(error));
         });
       },

@@ -70,7 +70,7 @@ ROOTS.forEach(visit);
 const out = [
   `//! The structs of sherpa-onnx ${VERSION}'s C API (Apache-2.0, k2-fsa/sherpa-onnx) that speech uses, written by`,
   '//! `native/gen/sherpa.mjs` from its header. Zeroed, every pointer is null and every number 0, which the library reads as',
-  "//! its defaults; `Default` is that.",
+  '//! its defaults; `Default` is that.',
   '',
   'use std::ffi::c_char;',
   '',

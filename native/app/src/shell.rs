@@ -28,6 +28,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::glow;
+use crate::speech::Speech;
 use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
 use crate::watch;
@@ -516,6 +517,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(desk);
     app.manage(Studio::default());
     app.manage(Wake::new(electron_data()));
+    app.manage(Speech::open(electron_data().as_deref()));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
         eprintln!("There is no listening glow: {error}");
