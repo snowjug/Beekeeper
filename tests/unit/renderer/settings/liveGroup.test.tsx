@@ -63,6 +63,11 @@ describe('the live conversation in Settings', () => {
     expect(h.main.view.voice).toMatchObject({ liveService: 'openai', liveModel: 'gpt-realtime' });
     expect(await screen.findByText('api.openai.com')).toBeInTheDocument();
     await waitFor(() => expect(screen.queryByText('Choose a service.')).toBeNull());
+    // It is still off, so nothing is said to be sent or billed now.
+    expect(screen.getByText('api.openai.com').closest('p')).toHaveTextContent(
+      'Audio would go to api.openai.com.',
+    );
+    expect(screen.getByText(/^While it runs, your mic audio goes/)).toBeInTheDocument();
 
     await user.click(toggle());
     await waitFor(() => expect(h.main.view.voice.liveConversation).toBe(true));
