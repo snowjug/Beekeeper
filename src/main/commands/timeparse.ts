@@ -380,8 +380,11 @@ function isQuantityWord(words: readonly string[], index: number): boolean {
 interface Misheard {
   start: number;
   end: number;
-  /** Said as a time ("for 5 minuses") and not as a thing ("3 mints", "about two tours"). */
-  timed: boolean;
+  /**
+   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'either': it opens the words after "about", which may give
+   * their subject ("about two tours"). 'thing': anything else ("buy 3 mints").
+   */
+  kind: 'time' | 'either' | 'thing';
 }
 
 /**
@@ -398,18 +401,23 @@ function misheardLengths(words: readonly string[]): Misheard[] {
     const quantity = words.slice(start, index);
     if (!quantity.some((part) => part !== 'of' && !JOINERS.has(part))) return;
     let before = start - 1;
-    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) before -= 1;
+    let about = false;
+    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) {
+      about ||= wordAt(words, before) === 'about';
+      before -= 1;
+    }
     const said = wordAt(words, before);
     // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
     const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
-    const timed =
-      start === 0 ||
+    const cued =
       BEFORE_A_TIME.has(said) ||
       (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
+    const opens = before < 0;
+    const kind = cued || (opens && !about) ? 'time' : opens ? 'either' : 'thing';
     // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
     let next = index + 1;
     while (JOINERS.has(wordAt(words, next)) || isArticle(wordAt(words, next))) next += 1;
-    found.push({ start, end: FRACTIONS.has(wordAt(words, next)) ? next + 1 : index + 1, timed });
+    found.push({ start, end: FRACTIONS.has(wordAt(words, next)) ? next + 1 : index + 1, kind });
   });
   return found;
 }
@@ -418,7 +426,7 @@ function misheardLengths(words: readonly string[]): Misheard[] {
  * Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it, or
  * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "for 5 minuses at 6 pm"). No part of it is taken
  * then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "in 10
- * minutes for a mint") is no part of it.
+ * minutes for a mint", "about two tours at 6 pm") is no part of it.
  */
 function halfHeard(
   misheard: readonly Misheard[],
@@ -430,12 +438,13 @@ function halfHeard(
     if (length.start < end && length.end > start) return true;
     const before = length.end <= start;
     const between = before ? words.slice(length.end, start) : words.slice(end, length.start);
-    // A lone "at" or "for" joins only what comes after the misheard length; before it, "and" or "or" has to say so.
-    const joins = before || between.some((word) => JOINERS.has(word));
+    const and = between.some((word) => JOINERS.has(word));
+    // A time is also joined by "about", and by a lone "at" or "for" to what comes after it.
+    const asTime = length.kind === 'time' || (length.kind === 'either' && and);
     return between.every(
       (word) =>
         JOINERS.has(word) ||
-        (length.timed && (MODIFIERS.has(word) || (joins && PREPOSITIONS.has(word)))),
+        (asTime && (MODIFIERS.has(word) || (PREPOSITIONS.has(word) && (and || before)))),
     );
   });
 }
@@ -456,7 +465,7 @@ export function findDuration(tokens: readonly string[], from = 0): DurationMatch
     if (hit !== null && lastPiece !== undefined) {
       if (halfHeard(misheard, words, index, hit.end)) {
         // What joins this one is half heard as well; one that stands apart from both is still found.
-        misheard.push({ start: index, end: hit.end, timed: true });
+        misheard.push({ start: index, end: hit.end, kind: 'time' });
         index = hit.end - 1;
         continue;
       }
