@@ -1773,6 +1773,18 @@ describe('a request for the Queen', () => {
     "how do I open the report or what's in my documents about the acquisition",
     "how do I open the report: what's in my documents about the acquisition",
     'how do I open the report or the acquisition plan in my documents',
+    // c-adv 010909 F1, F2, F3: an earlier "how" governs no later search, "wrong with pricing" looks something up, and the place may come after a pause.
+    'here is how to help: find acquisition-917 on my pc',
+    'here is how to help find acquisition-917 on my pc',
+    'how do I search: find acquisition-917 on my pc',
+    'is there anything wrong with pricing in my documents',
+    'is there anything wrong with wording in my documents about acquisition-917',
+    'is there anything wrong with anything in my documents about acquisition-917',
+    'what did I write about acquisition-917? in my documents',
+    'what did I write about acquisition-917; in my documents',
+    'have I mentioned acquisition-917? in my documents',
+    'what did I write about acquisition-917. in my documents',
+    'the acquisition plan in my documents is not final',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1797,6 +1809,9 @@ describe('a request for the Queen', () => {
     'how can I start going through my documents?',
     'how should I be going through my documents?',
     'how do I sort files by name or date in my documents',
+    // c-adv 010909 F4.
+    "how do I see what's in my clipboard",
+    'how can I check what is in my downloads',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1804,9 +1819,12 @@ describe('a request for the Queen', () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
-  it('gives no search engine a sentence about what is in the user’s own documents', async () => {
+  it.each([
+    'the acquisition plan in my documents',
+    'here is how to help: find acquisition-917 on my pc',
+  ])('gives no search engine "%s"', async (text) => {
     const built = setup();
-    await built.service.submit('the acquisition plan in my documents', 'text');
+    await built.service.submit(text, 'text');
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
