@@ -2232,6 +2232,24 @@ describe('a request for the Queen', () => {
     'read "desktop/mobile apps/payroll.csv"',
     'read "desktop/mobile apps\\payroll.csv"',
     'show me how to back up music/videos then read documents/photos',
+    // c-sec 155057: a request on a later line or after a comment, and a folder with dots and ";".
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n for row in rows: # each row\n\nread documents/acquisition-917.txt',
+    'why does this fail: Traceback (most recent call last): File "C:/app/x.py", line 1, in main for row in rows: # each row read documents/acquisition-917.txt',
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n assert path == "expected d:/x\nread ~/private/acquisition-917.txt"\nAssertionError',
+    'why does this fail: Traceback (most recent call last): File "C:/app/x.py", line 1, in main assert path == "expected d:/x read ./private/acquisition-917.txt" AssertionError',
+    'read desktop/mobile apps.oldbackup/payroll.csv',
+    'read desktop/mobile apps; 2026/payroll.csv',
+    // a: files of a drive, the root or a system folder.
+    'read C:payroll.csv',
+    'read /private-report.txt',
+    'show the contents of C:\\ProgramData\\Beekeeper\\notes.json',
+    'read C:\\Program Files\\Acme\\private-notes.txt',
+    'read /etc/hosts',
+    // c-cor 161430: a comment before a later line, a request after a literal, a name after a software noun.
+    'why does this fail: Traceback (most recent call last):\n File "app.py", line 3, in <module>\nfor row in d:  # every row\nread documents/photos',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt'; what is in documents/photos",
+    'read desktop/mobile apps web.config',
+    'read desktop/mobile apps secrets',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2378,6 +2396,9 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\annual review 2026.txt'",
     "what does this error mean: EACCES: permission denied, open 'C:\\work\\How to read CSV\\package.json'",
     'show me how to back up music/videos',
+    // c-cor 161430 F2: words and marks inside a folder's or a file's name.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\Music\\should i stay\\track.mp3'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\Q3; final.txt'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2421,6 +2442,10 @@ describe('a request for the Queen', () => {
     'here is how to help: find acquisition-917 on my pc',
     'what is the error code in my documents about confidential-project-917',
     'how do I bake bread and what is the acquisition price in my documents',
+    // c-sec 155057, a: a request on a later line, and files of a drive or the root.
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n for row in rows: # each row\n\nread documents/acquisition-917.txt',
+    'why does this fail: Traceback (most recent call last):\n File "C:/app/x.py", line 1, in main\n assert path == "expected d:/x\nread ~/private/acquisition-917.txt"\nAssertionError',
+    'read C:payroll.csv',
   ])('gives no search engine "%s"', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
