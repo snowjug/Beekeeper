@@ -12,11 +12,12 @@ const LOOKUP: usize = 5;
 
 pub(super) fn open_app(slots: &Value, run: &Run) -> Outcome {
     let query = slots["query"].as_str().unwrap_or_default();
-    if is_browser_request(query) {
-        return unknown_browser(run);
-    }
+    // A button of the last question opens what it names, whatever its name is, an app called "Browser" too.
     if let Some(pick) = slots["pick"].as_str() {
         return chosen(pick, run);
+    }
+    if is_browser_request(query) {
+        return unknown_browser(run);
     }
     let (matches, failed) = match run.platform.installed_apps() {
         Ok(apps) => (rank_apps(query, &apps, LOOKUP), None),

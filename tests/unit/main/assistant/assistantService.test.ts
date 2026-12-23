@@ -3073,6 +3073,15 @@ describe('a request for the Queen', () => {
       expect(service.awaitsAnswer()).toBe(false);
     });
 
+    // A length heard only in part sets nothing: the time is asked for.
+    it('sets no alarm from the part of a length that was understood', async () => {
+      const { service, effects } = setup();
+      const said = 'set an alarm roughly five minuses and about thirty seconds from now';
+      const result = await service.submit(said, 'voice');
+      expect(effects).not.toContain('timers.schedule');
+      expect(result.speech).toBe('What time should I set the alarm for?');
+    });
+
     it('saves an answer of politeness only as the note that was asked for, and sends it nowhere', async () => {
       const stream = vi.fn(() => Promise.resolve());
       const { service, effects } = setup({

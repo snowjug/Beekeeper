@@ -2,7 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind as IoKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use beekeeper_core::actions::{ErrorKind, Picture, SystemError};
 
@@ -78,8 +78,51 @@ pub fn save(folder: &Path, stem: &str, png: &[u8]) -> Result<PathBuf, SystemErro
     Err(failed("Could not save the screenshot."))
 }
 
-/// Whether `path` is a file inside `folder`, links followed.
+/// The pixels of a PNG of a screen, four bytes each, as the clipboard takes them.
+pub fn rgba(png: &[u8]) -> Option<(usize, usize, Vec<u8>)> {
+    let mut decoder = png::Decoder::new(std::io::Cursor::new(png));
+    decoder.set_transformations(png::Transformations::normalize_to_color8());
+    let mut reader = decoder.read_info().ok()?;
+    let mut data = vec![0; reader.output_buffer_size()?];
+    let frame = reader.next_frame(&mut data).ok()?;
+    data.truncate(frame.buffer_size());
+    let data = match frame.color_type {
+        png::ColorType::Rgba => data,
+        png::ColorType::Rgb => data
+            .as_chunks::<3>()
+            .0
+            .iter()
+            .flat_map(|pixel| [pixel[0], pixel[1], pixel[2], 255])
+            .collect(),
+        _ => return None,
+    };
+    Some((
+        usize::try_from(frame.width).ok()?,
+        usize::try_from(frame.height).ok()?,
+        data,
+    ))
+}
+
+/// Replaces the content of a file of `folder` by `png`, never leaving half of it.
+pub fn overwrite(folder: &Path, path: &Path, png: &[u8]) -> Result<(), SystemError> {
+    let not_saved = || failed("Could not save the screenshot.");
+    if !inside(folder, path) {
+        return Err(not_saved());
+    }
+    let temporary = path.with_extension(format!("{}.tmp", std::process::id()));
+    let written = fs::write(&temporary, png).and_then(|()| fs::rename(&temporary, path));
+    if written.is_err() {
+        let _ = fs::remove_file(&temporary);
+    }
+    written.map_err(|_| not_saved())
+}
+
+/// Whether `path` is a file inside `folder`, links followed. What is not written under `folder` is refused before the
+/// disk is looked at: only resolving `\\host\share` already signs in to that host.
 pub fn inside(folder: &Path, path: &Path) -> bool {
+    if !path.starts_with(folder) || path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
     let (Ok(folder), Ok(path)) = (fs::canonicalize(folder), fs::canonicalize(path)) else {
         return false;
     };

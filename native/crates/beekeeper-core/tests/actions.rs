@@ -1,7 +1,7 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
 use std::cell::{Cell, RefCell};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
@@ -11,6 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::studio::{Session, Taken, new_capture};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -20,8 +21,14 @@ const NOW: i64 = 1_781_519_400_000;
 #[derive(Default)]
 struct Fake {
     log: RefCell<Vec<String>>,
-    /// Esc, pressed while the apps are listed or the first program is ended.
+    /// Esc, pressed while the apps are listed, the windows asked to close or the first program is ended.
     esc: Option<Stops>,
+    /// The card's Cancel, pressed while the question "c" ends a program.
+    cancel: Option<Arc<Mutex<Confirmations>>>,
+    /// An app called "Browser" is installed too.
+    browser_app: bool,
+    /// Stops while a picture is saved, which then cannot be taken away.
+    stuck: Option<Stops>,
 }
 
 impl Fake {
@@ -96,6 +103,7 @@ impl Platform for Fake {
     }
     /// Word does not close: it asks to save.
     fn close_windows(&self, programs: &[RunningProcess]) -> Result<Vec<u32>, SystemError> {
+        self.press_esc();
         for program in programs {
             self.note(format!("close {}", program.name));
         }
@@ -108,6 +116,9 @@ impl Platform for Fake {
     fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
         self.note(format!("end {}", program.name));
         self.press_esc();
+        if let Some(confirms) = &self.cancel {
+            assert_eq!(confirms.lock().unwrap().cancel(Some("c")), 1);
+        }
         Ok(())
     }
     fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
@@ -133,19 +144,44 @@ impl Platform for Fake {
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
+        if let Some(stops) = &self.stuck {
+            stops.stop();
+        }
         Ok(format!("/pictures/{stem}.png"))
+    }
+    fn overwrite_picture(&self, path: &str, _png: &[u8]) -> Result<(), SystemError> {
+        self.note(format!("overwrite {path}"));
+        Ok(())
+    }
+    fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
+        self.note(format!("remove {path}"));
+        match self.stuck {
+            Some(_) => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            None => Ok(()),
+        }
+    }
+    fn notify(&self, title: &str, body: &str) {
+        self.note(format!("notify {title}: {body}"));
+    }
+    fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
+        self.note(format!("trash {path}"));
+        Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         self.press_esc();
         let shortcut =
             |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
-        Ok([
+        let mut apps = [
             "Google Chrome",
             "Visual Studio 2022",
             "Visual Studio Installer",
         ]
         .map(shortcut)
-        .to_vec())
+        .to_vec();
+        if self.browser_app {
+            apps.push(shortcut("Browser"));
+        }
+        Ok(apps)
     }
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
         self.note(format!("launch {}", app.target));
@@ -179,6 +215,7 @@ fn ask(
         zone_name: "UTC",
         read_only: &move || read_only,
         local_only: false,
+        cover_captures: false,
         platform: fake,
         new_id: &|| "1".to_string(),
         general: &general,
@@ -306,7 +343,7 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
-    confirms: Mutex<Confirmations>,
+    confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
     /// When the next request is asked, after `NOW`.
@@ -432,6 +469,113 @@ fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_o
 }
 
 #[test]
+fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
+    let fake = Fake::default();
+    let covered = json!({ "guardian": { "coverInCaptures": true } });
+    let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
+    assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
+    assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn a_screenshot_that_cannot_be_taken_away_is_told_outside_the_bar() {
+    let kept = Kept::default();
+    let fake = Fake {
+        stuck: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "take a screenshot", &json!({}));
+    let log = fake.log.borrow();
+    assert!(
+        log.last()
+            .is_some_and(|line| line.starts_with("notify A screenshot was left behind: /pictures/")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn new_capture_saves_only_what_the_settings_say() {
+    let never = || false;
+    let log_of = |capture: Value| {
+        let fake = Fake::default();
+        let settings = json!({ "capture": capture });
+        let taken = new_capture(&settings, &fake, "Shot", &never, &never).unwrap();
+        let Taken::Picture(picture) = taken else {
+            panic!("{taken:?}");
+        };
+        (picture.saved, fake.log.into_inner())
+    };
+    // "Save automatically" off: the picture stays in memory.
+    let kept_in_memory = (None, vec!["capture".to_string()]);
+    assert_eq!(log_of(json!({ "autoSave": false })), kept_in_memory);
+    // Unless there is neither a preview nor a copy of it: it would be lost.
+    let (saved, log) = log_of(json!({ "autoSave": false, "openStudio": false }));
+    assert_eq!(saved.as_deref(), Some("/pictures/Shot.png"));
+    assert_eq!(log, ["capture", "save Shot"]);
+    assert_eq!(log_of(json!({})).1, ["capture", "save Shot"]);
+}
+
+#[test]
+fn new_capture_writes_nothing_once_ended_or_read_only() {
+    let never = || false;
+    let fake = Fake::default();
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_capture);
+    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    let fake = Fake::default();
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let refused = new_capture(&json!({}), &fake, "Shot", &after_the_capture, &never);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    // Ended while it was written: the file is taken away again.
+    let fake = Fake::default();
+    let after_the_save = || fake.log.borrow().len() > 1;
+    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_save);
+    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    assert_eq!(
+        *fake.log.borrow(),
+        ["capture", "save Shot", "remove /pictures/Shot.png"]
+    );
+}
+
+#[test]
+fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
+    let fake = Fake::default();
+    let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
+    let picture = Picture {
+        png: png(0),
+        width: 1,
+        height: 1,
+    };
+    let saved = Some("/pictures/shot.png".to_string());
+    let mut session = Session::new("s".to_string(), picture, saved, NOW);
+    let as_taken = session.save(None, "Beekeeper", &fake);
+    assert_eq!(as_taken["path"], "/pictures/shot.png");
+    // An edit gets a file of its own, which later edits write over.
+    let edited = session.save(Some(&png(1)), "Beekeeper", &fake);
+    assert_eq!(edited["path"], "/pictures/Beekeeper.png");
+    assert_eq!(session.save(Some(&png(2)), "Beekeeper", &fake)["ok"], true);
+    assert_eq!(
+        session.save(Some(b"GIF89a"), "Beekeeper", &fake)["ok"],
+        false
+    );
+    assert_eq!(session.delete(&fake)["ok"], true);
+    assert_eq!(session.delete(&fake)["ok"], false);
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "save Beekeeper",
+            "overwrite /pictures/Beekeeper.png",
+            "trash /pictures/shot.png",
+            "trash /pictures/Beekeeper.png",
+        ]
+    );
+}
+
+#[test]
 fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
     let fake = Fake::default();
     let settings = json!({ "ai": { "localOnly": true } });
@@ -504,6 +648,39 @@ fn an_app_is_opened_asked_about_or_not_found() {
             "open https://www.youtube.com/",
         ]
     );
+}
+
+#[test]
+fn an_offered_app_called_browser_is_opened_by_its_button() {
+    let fake = Fake {
+        browser_app: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let offered = send(&fake, &kept, "open brow", &json!({}));
+    let text = offered["cards"][0]["actions"][0]["text"].as_str().unwrap();
+    assert_eq!(text, "open browser", "{offered}");
+    send(&fake, &kept, text, &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Browser.lnk"]);
+}
+
+#[test]
+fn a_spoken_choice_does_not_forgive_a_misheard_verb() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "open visual studio", &json!({}));
+    assert_eq!(asked["cards"][0]["title"], "Which one did you mean?");
+    send_from(
+        &fake,
+        &kept,
+        "voice",
+        "lunch visual studio installer",
+        &json!({}),
+    );
+    assert!(fake.log.borrow().is_empty());
+    send(&fake, &kept, "open visual studio", &json!({}));
+    send(&fake, &kept, "lunch visual studio installer", &json!({}));
+    assert_eq!(*fake.log.borrow(), ["launch Visual Studio Installer.lnk"]);
 }
 
 #[test]
@@ -582,6 +759,28 @@ fn ask_to_end_two(kept: &Kept) {
     );
 }
 
+/// Only Esc, "stop" and its Cancel end a force close that was said yes to, as SECURITY.md says.
+#[test]
+fn a_newer_request_does_not_end_a_force_close_said_yes_to() {
+    let kept = Kept::default();
+    let fake = Fake::default();
+    ask_to_end_two(&kept);
+    // Another request comes before each program is ended.
+    let a_request_comes = || {
+        kept.stops.request();
+        false
+    };
+    let answer = with_machine(
+        &fake,
+        &kept,
+        &kept.stops.confirmed(),
+        &a_request_comes,
+        |machine| confirm("c", machine),
+    );
+    assert_eq!(answer["status"], "executed", "{answer}");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD", "end WINWORD"]);
+}
+
 #[test]
 fn a_stop_during_a_force_close_ends_no_more_programs() {
     let kept = Kept::default();
@@ -593,6 +792,31 @@ fn a_stop_during_a_force_close_ends_no_more_programs() {
     let answer = yes(&fake, &kept, "c", false);
     assert_eq!(answer["status"], "stopped");
     assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn cancel_ends_the_rest_of_a_force_close_that_runs() {
+    let kept = Kept::default();
+    let fake = Fake {
+        cancel: Some(Arc::clone(&kept.confirms)),
+        ..Fake::default()
+    };
+    ask_to_end_two(&kept);
+    let answer = yes(&fake, &kept, "c", false);
+    assert_eq!(answer["status"], "stopped", "{answer}");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn a_close_that_was_stopped_leaves_no_question_behind() {
+    let kept = Kept::default();
+    let fake = Fake {
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    let result = send(&fake, &kept, "close word", &json!({}));
+    assert_eq!(result["cards"], json!([]));
+    assert_eq!(kept.confirms.lock().unwrap().cancel(None), 0);
 }
 
 #[test]
@@ -742,12 +966,19 @@ fn a_change_that_is_not_on_the_disk_is_not_called_done() {
 fn a_late_answer_does_not_become_the_latest_question() {
     let fake = Fake::default();
     let kept = Kept::default();
-    // "take a note" was asked after the time and answered first.
-    kept.at.set(1000);
-    send(&fake, &kept, "take a note", &json!({}));
-    kept.at.set(0);
-    send(&fake, &kept, "what time is it", &json!({}));
-    kept.at.set(2000);
+    // The time was asked before "take a note" and answered after it, both in the same millisecond.
+    let older = kept.stops.request();
+    let newer = kept.stops.request();
+    for (ticket, text) in [(&newer, "take a note"), (&older, "what time is it")] {
+        with_machine(&fake, &kept, ticket, &|| false, |machine| {
+            submit(
+                &json!({ "text": text, "source": "text" }),
+                &json!({}),
+                machine,
+            )
+        })
+        .unwrap();
+    }
     let answered = send(&fake, &kept, "buy milk", &json!({}));
     assert_eq!(answered["cards"][0]["title"], "Note saved");
 }

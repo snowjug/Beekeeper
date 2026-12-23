@@ -50,9 +50,12 @@ fn command(program: &str) -> Command {
     command
 }
 
-/// What the program printed; it is ended when it takes longer than `timeout`.
+/// What the program printed; it is ended when it takes longer than `timeout`. None is started for a stopped request.
 pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Ran, SystemError> {
     let failed = |message: String| SystemError::new(ErrorKind::Failed, message);
+    if stopped() {
+        return Err(failed("Stopped.".to_string()));
+    }
     let mut child = command(program)
         .args(args)
         .stdout(Stdio::piped())
@@ -134,13 +137,28 @@ pub(crate) fn start(program: &str, args: &[&str]) -> bool {
 
 #[cfg(all(test, unix))]
 mod tests {
+    use std::cell::Cell;
+
     use super::*;
 
     #[test]
     fn a_stopped_request_ends_the_program_it_waits_for() {
         let started = Instant::now();
-        let ran = stopping(|| true, || run("sleep", &["10"], Duration::from_secs(30)));
+        // Stopped after the program started.
+        let asked = Cell::new(0);
+        let stopped = move || asked.replace(asked.get() + 1) > 0;
+        let ran = stopping(stopped, || run("sleep", &["10"], Duration::from_secs(30)));
         assert!(ran.is_err());
         assert!(started.elapsed() < Duration::from_secs(5));
+    }
+
+    #[test]
+    fn a_stopped_request_starts_no_program() {
+        let ran = stopping(
+            || true,
+            || run("beekeeper-no-such-program", &[], Duration::from_secs(5)),
+        );
+        // Had it tried to start it, the answer would be that it is not installed.
+        assert!(ran.is_err_and(|error| error.message == "Stopped."));
     }
 }

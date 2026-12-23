@@ -628,12 +628,22 @@ describe('words that were heard', () => {
     'set a timer for 30 seconds and a minuet',
     'set a timer for 30 seconds and half a minuet',
     'set a timer for one and a half minuets and 30 seconds',
+    'set a timer for one minuet and a half and thirty seconds',
+    'set a timer for one minuet and a quarter and thirty seconds',
+    'set a timer for 5 minuses or so and 30 seconds',
     'set a timer for 5 minuses and about 30 seconds',
     'set a timer for 5 minutes and about 30 minuses',
     'set a timer for 5 minutes and for 30 mints',
     'set a timer for 5 minuses or 30 seconds',
     'set a timer for 5 minuses and 1 hour 30 minutes',
     'set an alarm for 5 minuses and at 6 pm',
+    'set an alarm 5 minuses and about 30 seconds from now',
+    'remind me 5 minuses and about 30 seconds from now',
+    'set a timer for 5 minuses for 30 seconds',
+    'set an alarm for 5 minuses at 6 pm',
+    'set a timer for one minuet plus a half and 30 seconds',
+    'set an alarm roughly five minuses and about thirty seconds from now',
+    'set an alarm about 5 minuses and about 30 seconds from now',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
     'set an alarm for 5 minuses and 30 seconds',
@@ -670,6 +680,22 @@ describe('words that were heard', () => {
       'at',
       parseContext().now.getTime() + 600_000,
     );
+    // What a reminder is about is no part of its time, whatever it sounds like.
+    for (const said of [
+      'remind me at 6 pm about two tours',
+      'remind me about two tours at 6 pm',
+      'remind me at 6 pm about a mint',
+      'remind me in ten minutes about three mints',
+      'remind me about two tours in ten minutes',
+      'remind me in 10 minutes for a mint',
+      'remind me of two tours at 6 pm',
+      'remind me about two tours around 6 pm',
+    ]) {
+      expect(heard(said), said).toHaveProperty('at');
+    }
+    expect(heard('set a timer for one minute and a half and thirty seconds')).toMatchObject({
+      durationMs: 120_000,
+    });
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });

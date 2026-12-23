@@ -1,6 +1,6 @@
 import { displayNameFor, matchAliases, queryVariants } from '../../system/appAliases';
 import type { CloseAppResult, ProcessIdentity } from '../../system/types';
-import { matchLeadingVerb, readsExactly, stripArticles } from '../text';
+import { matchLeadingVerb, readExactly, readsExactly, stripArticles } from '../text';
 import { defineCommand } from '../types';
 import { failureResult, statusCard } from './cards';
 
@@ -149,7 +149,8 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
         autoCloseMs: 1500,
       };
     }
-    const name = displayNameFor(query);
+    // What was said aloud is not called by a name it is only like ("crome" is no Chrome).
+    const name = readExactly(heard === true, () => displayNameFor(query, heard !== true));
     const checked = {
       ...(only === undefined ? {} : { only }),
       ...(heard === true ? { exact: true as const } : {}),

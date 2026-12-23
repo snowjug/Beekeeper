@@ -111,7 +111,7 @@ fn about_programs(lines: &str) -> Result<String, SystemError> {
     }
 }
 
-/// The programs with a window or in the Dock. The Finder is never closed.
+/// The programs with a window or in the Dock, the Finder too, which `processes::is_protected` keeps from being closed.
 pub(crate) fn open_windows(_: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
     let out = about_programs(
         "tell application \"System Events\"\n\
@@ -128,7 +128,7 @@ pub(crate) fn open_windows(_: &SystemPlatform) -> Result<Vec<RunningProcess>, Sy
             let (pid, name) = line.split_once('\t')?;
             let pid = pid.trim().parse().ok()?;
             let name = name.trim().to_string();
-            (name != "Finder" && !name.is_empty()).then(|| RunningProcess {
+            (!name.is_empty()).then(|| RunningProcess {
                 pid,
                 title: name.clone(),
                 name,
@@ -251,31 +251,37 @@ pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
     Ok(parse::pmset(&ran.stdout))
 }
 
-/// macOS has no one session of what plays: the players that take commands are asked, when they run.
+/// macOS has no one session of what plays: the players that take commands are asked, when they run, and the one that
+/// plays is commanded.
 pub(crate) fn control_media(
     _: &SystemPlatform,
     action: MediaAction,
 ) -> Result<MediaOutcome, SystemError> {
-    for player in ["Spotify", "Music"] {
-        if !run("/usr/bin/pgrep", &["-x", player], TIMEOUT)?.success {
-            continue;
-        }
-        let command = match (action, player) {
-            (MediaAction::Play, _) => "play",
-            (MediaAction::Pause, _) | (MediaAction::Stop, "Spotify") => "pause",
-            (MediaAction::Stop, _) => "stop",
-            (MediaAction::Next, _) => "next track",
-            (MediaAction::Previous, _) => "previous track",
-        };
+    let tell = |player: &str, command: &str| {
         let script = format!("tell application \"{player}\" to {command}");
-        let ran = run("/usr/bin/osascript", &["-e", &script], TIMEOUT)?;
-        return Ok(if ran.success {
-            MediaOutcome::Done
-        } else {
-            MediaOutcome::Refused
-        });
+        run("/usr/bin/osascript", &["-e", &script], TIMEOUT)
+    };
+    let mut players = Vec::new();
+    for player in ["Spotify", "Music"] {
+        if run("/usr/bin/pgrep", &["-x", player], TIMEOUT)?.success {
+            players.push((player, tell(player, "player state as string")?.stdout));
+        }
     }
-    Ok(MediaOutcome::Nothing)
+    let Some(player) = parse::playing_player(&players) else {
+        return Ok(MediaOutcome::Nothing);
+    };
+    let command = match (action, player) {
+        (MediaAction::Play, _) => "play",
+        (MediaAction::Pause, _) | (MediaAction::Stop, "Spotify") => "pause",
+        (MediaAction::Stop, _) => "stop",
+        (MediaAction::Next, _) => "next track",
+        (MediaAction::Previous, _) => "previous track",
+    };
+    Ok(if tell(player, command)?.success {
+        MediaOutcome::Done
+    } else {
+        MediaOutcome::Refused
+    })
 }
 
 /// Closing "this window" isn't on macOS yet: asking for it at each opening of the bar would make it late.

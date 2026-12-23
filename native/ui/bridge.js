@@ -10,6 +10,18 @@
     'assistant:cardAction',
     'app:openExternal',
     'app:copyText',
+    'capture:start',
+    'studio:copy',
+    'studio:copyText',
+    'studio:searchText',
+    'studio:save',
+    'studio:pin',
+    'studio:scroll',
+    'studio:wallpaper',
+    'studio:share',
+    'studio:assist',
+    'studio:delete',
+    'studio:openFolder',
   ]);
   const { role, events } = window.__BEEKEEPER__;
   const keeps = new Map(events);

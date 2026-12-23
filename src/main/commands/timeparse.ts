@@ -331,7 +331,7 @@ const JOINERS: ReadonlySet<string> = new Set([
   'hmm',
 ]);
 
-/** Words said before a length or a time that change nothing of it ("and about", "and another"). */
+/** Words said before a length or a time that change nothing of it ("and about", "or so", "and another"). */
 const MODIFIERS: ReadonlySet<string> = new Set([
   'about',
   'around',
@@ -342,10 +342,11 @@ const MODIFIERS: ReadonlySet<string> = new Set([
   'just',
   'like',
   'maybe',
+  'so',
 ]);
 
-/** Prepositions and modifiers that join a misheard length that was said as a time to what follows it ("and for", "at"). */
-const TIME_CUES: ReadonlySet<string> = new Set([
+/** Prepositions before a time, which join a misheard length that was said as a time to it ("5 minuses at 6 pm"). */
+const PREPOSITIONS: ReadonlySet<string> = new Set([
   'for',
   'in',
   'after',
@@ -353,7 +354,6 @@ const TIME_CUES: ReadonlySet<string> = new Set([
   'by',
   'on',
   'within',
-  ...MODIFIERS,
 ]);
 
 /** The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints"). */
@@ -367,26 +367,29 @@ const BEFORE_A_TIME: ReadonlySet<string> = new Set([
   'set',
   'timer',
   'alarm',
-  'reminder',
-  'am',
-  'pm',
 ]);
 
-/** A word of how much of a unit was said ("5", "a", "half an", "and a half"), or a filler before the unit. */
-function isQuantityWord(word: string): boolean {
-  return isNumberish(word) || FRACTIONS.has(word) || word === 'of' || JOINERS.has(word);
+/** A word of how much of a unit was said ("5", "a", "half of a", "and a half"), or a filler before the unit. */
+function isQuantityWord(words: readonly string[], index: number): boolean {
+  const word = wordAt(words, index);
+  // "half of a minute", not "remind me of two tours".
+  if (word === 'of') return FRACTIONS.has(wordAt(words, index - 1));
+  return isNumberish(word) || FRACTIONS.has(word) || JOINERS.has(word);
 }
 
 interface Misheard {
   start: number;
   end: number;
-  /** Said as a time ("for 5 minuses") and not as a thing ("3 mints"). */
-  timed: boolean;
+  /**
+   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'either': it opens the words after "about", which may give
+   * their subject ("about two tours"). 'thing': anything else ("buy 3 mints").
+   */
+  kind: 'time' | 'either' | 'thing';
 }
 
 /**
- * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet").
- * Only what was heard is read so.
+ * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet and a
+ * half"). Only what was heard is read so.
  */
 function misheardLengths(words: readonly string[]): Misheard[] {
   const found: Misheard[] = [];
@@ -394,23 +397,36 @@ function misheardLengths(words: readonly string[]): Misheard[] {
   words.forEach((word, index) => {
     if (!nearUnit(word)) return;
     let start = index;
-    while (start > 0 && isQuantityWord(wordAt(words, start - 1))) start -= 1;
+    while (start > 0 && isQuantityWord(words, start - 1)) start -= 1;
     const quantity = words.slice(start, index);
     if (!quantity.some((part) => part !== 'of' && !JOINERS.has(part))) return;
     let before = start - 1;
-    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) before -= 1;
+    let about = false;
+    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) {
+      about ||= wordAt(words, before) === 'about';
+      before -= 1;
+    }
     const said = wordAt(words, before);
-    const timed = before < 0 || BEFORE_A_TIME.has(said) || unitMs(said) !== null;
-    found.push({ start, end: index + 1, timed });
+    // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
+    const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
+    const cued =
+      BEFORE_A_TIME.has(said) ||
+      (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
+    const opens = before < 0;
+    const kind = cued || (opens && !about) ? 'time' : opens ? 'either' : 'thing';
+    // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
+    let next = index + 1;
+    while (JOINERS.has(wordAt(words, next)) || isArticle(wordAt(words, next))) next += 1;
+    found.push({ start, end: FRACTIONS.has(wordAt(words, next)) ? next + 1 : index + 1, kind });
   });
   return found;
 }
 
 /**
  * Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it, or
- * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds"). No part of it is taken then, as any part may be
- * wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "book two tours at 6 pm") is no part
- * of it.
+ * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "for 5 minuses at 6 pm"). No part of it is taken
+ * then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "in 10
+ * minutes for a mint", "about two tours at 6 pm") is no part of it.
  */
 function halfHeard(
   misheard: readonly Misheard[],
@@ -420,9 +436,16 @@ function halfHeard(
 ): boolean {
   return misheard.some((length) => {
     if (length.start < end && length.end > start) return true;
-    const between =
-      length.end <= start ? words.slice(length.end, start) : words.slice(end, length.start);
-    return between.every((word) => JOINERS.has(word) || (length.timed && TIME_CUES.has(word)));
+    const before = length.end <= start;
+    const between = before ? words.slice(length.end, start) : words.slice(end, length.start);
+    const and = between.some((word) => JOINERS.has(word));
+    // A time is also joined by "about", and by a lone "at" or "for" to what comes after it.
+    const asTime = length.kind === 'time' || (length.kind === 'either' && and);
+    return between.every(
+      (word) =>
+        JOINERS.has(word) ||
+        (asTime && (MODIFIERS.has(word) || (PREPOSITIONS.has(word) && (and || before)))),
+    );
   });
 }
 
@@ -442,7 +465,7 @@ export function findDuration(tokens: readonly string[], from = 0): DurationMatch
     if (hit !== null && lastPiece !== undefined) {
       if (halfHeard(misheard, words, index, hit.end)) {
         // What joins this one is half heard as well; one that stands apart from both is still found.
-        misheard.push({ start: index, end: hit.end, timed: true });
+        misheard.push({ start: index, end: hit.end, kind: 'time' });
         index = hit.end - 1;
         continue;
       }

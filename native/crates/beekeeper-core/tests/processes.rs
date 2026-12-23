@@ -24,6 +24,19 @@ fn a_folder_closes_no_file_manager() {
 }
 
 #[test]
+fn the_finder_is_known_as_part_of_the_system() {
+    // It is switched to like other system programs, and never closed.
+    let windows = [RunningProcess {
+        pid: 7,
+        name: "Finder".to_string(),
+        title: "Finder".to_string(),
+    }];
+    let found = match_processes("finder", &windows, 4242);
+    assert!(found.matches.is_empty(), "{found:?}");
+    assert_eq!(found.protected.as_deref(), Some("Finder"));
+}
+
+#[test]
 fn names_mean_the_programs_that_the_app_takes_them_for() {
     let file: Value =
         serde_json::from_str(include_str!("../generated/process-cases.json")).unwrap();
