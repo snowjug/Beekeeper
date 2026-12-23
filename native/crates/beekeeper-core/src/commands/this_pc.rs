@@ -880,15 +880,17 @@ patterns! {
     PLACE_IN_LITERAL = place_within!();
     // A label that a program may write before a path that it expects ("expected d:\…").
     LABEL = r"^(?:expected|actual|got|file|path)\s*[:=]?\s+";
-    // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), and a request to read or act on a
-    // file at the root ("/report.txt") or anywhere on a drive, a folder of the system too. A question about one is asked.
+    // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), a path from the root of the drive of
+    // two names or with an extension anywhere ("\users\alice\payroll.csv", not a pattern's "\d+"), and a request to read or
+    // act on a file anywhere on a drive or at the root, a folder of the system too. A question about one is asked.
     READS_A_FILE = concat!(
         r#"(?<![\w.:\\/])[a-z]:(?![\\/\s])[^\s"'\\/:*?<>|()]+\.[a-z0-9]{1,16}(?![\w.])"#,
-        r"|(?:^|[.;!?]\s|\b(?:and|then)\s)\W*(?:(?:please|hey|ok|okay|beekeeper|now|also|(?:can|could|would|will)\s+you)\W+)*(?:",
+        r#"|(?<![\w.:\\/%])\\[^\s\\/"'*?<>|:+{}^$()\[\]]{2,}(?:\\[^\s\\/"'*?<>|:+{}^$()\[\]]{2,}|\.[a-z0-9]{1,16}(?![\w.]))"#,
+        r"|(?:^|[.;!?]\s|\b(?:and|then)\s)\W*(?:(?:please|hey|ok|okay|beekeeper|now|also|(?:can|could|would|will)\s+you|tell\s+me|let\s+me|i\s+(?:need|want)\s+(?:you\s+)?to)\W+)*(?:",
         reads!(),
         "|",
         file_verbs!(),
-        r#")\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:contents?\s+of\s+(?:(?:the|my|this|that)\s+)?)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|at)\s+)?)?['"]?(?:[a-z]:[\\/]|/(?=[^\s/"'\\]+\.[a-z0-9]{1,16}(?![\w/])))"#
+        r#"|view|display|cat)\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:contents?\s+of\s+(?:(?:the|my|this|that)\s+)?)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|at)\s+)?)?['"]?(?:[a-z]:[^\s"']|\\(?=[^\s\\"'])|/(?:\.(?=[\w-])|(?=[^\s/"'\\]+\.[a-z0-9]{1,16}(?![\w/]))|(?=[^\s/"'\\]{2,}/[^\s/"'\\])))"#
     );
     THEIRS_BESIDE = r"\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b";
     A_PATH_MARK = r"[\\/]|[a-z]:";
@@ -1251,10 +1253,27 @@ mod tests {
             r"read c:\program files\acme\private-notes.txt",
             r"can you open c:\windows\temp\report.log",
             r"search google for this then read c:\windows\x.ini",
+            // c-adv: a path from the root of the drive, a drive-relative name, a dot file at the root.
+            r"read \Users\Alice\payroll.csv",
+            r"open \secrets",
+            r"what's in \temp\notes",
+            r#"please show "\Users\Alice\Documents""#,
+            r"tell me what is in \Users\Alice\payroll.csv",
+            r"i need you to read \Users\Alice\payroll",
+            r"is \users\alice\payroll.csv the right one",
+            r"read c:payroll",
+            r"can you open d:salaries",
+            r"view \payroll.xlsx",
+            r"read /.env",
+            r"open /.ssh/id_rsa",
+            r"cat /var/log/syslog",
         ] {
             assert!(keeps_words(text), "{text}");
         }
         for text in [
+            r"what does \d+\s+ mean in a regex",
+            r"how do i match \bword\b",
+            r"read about /usr/share conventions",
             r"why is c:\windows so big",
             r"how do i open c:\windows\system32\drivers",
             r"is it safe to delete c:\program files\common files",

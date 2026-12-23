@@ -362,6 +362,18 @@ fn yes(fake: &Fake, kept: &Kept, id: &str, read_only: bool) -> Value {
 }
 
 #[test]
+fn a_file_named_from_the_root_of_a_drive_is_never_searched() {
+    let fake = Fake::default();
+    let result = send(
+        &fake,
+        &Kept::default(),
+        r"read \Users\Alice\payroll.csv",
+        &json!({}),
+    );
+    assert!(fake.log.borrow().is_empty(), "{result}");
+}
+
+#[test]
 fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
     let fake = Fake::default();
     let settings = json!({ "ai": { "localOnly": true } });
