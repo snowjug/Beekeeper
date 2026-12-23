@@ -369,9 +369,12 @@ const BEFORE_A_TIME: ReadonlySet<string> = new Set([
   'alarm',
 ]);
 
-/** A word of how much of a unit was said ("5", "a", "half an", "and a half"), or a filler before the unit. */
-function isQuantityWord(word: string): boolean {
-  return isNumberish(word) || FRACTIONS.has(word) || word === 'of' || JOINERS.has(word);
+/** A word of how much of a unit was said ("5", "a", "half of a", "and a half"), or a filler before the unit. */
+function isQuantityWord(words: readonly string[], index: number): boolean {
+  const word = wordAt(words, index);
+  // "half of a minute", not "remind me of two tours".
+  if (word === 'of') return FRACTIONS.has(wordAt(words, index - 1));
+  return isNumberish(word) || FRACTIONS.has(word) || JOINERS.has(word);
 }
 
 interface Misheard {
@@ -391,7 +394,7 @@ function misheardLengths(words: readonly string[]): Misheard[] {
   words.forEach((word, index) => {
     if (!nearUnit(word)) return;
     let start = index;
-    while (start > 0 && isQuantityWord(wordAt(words, start - 1))) start -= 1;
+    while (start > 0 && isQuantityWord(words, start - 1)) start -= 1;
     const quantity = words.slice(start, index);
     if (!quantity.some((part) => part !== 'of' && !JOINERS.has(part))) return;
     let before = start - 1;

@@ -686,6 +686,7 @@ describe('words that were heard', () => {
       'remind me in ten minutes about three mints',
       'remind me about two tours in ten minutes',
       'remind me in 10 minutes for a mint',
+      'remind me of two tours at 6 pm',
     ]) {
       expect(heard(said), said).toHaveProperty('at');
     }
