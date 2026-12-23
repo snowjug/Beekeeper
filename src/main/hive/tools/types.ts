@@ -110,6 +110,8 @@ export interface HiveTool<A = unknown> {
   readonly description: string;
   /** The arguments the model must send. An object that is `.strict()`: anything else is refused. */
   readonly args: z.ZodType<A>;
+  /** Waited for before the call is planned, for what `plan` cannot wait for itself (a module of Windows that loads at the first look). Never rejects. */
+  ready?: () => Promise<void>;
   plan(args: A, ctx: ToolContext): ToolPlan;
 }
 
@@ -117,6 +119,7 @@ export function defineTool<A>(tool: {
   name: string;
   description: string;
   args: z.ZodType<A>;
+  ready?: () => Promise<void>;
   plan: (args: A, ctx: ToolContext) => ToolPlan;
 }): HiveTool<A> {
   return tool;

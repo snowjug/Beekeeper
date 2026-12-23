@@ -509,6 +509,7 @@ function stepRunner(
     if (!parsed.success) {
       return outcome(name, 'refused', `${name}: bad arguments`, describeArgsProblem(parsed.error));
     }
+    await tool.ready?.();
     const planned = tool.plan(parsed.data, {
       now: now(),
       taskId: task.taskId,

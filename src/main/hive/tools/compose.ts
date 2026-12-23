@@ -417,6 +417,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       : { probe: copied.probe, write: (text: string) => copied.text.write(text) }),
     // What Guardian refuses now (the permission of the clipboard, read-only mode) is not done, whatever it allowed when the step began.
     allowed: (kind) => decide({ kind }, { settings: deps.settings().guardian }).verdict !== 'deny',
+    isPrivate: deps.clipboard?.isPrivate ?? (() => false),
     now: copied?.now ?? Date.now,
   });
 
