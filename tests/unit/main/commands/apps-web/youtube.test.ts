@@ -51,6 +51,9 @@ describe('youtube matching', () => {
     'open youtube and search for cats and email them to sam',
     'open youtube and play despacito. save it',
     'open youtube and search cats then close chrome',
+    'open youtube and search for cats and close discord',
+    'open youtube and search for cats and set a five minute timer',
+    'open youtube and search for cats and share my documents',
   ])('does not claim "%s"', (text) => {
     expect(match(youtubeCommand, text)).toBeNull();
   });
