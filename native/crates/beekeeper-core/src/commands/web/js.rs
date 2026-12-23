@@ -120,6 +120,22 @@ pub fn test(regex: &Regex, text: &str) -> bool {
     find_from(regex, text, 0).is_some()
 }
 
+/// The groups of the first match, where each took something.
+pub fn captures<'t>(regex: &Regex, text: &'t str) -> Option<Vec<Option<&'t str>>> {
+    match regex.read(text).captures(text) {
+        Ok(found) => found.map(|found| {
+            found
+                .iter()
+                .map(|group| group.map(|m| m.as_str()))
+                .collect()
+        }),
+        Err(_) => {
+            GAVE_UP.set(true);
+            None
+        }
+    }
+}
+
 /// The byte after the character at `at` (one past the end at the end).
 pub fn after(text: &str, at: usize) -> usize {
     at + text[at..].chars().next().map_or(1, char::len_utf8)
@@ -187,4 +203,29 @@ pub fn replace_first(regex: &Regex, text: &str, with: &str) -> String {
         Some((start, end)) => format!("{}{with}{}", &text[..start], &text[end..]),
         None => text.to_string(),
     }
+}
+
+/// `\s` of JavaScript.
+pub fn is_space(c: char) -> bool {
+    (c.is_whitespace() && c != '\u{85}') || c == '\u{feff}'
+}
+
+/// `text.replace(/\s+/g, ' ')`.
+pub fn single_spaces(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut space = false;
+    for c in text.chars() {
+        if is_space(c) {
+            space = true;
+            continue;
+        }
+        if std::mem::take(&mut space) {
+            out.push(' ');
+        }
+        out.push(c);
+    }
+    if space {
+        out.push(' ');
+    }
+    out
 }

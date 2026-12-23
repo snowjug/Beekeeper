@@ -68,15 +68,14 @@ describe('copy', () => {
     ]);
   });
 
-  it('shows the hotkey that works, or the button when there is none', () => {
-    expect(hintFor('Ctrl+Alt+D')).toBe('Press Ctrl+Alt+D to finish · Esc to cancel');
-    expect(hintFor(null)).toBe('Click the microphone to finish · Esc to cancel');
+  it('shows the hotkey that works on the microphone, or only "Finish" when there is none', () => {
+    expect(hintFor('Ctrl+Alt+D')).toBe('Finish (Ctrl+Alt+D)');
+    expect(hintFor(null)).toBe('Finish');
   });
 
   it.each([
-    [{ phase: 'listening', preparing: true }, 'Starting the microphone…'],
-    [{ phase: 'listening', speaking: false }, 'Listening… speak now'],
-    [{ phase: 'listening', speaking: true }, 'Listening…'],
+    [{ phase: 'listening', preparing: true }, 'Starting…'],
+    [{ phase: 'listening' }, 'Listening'],
     [{ phase: 'transcribing' }, 'Transcribing…'],
     [{ phase: 'typing', text: 'hi there' }, 'Typing…'],
     [{ phase: 'done', text: 'hi there' }, 'Typed'],
@@ -85,9 +84,7 @@ describe('copy', () => {
     [{ phase: 'error' }, 'Dictation hit a problem. Try again'],
     [{ phase: 'cancelled' }, 'Cancelled'],
   ] as const)('titles %j as %s', (patch, title) => {
-    expect(
-      describePill({ speaking: false, hotkey: null, text: '', message: '', ...patch }).title,
-    ).toBe(title);
+    expect(describePill({ text: '', message: '', ...patch }).title).toBe(title);
   });
 });
 
@@ -98,7 +95,7 @@ describe('Pill', () => {
     expect(screen.queryByTestId('dictation-pill')).toBeNull();
   });
 
-  it('invites the user to speak, with the real hotkey and the language', () => {
+  it('says that it listens in one word, with the chosen language and the hotkey on the microphone', () => {
     const { controller } = fakeController();
     render(<Pill controller={controller} />);
     show({ phase: 'listening', language: 'hi', hotkey: 'Alt+Shift+D' });
@@ -106,36 +103,38 @@ describe('Pill', () => {
     const pill = screen.getByTestId('dictation-pill');
     expect(pill).toHaveAttribute('data-phase', 'listening');
     expect(pill).toHaveAttribute('role', 'status');
-    expect(screen.getByTestId('pill-title')).toHaveTextContent('Listening… speak now');
-    expect(screen.getByTestId('pill-subtitle')).toHaveTextContent(
-      'Press Alt+Shift+D to finish · Esc to cancel',
-    );
+    expect(screen.getByTestId('pill-title')).toHaveTextContent(/^Listening$/);
+    expect(screen.queryByTestId('pill-subtitle')).toBeNull();
     expect(screen.getByTestId('pill-language')).toHaveTextContent('हि');
     expect(screen.getByTestId('pill-language')).toHaveAttribute('title', 'Hindi');
     // The accent of the person (UX-17) is on the badge and the ring of the microphone: the orb and the wave keep Beekeeper's own colors, as in the bar.
     expect(screen.getByTestId('pill-language')).toHaveClass('bg-accent/15', 'text-accent-text');
     expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveClass('border-accent');
+    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveAttribute(
+      'title',
+      'Finish (Alt+Shift+D)',
+    );
   });
 
-  it('does not invite the user to speak before the microphone is open', () => {
+  it('does not say that it listens before the microphone is open', () => {
     const { controller } = fakeController();
     render(<Pill controller={controller} />);
     show({ phase: 'listening', preparing: true, hotkey: 'Alt+Shift+D' });
-    expect(screen.getByTestId('pill-title')).toHaveTextContent('Starting the microphone…');
-    expect(screen.getByTestId('pill-subtitle')).toHaveTextContent('Esc to cancel');
+    expect(screen.getByTestId('pill-title')).toHaveTextContent('Starting…');
 
     show({ phase: 'listening', preparing: false });
-    expect(screen.getByTestId('pill-title')).toHaveTextContent('Listening… speak now');
+    expect(screen.getByTestId('pill-title')).toHaveTextContent(/^Listening$/);
   });
 
-  it('points to the microphone button when the hotkey is not available', () => {
+  it('shows no language chip while the language is picked by itself, and works without a hotkey', () => {
     const { controller } = fakeController();
     render(<Pill controller={controller} />);
     show({ phase: 'listening', language: 'auto', hotkey: null });
-    expect(screen.getByTestId('pill-subtitle')).toHaveTextContent(
-      'Click the microphone to finish · Esc to cancel',
+    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveAttribute(
+      'title',
+      'Finish',
     );
-    expect(screen.getByTestId('pill-language')).toHaveTextContent('Auto');
+    expect(screen.queryByTestId('pill-language')).toBeNull();
   });
 
   it('finishes with the microphone button and cancels with the close button', async () => {
@@ -171,15 +170,14 @@ describe('Pill', () => {
   it('adds a live waveform to the title once the speaker talks', () => {
     const { controller } = fakeController();
     const { container } = render(<Pill controller={controller} />);
-    show({ phase: 'listening', speaking: false });
+    show({ phase: 'listening', speaking: false, language: 'en' });
     expect(container.querySelector('canvas')).toBeNull();
-    expect(screen.getByTestId('pill-title')).toHaveTextContent('Listening… speak now');
+    expect(screen.getByTestId('pill-title')).toHaveTextContent(/^Listening$/);
 
     show({ phase: 'listening', speaking: true });
-    expect(screen.getByTestId('pill-title')).toHaveTextContent(/^Listening…$/);
+    expect(screen.getByTestId('pill-title')).toHaveTextContent(/^Listening$/);
     expect(container.querySelector('canvas')).not.toBeNull();
-    // The hint and the language stay.
-    expect(screen.getByTestId('pill-subtitle')).toHaveTextContent('Esc to cancel');
+    // The language stays.
     expect(screen.getByTestId('pill-language')).toBeInTheDocument();
   });
 

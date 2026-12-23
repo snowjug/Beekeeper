@@ -29,7 +29,7 @@ describe('Pill with reduced motion', () => {
       usePillStore.setState({ visible: true, session: 1, phase: 'listening', speaking: true });
     });
     expect(container.querySelector('canvas')).toBeNull();
-    expect(screen.getByTestId('pill-title')).toHaveTextContent('Listening…');
+    expect(screen.getByTestId('pill-title')).toHaveTextContent(/^Listening$/);
   });
 
   it('still shows every phase', () => {

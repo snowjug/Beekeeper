@@ -8,6 +8,7 @@ use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
 
 use crate::ask;
 use crate::desk::Desk;
+use crate::glow;
 use crate::shell::{self, Shell};
 
 #[tauri::command]
@@ -144,7 +145,11 @@ pub fn ipc(
             shell.set_pinned(input["pinned"].as_bool().unwrap_or(false));
             Value::Null
         }
-        "assistant:setSpeaking" | "glow:set" | "voice:micActive" => Value::Null,
+        "assistant:setSpeaking" | "voice:micActive" => Value::Null,
+        "glow:set" => {
+            glow::set(app.app_handle(), input["active"] == true);
+            Value::Null
+        }
         "assistant:close" => {
             let reason = match input["reason"].as_str() {
                 Some("escape") => HideReason::Escape,

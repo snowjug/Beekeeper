@@ -31,38 +31,27 @@ export function languageName(language: DictationStart['language']): string {
   }
 }
 
-/** The hint under "Listening…", using the hotkey that really works. */
+/** The tooltip of the microphone: how to finish, with the hotkey that really works. */
 export function hintFor(hotkey: string | null): string {
-  return hotkey
-    ? `Press ${hotkey} to finish · Esc to cancel`
-    : 'Click the microphone to finish · Esc to cancel';
+  return hotkey ? `Finish (${hotkey})` : 'Finish';
 }
 
 export interface PillTextInput {
   phase: DictationPhase;
   /** The microphone is still opening. */
   preparing?: boolean;
-  /** The speaker has said something. */
-  speaking: boolean;
-  hotkey: string | null;
   text: string;
   message: string;
 }
 
-/** The two lines of the pill for each phase. */
+/** The lines of the pill for each phase: one short word while it listens or works, then what was typed. */
 export function describePill(input: PillTextInput): { title: string; subtitle: string } {
   const words = firstWords(input.text);
   switch (input.phase) {
     case 'listening':
-      if (input.preparing) {
-        return { title: 'Starting the microphone…', subtitle: hintFor(input.hotkey) };
-      }
-      return {
-        title: input.speaking ? 'Listening…' : 'Listening… speak now',
-        subtitle: hintFor(input.hotkey),
-      };
+      return { title: input.preparing ? 'Starting…' : 'Listening', subtitle: '' };
     case 'transcribing':
-      return { title: 'Transcribing…', subtitle: 'On your PC, nothing is uploaded' };
+      return { title: 'Transcribing…', subtitle: '' };
     case 'typing':
       return { title: 'Typing…', subtitle: words };
     case 'done':

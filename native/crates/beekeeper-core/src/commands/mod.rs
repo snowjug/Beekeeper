@@ -17,7 +17,7 @@ pub mod words;
 
 use std::sync::LazyLock;
 
-use chrono::{DateTime, NaiveDateTime, Offset, TimeDelta, TimeZone};
+use chrono::{DateTime, NaiveDateTime, Offset, TimeDelta, TimeZone, Utc};
 use serde::Deserialize;
 use serde_json::Value;
 
@@ -120,6 +120,30 @@ pub struct Intent {
 
 /// Matches scoring below this are ignored.
 const MIN_SCORE: f64 = 0.5;
+
+/// Compiles the patterns that the matchers read with, which are made when first used, so that the first request is
+/// answered as fast as the next one (most of a second on a fast PC).
+pub fn warm_up() {
+    let context = Context {
+        now: 0,
+        zone: &Utc,
+        heard: false,
+        turns: &[],
+    };
+    for text in [
+        "what time is it",
+        "set a timer for 5 minutes",
+        "remind me to call mom tomorrow at 5",
+        "open notepad",
+        "turn the volume up",
+        "search the web for bees",
+        "take a note buy milk",
+        "weather in london",
+        "tell me something",
+    ] {
+        parse(text, &context);
+    }
+}
 
 /// The command of a request, or None (the fallback's).
 pub fn parse(text: &str, context: &Context) -> Option<Intent> {

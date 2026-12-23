@@ -8,7 +8,7 @@ use std::time::{Duration, Instant};
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
-use beekeeper_core::{ipc, settings};
+use beekeeper_core::{commands, ipc, settings};
 use beekeeper_platform::SystemPlatform;
 use beekeeper_platform::documents;
 use serde_json::{Value, json};
@@ -22,6 +22,7 @@ use tauri::{
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
+use crate::glow;
 use crate::wake::Wake;
 use crate::watch;
 
@@ -93,6 +94,10 @@ impl Shell {
         lock(&self.settings).clone()
     }
 
+    pub fn read_only(&self) -> bool {
+        lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
     fn replace_settings(&self, settings: Value) -> Value {
         std::mem::replace(&mut *lock(&self.settings), settings)
     }
@@ -103,7 +108,7 @@ impl Shell {
 }
 
 /// The window's script before its page: the role, the events it may receive, and `window.beekeeper`.
-fn init_script(role: &str) -> String {
+pub fn init_script(role: &str) -> String {
     let events = json!(ipc::events_of(role));
     format!(
         "window.__BEEKEEPER__ = {{ role: {}, events: {events} }};\n{}",
@@ -248,6 +253,9 @@ pub fn show(app: &AppHandle, source: &str) {
         "assistant:show",
         json!({ "listen": false, "source": source }),
     );
+    if glow::demo() {
+        glow::set(app, true);
+    }
 }
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
@@ -261,6 +269,8 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
         "assistant:hide",
         json!({ "reason": reason.name() }),
     );
+    // A glow never outlives the bar that listens.
+    glow::set(app, false);
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
@@ -347,7 +357,7 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
         .show_menu_on_left_click(false)
         .on_menu_event(|app, event| match event.id().as_ref() {
             "open" => show(app, "tray"),
-            "quit" => app.exit(0),
+            "quit" => desk::quit(app),
             _ => {}
         })
         .on_tray_icon_event(|tray, event| {
@@ -391,9 +401,18 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     app.manage(desk);
     app.manage(Wake::new(electron_data()));
     create_assistant(app)?;
+    if let Err(error) = glow::create(app) {
+        eprintln!("There is no listening glow: {error}");
+    }
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);
+    let warm_up = std::thread::Builder::new()
+        .name("warm-up".into())
+        .spawn(commands::warm_up);
+    if let Err(error) = warm_up {
+        eprintln!("The first request may be slow: {error}");
+    }
     app.state::<Wake>()
         .apply(app, &app.state::<Shell>().settings());
     if let Some(file) = settings_file() {
