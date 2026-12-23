@@ -296,7 +296,7 @@ A request about what is in your own files, notes or history ("... in my document
 web goes to the web), unless all it asks is how to manage files ("how do I organize photos in my pictures folder") or about a folder in trouble ("why is my downloads folder so big"), and it is not among the earlier requests that a
 later question tells a model. One that looks for something there, or asks what you wrote, goes to no task by itself either. When it goes on to do something with what is found ("... and send it to Sam") and tasks with several
 steps are on, the bar asks whether to start a task, shows your words and says that they go to the AI model that plans tasks, and gives them to it only after your yes; so does one that asks a task about what is in them ("check my
-files for the lease terms"). A request that says what to do with your files ("move the PDFs in my downloads to documents") is a task like any other, with the task's own approvals.
+files for the lease terms"). A request that only says what to do with files as such ("move the PDFs in my downloads to documents", with nothing of what is in them) is a task like any other, with the task's own approvals.
 
 The palette of the bar (Settings > Tools, **Suggest matches as you type**, off until you turn it on) looks, while you type there, at the names of commands, of pages of Settings, of your installed apps and workspaces and, with
 **Also suggest file names** (and **Look for files and folders**) on, of the files and folders in your Documents, Desktop, Downloads and Pictures folders. What you type is not kept, logged or sent by it; a private session

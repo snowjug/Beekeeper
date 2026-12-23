@@ -330,23 +330,33 @@ function asksAboutMine(plain: string): boolean {
     );
 }
 
-/** A clause that says what to do with files ("move the PDFs in my downloads to documents"): it asks nothing about what is in them. */
-const MANAGES =
-  /^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)\b/;
+/*
+ * What says what to do with files, and nothing of what is in them ("move the PDFs in my downloads to documents"): a verb of managing, files by their kind, where they are and how. Every word of
+ * it is one of these lists (quoted words stand as x's), so that "copy the price from my documents to a note" is none.
+ */
+/** Files by their kind: "the PDFs", "my old photos", "duplicate screenshots", "them". */
+const FILES_BY_KIND = String.raw`(?:(?:a|an|the|my|these|those|some|any|all|of|old|new|large|big|duplicate|temporary|hidden|deleted)\s+){0,4}(?:(?:pdf|word|excel|powerpoint|jpe?g|png|mp3|mp4|zip|text|txt|csv|image)\s+)?(?:files?|photos?|pictures?|pdfs?|documents?|docs?|images?|videos?|screenshots?|downloads?|desktop|installers?|spreadsheets?|presentations?|archives?|music|songs?|folders?|notes?|copies|duplicates?|everything|them|it|these|those)(?:\s+folder)?`;
+const MANAGING = String.raw`(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)`;
+/** Where from and to, and how: "in my downloads", "to documents", "by date", "by replacing xxxxx with xxxxx", "to lowercase". */
+const HOW_MANAGED = String.raw`(?:(?:from|in|on|inside|within|of|to|into|onto)\s+(?:(?:my|the|a|an)\s+)?(?:new\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|(?:(?:usb|external)\s+)?drive|folders?)(?:\s+folder)?|by\s+(?:name|date|type|size|kind|month|year|extension)(?:\s+and\s+(?:name|date|type|month|year))?|by\s+(?:replacing\s+x+\s+with\s+x+|adding\s+x+(?:\s+at\s+the\s+(?:start|end|beginning))?|removing\s+x+|numbering\s+them)|to\s+(?:lower\s*case|upper\s*case|title\s*case)|with\s+(?:underscores|hyphens|dashes)|(?:that\s+(?:are|were)\s+)?older\s+than\s+(?:a|an|one|\d+)\s+(?:days?|weeks?|months?|years?))`;
+const MANAGES = new RegExp(
+  String.raw`^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*${MANAGING}\s+${FILES_BY_KIND}(?:\s+and\s+${FILES_BY_KIND})?(?:\s+(?:${HOW_MANAGED}|and\s+${MANAGING}\s+${FILES_BY_KIND}))*\s*[?.!]*$`,
+);
+/** Where a next step begins: what each says is read on its own ("and" joins what is managed too). */
+const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
 
 /**
- * Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. What says what to do with them asks about
- * what is in them too when it names that ("copy my notes about …") or hands on what it finds ("… and email them to sam").
+ * Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. What hands on what it finds ("… and
+ * email them to sam") asks about it too.
  */
 export function asksAboutContent(text: string): boolean {
-  const mine = partsOf(maskQuotes(text))
-    .flatMap((part) => part.split(NEXT_CLAUSE))
+  const mine = maskQuotes(text)
+    .split(NEXT_CLAUSE)
+    .flatMap((clause) => clause.split(NEXT_STEP))
+    .map((step) => step.trim())
     .filter(asksAboutMine);
   if (mine.length === 0) return false;
-  return (
-    handsOnWhatIsFound(text) ||
-    mine.some((clause) => !MANAGES.test(clause.trim()) || MY_CONTENT.test(clause))
-  );
+  return handsOnWhatIsFound(text) || !mine.every((step) => MANAGES.test(step));
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */

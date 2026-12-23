@@ -1589,6 +1589,8 @@ describe('a request for the Queen', () => {
     'check my photos for the invoice',
     'copy my notes about the acquisition and email them to sam',
     'move the reports in my downloads to documents and send them to sam',
+    // c-docs 024720 F1: a file verb on content.
+    'copy the acquisition price from my documents to a note',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1602,6 +1604,7 @@ describe('a request for the Queen', () => {
     'move the PDFs in my downloads to documents',
     // The TO-07 check of a task that renames.
     'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
+    'copy my old photos and videos from my downloads to my pictures folder',
   ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
