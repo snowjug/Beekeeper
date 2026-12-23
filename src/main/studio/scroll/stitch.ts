@@ -238,8 +238,11 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
   // Its rows taken for page would be added again and again.
   const far = between(pair, height, top.far, bottom.far, expected);
   if (!far || far.offset === 0) return near;
-  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation.
-  const clear = far.share <= CLEAR_SHARE && far.matched >= Math.max(16, height * 0.1);
+  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation. A
+  // tall band leaves a small strip, of which a step leaves little to match.
+  const strip = height - top.far - bottom.far;
+  const clear =
+    far.share <= CLEAR_SHARE && far.matched >= Math.max(16, Math.min(height * 0.1, strip * 0.25));
   return near?.offset === 0 && !clear ? near : far;
 }
 

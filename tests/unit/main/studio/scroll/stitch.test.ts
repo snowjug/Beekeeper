@@ -200,6 +200,18 @@ describe('what only looks like a scroll bar or a page that stood still', () => {
     };
     expect(movement(view(0), view(20), 20)).toMatchObject({ offset: 20, bottom: 340 });
   });
+
+  it('sees a wheel step above a footer that leaves only a small strip to scroll', () => {
+    const page = pageRows(1000);
+    const footer = pageRows(850);
+    const view = (at: number): Frame => {
+      const data = Buffer.alloc(NARROW * 1000 * 4);
+      page.copy(data, 0, at * NARROW * 4, (at + 150) * NARROW * 4);
+      footer.copy(data, 150 * NARROW * 4);
+      return { width: NARROW, height: 1000, data };
+    };
+    expect(movement(view(0), view(100), 100)).toMatchObject({ offset: 100 });
+  });
 });
 
 describe('the long picture', () => {
