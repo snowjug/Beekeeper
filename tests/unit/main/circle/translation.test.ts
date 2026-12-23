@@ -194,6 +194,17 @@ describe('what is kept from the model', () => {
   });
 
   it.each([
+    ['a hyphen', 'a-b', ['a', 'b', 'Open'], '-'],
+    ['a punctuation mark', 'hunter2!x9', ['hunter2', 'x9', 'Open'], '!'],
+    ['a number', 'abc123def', ['abc', 'def', 'Open'], '123'],
+  ])(
+    'is every half of a value whose middle, %s, the overlay left out of the pieces (c-cor 234515 F2)',
+    (_what, secret, pieces, left) => {
+      expect([...sensitivePieces(pieces, [secret], [left])].sort()).toEqual([0, 1]);
+    },
+  );
+
+  it.each([
     ['joined without its hyphen', 'a-b', ['This word is ab', 'Save'], [0]],
     ['broken before a digit', 'A-7', ['Say A- 7 now', 'Save'], [0]],
     ['broken over two pieces', 'a-b', ['Say a-', 'b now', 'Save'], [0, 1]],
@@ -212,6 +223,7 @@ describe('what is kept from the model', () => {
     ['read with a dash for its hyphen', 'a-b', ['Say a–b', 'Save'], [0]],
     ['read with a dash for its hyphen at a line end', 'a-b', ['a—', 'Help', 'b'], [0, 2]],
     ['read with hyphens around its first part', 'a-b', ['See -a-', 'b', 'Open'], [0, 1]],
+    ['read with its hyphen before its end in one piece', 'a-b', ['a', '- b', 'Open'], [0, 1]],
     ['and not beside a dash of another line', 'a-b', ['Home - Page', 'a', 'b'], []],
     ['and not two words that nothing shows to be broken', 'a-b', ['a', 'Help', 'b'], []],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
