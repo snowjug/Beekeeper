@@ -2561,12 +2561,49 @@ describe('a request for the Queen', () => {
     ])('keeps her own words, and says them aloud too, when %s', async (_why, start, status) => {
       const { port } = queen({ start });
       const { service } = setup({ queen: port, tasks: () => status });
-      const result = await service.submit(REQUEST, 'voice');
+      // Typed: a spoken request that would start a task is asked about first (see the heard requests below).
+      const result = await service.submit(REQUEST, 'text');
       if (start.ok) throw new Error('the test needs a refusal');
       expect(result.cards).toMatchObject([
         { kind: 'status', tone: 'warning', title: start.message },
       ]);
       expect(result.speech).toBe(start.message);
+    });
+  });
+
+  // What a television or a talk says after a false wake must not act: a spoken request that no command takes opens no browser and begins no task unasked.
+  describe('a spoken request that no command takes', () => {
+    const REQUEST = 'organise the photos from the trip';
+
+    it('shows the words that were heard with a button to search for them, and opens nothing', async () => {
+      const { service, services } = setup();
+      const result = await service.submit('how tall is mount everest', 'voice');
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(result.speech).toBeUndefined();
+      expect(result.cards).toMatchObject([
+        {
+          kind: 'status',
+          title: '“how tall is mount everest”',
+          actions: [
+            {
+              type: 'url',
+              label: 'Search',
+              url: 'https://www.bing.com/search?q=how%20tall%20is%20mount%20everest',
+            },
+          ],
+        },
+      ]);
+    });
+
+    it('asks before it begins a task, and begins it after the yes', async () => {
+      const { port, start } = queen();
+      const { service, questions } = setup({ queen: port });
+      const result = await service.submit(REQUEST, 'voice');
+      expect(start).not.toHaveBeenCalled();
+      expect(result.speech).toBe('Start a task?');
+      expect(questions()).toMatchObject([{ title: 'Start a task?', confirmLabel: 'Start' }]);
+      await questions()[0]?.run(new AbortController().signal);
+      expect(start).toHaveBeenCalledExactlyOnceWith(REQUEST);
     });
   });
 

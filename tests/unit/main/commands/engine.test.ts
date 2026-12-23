@@ -571,3 +571,30 @@ describe('ids and the public API', () => {
     expect(publicApi.newId).toBe(newId);
   });
 });
+
+// A recognizer writes real words, so a word that is one letter from a command's is another word: it must not run it.
+describe('words that were heard', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const ran = (text: string, heard: boolean): string | null =>
+    engine.parse(text, { ...parseContext(), heard })?.command.id ?? null;
+
+  it.each([
+    ['look screen', 'lock'],
+    ['loch my pc', 'lock'],
+    ['chose notepad', 'close-app'],
+    ['oven notepad', 'open-app'],
+    ['lick the screen', 'lock'],
+  ])('%j is not %s, which it is a near miss of', (text, command) => {
+    // Typed, the slip of a finger is still forgiven.
+    expect(ran(text, false)).toBe(command);
+    expect(ran(text, true)).not.toBe(command);
+  });
+
+  it.each(['lock screen', 'close notepad', 'open notepad', 'weather in delhi', 'stop'])(
+    'runs %j as ever',
+    (text) => {
+      expect(ran(text, true)).toBe(ran(text, false));
+      expect(ran(text, true)).not.toBeNull();
+    },
+  );
+});
