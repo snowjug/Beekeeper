@@ -79,7 +79,10 @@ async function windowShown(image: string, title: string): Promise<void> {
 
 /** Notepad with a file, started by a command line of the test's own, which ends it and no other Notepad. */
 function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
-  return spawn('cmd.exe', ['/d', '/c', 'start', '', '/wait', how, 'notepad.exe', file]);
+  // Nothing of the test's pipes is handed on: a Notepad that keeps one would keep the test waiting.
+  return spawn('cmd.exe', ['/d', '/c', 'start', '', '/wait', how, 'notepad.exe', file], {
+    stdio: 'ignore',
+  });
 }
 
 /** Sets the size of Notepad's writing, in tenths of a point; gives back how to put back what the user had. */
@@ -206,13 +209,17 @@ test.describe('Capture Studio: scroll capture', () => {
       await pageFor(app, 'assistant');
       test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
       mkdirSync(join(work, 'shots'), { recursive: true });
-      browser = spawn(edge!, [
-        `--app=${pathToFileURL(page).href}`,
-        `--user-data-dir=${join(work, 'profile')}`,
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--start-maximized',
-      ]);
+      browser = spawn(
+        edge!,
+        [
+          `--app=${pathToFileURL(page).href}`,
+          `--user-data-dir=${join(work, 'profile')}`,
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--start-maximized',
+        ],
+        { stdio: 'ignore' },
+      );
       await windowShown('msedge', 'Beekeeper scroll test');
       const png = await scrollCapture(app, join(work, 'shots'), 'edge');
       const { numbers, text } = await rowsRead(app, png);
