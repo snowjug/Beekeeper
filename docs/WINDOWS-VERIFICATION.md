@@ -1667,7 +1667,7 @@ Set-up: as LE-14, with workflow A of three steps whose second step fails (LE-14,
 2. Press **Edit steps…**: step 2 says `Step 2 did not work in its last 2 runs. Change it, or remove it.`; the other steps say nothing.
 3. Remove step 2 and press **Save changes…**, then **Save changes** in the window: the row says nothing of a step that did not work (the runs of the workflow as it was are not counted).
 4. With the history off, run a workflow that fails: nothing is pointed out (no run is kept).
-5. `tests/e2e/workflows.spec.ts` runs steps 1 and 2 in the built app, with a workflow of two steps whose second opens an app that is not installed. Steps 3 and 4 are for a person.
+5. `tests/e2e/workflows.spec.ts` runs steps 1 to 3 in the built app, with a workflow of two steps whose second opens an app that is not installed. Step 4 is for a person.
 
 ### LE-12: Take a workflow out to a file, and bring one in
 
@@ -1793,7 +1793,8 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
    shows the new step with `60` listed as not from your words.
 3. Edit it, press Escape: nothing changes. Edit it, delete the workflow from another window of Settings (or keep another task) before you save: the change is kept only if this workflow itself was not changed.
 4. With a private session on, **Edit steps…** is off.
-5. None of this has been seen on Windows: the tests use fake windows and a fake model.
+5. `tests/e2e/workflows.spec.ts` changes the name of a workflow, and removes a step of another, in the built app and saves them on a yes in the window, which the test answers. Moving steps and new steps from words are for a person.
+6. None of steps 1 to 4 has been seen on Windows: the tests use fake windows and a fake model.
 
 ### LE-08: A workflow offered when something happens
 
@@ -1807,7 +1808,8 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
    Notepad and restore it: none.
 4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
 5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
-6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. The notice itself and the window of the steps are for a person: none of steps 1 to 5 has been seen on Windows.
+6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
+   file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen on Windows.
 
 ### LE-07: A workflow offered at its time
 
