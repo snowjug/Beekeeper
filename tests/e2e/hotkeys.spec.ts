@@ -106,4 +106,19 @@ test.describe('global hotkeys', () => {
       await launched.close();
     }
   });
+
+  test('Alt+Shift+S takes a picture into Capture Studio (real key presses)', async () => {
+    const launched = await launchApp();
+    try {
+      await pageFor(launched.app, 'assistant');
+      await new Promise((done) => setTimeout(done, 1500));
+
+      await pressOrSkip('%+s');
+      await expect
+        .poll(() => windowVisible(launched.app, 'studio'), { timeout: 20_000 })
+        .toBe(true);
+    } finally {
+      await launched.close();
+    }
+  });
 });
