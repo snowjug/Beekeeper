@@ -82,16 +82,18 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
   const network = new Map<string, boolean | 'unknown'>();
   // Those that a link leads into OneDrive, which the path itself does not show (c-sec 224812 F1).
   const synced = new Set<string>();
-  // The newest look at each folder, so that what an older one reads late says nothing about it (c-adv 235622 F1).
-  const latest = new Map<string, number>();
-  let learned = 0;
-  const learnDrive = async (documents?: string, signal?: AbortSignal): Promise<void> => {
+  // The number of the look that last said something of each folder, so that what an older one reads late says nothing about it (c-adv 235622 F1). One that a stop ended says
+  // nothing, and so holds nothing back (c-cor 003640 F2).
+  const said = new Map<string, number>();
+  const learnDrive = async (
+    number: number,
+    documents?: string,
+    signal?: AbortSignal,
+  ): Promise<void> => {
     const { drives } = deps;
     if (drives === undefined) return;
     try {
       const reports = join(documents ?? moved ?? deps.documents(), 'Beekeeper', 'Reports');
-      const mine = (learned += 1);
-      latest.set(reports, mine);
       const kind = await drives.kindOf(win32.parse(reports).root);
       let oneDrive = false;
       const follow = async (path: string): Promise<unknown> => {
@@ -108,7 +110,8 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
             ? true
             : 'unknown';
       // What a newer look, or a stop, has overtaken is not taken.
-      if (latest.get(reports) !== mine || signal?.aborted === true) return;
+      if (signal?.aborted === true || (said.get(reports) ?? 0) > number) return;
+      said.set(reports, number);
       network.set(reports, remote);
       if (oneDrive) synced.add(reports);
       else synced.delete(reports);
@@ -116,16 +119,20 @@ export function createReportStore(deps: ReportStoreDeps): ReportStore {
       // Windows cannot say where Documents is, or what its drive is: nothing is learnt, and a check goes on.
     }
   };
-  void learnDrive();
+  void learnDrive(0);
   // Numbered, so that a look that answers late does not put back a folder that a later one saw moved.
   let looks = 0;
+  let taken = 0;
   const look = async (signal?: AbortSignal): Promise<void> => {
     const number = (looks += 1);
     const work = (async () => {
       const now = deps.current === undefined ? null : await deps.current(signal).catch(() => null);
       // The drive of a folder that moved is known before the folder is taken, so that no question names a folder whose drive is not known.
-      await learnDrive(now ?? undefined, signal);
-      if (now !== null && number === looks && signal?.aborted !== true) moved = now;
+      await learnDrive(number, now ?? undefined, signal);
+      if (now !== null && number > taken && signal?.aborted !== true) {
+        moved = now;
+        taken = number;
+      }
     })();
     // A stop ends the wait wherever the look is; what it reads after that is not taken (c-adv 235622 F3).
     await (signal === undefined ? work : Promise.race([work, stopped(signal)]));

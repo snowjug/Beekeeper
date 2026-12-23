@@ -290,6 +290,61 @@ describe('the folder of the reports', () => {
     },
   );
 
+  // c-cor 003640 F2: an older look that a stop ended says nothing, and holds back nothing of a newer one.
+  it('keeps what a newer look reads when a stop ends an older one meanwhile', async () => {
+    let newer: (target: string) => void = () => undefined;
+    let asked = 0;
+    let reads = 0;
+    const reports = createReportStore({
+      documents: () => 'C:\\Users\\me\\Documents',
+      // The first look waits for Windows until it is stopped; the second is told at once.
+      current: (signal) =>
+        (asked += 1) === 1
+          ? new Promise((resolve) => signal?.addEventListener('abort', () => resolve(null)))
+          : Promise.resolve(null),
+      drives: { kindOf: () => Promise.resolve('local') },
+      readLink: (path) => {
+        // The first read of Documents is the one at the start.
+        if (path === 'C:\\Users\\me\\Documents' && (reads += 1) === 2) {
+          return new Promise((resolve) => (newer = resolve));
+        }
+        return Promise.reject(Object.assign(new Error('not a link'), { code: 'EINVAL' }));
+      },
+    });
+    await new Promise(setImmediate);
+    const stop = new AbortController();
+    const older = reports.look?.(stop.signal);
+    const looking = reports.look?.();
+    await new Promise(setImmediate);
+    stop.abort();
+    await older;
+    await new Promise(setImmediate);
+    newer('\\\\server\\share\\me');
+    await looking;
+    expect(reports.remote?.()).toBe(true);
+  });
+
+  it('takes where Documents is from an older look when a stop ends a newer one', async () => {
+    let older: (path: string) => void = () => undefined;
+    let asked = 0;
+    const reports = createReportStore({
+      documents: () => 'C:\\Users\\me\\Documents',
+      current: (signal) =>
+        new Promise((resolve) => {
+          if ((asked += 1) === 1) older = resolve;
+          else signal?.addEventListener('abort', () => resolve(null));
+        }),
+    });
+    const first = reports.look?.();
+    const stop = new AbortController();
+    const second = reports.look?.(stop.signal);
+    stop.abort();
+    await second;
+    older('E:\\Documents');
+    await first;
+    expect(reports.folder()).toBe(join('E:\\Documents', 'Beekeeper', 'Reports'));
+  });
+
   // c-adv 235622 F3: a stop ends a look wherever it is, and what a stopped look finds is not taken.
   it('ends a stopped look while a link is read, and takes nothing that it reads', async () => {
     let local = false;
