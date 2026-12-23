@@ -354,6 +354,8 @@ const PREPOSITIONS: ReadonlySet<string> = new Set([
   'by',
   'on',
   'within',
+  'of',
+  'to',
 ]);
 
 /** The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints"). */
@@ -438,14 +440,15 @@ function halfHeard(
     const between = before ? words.slice(length.end, start) : words.slice(end, length.start);
     const and = between.some((word) => JOINERS.has(word));
     // A time is also joined by "about", and by a lone "at" or "for" to what comes after it. Words that open what follows
-    // "remind me" may be its subject ("two tours at 6 pm"), unless a task comes after the time ("... to call mom").
-    const asTime =
-      length.kind === 'time' ||
-      (length.kind === 'either' && (and || words.slice(end).includes('to')));
+    // "remind me" may be its subject ("two tours at 6 pm"): they are a time only next to "and" or "or", or where "about"
+    // and its like lead to a time that a task follows ("five minuses about thirty seconds from now to call mom").
+    const asTime = length.kind === 'time' || (length.kind === 'either' && and);
+    const hedged = length.kind === 'either' && words.slice(end).includes('to');
     return between.every(
       (word) =>
         JOINERS.has(word) ||
-        (asTime && (MODIFIERS.has(word) || (PREPOSITIONS.has(word) && (and || before)))),
+        ((asTime || hedged) && MODIFIERS.has(word)) ||
+        (asTime && PREPOSITIONS.has(word) && (and || before)),
     );
   });
 }
