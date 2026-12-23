@@ -10,6 +10,7 @@ pub mod parse;
 pub mod powershell;
 mod process;
 pub mod screen;
+pub mod typing;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
@@ -19,8 +20,12 @@ mod macos;
 mod windows;
 #[cfg(windows)]
 mod windows_scroll;
+#[cfg(windows)]
+mod windows_typing;
 #[cfg(all(unix, not(target_os = "macos")))]
 mod x11_scroll;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod x11_typing;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -143,6 +148,11 @@ impl SystemPlatform {
     /// The system as a scroll capture uses it, where it can be done.
     pub fn scroll_system(&self) -> Result<Box<dyn ScrollSystem>, SystemError> {
         os::scroll_system()
+    }
+
+    /// The system as dictation types with it; none where typing is not possible (macOS for now, Wayland).
+    pub fn typing_system(&self) -> Option<Box<dyn typing::TypingSystem>> {
+        os::typing_system()
     }
 
     /// Opens the folder of the pictures, made if it is not there yet.

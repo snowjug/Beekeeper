@@ -2,7 +2,7 @@
 
 use beekeeper_core::dictation::text::post_process;
 use beekeeper_core::dictation::{
-    AudioFacts, abort_message, analyze_audio, messages, transcribe_error_message,
+    AudioFacts, Key, abort_message, analyze_audio, keys, messages, transcribe_error_message,
 };
 use serde::Deserialize;
 
@@ -87,6 +87,25 @@ fn measures_a_recording_as_the_electron_app_does() {
         );
         assert!((got.peak_rms - expected.peak_rms).abs() < 1e-9);
     }
+}
+
+#[test]
+fn keys_type_line_breaks_as_enter_and_skip_controls() {
+    assert_eq!(
+        keys("a\r\nb\n\tc\u{7}é😀\r"),
+        [
+            (Some(Key::Char('a')), 1),
+            (Some(Key::Enter), 2),
+            (Some(Key::Char('b')), 1),
+            (Some(Key::Enter), 1),
+            (Some(Key::Tab), 1),
+            (Some(Key::Char('c')), 1),
+            (None, 1),
+            (Some(Key::Char('é')), 1),
+            (Some(Key::Char('😀')), 1),
+            (Some(Key::Enter), 1),
+        ]
+    );
 }
 
 #[test]
