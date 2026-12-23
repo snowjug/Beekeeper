@@ -16,7 +16,7 @@
  */
 import { failureForLog } from '@shared/failure';
 import {
-  atSameWallTime,
+  atTimeOnThatDay,
   nextDue as realNextDue,
   parseSchedule,
   SCHEDULE_LIMITS,
@@ -280,8 +280,8 @@ export class WorkflowScheduler {
   }
 
   /**
-   * The times in the zone that the clock is in now. A time of the day that was due by the old zone waits for the same time of the same day in the new one while that is still to come (or within the grace there);
-   * when it passed long ago there, the time that was due is offered, for none other is left of that day. Everything else is worked out again, with the grace.
+   * The times in the zone that the clock is in now. A time of the day that was due by the old zone waits for its schedule's time on the same day in the new one while that is still to come (or within the grace
+   * there); when it passed long ago there, the time that was due is offered, for none other is left of that day. Everything else is worked out again, with the grace.
    */
   private rezone(): void {
     const from = this.timesZone;
@@ -301,7 +301,7 @@ export class WorkflowScheduler {
       const same =
         entry.schedule.kind === 'every' || from === null || to === null
           ? null
-          : atSameWallTime(at, from, to);
+          : atTimeOnThatDay(at, entry.schedule.at, from, to);
       entry.next = same !== null && same > now - SCHEDULER_GRACE_MS ? same : at;
     }
   }

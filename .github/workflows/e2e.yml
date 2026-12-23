@@ -37,12 +37,14 @@ jobs:
           tests/e2e/bees.spec.ts
           tests/e2e/circle.spec.ts
           tests/e2e/context.spec.ts
+          tests/e2e/doctor.spec.ts
           tests/e2e/edge-glow.spec.ts
           tests/e2e/history.spec.ts
           tests/e2e/hotkeys.spec.ts
           tests/e2e/learned.spec.ts
           tests/e2e/live.spec.ts
           tests/e2e/onboarding.spec.ts
+          tests/e2e/routines.spec.ts
           tests/e2e/settings.spec.ts
           tests/e2e/time-zone.spec.ts
           tests/e2e/translate.spec.ts

@@ -1,4 +1,4 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { registerDoctorHandlers, type DoctorHandlerDeps } from '@main/doctor/handlers';
 import type { DiagnoseResult } from '@main/hive/doctor/service';
 import { createFakeLogger } from '../commands/helpers';
@@ -145,35 +145,47 @@ describe('the health view of Settings > Doctor', () => {
     await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
   });
 
-  // c-cor 192159 F1: what was found with something that was deleted or hidden while the check ran is told to no one who asks later.
+  // c-ui 000740 F1: it is not left in memory after the half hour, though nothing asks for it.
+  it('drops the last check when the half hour is over, though nothing asks for it', async () => {
+    vi.useFakeTimers();
+    try {
+      // The clock of the handlers stands still here, so only the timer can drop it.
+      const { ask } = world(undefined, { now: () => 1_700_000_000_000 });
+      await ask('doctor:check');
+      await vi.advanceTimersByTimeAsync(30 * 60_000);
+      await expect(ask('doctor:pendingCheck')).resolves.toBeNull();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  // c-cor 192159 F1, c-sec 003626 F1: what was found with something that was deleted or hidden while the check ran is told to no one, not to the page that asked either.
   it.each<[string, (w: ReturnType<typeof world>) => unknown]>([
     ['what it may hold is let go', (w) => w.page.letGo()],
     ['the memory is forgotten', (w) => w.ask('doctor:forgetMemory')],
     ['Never is set', (w) => (w.state.allowed = false)],
-  ])(
-    'gives a page that asks later nothing of a check when %s while it runs',
-    async (_, happens) => {
-      let finish: (value: DiagnoseResult) => void = () => undefined;
-      const history = {
-        view: () => ({ state: 'absent' as const, enabled: true, private: false, problem: null }),
-        edit: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
-        forgetAll: () => Promise.resolve({ ok: true as const, result: undefined }),
-        startFresh: () => Promise.resolve({ ok: true as const, result: undefined }),
-      };
-      const w = world(
-        () =>
-          new Promise<DiagnoseResult>((resolve) => {
-            finish = resolve;
-          }),
-        { history: history as never },
-      );
-      void w.ask('doctor:check');
-      const later = w.ask('doctor:pendingCheck');
-      await happens(w);
-      finish(FOUND);
-      await expect(later).resolves.toBeNull();
-    },
-  );
+  ])('tells no one of a check when %s while it runs', async (_, happens) => {
+    let finish: (value: DiagnoseResult) => void = () => undefined;
+    const history = {
+      view: () => ({ state: 'absent' as const, enabled: true, private: false, problem: null }),
+      edit: () => Promise.resolve({ ok: false as const, reason: 'off' as const }),
+      forgetAll: () => Promise.resolve({ ok: true as const, result: undefined }),
+      startFresh: () => Promise.resolve({ ok: true as const, result: undefined }),
+    };
+    const w = world(
+      () =>
+        new Promise<DiagnoseResult>((resolve) => {
+          finish = resolve;
+        }),
+      { history: history as never },
+    );
+    const asked = w.ask('doctor:check');
+    const later = w.ask('doctor:pendingCheck');
+    await happens(w);
+    finish(FOUND);
+    await expect(asked).resolves.toMatchObject({ ok: false });
+    await expect(later).resolves.toBeNull();
+  });
 
   it('shows what is remembered, forgets all of it, and sets a file that cannot be opened aside', async () => {
     const calls: string[] = [];

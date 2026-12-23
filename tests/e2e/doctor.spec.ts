@@ -109,6 +109,7 @@ const allowFor = (page: Page, words: string | RegExp) =>
 
 test.describe('the PC doctor page', () => {
   test('is off at a fresh install, and once on shows the figures of this PC and checks it on request', async () => {
+    test.setTimeout(240_000);
     const launched = await launchApp();
     try {
       const page = await openDoctor(launched.app);

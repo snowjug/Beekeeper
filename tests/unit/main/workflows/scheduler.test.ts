@@ -774,6 +774,20 @@ describe('a change of the zone', () => {
     },
   );
 
+  it('keeps the time of the schedule on the day of a time that the old clock skipped, and not the time that it jumped to (c-win 005756 F1)', () => {
+    // New York skips 02:00 to 02:59 on 8 March 2026, so 02:30 is due there at 07:00Z, as 03:00. Phoenix does not jump: 02:30 there is 09:30Z.
+    const { clock, scheduler, offers, state } = setup({
+      zone: 'America/New_York',
+      start: at('2026-03-08T06:00:00Z'),
+      deps: { maxWaitMs: MINUTE },
+    });
+    scheduler.set([daily('a', '02:30')]);
+    clock.advanceTo(at('2026-03-08T06:59:30Z'));
+    state.zone = 'America/Phoenix';
+    clock.advanceTo(at('2026-03-08T09:30:00Z'));
+    expect(offers.map((offer) => offer.at)).toEqual([at('2026-03-08T09:30:00Z')]);
+  });
+
   it('offers a time of every few minutes as it was due after a change of the zone, for it knows no zone', () => {
     const { clock, scheduler, offers, state } = setup({ zone: 'Asia/Tokyo' });
     scheduler.set([every('e', 5)]);
