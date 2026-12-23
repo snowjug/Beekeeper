@@ -1,3 +1,4 @@
+import { More } from '@renderer/components/More';
 import { useSettingsStore, useView } from '../context';
 import { aiGroupsShown } from '../lib/routing';
 import { InlineNotice } from '../ui/InlineNotice';
@@ -40,8 +41,11 @@ export function AiSection() {
   return (
     <SectionPage section="ai">
       <InlineNotice icon="lock">
-        Keys are stored encrypted on this PC (Windows DPAPI via Electron safeStorage) and never
-        leave Beekeeper&apos;s main process. Everything works offline without them.
+        Keys are encrypted and stay on this PC.
+        <More about="keys">
+          Keys are stored encrypted on this PC (Windows DPAPI via Electron safeStorage) and never
+          leave Beekeeper&apos;s main process. Everything works offline without them.
+        </More>
       </InlineNotice>
       <AzureSpeechCard />
       <AzureOpenAiCard />

@@ -16,13 +16,10 @@ export function AzureOpenAiCard() {
   const configured = openAiFieldsSet(view);
 
   return (
-    <SettingsGroup
-      title="Azure OpenAI"
-      footer="Optional. Answers anything the built-in commands cannot, and can describe what you circle."
-    >
+    <SettingsGroup title="Azure OpenAI" footer="Optional.">
       <ToggleRow
         label="Use Azure OpenAI"
-        description="Send questions that are not commands to your own Azure OpenAI deployment."
+        description="Answers questions that are not commands."
         checked={ai.useAzureOpenAi}
         onChange={(on) => setAi('useAzureOpenAi', on)}
         below={
@@ -36,7 +33,7 @@ export function AzureOpenAiCard() {
       <SettingRow
         stacked
         label="Endpoint"
-        description="The https address of your resource, for example https://my-resource.openai.azure.com."
+        description="For example https://my-resource.openai.azure.com."
       >
         <TextField
           fullWidth
@@ -49,7 +46,7 @@ export function AzureOpenAiCard() {
           onCommit={(endpoint) => setAi('openAiEndpoint', endpoint)}
         />
       </SettingRow>
-      <SettingRow label="Deployment name" description="The name you gave the model deployment.">
+      <SettingRow label="Deployment name">
         <TextField
           label="Azure OpenAI deployment name"
           value={ai.openAiDeployment}
@@ -58,10 +55,7 @@ export function AzureOpenAiCard() {
           onCommit={(name) => setAi('openAiDeployment', name)}
         />
       </SettingRow>
-      <SettingRow
-        label="API version"
-        description="Leave the default unless your resource needs another."
-      >
+      <SettingRow label="API version">
         <TextField
           label="Azure OpenAI API version"
           value={ai.openAiApiVersion}

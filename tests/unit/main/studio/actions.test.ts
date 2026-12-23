@@ -38,8 +38,7 @@ function setup(
     display: DISPLAY,
     originalPath: options.originalPath === undefined ? ORIGINAL : options.originalPath,
     editedPath: null,
-    scrollable: false,
-    front: null,
+    scrollTarget: null,
     published: true,
   };
   if (record.originalPath) fs.files.set(record.originalPath.toLowerCase(), png);

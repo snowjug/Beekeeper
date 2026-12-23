@@ -5,6 +5,7 @@ import { Orb } from '@renderer/components/Orb';
 import { Waveform } from '@renderer/components/Waveform';
 import { spring } from '@renderer/motion/tokens';
 import { useController } from './context';
+import { Heard } from './Heard';
 import { LiveWords } from './live/LiveWords';
 import { PALETTE_LIST_ID, PaletteList, paletteOptionId } from './palette/PaletteList';
 import { shownPalette, useAssistantStore } from './store';
@@ -129,16 +130,16 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
             <div className="bk-ring" aria-hidden />
           </>
         ) : null}
-        {/* The ring of the keyboard is drawn round the pill, not as a box inside it (c-ui 232113 F3). */}
+        {/* The ring of the keyboard is drawn round the pill, not as a box inside it (c-ui 232113 F3); outside the ring of colour while it listens. */}
         <div
           data-pill
-          className={`bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 ${spoken ? '' : 'has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-offset-2 has-[input:focus-visible]:outline-[color:color-mix(in_srgb,var(--bk-focus)_60%,transparent)]'}`}
+          className={`bk-float relative flex min-h-16 items-center gap-2 rounded-[32px] py-2 pr-2.5 pl-3 has-[input:focus-visible]:outline-2 has-[input:focus-visible]:outline-[color:var(--bk-focus)] ${spoken ? 'has-[input:focus-visible]:outline-offset-[3px]' : 'has-[input:focus-visible]:outline-offset-2'}`}
         >
           <div className="bk-orb">
             <Orb state={orb} size={30} levelRef={levelRef} pulseSignal={pulse} decorative />
           </div>
 
-          {/* The field and what is heard share one cell: the pill grows with the words, and typing still works. */}
+          {/* The field and what is heard share one cell, so the pill grows with the words and typing still works. The words of a live conversation have a row of their own above the field, so that a click on the field reaches it. */}
           <div className="grid min-w-0 flex-1 items-center pl-1.5">
             <input
               ref={field}
@@ -163,7 +164,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
               autoComplete="off"
               spellCheck={false}
               maxLength={2000}
-              className={`[grid-area:1/1] h-11 w-full bg-transparent text-[17px] text-fg placeholder:text-fg-faint focus:outline-none ${spoken ? 'opacity-0' : ''}`}
+              className={`h-11 w-full bg-transparent text-[17px] text-fg placeholder:text-fg-faint focus:outline-none ${live !== null ? '[grid-area:2/1]' : '[grid-area:1/1]'} ${live === null && listening ? 'opacity-0' : ''}`}
             />
             {live !== null ? (
               <div className="[grid-area:1/1] min-w-0 py-1">
@@ -177,7 +178,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
                 />
               </div>
             ) : listening ? (
-              <div className="pointer-events-none max-h-[30vh] min-w-0 overflow-hidden py-1 [grid-area:1/1]">
+              <Heard>
                 {hasWords ? null : (
                   <Waveform levelRef={levelRef} active={micOpen} height={36} bars={32} />
                 )}
@@ -186,7 +187,7 @@ export function InputBar({ levelRef, onToggleListening, onToggleConversation }: 
                   final={transcript.final}
                   listening={listening}
                 />
-              </div>
+              </Heard>
             ) : pending ? (
               <div
                 className="bk-working pointer-events-none self-end [grid-area:1/1]"

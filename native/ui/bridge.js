@@ -1,6 +1,13 @@
 // `window.beekeeper` on Tauri: the role, `invoke` and `on` that the preload of the Electron app gives (src/preload/_bridge.ts).
 // Run before the page. The app sets `window.__BEEKEEPER__` with the window's role and the events it may receive first.
 (() => {
+  // These can take a while: the app answers them off its main thread.
+  const slow = new Set([
+    'assistant:submit',
+    'assistant:cardAction',
+    'app:openExternal',
+    'app:copyText',
+  ]);
   const { role, events } = window.__BEEKEEPER__;
   const keeps = new Map(events);
   const BACKLOG_LIMIT = 32;
@@ -39,7 +46,8 @@
     value: Object.freeze({
       role,
       invoke(channel, input) {
-        return tauri.core.invoke('ipc', { channel, input: input ?? null }).catch((error) => {
+        const command = slow.has(channel) ? 'ipc_slow' : 'ipc';
+        return tauri.core.invoke(command, { channel, input: input ?? null }).catch((error) => {
           throw new Error(String(error));
         });
       },

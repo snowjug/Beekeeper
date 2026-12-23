@@ -13,7 +13,7 @@ import { createDoctor } from '@main/doctor';
 import { createProgramPolicy } from '@main/doctor/policy';
 import { taskScope } from '@main/hive/doctor/proposals';
 import { SystemError } from '@main/system/types';
-import { createFakeLogger } from '../commands/helpers';
+import { createFakeLogger, runContext } from '../commands/helpers';
 import { childProcessError, fakeExec, fakeRunner, successReply } from '../system/support';
 
 const NOW = Date.UTC(2026, 11, 21, 12, 0, 0);
@@ -852,11 +852,16 @@ describe('the doctor, put together as the app does it', () => {
     return { ...fake, sleeps };
   }
 
-  const build = (exec: ReturnType<typeof powershell>, enabled = () => true) =>
+  const build = (
+    exec: ReturnType<typeof powershell>,
+    enabled = () => true,
+    documents?: () => string,
+  ) =>
     createDoctor({
       resourcesDir: 'C:\\Program Files\\Beekeeper\\resources',
       logger: createFakeLogger(),
       enabled,
+      ...(documents === undefined ? {} : { documents }),
       selfPids: () => [999],
       selfPid: 999,
       selfName: 'Beekeeper',
@@ -914,6 +919,19 @@ describe('the doctor, put together as the app does it', () => {
     ]);
     // It waits for the PC to settle before it measures again.
     expect(exec.sleeps).toEqual([2500]);
+  });
+
+  // c-win f90e1e5..3fd9315 F1: Windows PowerShell alone can take tens of seconds to start, so a 5 s limit left the report in the folder of the start.
+  it('gives the lookup of the Documents folder the same time to start as the readings', async () => {
+    const exec = powershell();
+    const doctor = build(exec, undefined, () => 'C:\\Users\\ana\\Documents');
+    const check = doctor.family.modules.find((candidate) => candidate.id === 'doctor-check');
+    await check?.run({ scope: 'task:t1' }, runContext({ now: new Date(NOW) }));
+
+    const lookup = exec.calls.find((call) =>
+      call.args.some((arg) => arg.endsWith('doctor-documents.ps1')),
+    );
+    expect(lookup?.options?.timeout).toBeGreaterThanOrEqual(45_000);
   });
 
   it('does not read anything while the doctor is switched off, and the tools are not there', async () => {

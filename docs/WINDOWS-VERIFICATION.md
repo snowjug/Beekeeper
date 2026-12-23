@@ -101,8 +101,8 @@ the worst. The roadmap asks for this number to be published with the release.
 1. In Settings > AI find **Tasks with several steps**: **Plan tasks** is off, "Most steps in a task" reads
    "24 steps (default)" and "Most time for a task" "10 minutes (default)". Switch **Plan tasks** on. The page does not
    warn about a missing model.
-2. Open the bar and type `open the report, then e-mail it to Priya`. A card headed **Task - Working** appears with
-   "You asked: open the report, then e-mail it to Priya" and a line saying what happens now.
+2. Open the bar and type `open the report, then e-mail it to Priya`. A card headed **Working** appears with your request
+   in quotation marks and a line saying what happens now.
 3. A card "Beekeeper asks permission" asks "Let Beekeeper read files for this task?" and its second line says what
    for: "Look for files named "report"". Press **Allow**.
 4. A card asks to open `Q3 Report.docx` ("Open Q3 Report.docx"): press **Allow**. The document opens in its app.
@@ -110,7 +110,7 @@ the worst. The roadmap asks for this number to be published with the release.
    `priya@example.com` and press **Send** (or Enter).
 6. A card asks to write an e-mail to `priya@example.com`: press **Allow**. Your mail app opens a **draft** addressed to
    Priya with a subject and a short text. **Nothing is sent**: look in the Sent items of your mail app to be sure.
-7. The task card reads **Task - Done** and says in a sentence what was done. **Show steps (3)** lists "Look for files",
+7. The task card reads **Done** and says in a sentence what was done. **Show steps (3)** lists "Look for files",
    "Open Q3 Report.docx" and the e-mail draft, each "Done"; when the task asked for the address (step 5) the question
    is a step of its own, so it reads **Show steps (4)** and the third is "Asked: What is Priya's e-mail address?". The
    Pause, Cancel and Change buttons are gone.
@@ -177,11 +177,11 @@ the worst. The roadmap asks for this number to be published with the release.
 ### DR-08: Pause, resume and cancel ongoing tasks
 
 1. Start the task of DR-03 step 2. While a card asks for permission press **Pause** on the task card: it is headed
-   **Task - Paused** and the status line reads "Pausing after this step..." (or "Paused. Nothing is running.").
+   **Paused** and the status line reads "Pausing after this step..." (or "Paused. Nothing is running.").
 2. Press **Allow** on the card that waits. That step finishes, and then nothing more happens: no new card, no document
    opens. Wait half a minute.
 3. Press **Resume**: the next step starts and asks as before.
-4. Press **Cancel** while a permission card or a question is open: the task is headed **Task - Stopped** ("Stopped.
+4. Press **Cancel** while a permission card or a question is open: the task is headed **Stopped** ("Stopped.
    Nothing more was done."), the open card goes away and nothing else runs.
 5. Start another task (`open Notepad and then open Calculator`) and press Esc at once: the task stops too, and so does
    the bar. Wait half a minute: no window opens after the stop, however slow the PC was to find the apps.
@@ -917,8 +917,9 @@ the owner's own programs, scaling and screens.
 
 1. Open a long web page with a header that stays at the top (a news article, a GitHub file). Press `Alt+Shift+S`, then the
    **Scroll capture** button (the page with an arrow down). The page scrolls by itself, a small "Esc" mark sits at the
-   bottom of the screen, and at the end the long picture opens: every line is there once, the header once at the top, no
-   mark of Beekeeper is in it, and it is saved and copied as your settings say.
+   bottom of the screen (none on Windows 10 before version 2004, which cannot leave it out of pictures), and at the end
+   the long picture opens: every line is there once, the header once at the top, no mark of Beekeeper is in it, and it
+   is saved and copied as your settings say.
 2. Do the same in Notepad or WordPad, File Explorer (a long folder in Details view), Word or a PDF reader, and the Windows
    Settings app; at 100, 150 and 200 percent scaling. Note any program where it stops early, repeats or skips lines.
 3. Start it again and press Esc halfway, then again and move the mouse across the screen: each stops at once and keeps
@@ -1188,7 +1189,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     with `thank you`, and then, on another question, with `bye`: both are taken as the answer (they were taken for noise, as the
     ends of a video are, when they were short). Write down whether a word that is said over the noise of a fan is kept too.
 16. A stop said to a question is the stop, and no answer. Let a task ask its question and press **Answer by voice**. Say `stop`:
-    the microphone and the glow go off, the card of the task is headed **Task - Stopped** and the question is no longer on it (it was withdrawn: the task is over, and there is nothing to answer), the bar closes, and the task was not
+    the microphone and the glow go off, the card of the task is headed **Stopped** and the question is no longer on it (it was withdrawn: the task is over, and there is nothing to answer), the bar closes, and the task was not
     told that you answered "stop" (the steps have no line "The user answered"). History has an entry `stop` as a request. Do the
     same with `never mind` and with `cancel`, each on a new question, and with `Hey Beekeeper, stop please`. A stop in Hindi or Hinglish
     is a stop too: on a new question each time say `रुको`, `बस करो`, `चुप हो जाओ`, `रहने दो`, `ruko`, `chup ho jao` and `abhi ruko`, and with a polite or colloquial word beside
@@ -1204,7 +1205,7 @@ The question that a task asks (an address, a choice) has an **Answer by voice** 
     task is stopped as above.
 18. "Forget that" is a stop and a request of the memory, and a stop wins while a task is under way. With the memory on, say
     `remember that my cat is Mo` and then `what do you remember`: the card lists it. Let a task ask its question, press **Answer by
-    voice** and say `forget that`: the task is stopped as in step 16 (the card is headed **Task - Stopped**), and
+    voice** and say `forget that`: the task is stopped as in step 16 (the card is headed **Stopped**), and
     `what do you remember` still lists "my cat is Mo" (it was not forgotten, and Beekeeper did not ask "Which one?"). Do the same by
     typing `forget that` in the bar while a task runs or waits for you: the task is stopped and the memory is as it was. Then, with
     no task, say `what do you remember` and `forget that`: the memory is forgotten ("Forgotten"). While a task runs,
@@ -3677,8 +3678,8 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
 3. Switch **Use this model** on and press **Test connection**: it reads "Connected" with a time in milliseconds.
 4. Quit Ollama from its tray icon and press **Test connection** again: it reads "Connection failed" with a sentence
    that names Ollama and no key or server text. Start Ollama again.
-5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card titled
-   "Answer - llama3.2". Ask something long ("write a long story") and press Esc while it streams: it stops.
+5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card with
+   "llama3.2" under it. Ask something long ("write a long story") and press Esc while it streams: it stops.
 6. On the Ollama card write `http://example.com/v1` in **Address**: the field refuses it and says to use https, or http
    for a server on this PC, and the saved address does not change. Write `http://127.0.0.1:11434/v1`: it is accepted, the
    pill stays "On this PC" and **Test connection** reads "Connected" again.
@@ -3716,11 +3717,11 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
    for** to "Careful thinking". Switch both on. Two groups appear below Language models: **Choosing a model** and
    **Spending and usage** (with no model added they are not there, unless something that they hold was set or counted:
    step 7).
-2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card is
-   titled "Answer - llama3.2:1b".
-3. Choose "Careful thinking" for **Answers** and ask again: "Answer - llama3.2:3b". Choose "Quick answers" again.
-4. Set **Favourite for quick answers** to "Careful" and ask: "Answer - llama3.2:3b". Set it back to "Choose for me" and
-   ask: "Answer - llama3.2:1b".
+2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card says
+   "llama3.2:1b" under the answer (a screen reader calls it "Answer - llama3.2:1b").
+3. Choose "Careful thinking" for **Answers** and ask again: "llama3.2:3b". Choose "Quick answers" again.
+4. Set **Favourite for quick answers** to "Careful" and ask: "llama3.2:3b". Set it back to "Choose for me" and
+   ask: "llama3.2:1b".
 5. Switch **Keep questions on this PC** on: answers keep coming (both models are on this PC). Switch both models off:
    an amber note under the switch says that no model on this PC is switched on. Switch the models on and the switch off.
 6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
@@ -3762,7 +3763,7 @@ Continue with the two models of AI-04 (neither is marked "Can see pictures").
    pictures), and nothing is sent to any model.
 2. Add an Ollama model named "Eyes" with **Model** `llava`, tick **Can see pictures** and switch it on. Circle something
    again and press **Ask about this**: an answer about the picture streams in. Ask a text question in the bar: it is
-   still answered by "Quick" (the card reads "Answer - llama3.2:1b"), not by "Eyes".
+   still answered by "Quick" (the card says "llama3.2:1b"), not by "Eyes".
 3. An answer that runs out of room says so. Set the model's answer limit very low (a few tokens, where the model has
    one), circle something and press **Ask about this**: what the model got as far as is shown, and under it a line
    reads "The answer was cut off: the model ran out of room." Ask again with the limit raised: the line is gone.
@@ -3775,7 +3776,7 @@ three separate settings: changing one never changes another.
 Continue with "Quick" and "Careful" from AI-04, both switched on and **Answers** on "Quick answers".
 
 1. Change the **Address** of "Quick" to `http://localhost:11999/v1` (nothing listens there).
-2. Ask "why is the sky blue": the card is titled "Answer - llama3.2:3b" and a small line on it reads "Switched from Quick
+2. Ask "why is the sky blue": the card says "llama3.2:3b" under the answer and a small line on it reads "Switched from Quick
    to Careful: it could not be reached." The answer is complete.
 3. Press **Test connection** on "Quick": "Connection failed" and a sentence naming Quick (the test never falls back).
 4. Switch "Careful" off and ask again: the card reads "I could not reach Quick. Make sure it is running on this PC, and

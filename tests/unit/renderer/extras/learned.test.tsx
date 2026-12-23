@@ -166,7 +166,9 @@ describe('Settings > Memory: what Beekeeper learns', () => {
     const held = holding([outcome(1)]);
     const h = await mount({ on: false, handlers: held.handlers });
     expect(switchNamed()).toHaveAttribute('aria-checked', 'false');
-    expect(screen.getByText(/Learning is off\. Nothing is learned/)).toBeInTheDocument();
+    expect(
+      screen.getByText('Learning is off, and this page does not read what was kept.'),
+    ).toBeInTheDocument();
     expect(h.inputsOf('learned:view')).toEqual([]);
 
     await user.click(switchNamed());

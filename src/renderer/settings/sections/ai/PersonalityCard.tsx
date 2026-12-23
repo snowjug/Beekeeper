@@ -25,7 +25,8 @@ export function PersonalityCard() {
   return (
     <SettingsGroup
       title="Personality and instructions"
-      footer="They apply when a language model answers. Commands such as the calculator, timers and unit conversion do not use them, and nothing written here changes what Beekeeper is allowed to do on your PC."
+      footer="Used when a language model answers."
+      more="They apply when a language model answers. Commands such as the calculator, timers and unit conversion do not use them, and nothing written here changes what Beekeeper is allowed to do on your PC."
     >
       <SettingRow label="Personality" description={PERSONALITY_INFO[ai.personality].description}>
         <SelectField
@@ -40,7 +41,8 @@ export function PersonalityCard() {
       <SettingRow
         stacked
         label="Your instructions"
-        description="What Beekeeper should always know or do, for example “Answer in simple English” or “I live in Pune, so use Celsius”. They are sent with every question to the model that answers, so keep passwords and other secrets out."
+        description="Sent with every question. No passwords here."
+        more="What Beekeeper should always know or do, for example “Answer in simple English” or “I live in Pune, so use Celsius”. They are sent with every question to the model that answers, so keep passwords and other secrets out."
       >
         <TextAreaField
           label="Your instructions"

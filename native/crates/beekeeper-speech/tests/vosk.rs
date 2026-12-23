@@ -78,6 +78,40 @@ fn hears_the_wake_phrase_and_nothing_in_silence() {
 }
 
 #[test]
+fn word_times_count_from_the_first_audio_of_the_recogniser() {
+    let (Some(library), Some(folder), Some(wav)) = (
+        env_path("BEEKEEPER_VOSK_LIB"),
+        env_path("BEEKEEPER_VOSK_MODEL"),
+        env_path("BEEKEEPER_VOSK_WAV"),
+    ) else {
+        return;
+    };
+    let model = Vosk::load(&library)
+        .expect("libvosk")
+        .model(&folder)
+        .expect("the model");
+    let (speech, rate) = read_wav(wav);
+    let mut recognizer = model.recognizer(rate, GRAMMAR).expect("a recogniser");
+    let silence = vec![0.0; rate as usize];
+    let mut starts = Vec::new();
+    for _ in 0..2 {
+        let mut heard: Vec<Heard> = Vec::new();
+        for chunk in speech
+            .chunks(rate as usize / 10)
+            .chain(silence.chunks(rate as usize / 10))
+        {
+            heard.extend(recognizer.accept(chunk));
+        }
+        heard.push(recognizer.flush());
+        let first = heard.iter().flat_map(|h| &h.words).next().expect("a word");
+        starts.push(first.start);
+    }
+    // The wake listener cuts the audio of a phrase by these times.
+    let second = starts[1] - (speech.len() + silence.len()) as f32 / rate as f32;
+    assert!((second - starts[0]).abs() < 0.3, "{starts:?}");
+}
+
+#[test]
 fn says_why_it_cannot_load() {
     let error = Vosk::load(&PathBuf::from("/no/such/libvosk"))
         .err()

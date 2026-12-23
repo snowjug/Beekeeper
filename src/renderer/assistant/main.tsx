@@ -9,6 +9,7 @@ import { getBridge } from '@renderer/lib/bridge';
 import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import { openMic } from '@renderer/lib/voice/mic';
 import '../styles/index.css';
+import '../styles/ring.css';
 import './bar.css';
 import { App } from './App';
 import { ControllerContext } from './context';

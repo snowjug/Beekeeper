@@ -52,14 +52,16 @@ export function MemorySection() {
       <SettingsGroup>
         <ToggleRow
           label="Remember what I ask Beekeeper to remember"
-          description="Beekeeper keeps only what you ask it to, in your own words. Say “remember that” and then what to remember."
+          description="For example “remember that I like tea”."
+          more="Beekeeper keeps only what you ask it to, in your own words. Say “remember that” and then what to remember."
           checked={memory.enabled}
           onChange={remember.change}
           below={remember.notice}
         />
         <ToggleRow
           label="Use my memories when a task is planned in the cloud"
-          description="When this is on, the memories that fit what you ask are sent with the request to the cloud provider you chose under AI. When it is off, none of them leaves this PC; a model that runs on this PC still gets them."
+          description="Matching memories go to your cloud model."
+          more="When this is on, the memories that fit what you ask are sent with the request to the cloud provider you chose under AI. When it is off, none of them leaves this PC; a model that runs on this PC still gets them."
           checked={memory.useWithCloud}
           onChange={cloud.change}
           below={cloud.notice}
@@ -68,8 +70,7 @@ export function MemorySection() {
 
       {memory.enabled && guardian.readOnly ? (
         <InlineNotice icon="lock">
-          Read-only mode is on (Settings &gt; Guardian): Beekeeper will not remember anything new
-          until you turn it off. You can still look at what is kept and forget it here.
+          Read-only mode is on in Guardian: nothing new is remembered, but you can forget.
         </InlineNotice>
       ) : null}
 

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { SettingRow, SettingsGroup, ToggleRow } from '@renderer/components/forms';
+import { More } from '@renderer/components/More';
 import { showToast } from '@renderer/components/Toast';
 import { isTaskFinished } from '@shared/hive/task';
 import { useController, useSetter, useView } from '../context';
@@ -144,7 +145,11 @@ export function PrivacySection() {
           below={
             unkept ? (
               <InlineNotice tone="danger">
-                Beekeeper could not keep the last conversation on this PC. Is the disk full?
+                Beekeeper could not keep the last conversation on this PC.
+                <More about="the conversation that was not kept">
+                  It will not be there after a restart. The disk may be full, or another program may
+                  be using its files.
+                </More>
               </InlineNotice>
             ) : undefined
           }

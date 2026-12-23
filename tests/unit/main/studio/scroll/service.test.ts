@@ -1,6 +1,7 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '../../../../../src/main/hive/drive/windows';
-import { wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
+import { leavesProtectedOut, physicalArea } from '../../../../../src/main/studio/scroll/electron';
+import { bindMouse, wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
 import {
   createScrollCapture,
   pickTarget,
@@ -10,7 +11,12 @@ import type { Frame } from '../../../../../src/main/studio/scroll/stitch';
 import { EmergencyStop } from '../../../../../src/main/guardian/stop';
 import { pageRows, WIDTH } from './page';
 
-vi.mock('electron', () => ({ nativeImage: {} }));
+const toScreenPoint = vi.hoisted(() => vi.fn());
+vi.mock('electron', () => ({
+  nativeImage: {},
+  globalShortcut: {},
+  screen: { dipToScreenPoint: toScreenPoint },
+}));
 
 const HEIGHT = 300;
 const DISPLAY = {
@@ -44,22 +50,22 @@ describe('the window that scroll capture scrolls', () => {
       window('6'),
       window('7', { app: 'explorer.exe', folder: true }),
     ];
-    expect(pickTarget(windows, work, [null, undefined])?.window.id).toBe('6');
-    expect(pickTarget(windows, work, ['7'])?.window.id).toBe('7');
-    // The one in front when the picture was taken comes before the one in front now.
-    expect(pickTarget(windows, work, ['7', '6'])?.window.id).toBe('7');
+    expect(pickTarget(windows, work, undefined)?.window.id).toBe('6');
+    expect(pickTarget(windows, work, '7')?.window.id).toBe('7');
     // The one in front may be always on top: the user keeps it there to read it.
-    expect(pickTarget(windows, work, ['3'])?.window.id).toBe('3');
+    expect(pickTarget(windows, work, '3')?.window.id).toBe('3');
+    // One of Beekeeper's in front (the bar) leaves the topmost one that the picture shows.
+    expect(pickTarget(windows, work, '1')?.window.id).toBe('6');
   });
 
   it('is scrolled only where it is on this display', () => {
     const half = window('1', { bounds: { x: -100, y: 400, width: 500, height: 500 } });
     const other = window('2', { bounds: { x: 900, y: 0, width: 500, height: 500 } });
-    expect(pickTarget([other, half], work, ['2'])).toEqual({
+    expect(pickTarget([other, half], work, '2')).toEqual({
       window: half,
       area: { x: 0, y: 400, width: 400, height: 200 },
     });
-    expect(pickTarget([other], work, [])).toBeNull();
+    expect(pickTarget([other], work, undefined)).toBeNull();
   });
 });
 
@@ -67,7 +73,13 @@ describe('the window that scroll capture scrolls', () => {
 function fakePc(over: Partial<ScrollCaptureDeps> = {}, rows = 1000, perNotch = 40) {
   const page = pageRows(rows);
   const target = window('1');
-  const state = { at: 0, cursor: { x: 500, y: 500 }, turns: 0, list: [target] };
+  const state = {
+    at: 0,
+    cursor: { x: 500, y: 500 },
+    turns: 0,
+    list: [target],
+    front: target as ProbedWindow | null,
+  };
   const calls: string[] = [];
   let pressEscape: (() => void) | undefined;
   const stop = new EmergencyStop();
@@ -75,9 +87,10 @@ function fakePc(over: Partial<ScrollCaptureDeps> = {}, rows = 1000, perNotch = 4
   const deps: ScrollCaptureDeps = {
     windows: {
       visible: () => Promise.resolve(state.list),
-      foreground: () => Promise.resolve(target),
+      foreground: () => Promise.resolve(state.front),
       activate: (activated) => {
         calls.push(`activate ${activated.id}`);
+        state.front = activated;
         return Promise.resolve(true);
       },
     },
@@ -103,7 +116,7 @@ function fakePc(over: Partial<ScrollCaptureDeps> = {}, rows = 1000, perNotch = 4
           return { width: rect.width, height: rect.height, bitmap };
         },
       }),
-    physical: (rect) => rect,
+    physical: ({ workArea }) => workArea,
     offLimits: (candidate) => candidate.app === 'keepass.exe',
     cover: () => false,
     hideOverlays: () => {
@@ -130,11 +143,8 @@ function fakePc(over: Partial<ScrollCaptureDeps> = {}, rows = 1000, perNotch = 4
   return { deps, state, calls, frames, stop, target, escape: () => pressEscape?.() };
 }
 
-const run = (
-  deps: ScrollCaptureDeps,
-  signal = new AbortController().signal,
-  front: string | null = null,
-) => createScrollCapture(deps).run(DISPLAY, signal, front);
+const run = (deps: ScrollCaptureDeps, signal = new AbortController().signal) =>
+  createScrollCapture(deps).run(DISPLAY, signal, '1');
 
 describe('scroll capture on this PC', () => {
   it('brings the window to the front, keeps its own overlays out, and gives the whole page', async () => {
@@ -157,13 +167,61 @@ describe('scroll capture on this PC', () => {
     ]);
   });
 
-  it('scrolls the window that was in front when the picture was taken', async () => {
+  it('scrolls the window of the picture, and never another one that has its place', async () => {
     const pc = fakePc();
     const newer = window('2', { bounds: { x: 400, y: 20, width: 300, height: 300 } });
     pc.state.list = [newer, pc.target];
-    pc.deps.windows.foreground = () => Promise.resolve(newer);
-    await expect(run(pc.deps, undefined, '1')).resolves.toMatchObject({ status: 'ok' });
+    pc.state.front = newer;
+    await expect(run(pc.deps)).resolves.toMatchObject({ status: 'ok' });
     expect(pc.calls).toContain('activate 1');
+
+    // It was closed since: the one in front now is not scrolled in its place.
+    const gone = fakePc();
+    gone.state.list = [newer];
+    gone.state.front = newer;
+    await expect(run(gone.deps)).resolves.toEqual({ status: 'nothing' });
+    expect(gone.state.turns).toBe(0);
+  });
+
+  it('sends nothing where Windows will not give the window the keys', async () => {
+    const pc = fakePc();
+    pc.deps.windows.activate = () => Promise.resolve(false);
+    await expect(run(pc.deps)).resolves.toEqual({ status: 'unavailable' });
+    expect(pc.state.turns).toBe(0);
+    expect(pc.calls).toEqual(['hide overlays', 'mark', 'unmark', 'show overlays', 'release Esc']);
+  });
+
+  it('turns nothing more once another window has the keys, though the target is still under the pointer', async () => {
+    const pc = fakePc({
+      sleep: () => {
+        if (pc.state.turns === 2) pc.state.front = window('2');
+        return Promise.resolve();
+      },
+    });
+    await expect(run(pc.deps)).resolves.toMatchObject({ status: 'ok', end: 'covered' });
+    expect(pc.state.turns).toBe(2);
+  });
+
+  it('measures a display scaled unlike the primary one by its own scale', () => {
+    // A 150 % display to the right of a 100 % primary one: Windows places its corner.
+    toScreenPoint.mockReturnValue({ x: 1920, y: 0 });
+    const display = { workArea: { x: 1920, y: 0, width: 1280, height: 680 }, scaleFactor: 1.5 };
+    expect(physicalArea(display)).toEqual({ x: 1920, y: 0, width: 1920, height: 1020 });
+    expect(toScreenPoint).toHaveBeenCalledWith({ x: 1920, y: 0 });
+  });
+
+  it('shows its mark only where Windows leaves it out of pictures', () => {
+    expect(leavesProtectedOut('10.0.17763')).toBe(false);
+    expect(leavesProtectedOut('10.0.22631')).toBe(true);
+  });
+
+  it('tells which window a picture shows on top', async () => {
+    const pc = fakePc();
+    pc.state.list = [window('9', { own: true }), pc.target];
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBe('1');
+    pc.state.list = [];
+    pc.deps.windows.foreground = () => Promise.resolve(null);
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
   });
 
   it('touches no program that Guardian keeps it from, nor one that it cannot tell', async () => {
@@ -173,7 +231,8 @@ describe('scroll capture on this PC', () => {
       pc.deps.windows.foreground = () => Promise.resolve(null);
       await expect(run(pc.deps)).resolves.toEqual({ status: 'not-allowed' });
       expect(pc.state.turns).toBe(0);
-      expect(pc.calls).toEqual([]);
+      // Nothing is hidden, marked or brought forward: only Esc was listened for meanwhile.
+      expect(pc.calls).toEqual(['release Esc']);
     }
   });
 
@@ -224,6 +283,43 @@ describe('scroll capture on this PC', () => {
     await expect(run(fakePc({}, 9000, 4000).deps)).resolves.toEqual({ status: 'unavailable' });
   });
 
+  it('takes the stop from the first moment: what loads after it gets no input', async () => {
+    const pc = fakePc();
+    const mouse = await pc.deps.mouse();
+    let load = (): void => undefined;
+    const loading = new Promise<typeof mouse>((resolve) => {
+      load = () => resolve(mouse);
+    });
+    pc.deps.mouse = () => loading;
+    const running = run(pc.deps);
+    pc.stop.trigger('ui');
+    load();
+    await expect(running).resolves.toEqual({ status: 'stopped' });
+    expect(pc.state.turns).toBe(0);
+    expect(pc.calls).toEqual(['release Esc']);
+  });
+
+  it('touches nothing when it is stopped or aborted while the windows are asked for, or before', async () => {
+    for (const early of ['stop', 'abort', 'aborted before'] as const) {
+      const pc = fakePc();
+      const abort = new AbortController();
+      let answer = (): void => undefined;
+      pc.deps.windows.visible = () =>
+        new Promise((resolve) => {
+          answer = () => resolve(pc.state.list);
+        });
+      if (early === 'aborted before') abort.abort();
+      const running = run(pc.deps, abort.signal);
+      await Promise.resolve();
+      if (early === 'stop') pc.stop.trigger('ui');
+      if (early === 'abort') abort.abort();
+      answer();
+      await expect(running).resolves.toEqual({ status: 'stopped' });
+      expect(pc.calls).toEqual(['release Esc']);
+      expect(pc.state.turns).toBe(0);
+    }
+  });
+
   it('sends nothing to Windows once it is aborted', async () => {
     const abort = new AbortController();
     const pc = fakePc();
@@ -231,8 +327,28 @@ describe('scroll capture on this PC', () => {
       abort.abort();
       return Promise.resolve(false);
     };
-    await expect(run(pc.deps, abort.signal)).resolves.toEqual({ status: 'nothing' });
+    await expect(run(pc.deps, abort.signal)).resolves.toEqual({ status: 'stopped' });
     expect(pc.state.turns).toBe(0);
+  });
+
+  it('takes every key for a sign of the user, also one pressed and let go since it looked last', () => {
+    const states = new Map<number, number>();
+    const mouse = bindMouse({
+      load: () => ({
+        func: (definition: string) =>
+          definition.includes('GetAsyncKeyState') ? (key: number) => states.get(key) ?? 0 : () => 1,
+      }),
+    });
+    expect(mouse.pressed()).toBe(false);
+    for (const [key, state] of [
+      [0x41, 0x8000],
+      [0x20, 0x0001],
+      [0x28, -0x8000],
+    ] as const) {
+      states.clear();
+      states.set(key, state);
+      expect(mouse.pressed()).toBe(true);
+    }
   });
 
   it('turns the wheel a notch at a time or by a part of one, down being negative', () => {

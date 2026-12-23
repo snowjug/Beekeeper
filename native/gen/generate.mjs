@@ -6,6 +6,8 @@ import { fileURLToPath } from 'node:url';
 import { runnerImport } from 'vite';
 
 const here = dirname(fileURLToPath(import.meta.url));
+// The command cases read times of day: in one time zone, whatever the machine's.
+process.env.TZ = 'UTC';
 const { module } = await runnerImport(join(here, 'contract.ts'), {
   configFile: false,
   resolve: { alias: { '@shared': join(here, '..', '..', 'src', 'shared') } },
@@ -13,5 +15,10 @@ const { module } = await runnerImport(join(here, 'contract.ts'), {
 const out = join(here, '..', 'crates', 'beekeeper-core', 'generated');
 mkdirSync(out, { recursive: true });
 for (const [name, value] of Object.entries(module.default)) {
-  writeFileSync(join(out, `${name}.json`), `${JSON.stringify(value, null, 2)}\n`);
+  // Thousands of cases, one a line.
+  const text =
+    name === 'command-cases'
+      ? `{"now":${value.now},"cases":[\n${value.cases.map((c) => JSON.stringify(c)).join(',\n')}\n]}`
+      : JSON.stringify(value, null, 2);
+  writeFileSync(join(out, `${name}.json`), `${text}\n`);
 }
