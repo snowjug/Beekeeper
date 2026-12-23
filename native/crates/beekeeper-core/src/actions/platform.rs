@@ -147,6 +147,10 @@ pub trait Platform {
     fn start_dictation(&self) -> bool {
         false
     }
+    /// Puts text on the clipboard; false when it could not.
+    fn copy_text(&self, _text: &str) -> bool {
+        false
+    }
     /// Puts a PNG on the clipboard.
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         Err(SystemError::new(

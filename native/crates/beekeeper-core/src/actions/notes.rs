@@ -160,7 +160,7 @@ fn book<'a>(run: &Run<'a>) -> MutexGuard<'a, NoteBook> {
 }
 
 /// `text` on one line, of at most `max` characters, with an ellipsis when it is cut.
-fn snippet(text: &str, max: usize) -> String {
+pub(super) fn snippet(text: &str, max: usize) -> String {
     let words: Vec<&str> = text
         .split(is_js_space)
         .filter(|word| !word.is_empty())

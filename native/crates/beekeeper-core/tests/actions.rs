@@ -163,6 +163,10 @@ impl Platform for Fake {
     fn notify(&self, title: &str, body: &str) {
         self.note(format!("notify {title}: {body}"));
     }
+    fn copy_text(&self, text: &str) -> bool {
+        self.note(format!("copy text {text}"));
+        true
+    }
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         self.note("copy".into());
         Ok(())
@@ -228,6 +232,7 @@ fn ask(
         notes: &Mutex::default(),
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
+        last_answer: None,
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -347,6 +352,7 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
+    last_answer: Mutex<Option<(u64, String)>>,
     confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
@@ -380,6 +386,7 @@ fn with_machine<T>(
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
+        last_answer: &kept.last_answer,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
         read_only_now,
         confirms: &kept.confirms,
@@ -543,6 +550,29 @@ fn new_capture_writes_nothing_once_ended_or_read_only() {
         *fake.log.borrow(),
         ["capture", "save Shot", "remove /pictures/Shot.png"]
     );
+}
+
+#[test]
+fn the_last_answer_is_said_again_and_copied() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let title = |result: &Value| result["cards"][0]["title"].clone();
+    let nothing = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(title(&nothing), "Nothing to copy yet");
+    let nothing = send(&fake, &kept, "repeat that", &json!({}));
+    assert_eq!(title(&nothing), "Nothing to repeat yet");
+
+    send(&fake, &kept, "what is 6 times 7", &json!({}));
+    // A card with no text of its own leaves the answer before it.
+    send(&fake, &kept, "lock my pc", &json!({}));
+    let copied = send(&fake, &kept, "copy that", &json!({}));
+    assert_eq!(title(&copied), "Copied to clipboard");
+    assert_eq!(
+        fake.log.borrow().last().map(String::as_str),
+        Some("copy text 42")
+    );
+    let again = send(&fake, &kept, "say that again", &json!({}));
+    assert_eq!(again["speech"], "42");
 }
 
 #[test]

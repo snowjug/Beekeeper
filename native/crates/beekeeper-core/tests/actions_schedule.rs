@@ -85,6 +85,7 @@ impl Desk {
             notes: &self.notes,
             confirms: &Mutex::<Confirmations>::default(),
             ticket: &Stops::default().request(),
+            last_answer: None,
         };
         let outcome = answer(text, intent.as_ref(), &run);
         self.turns.borrow_mut().push(Turn {

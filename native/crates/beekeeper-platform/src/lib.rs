@@ -362,6 +362,10 @@ impl Platform for SystemPlatform {
         }
     }
 
+    fn copy_text(&self, text: &str) -> bool {
+        clipboard::copy_text(text)
+    }
+
     fn start_dictation(&self) -> bool {
         self.dictate.get().map(|dictate| dictate()).is_some()
     }
