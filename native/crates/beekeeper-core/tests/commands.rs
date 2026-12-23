@@ -34,6 +34,7 @@ fn requests_are_read_as_the_app_reads_them() {
         .ok()
         .map(|list| list.split(',').map(str::to_string).collect());
     let mut checked = 0;
+    let mut covered = HashSet::new();
     let mut wrong = Vec::new();
     for case in file["cases"].as_array().unwrap() {
         let text = case[0].as_str().unwrap();
@@ -60,7 +61,10 @@ fn requests_are_read_as_the_app_reads_them() {
             }
             checked += 1;
             let expected = match app_id {
-                Some(id) if ported.contains(id) => app.clone(),
+                Some(id) if ported.contains(id) => {
+                    covered.insert(id);
+                    app.clone()
+                }
                 _ => Value::Null,
             };
             if !same(&ours, &expected) {
@@ -72,6 +76,12 @@ fn requests_are_read_as_the_app_reads_them() {
         }
     }
     assert!(checked > 0);
+    // Every ported command is read by some case: a matcher that reads nothing would pass the rest.
+    let missing: Vec<&&str> = ported.iter().filter(|id| !covered.contains(*id)).collect();
+    assert!(
+        only.is_some() || missing.is_empty(),
+        "no case for {missing:?}"
+    );
     let shown = wrong
         .iter()
         .take(40)
