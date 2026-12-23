@@ -72,7 +72,8 @@ export function AuditGroup() {
   return (
     <SettingsGroup
       title="Audit log"
-      footer="Every entry carries the hash of the one before it, so changing, removing or adding an entry breaks the chain and “Check” says where. It stays on this PC (in the audit folder of your Beekeeper data), secrets are redacted, and clearing it deletes it for good."
+      footer="Tamper-evident. Kept on this PC."
+      more="Every entry carries the hash of the one before it, so changing, removing or adding an entry breaks the chain and “Check” says where. It stays on this PC (in the audit folder of your Beekeeper data), secrets are redacted, and clearing it deletes it for good."
     >
       <SettingRow
         label="Record of what Beekeeper’s agents did"

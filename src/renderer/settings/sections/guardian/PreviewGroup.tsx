@@ -76,13 +76,10 @@ export function PreviewGroup() {
   return (
     <SettingsGroup
       title="Try it"
-      footer="Nothing is run or recorded. This only asks Guardian what it would do with a step, with your settings as they are now."
+      footer="Nothing is run."
+      more="Nothing is run or recorded. This only asks Guardian what it would do with a step, with your settings as they are now."
     >
-      <SettingRow
-        label="A step"
-        description="Pick a kind of step and, if you like, what it touches."
-        stacked
-      >
+      <SettingRow label="A step" stacked>
         <div className="flex flex-wrap items-center gap-2">
           <SelectField
             label="Kind of step"

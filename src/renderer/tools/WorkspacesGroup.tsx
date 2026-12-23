@@ -170,7 +170,7 @@ function Editor({
   return (
     <SettingRow
       label={draft.id === undefined ? 'New workspace' : 'Change the workspace'}
-      description="Its programs, files and web pages are opened one after the other, in this order. A program can be given a place on the screen for its window."
+      description="Opened in this order."
       stacked
       below={
         problem === null ? undefined : (
@@ -411,11 +411,12 @@ export function WorkspacesGroup() {
   return (
     <SettingsGroup
       title={WORKSPACES_GROUP_TITLE}
-      footer="Off until you turn it on. A workspace is started only when you ask in the bar and say yes to the question; it opens what it holds and never closes anything. What it holds is kept in a file on this PC: the names of programs, the paths of files and web addresses, and nothing of what is in them."
+      more="Off until you turn it on. A workspace is started only when you ask in the bar and say yes to the question; it opens what it holds and never closes anything. What it holds is kept in a file on this PC: the names of programs, the paths of files and web addresses, and nothing of what is in them."
     >
       <ToggleRow
         label={WORKSPACES_SWITCH_LABEL}
-        description={
+        description="“Start my writing workspace”"
+        more={
           'Say "start my writing workspace" in the bar to open a few programs, files and web pages together. ' +
           `"Save my windows as writing" makes a workspace of the programs that are open now and where their windows are: that, and putting a window in its place, also need "${WINDOWS_SWITCH_LABEL}". ` +
           'Files open only while "Look for files and folders" is on and inside your folders. ' +
@@ -429,7 +430,7 @@ export function WorkspacesGroup() {
         <SettingRow
           label="Your latest change is only in memory"
           status={<StatusPill tone="warning">Not on the disk</StatusPill>}
-          description="The file that holds your workspaces could not be written yet. A workspace that you kept may be gone, and one that you deleted may come back, if Beekeeper closes before it can. It tries again by itself."
+          description="It may be lost if Beekeeper closes. It keeps trying."
         >
           <Button size="sm" variant="secondary" icon="refresh" onClick={() => reload()}>
             Try again
@@ -452,14 +453,12 @@ export function WorkspacesGroup() {
       ) : !listing.ready ? (
         <SettingRow
           label="Your workspaces cannot be read now"
-          description="The file that holds them is in use by another program. Nothing can be changed until it can be read."
+          description="Another program is using the file."
         />
       ) : listing.workspaces.length === 0 ? (
         <SettingRow
           label="No workspaces yet"
-          description={
-            'Say "save my windows as writing" in the bar to make one of the windows that are open, or add one here.'
-          }
+          description="“Save my windows as writing”, or add one."
         />
       ) : (
         listing.workspaces.map((workspace) => (

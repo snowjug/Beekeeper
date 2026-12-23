@@ -85,25 +85,16 @@ export function NaturalVoiceGroup() {
   const spec = SPEECH_PACKS['supertonic-3'];
 
   return (
-    <SettingsGroup
-      title="Natural voice"
-      footer={`Runs on this PC and speaks English and Hindi. ${spec.license}.`}
-    >
+    <SettingsGroup title="Natural voice" footer={spec.license}>
       <PackRow pack="supertonic-3" title="Voice pack" description={spec.description} />
       <SettingRow
         stacked
         label="Voice"
-        description={
-          language === 'hi'
-            ? 'Press play to hear a voice. Samples are in Hindi because you speak Hindi.'
-            : 'Press play to hear a voice. Samples are in English; choose Hindi under Language to hear Hindi.'
-        }
+        description={language === 'hi' ? 'Samples are in Hindi.' : 'Samples are in English.'}
         below={
           <div className="space-y-2.5">
             {sample.error ? <InlineNotice tone="danger">{sample.error}</InlineNotice> : null}
-            {ready ? null : (
-              <InlineNotice>Download the voice pack above to hear the voices.</InlineNotice>
-            )}
+            {ready ? null : <InlineNotice>Download the voice pack first.</InlineNotice>}
             <span role="status" className="sr-only">
               {sampleStatus(sample)}
             </span>
@@ -124,7 +115,7 @@ export function NaturalVoiceGroup() {
           ))}
         </div>
       </SettingRow>
-      <SettingRow label="Speaking speed" description="From a little slower to a little faster.">
+      <SettingRow label="Speaking speed">
         <SliderField
           label="Speaking speed"
           value={voice.naturalSpeed}

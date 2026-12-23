@@ -38,7 +38,7 @@ const isPlace = (place: string): boolean => PLACE.test(place) && !looksSecret(pl
  */
 
 /** The classes of errors that a window may name: of the language, of the web platform, and the one of Beekeeper's own that a window raises (`MicError`). */
-const WINDOW_NAMES: ReadonlySet<string> = new Set([
+export const WINDOW_NAMES: ReadonlySet<string> = new Set([
   'Error',
   'AggregateError',
   'EvalError',
@@ -80,7 +80,7 @@ const WINDOW_NAMES: ReadonlySet<string> = new Set([
 ]);
 
 /** The codes that a window may give: the names of the system calls that failed, and the legacy numbers of the exceptions of the web platform (0 to 25). */
-const WINDOW_CODES: ReadonlySet<string> = new Set([
+export const WINDOW_CODES: ReadonlySet<string> = new Set([
   'EACCES',
   'EADDRINUSE',
   'EADDRNOTAVAIL',
@@ -126,7 +126,7 @@ const WINDOW_CODES: ReadonlySet<string> = new Set([
 ]);
 
 /** The statuses of HTTP that its standards name. */
-const HTTP_STATUSES: ReadonlySet<number> = new Set([
+export const HTTP_STATUSES: ReadonlySet<number> = new Set([
   100, 101, 102, 103, 200, 201, 202, 203, 204, 205, 206, 207, 208, 226, 300, 301, 302, 303, 304,
   305, 307, 308, 400, 401, 402, 403, 404, 405, 406, 407, 408, 409, 410, 411, 412, 413, 414, 415,
   416, 417, 418, 421, 422, 423, 424, 425, 426, 428, 429, 431, 451, 500, 501, 502, 503, 504, 505,
@@ -134,7 +134,7 @@ const HTTP_STATUSES: ReadonlySet<number> = new Set([
 ]);
 
 /** The kinds and the reasons that a window may give: the kinds of `MicError`, and the few words that say why a thing did not work. */
-const WINDOW_WORDS: ReadonlySet<string> = new Set([
+export const WINDOW_WORDS: ReadonlySet<string> = new Set([
   'denied',
   'no-device',
   'busy',

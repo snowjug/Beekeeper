@@ -32,9 +32,7 @@ export function AboutSection() {
           <p className="text-[13px] leading-5 font-medium text-fg-muted">
             Version {info?.version ?? '...'}
           </p>
-          <p className="mt-1 text-[13px] leading-5 text-fg">
-            A voice-first desktop assistant for Windows with Circle to Search.
-          </p>
+          <p className="mt-1 text-[13px] leading-5 text-fg">Your voice assistant.</p>
         </div>
       </div>
 
@@ -72,10 +70,7 @@ export function AboutSection() {
             Open on GitHub
           </Button>
         </SettingRow>
-        <SettingRow
-          label="Report an issue"
-          description="Something not working or missing? Tell us what happened."
-        >
+        <SettingRow label="Report an issue">
           <Button
             size="sm"
             icon="external"

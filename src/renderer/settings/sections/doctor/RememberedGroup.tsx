@@ -74,7 +74,8 @@ export function RememberedGroup({ on, onForget }: { on: boolean; onForget: () =>
   return (
     <SettingsGroup
       title="What the doctor remembers"
-      footer="Only the kinds of problem, the days and the names of programs whose closing helped, sealed for your Windows account on this PC and kept for 90 days at most. Forgetting it is for good."
+      footer="Kept 90 days at most. Forgetting is for good."
+      more="Only the kinds of problem, the days and the names of programs whose closing helped, sealed for your Windows account on this PC and kept for 90 days at most. Forgetting it is for good."
     >
       {view.state === 'private' ? (
         <InlineNotice icon="lock">Nothing is shown or noted in a private session.</InlineNotice>

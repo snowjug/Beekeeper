@@ -118,7 +118,7 @@ describe('General section', () => {
     expect(language).toHaveAttribute('aria-disabled', 'true');
     expect(language).toHaveDisplayValue('English (United States)');
     expect(screen.getAllByRole('option')).toHaveLength(1);
-    expect(screen.getByText(/Choose the language you speak under Voice/)).toBeInTheDocument();
+    expect(screen.getByText('English only for now.')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: 'Replay' }));
     expect(h.inputsOf('window:openOnboarding')).toHaveLength(1);
@@ -131,9 +131,7 @@ describe('General section', () => {
     renderWithController(<GeneralSection />, h.controller);
 
     const group = screen.getByRole('radiogroup', { name: 'Accent color' });
-    expect(group).toHaveAccessibleDescription(
-      'Colors the buttons, switches and highlights. Warnings stay amber.',
-    );
+    expect(group).not.toHaveAccessibleDescription();
     const names = within(group)
       .getAllByRole('radio')
       .map((radio) => (radio.closest('label') as HTMLElement).textContent);
@@ -226,7 +224,7 @@ describe('General section', () => {
     const h = await startController({ info: makeInfo({ portable: true }) });
     renderWithController(<GeneralSection />, h.controller);
     expect(screen.getByRole('switch', { name: 'Start with Windows' })).toBeDisabled();
-    expect(screen.getByText(/portable build cannot start with Windows/i)).toBeInTheDocument();
+    expect(screen.getByText('Needs the installed version.')).toBeInTheDocument();
     h.stop();
   });
 });

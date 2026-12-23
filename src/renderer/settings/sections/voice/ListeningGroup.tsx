@@ -47,8 +47,7 @@ function ModelRequired() {
         ) : undefined
       }
     >
-      The wake word needs the small offline model ({formatBytes(modelManifest.sizeBytes)}). Download
-      it once to turn it on.
+      The wake word needs the small offline model ({formatBytes(modelManifest.sizeBytes)}).
     </InlineNotice>
   );
 }
@@ -69,13 +68,18 @@ export function ListeningGroup() {
     <SettingsGroup title="Listening">
       <ToggleRow
         label="Push-to-talk"
-        description={`Hold ${view.hotkeys.assistant} to talk and release it to send. Off: press once and Beekeeper stops when you pause.`}
+        description={
+          voice.pushToTalk
+            ? `Hold ${view.hotkeys.assistant} while you talk.`
+            : `Press ${view.hotkeys.assistant}, then talk.`
+        }
         checked={voice.pushToTalk}
         onChange={(on) => setVoice('pushToTalk', on)}
       />
       <ToggleRow
         label={`Wake word \u201c${shownWakePhrase(voice.wakePhrase)}\u201d`}
-        description="Say it to start listening hands-free. Off by default; it runs offline and keeps the microphone open while armed."
+        description="Hands-free. Runs on this PC."
+        more="Say it to start listening hands-free. Off by default; it runs offline and keeps the microphone open while armed."
         checked={voice.wakeWord}
         disabled={!modelReady && !voice.wakeWord}
         onChange={(on) => setVoice('wakeWord', on)}
@@ -93,10 +97,7 @@ export function ListeningGroup() {
           ) : undefined
         }
       />
-      <SettingRow
-        label="Wake phrase"
-        description="Two to four words of letters. Leave it empty for Hey Beekeeper. Choosing a phrase does not turn the wake word on."
-      >
+      <SettingRow label="Wake phrase" description="2–4 words. Empty: Hey Beekeeper.">
         <TextField
           label="Wake phrase"
           value={voice.wakePhrase}
@@ -107,7 +108,6 @@ export function ListeningGroup() {
       </SettingRow>
       <ToggleRow
         label="Pause wake word on battery saver"
-        description="Stops listening for the wake word while Windows battery saver is on, to save power."
         checked={voice.wakeWordPauseOnBatterySaver}
         disabled={!voice.wakeWord}
         onChange={(on) => setVoice('wakeWordPauseOnBatterySaver', on)}
@@ -115,6 +115,11 @@ export function ListeningGroup() {
       <ToggleRow
         label="Interrupt by talking"
         description={
+          bargeInAvailable(voice)
+            ? 'Talk over a reply to stop it. Headphones help.'
+            : 'Needs the natural voice.'
+        }
+        more={
           bargeInAvailable(voice)
             ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
             : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'

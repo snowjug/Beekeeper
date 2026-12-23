@@ -36,9 +36,7 @@ describe('Voice section: language', () => {
   it('offers Auto, English (India) and Hindi and explains what Beekeeper understands', async () => {
     const user = userEvent.setup();
     const { h } = await mount();
-    expect(
-      screen.getByText(/Beekeeper understands Hindi, English and Hinglish/),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Auto mixes Hindi and English.')).toBeInTheDocument();
     expect(radio('Auto (English + Hindi)')).toHaveAttribute('aria-checked', 'true');
 
     await user.click(radio('Hindi'));
@@ -64,7 +62,7 @@ describe('Voice section: recognition cards', () => {
     expect(within(card('Whisper accurate')).getByText('Recommended')).toBeInTheDocument();
     expect(within(card('Whisper fast')).queryByText('Recommended')).toBeNull();
     expect(
-      within(card('Whisper accurate')).getByText(/accented English and Hindi/),
+      within(card('Whisper accurate')).getByText(/Best for Hindi and accented English/),
     ).toBeInTheDocument();
     expect(within(card('Whisper accurate')).getByText(/About 358 MB/)).toBeInTheDocument();
     expect(within(card('Whisper fast')).getByText(/About 153 MB/)).toBeInTheDocument();
