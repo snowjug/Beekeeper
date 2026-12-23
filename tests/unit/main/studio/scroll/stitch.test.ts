@@ -169,14 +169,24 @@ describe('what only looks like a scroll bar or a page that stood still', () => {
         page.writeUInt32LE(badge ? 0xff202020 : 0xffffffff, (y * NARROW + x) * 4);
       }
     }
-    const view = (at: number): Frame => ({
+    const view = (at: number, height = 300): Frame => ({
       width: NARROW,
-      height: 300,
-      data: Buffer.from(page.subarray(at * NARROW * 4, (at + 300) * NARROW * 4)),
+      height,
+      data: Buffer.from(page.subarray(at * NARROW * 4, (at + height) * NARROW * 4)),
     });
     const stitcher = new Stitcher(view(0));
     expect(stitcher.add(view(100), 100)).toEqual({ status: 'moved', offset: 100 });
     expect(stitcher.result().data.readUInt32LE((350 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
+    // Blocks at rows 40 and 500: after a scroll of 200, the second shows lower than the first did.
+    for (let y = 0; y < 1000; y += 1) {
+      const block = (y >= 40 && y < 60) || (y >= 500 && y < 520);
+      for (let x = NARROW - 32; x < NARROW - 8; x += 1) {
+        page.writeUInt32LE(block ? 0xff202020 : 0xffffffff, (y * NARROW + x) * 4);
+      }
+    }
+    const blocks = new Stitcher(view(0, 480));
+    expect(blocks.add(view(200, 480), 200)).toEqual({ status: 'moved', offset: 200 });
+    expect(blocks.result().data.readUInt32LE((505 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
   });
 
   it('sees the page move above a footer that fills most of the window', () => {
