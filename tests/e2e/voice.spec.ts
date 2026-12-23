@@ -1,3 +1,4 @@
+import { setTimeout as sleep } from 'node:timers/promises';
 import { expect, launchApp, openAssistant, pageFor, speechWav } from './fixtures';
 import { test } from '@playwright/test';
 
@@ -36,6 +37,39 @@ test.describe('offline voice', () => {
       await expect(page.getByRole('dialog', { name: 'Beekeeper assistant' })).toBeVisible({
         timeout: 90_000,
       });
+    } finally {
+      await launched.close();
+    }
+  });
+
+  // Speech that the wake word's grammar alone wrote as "hey beekeeper" more often than not when it was measured with the model of the app.
+  test('what only sounds like "Hey Beekeeper" does not wake the assistant', async () => {
+    const launched = await launchApp({
+      model: true,
+      fakeMic: speechWav('hey bookkeeper | they be keeping it | hey bigger | hey speaker', LEAD_MS),
+      settings: { voice: { ttsEnabled: false, earcons: false, wakeWord: true } },
+    });
+    try {
+      const look = () =>
+        launched.app.evaluate(() => {
+          const { ctx } = (
+            globalThis as unknown as {
+              __beekeeper: {
+                ctx: {
+                  wake: { status: { state: string } };
+                  assistant: { isVisible(): boolean };
+                };
+              };
+            }
+          ).__beekeeper;
+          return { wake: ctx.wake.status.state, bar: ctx.assistant.isVisible() };
+        });
+      await expect.poll(async () => (await look()).wake, { timeout: 90_000 }).toBe('armed');
+      // The words and pauses take some 12 seconds from the moment the microphone opens; a wake would follow its words at once.
+      for (let waited = 0; waited < 25_000; waited += 500) {
+        expect((await look()).bar, `the bar opened after ${waited} ms`).toBe(false);
+        await sleep(500);
+      }
     } finally {
       await launched.close();
     }

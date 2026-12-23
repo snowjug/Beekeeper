@@ -7,14 +7,35 @@ settings file and changes nothing in it.
 | ---- | ----------------------------------------------- | ------- |
 | 1    | Assistant bar: shortcut, tray, second launch    | done    |
 | 1    | Bar on the pointer's screen; hides on Esc, blur | done    |
-| 1    | Wake word                                       | not yet |
-| 2    | Commands (typed or spoken)                      | not yet |
+| 1    | Wake word                                       | done    |
+| 2    | Commands (typed or spoken)                      | partly  |
 | 3    | Screenshot, Capture Studio, scroll capture      | not yet |
 | 4    | Speech in and out, push-to-talk, dictation      | not yet |
 | 5    | Settings window, first-run tour                 | not yet |
 | 5    | Circle to Search, edge glow                     | not yet |
 | 5    | Memory, workflows, bees, guardian, focus mode   | not yet |
 | 5    | Installer, updates, autostart                   | not yet |
+
+The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
+hour of noise). It opens the bar, which does not listen for a command yet (step 4). It needs the speech model that the
+Electron app downloads, `libvosk` beside the program (or `BEEKEEPER_VOSK_LIB`), and uses the default microphone; it
+does not pause in battery saver.
+
+## Commands
+
+The Rust engine reads requests as the Electron app's does (checked on thousands of sentences). Typed requests that no
+command takes are searched on the web; spoken ones show the words with a Search button.
+
+| Commands                                                     | State                                 |
+| ------------------------------------------------------------ | ------------------------------------- |
+| Time and date, battery, volume, brightness, lock, stop       | done                                  |
+| Weather                                                      | done                                  |
+| Web search, YouTube, websites                                | answered; their matchers are next     |
+| Timers, alarms, reminders, notes, open and close             | read, answered "Not in this version"  |
+| Screenshot                                                   | step 3                                |
+| Hindi and Hinglish, and everything else the Electron app has | not yet (a typed one is web searched) |
+
+Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there, and macOS has none.
 
 ## What differs per system
 
@@ -32,7 +53,9 @@ npx vite build -c native/ui/vite.config.mjs   # the pages, the same React screen
 cd native && cargo run -p beekeeper-app
 ```
 
-Linux needs `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libxdo-dev`.
+Linux needs `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev`.
+For the wake word, download `libvosk` for the system from the [Vosk releases](https://github.com/alphacep/vosk-api/releases)
+(0.3.45 for Windows and Linux, 0.3.42 for macOS) and set `BEEKEEPER_VOSK_LIB` to it.
 
 ## Check it
 

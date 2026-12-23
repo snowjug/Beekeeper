@@ -77,7 +77,7 @@ export function DoneScreen({ direction, summary, hotkeys }: DoneScreenProps) {
           You’re <span className="bk-brand-text">all set</span>
         </>
       }
-      description="Here’s how things stand. Everything can be changed later in Settings."
+      description="Change anything later in Settings."
     >
       <Card index={1} lift={false} className="mt-4 w-full max-w-[560px] text-left">
         <ul aria-label="Setup summary" className="divide-y divide-line px-4">

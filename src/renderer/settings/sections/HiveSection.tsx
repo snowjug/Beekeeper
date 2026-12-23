@@ -11,7 +11,7 @@ import { RightNowGroup } from './hive/RightNow';
 /** What is not being kept, and why: a private session, or the history switch of Privacy. Nothing when it is being kept. */
 function ModeNotice({ snapshot }: { snapshot: ActivitySnapshot }) {
   if (snapshot.private) {
-    return <InlineNotice>A private session is on: nothing is kept.</InlineNotice>;
+    return <InlineNotice>A private session is on: nothing new is kept.</InlineNotice>;
   }
   if (!snapshot.recording) {
     return (

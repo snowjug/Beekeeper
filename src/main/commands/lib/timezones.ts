@@ -217,6 +217,9 @@ const BY_KEY = new Map<string, ZoneMatch>(
   ),
 );
 
+/** Every name that `resolveTimeZone` knows, by its key (the Rust app's copy is generated from it). */
+export const timeZonesByName = (): Record<string, ZoneMatch> => Object.fromEntries(BY_KEY);
+
 /** Resolves "tokyo", "new york", "the uk" or "pst" to a time zone; null when unknown. */
 export function resolveTimeZone(place: string): ZoneMatch | null {
   const key = toKey(place.split(',')[0] ?? '')

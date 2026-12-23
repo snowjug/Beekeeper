@@ -5,10 +5,12 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
+use beekeeper_core::actions::WeatherCache;
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_core::{ipc, settings};
+use beekeeper_platform::SystemPlatform;
 use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -18,6 +20,8 @@ use tauri::{
     WebviewWindowBuilder, Window, WindowEvent,
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
+
+use crate::wake;
 
 pub const ASSISTANT: &str = "assistant";
 
@@ -42,8 +46,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The settings file of the Electron app, so that the Rust app starts with what the user chose there.
-fn settings_file() -> Option<PathBuf> {
+/// The Electron app's data folder: the Rust app starts with what the user chose and downloaded there.
+fn electron_data() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let folder = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
@@ -54,12 +58,12 @@ fn settings_file() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| home.map(|h| h.join(".config")))
     };
-    folder.map(|f| f.join("Beekeeper").join("settings.json"))
+    folder.map(|f| f.join("Beekeeper"))
 }
 
 fn read_settings() -> Value {
-    let user = settings_file()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    let user = electron_data()
+        .and_then(|folder| std::fs::read_to_string(folder.join("settings.json")).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok());
     settings::read_stored(user.as_ref())
 }
@@ -134,7 +138,7 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(
+    let window = WebviewWindowBuilder::new(
         app,
         ASSISTANT,
         WebviewUrl::App("assistant/index.html".into()),
@@ -154,7 +158,11 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
     .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
     .on_new_window(|_, _| NewWindowResponse::Deny)
-    .build()
+    .build()?;
+    // Else Windows 11 draws a box around the see-through window.
+    #[cfg(windows)]
+    beekeeper_platform::borderless(window.hwnd()?.0 as isize);
+    Ok(window)
 }
 
 /// Puts the window on the screen that the pointer is on, or nearest to it.
@@ -349,8 +357,12 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    let data = app.path().app_data_dir()?;
+    app.manage(SystemPlatform::new(data));
+    app.manage(Mutex::new(WeatherCache::default()));
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;
+    wake::start(app, &app.state::<Shell>().settings(), electron_data());
     Ok(())
 }

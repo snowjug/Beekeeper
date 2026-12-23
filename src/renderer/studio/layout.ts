@@ -41,6 +41,8 @@ const pixelRatio = (options: FitOptions): number =>
 
 /** Narrower than this (CSS pixels), a tall picture shown whole could not be read. */
 const TALL_READABLE_WIDTH = 560;
+/** The scroll bar of a long picture (see studio.css): the picture keeps its width beside it. */
+export const SCROLLBAR = 10;
 
 /** A long scroll capture: shown whole it would be a sliver, so it is scrolled in at its width instead. */
 export function isTall(image: Size, viewport: Viewport, options: FitOptions = {}): boolean {

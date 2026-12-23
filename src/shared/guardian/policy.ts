@@ -28,7 +28,7 @@ export const AUTONOMY_LABELS: Readonly<
   },
   'allow-list': {
     label: 'Autonomous inside my allow-list',
-    description: 'Only in apps you allowed. Risky steps still ask.',
+    description: 'Allowed apps and small system steps run. The rest ask.',
   },
 };
 

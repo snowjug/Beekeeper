@@ -1,0 +1,169 @@
+//! The command engine: the port of `src/main/commands`. Every ported matcher reads the normalised request; the best
+//! score wins, then the higher priority, then the lower command number, as in the app (numbers and priorities are
+//! generated from the TypeScript). Slots are the app's JSON.
+//!
+//! The parity test (tests/commands.rs) holds the matchers to the TypeScript engine on thousands of sentences: a matcher
+//! gives the app's slots for the sentences that the app reads as its command, and nothing for any other.
+
+pub mod datetime;
+pub mod info;
+pub mod normalize;
+pub mod productivity;
+pub mod system;
+pub mod this_pc;
+pub mod time;
+pub mod web;
+pub mod words;
+
+use std::sync::LazyLock;
+
+use chrono::{DateTime, NaiveDateTime, Offset, TimeDelta, TimeZone};
+use serde::Deserialize;
+use serde_json::Value;
+
+pub use normalize::Input;
+
+/// The user's time zone: instants are read as its local time and back, as JavaScript's `Date` does.
+pub trait Zone {
+    fn local(&self, epoch_ms: i64) -> NaiveDateTime;
+    fn epoch_ms(&self, local: NaiveDateTime) -> i64;
+}
+
+/// Any zone of chrono (`Utc` in the tests, `Local` in the app).
+impl<Tz: TimeZone> Zone for Tz {
+    fn local(&self, epoch_ms: i64) -> NaiveDateTime {
+        DateTime::from_timestamp_millis(epoch_ms)
+            .unwrap_or_default()
+            .with_timezone(self)
+            .naive_local()
+    }
+
+    fn epoch_ms(&self, local: NaiveDateTime) -> i64 {
+        // As JavaScript: a time that happens twice is the first one, one that is skipped is after the gap. Worked out
+        // from the offsets a day either side, as chrono's `Local` misreads the ends of a change.
+        let offset = |utc: NaiveDateTime| self.offset_from_utc_datetime(&utc).fix();
+        let before = offset(local - TimeDelta::days(1));
+        let after = offset(local + TimeDelta::days(1));
+        let utc = [before, after]
+            .into_iter()
+            .map(|by| local - by)
+            .find(|&utc| utc + offset(utc) == local)
+            .unwrap_or(local - before);
+        utc.and_utc().timestamp_millis()
+    }
+}
+
+/// An earlier request, which a follow-up may refer to.
+#[derive(Debug, Clone, Default)]
+pub struct Turn {
+    pub command_id: Option<String>,
+    pub slots: Value,
+    pub context: Value,
+    /// When it was made, in milliseconds since the epoch.
+    pub at: i64,
+}
+
+pub struct Context<'a> {
+    /// Now, in milliseconds since the epoch.
+    pub now: i64,
+    pub zone: &'a dyn Zone,
+    /// The words were heard: a near miss of a command never runs it (no typo tolerance).
+    pub heard: bool,
+    /// The requests so far, the most recent last.
+    pub turns: &'a [Turn],
+}
+
+/// What a matcher made of a request.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Found {
+    /// 0 to 1: how sure it is.
+    pub score: f64,
+    pub slots: Value,
+}
+
+pub type Matcher = fn(&Input, &Context) -> Option<Found>;
+
+/// The ported matchers, by command id.
+pub fn matchers() -> impl Iterator<Item = (&'static str, Matcher)> {
+    [
+        web::MATCHERS,
+        info::MATCHERS,
+        productivity::MATCHERS,
+        system::MATCHERS,
+    ]
+    .into_iter()
+    .flatten()
+    .copied()
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct Entry {
+    id: String,
+    number: u32,
+    priority: i32,
+    sends_words: bool,
+}
+
+static REGISTRY: LazyLock<Vec<Entry>> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../../generated/command-registry.json"))
+        .expect("generated/command-registry.json is written by gen/generate.mjs")
+});
+
+#[derive(Debug, Clone)]
+pub struct Intent {
+    pub id: &'static str,
+    pub score: f64,
+    pub slots: Value,
+    pub input: Input,
+}
+
+/// Matches scoring below this are ignored.
+const MIN_SCORE: f64 = 0.5;
+
+/// The command of a request, or None (the fallback's).
+pub fn parse(text: &str, context: &Context) -> Option<Intent> {
+    let input = normalize::normalize(text);
+    if input.text.is_empty() {
+        return None;
+    }
+    // A search of the user's own things on this PC is never taken by a command that sends words out of it.
+    let local = this_pc::keeps_words(&input.text);
+    words::exactly(context.heard, || {
+        let mut best: Option<(&'static str, Found, i32, u32)> = None;
+        for (id, matcher) in matchers() {
+            let Some(entry) = REGISTRY.iter().find(|entry| entry.id == id) else {
+                continue;
+            };
+            if local && entry.sends_words {
+                continue;
+            }
+            let Some(mut found) = matcher(&input, context) else {
+                continue;
+            };
+            if found.score.is_nan() || found.score < MIN_SCORE {
+                continue;
+            }
+            found.score = found.score.min(1.0);
+            let beats = best.as_ref().is_none_or(|(_, other, priority, number)| {
+                if (found.score - other.score).abs() > 1e-9 {
+                    found.score > other.score
+                } else if entry.priority != *priority {
+                    entry.priority > *priority
+                } else {
+                    entry.number < *number
+                }
+            });
+            if beats {
+                best = Some((id, found, entry.priority, entry.number));
+            }
+        }
+        best
+    })
+    .map(|(id, found, _, _)| Intent {
+        id,
+        score: found.score,
+        slots: found.slots,
+        input,
+    })
+}

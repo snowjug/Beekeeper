@@ -917,8 +917,9 @@ the owner's own programs, scaling and screens.
 
 1. Open a long web page with a header that stays at the top (a news article, a GitHub file). Press `Alt+Shift+S`, then the
    **Scroll capture** button (the page with an arrow down). The page scrolls by itself, a small "Esc" mark sits at the
-   bottom of the screen, and at the end the long picture opens: every line is there once, the header once at the top, no
-   mark of Beekeeper is in it, and it is saved and copied as your settings say.
+   bottom of the screen (none on Windows 10 before version 2004, which cannot leave it out of pictures), and at the end
+   the long picture opens: every line is there once, the header once at the top, no mark of Beekeeper is in it, and it
+   is saved and copied as your settings say.
 2. Do the same in Notepad or WordPad, File Explorer (a long folder in Details view), Word or a PDF reader, and the Windows
    Settings app; at 100, 150 and 200 percent scaling. Note any program where it stops early, repeats or skips lines.
 3. Start it again and press Esc halfway, then again and move the mouse across the screen: each stops at once and keeps
@@ -946,6 +947,13 @@ studio`. The card "Which one did you mean?" lists every choice in full: the butt
 2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and while the keyboard is in the
    field "Ask Beekeeper" the ring is round the pill (the blinking caret is not the indicator). Open History (the clock
    button, under More): the search field shows a ring around its box when it has the keyboard.
+
+## Voice: no unasked wake, no guessed action
+
+1. Turn the wake word on, leave the bar closed, and talk or play a video for 30 minutes without the phrase: the bar never opens. Say "hey bookkeeper" and "they be keeping it": it stays closed. Say "Hey Beekeeper" ten times: write down how many opened it.
+2. Wake it and say nothing: after a few seconds the bar closes by itself, with no card and no browser.
+3. Wake it and say something that is no command (`what a nice day`): a card shows the words that were heard, with a **Search** button. No browser opens by itself.
+4. With Notepad open, say `close this window` (it asks about unsaved text), `switch to chrome`, `pause` and `next song`: each does that and nothing else. With read-only mode on, `close this window` is refused.
 
 ## HiveLive
 

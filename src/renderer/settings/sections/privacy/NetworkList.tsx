@@ -176,7 +176,7 @@ export function NetworkList() {
   return (
     <SettingsGroup
       title="What can use the internet"
-      footer="Everything else stays on this PC."
+      footer="Everything else happens on this PC."
       more="Everything else, including speech recognition, reading text from the screen and your notes, happens on this PC. What a task reads or sees goes only to the model that you chose to plan it: to a model on this PC it stays here."
     >
       <ul className="divide-y divide-line">

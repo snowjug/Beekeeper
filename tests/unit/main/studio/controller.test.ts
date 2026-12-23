@@ -718,7 +718,7 @@ describe('opening a saved file', () => {
 
 describe('scroll capture', () => {
   const LONG = makePng(1920, 5000);
-  const long: ScrollOutcome = {
+  const long: Extract<ScrollOutcome, { status: 'ok' }> = {
     status: 'ok',
     png: LONG,
     width: 1920,
@@ -732,7 +732,7 @@ describe('scroll capture', () => {
       signal: undefined as AbortSignal | undefined,
       finish: (_outcome: ScrollOutcome): void => undefined,
     };
-    const run = vi.fn((_display: unknown, signal: AbortSignal, _target: string) => {
+    const run = vi.fn((_display: unknown, signal: AbortSignal, _target: unknown) => {
       call.signal = signal;
       return new Promise<ScrollOutcome>((resolve) => {
         call.finish = resolve;
@@ -742,8 +742,10 @@ describe('scroll capture', () => {
     return { call, run };
   }
 
+  /** The window under the picture, as it was told then. */
+  const under7 = { id: '7', pid: 7, app: 'notepad.exe' };
   const scrolls = (run: ScrollCapture['run']): ScrollCapture => ({
-    under: () => Promise.resolve('7'),
+    under: () => Promise.resolve(under7),
     run,
   });
 
@@ -761,11 +763,11 @@ describe('scroll capture', () => {
   });
 
   it('is offered only where a window is under the picture, also one of a file', async () => {
-    const under = vi.fn(() => Promise.resolve<string | null>(null));
+    const under = vi.fn<ScrollCapture['under']>(() => Promise.resolve(null));
     const run = vi.fn<ScrollCapture['run']>();
     const { controller, windows, fs } = setup(studioSettings(), { under, run });
     await open(controller);
-    under.mockResolvedValueOnce('3');
+    under.mockResolvedValueOnce({ id: '3', pid: 3, app: 'notepad.exe' });
     fs.files.set('c:\\shots\\taken.png', SHOT);
     await controller.openFile({ path: 'C:\\shots\\taken.png', width: 1920, height: 1080 });
     expect(windows.sessions.map((session) => session.scrollable)).toEqual([false, true]);
@@ -782,10 +784,12 @@ describe('scroll capture', () => {
     );
     await open(controller);
     const scrolling = controller.scrollCapture('session-1');
+    // At once, so that an emergency stop right after the request reaches it.
+    expect(run).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
     expect(windows.window?.visible).toBe(false);
     // The window that the picture shows on top, and no other.
-    expect(run).toHaveBeenCalledWith(DISPLAY, expect.any(AbortSignal), '7');
+    expect(run).toHaveBeenCalledWith(DISPLAY, expect.any(AbortSignal), under7);
     call.finish(long);
     await vi.advanceTimersByTimeAsync(10);
     await expect(scrolling).resolves.toEqual({ ok: true });
@@ -818,6 +822,27 @@ describe('scroll capture', () => {
       // The preview closes by itself again, as before the scrolling.
       await vi.advanceTimersByTimeAsync(5000);
       expect(windows.cancels).toEqual(['api']);
+    }
+  });
+
+  it('says that the long picture is not the whole page where something else ended it', async () => {
+    for (const [end, result] of [
+      ['lost', { ok: true, message: 'Not the whole page' }],
+      ['covered', { ok: true, message: 'Not the whole page' }],
+      ['refused', { ok: true, message: 'Not the whole page' }],
+      ['limit', { ok: true, message: 'Not the whole page' }],
+      ['mouse', { ok: true }],
+      ['stopped', { ok: true }],
+    ] as const) {
+      const { call, run } = pending();
+      const { controller, windows } = setup(studioSettings(), scrolls(run));
+      await open(controller);
+      const scrolling = controller.scrollCapture('session-1');
+      await vi.advanceTimersByTimeAsync(100);
+      call.finish({ ...long, status: 'ok', end });
+      await vi.advanceTimersByTimeAsync(10);
+      await expect(scrolling).resolves.toEqual(result);
+      expect(windows.sessions[1]).toMatchObject({ height: 5000 });
     }
   });
 

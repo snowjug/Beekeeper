@@ -17,6 +17,8 @@ export interface Movement {
   offset: number;
   top: number;
   bottom: number;
+  /** For a move: the rows of the next frame (1) that go on from the one before, or hold nothing. */
+  fitting?: Uint8Array;
 }
 
 /** A pixel whose brightness differs by more than this is another pixel. */
@@ -254,7 +256,13 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
   const near = checked.filter((each) => each.share <= best + TIE);
   if (near.length === 0) return null;
   near.sort((x, y) => Math.abs(x.offset - target) - Math.abs(y.offset - target));
-  return { offset: near[0]!.offset, top, bottom };
+  const { offset } = near[0]!;
+  const fitting = new Uint8Array(height);
+  for (let y = top; y < end - offset; y += 1) {
+    const compared = says.next[y] || says.previous[y + offset];
+    fitting[y] = !compared || alike(close, y, y + offset) ? 1 : 0;
+  }
+  return { offset, top, bottom, fitting };
 }
 
 /** Columns at an edge that do not move with the content, from the left edge and from the right one. */
@@ -265,49 +273,66 @@ interface Bands {
   bars: number[];
 }
 
-/** A column that moves with the content, one that stays in place (or moves on its own), or one that says nothing. */
+/** A column that moves with the content, one that stays in place, one that changes otherwise, or one that says nothing. */
 function columnKind(
   previous: Frame,
   next: Frame,
   x: number,
   rows: readonly number[],
   offset: number,
-): 'moves' | 'stays' | 'plain' {
-  let low = 255;
-  let high = 0;
-  let matched = 0;
+): 'moves' | 'stays' | 'changes' | 'plain' {
+  const at = (frame: Frame, y: number): number => luminance(frame.data, (y * frame.width + x) * 4);
+  const counts = new Uint16Array(256);
+  let background = 0;
   for (const y of rows) {
-    const value = luminance(next.data, (y * next.width + x) * 4);
-    low = Math.min(low, value);
-    high = Math.max(high, value);
-    const before = luminance(previous.data, ((y + offset) * previous.width + x) * 4);
-    if (Math.abs(value - before) <= 12) matched += 1;
+    const value = at(next, y);
+    counts[value]! += 1;
+    if (counts[value]! > counts[background]!) background = value;
   }
-  if (high - low < TEXTURE) return 'plain';
-  return matched >= rows.length * 0.8 ? 'moves' : 'stays';
+  const blank = (value: number): boolean => Math.abs(value - background) <= 12;
+  // Only rows that hold something say how the column went: blank ones are alike wherever they are.
+  let held = 0;
+  let moved = 0;
+  let kept = 0;
+  for (const y of rows) {
+    const value = at(next, y);
+    const shifted = at(previous, y + offset);
+    const same = at(previous, y);
+    if (blank(value) && blank(shifted) && blank(same)) continue;
+    held += 1;
+    if (Math.abs(value - shifted) <= 12) moved += 1;
+    if (Math.abs(value - same) <= 12) kept += 1;
+  }
+  if (held < 4) return 'plain';
+  if (moved >= held * 0.8) return 'moves';
+  return kept >= held * 0.8 ? 'stays' : 'changes';
 }
 
 function edgeBands(previous: Frame, next: Frame, moved: Movement): Bands {
   const { width, height } = next;
   const end = height - moved.bottom - moved.offset;
-  const step = Math.max(1, Math.floor((end - moved.top) / 200));
-  const rows: number[] = [];
-  for (let y = moved.top; y < end; y += step) rows.push(y);
+  // Only rows where the content lines up: a header that appeared or a spinner says nothing about a side bar.
+  const fitting: number[] = [];
+  for (let y = moved.top; y < end; y += 1) if (moved.fitting?.[y] !== 0) fitting.push(y);
+  const step = Math.max(1, Math.floor(fitting.length / 200));
+  const rows = fitting.filter((_, index) => index % step === 0);
   const none: Bands = { left: 0, right: 0, bars: [] };
   if (rows.length < 8) return none;
   const band = (from: number, direction: 1 | -1): { count: number; bar: number[] } => {
-    let count = 0;
-    /** Columns from the edge to the innermost one that stays. */
+    /** Columns from the edge to the innermost one that stays: blank ones beyond it may get words later. */
     let stays = 0;
+    let count = 0;
     for (let x = from; x >= 0 && x < width; x += direction) {
       const kind = columnKind(previous, next, x, rows, moved.offset);
-      if (kind === 'moves') break;
+      // The thumb of the scroll bar, at the right edge, moves on its own; anything else must stay in place.
+      const bar = direction === -1 && count < SCROLL_BAR;
+      if (kind === 'moves' || (kind === 'changes' && !bar)) break;
       count += 1;
-      if (kind === 'stays') stays = count;
+      if (kind !== 'plain') stays = count;
     }
-    if (stays === 0 || count < 8 || count > width * 0.6) return { count: 0, bar: [] };
-    const bar = stays <= SCROLL_BAR ? stays : 0;
-    return { count, bar: Array.from({ length: bar }, (_, x) => from + x * direction) };
+    if (stays < 2 || stays > width * 0.6) return { count: 0, bar: [] };
+    const narrow = stays <= SCROLL_BAR ? stays : 0;
+    return { count: stays, bar: Array.from({ length: narrow }, (_, x) => from + x * direction) };
   };
   const left = band(0, 1);
   const right = band(width - 1, -1);

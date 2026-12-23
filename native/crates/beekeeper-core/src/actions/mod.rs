@@ -1,0 +1,246 @@
+//! What a request comes to: the cards the bar shows and the words it says, as the app's commands answer
+//! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
+
+mod info;
+mod platform;
+mod system;
+mod weather;
+mod web;
+
+pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+pub use weather::WeatherCache;
+
+use std::sync::Mutex;
+
+use serde_json::{Map, Value, json};
+
+use crate::commands::{self, Context, Intent, Zone};
+use crate::text::js_trim;
+
+/// The app's `CommandResult`, as far as the bar reads it.
+#[derive(Debug, Default, Clone, PartialEq)]
+pub struct Outcome {
+    pub cards: Vec<Value>,
+    pub speech: Option<String>,
+    pub auto_close_ms: Option<u32>,
+    pub pin: bool,
+    pub close_now: bool,
+    /// Remembered with the turn for a follow-up ("what about tomorrow?").
+    pub context: Option<Value>,
+}
+
+impl Outcome {
+    /// `SubmitResult`, for `assistant:submit`.
+    pub fn into_submit_result(self, turn_id: &str) -> Value {
+        let mut result = Map::new();
+        result.insert("turnId".into(), json!(turn_id));
+        result.insert("cards".into(), Value::Array(self.cards));
+        if let Some(speech) = self.speech {
+            result.insert("speech".into(), json!(speech));
+        }
+        result.insert("locale".into(), json!("en"));
+        if let Some(ms) = self.auto_close_ms {
+            result.insert("autoCloseMs".into(), json!(ms));
+        }
+        if self.pin {
+            result.insert("pin".into(), json!(true));
+        }
+        if self.close_now {
+            result.insert("closeNow".into(), json!(true));
+        }
+        Value::Object(result)
+    }
+}
+
+/// What answering needs besides the request.
+pub struct Run<'a> {
+    pub context: &'a Context<'a>,
+    /// The PC's time zone, e.g. "Asia/Kolkata".
+    pub zone_name: &'a str,
+    /// Guardian's read-only mode.
+    pub read_only: bool,
+    /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
+    pub local_only: bool,
+    pub platform: &'a dyn Platform,
+    pub new_id: &'a dyn Fn() -> String,
+    /// The general settings: units and the place of the weather.
+    pub general: &'a Value,
+    pub weather: &'a Mutex<WeatherCache>,
+}
+
+impl Run<'_> {
+    /// A card of `kind` with its id and time, plus the given fields (a null field is left out).
+    fn card(&self, kind: &str, fields: Value) -> Value {
+        let mut card = Map::new();
+        card.insert("kind".into(), json!(kind));
+        card.insert("id".into(), json!((self.new_id)()));
+        card.insert("createdAt".into(), json!(self.context.now));
+        if let Value::Object(fields) = fields {
+            card.extend(fields.into_iter().filter(|(_, value)| !value.is_null()));
+        }
+        Value::Object(card)
+    }
+
+    fn status(&self, tone: &str, icon: &str, title: &str, detail: Option<&str>) -> Value {
+        self.card(
+            "status",
+            json!({ "tone": tone, "icon": icon, "title": title, "detail": detail }),
+        )
+    }
+
+    /// `failureResult`: a friendly card for an action that did not work; `action` completes "I couldn't ...".
+    fn failure(&self, action: &str, error: &SystemError) -> Outcome {
+        let expected = matches!(
+            error.kind,
+            ErrorKind::Unsupported | ErrorKind::NotFound | ErrorKind::InvalidArgument
+        );
+        let tone = if expected { "warning" } else { "error" };
+        Outcome {
+            cards: vec![self.status(
+                tone,
+                tone,
+                &format!("I couldn't {action}"),
+                Some(&error.message),
+            )],
+            speech: Some(format!("Sorry, I couldn't {action}.")),
+            ..Outcome::default()
+        }
+    }
+
+    fn browser_failure(&self) -> Outcome {
+        Outcome {
+            cards: vec![self.status(
+                "error",
+                "web",
+                "I couldn't open your browser",
+                Some("Check your default browser and try again."),
+            )],
+            speech: Some("Sorry, I couldn't open your browser.".into()),
+            ..Outcome::default()
+        }
+    }
+
+    fn read_only_answer(&self) -> Outcome {
+        Outcome {
+            cards: vec![self.status(
+                "warning",
+                "lock",
+                "Read-only mode is on",
+                Some(
+                    "I can look things up, but I won't change anything on this PC. You can turn read-only mode off in Settings > Guardian.",
+                ),
+            )],
+            speech: Some("Read-only mode is on, so I can't do that.".into()),
+            ..Outcome::default()
+        }
+    }
+}
+
+/// The machine that answers: the clock, the PC's zone, the platform and what is kept between requests.
+pub struct Machine<'a> {
+    pub now: i64,
+    pub zone: &'a dyn Zone,
+    /// e.g. "Asia/Kolkata".
+    pub zone_name: &'a str,
+    pub platform: &'a dyn Platform,
+    pub new_id: &'a dyn Fn() -> String,
+    pub weather: &'a Mutex<WeatherCache>,
+}
+
+/// `assistant:submit`: the bar's request, answered as the settings of the moment say.
+pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Value, String> {
+    let text = input["text"].as_str().map(js_trim).unwrap_or_default();
+    let source = input["source"].as_str().unwrap_or_default();
+    if text.is_empty()
+        || text.encode_utf16().count() > 2000
+        || !["text", "voice", "chip", "circle"].contains(&source)
+    {
+        return Err("Invalid input for assistant:submit".to_string());
+    }
+    let context = Context {
+        now: machine.now,
+        zone: machine.zone,
+        heard: source == "voice",
+        turns: &[],
+    };
+    let intent = commands::parse(text, &context);
+    let run = Run {
+        context: &context,
+        zone_name: machine.zone_name,
+        read_only: settings["guardian"]["readOnly"] == true,
+        local_only: settings["ai"]["localOnly"] == true,
+        platform: machine.platform,
+        new_id: machine.new_id,
+        general: &settings["general"],
+        weather: machine.weather,
+    };
+    Ok(answer(text, intent.as_ref(), &run).into_submit_result(&(machine.new_id)()))
+}
+
+/// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the
+/// action catalog): everything but looking something up, stopping and the ways out of a mode.
+pub fn changes(id: &str, slots: &Value) -> bool {
+    let action = slots.get("action").and_then(Value::as_str);
+    match id {
+        "weather"
+        | "define"
+        | "calculate"
+        | "convert"
+        | "datetime"
+        | "briefing"
+        | "battery"
+        | "system-info"
+        | "search-files"
+        | "suggest-organization"
+        | "find-duplicates"
+        | "summarize-document"
+        | "clipboard-writing"
+        | "search-everything"
+        | "circle-to-search"
+        | "stop"
+        | "settings-and-help"
+        | "repeat"
+        | "task-status" => false,
+        "timer" | "alarm" | "reminder" | "notes" => action != Some("list"),
+        "volume" | "brightness" => action != Some("get"),
+        "workspace" => !matches!(action, Some("list" | "show" | "delete")),
+        "focus" => match action {
+            Some("start") => slots["doNotDisturb"] != true,
+            other => !matches!(other, Some("end" | "status")),
+        },
+        "clipboard-history" => !matches!(action, Some("list" | "delete" | "clear")),
+        "routines" => match action {
+            Some("start") => slots["durationMs"].is_number(),
+            other => !matches!(other, Some("show" | "wrap" | "end")),
+        },
+        _ => true,
+    }
+}
+
+/// Answers a request: the command it names, or what becomes of a request that no command read.
+pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
+    let Some(intent) = intent else {
+        return web::fallback(text, run);
+    };
+    let slots = &intent.slots;
+    if run.read_only && changes(intent.id, slots) {
+        return run.read_only_answer();
+    }
+    match intent.id {
+        "datetime" => info::datetime(slots, run),
+        "battery" => info::battery(slots, run),
+        "weather" => weather::weather(slots, run),
+        "volume" => system::volume(slots, run),
+        "brightness" => system::brightness(slots, run),
+        "lock" => system::lock(run),
+        "stop" => system::stop(),
+        "web-search" => web::search(slots, run),
+        "youtube" => web::youtube(slots, run),
+        "open-website" => web::open_website(slots, run),
+        // Read by the engine but not run here yet: never taken for something else.
+        _ => Outcome {
+            cards: vec![run.status("neutral", "info", "Not in this version yet", None)],
+            ..Outcome::default()
+        },
+    }
+}

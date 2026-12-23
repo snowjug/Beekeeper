@@ -1,5 +1,6 @@
 import { motion, type Variants } from 'framer-motion';
 import { useEffect, useId, useRef, type ReactNode } from 'react';
+import { More } from '@renderer/components/More';
 import { useReduceMotion } from '@renderer/motion/useMotionPrefs';
 import { spring, tween } from '@renderer/motion/tokens';
 import { staggerContainer, staggerItem } from '@renderer/motion/variants';
@@ -30,6 +31,8 @@ export interface ScreenFrameProps {
   /** Heading content; wrap emphasis words in `<span className="bk-brand-text">`. */
   title: ReactNode;
   description?: ReactNode;
+  /** The long version of the description, behind a closed "More". */
+  more?: { about: string; text: string };
   /** Visual above the heading (orb...). */
   hero?: ReactNode;
   children?: ReactNode;
@@ -46,6 +49,7 @@ export function ScreenFrame({
   direction,
   title,
   description,
+  more,
   hero,
   children,
   width = 'narrow',
@@ -98,6 +102,11 @@ export function ScreenFrame({
           >
             {description}
           </motion.p>
+        ) : null}
+        {more ? (
+          <motion.div variants={staggerItem} className="max-w-[540px]">
+            <More about={more.about}>{more.text}</More>
+          </motion.div>
         ) : null}
         {children}
       </motion.div>

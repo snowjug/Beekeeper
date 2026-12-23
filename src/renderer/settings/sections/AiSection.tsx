@@ -41,10 +41,11 @@ export function AiSection() {
   return (
     <SectionPage section="ai">
       <InlineNotice icon="lock">
-        Keys are encrypted and stay on this PC.
+        Keys are stored encrypted and sent only to their service.
         <More about="keys">
-          Keys are stored encrypted on this PC (Windows DPAPI via Electron safeStorage) and never
-          leave Beekeeper&apos;s main process. Everything works offline without them.
+          Keys are stored encrypted on this PC (Windows DPAPI via Electron safeStorage). The windows
+          of the app never see them: only Beekeeper&apos;s main process sends each key, to its own
+          service. Everything works offline without them.
         </More>
       </InlineNotice>
       <AzureSpeechCard />

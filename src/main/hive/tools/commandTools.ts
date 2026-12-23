@@ -692,6 +692,10 @@ export const EXCLUDED_COMMANDS: Readonly<Record<string, string>> = {
     'It puts what the user copied into another app after a question that shows the text. A task has a tool of its own (paste_clipboard) that always asks, without the text, and is told none of it.',
   'arrange-windows':
     'It works on "this window", which is the one that was in front when the user opened the bar, and it puts the windows back with a word of the user: neither means anything to a model. A task will arrange windows with a tool of its own that names them and asks Guardian for its own step.',
+  'window-control':
+    'It works on "this window", which is the one that was in front when the user opened the bar, and on a program that the user names in their own words. A task has no such window; it closes an app by its name with close_app.',
+  media:
+    'It presses the media keys of the keyboard for the user while they listen: a task has nothing to play, pause or skip for them.',
   workspace:
     'It asks the user on a card whether to start, replace or delete a workspace, and what a yes is given to is what that card showed: a model has no such card. A task will not start a workspace in one step either: it will open the apps, files and pages one by one with the tools for them, each step asked of Guardian.',
   focus:

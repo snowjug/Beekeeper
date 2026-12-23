@@ -64,6 +64,15 @@ fn scales_with_the_screen_and_stays_on_a_small_one() {
         height: 200.0,
     };
     assert_eq!(assistant_bounds(tiny, tiny, 1.0).height, 240.0);
+    // A narrow screen at 200%: the window is no wider than it, and the page fits its bar inside.
+    let narrow = Rect {
+        x: 0.0,
+        y: 0.0,
+        width: 1280.0,
+        height: 800.0,
+    };
+    let bounds = assistant_bounds(narrow, narrow, 2.0);
+    assert_eq!((bounds.x, bounds.width), (0.0, 1280.0));
 }
 
 #[test]

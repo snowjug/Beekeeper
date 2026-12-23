@@ -1,0 +1,84 @@
+//! What the system tools of Linux and macOS print.
+
+use beekeeper_core::actions::{Battery, Volume};
+
+fn percent(value: f64) -> u8 {
+    value.round().clamp(0.0, 100.0) as u8
+}
+
+/// `wpctl get-volume`: "Volume: 0.40" or "Volume: 0.40 [MUTED]".
+pub fn wpctl(out: &str) -> Option<Volume> {
+    let rest = out.trim().strip_prefix("Volume:")?;
+    let level: f64 = rest.split_whitespace().next()?.parse().ok()?;
+    Some(Volume {
+        percent: percent(level * 100.0),
+        muted: rest.contains("[MUTED]"),
+    })
+}
+
+/// `pactl get-sink-volume` ("... / 40% / ...") and `get-sink-mute` ("Mute: no").
+pub fn pactl(volume: &str, mute: &str) -> Option<Volume> {
+    let level = volume
+        .split_whitespace()
+        .find_map(|word| word.strip_suffix('%'))?
+        .parse()
+        .ok()?;
+    Some(Volume {
+        percent: percent(level),
+        muted: mute.trim().ends_with("yes"),
+    })
+}
+
+/// AppleScript's "40 false" (output volume, output muted); a device without a volume says "missing value".
+pub fn osascript_volume(out: &str) -> Option<Volume> {
+    let mut words = out.split_whitespace();
+    let level: f64 = words.next()?.parse().ok()?;
+    Some(Volume {
+        percent: percent(level),
+        muted: words.next()? == "true",
+    })
+}
+
+/// `pmset -g batt`.
+pub fn pmset(out: &str) -> Battery {
+    let on_ac = out.contains("'AC Power'");
+    let Some(line) = out.lines().find(|line| line.contains("InternalBattery")) else {
+        return Battery {
+            has_battery: false,
+            percent: None,
+            charging: false,
+            on_ac: true,
+            minutes_remaining: None,
+        };
+    };
+    let fields: Vec<&str> = line.split([';', '\t']).map(str::trim).collect();
+    let level = fields
+        .iter()
+        .find_map(|field| field.strip_suffix('%'))
+        .and_then(|level| level.parse().ok())
+        .map(percent);
+    let charging = fields
+        .iter()
+        .any(|field| *field == "charging" || *field == "finishing charge");
+    let minutes = fields
+        .iter()
+        .find_map(|field| field.split_once(" remaining"))
+        .and_then(|(time, _)| time.split_once(':'))
+        .and_then(|(hours, minutes)| {
+            Some(hours.parse::<u32>().ok()? * 60 + minutes.parse::<u32>().ok()?)
+        })
+        .filter(|&minutes| !on_ac && minutes > 0);
+    Battery {
+        has_battery: true,
+        percent: level,
+        charging,
+        on_ac,
+        minutes_remaining: minutes,
+    }
+}
+
+/// `brightnessctl -m`: "intel_backlight,backlight,19393,50%,39060".
+pub fn brightnessctl(out: &str) -> Option<u8> {
+    let field = out.lines().next()?.split(',').nth(3)?;
+    field.strip_suffix('%')?.parse().ok().map(percent)
+}

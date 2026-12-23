@@ -68,7 +68,11 @@ export function MicrophoneScreen({ direction, mic, bridge }: MicrophoneScreenPro
           Let’s try your <span className="bk-brand-text">microphone</span>
         </>
       }
-      description="Beekeeper only listens while you’re talking to it — or, if you turn it on, for the wake word. Your audio never leaves this PC unless you enable Azure speech."
+      description="Your audio never leaves this PC unless you enable Azure speech or a live conversation."
+      more={{
+        about: 'listening',
+        text: 'Beekeeper only listens while you’re talking to it — or, if you turn it on, for the wake word.',
+      }}
     >
       <Card
         index={1}
@@ -105,8 +109,7 @@ export function MicrophoneScreen({ direction, mic, bridge }: MicrophoneScreenPro
           </Button>
           {settingsLink.failed ? (
             <Notice tone="bad" role="alert">
-              Couldn’t open Windows Settings. Open Privacy &amp; security &gt; Microphone yourself,
-              then try again.
+              Couldn’t open Windows Settings. Open Privacy &amp; security &gt; Microphone yourself.
             </Notice>
           ) : null}
         </Reveal>
@@ -114,7 +117,7 @@ export function MicrophoneScreen({ direction, mic, bridge }: MicrophoneScreenPro
 
       <Reveal className="mt-3">
         <p className="text-[13px] text-fg-faint">
-          You can skip this — without a microphone, Beekeeper works with typed commands.
+          No microphone? Beekeeper works with typed commands.
         </p>
       </Reveal>
     </ScreenFrame>

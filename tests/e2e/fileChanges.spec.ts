@@ -101,7 +101,9 @@ test('[TO-06] [TO-07] sorts Downloads after a yes, renames its files, and undoes
  * drive.
  */
 function inRecycleBin(original: string): { data: string; record: string } | null {
-  const sid = /S-1-[\d-]+/.exec(execFileSync('whoami', ['/user'], { encoding: 'utf8' }))?.[0];
+  // By its whole path: on a machine with Git's tools first on the PATH, "whoami" is another program, which knows no "/user".
+  const whoami = join(process.env['SystemRoot'] ?? 'C:\\Windows', 'System32', 'whoami.exe');
+  const sid = /S-1-[\d-]+/.exec(execFileSync(whoami, ['/user'], { encoding: 'utf8' }))?.[0];
   if (sid === undefined) throw new Error('No user id from whoami.');
   const bin = join(`${original.slice(0, 2)}\\$Recycle.Bin`, sid);
   for (const name of readdirSync(bin)) {

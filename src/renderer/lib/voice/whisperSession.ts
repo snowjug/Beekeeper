@@ -1,4 +1,5 @@
 import type { TranscribeResult } from '@shared/ipc/types';
+import { isJunkRequest, isNotSpeech } from '@shared/speech/junk';
 import { concatChunks, normalizeLevel, resampleTo16k, WHISPER_RATE } from './audio';
 import type { RecognitionHandlers } from './recognizer';
 
@@ -109,12 +110,14 @@ export class WhisperRecognitionSession {
       const { text } = await this.transcribe(audio);
       const clean = text.trim();
       const speech = this.speechSeconds();
-      // A phantom phrase after a very short burst of sound is noise, not a request; and so is a reply to a question that noise is
-      // taken for too, when there was less speech than it takes to say it.
-      const phantom =
-        isPhantomTranscript(clean, this.options.answering === true, speech) &&
-        speech < SHORT_SPEECH_SECONDS;
-      this.result = phantom ? '' : clean;
+      // Sounds, subtitle lines and words in a loop are no speech. A request that noise is taken for ("thank you", "you") is dropped however long the noise was; an answer to a question keeps such a
+      // phrase when there was speech enough to say it.
+      const dropped =
+        this.options.answering === true
+          ? isNotSpeech(clean) ||
+            (isPhantomTranscript(clean, true, speech) && speech < SHORT_SPEECH_SECONDS)
+          : isJunkRequest(clean);
+      this.result = dropped ? '' : clean;
     } catch (error) {
       this.handlers.onError(error instanceof Error ? error.message : 'Recognition failed.');
       this.result = '';

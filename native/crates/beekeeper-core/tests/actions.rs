@@ -1,0 +1,276 @@
+//! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
+
+use std::cell::RefCell;
+use std::sync::Mutex;
+
+use beekeeper_core::actions::{
+    Battery, ErrorKind, Machine, Outcome, Platform, Run, SystemError, Volume, WeatherCache, answer,
+    submit,
+};
+use beekeeper_core::commands::{Context, Intent, normalize::normalize};
+use chrono::Utc;
+use serde_json::{Value, json};
+
+/// 2026-06-15 10:30 UTC, a Monday.
+const NOW: i64 = 1_781_519_400_000;
+
+#[derive(Default)]
+struct Fake {
+    log: RefCell<Vec<String>>,
+}
+
+impl Fake {
+    fn note(&self, what: String) {
+        self.log.borrow_mut().push(what);
+    }
+}
+
+impl Platform for Fake {
+    fn open_url(&self, url: &str) -> bool {
+        self.note(format!("open {url}"));
+        true
+    }
+    fn volume(&self) -> Result<Volume, SystemError> {
+        Ok(Volume {
+            percent: 40,
+            muted: false,
+        })
+    }
+    fn set_volume(&self, percent: u8) -> Result<Volume, SystemError> {
+        self.note(format!("set {percent}"));
+        Ok(Volume {
+            percent,
+            muted: false,
+        })
+    }
+    fn adjust_volume(&self, delta: i16) -> Result<Volume, SystemError> {
+        self.note(format!("adjust {delta}"));
+        Ok(Volume {
+            percent: 30,
+            muted: false,
+        })
+    }
+    fn set_muted(&self, muted: bool) -> Result<Volume, SystemError> {
+        Ok(Volume { percent: 30, muted })
+    }
+    fn brightness(&self) -> Result<Option<u8>, SystemError> {
+        Ok(None)
+    }
+    fn set_brightness(&self, _: u8) -> Result<u8, SystemError> {
+        Err(SystemError::new(ErrorKind::Unsupported, "no"))
+    }
+    fn battery(&self) -> Result<Battery, SystemError> {
+        Ok(Battery {
+            has_battery: true,
+            percent: Some(62),
+            charging: false,
+            on_ac: false,
+            minutes_remaining: Some(135),
+        })
+    }
+    fn lock(&self) -> Result<(), SystemError> {
+        self.note("lock".into());
+        Ok(())
+    }
+}
+
+fn ask(
+    fake: &Fake,
+    text: &str,
+    command: Option<(&'static str, Value)>,
+    heard: bool,
+    read_only: bool,
+) -> Outcome {
+    let context = Context {
+        now: NOW,
+        zone: &Utc,
+        heard,
+        turns: &[],
+    };
+    let intent = command.map(|(id, slots)| Intent {
+        id,
+        score: 1.0,
+        slots,
+        input: normalize(text),
+    });
+    let general = json!({ "units": "metric", "weatherLocation": { "mode": "auto", "city": "" } });
+    let weather = Mutex::new(WeatherCache::default());
+    let run = Run {
+        context: &context,
+        zone_name: "UTC",
+        read_only,
+        local_only: false,
+        platform: fake,
+        new_id: &|| "1".to_string(),
+        general: &general,
+        weather: &weather,
+    };
+    answer(text, intent.as_ref(), &run)
+}
+
+fn said(outcome: &Outcome) -> &str {
+    outcome.speech.as_deref().unwrap_or_default()
+}
+
+#[test]
+fn the_time_in_a_named_place() {
+    let fake = Fake::default();
+    let tokyo = ask(
+        &fake,
+        "what time is it in tokyo",
+        Some(("datetime", json!({ "focus": "time", "place": "tokyo" }))),
+        false,
+        false,
+    );
+    assert_eq!(tokyo.cards[0]["timeText"], "7:30 PM");
+    assert_eq!(tokyo.cards[0]["zone"], "Asia/Tokyo");
+    assert_eq!(tokyo.cards[0]["iso"], "2026-06-15T10:30:00.000Z");
+    assert_eq!(said(&tokyo), "It's 7:30 PM in Tokyo.");
+
+    let today = ask(
+        &fake,
+        "what's the date",
+        Some(("datetime", json!({ "focus": "date" }))),
+        false,
+        false,
+    );
+    assert_eq!(said(&today), "Today is Monday, June 15, 2026.");
+
+    let narnia = ask(
+        &fake,
+        "time in narnia",
+        Some(("datetime", json!({ "focus": "time", "place": "narnia" }))),
+        false,
+        false,
+    );
+    assert_eq!(
+        narnia.cards[0]["actions"][0]["url"],
+        "https://www.bing.com/search?q=time%20in%20narnia"
+    );
+}
+
+#[test]
+fn volume_brightness_and_battery() {
+    let fake = Fake::default();
+    let down = ask(
+        &fake,
+        "volume down",
+        Some((
+            "volume",
+            json!({ "action": "step", "direction": "down", "amount": 10 }),
+        )),
+        false,
+        false,
+    );
+    assert_eq!(*fake.log.borrow(), ["adjust -10"]);
+    assert_eq!(down.cards[0]["title"], "Volume 30%");
+    assert_eq!(down.auto_close_ms, Some(2500));
+
+    let dim = ask(
+        &fake,
+        "dim the screen",
+        Some((
+            "brightness",
+            json!({ "action": "step", "direction": "down", "amount": 10 }),
+        )),
+        false,
+        false,
+    );
+    assert_eq!(dim.cards[0]["title"], "Brightness can't be changed here");
+
+    let battery = ask(
+        &fake,
+        "battery status",
+        Some(("battery", json!({ "focus": "level" }))),
+        false,
+        false,
+    );
+    assert_eq!(
+        said(&battery),
+        "Your battery is at 62 percent, about 2 hours and 15 minutes left."
+    );
+}
+
+#[test]
+fn read_only_refuses_changes_and_answers_questions() {
+    let fake = Fake::default();
+    let set = ask(
+        &fake,
+        "set volume to 10",
+        Some(("volume", json!({ "action": "set", "percent": 10 }))),
+        false,
+        true,
+    );
+    assert_eq!(set.cards[0]["title"], "Read-only mode is on");
+    let search = ask(&fake, "something unknown", None, false, true);
+    assert_eq!(search.cards[0]["title"], "Read-only mode is on");
+    assert!(fake.log.borrow().is_empty());
+
+    let read = ask(
+        &fake,
+        "what's the volume",
+        Some(("volume", json!({ "action": "get" }))),
+        false,
+        true,
+    );
+    assert_eq!(read.cards[0]["title"], "Volume 40%");
+}
+
+/// What `assistant:submit` does with the bar's input and the settings of the moment.
+fn send(fake: &Fake, text: &str, settings: &Value) -> Value {
+    let weather = Mutex::new(WeatherCache::default());
+    let machine = Machine {
+        now: NOW,
+        zone: &Utc,
+        zone_name: "UTC",
+        platform: fake,
+        new_id: &|| "1".to_string(),
+        weather: &weather,
+    };
+    submit(
+        &json!({ "text": text, "source": "text" }),
+        settings,
+        &machine,
+    )
+    .unwrap()
+}
+
+#[test]
+fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
+    let fake = Fake::default();
+    let settings = json!({ "ai": { "localOnly": true } });
+    let result = send(
+        &fake,
+        "explain the meaning of this confidential project codename",
+        &settings,
+    );
+    assert_eq!(
+        result["cards"][0]["title"],
+        "Keep questions on this PC is on"
+    );
+    assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn an_unread_request_is_searched_only_when_typed() {
+    let fake = Fake::default();
+    let heard = ask(&fake, "  the  weather was nice ", None, true, false);
+    assert!(fake.log.borrow().is_empty());
+    assert_eq!(heard.cards[0]["title"], "“the weather was nice”");
+    assert_eq!(
+        heard.cards[0]["actions"][0]["url"],
+        "https://www.bing.com/search?q=the%20weather%20was%20nice"
+    );
+    assert_eq!(heard.speech, None);
+
+    let typed = ask(&fake, "best pizza near me", None, false, false);
+    assert_eq!(
+        *fake.log.borrow(),
+        ["open https://www.bing.com/search?q=best%20pizza%20near%20me"]
+    );
+    assert_eq!(typed.cards[0]["kind"], "search");
+    assert_eq!(said(&typed), "Searching the web for best pizza near me");
+
+    let empty = ask(&fake, "   ", None, false, false);
+    assert_eq!(empty.cards[0]["title"], "I didn't catch that");
+}

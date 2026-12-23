@@ -338,6 +338,9 @@ const PHRASES: Record<string, readonly string[]> = {
     'end the meeting',
     'wrap up my day',
   ],
+  // Closing this window and going to another one, and the keys of the keyboard that control what plays (tried in engine.test.ts and the windows service tests).
+  'window-control': ['close this window', 'close the window', 'switch to chrome', 'go to notepad'],
+  media: ['pause', 'play', 'pause the music', 'next song', 'previous song', 'stop the music'],
 };
 
 const TYPOS: Array<[string, string]> = [

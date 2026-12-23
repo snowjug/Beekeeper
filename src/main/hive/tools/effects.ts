@@ -147,6 +147,10 @@ const KINDS: Readonly<Record<string, (slots: Slots) => CommandKind>> = {
   'copy-that': fixed('clipboard.write'),
   // Moving, sizing and minimizing windows, and putting them back: every one changes what is on the screen, so read-only mode refuses them before they begin.
   'arrange-windows': fixed('window.arrange'),
+  // Asks the window in front to close, or brings another one to the front.
+  'window-control': (slots) => (slots['action'] === 'switch' ? 'app.focus' : 'app.close'),
+  // The keys of a keyboard that play, pause and skip.
+  media: fixed('input.key'),
   // An action that is not one of the known ways is treated as the worst of them.
   workspace: (slots) => WORKSPACE_KINDS[String(slots['action'])] ?? 'app.open',
   // An action that is not one of the known ways is treated as the worst of them. "Do not disturb" begins nothing (it only tells what focus mode is), so read-only mode lets it be answered.
