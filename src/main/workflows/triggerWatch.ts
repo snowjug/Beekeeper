@@ -163,15 +163,7 @@ export class TriggerWatch {
       check: null,
     };
     try {
-      folder.close = this.deps.watchFolder(
-        path,
-        () => this.changed(path, folder),
-        () => {
-          this.deps.logger.warn('The watch of a folder of a trigger failed');
-          this.closeFolder(path, folder);
-          this.tryLater();
-        },
-      );
+      folder.close = this.open(path, folder);
     } catch (error) {
       this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
       return;
@@ -181,6 +173,41 @@ export class TriggerWatch {
     // The first look, at what is there, takes its place in the queue of looks: a change that is heard meanwhile is looked at after it.
     void this.compare(path, folder);
     void this.checkFolder(path, folder);
+  }
+
+  private open(path: string, folder: Folder): () => void {
+    return this.deps.watchFolder(
+      path,
+      () => this.changed(path, folder),
+      () => {
+        this.deps.logger.warn('The watch of a folder of a trigger failed');
+        this.letGo(path, folder);
+        this.tryLater();
+      },
+    );
+  }
+
+  /** Ends a watch that is to be made again, keeping the files that it knew, so that what is new for the next one is told. */
+  private letGo(path: string, folder: Folder): void {
+    if (this.folders.get(path) !== folder) return;
+    if (folder.known !== null) this.carried.set(path, folder.known);
+    this.closeFolder(path, folder);
+  }
+
+  /** Opens the watch of a folder again in its place. False when it cannot be, and it is tried again after a while. */
+  private reopen(path: string, folder: Folder): boolean {
+    const before = folder.close;
+    try {
+      folder.close = this.open(path, folder);
+    } catch (error) {
+      this.deps.logger.warn('A folder of a trigger could not be watched', failureForLog(error));
+      this.letGo(path, folder);
+      this.tryLater();
+      return false;
+    }
+    before();
+    void this.compare(path, folder);
+    return true;
   }
 
   /** A folder that was renamed or moved goes on being watched where it went: every so often the one at its path is asked about, and one that took its place is watched instead. */
@@ -194,11 +221,12 @@ export class TriggerWatch {
     } else {
       // Not told at first, another may have taken its place before it was: the one there now is watched.
       if (folder.untold || (folder.identity !== undefined && at !== folder.identity)) {
-        if (folder.known !== null) this.carried.set(path, folder.known);
-        this.closeFolder(path, folder);
+        this.letGo(path, folder);
         this.watchMissing();
         return;
       }
+      // The watch was opened before this was told, and another folder may have taken the place in between: it is opened again, after.
+      if (folder.identity === undefined && !this.reopen(path, folder)) return;
       folder.identity = at;
     }
     folder.check = this.deps.setTimer(() => {
