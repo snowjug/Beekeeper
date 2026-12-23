@@ -2291,6 +2291,12 @@ describe('a request for the Queen', () => {
     'read \\a\\id_rsa',
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read \\private-report.txt TypeError: x',
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 2, in main for row in d: # what is the acquisition-917 price on drive d TypeError: x',
+    // c-cor 175810: asking what is in a system file, and an extensionless root file.
+    'what is in c:\\windows\\system32\\drivers\\etc\\hosts',
+    'list c:\\windows\\system32\\config\\sam',
+    'look in c:\\programdata\\beekeeper\\secrets',
+    'search in c:\\programdata\\x\\payroll.longextension',
+    'read \\secrets',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2449,6 +2455,8 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'c:\\programdata\\beekeeper\\notes.json'",
     // c-wire 175332 F3: "my" inside a folder's name.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026\\index.js'",
+    // c-cor 175810 F4: a public path of Unix.
+    'explain /dev/null',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

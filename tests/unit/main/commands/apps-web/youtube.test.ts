@@ -28,6 +28,7 @@ describe('youtube matching', () => {
     ['open chrome and search for cats on youtube', 'cats'],
     ['open bing and search for cats on youtube', 'cats'],
     ['take me to chrome and search cats on youtube', 'cats'],
+    ['open chrome and search for songs and play them on youtube', 'songs and play them'],
   ])('"%s" searches YouTube for "%s"', (text, query) => {
     expect(slotsOf(youtubeCommand, text)).toEqual({ query });
     expect(scoreOf(youtubeCommand, text)).toBe(0.95);

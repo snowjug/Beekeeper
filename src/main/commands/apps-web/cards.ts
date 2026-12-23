@@ -53,9 +53,15 @@ export function browserFailure(ctx: RunContext): CommandResult {
   return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
 }
 
+/** Words that start another step after "then" or a full stop, or after "and" whatever follows. */
+const STEP_VERBS = String.raw`open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e`;
+/** More of them, which after a bare "and" may be part of what is searched for ("hotels and check availability"): they count there only with a thing to act on. */
+const MORE_VERBS = String.raw`close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|attach|share|print|translate|go|switch|check|minimi[sz]e|maximi[sz]e`;
+const COMMAND_OBJECT = String.raw`(?:(?:the|my|a|an)\s+)?(?:chrome|edge|firefox|browser|notepad|calculator|spotify|word|excel|settings|volume|brightness|sound|music|timer|alarm|reminder|note|screenshot|pc|computer|window|app|tab)\b`;
 /** A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome", "… cats. save it") is not only a search. */
-const MORE_STEPS =
-  /(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|translate|go|switch|check|minimi[sz]e|maximi[sz]e)\b/;
+const MORE_STEPS = new RegExp(
+  String.raw`(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:${STEP_VERBS}|${MORE_VERBS})\b|\band\s+(?:(?:then|please)\s+)?(?:(?:${STEP_VERBS})\b|(?:${MORE_VERBS})\s+(?:it\b|${COMMAND_OBJECT}))`,
+);
 /** Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'). */
 export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(words));
 
