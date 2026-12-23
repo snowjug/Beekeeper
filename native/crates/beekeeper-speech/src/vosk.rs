@@ -55,39 +55,76 @@ struct Api {
     _library: Library,
 }
 
-fn open(path: &Path) -> Result<Library, libloading::Error> {
+/// Loads libvosk; why not, with the file that would not load.
+fn open(path: &Path) -> Result<Library, String> {
     #[cfg(windows)]
     {
         use libloading::os::windows;
-        // Its other DLLs are looked for beside it, not only beside the program, which needs a whole path with
-        // backslashes.
+        // The DLLs that it is built on lie beside it. Loaded first by their whole paths (which needs backslashes), so
+        // that whether Windows' search finds them does not matter.
         let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
-        // SAFETY: loading libvosk runs no code of ours; its initialisers are those of the C++ runtime.
-        unsafe { windows::Library::load_with_flags(path, windows::LOAD_WITH_ALTERED_SEARCH_PATH) }
+        let load = |file: &Path| {
+            // SAFETY: loading libvosk and its DLLs runs no code of ours; their initialisers are those of the C++
+            // runtime.
+            unsafe {
+                windows::Library::load_with_flags(file, windows::LOAD_WITH_ALTERED_SEARCH_PATH)
+            }
             .map(Library::from)
+            .map_err(|error| unloaded(&error, file))
+        };
+        let _dependencies = path
+            .parent()
+            .into_iter()
+            .flat_map(|folder| {
+                [
+                    "libwinpthread-1.dll",
+                    "libgcc_s_seh-1.dll",
+                    "libstdc++-6.dll",
+                ]
+                .map(|name| folder.join(name))
+            })
+            .filter(|file| file.is_file())
+            .map(|file| load(&file))
+            .collect::<Result<Vec<_>, _>>()?;
+        load(&path)
     }
     #[cfg(not(windows))]
     {
         // SAFETY: as above.
-        unsafe { Library::new(path) }
+        unsafe { Library::new(path) }.map_err(|error| unloaded(&error, path))
     }
 }
 
+/// The system's error is the source: without it "LoadLibraryExW failed" says nothing.
+fn unloaded(error: &libloading::Error, file: &Path) -> String {
+    let why =
+        std::error::Error::source(error).map_or_else(String::new, |source| format!(": {source}"));
+    let there = if file.is_file() { "" } else { ", not found" };
+    format!("{error}{why} ({}{there})", file.display())
+}
+
 impl Api {
-    fn load(path: &Path) -> Result<Api, libloading::Error> {
+    fn load(path: &Path) -> Result<Api, String> {
         let library = open(path)?;
+        let symbol = |error| unloaded(&error, path);
         // SAFETY: the names and signatures are those of vosk_api.h.
         unsafe {
             Ok(Api {
-                model_new: *library.get(b"vosk_model_new\0")?,
-                model_free: *library.get(b"vosk_model_free\0")?,
-                recognizer_new: *library.get(b"vosk_recognizer_new_grm\0")?,
-                set_words: *library.get(b"vosk_recognizer_set_words\0")?,
-                accept: *library.get(b"vosk_recognizer_accept_waveform_s\0")?,
-                result: *library.get(b"vosk_recognizer_result\0")?,
-                final_result: *library.get(b"vosk_recognizer_final_result\0")?,
-                recognizer_free: *library.get(b"vosk_recognizer_free\0")?,
-                set_log_level: *library.get(b"vosk_set_log_level\0")?,
+                model_new: *library.get(b"vosk_model_new\0").map_err(symbol)?,
+                model_free: *library.get(b"vosk_model_free\0").map_err(symbol)?,
+                recognizer_new: *library.get(b"vosk_recognizer_new_grm\0").map_err(symbol)?,
+                set_words: *library
+                    .get(b"vosk_recognizer_set_words\0")
+                    .map_err(symbol)?,
+                accept: *library
+                    .get(b"vosk_recognizer_accept_waveform_s\0")
+                    .map_err(symbol)?,
+                result: *library.get(b"vosk_recognizer_result\0").map_err(symbol)?,
+                final_result: *library
+                    .get(b"vosk_recognizer_final_result\0")
+                    .map_err(symbol)?,
+                recognizer_free: *library.get(b"vosk_recognizer_free\0").map_err(symbol)?,
+                set_log_level: *library.get(b"vosk_set_log_level\0").map_err(symbol)?,
                 _library: library,
             })
         }
@@ -102,12 +139,7 @@ pub struct Vosk {
 
 impl Vosk {
     pub fn load(path: &Path) -> Result<Vosk, VoskError> {
-        let api = Api::load(path).map_err(|e| {
-            // The system's error is the source: without it "LoadLibraryExW failed" says nothing.
-            let why = std::error::Error::source(&e)
-                .map_or_else(String::new, |source| format!(": {source}"));
-            VoskError::Library(format!("{e}{why} ({})", path.display()))
-        })?;
+        let api = Api::load(path).map_err(VoskError::Library)?;
         // SAFETY: takes an int; -1 keeps Vosk from writing to the console.
         unsafe { (api.set_log_level)(-1) };
         Ok(Vosk { api: Arc::new(api) })
