@@ -1562,6 +1562,10 @@ describe('a request for the Queen', () => {
     // c-cor 214727 F3: "to" after translate or rename says how.
     'look through my documents for the lease and translate it to french',
     'look through my documents for the reports and rename them to lowercase',
+    // c-adv 232505 F2.
+    'look through my documents for the lease and tell me what you found',
+    'look through my documents for the lease and email sam the PDFs',
+    'look through my documents for the lease and send the docs to sam',
   ])('asks before it gives "%s" to the Queen, and gives it on the yes', async (text) => {
     const { port, start } = queen();
     const built = setup({ queen: port });
@@ -1707,6 +1711,39 @@ describe('a request for the Queen', () => {
     await built.service.submit('and the colours', 'text');
     expect(sent.join('\n')).toContain('- explain rainbows');
     expect(sent.join('\n')).not.toContain('confidential');
+  });
+
+  // c-adv 232505 F1: a question about the user's notes or documents is not said again to a model, whatever its words.
+  it.each([
+    'what did I write in my notes about the acquisition',
+    'show my notes about the acquisition',
+    'what did I write in my documents about the acquisition',
+    'where have I saved the acquisition plan in my documents',
+    'where is the acquisition plan I saved in my documents',
+    "what's in my notes about the acquisition",
+    'what do my notes say about the acquisition',
+    'tell me what my notes say about the acquisition',
+  ])('gives no model the words of "%s", now or later', async (text) => {
+    const sent: string[] = [];
+    const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
+      sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+      return Promise.resolve();
+    });
+    const built = setup({
+      streamer: { isConfigured: () => true, modelName: () => 'cloud-model', stream },
+    });
+    await built.service.submit(text, 'text');
+    await built.service.submit('explain rainbows', 'text');
+    expect(sent.join('\n')).toContain('explain rainbows');
+    expect(sent.join('\n')).not.toContain('acquisition');
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it('still gives the model a question of how something is done with the user’s own folders', async () => {
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ streamer });
+    await built.service.submit('how do I save a file in my documents', 'text');
+    expect(stream).toHaveBeenCalledTimes(1);
   });
 
   it('keeps words that name this PC from the web and from the models when the command cannot take them apart', async () => {

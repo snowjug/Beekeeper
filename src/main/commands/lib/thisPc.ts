@@ -129,7 +129,7 @@ const EVERYWHERE_LATER = new RegExp(String.raw`${VERB_WITHIN}\s+.+\s+everywhere$
  * request, never whether she is given it (the user says so), so that it may take what only seems to hand something on. No part of it is tried over and over (the words can be long).
  */
 const HANDS_ON =
-  /^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)\b.*?\b(?:it|them|this|that|these|those|one|ones|results?|files?|documents?)\b/;
+  /^(?:send|e-?mail|mail|message|share|forward|attach|copy|move|save|print|post|upload|open|read|show|tell|give|summari[sz]e|translate|rename|delete|play|put|add)\b.*?\b(?:it|them|this|that|these|those|one|ones|results?|files?|documents?|docs?|pdfs?|what\s+(?:you\s+)?(?:found|find))\b/;
 const JOINS =
   /\s+(?:and\s+then|and|then|after\s+that|afterwards|after\s+which)\s+|\s*[,;]\s*|\.\s+/;
 
@@ -202,12 +202,27 @@ export function asksThisPc(text: string): boolean {
   );
 }
 
+/** What the user says they wrote or kept ("did I write", "I've saved"); "how do I save" says neither. */
+const I_KEPT =
+  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b/;
+/** "what's in my notes", "what do my documents say". */
+const MINE_SAYS =
+  /\bwhat(?:'s|\s+is|\s+do\s+i\s+have)\s+(?:written\s+)?(?:in|on)\s+my\s+(?:notes|documents|docs|files|folders|history|clipboard)\b|\bwhat\s+(?:(?:do|does)\s+)?my\s+(?:notes|documents|docs|files|history)\s+(?:say|says|mention|mentions|contain|contains)\b/;
+
+/** A question about what is in the user's own things, with no word for looking: "what did I write in my notes about …", "what do my notes say about …". */
+function recallsMine(plain: string): boolean {
+  if (MINE_SAYS.test(plain)) return true;
+  const kept = I_KEPT.exec(plain);
+  return kept !== null && IN_MY_THINGS.test(plain.slice(kept.index));
+}
+
 /** Whether no command that sends words out may take them: a search of this PC, one that says which of the user's own things it looks in, or a video or a sound on this PC. */
 export function keepsWords(text: string): boolean {
   if (asksThisPc(text) || MY_OWN_IN_HINDI.test(maskQuotes(text))) return true;
   return [text, ...partsOf(text)].some((part) => {
     if (namesMyThings(part) || namesMyThings(spelled(part)) || looksInMine(part)) return true;
     const plain = maskQuotes(part);
+    if (recallsMine(plain)) return true;
     return PLAYING.test(plain) && (ON_THIS_PC.test(plain) || IN_MY_THINGS.test(plain));
   });
 }

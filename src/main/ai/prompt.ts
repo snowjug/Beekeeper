@@ -75,13 +75,31 @@ function joinSections(sections: readonly string[]): string {
   return sections.filter((section) => section !== '').join('\n\n');
 }
 
+/** The commands that look through the user's own files, notes and clipboard: what was asked of them is not said again to a model, however it was worded. */
+const OWN_LOOKUPS: ReadonlySet<string> = new Set([
+  'clipboard-history',
+  'find-duplicates',
+  'found-file',
+  'notes',
+  'organize-files',
+  'rename-files',
+  'search-everything',
+  'search-files',
+  'suggest-organization',
+  'summarize-document',
+  'undo-file-changes',
+]);
+
 /**
- * The last few requests of the conversation as a block for a system prompt; empty when there were none. Words about the user's own things stay on this PC: no model is given them again
- * (`commands/lib/thisPc.ts`), though the follow-ups of the commands still see them.
+ * The last few requests of the conversation as a block for a system prompt; empty when there were none. Words about the user's own things stay on this PC: no model is given them again, neither
+ * what names them (`commands/lib/thisPc.ts`) nor what was asked of a lookup of them, though the follow-ups of the commands still see them.
  */
 export function earlierRequests(turns: readonly ConversationTurn[]): string {
   const recent = turns
-    .filter((turn) => !keepsWords(normalizeInput(turn.text).text))
+    .filter(
+      (turn) =>
+        !OWN_LOOKUPS.has(turn.commandId ?? '') && !keepsWords(normalizeInput(turn.text).text),
+    )
     .slice(-MAX_CONTEXT_TURNS)
     .map((turn) => `- ${turn.text.trim()}`)
     .filter((line) => line.length > 2);

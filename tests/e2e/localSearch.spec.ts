@@ -1,8 +1,10 @@
 /**
  * A search that names this PC never opens the browser (TO-19), whatever else it says, in the built app: what Electron would open is written down instead. A search of the web is
- * still opened, so that nothing here passes because nothing is ever opened.
+ * still opened, so that nothing here passes because nothing is ever opened. Words about the user's own files that ask for a task reach the model only after "Start the task", and a
+ * question asked after it does not carry them.
  */
 import { expect, launchApp, openAssistant, test } from './fixtures';
+import { startModel } from './model';
 
 const KEPT_HERE = [
   'search my pc for payroll and open it on youtube',
@@ -43,5 +45,51 @@ test('[TO-19] a search that names this PC opens no browser, and a search of the 
     await expect.poll(opened).toEqual(['https://www.bing.com/search?q=payroll']);
   } finally {
     await launched.close();
+  }
+});
+
+test('[TO-19] words about your own files reach the model only after "Start the task"', async () => {
+  test.setTimeout(120_000);
+  const model = await startModel(() => 'That is all I found.');
+  const launched = await launchApp({
+    settings: {
+      ai: {
+        agentEnabled: true,
+        llmProviders: [
+          { id: 'test', label: 'Test model', baseUrl: model.url, model: 'test-model' },
+        ],
+      },
+    },
+  });
+  try {
+    const bar = await openAssistant(launched.app);
+    const field = bar.getByRole('textbox', { name: 'Ask Beekeeper' });
+    const say = async (text: string): Promise<void> => {
+      await field.fill(text);
+      await field.press('Enter');
+    };
+    const start = bar.getByRole('button', { name: 'Start the task', exact: true });
+
+    await say('look through my documents for the lease and send it to sam');
+    await expect(start).toBeVisible();
+    await bar.getByRole('button', { name: 'Cancel', exact: true }).click();
+    await expect(start).toHaveCount(0);
+    expect(model.asked).toEqual([]);
+
+    await say('look through my documents for the lease and send it to sam');
+    await expect(start).toBeVisible();
+    expect(model.asked).toEqual([]);
+    await start.click();
+    await expect(bar.getByText('That is all I found.').first()).toBeVisible({ timeout: 60_000 });
+    expect(model.asked[0]).toContain('lease');
+
+    const before = model.asked.length;
+    await say('what makes a rainbow colourful');
+    await expect.poll(() => model.asked.length).toBeGreaterThan(before);
+    expect(model.asked.at(-1)).toContain('rainbow');
+    expect(model.asked.at(-1)).not.toContain('lease');
+  } finally {
+    await launched.close();
+    model.close();
   }
 });

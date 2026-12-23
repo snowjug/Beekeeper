@@ -3241,13 +3241,13 @@ feature does (a hidden file and a junction are not read), and asks no model.
 
 ### TO-19: Universal search
 
-Set-up: in Settings > Tools > **Search everything** every place switched on, **Look for files and folders** on, **Start workspaces** on with a workspace called `budget week`, and the clipboard history on. A note ("take a note budget review on friday"), a reminder ("remind me tomorrow to send the budget"), a file `budget.xlsx` in Documents. Nothing of this was run on Windows when it was written.
+Set-up: in Settings > Tools > **Search everything** every place switched on, **Look for files and folders** on, **Start workspaces** on with a workspace called `budget week`, and the clipboard history on. A note ("take a note budget review on friday"), a reminder ("remind me tomorrow at 9am to send the budget"), a file `budget.xlsx` in Documents. `tests/e2e/searchEverything.spec.ts` checks in the built app that one search lists a note, a reminder, the earlier requests and, on Windows, a file, and then step 3. Nothing of this was run on Windows when it was written.
 
 1. Type `search everything for budget`. A card says how many results there are; the list has the file under **Files**, the note, the reminder, the earlier requests (not the search itself) and the workspace, and says that the clipboard history is not read. Buttons start the workspace and search the clipboard history (press each and check that it does what it says).
 2. Say `open 1`: the file opens. `find budget everywhere` gives the same list. `search everything for notepad` offers **Open Notepad**.
 3. `copy that` after a search does not copy the results; the history holds your words and "Searched your things".
 4. Switch a place off: its results are gone and the card says it was not chosen. In a private session the clipboard history says "private session". With every place off the card says where to choose.
-5. With **Tasks with several steps** on: `look through my documents for the budget and send it to sam`. A card asks "Start a task about your own files?" with your words and says they go to the model that plans tasks; the audit log shows no task before the press. **Cancel**: nothing happens. Say it again and press **Start the task**: the card becomes the task. `look through my documents for the budget` alone says "That asks about your own PC" and asks nothing.
+5. With **Tasks with several steps** on: `look through my documents for the budget and send it to sam`. A card asks "Start a task about your own files?" with your words and says they go to the model that plans tasks; the audit log shows no task before the press. **Cancel**: nothing happens. Say it again and press **Start the task**: the card becomes the task. `look through my documents for the budget` alone says "That asks about your own PC" and asks nothing. (`tests/e2e/localSearch.spec.ts` checks in the built app, with a model of the test, that the model is asked nothing before the press and that a question asked afterwards does not carry the words.)
 
 ### TO-01: Command palette
 
