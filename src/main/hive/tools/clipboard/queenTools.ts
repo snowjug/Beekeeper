@@ -177,24 +177,13 @@ function listCards(ctx: RunContext, items: readonly ItemMeta[]): Card[] {
 export function createClipboardTools(deps: ClipboardToolsDeps): {
   tools: readonly HiveTool[];
   modules: readonly AnyCommandModule[];
-  /** A task looks at its tools: it says whether it is private, asked when a private session ends. */
-  watch(task: string, isPrivate: () => boolean): void;
-  endPrivateSession(): void;
+  /** A private session ended, with the ids of the tasks that are private at that moment: what they ask of the clipboard from now on is dropped. */
+  endPrivateSession(privateTasks: readonly string[]): void;
 } {
-  /** The tasks that looked at their tools lately, and whether each is private now. */
-  const watched = new Map<string, () => boolean>();
-  /** The tasks that were private when a private session ended: what they ask of the clipboard is dropped, also once another session has begun. */
+  /** The tasks that were private when a private session ended: also once another session has begun. */
   const expired = new Set<string>();
-  const watch = (task: string, isPrivate: () => boolean): void => {
-    watched.delete(task);
-    watched.set(task, isPrivate);
-    const [oldest] = watched.keys();
-    if (watched.size > MAX_TASKS && oldest !== undefined) watched.delete(oldest);
-  };
-  const expire = (): void => {
-    for (const [task, isPrivate] of watched) {
-      if (isPrivate()) expired.add(task);
-    }
+  const expire = (tasks: readonly string[]): void => {
+    for (const task of tasks) expired.add(task);
     for (const task of expired) {
       if (expired.size <= MAX_TASKS) break;
       expired.delete(task);
@@ -499,12 +488,13 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         if (transfer === undefined || transfer.unavailable() !== null) {
           return failed(transferRefusalCard(ctx, { ok: false, reason: 'off' }));
         }
-        // The engine asks the permission of no one (the paste of the bar needs none): a task's leave is asked here, and again by the engine right before the keys.
-        const mayPaste = (): boolean => deps.allowed('clipboard.transfer');
-        if (!mayPaste()) return forbidden(ctx);
         const { app, source, sequence, said } = slots as PasteSlots;
-        const over = dropped(ctx, slots as PasteSlots);
+        const asked = slots as PasteSlots;
+        const over = dropped(ctx, asked);
         if (over !== null) return over;
+        // The engine asks the permission of no one (the paste of the bar needs none): a task's leave is asked here, and again by the engine right before the keys, as is whether its private session is over.
+        const mayPaste = (): boolean => deps.allowed('clipboard.transfer') && !asked.over();
+        if (!deps.allowed('clipboard.transfer')) return forbidden(ctx);
         // What was asked about, and nothing that was copied since.
         const changed = (): boolean => sequence !== null && deps.probe?.sequence() !== sequence;
         const moved = (): CommandResult =>
@@ -545,7 +535,9 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
             sensitive: 'clipboard',
           };
         }
-        if (!done.ok) return failed(transferRefusalCard(ctx, done));
+        if (!done.ok) {
+          return dropped(ctx, asked) ?? failed(transferRefusalCard(ctx, done));
+        }
         // What was pasted can be read back off the window: the task asks before what it does next.
         return { cards: [transferredCard(ctx, done)], sensitive: 'clipboard' };
       },
@@ -590,6 +582,9 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         // What was read is what was asked about.
         if (sequence !== null && ready.prepared.sequence !== sequence) return moved();
         if (!mayPut()) return forbidden(ctx);
+        // No model reads it once the private session that it was asked in is over.
+        const gone = dropped(ctx, slots as RewriteSlots);
+        if (gone !== null) return gone;
         const held = ctx.holdEffect?.(ctx.signal);
         const signal = held?.signal ?? ctx.signal;
         try {
@@ -654,9 +649,8 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
   return {
     tools: [listHistory, copyItem, paste, rewrite] as HiveTool[],
     modules,
-    watch,
-    endPrivateSession: () => {
-      expire();
+    endPrivateSession: (privateTasks) => {
+      expire(privateTasks);
       lists.clear();
     },
   };

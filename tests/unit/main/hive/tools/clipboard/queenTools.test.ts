@@ -148,8 +148,8 @@ async function pc(
   /** A private session begins or ends: the program, the history, the tools and the Queen see it at once. */
   const privateSession = (on: boolean): void => {
     privately = on;
-    // As the app does when a session ends.
-    if (!on) hive.endPrivateSession();
+    // As app.ts does when a session ends.
+    if (!on) hive.endPrivateSession(built.queen.manager.overview());
   };
   return { ...built, hive, clipboard, pasted, ask, told, asked, outside, privateSession };
 }
@@ -438,6 +438,47 @@ describe('the clipboard tools of the Queen', () => {
     };
     await world.ask();
     expect(world.pasted).toEqual([]);
+    expect(world.told()[0]).toContain('The private session ended');
+  });
+
+  it('pastes nothing when the request is changed in private and the session ends while the window comes forward (c-cor 073628 F1)', async () => {
+    const world = await pc([turn('paste_clipboard', { app: 'notepad' }, 'c1'), last], {
+      // The window comes forward only once the task runs, when the world is there.
+      onActivate: () => {
+        world.privateSession(true);
+        world.queen.manager.amend(world.queen.manager.current()?.id ?? '', 'the other notepad');
+        world.privateSession(false);
+      },
+    });
+    await world.ask();
+    expect(world.pasted).toEqual([]);
+    expect(world.told()[0]).toContain('The private session ended');
+  });
+
+  it('refuses a task that began in a session which ended before its first look at the tools, though another has begun (c-sec 073559 F1)', async () => {
+    const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last]);
+    world.privateSession(true);
+    world.queen.port.start('tidy up what I copied');
+    world.privateSession(false);
+    world.privateSession(true);
+    await world.queen.manager.idle();
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.asked()).toEqual([]);
+    expect(world.told()[0]).toContain('The private session ended');
+  });
+
+  it('refuses a task paused before its first look, then changed in a session that ended before it went on (c-cor 073628 F2)', async () => {
+    const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last]);
+    world.queen.port.start('tidy up what I copied');
+    const id = world.queen.manager.current()?.id ?? '';
+    expect(world.queen.manager.control(id, 'pause')).toBe(true);
+    world.privateSession(true);
+    world.queen.manager.amend(id, 'and be polite');
+    world.privateSession(false);
+    world.privateSession(true);
+    world.queen.manager.control(id, 'resume');
+    await world.queen.manager.idle();
+    expect(world.clipboard.writes).toEqual([]);
     expect(world.told()[0]).toContain('The private session ended');
   });
 
