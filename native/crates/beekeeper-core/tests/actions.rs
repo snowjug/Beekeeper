@@ -1,6 +1,6 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
@@ -98,7 +98,7 @@ fn ask(
     let run = Run {
         context: &context,
         zone_name: "UTC",
-        read_only,
+        read_only: &move || read_only,
         local_only: false,
         platform: fake,
         new_id: &|| "1".to_string(),
@@ -227,6 +227,8 @@ struct Kept {
     turns: Mutex<Vec<Turn>>,
     /// Writes fail.
     full_disk: bool,
+    /// Read-only mode is switched on right after the next request is let through.
+    switched_on: Option<Cell<bool>>,
 }
 
 /// What `assistant:submit` does with the bar's input and the settings of the moment.
@@ -242,6 +244,7 @@ fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
         notes: &kept.notes,
         turns: &kept.turns,
         save: &|| !kept.full_disk,
+        read_only_now: &|| kept.switched_on.as_ref().is_some_and(|on| on.replace(true)),
     };
     submit(
         &json!({ "text": text, "source": "text" }),
@@ -311,6 +314,35 @@ fn a_change_that_is_not_on_the_disk_is_not_called_done() {
     // What changes nothing needs no disk.
     let time = send(&fake, &kept, "what time is it", &json!({}));
     assert_ne!(time["speech"], "I couldn't save that yet.");
+}
+
+#[test]
+fn read_only_switched_on_while_a_change_waits_stops_it() {
+    let fake = Fake::default();
+    let mut kept = Kept::default();
+    let settings = json!({});
+    send(&fake, &kept, "take a note buy milk", &settings);
+    send(&fake, &kept, "set a timer for 10 minutes", &settings);
+    send(&fake, &kept, "delete all my notes", &settings);
+    for text in [
+        "yes",
+        "delete the last note",
+        "take a note eggs",
+        "cancel the timer",
+        "set a timer for 5 minutes",
+        "set an alarm for 7 am",
+        "remind me in 10 minutes to call mom",
+    ] {
+        kept.switched_on = Some(Cell::new(false));
+        let refused = send(&fake, &kept, text, &settings);
+        assert_eq!(
+            refused["cards"][0]["title"], "Read-only mode is on",
+            "{text}"
+        );
+    }
+    let notes = kept.notes.lock().unwrap().list(None, 10);
+    assert_eq!((notes.0[0].text.as_str(), notes.1), ("buy milk", 1));
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
 }
 
 #[test]

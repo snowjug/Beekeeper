@@ -16,6 +16,8 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     let desk = app.state::<Desk>();
     let new_id = || desk.new_id();
     let save = || desk.save();
+    let shell = app.state::<Shell>();
+    let read_only_now = || shell.read_only();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -27,9 +29,10 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
         notes: &desk.notes,
         turns: &desk.turns,
         save: &save,
+        read_only_now: &read_only_now,
     };
     desk.reread();
-    let result = actions::submit(input, &app.state::<Shell>().settings(), &machine);
+    let result = actions::submit(input, &shell.settings(), &machine);
     desk.changed();
     result
 }

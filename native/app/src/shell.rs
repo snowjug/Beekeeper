@@ -93,6 +93,10 @@ impl Shell {
         lock(&self.settings).clone()
     }
 
+    pub fn read_only(&self) -> bool {
+        lock(&self.settings)["guardian"]["readOnly"] == true
+    }
+
     fn replace_settings(&self, settings: Value) -> Value {
         std::mem::replace(&mut *lock(&self.settings), settings)
     }

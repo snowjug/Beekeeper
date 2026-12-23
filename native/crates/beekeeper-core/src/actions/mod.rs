@@ -63,8 +63,9 @@ pub struct Run<'a> {
     pub context: &'a Context<'a>,
     /// The PC's time zone, e.g. "Asia/Kolkata".
     pub zone_name: &'a str,
-    /// Guardian's read-only mode.
-    pub read_only: bool,
+    /// Whether Guardian's read-only mode is on: asked again right before a change, since it may be switched on while the
+    /// request waits.
+    pub read_only: &'a dyn Fn() -> bool,
     /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
     pub local_only: bool,
     pub platform: &'a dyn Platform,
@@ -181,6 +182,11 @@ impl Run<'_> {
         }
     }
 
+    /// Read-only mode may be switched on while a request waits: asked again right before a change.
+    fn refused_now(&self) -> Option<Outcome> {
+        (self.read_only)().then(|| self.read_only_answer())
+    }
+
     fn read_only_answer(&self) -> Outcome {
         Outcome {
             cards: vec![self.status(
@@ -212,6 +218,8 @@ pub struct Machine<'a> {
     pub turns: &'a Mutex<Vec<Turn>>,
     /// Writes what changed of the timers and notes; false when some of it is not on the disk.
     pub save: &'a dyn Fn() -> bool,
+    /// Read-only mode as the settings are now: it may be switched on while a request waits.
+    pub read_only_now: &'a dyn Fn() -> bool,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -235,10 +243,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         turns: &turns,
     };
     let intent = commands::parse(text, &context);
+    let read_only_at_start = settings["guardian"]["readOnly"] == true;
+    let read_only = || read_only_at_start || (machine.read_only_now)();
     let run = Run {
         context: &context,
         zone_name: machine.zone_name,
-        read_only: settings["guardian"]["readOnly"] == true,
+        read_only: &read_only,
         local_only: settings["ai"]["localOnly"] == true,
         platform: machine.platform,
         new_id: machine.new_id,
@@ -329,7 +339,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         return web::fallback(text, run);
     };
     let slots = &intent.slots;
-    if run.read_only && changes(intent.id, slots) {
+    if (run.read_only)() && changes(intent.id, slots) {
         return run.read_only_answer();
     }
     match intent.id {
