@@ -53,8 +53,11 @@ function Name({ text, whole }: { text: string; whole: boolean }) {
   }
   return (
     <span title={text} className="flex min-w-0 flex-1">
-      <span className="truncate">{characters.slice(0, -KEPT_END).join('')}</span>
-      <span className="shrink-0 whitespace-pre">{characters.slice(-KEPT_END).join('')}</span>
+      <span className="min-w-8 truncate">{characters.slice(0, -KEPT_END).join('')}</span>
+      {/* Wide characters (emoji) can make the end wider than the column: it then wraps in it, and never runs over the folder. */}
+      <span className="max-w-[calc(100%-2rem)] shrink-0 wrap-anywhere whitespace-pre-wrap">
+        {characters.slice(-KEPT_END).join('')}
+      </span>
     </span>
   );
 }
