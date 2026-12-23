@@ -139,8 +139,6 @@ export class StudioController implements SessionAccess {
     const hadWindow = this.discard();
     const token = this.generation;
     this.phase = 'capturing';
-    // Before anything of Beekeeper's takes the keyboard: what the picture is of.
-    const front = this.frontWindow();
     const restore = this.hideRequester(stepAside);
     let restored = false;
     const bringBack = (focus: boolean): void => {
@@ -161,12 +159,15 @@ export class StudioController implements SessionAccess {
       // The page loads while the screen is captured.
       if (settings.capture.openStudio) this.deps.windows.ensure();
       if (hadWindow || restore) await sleep(SCREEN_SETTLE_MS);
-      const shot = await this.deps.captureScreen();
+      const [shot, target] = await Promise.all([
+        this.deps.captureScreen(),
+        settings.capture.openStudio ? this.windowUnder(display) : null,
+      ]);
       // Behind the preview when there is one; without a preview the user stays where they were.
       bringBack(!settings.capture.openStudio);
       if (token !== this.generation) return;
 
-      const record = this.newRecord(shot.png, shot, display, source, null, { front });
+      const record = this.newRecord(shot.png, shot, display, source, null, target);
       if (!settings.capture.openStudio) {
         await this.finishWithoutStudio(record, settings);
         if (token === this.generation) this.phase = 'idle';
@@ -184,11 +185,15 @@ export class StudioController implements SessionAccess {
     }
   }
 
-  private frontWindow(): string | null {
+  /** The window that a picture of `display` shows on top: what a scroll capture of it scrolls. */
+  private async windowUnder(display: DisplayInfo): Promise<string | null> {
     try {
-      return this.deps.scrollCapture?.front() ?? null;
+      return (await this.deps.scrollCapture?.under(display)) ?? null;
     } catch (error) {
-      this.deps.logger.warn('The window in front could not be told', failureForLog(error));
+      this.deps.logger.warn(
+        'The window under the screenshot could not be told',
+        failureForLog(error),
+      );
       return null;
     }
   }
@@ -212,7 +217,6 @@ export class StudioController implements SessionAccess {
     source: StudioSource = 'voice',
   ): Promise<void> {
     const token = this.begin();
-    const front = this.frontWindow();
     try {
       if (!isPngPath(shot.path)) throw new StudioError('That screenshot file cannot be opened.');
       const png = await this.deps.fs.readFile(shot.path);
@@ -221,14 +225,11 @@ export class StudioController implements SessionAccess {
       if (token !== this.generation) return;
 
       const settings = this.deps.settings();
-      const record = this.newRecord(
-        png,
-        size,
-        this.deps.platform.cursorDisplay(),
-        source,
-        shot.path,
-        { front },
-      );
+      const display = this.deps.platform.cursorDisplay();
+      // The command took it a moment ago: the screen is still as it shows.
+      const target = settings.capture.openStudio ? await this.windowUnder(display) : null;
+      if (token !== this.generation) return;
+      const record = this.newRecord(png, size, display, source, shot.path, target);
       const copied = this.autoCopy(record, settings);
       // The command that took the screenshot already told the user it was saved.
       if (!settings.capture.openStudio) {
@@ -275,7 +276,8 @@ export class StudioController implements SessionAccess {
     const record = this.require(sessionId);
     const win = this.deps.windows.get();
     const scroll = this.deps.scrollCapture;
-    if (this.phase !== 'open' || !record.scrollable || !scroll || !win) return { ok: false };
+    const target = record.scrollTarget;
+    if (this.phase !== 'open' || !target || !scroll || !win) return { ok: false };
     const token = this.generation;
     const abort = new AbortController();
     this.scrolling = abort;
@@ -285,7 +287,7 @@ export class StudioController implements SessionAccess {
     let outcome: ScrollOutcome;
     try {
       await sleep(SCREEN_SETTLE_MS);
-      outcome = await scroll.run(record.display, abort.signal, record.front);
+      outcome = await scroll.run(record.display, abort.signal, target);
     } catch (error) {
       this.deps.logger.warn('Scroll capture failed', failureForLog(error));
       outcome = { status: 'unavailable' };
@@ -386,8 +388,8 @@ export class StudioController implements SessionAccess {
     display: DisplayInfo,
     source: StudioSource,
     originalPath: string | null,
-    /** For a picture of the screen, which can be scroll-captured. */
-    screen: { front: string | null } | null,
+    /** The window that the picture of the screen shows on top, which can be scroll-captured. */
+    scrollTarget: string | null,
   ): SessionRecord {
     return {
       id: (this.deps.newId ?? randomUUID)(),
@@ -400,8 +402,7 @@ export class StudioController implements SessionAccess {
       display,
       originalPath,
       editedPath: null,
-      scrollable: screen !== null,
-      front: screen?.front ?? null,
+      scrollTarget,
       published: false,
     };
   }
@@ -482,7 +483,7 @@ export class StudioController implements SessionAccess {
       theme: look.theme,
       accent: look.accent,
       appearanceSeq: look.seq,
-      scrollable: record.scrollable && this.deps.scrollCapture !== undefined,
+      scrollable: record.scrollTarget !== null && this.deps.scrollCapture !== undefined,
     };
   }
 

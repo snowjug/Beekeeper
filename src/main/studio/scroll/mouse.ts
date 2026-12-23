@@ -10,13 +10,15 @@ import type { KoffiLike } from '../../system/win32';
 const INPUT_MOUSE = 0;
 const MOUSEEVENTF_WHEEL = 0x0800;
 export const WHEEL_DELTA = 120;
-/** Left, right and middle button, Shift, Ctrl, Alt, both Windows keys and Esc. */
-const HELD_KEYS = [0x01, 0x02, 0x04, 0x10, 0x11, 0x12, 0x5b, 0x5c, 0x1b] as const;
+/** The virtual keys: the mouse buttons and every key of the keyboard. */
+const LAST_KEY = 0xff;
+/** GetAsyncKeyState: down now, or pressed since the last time it was asked. */
+const KEY_PRESSED = 0x8001;
 
 export interface Mouse {
   position(): Point | null;
   move(point: Point): void;
-  /** A button, a modifier key or Esc is down. */
+  /** A key or a mouse button is down now, or was pressed since this was asked last. */
   pressed(): boolean;
   /** Turns the wheel notch by notch (or by a part of one); negative scrolls down. False when Windows did not take all. */
   wheel(notches: number): boolean;
@@ -59,7 +61,14 @@ export function bindMouse(koffi: KoffiLike): Mouse {
       return getCursorPos(point) ? { x: point.readInt32LE(0), y: point.readInt32LE(4) } : null;
     },
     move: ({ x, y }) => void setCursorPos(Math.round(x), Math.round(y)),
-    pressed: () => HELD_KEYS.some((key) => (getAsyncKeyState(key) & 0x8000) !== 0),
+    pressed() {
+      let any = false;
+      // Every key is read, so that what was pressed before is forgotten for all of them.
+      for (let key = 1; key < LAST_KEY; key += 1) {
+        if ((getAsyncKeyState(key) & KEY_PRESSED) !== 0) any = true;
+      }
+      return any;
+    },
     wheel(notches) {
       const inputs = wheelInputs(notches);
       const count = inputs.length / INPUT_SIZE;

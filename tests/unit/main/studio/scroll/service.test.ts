@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { ProbedWindow } from '../../../../../src/main/hive/drive/windows';
-import { wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
+import { bindMouse, wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
 import {
   createScrollCapture,
   pickTarget,
@@ -44,22 +44,22 @@ describe('the window that scroll capture scrolls', () => {
       window('6'),
       window('7', { app: 'explorer.exe', folder: true }),
     ];
-    expect(pickTarget(windows, work, [null, undefined])?.window.id).toBe('6');
-    expect(pickTarget(windows, work, ['7'])?.window.id).toBe('7');
-    // The one in front when the picture was taken comes before the one in front now.
-    expect(pickTarget(windows, work, ['7', '6'])?.window.id).toBe('7');
+    expect(pickTarget(windows, work, undefined)?.window.id).toBe('6');
+    expect(pickTarget(windows, work, '7')?.window.id).toBe('7');
     // The one in front may be always on top: the user keeps it there to read it.
-    expect(pickTarget(windows, work, ['3'])?.window.id).toBe('3');
+    expect(pickTarget(windows, work, '3')?.window.id).toBe('3');
+    // One of Beekeeper's in front (the bar) leaves the topmost one that the picture shows.
+    expect(pickTarget(windows, work, '1')?.window.id).toBe('6');
   });
 
   it('is scrolled only where it is on this display', () => {
     const half = window('1', { bounds: { x: -100, y: 400, width: 500, height: 500 } });
     const other = window('2', { bounds: { x: 900, y: 0, width: 500, height: 500 } });
-    expect(pickTarget([other, half], work, ['2'])).toEqual({
+    expect(pickTarget([other, half], work, '2')).toEqual({
       window: half,
       area: { x: 0, y: 400, width: 400, height: 200 },
     });
-    expect(pickTarget([other], work, [])).toBeNull();
+    expect(pickTarget([other], work, undefined)).toBeNull();
   });
 });
 
@@ -130,11 +130,8 @@ function fakePc(over: Partial<ScrollCaptureDeps> = {}, rows = 1000, perNotch = 4
   return { deps, state, calls, frames, stop, target, escape: () => pressEscape?.() };
 }
 
-const run = (
-  deps: ScrollCaptureDeps,
-  signal = new AbortController().signal,
-  front: string | null = null,
-) => createScrollCapture(deps).run(DISPLAY, signal, front);
+const run = (deps: ScrollCaptureDeps, signal = new AbortController().signal) =>
+  createScrollCapture(deps).run(DISPLAY, signal, '1');
 
 describe('scroll capture on this PC', () => {
   it('brings the window to the front, keeps its own overlays out, and gives the whole page', async () => {
@@ -157,13 +154,29 @@ describe('scroll capture on this PC', () => {
     ]);
   });
 
-  it('scrolls the window that was in front when the picture was taken', async () => {
+  it('scrolls the window of the picture, and never another one that has its place', async () => {
     const pc = fakePc();
     const newer = window('2', { bounds: { x: 400, y: 20, width: 300, height: 300 } });
     pc.state.list = [newer, pc.target];
     pc.deps.windows.foreground = () => Promise.resolve(newer);
-    await expect(run(pc.deps, undefined, '1')).resolves.toMatchObject({ status: 'ok' });
+    await expect(run(pc.deps)).resolves.toMatchObject({ status: 'ok' });
     expect(pc.calls).toContain('activate 1');
+
+    // It was closed since: the one in front now is not scrolled in its place.
+    const gone = fakePc();
+    gone.state.list = [newer];
+    gone.deps.windows.foreground = () => Promise.resolve(newer);
+    await expect(run(gone.deps)).resolves.toEqual({ status: 'nothing' });
+    expect(gone.state.turns).toBe(0);
+  });
+
+  it('tells which window a picture shows on top', async () => {
+    const pc = fakePc();
+    pc.state.list = [window('9', { own: true }), pc.target];
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBe('1');
+    pc.state.list = [];
+    pc.deps.windows.foreground = () => Promise.resolve(null);
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
   });
 
   it('touches no program that Guardian keeps it from, nor one that it cannot tell', async () => {
@@ -233,6 +246,26 @@ describe('scroll capture on this PC', () => {
     };
     await expect(run(pc.deps, abort.signal)).resolves.toEqual({ status: 'nothing' });
     expect(pc.state.turns).toBe(0);
+  });
+
+  it('takes every key for a sign of the user, also one pressed and let go since it looked last', () => {
+    const states = new Map<number, number>();
+    const mouse = bindMouse({
+      load: () => ({
+        func: (definition: string) =>
+          definition.includes('GetAsyncKeyState') ? (key: number) => states.get(key) ?? 0 : () => 1,
+      }),
+    });
+    expect(mouse.pressed()).toBe(false);
+    for (const [key, state] of [
+      [0x41, 0x8000],
+      [0x20, 0x0001],
+      [0x28, -0x8000],
+    ] as const) {
+      states.clear();
+      states.set(key, state);
+      expect(mouse.pressed()).toBe(true);
+    }
   });
 
   it('turns the wheel a notch at a time or by a part of one, down being negative', () => {
