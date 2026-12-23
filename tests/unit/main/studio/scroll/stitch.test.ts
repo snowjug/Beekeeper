@@ -46,7 +46,16 @@ const footer = render(
 const side = render(
   VIEW.side,
   VIEW.height,
-  `<rect width="100%" height="100%" fill="#e5e7eb"/>${['Home', 'Reports', 'Team', 'Billing', 'Help']
+  `<rect width="100%" height="100%" fill="#e5e7eb"/>${[
+    'Home',
+    'Reports',
+    'Team',
+    'Billing',
+    'Help',
+    'Alerts',
+    'Files',
+    'Calls',
+  ]
     .map((word, at) => text(16, 40 + at * 36, word))
     .join('')}`,
 );
@@ -191,13 +200,45 @@ describe('the long picture', () => {
       ),
     ).toBe(true);
     const sideBackground = rows(side, VIEW.height - 1, VIEW.height);
-    for (const y of [VIEW.height, 700, result.height - VIEW.height]) {
+    // Below the first screen, the side bar's words are not there again.
+    for (let y = VIEW.height; y < result.height; y += 1) {
       expect(rows(result, y, y + 1, 0, VIEW.side).equals(sideBackground)).toBe(true);
     }
-    // The scroll bar is drawn once too: below the first screen there is no thumb.
-    for (const y of [VIEW.height + 10, result.height - 1]) {
+    // The scroll bar is drawn once too: below its thumb of the first screen, there is none.
+    for (let y = 60; y < result.height; y += 1) {
       expect(result.data[(y * WIDTH + WIDTH - 2) * 4]).toBeGreaterThan(0xd0);
     }
+  });
+
+  it('keeps the end of a longer line that first comes into view beside a side bar', () => {
+    // Short lines but one, far wider than the others: with a step of 170 rows it is added from rows below the overlap
+    // that the side bar is found in.
+    const long = render(
+      WIDTH - VIEW.side - VIEW.bar,
+      60 * LINE,
+      Array.from({ length: 60 }, (_, at) =>
+        text(
+          12,
+          at * LINE + 17,
+          at === 20
+            ? `Line 021 of the report, part 7, and then words that reach far past every other line`
+            : `Line ${String(at + 1).padStart(3, '0')} of the report, part ${at % 10}`,
+        ),
+      ).join(''),
+    );
+    const view = (at: number): Frame => {
+      const frame = screenshot(at, { side: true, bar: true });
+      put(frame, long, VIEW.side, 0, at, VIEW.height);
+      return frame;
+    };
+    const stitcher = new Stitcher(view(0));
+    for (const at of [170, 340, 510]) expect(stitcher.add(view(at), 170).status).toBe('moved');
+    const result = stitcher.result();
+    expect(
+      rows(result, 0, result.height, VIEW.side, VIEW.side + long.width).equals(
+        rows(long, 0, result.height),
+      ),
+    ).toBe(true);
   });
 
   it('does not copy a footer that appears later into the middle', () => {

@@ -64,6 +64,7 @@ const voice = createVoiceSystem({
   bridge,
   submit: (text, superseded) => controller.submit(text, 'voice', superseded),
   answer: (taskId, questionId, text) => controller.answerTask(taskId, questionId, text),
+  dismiss: () => controller.dismissUnheard(),
   // What a voice over an answer is told from the answer by (off unless Interrupt by talking is on, and then for a conversation only).
   barge: createBargeSupport(),
   live: liveConversation,

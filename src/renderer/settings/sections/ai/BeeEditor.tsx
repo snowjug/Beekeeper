@@ -235,13 +235,10 @@ export function BeeEditor({ bee, bees, onSave, onClose }: BeeEditorProps) {
     >
       <SettingsGroup
         title={bee === null ? 'New bee' : `Change ${bee.name}`}
-        footer="Nothing is saved until you press Save. What the bee may do is made from the tools that you choose, and Guardian looks at each of its steps."
+        footer="Nothing is saved until you press Save."
+        more="What the bee may do is made from the tools that you choose, and Guardian looks at each of its steps."
       >
-        <SettingRow
-          stacked
-          label="Name"
-          description="2 to 24 letters, digits, spaces or hyphens. The task card shows it as “Name (custom bee)”."
-        >
+        <SettingRow stacked label="Name" description="2 to 24 letters, digits, spaces or hyphens.">
           <InRow>
             {(row) => (
               <input
@@ -268,7 +265,7 @@ export function BeeEditor({ bee, bees, onSave, onClose }: BeeEditorProps) {
         <SettingRow
           stacked
           label="What it is for"
-          description="One line. The Queen reads it to choose which bee gets a part of a task."
+          description="The Queen reads this to pick the bee."
         >
           <InRow>
             {(row) => (
@@ -295,7 +292,8 @@ export function BeeEditor({ bee, bees, onSave, onClose }: BeeEditorProps) {
         <SettingRow
           stacked
           label="Instructions (optional)"
-          description="In your own words. They can only narrow what the bee does: the rules that every bee has come first, and the bee has only the tools that you choose below. Do not write a password or a key here: the words go to the language model."
+          description="Do not write a password or a key here."
+          more="In your own words. They can only narrow what the bee does: the rules that every bee has come first, and the bee has only the tools that you choose below. Do not write a password or a key here: the words go to the language model."
         >
           <InRow>
             {(row) => (
@@ -335,7 +333,8 @@ export function BeeEditor({ bee, bees, onSave, onClose }: BeeEditorProps) {
         <SettingRow
           stacked
           label="Tools"
-          description="The bee has these tools and no other. A bee that reads this PC cannot also use the internet, your browser or your mail app."
+          description="The bee has these tools and no other. A bee that reads this PC cannot also use the internet."
+          more="The bee has these tools and no other. A bee that reads this PC cannot also use the internet, your browser or your mail app."
         >
           <InRow>
             {(row) => (
@@ -372,10 +371,7 @@ export function BeeEditor({ bee, bees, onSave, onClose }: BeeEditorProps) {
             </p>
           ) : null}
         </SettingRow>
-        <SettingRow
-          label="Most steps"
-          description="How many steps the bee may take for one part of a task."
-        >
+        <SettingRow label="Most steps" description="For one part of a task.">
           <SelectField
             label="Most steps for one part of a task"
             value={String(draft.maxSteps)}

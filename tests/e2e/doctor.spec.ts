@@ -293,8 +293,8 @@ test.describe('the PC doctor page', () => {
     } finally {
       await launched.close();
       model.close();
-      // The report is the test's own: nothing else in the folder is touched.
-      if (written !== undefined) rmSync(written, { force: true });
+      // The report is the test's own: nothing else in the folder is touched. Antivirus may hold a new file for a moment.
+      if (written !== undefined) rmSync(written, { force: true, maxRetries: 5, retryDelay: 100 });
       rmSync(home, { recursive: true, force: true });
     }
   });

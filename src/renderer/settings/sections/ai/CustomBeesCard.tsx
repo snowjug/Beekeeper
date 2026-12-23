@@ -105,11 +105,15 @@ export function CustomBeesCard() {
 
   return (
     <>
-      <SettingsGroup title="Your own bees" footer={FOOTER}>
+      <SettingsGroup
+        title="Your own bees"
+        footer="Guardian checks every step a bee takes."
+        more={FOOTER}
+      >
         {bees.length === 0 ? (
           <SettingRow
             label="No bees of your own yet"
-            description="A bee of your own is a helper that you describe in your own words and give a few tools. The Queen hands it the parts of a task that fit what it is for."
+            description="A helper you describe and give a few tools."
           />
         ) : null}
         {bees.map((bee) => (

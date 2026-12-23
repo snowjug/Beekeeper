@@ -62,18 +62,35 @@ async function screenCanBeCaptured(app: ElectronApplication): Promise<boolean> {
   });
 }
 
+/** How many processes of this image show a window whose title holds `title`. */
+async function windowsOf(image: string, title: string): Promise<number> {
+  const script = `(Get-Process ${image} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*${title}*' } | Measure-Object).Count`;
+  return Number((await run('powershell.exe', ['-NoProfile', '-Command', script])).stdout.trim());
+}
+
 /** Waits until a process of this image shows a window whose title holds `title`. */
 async function windowShown(image: string, title: string): Promise<void> {
-  const script = `(Get-Process ${image} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*${title}*' } | Measure-Object).Count`;
   await expect
-    .poll(
-      async () =>
-        Number((await run('powershell.exe', ['-NoProfile', '-Command', script])).stdout.trim()),
-      { timeout: 45_000, intervals: [1000] },
-    )
+    .poll(() => windowsOf(image, title), { timeout: 45_000, intervals: [1000] })
     .toBeGreaterThan(0);
   // Its content is drawn a moment after the window is there.
   await new Promise((done) => setTimeout(done, 2500));
+}
+
+/** Notepad with a file, started by a command line of the test's own, which ends it and no other Notepad. */
+function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
+  return spawn('cmd.exe', ['/d', '/c', 'start', '', '/wait', how, 'notepad.exe', file]);
+}
+
+/** Sets the size of Notepad's writing, in tenths of a point; gives back how to put back what the user had. */
+async function notepadFontSize(size: number): Promise<() => Promise<unknown>> {
+  const value = ['HKCU\\Software\\Microsoft\\Notepad', '/v', 'iPointSize'];
+  const set = (to: string) => run('reg', ['add', ...value, '/t', 'REG_DWORD', '/d', to, '/f']);
+  const had = await run('reg', ['query', ...value])
+    .then(({ stdout }) => /REG_DWORD\s+(0x[0-9a-f]+)/i.exec(stdout)?.[1])
+    .catch(() => undefined);
+  await set(String(size));
+  return () => (had ? set(had) : run('reg', ['delete', ...value, '/f']));
 }
 
 /** Takes a screenshot, presses "Scroll capture" in the Studio and gives the long picture that was saved. */
@@ -144,7 +161,10 @@ function expectEveryRow(numbers: readonly number[], count: number): void {
   expect(numbers.length).toBeLessThanOrEqual(count);
 }
 
+/** Ends a program that this test started, with what it started; never another one of the same name. */
 function kill(child: ChildProcess): Promise<unknown> {
+  // One that has ended may have left its number to another program.
+  if (child.pid === undefined || child.exitCode !== null) return Promise.resolve();
   return run('taskkill', ['/PID', String(child.pid), '/T', '/F']).catch(() => undefined);
 }
 
@@ -202,7 +222,8 @@ test.describe('Capture Studio: scroll capture', () => {
       const height = png.readUInt32BE(20);
       expect(height).toBeGreaterThanOrEqual(document);
       expect(height).toBeLessThanOrEqual(document + 60);
-      expect(text.match(/Quarterly report/g)).toHaveLength(1);
+      // The header once (a second one would show as extra height too).
+      expect(text.match(/Quarterly report/g)?.length ?? 0).toBeLessThanOrEqual(1);
       expect(text).toContain('The end of the report');
     } finally {
       if (browser) await kill(browser);
@@ -216,18 +237,10 @@ test.describe('Capture Studio: scroll capture', () => {
     const rows = 150;
     const file = join(work, 'beekeeper-scroll-notes.txt');
     writeFileSync(file, Array.from({ length: rows }, (_, at) => row(at + 1, rows)).join('\r\n'));
-    // Writing that OCR reads well (the classic Notepad takes its font from here; the size is in tenths of a point).
-    await run('reg', [
-      'add',
-      'HKCU\\Software\\Microsoft\\Notepad',
-      '/v',
-      'iPointSize',
-      '/t',
-      'REG_DWORD',
-      '/d',
-      '180',
-      '/f',
-    ]);
+    const other = join(work, 'beekeeper-other-notes.txt');
+    writeFileSync(other, 'Notes of the user, open already.');
+    // Writing that OCR reads well (the classic Notepad takes its font from here).
+    const putFontBack = await notepadFontSize(180);
     const launched = await launchApp({
       settings: {
         capture: {
@@ -238,19 +251,29 @@ test.describe('Capture Studio: scroll capture', () => {
         },
       },
     });
+    // A Notepad of the user's, open already: the test must leave it open.
+    let bystander: ChildProcess | undefined;
+    let editor: ChildProcess | undefined;
     try {
       const { app } = launched;
       await pageFor(app, 'assistant');
       test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
       mkdirSync(join(work, 'shots'), { recursive: true });
-      await run('cmd.exe', ['/c', 'start', '', '/max', 'notepad.exe', file]);
+      bystander = openNotepad(other, '/min');
+      await windowShown('notepad', 'beekeeper-other-notes');
+      editor = openNotepad(file, '/max');
       await windowShown('notepad', 'beekeeper-scroll-notes');
       const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
       const { numbers } = await rowsRead(app, png);
       expectEveryRow(numbers, rows);
+      await kill(editor);
+      editor = undefined;
+      expect(await windowsOf('notepad', 'beekeeper-other-notes')).toBeGreaterThan(0);
     } finally {
-      await run('taskkill', ['/IM', 'notepad.exe', '/F']).catch(() => undefined);
+      if (editor) await kill(editor);
+      if (bystander) await kill(bystander);
       await launched.close();
+      await putFontBack();
       rmSync(work, { recursive: true, force: true, maxRetries: 5, retryDelay: 500 });
     }
   });

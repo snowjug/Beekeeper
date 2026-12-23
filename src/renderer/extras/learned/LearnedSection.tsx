@@ -34,7 +34,7 @@ function LearnedList() {
       className="bk-glass-card flex flex-col gap-3 rounded-card px-4 py-3"
     >
       <p className="text-[13px] leading-5 text-fg-muted">
-        Learning is off. Nothing is learned, and this page does not read what was kept either.
+        Learning is off, and this page does not read what was kept.
       </p>
       <div>
         <Button size="sm" onClick={() => setLooking(true)}>
@@ -58,14 +58,16 @@ export function LearnedSection() {
       <SettingsGroup>
         <ToggleRow
           label="Learn from how I use Beekeeper"
-          description={`Beekeeper keeps a short record of how each task ended (the kinds of work, the steps, whether it worked and how long it took), counts how often you open each app, which app you pick when it asks which one you meant and which of your folders hold the files that it opens for you. Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you used more than ${EXPIRE_DAYS} days before the latest thing that it counted, and it lists what it did. It never keeps what you asked or what anything said, and none of it leaves this PC.`}
+          description="How tasks went and what you open. Stays on this PC."
+          more={`Beekeeper keeps a short record of how each task ended (the kinds of work, the steps, whether it worked and how long it took), counts how often you open each app, which app you pick when it asks which one you meant and which of your folders hold the files that it opens for you. Once a day it folds the records of old tasks into totals for their month and forgets the counts of apps and folders that you used more than ${EXPIRE_DAYS} days before the latest thing that it counted, and it lists what it did. It never keeps what you asked or what anything said, and none of it leaves this PC.`}
           checked={memory.learn}
           onChange={learn.change}
           below={learn.notice}
         />
         <ToggleRow
           label="Suggest things based on what Beekeeper learned"
-          description="Now and then, when the bar is open and you are not doing anything, Beekeeper says that it noticed something about how you open apps, and where you decide what to do with it. It says nothing of what it noticed (no app, no word, no number), keeps no word of it and changes nothing by itself. It comes at most once a day, never while a task runs, in a private session or in read-only mode, and not at all while learning is off."
+          description="At most one hint a day."
+          more="Now and then, when the bar is open and you are not doing anything, Beekeeper says that it noticed something about how you open apps, and where you decide what to do with it. It says nothing of what it noticed (no app, no word, no number), keeps no word of it and changes nothing by itself. It comes at most once a day, never while a task runs, in a private session or in read-only mode, and not at all while learning is off."
           checked={memory.suggestions}
           onChange={suggest.change}
           below={suggest.notice}

@@ -8,8 +8,8 @@ import type { Frame } from './stitch';
 import { Stitcher, wordsOf } from './stitch';
 
 export interface ScrollPorts {
-  /** Where the window that is scrolled is drawn now, or null when another window lies over the point. */
-  onTop(point: Point): Promise<boolean>;
+  /** Whether the wheel at this point reaches the window that is scrolled: it is under the point and in front. */
+  reaches(point: Point): Promise<boolean>;
   /** A picture of the area, with what may not be taken blacked out. */
   grab(area: PixelRect): Promise<Frame>;
   cursor(): Point | null;
@@ -82,6 +82,12 @@ export async function scrollAndStitch(
     y: area.y + Math.round(area.height / 2),
   };
   const origin = ports.cursor();
+  /** Where the pointer was put last: only while it is there is it given back to where the user had it. */
+  let placed = park;
+  const place = (point: Point): void => {
+    ports.moveCursor(point);
+    placed = point;
+  };
   const stopped = (): boolean => signal.aborted;
   /** The user took the mouse or a key: the pointer is left where they have it. */
   let takenOver = false;
@@ -95,7 +101,8 @@ export async function scrollAndStitch(
   const rest = async (): Promise<Frame> => {
     await ports.sleep(SETTLE.first);
     let previous = await ports.grab(area);
-    for (let tries = 0; tries < SETTLE.tries && !stopped(); tries += 1) {
+    // The keys are looked at between pictures too, so that a short press is not missed.
+    for (let tries = 0; tries < SETTLE.tries && !stopped() && !userActs(); tries += 1) {
       await ports.sleep(SETTLE.between);
       const next = await ports.grab(area);
       if (settled(previous, next)) return next;
@@ -108,10 +115,17 @@ export async function scrollAndStitch(
   const turn = async (notches: number): Promise<'sent' | 'stopped' | 'mouse' | 'covered'> => {
     if (stopped()) return 'stopped';
     if (userActs()) return 'mouse';
-    ports.moveCursor(wheelAt);
+    const reaches = await ports.reaches(wheelAt);
+    // Looking took a moment: the user may have acted meanwhile.
+    if (stopped()) return 'stopped';
+    if (userActs()) return 'mouse';
+    if (!reaches) return 'covered';
+    place(wheelAt);
     const at = ports.cursor();
+    // Where the pointer cannot be told, nor can what the wheel would reach.
+    if (!at) return 'covered';
     // Someone else holds the mouse: the wheel would go to whatever is under it.
-    if (at && distance(at, wheelAt) > 2) {
+    if (distance(at, wheelAt) > 2) {
       takenOver = true;
       return 'mouse';
     }
@@ -119,7 +133,7 @@ export async function scrollAndStitch(
     await ports.sleep(20);
     const after = ports.cursor();
     if (after && distance(after, wheelAt) > 2) takenOver = true;
-    else ports.moveCursor(park);
+    else place(park);
     return 'sent';
   };
 
@@ -133,21 +147,11 @@ export async function scrollAndStitch(
   let still = 0;
   let recoveries = 0;
   try {
-    ports.moveCursor(park);
+    // What was pressed before (the button that started this) does not count.
+    ports.pressed();
+    place(park);
     stitcher = new Stitcher(await rest());
     for (let step = 0; step < SCROLL_LIMITS.steps; step += 1) {
-      if (stopped()) {
-        end = 'stopped';
-        break;
-      }
-      if (userActs()) {
-        end = 'mouse';
-        break;
-      }
-      if (!(await ports.onTop(wheelAt))) {
-        end = 'covered';
-        break;
-      }
       const sent = await turn(-notches);
       if (sent !== 'sent') {
         end = sent;
@@ -190,7 +194,8 @@ export async function scrollAndStitch(
       }
     }
   } finally {
-    if (origin && !takenOver) ports.moveCursor(origin);
+    const now = ports.cursor();
+    if (origin && !takenOver && now && distance(now, placed) <= 2) ports.moveCursor(origin);
   }
   return { frame: stitcher.result(maxHeight), scrolled, end };
 }

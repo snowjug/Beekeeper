@@ -58,7 +58,8 @@ export function ProjectFolderRows() {
     <>
       <ToggleRow
         label="Let tasks read a project folder"
-        description={`A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). ${changes} Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click.`}
+        description="One folder that you choose."
+        more={`A task may list, read and search the files of one folder that you choose, such as a code project: the Developer Bee does it while the bees help, the Queen herself when they are off. It needs the same permission as any look at your files (by default you are asked once for each task). ${changes} Files whose names say that they hold passwords or keys, installed and built files, version-control folders and links are not read, and with “Hide passwords and card numbers from tasks” on in Guardian those found inside a file are hidden. What is read goes to the language models that plan the task, their fallbacks too: with a model in the cloud it leaves this PC, and “Keep questions on this PC” keeps it here. Once a task has read the folder, every change needs your click.`}
         checked={ai.agentDeveloper}
         onChange={reading.change}
         below={
@@ -112,7 +113,8 @@ export function ProjectFolderRows() {
       {(ai.agentDeveloper && folder !== '') || edits.notice ? (
         <ToggleRow
           label="Let tasks change files of that folder"
-          description="A task may replace whole lines of a file of the folder, or make a new one, after you confirmed it in a window of Windows that shows every line that is taken out or put in. Files whose names say that they hold passwords or keys, links and version-control folders are never written. The Queen makes the change; the Developer Bee only says what it would be."
+          description="Each change needs your click."
+          more="A task may replace whole lines of a file of the folder, or make a new one, after you confirmed it in a window of Windows that shows every line that is taken out or put in. Files whose names say that they hold passwords or keys, links and version-control folders are never written. The Queen makes the change; the Developer Bee only says what it would be."
           checked={ai.agentDeveloperEdits}
           onChange={edits.change}
           below={edits.notice}
@@ -121,7 +123,8 @@ export function ProjectFolderRows() {
       {(ai.agentDeveloper && folder !== '') || testing.notice ? (
         <SettingRow
           label="Test command"
-          description="What runs the tests of the folder, such as npm test or python -m pytest. A task may then ask to run it: Beekeeper shows it in a window of Windows and, only when you allow it, runs it in the folder as you would in a terminal. It runs the code of the project with your rights, so allow it only for code that you trust. Variables whose names say that they hold keys, tokens or passwords, or whose values carry a password, are not given to it, and the models read what it writes, as they read a file. Empty: nothing is run."
+          description="For example npm test. It runs only when you allow it."
+          more="What runs the tests of the folder, such as npm test or python -m pytest. A task may then ask to run it: Beekeeper shows it in a window of Windows and, only when you allow it, runs it in the folder as you would in a terminal. It runs the code of the project with your rights, so allow it only for code that you trust. Variables whose names say that they hold keys, tokens or passwords, or whose values carry a password, are not given to it, and the models read what it writes, as they read a file. Empty: nothing is run."
           below={testing.notice}
         >
           <TextField

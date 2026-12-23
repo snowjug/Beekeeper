@@ -15,7 +15,8 @@ export const UWP_RETRY_MS = 30_000;
 
 const MAX_SCAN_DEPTH = 6;
 const MAX_SHORTCUTS_PER_ROOT = 4000;
-const UWP_LIST_TIMEOUT_MS = 30_000;
+/** How long Windows is given to list the packaged apps. */
+export const UWP_LIST_TIMEOUT_MS = 30_000;
 /** AppUserModelIDs ("Microsoft.WindowsCalculator_8wekyb3d8bbwe!App", "Chrome"); paths and GUID folders are rejected. */
 const APP_USER_MODEL_ID = /^[A-Za-z0-9][A-Za-z0-9._-]*(?:![A-Za-z0-9._-]+)?$/;
 const NOISE_NAME =

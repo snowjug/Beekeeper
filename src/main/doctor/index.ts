@@ -13,7 +13,7 @@ import type { ToolFamily } from '../hive/tools/family';
 import type { DrivePort } from '../system/drives';
 import { defaultExecFile, getEnv, resolveSystemPaths, type ExecFileFn } from '../system/exec';
 import { createPowerShellRunner, type PowerShellRunner } from '../system/powershell';
-import { createCollectors } from './collectors';
+import { createCollectors, DOCUMENTS_TIMEOUT_MS } from './collectors';
 import { createFixPorts } from './fixes';
 import { createProgramPolicy } from './policy';
 import { parseDocuments } from './replies';
@@ -101,13 +101,16 @@ function cacheDirOf(env: NodeJS.ProcessEnv): string | undefined {
     : win32.join(localAppData, 'Beekeeper', 'cache');
 }
 
-/** The user's Documents folder as Windows has it now, or null when it cannot be told. A check waits for this, so it is given up soon, and with the check's stop. */
+/** The user's Documents folder as Windows has it now, or null when it cannot be told. A check waits for this beside its readings, and it is stopped with the check. */
 async function documentsNow(
   runner: PowerShellRunner,
   signal: AbortSignal | undefined,
 ): Promise<string | null> {
   try {
-    const options = { timeoutMs: 5_000, ...(signal === undefined ? {} : { signal }) };
+    const options = {
+      timeoutMs: DOCUMENTS_TIMEOUT_MS,
+      ...(signal === undefined ? {} : { signal }),
+    };
     return parseDocuments(await runner.run('doctor-documents', {}, options));
   } catch {
     return null;

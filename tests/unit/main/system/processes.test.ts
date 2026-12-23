@@ -139,8 +139,11 @@ describe('matchProcesses', () => {
       'documents',
       'my documents',
       'downlods folder',
+      'music',
+      'videos',
     ]) {
-      const result = matchProcesses(query, open, SELF);
+      const windows = [...open, win('explorer', 'Music', 900), win('explorer', 'Videos', 900)];
+      const result = matchProcesses(query, windows, SELF);
       expect(result.matches, query).toEqual([]);
       expect(result.protectedName, query).toBe('explorer');
     }

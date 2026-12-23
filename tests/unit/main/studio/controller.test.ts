@@ -732,7 +732,7 @@ describe('scroll capture', () => {
       signal: undefined as AbortSignal | undefined,
       finish: (_outcome: ScrollOutcome): void => undefined,
     };
-    const run = vi.fn((_display: unknown, signal: AbortSignal, _front: string | null) => {
+    const run = vi.fn((_display: unknown, signal: AbortSignal, _target: string) => {
       call.signal = signal;
       return new Promise<ScrollOutcome>((resolve) => {
         call.finish = resolve;
@@ -742,7 +742,10 @@ describe('scroll capture', () => {
     return { call, run };
   }
 
-  const scrolls = (run: ScrollCapture['run']): ScrollCapture => ({ front: () => '7', run });
+  const scrolls = (run: ScrollCapture['run']): ScrollCapture => ({
+    under: () => Promise.resolve('7'),
+    run,
+  });
 
   async function open(controller: StudioController): Promise<void> {
     await controller.capture('hotkey');
@@ -757,6 +760,20 @@ describe('scroll capture', () => {
     await expect(controller.scrollCapture('session-2')).resolves.toEqual({ ok: false });
   });
 
+  it('is offered only where a window is under the picture, also one of a file', async () => {
+    const under = vi.fn(() => Promise.resolve<string | null>(null));
+    const run = vi.fn<ScrollCapture['run']>();
+    const { controller, windows, fs } = setup(studioSettings(), { under, run });
+    await open(controller);
+    under.mockResolvedValueOnce('3');
+    fs.files.set('c:\\shots\\taken.png', SHOT);
+    await controller.openFile({ path: 'C:\\shots\\taken.png', width: 1920, height: 1080 });
+    expect(windows.sessions.map((session) => session.scrollable)).toEqual([false, true]);
+    expect(under).toHaveBeenCalledTimes(2);
+    await expect(controller.scrollCapture('session-1')).rejects.toThrow('no longer open');
+    expect(run).not.toHaveBeenCalled();
+  });
+
   it('scrolls with the preview out of the way and opens the long picture, saved and copied', async () => {
     const { call, run } = pending();
     const { controller, windows, platform, captures, fs } = setup(
@@ -765,9 +782,11 @@ describe('scroll capture', () => {
     );
     await open(controller);
     const scrolling = controller.scrollCapture('session-1');
+    // At once, so that an emergency stop right after the request reaches it.
+    expect(run).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
     expect(windows.window?.visible).toBe(false);
-    // With the window that was in front when the picture was taken.
+    // The window that the picture shows on top, and no other.
     expect(run).toHaveBeenCalledWith(DISPLAY, expect.any(AbortSignal), '7');
     call.finish(long);
     await vi.advanceTimersByTimeAsync(10);

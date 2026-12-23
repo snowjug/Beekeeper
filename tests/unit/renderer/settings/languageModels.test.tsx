@@ -58,6 +58,20 @@ const withProviders =
   };
 
 describe('Language models: adding', () => {
+  // c-docs e18f05a..373a55d F3: an Azure deployment answers too, and is not in this list.
+  it('does not say that other questions go to the web search while Azure may answer them', async () => {
+    const { h } = await mount((view) => {
+      view.ai.openAiEndpoint = 'https://mine.openai.azure.com';
+      view.ai.openAiDeployment = 'gpt-4o-mini';
+      view.secrets.openAiKey = HINT;
+    });
+    const models = group('Language models');
+    expect(
+      within(models).getByText('Without Azure, other questions are searched on the web.'),
+    ).toBeInTheDocument();
+    h.stop();
+  });
+
   it('starts with no models and the controls to add one', async () => {
     const { h } = await mount();
     const models = group('Language models');
