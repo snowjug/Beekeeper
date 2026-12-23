@@ -2651,6 +2651,11 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the user\'s file \\\'payroll.txt TypeError: x',
     'how do I still read the file at C:\\ProgramData\\Acme\\payroll',
     'how do I often open the file at C:\\Windows\\System32\\config\\sam',
+    // c-adv 231221: any number of words before the path in a comment, and a quoted name that starts with a space, whatever its words.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the very important payroll file \\\'payroll.txt TypeError: x',
+    'read "\\ x"',
+    'read "\\ the payroll"',
+    'read \u201c/ in the box\u201d',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

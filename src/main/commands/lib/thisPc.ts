@@ -486,8 +486,8 @@ const REGEX_ESCAPE = String.raw`(?:\\{1,2}(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a
 const DEVICE = String.raw`\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])`;
 /** What a name at a root starts with: any character of a name, or a space and a word of two letters that is no talk of the slash ("\ in Linux"), or a space and a file's name. */
 const NAMED_AFTER = String.raw`[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character|operators?|sign|division)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b`;
-/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
-const ROOT_FILE = String.raw`(?:\\(?=${NAMED_AFTER})|(?!${DEVICE})\/(?=${NAMED_AFTER}))`;
+/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". One in quotes is a name whatever its words ("\ the payroll"). */
+const ROOT_FILE = String.raw`(?:\\(?=${NAMED_AFTER})|(?!${DEVICE})\/(?=${NAMED_AFTER})|(?<=["'\u2018\u201c])[\\/](?=\x20+[^\s"'\u2019\u201d]))`;
 /** A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root. */
 const ANY_PATH = String.raw`(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /** Where a request starts: at the start, after a sentence or a part of one, or after words that lead on to what is asked ("and read …", "i need to copy …", not "how to …"). */
