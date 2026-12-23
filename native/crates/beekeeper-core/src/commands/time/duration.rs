@@ -172,17 +172,37 @@ pub struct DurationMatch {
     pub end: usize,
 }
 
-/// Whether a length of time starts in the middle of one that was not understood: a number with a word that is no unit,
-/// then "and" ("5 minuses and 30 seconds"), stands before it.
+/// Words that may stand between two parts of one length, as it is said.
+const BETWEEN_PARTS: [&str; 6] = ["and", "uh", "um", "er", "erm", "hmm"];
+
+/// A unit that was heard a letter or two off ("minuses", "secants"): the number before it began a length that was not
+/// understood.
+fn near_unit(word: &str) -> bool {
+    if word.encode_utf16().count() < 4 || unit_ms(word).is_some() {
+        return false;
+    }
+    FUZZY_UNITS.iter().any(|(name, _)| {
+        let distance = levenshtein(word, name, 2);
+        distance <= 1 || (distance == 2 && word.chars().next() == name.chars().next())
+    })
+}
+
+/// Whether a length of time starts in the middle of one that was not understood ("5 minuses 30 seconds", "5 minuses uh
+/// and 30 seconds"): a number with a unit that was heard off stands just before it.
 fn cut_short(words: &[String], index: usize) -> bool {
-    let (Some(before), Some(word)) = (index.checked_sub(3), index.checked_sub(2)) else {
+    let Some(mut at) = index.checked_sub(1) else {
         return false;
     };
-    word_at(words, index - 1) == "and"
-        && !matches!(word_at(words, word), "am" | "pm")
-        && unit_ms(word_at(words, word)).is_none()
-        && number_at(words, word).is_none()
-        && number_at(words, before).is_some()
+    while BETWEEN_PARTS.contains(&word_at(words, at)) {
+        let Some(before) = at.checked_sub(1) else {
+            return false;
+        };
+        at = before;
+    }
+    near_unit(word_at(words, at))
+        && at
+            .checked_sub(1)
+            .is_some_and(|before| number_at(words, before).is_some())
 }
 
 /// The first duration at or after token `from`.

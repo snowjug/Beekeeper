@@ -14,10 +14,16 @@ import { APP_ALIASES, normalizeAppName } from '../../src/main/system/appAliases'
 import { isNoiseName, mergeApps } from '../../src/main/system/appIndex';
 import { rankApps } from '../../src/main/system/appRanking';
 import { builtinApps, presentBuiltinApps } from '../../src/main/system/builtinApps';
+import {
+  matchProcesses,
+  NO_FORCE_PROCESSES,
+  PROTECTED_PROCESSES,
+} from '../../src/main/system/processes';
 import type { InstalledApp } from '../../src/main/system/types';
 import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
 import phrases from './command-phrases.json';
 import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
+import { PROCESS_CASE_QUERIES, PROCESS_CASE_WINDOWS } from './process-cases';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
@@ -138,6 +144,18 @@ function appCases(): unknown {
   };
 }
 
+/** Which running programs a name means, among the windows of a made-up PC. */
+function processCases(): unknown {
+  const windows = PROCESS_CASE_WINDOWS.map(([pid, name, title]) => ({ pid, name, title }));
+  return {
+    windows,
+    queries: PROCESS_CASE_QUERIES.map((query) => {
+      const { matches, protectedName } = matchProcesses(query, windows, 4242);
+      return [query, matches.map((m) => m.pid), protectedName];
+    }),
+  };
+}
+
 export default {
   channels: {
     invoke: INVOKE_CHANNELS,
@@ -176,6 +194,8 @@ export default {
   'known-sites': KNOWN_SITES,
   'builtin-apps': builtins,
   'app-cases': appCases(),
+  processes: { protected: [...PROTECTED_PROCESSES], noForce: [...NO_FORCE_PROCESSES] },
+  'process-cases': processCases(),
   appearance: {
     accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
     assistant: {

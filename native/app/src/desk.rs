@@ -7,7 +7,9 @@ use std::sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
-use beekeeper_core::actions::{Fired, NoteBook, TimerBook, TimerKind, WeatherCache};
+use beekeeper_core::actions::{
+    Confirmations, Fired, NoteBook, Platform, TimerBook, TimerKind, WeatherCache,
+};
 use beekeeper_core::commands::Turn;
 use beekeeper_platform::documents;
 use chrono::Utc;
@@ -27,6 +29,7 @@ pub struct Desk {
     pub timers: Mutex<TimerBook>,
     pub notes: Mutex<NoteBook>,
     pub turns: Mutex<Vec<Turn>>,
+    pub confirms: Mutex<Confirmations>,
     timers_file: PathBuf,
     notes_file: PathBuf,
     /// Wakes the clock after a change.
@@ -82,6 +85,7 @@ impl Desk {
             timers: Mutex::new(load_timers(&timers_file, earlier("timers.json").as_deref())),
             notes: Mutex::new(load_notes(&notes_file, earlier("notes.json").as_deref())),
             turns: Mutex::default(),
+            confirms: Mutex::default(),
             timers_file,
             notes_file,
             clock,
@@ -148,6 +152,21 @@ impl Desk {
         let saved = self.save();
         let _ = self.clock.send(());
         saved
+    }
+
+    /// The yes to a question (`assistant:confirm`).
+    pub fn confirm(
+        &self,
+        id: &str,
+        read_only: &dyn Fn() -> bool,
+        platform: &dyn Platform,
+    ) -> Value {
+        lock(&self.confirms).confirm(id, now(), read_only, platform)
+    }
+
+    /// Drops the question, or all of them; how many.
+    pub fn cancel_pending(&self, id: Option<&str>) -> usize {
+        lock(&self.confirms).cancel(id)
     }
 
     pub fn running(&self) -> Value {

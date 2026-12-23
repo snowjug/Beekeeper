@@ -650,7 +650,8 @@ describe('PC doctor page', () => {
 
       await user.click(check());
       main.finish('Often full, watched.');
-      expect(await screen.findByText(/Often full, watched/)).toBeInTheDocument();
+      // What was found is a title, with the words about it behind a closed "More".
+      expect(await screen.findByText(/Often full, watched/)).not.toBeVisible();
       await turn();
       await turn();
       expect(screen.queryByText(/Often full, watched/)).toBeNull();

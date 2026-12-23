@@ -39,6 +39,27 @@ pub fn osascript_volume(out: &str) -> Option<Volume> {
     })
 }
 
+/// `wmctrl -l -p`: "0x02000003  0 1234   host The title". Panels and other windows on every desktop (-1), and those
+/// that name no program, are left out. (window id, pid, title)
+pub fn wmctrl(out: &str) -> Vec<(String, u32, String)> {
+    out.lines()
+        .filter_map(|line| {
+            let mut rest = line;
+            let mut field = || {
+                rest = rest.trim_start();
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                let (word, after) = rest.split_at(end);
+                rest = after;
+                word
+            };
+            let (id, desktop, pid, _host) = (field(), field(), field(), field());
+            let pid: u32 = pid.parse().ok().filter(|&pid| pid > 0)?;
+            (desktop != "-1" && id.starts_with("0x"))
+                .then(|| (id.to_string(), pid, rest.trim().to_string()))
+        })
+        .collect()
+}
+
 /// `pmset -g batt`.
 pub fn pmset(out: &str) -> Battery {
     let on_ac = out.contains("'AC Power'");

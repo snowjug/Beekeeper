@@ -600,6 +600,38 @@ describe('words that were heard', () => {
     expect(ran(text, true)).not.toBe(command);
   });
 
+  it('gives an answer of politeness only to the command that asked for words, as the words that were said', () => {
+    const turns = [
+      {
+        id: '1',
+        at: parseContext().now.getTime(),
+        text: 'take a note',
+        commandId: 'notes',
+        context: { awaiting: 'note-text' },
+      },
+    ];
+    const intent = engine.parse('Thank you.', { ...parseContext(), turns, heard: true });
+    expect(intent).toMatchObject({
+      command: { id: 'notes' },
+      slots: { action: 'add', text: 'Thank you.' },
+    });
+    expect(engine.parse('Thank you.', parseContext())).toBeNull();
+  });
+
+  it.each([
+    'set a timer for 5 minuses plus 30 seconds',
+    'set a timer for 5 hours and 30 minuses',
+    'set an alarm for 5 minuses and 30 seconds',
+    'set an alarm in 5 minutes and 30 minuses',
+    'set an alarm for 5 minuses',
+    'remind me in 5 minuses to call mom',
+  ])('%j, heard, sets no time on a guess', (text) => {
+    const slots = engine.parse(text, { ...parseContext(), heard: true })?.slots as
+      { durationMs?: number | null; at?: number } | undefined;
+    expect(slots?.at).toBeUndefined();
+    expect(slots?.durationMs ?? null).toBeNull();
+  });
+
   it('asks how long for a heard unit that is a letter off, and keeps the timers and alarms that are said without "set"', () => {
     const heard = (text: string): unknown =>
       engine.parse(text, { ...parseContext(), heard: true })?.slots;
@@ -609,6 +641,9 @@ describe('words that were heard', () => {
     expect(heard('set a timer for 5 minuses uh and 30 seconds')).toMatchObject({
       durationMs: null,
     });
+    expect(heard('set a timer for 5 minutes and 30 minuses')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minutes and 90 minuses')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minutes and 30 secants')).toMatchObject({ durationMs: null });
     expect(heard('set a timer for 2 eggs and 30 seconds')).toMatchObject({ durationMs: 30_000 });
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,

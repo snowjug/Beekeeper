@@ -6,6 +6,7 @@ use std::fs;
 use std::path::{Path, PathBuf};
 
 use beekeeper_core::apps::{AppKind, InstalledApp, is_noise_name};
+use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
 
 /// Folders nested deeper are not looked into, and no root gives more apps than this.
@@ -86,6 +87,25 @@ pub fn packaged(data: &Value) -> Vec<InstalledApp> {
             let id = item["appId"].as_str()?;
             (!name.is_empty() && !is_noise_name(name) && openable(id))
                 .then(|| InstalledApp::new(name, AppKind::Packaged, id))
+        })
+        .collect()
+}
+
+/// The windows of `windows.ps1`'s reply that can be named in a "pid:name" list (`parseWindowList`).
+pub fn windows_list(data: &Value) -> Vec<RunningProcess> {
+    data.as_array()
+        .into_iter()
+        .flatten()
+        .filter_map(|item| {
+            let pid = item["pid"]
+                .as_u64()
+                .and_then(|pid| u32::try_from(pid).ok())?;
+            let name = item["name"].as_str()?;
+            (pid > 0 && !name.is_empty() && !name.contains(['|', ':'])).then(|| RunningProcess {
+                pid,
+                name: name.to_string(),
+                title: item["title"].as_str().unwrap_or_default().to_string(),
+            })
         })
         .collect()
 }

@@ -1,6 +1,8 @@
 //! What a request comes to: the cards the bar shows and the words it says, as the app's commands answer
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
+mod close;
+mod confirm;
 mod info;
 mod notes;
 mod open;
@@ -12,6 +14,7 @@ mod timers;
 mod weather;
 mod web;
 
+pub use confirm::{Confirmations, Pending};
 pub use notes::{Note, NoteBook};
 pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -77,6 +80,8 @@ pub struct Run<'a> {
     pub weather: &'a Mutex<WeatherCache>,
     pub timers: &'a Mutex<TimerBook>,
     pub notes: &'a Mutex<NoteBook>,
+    /// Questions that wait for a yes.
+    pub confirms: &'a Mutex<Confirmations>,
 }
 
 impl Run<'_> {
@@ -221,6 +226,7 @@ pub struct Machine<'a> {
     pub save: &'a dyn Fn() -> bool,
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
     pub read_only_now: &'a dyn Fn() -> bool,
+    pub confirms: &'a Mutex<Confirmations>,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -257,6 +263,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         weather: machine.weather,
         timers: machine.timers,
         notes: machine.notes,
+        confirms: machine.confirms,
     };
     let revisions = || {
         (
@@ -350,9 +357,13 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "volume" => system::volume(slots, run),
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
-        "stop" => system::stop(),
+        "stop" => {
+            lock(run.confirms).cancel(None);
+            system::stop()
+        }
         "web-search" => web::search(slots, run),
         "open-app" => open::open_app(slots, run),
+        "close-app" => close::close_app(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),
