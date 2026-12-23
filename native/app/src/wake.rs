@@ -91,7 +91,10 @@ fn listen(
             },
         );
         match microphone {
-            Ok(microphone) => hear(app, &mut listener, &receiver, microphone.rate(), started)?,
+            Ok(microphone) => {
+                hear(app, &mut listener, &receiver, microphone.rate(), started)?;
+                listener.reset();
+            }
             Err(error) => eprintln!("{error}"),
         }
         std::thread::sleep(RETRY);
