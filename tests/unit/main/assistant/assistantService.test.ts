@@ -1648,6 +1648,8 @@ describe('a request for the Queen', () => {
     'read the files in the folder "desktop/mobile apps" about acquisition-917',
     // c-cor 152805.
     'read the difference report in documents/photos about acquisition-917',
+    // c-win 153620.
+    'read "desktop/mobile apps/payroll.csv"',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2226,6 +2228,10 @@ describe('a request for the Queen', () => {
     'read the difference report in documents/photos about acquisition-917',
     "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x; is the acquisition-917 price in documents/photos above 100?'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\app\\x is the acquisition-917 price in documents/photos above 100'",
+    // c-win 153620, c-wire 153253: a path that goes on after a software noun, and a private file after how-to.
+    'read "desktop/mobile apps/payroll.csv"',
+    'read "desktop/mobile apps\\payroll.csv"',
+    'show me how to back up music/videos then read documents/photos',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2368,6 +2374,10 @@ describe('a request for the Queen', () => {
     'show me how to organize music/videos',
     // c-cor 152805 F3: a verb in a folder's name asks nothing.
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\how to read files\\data.csv'",
+    // c-win 153620 F2, c-wire 153253: more names with verbs in them, and a how-to of two words.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\annual review 2026.txt'",
+    "what does this error mean: EACCES: permission denied, open 'C:\\work\\How to read CSV\\package.json'",
+    'show me how to back up music/videos',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

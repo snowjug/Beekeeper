@@ -445,16 +445,16 @@ const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archiv
  * Talk of a pair just before it, which makes it no folder: a topic ("read more about desktop/web"), a comparison ("the difference between desktop/mobile"), a question of how it is done ("how to
  * organize music/videos") or a search of the web for it.
  */
-const TOPIC_OF = String.raw`\b(?:about|differences?\s+between|how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we|one))\s+[a-z]+|(?:search|google)\s+(?:(?:google|bing|youtube|online|the\s+(?:web|internet))\s+)?(?:for|about))\s+(?:(?:the|a|an)\s+)?['"]?`;
-/** Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, unless it is called a folder or its files. */
-const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b`;
+const TOPIC_OF = String.raw`\b(?:about|differences?\s+between|how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we|one))\s+(?:(?:best|just|even|ever|\w+ly)\s+)?(?:${UPKEEP}|[a-z]+)|(?:search|google)\s+(?:(?:google|bing|youtube|online|the\s+(?:web|internet))\s+)?(?:for|about))\s+(?:(?:the|a|an)\s+)?['"]?`;
+/** Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, unless a path or a file's name goes on after. */
+const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b(?![^.?!;"']*(?:[\\/]|\.[a-z0-9]{1,5}\b))`;
 /** Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"'). */
 const CALLED_A_FOLDER = String.raw`(?:files?|folders?|director(?:y|ies))\s+(?:(?:in|inside|from|of|on|named|called)\s+)?(?:(?:the|my|our|your|a|an|this|that)\s+)?(?:(?:folder|directory)\s+)?`;
 /**
  * A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy just the files out of the tax documents/photos"), as a path with "\" is: any words may stand
- * between, up to the end of a sentence, and only talk of the pair just before it makes it none.
+ * between, up to the end of a sentence, and only talk of the pair just before it makes it none. A quoted pair is a path's.
  */
-const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:${CALLED_A_FOLDER}['"]?|['"]?(?<!${TOPIC_OF})(?!${SOFTWARE_PAIR}))${PROFILE}[\\/](?=[^\s\\/])`;
+const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:${CALLED_A_FOLDER}['"]?|['"](?<!${TOPIC_OF})|(?<!['"])(?<!${TOPIC_OF})(?!${SOFTWARE_PAIR}))${PROFILE}[\\/](?=[^\s\\/])`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
