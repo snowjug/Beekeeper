@@ -179,7 +179,7 @@ pub fn parse(text: &str, context: &Context) -> Option<Intent> {
         });
     }
     // A search of the user's own things on this PC is never taken by a command that sends words out of it.
-    let local = this_pc::keeps_words(&input.text);
+    let local = this_pc::keeps_said(&input.raw);
     words::exactly(context.heard, || {
         let mut best: Option<(&'static str, Found, i32, u32)> = None;
         for (id, matcher) in matchers() {

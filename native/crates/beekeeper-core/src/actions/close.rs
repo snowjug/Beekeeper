@@ -1,7 +1,7 @@
 //! Closing apps (`commands/apps-web/close-app.ts`): the windows of the program are asked to close, as their close
 //! button asks; one that does not is ended only after a yes.
 
-use serde_json::{Value, json};
+use serde_json::Value;
 
 use super::{Outcome, Pending, Run};
 use crate::apps::display_name;
@@ -54,30 +54,15 @@ pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
             1500,
         );
     }
-    let confirm_id = (run.new_id)();
-    let card = run.card(
-        "confirm",
-        json!({
-            "confirmId": confirm_id,
-            "action": "force-close",
-            "title": format!("{name} didn't close"),
-            "detail": "It may be asking you to save your work. Force closing loses it.",
-            "confirmLabel": "Force close",
-            "danger": true,
-        }),
-    );
-    super::lock(run.confirms).ask(
-        confirm_id,
-        run.context.now,
+    run.ask_first(
         Pending::ForceClose {
             name: name.clone(),
             targets: still,
         },
-    );
-    Outcome {
-        cards: vec![card],
-        speech: Some(format!("{name} didn't close. Force close it?")),
-        pin: true,
-        ..Outcome::default()
-    }
+        "force-close",
+        &format!("{name} didn't close"),
+        Some("It may be asking you to save your work. Force closing loses it."),
+        "Force close",
+        format!("{name} didn't close. Force close it?"),
+    )
 }

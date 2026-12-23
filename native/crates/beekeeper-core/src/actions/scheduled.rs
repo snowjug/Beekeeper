@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 
 use super::store::number;
 use super::web::head;
-use super::{Outcome, Run, TimerBook, TimerKind, TimerRecord, count};
+use super::{Done, Outcome, Pending, Run, TimerBook, TimerKind, TimerRecord, count};
 
 /// Longer waits belong to reminders.
 const MAX_TIMER_MS: f64 = 86_400_000.0;
@@ -256,7 +256,8 @@ fn select<'r>(running: &'r [TimerRecord], target: &Value, run: &Run) -> Vec<&'r 
         .collect()
 }
 
-fn cancel(kind: TimerKind, target: &Value, run: &Run) -> Outcome {
+/// Said aloud, cancelling them all asks first.
+fn cancel(kind: TimerKind, target: &Value, ask: bool, run: &Run) -> Outcome {
     let name = kind.name();
     let mut book = book(run);
     if !book.readable() {
@@ -273,6 +274,10 @@ fn cancel(kind: TimerKind, target: &Value, run: &Run) -> Outcome {
         );
         return run.reply(card, format!("You don't have any {name}s to cancel."), 2500);
     }
+    if ask && target["kind"] == "all" {
+        drop(book);
+        return ask_to_cancel_all(kind, &running, run);
+    }
     let selected = select(&running, target, run);
     let Some(&first) = selected.first() else {
         let have: Vec<String> = running.iter().map(|record| in_short(record, run)).collect();
@@ -287,24 +292,74 @@ fn cancel(kind: TimerKind, target: &Value, run: &Run) -> Outcome {
     for record in &selected {
         book.cancel(&record.id);
     }
-    let cancelled = format!("{} cancelled", capitalize(name));
     if target["kind"] != "all" {
+        let cancelled = format!("{} cancelled", capitalize(name));
         return run.reply(timer_card(run, first, "cancelled"), cancelled, 2500);
     }
-    let (title, speech) = if selected.len() == 1 {
-        (format!("Cancelled your {name}"), cancelled)
+    let (card, speech) = cancelled_all(kind, selected.len(), run);
+    run.reply(card, speech, 2500)
+}
+
+fn cancelled_all(kind: TimerKind, cancelled: usize, run: &Run) -> (Value, String) {
+    let name = kind.name();
+    let (title, speech) = if cancelled == 1 {
+        (
+            format!("Cancelled your {name}"),
+            format!("{} cancelled", capitalize(name)),
+        )
     } else {
-        let all = count(selected.len() as u64, name);
+        let all = count(cancelled as u64, name);
         (format!("Cancelled {all}"), format!("All {all} cancelled"))
     };
-    run.reply(run.status("success", "check", &title, None), speech, 2500)
+    (run.status("success", "check", &title, None), speech)
+}
+
+/// A button does it: it cancels those that run now, and none that is set after the question.
+fn ask_to_cancel_all(kind: TimerKind, running: &[TimerRecord], run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let name = kind.name();
+    let (which, label) = if running.len() == 1 {
+        (format!("your {name}"), "Yes, cancel it")
+    } else {
+        (format!("all {} {name}s", running.len()), "Yes, cancel all")
+    };
+    let question = format!("Cancel {which}?");
+    let ids = running.iter().map(|record| record.id.clone()).collect();
+    run.ask_first(
+        Pending::CancelTimers { kind, ids },
+        "timers-cancel",
+        &question,
+        None,
+        label,
+        question.clone(),
+    )
+}
+
+/// The yes to that question: one that ended in the meantime is no longer there to cancel.
+pub(super) fn cancel_asked(kind: TimerKind, ids: &[String], run: &Run) -> Done {
+    let mut book = book(run);
+    if !book.readable() {
+        return Done::Executed(in_use(run, kind, "Nothing was cancelled").cards.pop());
+    }
+    if run.ticket.ended() {
+        return Done::Stopped;
+    }
+    let cancelled = ids.iter().filter(|id| book.cancel(id)).count();
+    Done::Executed(Some(if cancelled == 0 {
+        let title = format!("That {} just finished", kind.name());
+        run.status("neutral", icon(kind), &title, None)
+    } else {
+        cancelled_all(kind, cancelled, run).0
+    }))
 }
 
 /// "show my alarms" and "cancel the alarm", which all three commands answer alike.
 fn manage(kind: TimerKind, slots: &Value, run: &Run) -> Option<Outcome> {
     match slots["action"].as_str() {
         Some("list") => Some(list(kind, run)),
-        Some("cancel") => Some(cancel(kind, &slots["target"], run)),
+        Some("cancel") => Some(cancel(kind, &slots["target"], slots["ask"] == true, run)),
         _ => None,
     }
 }

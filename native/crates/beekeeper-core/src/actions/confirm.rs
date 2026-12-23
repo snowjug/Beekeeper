@@ -1,12 +1,13 @@
 //! Questions before what cannot be undone (`services/confirmation.ts`): the button runs the action once, within two
 //! minutes, and never while read-only mode is on.
 
-use std::sync::{Mutex, PoisonError};
+use std::sync::PoisonError;
 use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Platform, SystemError, Ticket};
+use super::{Machine, Run, TimerKind, notes, scheduled};
+use crate::commands::Context;
 use crate::processes::{RunningProcess, may_end};
 
 const TTL_MS: i64 = 120_000;
@@ -23,6 +24,10 @@ pub enum Pending {
         name: String,
         targets: Vec<RunningProcess>,
     },
+    /// The note that was the newest when it was asked.
+    DeleteNote { id: String },
+    /// The timers, alarms or reminders that ran when it was asked: one set later stays.
+    CancelTimers { kind: TimerKind, ids: Vec<String> },
 }
 
 impl Pending {
@@ -30,44 +35,57 @@ impl Pending {
     fn phrase(&self) -> &'static str {
         match self {
             Pending::ForceClose { .. } => "close that app",
+            Pending::DeleteNote { .. } => "delete the note",
+            Pending::CancelTimers { .. } => "cancel them",
         }
     }
 
-    /// What it comes to, unless the ticket ends it first: it looks before each program.
-    fn run(&self, platform: &dyn Platform, ticket: &Ticket) -> Done {
+    fn stopped(&self) -> &'static str {
         match self {
-            Pending::ForceClose { name, targets } => {
-                let ended: Vec<&RunningProcess> = targets
-                    .iter()
-                    .filter(|target| may_end(&target.name))
-                    .collect();
-                if ended.is_empty() {
-                    return Done::Failed(format!(
-                        "{name} is part of the system, so it can't be force closed."
-                    ));
-                }
-                let mut failed: Vec<&str> = Vec::new();
-                for target in ended {
-                    if ticket.ended() {
-                        return Done::Stopped;
-                    }
-                    let result: Result<(), SystemError> = platform.end_process(target);
-                    if result.is_err() {
-                        failed.push(&target.name);
-                    }
-                }
-                if failed.is_empty() {
-                    Done::Executed
-                } else {
-                    Done::Failed(format!("The system would not end {}.", failed.join(", ")))
-                }
-            }
+            Pending::ForceClose { .. } => "Nothing more was closed.",
+            _ => "Nothing was changed.",
+        }
+    }
+
+    /// What it comes to, unless the ticket ends it first: it looks before each change.
+    fn run(&self, run: &Run) -> Done {
+        match self {
+            Pending::ForceClose { name, targets } => force_close(name, targets, run),
+            Pending::DeleteNote { id } => notes::delete_asked(id, run),
+            Pending::CancelTimers { kind, ids } => scheduled::cancel_asked(*kind, ids, run),
         }
     }
 }
 
-enum Done {
-    Executed,
+fn force_close(name: &str, targets: &[RunningProcess], run: &Run) -> Done {
+    let ended: Vec<&RunningProcess> = targets
+        .iter()
+        .filter(|target| may_end(&target.name))
+        .collect();
+    if ended.is_empty() {
+        return Done::Failed(format!(
+            "{name} is part of the system, so it can't be force closed."
+        ));
+    }
+    let mut failed: Vec<&str> = Vec::new();
+    for target in ended {
+        if run.ticket.ended() {
+            return Done::Stopped;
+        }
+        if run.platform.end_process(target).is_err() {
+            failed.push(&target.name);
+        }
+    }
+    if failed.is_empty() {
+        Done::Executed(None)
+    } else {
+        Done::Failed(format!("The system would not end {}.", failed.join(", ")))
+    }
+}
+
+pub(super) enum Done {
+    /// The card that takes the question's place, instead of "Done".
+    Executed(Option<Value>),
     Failed(String),
     Stopped,
 }
@@ -148,15 +166,15 @@ impl Confirmations {
 
 /// The yes: the action runs once, outside the lock so that a stop is heard while it runs, unless the question expired,
 /// read-only mode is on by now or the user stopped it. A second yes gets the same answer. `assistant:confirm`'s answer.
-pub fn confirm(
-    confirms: &Mutex<Confirmations>,
-    id: &str,
-    now: i64,
-    read_only: &dyn Fn() -> bool,
-    ticket: &Ticket,
-    platform: &dyn Platform,
-) -> Value {
-    let lock = || confirms.lock().unwrap_or_else(PoisonError::into_inner);
+/// The machine's ticket is `Stops::confirmed`'s.
+pub fn confirm(id: &str, machine: &Machine) -> Value {
+    let lock = || {
+        machine
+            .confirms
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner)
+    };
+    let now = machine.now;
     let started = Instant::now();
     let pending = loop {
         let found = lock().take(id, now);
@@ -170,20 +188,38 @@ pub fn confirm(
             Found::Running => return json!({ "status": "unknown" }),
         }
     };
-    let done = if ticket.ended() {
+    let context = Context {
+        now,
+        zone: machine.zone,
+        heard: false,
+        turns: &[],
+    };
+    let run = machine.run(&context, machine.read_only_now, &Value::Null);
+    let before = machine.revisions();
+    let done = if machine.ticket.ended() {
         Done::Stopped
-    } else if read_only() {
+    } else if (machine.read_only_now)() {
         Done::Failed(READ_ONLY.to_string())
     } else {
-        pending.run(platform, ticket)
+        pending.run(&run)
     };
     let answer = match done {
-        Done::Executed => json!({ "status": "executed" }),
+        Done::Executed(card) => {
+            let card = if machine.keep(before) {
+                card
+            } else {
+                Some(run.not_saved_card())
+            };
+            match card {
+                Some(card) => json!({ "status": "executed", "card": card }),
+                None => json!({ "status": "executed" }),
+            }
+        }
         Done::Failed(reason) => json!({
             "status": "failed",
             "message": format!("I couldn't {}. {reason}", pending.phrase()),
         }),
-        Done::Stopped => json!({ "status": "stopped", "message": "Nothing more was closed." }),
+        Done::Stopped => json!({ "status": "stopped", "message": pending.stopped() }),
     };
     lock().answered(id, now, &answer);
     answer

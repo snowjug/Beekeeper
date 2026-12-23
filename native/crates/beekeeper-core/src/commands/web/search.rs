@@ -35,8 +35,9 @@ patterns! {
     OPEN_THEN = r"^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$";
     // "open google and search for cats", "open chrome and search cats": the search is made, in the default browser.
     BROWSER_THEN = r"^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google|bing|google\s+chrome|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(?:search|look\s?up|find|google)\s+(?:(?:for|up)\s+)?(.+)$";
-    // A request that goes on to another step ("search for cats and email them to sam") is not only a search.
-    MORE_STEPS = r"\b(?:and|then)\s+(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e)\b";
+    // A request that goes on to another step ("search for cats and email them to sam", "… cats. save it") is not only a
+    // search.
+    MORE_STEPS = r"(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|delete)\b";
     ON_YOUTUBE = r"^(?:on\s+)?youtube\b";
 }
 
