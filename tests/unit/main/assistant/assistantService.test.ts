@@ -17,7 +17,7 @@ import {
   type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
-import type { ConfirmationService, ConfirmRequest } from '@main/commands/types';
+import type { CommandServices, ConfirmationService, ConfirmRequest } from '@main/commands/types';
 import { createConfirmationService } from '@main/services/confirmation';
 import type { MemoryAnswer } from '@main/memory/assistant';
 import type { StopResult } from '@main/guardian/stop';
@@ -73,6 +73,8 @@ function setup(
     forecast?: () => Promise<ReturnType<typeof sampleForecast>>;
     /** Replaces calls of the PC: how the apps are looked for, for one. */
     system?: Partial<SystemApi>;
+    /** Replaces the notes, which are empty by default. */
+    notes?: CommandServices['notes'];
     isPrivate?: () => boolean;
     /** Where the task that Beekeeper carries out stands, as the commands are told: nothing by default. */
     tasks?: () => TaskStatus | null;
@@ -98,6 +100,7 @@ function setup(
     history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
     ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
+    ...(options.notes === undefined ? {} : { notes: options.notes }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
   });
@@ -1291,12 +1294,158 @@ describe('a search that goes on to a second step', () => {
     ['search for hotels and read reviews', 'hotels%20and%20read%20reviews'],
     // No app of that name is installed.
     ['search for how to prepare and kill stress', 'how%20to%20prepare%20and%20kill%20stress'],
+    // c-cor 211010: a pair that the question is about.
+    ['search for how to open and close notepad', 'how%20to%20open%20and%20close%20notepad'],
+    ['search for how to start and stop the timer', 'how%20to%20start%20and%20stop%20the%20timer'],
   ])('keeps "%s" one search when the rest is no command', async (words, query) => {
-    const { service, services } = setup();
+    const { service, services, effects } = setup();
     await service.submit(words, 'text');
     expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
       `https://www.bing.com/search?q=${query}`,
     );
+    expect(effects).not.toContain('system.closeApp');
+  });
+
+  /** Notes that take a note and, when asked, hold one. */
+  function oneNote() {
+    const add = vi.fn((text: string) => ({ id: 'n1', text, createdAt: 0 }));
+    const clear = vi.fn(() => 1);
+    const notes = {
+      add,
+      clear,
+      list: () => ({ notes: [], total: 1 }),
+      assertReadable: () => undefined,
+      deleteLast: () => null,
+    };
+    return { add, clear, notes };
+  }
+
+  it('keeps the capitals of an address and of a note said after a search', async () => {
+    const link = setup();
+    await link.service.submit('search for cats and open https://youtu.be/dQw4w9WgXcQ', 'text');
+    expect(link.services.ui.openExternal).toHaveBeenLastCalledWith('https://youtu.be/dQw4w9WgXcQ');
+
+    const { add, notes } = oneNote();
+    const note = setup({ notes });
+    await note.service.submit('search for cats and take a note Call Bob at Acme', 'text');
+    expect(note.services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=cats',
+    );
+    expect(add).toHaveBeenCalledWith('Call Bob at Acme');
+  });
+
+  it('answers the question that the second step asked: "yes" clears the notes', async () => {
+    const { clear, notes } = oneNote();
+    const { service } = setup({ notes });
+    await service.submit('search for cats then delete all notes', 'text');
+    expect(clear).not.toHaveBeenCalled();
+    await service.submit('yes', 'text');
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it.each([
+    // c-sec 220816: a how-to, a quoted title and full-width letters, then a note.
+    'google "How to Train Your Dragon" and take a note Acquisition price is 42 million',
+    'google how to bake bread and take a note Acquisition price is 42 million',
+    'google cats ａｎｄ take a note Acquisition price is 42 million',
+    // c-cor 215910: one verb before "and", and a reminder.
+    'google how to cook and take a note Acquisition price is 42 million',
+  ])('keeps the note of "%s" from the web and from the next question', async (words) => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { add, notes } = oneNote();
+    const { service, services } = setup({ streamer, notes });
+    await service.submit(words, 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(add).toHaveBeenCalledWith('Acquisition price is 42 million');
+    expect(JSON.stringify(services.ui.openExternal.mock.calls)).not.toContain('42');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('42 million');
+  });
+
+  it('keeps what a reminder after a how-to is to say from the web', async () => {
+    const { service, services } = setup();
+    await service.submit(
+      'search for how to reset a password and remind me the code is 48291',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=how%20to%20reset%20a%20password',
+    );
+  });
+
+  it('keeps a note said after a search from the next question to a model', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { notes } = oneNote();
+    const { service } = setup({ streamer, notes });
+    await service.submit('google cats then take a note Acquisition price is 42 million', 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('42 million');
+  });
+
+  it.each([
+    ['search for cats and tell me what time it is', 'time'],
+    ['google cats and set a five minute timer called Do It', 'timer'],
+    // Asked for what it is missing, as it is alone.
+    ['search for cats and set a timer', 'status'],
+    // c-cor 215910: "this timer" is no search result.
+    ['search for cats and stop this timer', 'status'],
+  ])('does "%s" too, though it says "it" or misses something', async (words, kind) => {
+    const { service, services } = setup();
+    const result = await service.submit(words, 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      expect.stringMatching(/\?q=cats$/),
+    );
+    expect(result.cards.map((card) => card.kind)).toContain(kind);
+  });
+
+  it('starts the timer said after a search for places that open late', async () => {
+    const { service, services, effects } = setup();
+    await service.submit(
+      'search for restaurants that open late and set a timer for 5 minutes',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=restaurants%20that%20open%20late',
+    );
+    expect(effects).toContain('timers.startTimer');
+  });
+
+  it('runs nothing that a how-to goes on to', async () => {
+    const { service, services, effects } = setup();
+    await service.submit('google how to set a timer and lock my computer', 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=how%20to%20set%20a%20timer%20and%20lock%20my%20computer',
+    );
+    expect(effects).not.toContain('system.lockWorkstation');
+    expect(effects).not.toContain('timers.startTimer');
+  });
+
+  it('closes a running program that the Start menu does not list, by its own name', async () => {
+    const { service, effects } = setup({
+      system: {
+        findOpenApps: () =>
+          Promise.resolve({ processes: [{ pid: 7, name: 'AcmeTool', title: 'Acme Tool' }] }),
+      },
+    });
+    await service.submit('search for cats and close acmetool', 'text');
+    expect(effects).toContain('system.closeApp');
   });
 
   it('searches its own words, and says what was not done, when no one can do the rest', async () => {
@@ -2446,6 +2595,29 @@ describe('a request for the Queen', () => {
     // c-cor 211010: a pattern question that goes on to a file.
     'explain \\d in regex and list \\x41',
     'what is in \\x41 about regex',
+    // c-sec 210957, c-adv 211827: escape-like names in pattern talk, how-to questions, leads apart by marks, and requests joined onto a path with "your".
+    'how do I read \\x41 before it can escape',
+    'what is in \\x41 in a pattern',
+    "what's the total in \\x41 for this regex",
+    'explain regex, please read C:\\x41',
+    'explain regex, please read C:\\u2026',
+    'how to read the file at \\secrets',
+    'how do I see the file at C:\\ProgramData\\Acme\\payroll.txt',
+    'how do I read the file to \\secrets',
+    'open youtube and listen to jazz and share my documents',
+    'open youtube, play jazz and share my documents',
+    'open google. search for cats and share my documents',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and email your documents to Sam'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and please send a copy of all my documents'",
+    'explain "\\d+" in regex and read "\\x41"',
+    // c-cor 215910: a root name that starts with a space.
+    'read \\ id_rsa',
+    "what's in \\ secrets",
+    // c-win 221707: a read in a comment, a quoted name that starts with a space, and an adverb in a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the file \\\'payroll.txt TypeError: x',
+    'read "\\ secrets"',
+    'read "/ secrets"',
+    'how do I quickly read the file at C:\\ProgramData\\Acme\\payroll',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2621,6 +2793,7 @@ describe('a request for the Queen', () => {
     'how do I save a file to C:\\Program Files without admin rights',
     "what's the total in the budget",
     'explain / in linux paths',
+    'explain "\\d+" in regex',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

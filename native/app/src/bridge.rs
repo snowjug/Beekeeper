@@ -1,15 +1,23 @@
 //! The one command that the pages call: the channels of the app, each allowed only to the windows that may use it.
 
+use std::sync::PoisonError;
+
 use beekeeper_core::bar::HideReason;
+use beekeeper_core::commands::awaits_answer;
+use beekeeper_core::dictation::controller::Cancel;
 use beekeeper_core::failure::{failure_from_window, log_scope};
+use beekeeper_core::speech::{language, recording, speak_request};
 use beekeeper_core::{ipc as contract, settings};
 use serde_json::{Value, json};
+use tauri::ipc::{InvokeBody, Request, Response};
 use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
 use crate::desk::Desk;
+use crate::dictation;
 use crate::glow;
 use crate::shell::{self, Shell};
+use crate::speech::{self, Speech};
 use crate::studio;
 
 #[tauri::command]
@@ -42,19 +50,6 @@ fn app_info(window: &WebviewWindow) -> Value {
         "osBuild": 0,
         "userDataPath": "",
     })
-}
-
-/// Speech is not in Rust yet: every pack is said to be missing.
-fn speech_state() -> Value {
-    let packs: serde_json::Map<String, Value> = ["supertonic-3", "whisper-small", "whisper-base"]
-        .into_iter()
-        .map(|id| {
-            let pack = json!({ "id": id, "state": "missing", "receivedBytes": 0, "totalBytes": 0,
-                "bytesPerSecond": 0, "etaSeconds": null });
-            (id.to_string(), pack)
-        })
-        .collect();
-    json!({ "packs": packs, "engine": "idle", "loaded": { "tts": false, "stt": null } })
 }
 
 /// A page's `app:log`, with the channel's own bounds. Only a line made of words the app lists is written (PRIVACY.md: a
@@ -91,6 +86,74 @@ pub async fn ipc_slow(
     .map_err(|_| "The request did not finish".to_string())?
 }
 
+/// `speech:synthesize`: the voice's audio goes to the page as bytes, not as JSON.
+#[tauri::command]
+pub async fn speech_synthesize(
+    app: AppHandle,
+    window: WebviewWindow,
+    input: Value,
+) -> Result<Response, String> {
+    allow(window.label(), "speech:synthesize")?;
+    let request = speak_request(&input).ok_or("Invalid input for speech:synthesize")?;
+    let audio = tauri::async_runtime::spawn_blocking(move || speech::synthesize(&app, &request))
+        .await
+        .map_err(|_| "The request did not finish".to_string())??;
+    Ok(Response::new(audio))
+}
+
+/// The recording of a page: its bytes, or, where the webview cannot send them, a list of them.
+fn samples_of(body: &InvokeBody) -> Option<Vec<f32>> {
+    match body {
+        InvokeBody::Raw(bytes) => recording(bytes),
+        InvokeBody::Json(Value::Array(list)) => list
+            .iter()
+            .map(|byte| byte.as_u64().and_then(|b| u8::try_from(b).ok()))
+            .collect::<Option<Vec<u8>>>()
+            .and_then(|bytes| recording(&bytes)),
+        InvokeBody::Json(_) => None,
+    }
+}
+
+/// `dictation:submit`: what the pill recorded, heard and typed.
+#[tauri::command]
+pub async fn dictation_submit(
+    app: AppHandle,
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<Value, String> {
+    allow(window.label(), "dictation:submit")?;
+    let samples = samples_of(request.body()).ok_or("Invalid input for dictation:submit")?;
+    tauri::async_runtime::spawn_blocking(move || dictation::submit(&app, &samples))
+        .await
+        .map_err(|_| "The request did not finish".to_string())
+}
+
+/// `speech:transcribe`: the recording comes as bytes (or, where the webview cannot send them, as a list of them), its
+/// language in a header.
+#[tauri::command]
+pub async fn speech_transcribe(
+    app: AppHandle,
+    window: WebviewWindow,
+    request: Request<'_>,
+) -> Result<Value, String> {
+    allow(window.label(), "speech:transcribe")?;
+    let invalid = || "Invalid input for speech:transcribe".to_string();
+    let samples = samples_of(request.body()).ok_or_else(invalid)?;
+    let language = match request.headers().get("language") {
+        None => None,
+        Some(header) => Some(
+            header
+                .to_str()
+                .ok()
+                .and_then(|name| language(Some(&name.into())))
+                .ok_or_else(invalid)?,
+        ),
+    };
+    tauri::async_runtime::spawn_blocking(move || speech::transcribe(&app, &samples, language))
+        .await
+        .map_err(|_| "The request did not finish".to_string())?
+}
+
 fn allow(role: &str, channel: &str) -> Result<(), String> {
     if contract::can_invoke(role, channel) {
         Ok(())
@@ -120,10 +183,19 @@ pub fn ipc(
         "guardian:status" => json!({ "privateSession": false }),
         // Focus mode is not in Rust yet.
         "focus:status" => json!({ "active": false }),
-        "speech:status" => speech_state(),
+        "speech:status" => app.state::<Speech>().status(),
+        "speech:preload" => {
+            app.state::<Speech>().preload(&input, &shell.settings());
+            Value::Null
+        }
         "voice:modelStatus" => json!({ "state": "missing", "receivedBytes": 0, "totalBytes": 0,
             "bytesPerSecond": 0, "etaSeconds": null, "attempt": 0, "maxAttempts": 0 }),
         "hive:tasks" => json!([]),
+        "assistant:awaitsAnswer" => {
+            let desk = app.state::<Desk>();
+            let turns = desk.turns.lock().unwrap_or_else(PoisonError::into_inner);
+            Value::Bool(awaits_answer(&turns, chrono::Utc::now().timestamp_millis()))
+        }
         "assistant:timers" => app.state::<Desk>().running(),
         "assistant:history" => json!({ "entries": [], "total": 0 }),
         "assistant:recall" | "suggestions:next" => Value::Null,
@@ -151,6 +223,19 @@ pub fn ipc(
         }
         "studio:getSession" | "studio:ready" | "studio:activity" | "studio:close" => {
             studio::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
+        }
+        "dictation:ready" => {
+            dictation::ready(app.app_handle());
+            Value::Null
+        }
+        "dictation:cancel" => {
+            dictation::cancel(app.app_handle(), Cancel::User);
+            Value::Null
+        }
+        "dictation:abort" => {
+            let reason = input["reason"].as_str().unwrap_or_default().to_string();
+            dictation::abort(app.app_handle(), reason);
+            Value::Null
         }
         "assistant:hidden" => {
             shell::finish_hide(app.app_handle());

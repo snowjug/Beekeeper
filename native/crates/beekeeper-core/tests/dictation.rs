@@ -1,0 +1,127 @@
+//! Dictation's text and audio, against the Electron app's (generated/dictation-cases.json).
+
+use beekeeper_core::dictation::text::post_process;
+use beekeeper_core::dictation::{
+    AudioFacts, Key, abort_message, analyze_audio, keys, messages, transcribe_error_message,
+};
+use serde::Deserialize;
+
+#[derive(Deserialize)]
+struct Cases {
+    clips: Clips,
+    text: Vec<Vec<String>>,
+    audio: Vec<Recording>,
+}
+
+#[derive(Deserialize)]
+struct Clips {
+    loud: AudioFacts,
+    short: AudioFacts,
+    faint: AudioFacts,
+}
+
+#[derive(Deserialize)]
+struct Recording {
+    stretches: Vec<(f64, f64)>,
+    facts: AudioFacts,
+}
+
+fn cases() -> Cases {
+    serde_json::from_str(include_str!("../generated/dictation-cases.json")).expect("the cases")
+}
+
+/// As gen/contract.ts makes it: `[seconds, amplitude]` stretches, the samples alternating in sign.
+fn signal(stretches: &[(f64, f64)]) -> Vec<f32> {
+    let mut samples = Vec::new();
+    for &(seconds, level) in stretches {
+        for _ in 0..(seconds * 16_000.0).round() as usize {
+            let level = level as f32;
+            samples.push(if samples.len() % 2 == 0 {
+                level
+            } else {
+                -level
+            });
+        }
+    }
+    samples
+}
+
+#[test]
+fn types_what_the_electron_app_types() {
+    let cases = cases();
+    let clips = [cases.clips.loud, cases.clips.short, cases.clips.faint];
+    let mut wrong = Vec::new();
+    for case in &cases.text {
+        let raw = &case[0];
+        let mut got = vec![
+            post_process(raw, true, None),
+            post_process(raw, false, None),
+        ];
+        got.extend(
+            clips
+                .iter()
+                .map(|&clip| post_process(raw, true, Some(clip))),
+        );
+        if got != case[1..] {
+            wrong.push(format!("{raw:?}: {got:?}, not {:?}", &case[1..]));
+        }
+    }
+    assert!(
+        wrong.is_empty(),
+        "{} wrong:\n{}",
+        wrong.len(),
+        wrong.join("\n")
+    );
+}
+
+#[test]
+fn measures_a_recording_as_the_electron_app_does() {
+    for recording in cases().audio {
+        let got = analyze_audio(&signal(&recording.stretches), 16_000);
+        let expected = recording.facts;
+        assert_eq!(
+            (got.duration_ms, got.voiced_ms),
+            (expected.duration_ms, expected.voiced_ms),
+            "{:?}",
+            recording.stretches
+        );
+        assert!((got.peak_rms - expected.peak_rms).abs() < 1e-9);
+    }
+}
+
+#[test]
+fn keys_type_line_breaks_as_enter_and_skip_controls() {
+    assert_eq!(
+        keys("a\r\nb\n\tc\u{7}é😀\r"),
+        [
+            (Some(Key::Char('a')), 1),
+            (Some(Key::Enter), 2),
+            (Some(Key::Char('b')), 1),
+            (Some(Key::Enter), 1),
+            (Some(Key::Tab), 1),
+            (Some(Key::Char('c')), 1),
+            (None, 1),
+            (Some(Key::Char('é')), 1),
+            (Some(Key::Char('😀')), 1),
+            (Some(Key::Enter), 1),
+        ]
+    );
+}
+
+#[test]
+fn says_what_went_wrong() {
+    assert_eq!(
+        transcribe_error_message("The speech recognition model is not installed."),
+        messages::NO_MODEL
+    );
+    assert_eq!(
+        transcribe_error_message("sherpa-onnx could not be loaded"),
+        messages::FAILED
+    );
+    assert_eq!(
+        transcribe_error_message("The engine stopped"),
+        messages::ENGINE
+    );
+    assert_eq!(abort_message("mic-busy"), Some(messages::MIC_BUSY));
+    assert_eq!(abort_message("tired"), None);
+}

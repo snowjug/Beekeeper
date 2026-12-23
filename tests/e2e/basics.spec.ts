@@ -134,6 +134,10 @@ async function effect(
   }
 }
 
+/** Whether the bar shows a status card that says this. */
+const showsStatus = (page: Page, says: RegExp) => async (): Promise<boolean> =>
+  (await page.locator('[data-card-kind="status"]', { hasText: says }).count()) > 0;
+
 /** Asks (`request`) and waits for the browser: the address it was given, and a window of it. */
 async function opensBrowserAt(
   launched: Launched,
@@ -307,19 +311,28 @@ test.describe('everyday commands, typed', () => {
     const start = helper('audio', ['-Action', 'get']);
     if (!start.ok) {
       const page = await ask(launched, 'set volume to 30');
-      await expect(page.locator('[data-card-kind="status"]', { hasText: /audio/i })).toBeVisible();
+      await expect(
+        page.locator('[data-card-kind="status"]', { hasText: /no audio output/i }),
+      ).toBeVisible();
       test.skip(true, `No sound device on this machine: ${start.message ?? ''}`);
     }
     const level = () =>
       helper('audio', ['-Action', 'get']).data as { percent: number; muted: boolean };
-    await ask(launched, 'set volume to 30');
-    await effect(launched, () => level().percent === 30);
-    await ask(launched, 'volume up');
-    await effect(launched, () => level().percent > 30);
-    await ask(launched, 'mute');
-    await effect(launched, () => level().muted);
-    await ask(launched, 'unmute');
-    await effect(launched, () => !level().muted);
+    // From another level, so that only the command can bring it to thirty.
+    helper('audio', ['-Action', 'set', '-Percent', '60']);
+    try {
+      await ask(launched, 'set volume to 30');
+      await effect(launched, () => level().percent === 30);
+      await ask(launched, 'volume up');
+      await effect(launched, () => level().percent > 30);
+      await ask(launched, 'mute');
+      await effect(launched, () => level().muted);
+      await ask(launched, 'unmute');
+      await effect(launched, () => !level().muted);
+    } finally {
+      const { percent } = start.data as { percent: number };
+      helper('audio', ['-Action', 'set', '-Percent', String(percent)]);
+    }
   });
 
   test('sets the brightness', async ({ launched }) => {
@@ -328,13 +341,15 @@ test.describe('everyday commands, typed', () => {
     if (!start.ok || now?.supported !== true) {
       const page = await ask(launched, 'set brightness to 40');
       await expect(
-        page.locator('[data-card-kind="status"]', { hasText: /brightness/i }),
+        page.locator('[data-card-kind="status"]', { hasText: /can't be changed here/i }),
       ).toBeVisible();
       test.skip(true, 'This screen has no software brightness');
     }
     const level = () =>
       (helper('brightness', ['-Action', 'get']).data as { percent: number }).percent;
     try {
+      // From another level, so that only the command can bring it to forty.
+      helper('brightness', ['-Action', 'set', '-Percent', '70']);
       await ask(launched, 'set brightness to 40');
       await effect(launched, () => level() === 40);
     } finally {
@@ -547,35 +562,36 @@ test.describe('everyday commands, spoken', () => {
 
   test('"set volume to thirty" sets it', async () => {
     const start = helper('audio', ['-Action', 'get']);
+    const level = () => (helper('audio', ['-Action', 'get']).data as { percent: number }).percent;
+    // From another level, so that only the words can bring it to thirty.
+    if (start.ok) helper('audio', ['-Action', 'set', '-Percent', '60']);
     const launched = await speak('set volume to thirty');
     try {
       const page = await openAssistant(launched.app, { listen: true });
       if (!start.ok) {
-        await expect(page.locator('[data-card-kind="status"]', { hasText: /audio/i })).toBeVisible({
-          timeout: 90_000,
-        });
+        // The volume's own reply: the card that only repeats what was heard would name the volume too.
+        await effect(launched, showsStatus(page, /no audio output/i), 90_000);
         test.skip(true, `No sound device on this machine: ${start.message ?? ''}`);
       }
-      await effect(
-        launched,
-        () => (helper('audio', ['-Action', 'get']).data as { percent: number }).percent === 30,
-        90_000,
-      );
+      await effect(launched, () => level() === 30, 90_000);
     } finally {
       await launched.close();
+      if (start.ok) {
+        const { percent } = start.data as { percent: number };
+        helper('audio', ['-Action', 'set', '-Percent', String(percent)]);
+      }
     }
   });
 
   test('"set brightness to forty" sets it', async () => {
     const now = helper('brightness', ['-Action', 'get']).data as
       { supported: boolean; percent: number | null } | undefined;
+    if (now?.supported === true) helper('brightness', ['-Action', 'set', '-Percent', '70']);
     const launched = await speak('set brightness to forty');
     try {
       const page = await openAssistant(launched.app, { listen: true });
       if (now?.supported !== true) {
-        await expect(
-          page.locator('[data-card-kind="status"]', { hasText: /brightness/i }),
-        ).toBeVisible({ timeout: 90_000 });
+        await effect(launched, showsStatus(page, /can't be changed here/i), 90_000);
         test.skip(true, 'This screen has no software brightness');
       }
       await effect(

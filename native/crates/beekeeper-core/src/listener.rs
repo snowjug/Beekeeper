@@ -249,23 +249,29 @@ impl<E: Engine> WakeListener<E> {
 
     /// Listens to the microphone that `open` gives (its audio, its sample rate, and what keeps it open) until `stop` is
     /// set, as it is when the settings allow no more listening: from then on nothing is heard or wakes, the microphone is
-    /// let go, and none is opened. One that is lost, or cannot be opened, is asked for again after `retry`, and what was
-    /// heard before is forgotten.
+    /// let go, and none is opened. While `paused` says so (the bar is open) the microphone is let go of too, and asked for
+    /// again after. One that is lost, or cannot be opened, is asked for again after `retry`, and what was heard before is
+    /// forgotten.
     pub fn listen_until<M>(
         &mut self,
         mut open: impl FnMut() -> Result<(Receiver<Audio>, u32, M), String>,
         stop: &AtomicBool,
+        paused: &dyn Fn() -> bool,
         retry: Duration,
         mut told: impl FnMut(Listening),
     ) -> Result<(), E::Error> {
         let started = Instant::now();
         let stopped = || stop.load(Ordering::Acquire);
         while !stopped() {
+            if paused() {
+                thread::sleep(GLANCE);
+                continue;
+            }
             match open() {
                 Ok((audio, rate, _microphone)) => {
-                    while !stopped() {
+                    while !stopped() && !paused() {
                         match audio.recv_timeout(GLANCE) {
-                            Ok(Audio::Chunk(chunk)) if !stopped() => {
+                            Ok(Audio::Chunk(chunk)) if !stopped() && !paused() => {
                                 let now = u64::try_from(started.elapsed().as_millis())
                                     .unwrap_or(u64::MAX);
                                 if self.push(&chunk, rate, now)? && !stopped() {
@@ -281,6 +287,9 @@ impl<E: Engine> WakeListener<E> {
                         }
                     }
                     self.reset();
+                    if paused() {
+                        continue;
+                    }
                 }
                 Err(why) => told(Listening::Trouble(why)),
             }

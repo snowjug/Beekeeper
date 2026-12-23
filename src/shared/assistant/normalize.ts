@@ -37,6 +37,8 @@ export function normalizeInput(raw: string): NormalizedInput {
     .replace(/[\u201c\u201d]/g, '"')
     .replace(/[\u2013\u2014]/g, '-')
     .toLowerCase()
+    // The offline recognizer has no "youtube", and writes the two words.
+    .replace(/\byou tube\b/g, 'youtube')
     .replace(/\s+/g, ' ')
     .trim();
 

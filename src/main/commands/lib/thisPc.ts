@@ -342,7 +342,7 @@ const MY_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${WORDS_B
  * folder and …", "a summary of my clipboard history").
  */
 const MY_CONTENT = new RegExp(
-  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}\b`,
+  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of|share|e-?mail|send|upload|post|attach|forward)\s+(?:(?:a\s+copy|all)\s+of\s+)?${MY_OBJECT}\b`,
 );
 /**
  * Where another request may follow a web search: a mark, a joiner ("as well as", "&"), or a verb of its own with its object ("… print the contract", "… email me the plan"; "how to print the
@@ -375,14 +375,14 @@ function partsAsked(clause: string) {
 }
 
 /**
- * A search or a video, a browser or YouTube opened first or not ("open youtube and play …", "youtube for …"): what is asked after it is read as after "search google for". The words that name
- * the web first themselves (`WEB_FIRST`) are read by `partsAsked`.
+ * A search or a video, a browser or YouTube opened first or not ("open youtube and play …", "open google. search for …", "youtube for …"): what is asked after it is read as after "search
+ * google for". The words that name the web first themselves (`WEB_FIRST`) are read by `partsAsked`.
  */
 const SEARCH_LEAD =
-  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)\s+(?:(?:and\s+(?:then\s+)?|then\s+))?)*(?=(?:search|google|bing|look\s?up|find|youtube|play|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
+  /^(?:(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|you\s?tube|(?:(?:the|my)\s+)?browser)(?:\s*[,.;]+\s*(?:(?:and|then)\s+)*|\s+(?:and\s+(?:then\s+)?|then\s+)?))*(?=(?:search|google|bing|look\s?up|find|youtube|play|listen|watch|put\s+on|stream|show(?=.*\son\s+youtube\b))\b)/;
 /** The words of such a lead up to what is looked for. */
 const LEAD_VERB =
-  /^(?:search|google|bing|look\s?up|find|youtube|play|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+/;
+  /^(?:search|google|bing|look\s?up|find|youtube|play|listen(?:\s+to)?|watch|put\s+on|stream|show(?:\s+me)?)(?:\s+(?:for|about))?\s+/;
 
 /** Whether such a search goes on to a thing of theirs ("… for cats and share my documents"), a search that asks how aside. */
 function goesOnToMine(plain: string): boolean {
@@ -484,8 +484,10 @@ const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\
 const REGEX_ESCAPE = String.raw`(?:\\{1,2}(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a-f]{2}|[.^$*+?()\[\]{}|-]))+(?=[*+?{]|\.(?![\w.])|[,;:!?)"'\x60]|\s|$)`;
 /** Unix's devices, which are no one's files. */
 const DEVICE = String.raw`\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])`;
-/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll.txt", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
-const ROOT_FILE = String.raw`(?:\\(?=[^\s\\/"?*<>|:]|\x20[^\\/"?*<>|:]*\.\w{1,16}\b)|(?!${DEVICE})\/(?=[^\s\\/"?*<>|:]|\x20[^\\/"?*<>|:]*\.\w{1,16}\b))`;
+/** What a name at a root starts with: any character of a name, or a space and a word of two letters that is no talk of the slash ("\ in Linux"), or a space and a file's name. */
+const NAMED_AFTER = String.raw`[^\s\\/"?*<>|:]|\x20(?!(?:in|on|is|are|or|and|vs|versus|mean|means|for|with|of|to|from|does|do|the|a|an|key|slash|backslash|symbol|character)\b)[^\s\\/"?*<>|:]{2,}|\x20[^\\/"?*<>|:]*\.\w{1,16}\b`;
+/** A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\x41", "\$payroll", "\'payroll.txt", "\ payroll", "\a\id_rsa", "/etc/hosts", "/a/id_rsa". */
+const ROOT_FILE = String.raw`(?:\\(?=${NAMED_AFTER})|(?!${DEVICE})\/(?=${NAMED_AFTER}))`;
 /** A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root. */
 const ANY_PATH = String.raw`(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /** Where a request starts: at the start, after a sentence or a part of one, or after words that lead on to what is asked ("and read …", "i need to copy …", not "how to …"). */
@@ -502,7 +504,7 @@ const NOT_ABOUT = String.raw`(?<!\babout\s+(?:(?:the|a|an)\s+)?['"]?)`;
 const READ_A_FILE = [
   String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?${ANY_PATH}`,
   String.raw`(?:${STARTS}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|find|get)|\b(?:what(?:'?s|\s+is)\s+in(?:side)?|contents\s+of))\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}`,
-  String.raw`\bhow\s+(?:do|can|could|should|would)\s+(?:i|you|we)\s+(?:${OPENERS}|${READS}|${FILE_VERBS})\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:to|into)\s+['"]?)${ANY_PATH}`,
+  String.raw`\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|try|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:${OPENERS}|${READS}|${FILE_VERBS}|view|display|see|get|mov(?=ing)|delet(?=ing)|shar(?=ing))(?:ing)?\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}(?<!\b(?:copy|move|save|add|put|install|export|download|get|go)\b[^\\/]*?\s(?:to|into)\s+['"]?)${ANY_PATH}`,
   String.raw`\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?${ANY_PATH}`,
   String.raw`\bwhat\s+(?:does|do)\s+${UP_TO_THE_PATH}['"]?${NOT_ABOUT}${ANY_PATH}(?=.*\b(?:say|says|contain|contains)\b)`,
   String.raw`\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?${ANY_PATH}`,
@@ -520,9 +522,9 @@ const ACTS = String.raw`${OPENERS}|${FILE_VERBS}`;
 /** A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression", "explain \d+"): never a request to read or act on a file. */
 const REGEX_HELP =
   /^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))/;
-/** What such a question asks about, right after its first words ("explain \d, \s and \w"): these escapes are no paths, and nothing else of the words is left out. */
+/** What such a question asks about, right after its first words ("explain \d, \s and \w", 'explain "\d+"'): these escapes are no paths, and nothing else of the words is left out. */
 const REGEX_SUBJECTS =
-  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)(\\[^\s,]+(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)\\[^\s,]+)*)/;
+  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)((?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+)(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)(?:"\\[^"]*"|'\\[^']*'|\\[^\s,]+))*)/;
 const SENTENCE_END = /((?<!\\)[.?!;]\s+)/;
 const EACH_ESCAPE = new RegExp(REGEX_ESCAPE, 'g');
 /** The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
@@ -601,8 +603,8 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
-/** A root path on a line of code: a pattern's escapes and a quoted quote are the code's ("split on \n", 'it\'s'), unless a word reads or acts on them. */
-const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"])|(?<=(?:${READS}|${FILE_VERBS})\s+['"]?))${ROOT_FILE}`;
+/** A root path on a line of code: a pattern's escapes, a quoted quote and a slash before a space ("x / total") are the code's ("split on \n", 'it\'s'), unless a word reads or acts on them. */
+const CODE_ROOT = String.raw`(?:(?!${REGEX_ESCAPE}|\\['"]|[\\/]\x20(?![^\\/"?*<>|:]*\.\w{1,16}\b))|(?<=\b(?:${READS}|${FILE_VERBS}|view|display|see)\s+(?:[\w-]+\s+){0,4}['"]?))${ROOT_FILE}`;
 /** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
 const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])${CODE_ROOT}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
 /** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */
@@ -741,6 +743,7 @@ function saysMoreThanOutput(message: string): boolean {
   const unquoted = beside.replace(QUOTED_IN_MESSAGE, ' ');
   return (
     runsOn(message) ||
+    joinsARequest(message) ||
     MY_PATHS.test(beside) ||
     ASKS_IN_MESSAGE.test(unquoted) ||
     THEIRS_BESIDE.test(unquoted) ||
@@ -759,7 +762,7 @@ function recordsOf(text: string): RegExpExecArray[] {
   return [
     ...[...text.matchAll(MESSAGES)].filter(([found]) => !saysMoreThanOutput(found)),
     ...[...text.matchAll(DIAGNOSTIC_SPANS)].filter(
-      ([found]) => !namesASecondPath(found) && !runsOn(found),
+      ([found]) => !namesASecondPath(found) && !runsOn(found) && !joinsARequest(found),
     ),
   ];
 }
@@ -812,14 +815,23 @@ const NAMES_MINE = new RegExp(
 /** A folder's name between two separators of a path is a name, and asks nothing. */
 const FOLDER_NAMES = /(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])/g;
 
-/** A literal that goes on to ask something of theirs ("…\x and email my documents to sam") is more than a path. */
+/** A literal that goes on to ask something of theirs ("…\x and email my documents to sam", "… your documents") is more than a path. */
 const JOINS_MINE = new RegExp(
-  String.raw`(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+){0,5}?(?:my|our)\b`,
+  String.raw`(?:\s(?:and|then|also|but|so)\s+|[;,?!]\s*|\s(?:${ACTS}|tell|give|find|search|get)\s+(?!of\b))(?:[\w'-]+\s+)*?(?:my|our|your)\b`,
 );
+/** What a literal holds, without its quotes, its prefix and a label. */
+const insideOf = (literal: string): string =>
+  literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
+/** Whether a quoted path of a record runs on into a request of theirs: the words are then the user's, not the program's. */
+const joinsARequest = (record: string): boolean =>
+  [...record.matchAll(LITERALS)].some(([literal]) => {
+    const inside = insideOf(literal);
+    return ROOTED.test(inside) && JOINS_MINE.test(inside);
+  });
 
 /** A literal that a program quotes as one rooted path and no more: its names are the disk's, whatever they say ("…\backup my notes"). */
 function isOnePath(literal: string): boolean {
-  const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
+  const inside = insideOf(literal);
   return ROOTED.test(inside) && !JOINS_MINE.test(inside) && !runsOn(literal);
 }
 
