@@ -1,0 +1,24 @@
+[package]
+name = "beekeeper-platform"
+description = "Beekeeper's operating system side: volume, brightness, battery, lock and opening pages on Windows, macOS and Linux."
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+publish.workspace = true
+
+[dependencies]
+arboard = { version = "3", default-features = false }
+beekeeper-core = { path = "../beekeeper-core" }
+serde_json.workspace = true
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { version = "0.61", features = [
+  "Win32_System_Power",
+  "Win32_System_Shutdown",
+  "Win32_UI_Shell",
+  "Win32_UI_WindowsAndMessaging",
+] }
+
+[lints]
+workspace = true

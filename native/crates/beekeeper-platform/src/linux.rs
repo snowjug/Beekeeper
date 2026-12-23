@@ -1,0 +1,184 @@
+use std::path::Path;
+use std::time::Duration;
+
+use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+
+use crate::process::{run, start};
+use crate::{SystemPlatform, parse, step, unsupported};
+
+const TIMEOUT: Duration = Duration::from_secs(10);
+const SINK: &str = "@DEFAULT_AUDIO_SINK@";
+
+pub(crate) fn open_url(url: &str) -> bool {
+    start("xdg-open", &[url])
+}
+
+fn output(program: &str, args: &[&str]) -> Result<String, SystemError> {
+    let ran = run(program, args, TIMEOUT)?;
+    if ran.success {
+        Ok(ran.stdout)
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("{program} could not do that."),
+        ))
+    }
+}
+
+/// PipeWire's `wpctl`, else PulseAudio's `pactl`.
+fn pipewire() -> bool {
+    run("wpctl", &["get-volume", SINK], TIMEOUT).is_ok_and(|ran| ran.success)
+}
+
+fn no_volume() -> SystemError {
+    unsupported("No audio output device is available.")
+}
+
+pub(crate) fn volume(_: &SystemPlatform) -> Result<Volume, SystemError> {
+    if pipewire() {
+        return parse::wpctl(&output("wpctl", &["get-volume", SINK])?).ok_or_else(no_volume);
+    }
+    let level = output("pactl", &["get-sink-volume", "@DEFAULT_SINK@"])?;
+    let mute = output("pactl", &["get-sink-mute", "@DEFAULT_SINK@"])?;
+    parse::pactl(&level, &mute).ok_or_else(no_volume)
+}
+
+fn set_level(percent: u8) -> Result<(), SystemError> {
+    let level = format!("{percent}%");
+    if pipewire() {
+        output("wpctl", &["set-volume", SINK, &level])?;
+    } else {
+        output("pactl", &["set-sink-volume", "@DEFAULT_SINK@", &level])?;
+    }
+    Ok(())
+}
+
+fn mute(muted: bool) -> Result<(), SystemError> {
+    let flag = if muted { "1" } else { "0" };
+    if pipewire() {
+        output("wpctl", &["set-mute", SINK, flag])?;
+    } else {
+        output("pactl", &["set-sink-mute", "@DEFAULT_SINK@", flag])?;
+    }
+    Ok(())
+}
+
+pub(crate) fn set_volume(platform: &SystemPlatform, percent: u8) -> Result<Volume, SystemError> {
+    let before = volume(platform)?;
+    set_level(percent)?;
+    if before.muted && percent > 0 {
+        mute(false)?;
+    }
+    volume(platform)
+}
+
+pub(crate) fn adjust_volume(platform: &SystemPlatform, delta: i16) -> Result<Volume, SystemError> {
+    let (percent, unmute) = step(volume(platform)?, delta);
+    set_level(percent)?;
+    if unmute {
+        mute(false)?;
+    }
+    volume(platform)
+}
+
+pub(crate) fn set_muted(platform: &SystemPlatform, muted: bool) -> Result<Volume, SystemError> {
+    mute(muted)?;
+    volume(platform)
+}
+
+fn read(path: &Path) -> Option<String> {
+    std::fs::read_to_string(path)
+        .ok()
+        .map(|text| text.trim().to_string())
+}
+
+fn number(path: &Path) -> Option<u64> {
+    read(path)?.parse().ok()
+}
+
+fn backlight() -> Option<u8> {
+    let entry = std::fs::read_dir("/sys/class/backlight")
+        .ok()?
+        .flatten()
+        .next()?
+        .path();
+    let max = number(&entry.join("max_brightness")).filter(|&max| max > 0)?;
+    let now = number(&entry.join("brightness"))?;
+    Some(((now * 100 + max / 2) / max).min(100) as u8)
+}
+
+pub(crate) fn brightness(_: &SystemPlatform) -> Result<Option<u8>, SystemError> {
+    match run("brightnessctl", &["-m", "-c", "backlight"], TIMEOUT) {
+        Ok(ran) if ran.success => Ok(parse::brightnessctl(&ran.stdout)),
+        _ => Ok(backlight()),
+    }
+}
+
+pub(crate) fn set_brightness(platform: &SystemPlatform, percent: u8) -> Result<u8, SystemError> {
+    let no = || unsupported("This display does not support brightness control.");
+    let level = format!("{percent}%");
+    let ran = run(
+        "brightnessctl",
+        &["-c", "backlight", "set", &level],
+        TIMEOUT,
+    )
+    .map_err(|_| no())?;
+    if !ran.success {
+        return Err(no());
+    }
+    brightness(platform)?.ok_or_else(no)
+}
+
+pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
+    let supplies: Vec<_> = std::fs::read_dir("/sys/class/power_supply")
+        .map(|entries| entries.flatten().map(|entry| entry.path()).collect())
+        .unwrap_or_default();
+    let is = |path: &Path, kind: &str| read(&path.join("type")).as_deref() == Some(kind);
+    let online = supplies
+        .iter()
+        .any(|path| is(path, "Mains") && number(&path.join("online")) == Some(1));
+    // A mouse or a headset has a battery of its own (scope "Device").
+    let Some(battery) = supplies
+        .iter()
+        .find(|path| is(path, "Battery") && read(&path.join("scope")).as_deref() != Some("Device"))
+    else {
+        return Ok(Battery {
+            has_battery: false,
+            percent: None,
+            charging: false,
+            on_ac: true,
+            minutes_remaining: None,
+        });
+    };
+    let status = read(&battery.join("status")).unwrap_or_default();
+    let charging = status == "Charging";
+    let on_ac = online || charging || status == "Full" || status == "Not charging";
+    // Energy and power (µWh, µW), else charge and current (µAh, µA).
+    let left = |now: &str, rate: &str| {
+        let rate = number(&battery.join(rate)).filter(|&rate| rate > 0)?;
+        Some(number(&battery.join(now))? * 60 / rate)
+    };
+    let minutes = left("energy_now", "power_now")
+        .or_else(|| left("charge_now", "current_now"))
+        .filter(|&minutes| !on_ac && minutes > 0)
+        .and_then(|minutes| u32::try_from(minutes).ok());
+    Ok(Battery {
+        has_battery: true,
+        percent: number(&battery.join("capacity")).map(|level| level.min(100) as u8),
+        charging,
+        on_ac,
+        minutes_remaining: minutes,
+    })
+}
+
+pub(crate) fn lock() -> Result<(), SystemError> {
+    for (program, args) in [
+        ("loginctl", &["lock-session"][..]),
+        ("xdg-screensaver", &["lock"][..]),
+    ] {
+        if run(program, args, TIMEOUT).is_ok_and(|ran| ran.success) {
+            return Ok(());
+        }
+    }
+    Err(unsupported("No screen lock was found."))
+}

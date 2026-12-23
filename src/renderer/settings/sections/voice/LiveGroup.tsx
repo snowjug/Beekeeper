@@ -75,7 +75,7 @@ export function LiveGroup() {
     >
       <div className="px-4 py-3">
         <InlineNotice icon="cloud">
-          Your microphone audio goes to the service, which bills you.
+          While it runs, your mic audio goes to the service, which bills you.
           <More about="live conversation">
             While a live conversation is on, the sound of your microphone is sent to the service you
             choose, which sends speech back. Beekeeper keeps none of it. The service bills you for
@@ -109,7 +109,7 @@ export function LiveGroup() {
       </SettingRow>
       {status?.host != null ? (
         <p className="px-4 pb-3 text-[13px] text-fg-muted">
-          Audio goes to <strong>{status.host}</strong>.
+          Audio would go to <strong>{status.host}</strong>.
         </p>
       ) : null}
       {needs ? (

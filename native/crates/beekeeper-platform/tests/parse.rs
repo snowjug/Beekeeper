@@ -1,0 +1,62 @@
+use beekeeper_core::actions::{Battery, ErrorKind, Volume};
+use beekeeper_platform::{parse, powershell, step};
+
+#[test]
+fn volume_tools() {
+    let muted = Volume {
+        percent: 40,
+        muted: true,
+    };
+    assert_eq!(parse::wpctl("Volume: 0.40 [MUTED]\n"), Some(muted));
+    assert_eq!(
+        parse::pactl(
+            "Volume: front-left: 26214 /  40% / -23.89 dB,   front-right: 26214 /  40% / -23.89 dB",
+            "Mute: yes"
+        ),
+        Some(muted)
+    );
+    assert_eq!(parse::osascript_volume("40 true\n"), Some(muted));
+    assert_eq!(parse::osascript_volume("missing value missing value"), None);
+    // Raising unmutes, lowering does not; the level stays in 0 to 100.
+    assert_eq!(step(muted, 10), (50, true));
+    assert_eq!(step(muted, -60), (0, false));
+}
+
+#[test]
+fn mac_battery() {
+    let draining = parse::pmset(
+        "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4587619)\t87%; discharging; 4:12 remaining present: true\n",
+    );
+    assert_eq!(
+        draining,
+        Battery {
+            has_battery: true,
+            percent: Some(87),
+            charging: false,
+            on_ac: false,
+            minutes_remaining: Some(252),
+        }
+    );
+    let full = parse::pmset(
+        "Now drawing from 'AC Power'\n -InternalBattery-0 (id=1)\t100%; charged; 0:00 remaining present: true\n",
+    );
+    assert!(full.on_ac && !full.charging && full.minutes_remaining.is_none());
+    assert!(!parse::pmset("Now drawing from 'AC Power'\n").has_battery);
+}
+
+#[test]
+fn helper_replies() {
+    let data = powershell::reply(
+        "audio",
+        "compiling...\r\n{\"ok\":true,\"data\":{\"percent\":5}}\r\n",
+    );
+    assert_eq!(data.unwrap()["percent"], 5);
+    let failure = powershell::reply(
+        "brightness",
+        "{\"ok\":false,\"code\":\"unsupported\",\"message\":\"No panel.\"}",
+    )
+    .unwrap_err();
+    assert_eq!(failure.kind, ErrorKind::Unsupported);
+    assert_eq!(failure.message, "No panel.");
+    assert!(powershell::reply("audio", "Access denied").is_err());
+}

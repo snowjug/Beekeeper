@@ -42,7 +42,7 @@ function fakeWindow(options: FakeOptions = {}): Fake {
     held: false,
     turns: [],
     ports: {
-      onTop: () => Promise.resolve(!fake.covered),
+      reaches: () => Promise.resolve(!fake.covered),
       grab: () => {
         shown = smooth
           ? shown + Math.sign(fake.at - shown) * Math.min(Math.abs(fake.at - shown), smooth)
@@ -157,14 +157,52 @@ describe('scroll capture', () => {
   it('turns nothing more when it is stopped while it looks at the window', async () => {
     const stop = new AbortController();
     const fake = fakeWindow();
-    const onTop = fake.ports.onTop.bind(fake.ports);
-    fake.ports.onTop = async (point) => {
+    const reaches = fake.ports.reaches.bind(fake.ports);
+    fake.ports.reaches = async (point) => {
       if (fake.turns.length === 2) stop.abort();
-      return onTop(point);
+      return reaches(point);
     };
     const result = await scrollAndStitch(fake.ports, request(stop.signal));
     expect(result.end).toBe('stopped');
     expect(fake.turns).toHaveLength(2);
+  });
+
+  it('backs nothing up once the wheel no longer reaches the window', async () => {
+    const fake = fakeWindow({ rows: 9000, perNotch: 4000 });
+    const reaches = fake.ports.reaches.bind(fake.ports);
+    fake.ports.reaches = async (point) => fake.turns.length === 0 && reaches(point);
+    const result = await scrollAndStitch(fake.ports, request());
+    expect(result.end).toBe('covered');
+    expect(fake.turns).toEqual([-1]);
+  });
+
+  it('leaves the pointer with the user who takes it while the capture stops', async () => {
+    const stop = new AbortController();
+    const fake = fakeWindow();
+    fake.ports.sleep = (ms) => {
+      if (fake.turns.length === 1 && ms === 100) {
+        fake.cursor = { x: 720, y: 320 };
+        stop.abort();
+      }
+      return Promise.resolve();
+    };
+    const result = await scrollAndStitch(fake.ports, request(stop.signal));
+    expect(result.end).toBe('stopped');
+    expect(fake.cursor).toEqual({ x: 720, y: 320 });
+  });
+
+  it('leaves the pointer with the user who takes it as the page ends', async () => {
+    let waits = 0;
+    const fake = fakeWindow();
+    fake.ports.sleep = (ms) => {
+      if (ms === 700) waits += 1;
+      // The last look at the page that no longer moves.
+      if (waits === 2 && ms === 70) fake.cursor = { x: 720, y: 320 };
+      return Promise.resolve();
+    };
+    const result = await scrollAndStitch(fake.ports, request());
+    expect(result.end).toBe('end');
+    expect(fake.cursor).toEqual({ x: 720, y: 320 });
   });
 
   it('turns nothing where the pointer cannot be told', async () => {

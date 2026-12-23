@@ -142,6 +142,21 @@ describe('the conversation button of the bar', () => {
     expect(box.scrollTop).toBe(900);
   });
 
+  it('keeps the newest of a long request that is heard in view, also when the room for it changes (c-adv 113025 F1)', () => {
+    bar();
+    const hear = (partial: string): void =>
+      act(() => useAssistantStore.getState().setTranscript({ partial }));
+    act(() => useAssistantStore.getState().setListening(true));
+    hear('screens');
+    const box = screen.getByTestId('heard');
+    Object.defineProperty(box, 'scrollHeight', { configurable: true, get: () => 900 });
+    hear(`${'screens '.repeat(40)}newest`);
+    expect(box.scrollTop).toBe(900);
+    box.scrollTop = 0;
+    openMore();
+    expect(box.scrollTop).toBe(900);
+  });
+
   it('leaves the field to what is going on: the microphone that is open, and a request that is being worked on', () => {
     bar();
     act(() => useAssistantStore.getState().setConversation(true));

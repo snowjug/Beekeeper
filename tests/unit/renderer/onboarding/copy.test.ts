@@ -113,7 +113,7 @@ describe('summarizeSetup', () => {
         ),
       ),
     ).toMatchObject({ value: 'Download failed — try again in Settings > Voice', tone: 'warn' });
-    expect(voice(combinePacks(speechState(), BEST_PACKS))?.value).toMatch(/^Skipped — download it/);
+    expect(voice(combinePacks(speechState(), BEST_PACKS))?.value).toBe('Skipped');
     expect(voice(null)?.value).toBe('Status unavailable');
   });
 
