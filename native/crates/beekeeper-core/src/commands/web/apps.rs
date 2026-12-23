@@ -146,7 +146,9 @@ patterns! {
     DOWN = r"^down\s+";
     A_TASK = r"^task\s+(?!manager$|mgr$)\S";
     TASK = r"^task\s+";
-    APP_WORD = r"\s+(?:app|application|program|window|windows|process)$";
+    WINDOW_WORD = r"\s+(?:window|windows|process)$";
+    APP_WORD = r"\s+(?:app|application|program)$";
+    SETTINGS_APP = r"^settings\s+(?:app|application|program)$";
     PATH_MARK = r"[\\/:]";
     BROWSER_REQUEST = r"^(?:(?:my|the) )?(?:(?:default web|default|main|favou?rite|preferred|usual|web|internet) )?browser[.!?]?$";
     WITH_SUFFIX = r"^(?:(?:open|show(?:\s+me)?|go\s+to|take\s+me\s+to|launch|view|bring\s+up|pull\s+up|check|adjust|manage|configure|access|change|see)\s+)?(?:(?:the|my|windows|system|pc)\s+)*(.+?)\s+(?:settings|setting|options|preferences|page|panel)$";
@@ -283,7 +285,11 @@ fn clean_close_query(rest: &str) -> String {
     if js::test(&A_TASK, &query) {
         query = js::replace_first(&TASK, &query, "");
     }
-    let query = js::replace_first(&APP_WORD, &query, "");
+    let mut query = js::replace_first(&WINDOW_WORD, &query, "");
+    // "The settings app" is Windows' Settings, as "open the settings app" opens it, so it keeps its "app".
+    if !js::test(&SETTINGS_APP, &query) {
+        query = js::replace_first(&APP_WORD, &query, "");
+    }
     strip_articles(&query).trim().to_string()
 }
 

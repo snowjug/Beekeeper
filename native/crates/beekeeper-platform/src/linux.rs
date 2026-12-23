@@ -1,8 +1,9 @@
 use std::path::{Path, PathBuf};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
 use beekeeper_core::apps::{InstalledApp, merge_apps};
+use beekeeper_core::processes::RunningProcess;
 
 use crate::process::{run, start};
 use crate::{SystemPlatform, apps, parse, step, unsupported};
@@ -48,6 +49,91 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
             format!("{} did not start.", app.name),
         ))
     }
+}
+
+/// The windows of the desktop, as `wmctrl` lists them (X11).
+fn window_list() -> Result<Vec<(String, u32, String)>, SystemError> {
+    let ran = run("wmctrl", &["-l", "-p"], TIMEOUT)?;
+    if ran.success {
+        Ok(parse::wmctrl(&ran.stdout))
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            "The open windows could not be listed.",
+        ))
+    }
+}
+
+/// The file of the program, else its (shortened) name.
+fn program_name(pid: u32) -> Option<String> {
+    let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
+    exe.and_then(|path| {
+        // An updated program's old file is "(deleted)".
+        let name = path.file_name()?.to_str()?;
+        Some(name.strip_suffix(" (deleted)").unwrap_or(name).to_string())
+    })
+    .or_else(|| {
+        let comm = std::fs::read_to_string(format!("/proc/{pid}/comm")).ok()?;
+        Some(comm.trim().to_string())
+    })
+}
+
+/// The desktop's own programs, which are never closed.
+const SHELL: [&str; 8] = [
+    "gnome-shell",
+    "plasmashell",
+    "xfdesktop",
+    "xfce4-panel",
+    "mutter",
+    "kwin_x11",
+    "kwin_wayland",
+    "cinnamon",
+];
+
+pub(crate) fn open_windows(_: &SystemPlatform) -> Result<Vec<RunningProcess>, SystemError> {
+    Ok(window_list()?
+        .into_iter()
+        .filter_map(|(_, pid, title)| {
+            let name = program_name(pid)?;
+            (!SHELL.contains(&name.as_str())).then_some(RunningProcess { pid, name, title })
+        })
+        .collect())
+}
+
+/// Closes each window of the programs as its close button does, and waits a moment.
+pub(crate) fn close_windows(
+    _: &SystemPlatform,
+    programs: &[RunningProcess],
+) -> Result<Vec<u32>, SystemError> {
+    let wanted = |pid: u32| programs.iter().any(|program| program.pid == pid);
+    for (id, _, _) in window_list()?
+        .into_iter()
+        .filter(|(_, pid, _)| wanted(*pid))
+    {
+        run("wmctrl", &["-i", "-c", &id], TIMEOUT)?;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let mut left: Vec<u32> = window_list()?
+            .into_iter()
+            .map(|(_, pid, _)| pid)
+            .filter(|&pid| wanted(pid))
+            .collect();
+        left.sort_unstable();
+        left.dedup();
+        if left.is_empty() || Instant::now() >= deadline {
+            return Ok(left);
+        }
+        std::thread::sleep(Duration::from_millis(150));
+    }
+}
+
+/// Ends the process if it is still the program that was checked (pids are used again).
+pub(crate) fn end_process(program: &RunningProcess) -> Result<(), SystemError> {
+    if program_name(program.pid).as_deref() != Some(program.name.as_str()) {
+        return Ok(());
+    }
+    output("kill", &["-KILL", &program.pid.to_string()]).map(|_| ())
 }
 
 fn output(program: &str, args: &[&str]) -> Result<String, SystemError> {

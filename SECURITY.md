@@ -1848,6 +1848,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 - It opens only an app of its own list (the Start menu and Store apps, Mac applications or desktop entries) or a website
   of its list of known sites, when a request names one.
+- It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
+  program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
 
 ## Dependencies
 

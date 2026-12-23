@@ -67,6 +67,23 @@ fn a_document_that_cannot_be_replaced_says_so() {
 }
 
 #[test]
+fn a_broken_document_that_cannot_be_put_aside_is_not_written_over() {
+    let dir = folder("stuck");
+    let path = dir.join("notes.json");
+    documents::write(&path, r#"{"version":1,"notes":[{"id":"a""#).unwrap();
+    // A folder by the name it would get keeps it from being moved.
+    fs::create_dir(dir.join("notes.json.corrupt-7")).unwrap();
+    let book = open(&path, None);
+    assert!(!book.readable());
+    assert_eq!(book.unsaved(), None);
+    fs::remove_dir(dir.join("notes.json.corrupt-7")).unwrap();
+    // The next read tries again.
+    assert!(open(&path, None).readable());
+    assert!(dir.join("notes.json.corrupt-7").is_file());
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn a_broken_document_is_put_aside() {
     let dir = folder("broken");
     let path = dir.join("notes.json");

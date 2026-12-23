@@ -129,6 +129,43 @@ fn a_shortcut_is_opened_as_the_shell_opens_it() {
     assert!(mark.exists(), "the shortcut did not run");
 }
 
+/// A real window is listed, and asked to close, it goes.
+#[cfg(windows)]
+#[test]
+fn a_window_is_listed_and_closed_as_its_close_button_closes_it() {
+    use beekeeper_core::actions::Platform;
+    use beekeeper_platform::SystemPlatform;
+
+    let dir = folder("close");
+    let mut shown = std::process::Command::new("powershell.exe")
+        .args([
+            "-NoProfile",
+            "-NonInteractive",
+            "-Command",
+            "Add-Type -AssemblyName System.Windows.Forms; \
+             $f = New-Object System.Windows.Forms.Form; $f.Text = 'bk close test'; [void]$f.ShowDialog()",
+        ])
+        .spawn()
+        .unwrap();
+    let platform = SystemPlatform::new(dir.clone());
+    let started = std::time::Instant::now();
+    let window = loop {
+        let windows = platform.open_windows().unwrap();
+        if let Some(window) = windows.into_iter().find(|w| w.title == "bk close test") {
+            break window;
+        }
+        assert!(started.elapsed().as_secs() < 60, "the window did not show");
+        std::thread::sleep(std::time::Duration::from_millis(500));
+    };
+    assert_eq!(window.pid, shown.id());
+    let left = platform.close_windows(std::slice::from_ref(&window));
+    let _ = shown.kill();
+    let _ = shown.wait();
+    let left = left.unwrap();
+    assert!(left.is_empty(), "still open: {left:?}");
+    fs::remove_dir_all(dir).unwrap();
+}
+
 /// The helper that lists the Store's apps runs on this Windows.
 #[cfg(windows)]
 #[test]

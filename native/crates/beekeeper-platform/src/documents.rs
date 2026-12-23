@@ -71,7 +71,8 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
 }
 
 /// Opens a document. One that is missing is first copied from `earlier` (the Electron app's), when that one reads; one
-/// that is not what it should be is put aside as `<name>.corrupt-<now>`, and the app starts fresh.
+/// that is not what it should be is put aside as `<name>.corrupt-<now>`, and the app starts fresh. While it cannot be
+/// put aside it counts as unreadable, so that nothing is written over it.
 pub fn open<T: Default>(
     path: &Path,
     earlier: Option<&Path>,
@@ -94,10 +95,13 @@ pub fn open<T: Default>(
             eprintln!("A file of Beekeeper could not be read and is put aside: {why}");
             let mut aside = path.as_os_str().to_owned();
             aside.push(format!(".corrupt-{now}"));
-            if let Err(error) = fs::rename(path, aside) {
-                eprintln!("It could not be put aside: {error}");
+            match fs::rename(path, aside) {
+                Ok(()) => T::default(),
+                Err(error) => {
+                    eprintln!("It could not be put aside: {error}");
+                    unreadable()
+                }
             }
-            T::default()
         }),
     }
 }
