@@ -4,9 +4,13 @@
 mod info;
 mod platform;
 mod system;
+mod weather;
 mod web;
 
-pub use platform::{Battery, ErrorKind, Platform, SystemError, Volume};
+pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+pub use weather::WeatherCache;
+
+use std::sync::Mutex;
 
 use serde_json::{Map, Value, json};
 
@@ -20,6 +24,8 @@ pub struct Outcome {
     pub auto_close_ms: Option<u32>,
     pub pin: bool,
     pub close_now: bool,
+    /// Remembered with the turn for a follow-up ("what about tomorrow?").
+    pub context: Option<Value>,
 }
 
 impl Outcome {
@@ -54,6 +60,9 @@ pub struct Run<'a> {
     pub read_only: bool,
     pub platform: &'a dyn Platform,
     pub new_id: &'a dyn Fn() -> String,
+    /// The general settings: units and the place of the weather.
+    pub general: &'a Value,
+    pub weather: &'a Mutex<WeatherCache>,
 }
 
 impl Run<'_> {
@@ -176,6 +185,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     match intent.id {
         "datetime" => info::datetime(slots, run),
         "battery" => info::battery(slots, run),
+        "weather" => weather::weather(slots, run),
         "volume" => system::volume(slots, run),
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),

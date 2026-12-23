@@ -1,8 +1,9 @@
 //! Requests and the buttons of cards: they can take a while, so they run off the main thread.
 
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use beekeeper_core::actions::{self, Platform, Run};
+use beekeeper_core::actions::{self, Platform, Run, WeatherCache};
 use beekeeper_core::commands::{self, Context};
 use beekeeper_core::security::safe_url;
 use beekeeper_core::text::js_trim;
@@ -36,13 +37,17 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     };
     let intent = commands::parse(text, &context);
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
+    let settings = app.state::<Shell>().settings();
     let platform = app.state::<SystemPlatform>();
+    let weather = app.state::<Mutex<WeatherCache>>();
     let run = Run {
         context: &context,
         zone_name: &zone_name,
-        read_only: app.state::<Shell>().settings()["guardian"]["readOnly"] == true,
+        read_only: settings["guardian"]["readOnly"] == true,
         platform: platform.inner(),
         new_id: &new_id,
+        general: &settings["general"],
+        weather: weather.inner(),
     };
     Ok(actions::answer(text, intent.as_ref(), &run).into_submit_result(&new_id()))
 }

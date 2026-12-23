@@ -1,9 +1,10 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
 use std::cell::RefCell;
+use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, ErrorKind, Outcome, Platform, Run, SystemError, Volume, answer,
+    Battery, ErrorKind, Outcome, Platform, Run, SystemError, Volume, WeatherCache, answer,
 };
 use beekeeper_core::commands::{Context, Intent, normalize::normalize};
 use chrono::Utc;
@@ -91,12 +92,16 @@ fn ask(
         slots,
         input: normalize(text),
     });
+    let general = json!({ "units": "metric", "weatherLocation": { "mode": "auto", "city": "" } });
+    let weather = Mutex::new(WeatherCache::default());
     let run = Run {
         context: &context,
         zone_name: "UTC",
         read_only,
         platform: fake,
         new_id: &|| "1".to_string(),
+        general: &general,
+        weather: &weather,
     };
     answer(text, intent.as_ref(), &run)
 }
