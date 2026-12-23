@@ -1,0 +1,117 @@
+/* The assistant: one floating pill and, above it, floating cards. A transparent window cannot blur the desktop
+   behind it, so the surfaces are nearly opaque, and nothing is a box inside a box. */
+:root,
+[data-theme='dark'] {
+  --bk-float: #18181e;
+  --bk-float-line: rgba(255, 255, 255, 0.09);
+  /* The window has 36px round the bar: a shadow that reaches further would end in a hard edge. */
+  --bk-float-shadow: 0 12px 30px -8px rgba(0, 0, 0, 0.55), 0 2px 8px rgba(0, 0, 0, 0.3);
+}
+
+[data-theme='light'] {
+  --bk-float: #ffffff;
+  --bk-float-line: rgba(20, 20, 40, 0.08);
+  --bk-float-shadow: 0 12px 30px -8px rgba(30, 30, 70, 0.28), 0 2px 8px rgba(30, 30, 70, 0.14);
+}
+
+.bk-float,
+.bk-bar .bk-glass-card {
+  background: var(--bk-float);
+  border: 1px solid var(--bk-float-line);
+  box-shadow: var(--bk-float-shadow);
+  backdrop-filter: none;
+}
+
+/* The orb: a small sphere of colour with the white marks of what Beekeeper is doing. */
+.bk-orb {
+  display: grid;
+  flex: none;
+  place-items: center;
+  width: 44px;
+  height: 44px;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 32% 28%, rgba(255, 255, 255, 0.45), transparent 42%),
+    conic-gradient(from 210deg, #ff4f9a, #9b5cff, #4f7cff, #00c2d8, #4f7cff, #9b5cff, #ff4f9a);
+}
+
+.bk-orb rect {
+  fill: #fff;
+}
+
+/* While it listens, a turning ring of colour round the pill and a soft halo of the same. */
+.bk-ring {
+  position: absolute;
+  inset: -2px;
+  overflow: hidden;
+  border-radius: 34px;
+}
+
+.bk-ring::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 900px;
+  height: 900px;
+  margin: -450px 0 0 -450px;
+  /* Amber only ever meets pink: with green or cyan it would turn olive. */
+  background: conic-gradient(
+    #ffb300,
+    #ff4f9a,
+    #9b5cff,
+    #4f7cff,
+    #00c2d8,
+    #9b5cff,
+    #ff4f9a,
+    #ffb300
+  );
+  animation: bk-turn 4s linear infinite;
+}
+
+.bk-halo {
+  position: absolute;
+  inset: -3px;
+  filter: blur(14px);
+  opacity: 0.75;
+}
+
+.bk-halo > .bk-ring {
+  inset: 0;
+  border-radius: 35px;
+}
+
+/* A thin band of light that runs along the field while Beekeeper works. */
+.bk-working {
+  height: 3px;
+  border-radius: 3px;
+  background: linear-gradient(90deg, transparent, #ffb300, #ff4f9a, #9b5cff, #00c2d8, transparent);
+  background-size: 50% 100%;
+  background-repeat: no-repeat;
+  animation: bk-run 1.4s ease-in-out infinite;
+}
+
+@keyframes bk-turn {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@keyframes bk-run {
+  from {
+    background-position: -100% 0;
+  }
+  to {
+    background-position: 200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .bk-ring::before,
+  .bk-working {
+    animation: none;
+  }
+  .bk-working {
+    background-size: 100% 100%;
+  }
+}
