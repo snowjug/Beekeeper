@@ -1731,6 +1731,8 @@ describe('a request for the Queen', () => {
     'does my history say anything about the acquisition',
     'which of my documents mention the acquisition',
     'go through my documents and find the acquisition',
+    // c-sec 000539 F2: "how" in what is looked for asks nothing of how.
+    'go through my documents about how we priced the acquisition',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1747,9 +1749,27 @@ describe('a request for the Queen', () => {
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
+  // c-cor 235313 F1 and F2: other nouns, the past tense, and the place before what was done with it.
+  it.each([
+    'what did my documents say about the acquisition',
+    "what's in my downloads",
+    'what does my clipboard contain about the invoice',
+    'where in my documents did I save the acquisition plan',
+    'in my notes what did I write about the acquisition',
+  ])('never gives a model "%s"', async (text) => {
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ streamer });
+    await built.service.submit(text, 'text');
+    expect(stream).not.toHaveBeenCalled();
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
   it.each([
     'how do I save a file in my documents',
     'how do I go through my photos in my pictures folder faster',
+    // c-cor 235313 F3.
+    'how did I save a file in my documents',
+    'I mentioned the meeting. How do I save a file in my documents?',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
