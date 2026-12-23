@@ -89,6 +89,7 @@ fn answered(id: &'static str, slots: &Value, now: i64) -> (Value, Value) {
         notes: &Mutex::default(),
         confirms: &Mutex::default(),
         ticket: &Stops::default().request(),
+        last_answer: None,
     };
     let outcome = answer("", Some(&intent), &run);
     (json!(outcome.cards), json!(outcome.speech))

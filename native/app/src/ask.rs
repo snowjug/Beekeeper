@@ -30,6 +30,7 @@ fn with_machine<T>(app: &AppHandle, ticket: &Ticket, answer: impl FnOnce(&Machin
         timers: &desk.timers,
         notes: &desk.notes,
         turns: &desk.turns,
+        last_answer: &desk.last_answer,
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,

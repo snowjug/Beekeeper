@@ -37,6 +37,9 @@ struct Desk {
     key_after: Option<usize>,
     turns: usize,
     activated: usize,
+    grabbed: usize,
+    title: String,
+    title_cut: bool,
 }
 
 impl Desk {
@@ -49,6 +52,9 @@ impl Desk {
             key_after: None,
             turns: 0,
             activated: 0,
+            grabbed: 0,
+            title: "Notes".to_string(),
+            title_cut: false,
         }
     }
 
@@ -57,7 +63,8 @@ impl Desk {
             id: 7,
             pid: 70,
             app: self.app.to_string(),
-            title: "Notes".to_string(),
+            title: self.title.clone(),
+            title_cut: self.title_cut,
             bounds: Area {
                 x: 10,
                 y: 20,
@@ -92,6 +99,7 @@ impl ScrollSystem for Desk {
     }
 
     fn grab(&mut self, area: Area) -> Result<Frame, String> {
+        self.grabbed += 1;
         assert_eq!((area.width, area.height), (WIDTH as i32, VIEW as i32));
         Ok(Frame {
             width: WIDTH,
@@ -165,6 +173,39 @@ fn another_window_or_a_secret_is_not_scrolled() {
     let covered = json!({ "guardian": { "coverInCaptures": true } });
     let outcome = capture(&mut desk, &target(), &covered, 1.0, &|| false);
     assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
+}
+
+#[test]
+fn a_never_rule_holds_for_titles_that_hide_or_cut_its_words() {
+    let never = json!({ "guardian": { "appRules": [
+        { "app": "Notepad", "title": "Confidential", "access": "never" },
+    ] } });
+    let titles = [
+        ("Confi\u{200b}dential plans".to_string(), false),
+        ("\u{ff23}\u{ff4f}nfidential".to_string(), false),
+        // Only the beginning could be read: the words may be further on.
+        (format!("{} plans", "A".repeat(600)), true),
+    ];
+    for (title, title_cut) in titles {
+        let mut desk = Desk::new();
+        desk.title = title.clone();
+        desk.title_cut = title_cut;
+        let outcome = capture(&mut desk, &target(), &never, 1.0, &|| false);
+        assert!(
+            matches!(outcome, Outcome::NotAllowed),
+            "{title:?}: {outcome:?}"
+        );
+        assert_eq!(
+            (desk.activated, desk.turns, desk.grabbed),
+            (0, 0, 0),
+            "{title:?}"
+        );
+    }
+    // Another title is scrolled.
+    let mut desk = Desk::new();
+    desk.title = "Shopping list".to_string();
+    let outcome = capture(&mut desk, &target(), &never, 1.0, &|| false);
+    assert!(matches!(outcome, Outcome::Picture { .. }), "{outcome:?}");
 }
 
 #[test]
