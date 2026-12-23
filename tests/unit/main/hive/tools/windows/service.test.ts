@@ -191,6 +191,27 @@ describe('closing this window, and switching to another', () => {
     expect(world.placer.marks.size).toBe(0);
   });
 
+  it('brings up no window that is on another virtual desktop', async () => {
+    const world = windowsWorld([listed('1', 'notepad')], { hideMinimized: true });
+    world.screen.windows = [];
+    world.screen.hidden = [listed('1', 'notepad', undefined, { otherDesktop: true })];
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    expect(await world.arranger.switchTo('notepad', world.signal)).toEqual({
+      ok: false,
+      reason: 'no-window',
+    });
+    expect(world.placer.placed).toEqual([]);
+  });
+
+  it('asks a noted window to close that was minimized as the bar came', async () => {
+    const world = windowsWorld([listed('1', 'game')], { hideMinimized: true });
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: true, app: 'game' });
+    expect(world.placer.closed).toEqual(['1']);
+  });
+
   it('says when no window of that name is open, or Windows keeps it in the back', async () => {
     const world = threeWindows();
     expect(await world.arranger.switchTo('spotify', world.signal)).toEqual({

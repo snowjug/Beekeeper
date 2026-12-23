@@ -507,12 +507,23 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     const listed = await deps.probe.visible(signal);
     if (signal.aborted) return { ok: false, reason: 'stopped' };
     if (listed === null) return { ok: false, reason: 'cannot-look' };
-    const found = listed.find((window) => window.id === key.id && window.pid === key.pid);
+    let found = listed.find((window) => window.id === key.id && window.pid === key.pid);
+    let minimized = false;
+    if (found === undefined) {
+      // A window that was minimized as the bar came (a game that fills the screen is, when it loses the keys) still had them.
+      const away = (await deps.probe.notShown?.(signal)) ?? [];
+      const hidden = away.find((window) => window.id === key.id && window.pid === key.pid);
+      if (hidden !== undefined && (await deps.placer.read(key))?.state === 'minimized') {
+        found = hidden;
+        minimized = true;
+      }
+    }
     if (found === undefined || !deps.placer.isThere(key))
       return { ok: false, reason: 'gone-window' };
     if (found.own) return { ok: false, reason: 'own-window' };
-    // Always on top or not, as it had the keys; never the desktop or the taskbar.
-    if (!arrangeable({ ...found, topmost: false }, deps.selfPid)) {
+    // Always on top or not, as it had the keys; never the desktop or the taskbar. A minimized window has no size of its own on the screen.
+    const bounds = minimized ? { x: 0, y: 0, width: MIN_WIDTH, height: MIN_HEIGHT } : found.bounds;
+    if (!arrangeable({ ...found, topmost: false, bounds }, deps.selfPid)) {
       return { ok: false, reason: 'no-window' };
     }
     // Read-only mode may have been switched on while the windows were looked at.
@@ -556,7 +567,14 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
       ],
       // Always on top or not: it is the user who names it. Never the desktop, the taskbar or a window of Beekeeper's.
       listed.filter((window) => arrangeable({ ...window, topmost: false }, deps.selfPid)),
-      away.filter((window) => !window.own && window.app !== null && window.title.trim() !== ''),
+      away.filter(
+        (window) =>
+          !window.own &&
+          window.app !== null &&
+          window.title.trim() !== '' &&
+          // Restoring a window of another virtual desktop would take the user there.
+          window.otherDesktop !== true,
+      ),
     );
     if (signal.aborted) return { ok: false, reason: 'stopped' };
     if (picked === undefined) return { ok: false, reason: 'no-window' };

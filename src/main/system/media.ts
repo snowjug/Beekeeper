@@ -40,7 +40,8 @@ export function createMediaApi(options: MediaOptions): Pick<SystemApi, 'controlM
           { Action: action },
           signal === undefined ? {} : { signal },
         );
-        return isRecord(reply) && reply['done'] === true;
+        if (isRecord(reply) && reply['done'] === true) return 'done';
+        return isRecord(reply) && reply['reason'] === 'none' ? 'nothing' : 'refused';
       }
       input ??= (options.load ?? loadKoffi)().then(bindWin32Input);
       const win32 = await input;
@@ -56,7 +57,7 @@ export function createMediaApi(options: MediaOptions): Pick<SystemApi, 'controlM
         if (sent === 1) win32.sendInput(1, encodeEvents(events.slice(1)), INPUT_SIZE);
         throw new SystemError('failed', 'Windows did not take the key.');
       }
-      return true;
+      return 'done';
     },
   };
 }
