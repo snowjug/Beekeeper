@@ -1627,6 +1627,8 @@ describe('a request for the Queen', () => {
     'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
     // c-sec 074859 F1.
     'read .\\documents\\acquisition.txt',
+    // c-cor 082203 F1.
+    'read /documents/acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1825,6 +1827,8 @@ describe('a request for the Queen', () => {
     // c-sec 051153 F2: any words after their things are named.
     'search google for how to open a document in my documents then tell me what it says about acquisition-917',
     'how do I open a document in my documents? tell me what it says about acquisition-917',
+    // c-docs 081053 F1: a folder of the profile, with no file's name.
+    'what is in Documents/acquisition',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -2066,6 +2070,25 @@ describe('a request for the Queen', () => {
     'search google for weather email sam "D:\\Private\\acquisition.txt"',
     'search google for weather send sam "D:\\Private\\acquisition.txt"',
     "search google for EACCES: permission denied, open 'D:\\Private\\app.json' then read D:\\Private\\acquisition.txt",
+    // c-docs 081053 F2, c-wire 081611 F1: asked about the file, not about the error.
+    'what does this error mean: cannot find module "D:\\Private\\acquisition.txt"; show me that file',
+    "what is in the file mentioned by this error: ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    "what is in it? ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    // c-cor 082203 F1: "/" as "\".
+    'what is in documents/acquisition',
+    'show me documents/acquisition.config',
+    'read /documents/acquisition.txt',
+    'search the web for weather open /documents/acquisition',
+    // c-cor 082203 F2: a word of an error is no record.
+    'what does (D:\\Private\\acquisition.txt:1:1) say about error handling',
+    'what does file "D:\\Private\\acquisition.txt", line 10 say? the error: bad',
+    'why did it fail. what is in (D:\\Private\\acquisition.txt:10)',
+    'what is a traceback? read file "D:\\Private\\acquisition.txt", line 10',
+    // c-sec 084411 F1, F2: a location reaches no further than its own path.
+    'search google for enoent: no such file then read d:\\private\\acquisition.txt, open x',
+    'why did it fail at d:\\public\\script.ps1; read d:\\private\\acquisition.txt:3 char:1',
+    'why does this fail: at d:\\public\\a.js; read d:\\private\\acquisition.txt:1:1',
+    'search google for typeerror: x then zip d:\\private\\acquisition.txt at a (c:\\b.js:1:1)',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2163,6 +2186,15 @@ describe('a request for the Queen', () => {
     'why does this fail: TypeError: x is not a function\n    at run (C:\\Users\\Jane Smith\\app\\index.js:10:5)',
     'why does this fail: TypeError: x is not a function\n    at run (file:///C:/Users/me/app/index.mjs:10:5)',
     'why does this fail: TypeError: x is not a function\n    at C:\\Users\\me\\app\\index.js:10:5',
+    // c-wire 081611 F2, F3: a quoted property's name, and a .NET error pasted bare.
+    "what does this mean: TypeError: Cannot read properties of undefined (reading 'open') at run (C:\\Users\\me\\index.js:10:5)",
+    "System.IO.FileNotFoundException: Could not find file 'C:\\Users\\me\\data.json'.",
+    "what does this mean: System.IO.FileNotFoundException: Could not find file 'C:\\Users\\me\\data.json'.",
+    'why does this fail in my script: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined',
+    'how do I sync music/videos to my phone',
+    'how do I handle state in desktop/mobile apps',
+    // c-cor 082203 F3.
+    'why does this fail: C:\\Users\\Jane Doe\\app.targets(12,5): error',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
