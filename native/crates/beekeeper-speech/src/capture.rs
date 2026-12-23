@@ -3,7 +3,7 @@
 use std::fmt;
 
 use cpal::traits::{DeviceTrait, HostTrait, StreamTrait};
-use cpal::{FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
+use cpal::{ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig};
 
 #[derive(Debug)]
 pub struct CaptureError(String);
@@ -107,7 +107,15 @@ where
         .build_input_stream(
             config,
             move |data: &[T], _: &_| chunker.push(data, &mut sink),
-            move |error| lost(error.to_string()),
+            // An overrun or a changed default leaves the stream running.
+            move |error: cpal::Error| {
+                if !matches!(
+                    error.kind(),
+                    ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
+                ) {
+                    lost(error.to_string());
+                }
+            },
             None,
         )
         .map_err(failed)

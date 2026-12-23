@@ -1835,7 +1835,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - Of Tauri itself the page may only listen to events.
 - The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
   connections, and no form.
-- It reads the Electron app's settings file and writes nothing to it.
+- It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
+  and writes nothing there.
+- It opens the microphone only while the wake word is on and the microphone is allowed; the sound stays in memory, is
+  heard on this PC, and is not kept.
 
 ## Dependencies
 

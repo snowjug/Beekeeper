@@ -5,6 +5,7 @@
 
 mod bridge;
 mod shell;
+mod wake;
 
 fn main() {
     tauri::Builder::default()
