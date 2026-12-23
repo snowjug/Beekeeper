@@ -19,8 +19,8 @@ import type { Frame } from './stitch';
 
 export type ScrollOutcome =
   | { status: 'ok'; png: Buffer; width: number; height: number; end: ScrollEnd }
-  /** Nothing moved, the program is one that is never touched, or it could not be done. */
-  | { status: 'nothing' | 'not-allowed' | 'unavailable' };
+  /** Nothing moved, the program is one that is never touched, it could not be done, or it was stopped before it began. */
+  | { status: 'nothing' | 'not-allowed' | 'unavailable' | 'stopped' };
 
 export interface ScrollCapture {
   /**
@@ -64,6 +64,8 @@ export interface ScrollCaptureDeps {
 /** A window smaller than this each way is not one whose content is scrolled. */
 const MIN_SIDE = 200;
 const PROBE_MS = 2000;
+/** What the preview needs to leave the screen before the first picture. */
+const SETTLE_MS = 70;
 /** How far a notch of the wheel scrolls in most browsers and editors, at 100 %. */
 const NOTCH_PX = 100;
 /** The frame that Windows puts a program of the store in: a window that is only that cannot be told apart. */
@@ -101,7 +103,30 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     window.app === null || window.app === UNKNOWN_HOST || deps.offLimits(window);
 
   const run: ScrollCapture['run'] = async (display, signal, id) => {
+    // Heard from the first moment: a stop while the screen settles or the mouse is loaded must not be lost.
+    const scope = deps.stop.begin('scroll-capture');
+    const abort = (): void => scope.cancel('ui');
+    signal.addEventListener('abort', abort, { once: true });
+    if (signal.aborted) abort();
+    const release = deps.onEscape(() => scope.cancel('esc'));
+    try {
+      return await scroll(display, scope.signal, id);
+    } finally {
+      release();
+      signal.removeEventListener('abort', abort);
+      scope.end();
+    }
+  };
+
+  const scroll = async (
+    display: Parameters<ScrollCapture['run']>[0],
+    signal: AbortSignal,
+    id: string,
+  ): Promise<ScrollOutcome> => {
+    // The preview was hidden just now: a moment for it to leave the screen.
+    await sleep(SETTLE_MS);
     const [mouse, grabber, windows] = await Promise.all([deps.mouse(), deps.grabber(), visible()]);
+    if (signal.aborted) return { status: 'stopped' };
     if (!mouse || !grabber || !windows) return { status: 'unavailable' };
     // Only the window of the picture: another one that has its place now is not what the user asked for.
     const target = pickTarget(
@@ -161,20 +186,17 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
       ),
     };
 
-    const scope = deps.stop.begin('scroll-capture');
-    const abort = (): void => scope.cancel('ui');
-    signal.addEventListener('abort', abort, { once: true });
-    const release = deps.onEscape(() => scope.cancel('esc'));
     const restore = deps.hideOverlays();
     let unmark: (() => void) | undefined;
     try {
       unmark = deps.mark(display.bounds);
-      await deps.windows.activate(window, scope.signal);
-      if (signal.aborted) return { status: 'nothing' };
-      const result = await scrollAndStitch(ports, { ...request, signal: scope.signal });
+      await deps.windows.activate(window, signal);
+      if (signal.aborted) return { status: 'stopped' };
+      const result = await scrollAndStitch(ports, { ...request, signal });
       deps.logger.info('Scroll capture ended', { end: result.end, rows: result.frame.height });
-      // A page that was scrolled but could not be put together is not one with nothing to scroll.
       if (result.scrolled === 0) {
+        if (signal.aborted) return { status: 'stopped' };
+        // A page that was scrolled but could not be put together is not one with nothing to scroll.
         return { status: result.end === 'lost' ? 'unavailable' : 'nothing' };
       }
       const { width, height } = result.frame;
@@ -182,9 +204,6 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     } finally {
       unmark?.();
       restore();
-      release();
-      signal.removeEventListener('abort', abort);
-      scope.end();
     }
   };
 

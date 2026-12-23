@@ -53,7 +53,7 @@ export interface StudioControllerDeps {
 type Phase = 'idle' | 'capturing' | 'opening' | 'open' | 'scrolling' | 'closing';
 
 /** Why there is no long picture, in as few words as say it. */
-const SCROLL_MESSAGES: Record<Exclude<ScrollOutcome['status'], 'ok'>, string> = {
+const SCROLL_MESSAGES: Record<Exclude<ScrollOutcome['status'], 'ok' | 'stopped'>, string> = {
   nothing: 'Nothing to scroll',
   'not-allowed': 'Not allowed here',
   unavailable: 'Could not scroll',
@@ -286,7 +286,7 @@ export class StudioController implements SessionAccess {
     win.hide();
     let outcome: ScrollOutcome;
     try {
-      await sleep(SCREEN_SETTLE_MS);
+      // Called at once: it takes part in the emergency stop from here on.
       outcome = await scroll.run(record.display, abort.signal, target);
     } catch (error) {
       this.deps.logger.warn('Scroll capture failed', failureForLog(error));
@@ -300,7 +300,10 @@ export class StudioController implements SessionAccess {
       win.show();
       win.focus();
       this.armDismiss();
-      return { ok: false, message: SCROLL_MESSAGES[outcome.status] };
+      // Stopped before anything moved: the picture is back, and there is nothing to say.
+      return outcome.status === 'stopped'
+        ? { ok: false }
+        : { ok: false, message: SCROLL_MESSAGES[outcome.status] };
     }
     await this.openLong(record, outcome);
     return { ok: true };

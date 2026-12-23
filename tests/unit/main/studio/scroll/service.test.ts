@@ -186,7 +186,8 @@ describe('scroll capture on this PC', () => {
       pc.deps.windows.foreground = () => Promise.resolve(null);
       await expect(run(pc.deps)).resolves.toEqual({ status: 'not-allowed' });
       expect(pc.state.turns).toBe(0);
-      expect(pc.calls).toEqual([]);
+      // Nothing is hidden, marked or brought forward: only Esc was listened for meanwhile.
+      expect(pc.calls).toEqual(['release Esc']);
     }
   });
 
@@ -237,6 +238,22 @@ describe('scroll capture on this PC', () => {
     await expect(run(fakePc({}, 9000, 4000).deps)).resolves.toEqual({ status: 'unavailable' });
   });
 
+  it('takes the stop from the first moment: what loads after it gets no input', async () => {
+    const pc = fakePc();
+    const mouse = await pc.deps.mouse();
+    let load = (): void => undefined;
+    const loading = new Promise<typeof mouse>((resolve) => {
+      load = () => resolve(mouse);
+    });
+    pc.deps.mouse = () => loading;
+    const running = run(pc.deps);
+    pc.stop.trigger('ui');
+    load();
+    await expect(running).resolves.toEqual({ status: 'stopped' });
+    expect(pc.state.turns).toBe(0);
+    expect(pc.calls).toEqual(['release Esc']);
+  });
+
   it('sends nothing to Windows once it is aborted', async () => {
     const abort = new AbortController();
     const pc = fakePc();
@@ -244,7 +261,7 @@ describe('scroll capture on this PC', () => {
       abort.abort();
       return Promise.resolve(false);
     };
-    await expect(run(pc.deps, abort.signal)).resolves.toEqual({ status: 'nothing' });
+    await expect(run(pc.deps, abort.signal)).resolves.toEqual({ status: 'stopped' });
     expect(pc.state.turns).toBe(0);
   });
 
