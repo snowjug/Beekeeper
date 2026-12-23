@@ -96,7 +96,11 @@ const COMPUTER_WORDS: ReadonlySet<string> = new Set([
 function cleanQuery(rest: string): string {
   let query = stripArticles(rest).replace(/^down\s+/, '');
   if (/^task\s+(?!manager$|mgr$)\S/.test(query)) query = query.replace(/^task\s+/, '');
-  query = query.replace(/\s+(?:app|application|program|window|windows|process)$/, '');
+  query = query.replace(/\s+(?:window|windows|process)$/, '');
+  // "The settings app" is Windows' Settings, as "open the settings app" opens it, so it keeps its "app".
+  if (!/^settings\s+(?:app|application|program)$/.test(query)) {
+    query = query.replace(/\s+(?:app|application|program)$/, '');
+  }
   return stripArticles(query).trim();
 }
 

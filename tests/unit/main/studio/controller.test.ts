@@ -791,6 +791,18 @@ describe('scroll capture', () => {
     expect(under).toHaveBeenCalledWith(second);
   });
 
+  it('offers no scrolling for a saved screenshot of a display that is gone', async () => {
+    const { controller, windows, fs } = setup(studioSettings(), scrolls(vi.fn()));
+    fs.files.set('c:\\shots\\taken.png', SHOT);
+    await controller.openFile({
+      path: 'C:\\shots\\taken.png',
+      width: 1920,
+      height: 1080,
+      display: 2,
+    });
+    expect(windows.sessions[0]).toMatchObject({ scrollable: false });
+  });
+
   it('is offered for a picture of the screen, not for one from memory', async () => {
     const { controller, windows } = setup(studioSettings(), scrolls(vi.fn()));
     await open(controller);

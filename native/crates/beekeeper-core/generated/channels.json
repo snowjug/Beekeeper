@@ -459,6 +459,9 @@
     "assistant:readsAsStop": [
       "assistant"
     ],
+    "assistant:awaitsAnswer": [
+      "assistant"
+    ],
     "assistant:confirm": [
       "assistant"
     ],

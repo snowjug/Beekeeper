@@ -15,12 +15,20 @@ use crate::commands::time::{Unmarked, find_clock_time, is_match, regex, word_at}
 use crate::commands::words::{match_leading_verb, reads_exactly};
 use crate::commands::{Context, Found, Input};
 
-/// What may stand before "alarm" in a heard request that has no "set": articles, times and the like.
+/// What may stand before "alarm" in a heard request that has no "set", besides its time.
 static LEAD_WORD: LazyLock<Regex> = LazyLock::new(|| {
     regex(
-        r"^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|am|pm|oclock|o'clock|[0-9]+(?::[0-9]+)?(?:am|pm)?)$",
+        r"^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|[0-9]+)$",
     )
 });
+
+/// Whether the words before "alarm" only say which one: its time, as the clock is read, and words such as "a" or "daily".
+fn says_which_alarm(words: &[String], context: &Context) -> bool {
+    let time = find_clock_time(words, context, Unmarked::Morning).map(|clock| clock.consumed);
+    words.iter().enumerate().all(|(at, word)| {
+        time.as_ref().is_some_and(|time| time.contains(&at)) || is_match(&LEAD_WORD, word)
+    })
+}
 
 const SET_VERBS: &[&str] = &[
     "set", "create", "add", "make", "schedule", "new", "put", "start",
@@ -47,7 +55,7 @@ struct Lead {
 }
 
 /// Where the sentence introduces an alarm: "set an alarm ...", "7 am alarm", "wake me up ...".
-fn leading_alarm(text: &str, tokens: &[String]) -> Option<Lead> {
+fn leading_alarm(text: &str, tokens: &[String], context: &Context) -> Option<Lead> {
     if let Some(wake) = match_leading_verb(text, &["wake"])
         && matches!(word_at(tokens, 1), "me" | "up")
     {
@@ -70,14 +78,9 @@ fn leading_alarm(text: &str, tokens: &[String]) -> Option<Lead> {
     let first = usize::from(verb.is_some());
     let last = tokens.len().min(first + if verb.is_none() { 4 } else { 5 });
     let noun_at = (first..last).find(|&at| ALARM.is_singular(&tokens[at]))?;
-    // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("7 am alarm"): another
-    // sentence that has the word in it ("sat an alarm ...") sets none.
-    if reads_exactly()
-        && verb.is_none()
-        && !tokens[..noun_at]
-            .iter()
-            .all(|token| is_match(&LEAD_WORD, token))
-    {
+    // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("seven am alarm"):
+    // another sentence that has the word in it ("sat an alarm ...") sets none.
+    if reads_exactly() && verb.is_none() && !says_which_alarm(&tokens[..noun_at], context) {
         return None;
     }
     let clock = usize::from(word_at(tokens, noun_at + 1) == "clock");
@@ -108,7 +111,7 @@ pub(super) fn match_alarm(input: &Input, context: &Context) -> Option<Found> {
         return Some(manage.found(0.93));
     }
 
-    let Some(lead) = leading_alarm(text, tokens) else {
+    let Some(lead) = leading_alarm(text, tokens, context) else {
         return match_answer(input, context);
     };
 

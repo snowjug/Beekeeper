@@ -133,7 +133,13 @@ describe('close-app run', () => {
     // Windows' own Settings keeps its names, and so does a task, which names the processes it was asked about.
     await runCommand(closeAppCommand, { query: 'windows settings' }, harness);
     await runCommand(closeAppCommand, { query: 'settings', only: [] }, harness);
-    expect(closeApp).toHaveBeenCalledTimes(2);
+    await runCommand(
+      closeAppCommand,
+      slotsOf(closeAppCommand, 'close the settings app') ?? { query: '' },
+      harness,
+    );
+    expect(closeApp).toHaveBeenCalledTimes(3);
+    expect(closeApp).toHaveBeenLastCalledWith('settings app', { signal: harness.ctx.signal });
 
     harness.ui.closeSettings.mockReturnValue(false);
     await runCommand(closeAppCommand, { query: 'settings' }, harness);

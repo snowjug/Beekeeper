@@ -87,6 +87,11 @@ impl NoteBook {
         store::write("notes", self.notes.iter().map(Note::to_json).collect())
     }
 
+    /// Goes up at every change.
+    pub fn revision(&self) -> u64 {
+        self.revisions.current()
+    }
+
     /// The file to write and its revision, when something changed since `saved`.
     pub fn unsaved(&self) -> Option<(u64, String)> {
         self.revisions
@@ -223,6 +228,9 @@ fn add(text: &str, run: &Run) -> Outcome {
         );
         return run.reply(card, "That note was not saved.", 4000);
     }
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     let Some(note) = book.add((run.new_id)(), text, run.context.now) else {
         return run.crashed();
     };
@@ -299,6 +307,9 @@ fn delete_last(run: &Run) -> Outcome {
     if !book.readable() {
         return in_use(run, "Your note was not deleted");
     }
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     let Some(note) = book.delete_last() else {
         return nothing_to_delete(run);
     };
@@ -351,6 +362,9 @@ fn clear(confirmed: bool, run: &Run) -> Outcome {
             context: Some(json!({ "awaiting": "notes-clear" })),
             ..Outcome::default()
         };
+    }
+    if let Some(refused) = run.refused_now() {
+        return refused;
     }
     let removed = book.clear();
     let title = if removed == 1 {

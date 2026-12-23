@@ -3,6 +3,7 @@
 
 mod info;
 mod notes;
+mod open;
 mod platform;
 mod scheduled;
 mod store;
@@ -63,8 +64,9 @@ pub struct Run<'a> {
     pub context: &'a Context<'a>,
     /// The PC's time zone, e.g. "Asia/Kolkata".
     pub zone_name: &'a str,
-    /// Guardian's read-only mode.
-    pub read_only: bool,
+    /// Whether Guardian's read-only mode is on: asked again right before a change, since it may be switched on while the
+    /// request waits.
+    pub read_only: &'a dyn Fn() -> bool,
     /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
     pub local_only: bool,
     pub platform: &'a dyn Platform,
@@ -164,6 +166,28 @@ impl Run<'_> {
         }
     }
 
+    /// A change that could not be written is kept and written again, but not called done.
+    fn not_saved(&self, outcome: Outcome) -> Outcome {
+        let mut cards: Vec<Value> = outcome
+            .cards
+            .into_iter()
+            .filter(|card| card["tone"] != "success")
+            .collect();
+        cards.push(self.status("error", "error", "Not saved yet", Some("I'll keep trying.")));
+        Outcome {
+            cards,
+            speech: Some("I couldn't save that yet.".into()),
+            pin: true,
+            context: outcome.context,
+            ..Outcome::default()
+        }
+    }
+
+    /// Read-only mode may be switched on while a request waits: asked again right before a change.
+    fn refused_now(&self) -> Option<Outcome> {
+        (self.read_only)().then(|| self.read_only_answer())
+    }
+
     fn read_only_answer(&self) -> Outcome {
         Outcome {
             cards: vec![self.status(
@@ -193,6 +217,10 @@ pub struct Machine<'a> {
     pub notes: &'a Mutex<NoteBook>,
     /// The latest requests, the newest last, which a follow-up answers.
     pub turns: &'a Mutex<Vec<Turn>>,
+    /// Writes what changed of the timers and notes; false when some of it is not on the disk.
+    pub save: &'a dyn Fn() -> bool,
+    /// Read-only mode as the settings are now: it may be switched on while a request waits.
+    pub read_only_now: &'a dyn Fn() -> bool,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -216,10 +244,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         turns: &turns,
     };
     let intent = commands::parse(text, &context);
+    let read_only_at_start = settings["guardian"]["readOnly"] == true;
+    let read_only = || read_only_at_start || (machine.read_only_now)();
     let run = Run {
         context: &context,
         zone_name: machine.zone_name,
-        read_only: settings["guardian"]["readOnly"] == true,
+        read_only: &read_only,
         local_only: settings["ai"]["localOnly"] == true,
         platform: machine.platform,
         new_id: machine.new_id,
@@ -228,7 +258,18 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         timers: machine.timers,
         notes: machine.notes,
     };
-    let outcome = answer(text, intent.as_ref(), &run);
+    let revisions = || {
+        (
+            lock(machine.timers).revision(),
+            lock(machine.notes).revision(),
+        )
+    };
+    let before = revisions();
+    let mut outcome = answer(text, intent.as_ref(), &run);
+    // A change is on the disk before it is said to be done.
+    if revisions() != before && !(machine.save)() {
+        outcome = run.not_saved(outcome);
+    }
     let turn = Turn {
         command_id: intent.as_ref().map(|intent| intent.id.to_string()),
         slots: intent.map_or(Value::Null, |intent| intent.slots),
@@ -299,7 +340,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         return web::fallback(text, run);
     };
     let slots = &intent.slots;
-    if run.read_only && changes(intent.id, slots) {
+    if (run.read_only)() && changes(intent.id, slots) {
         return run.read_only_answer();
     }
     match intent.id {
@@ -311,6 +352,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "lock" => system::lock(run),
         "stop" => system::stop(),
         "web-search" => web::search(slots, run),
+        "open-app" => open::open_app(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),

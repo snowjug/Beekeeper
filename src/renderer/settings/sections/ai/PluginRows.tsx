@@ -116,7 +116,9 @@ export function PluginRows() {
             label="Plug-ins folder"
             description={
               <>
-                <span className="[overflow-wrap:anywhere]">{list.folder}</span>
+                <span data-selectable="true" className="[overflow-wrap:anywhere]">
+                  {list.folder}
+                </span>
                 {list.plugins.length === 0 ? ' No plug-ins in it yet.' : null}
               </>
             }

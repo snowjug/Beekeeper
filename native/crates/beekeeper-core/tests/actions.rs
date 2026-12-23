@@ -1,12 +1,13 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
     Battery, ErrorKind, Machine, NoteBook, Outcome, Platform, Run, SystemError, TimerBook, Volume,
     WeatherCache, answer, submit,
 };
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -72,6 +73,21 @@ impl Platform for Fake {
         self.note("lock".into());
         Ok(())
     }
+    fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
+        let shortcut =
+            |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
+        Ok([
+            "Google Chrome",
+            "Visual Studio 2022",
+            "Visual Studio Installer",
+        ]
+        .map(shortcut)
+        .to_vec())
+    }
+    fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
+        self.note(format!("launch {}", app.target));
+        Ok(())
+    }
 }
 
 fn ask(
@@ -98,7 +114,7 @@ fn ask(
     let run = Run {
         context: &context,
         zone_name: "UTC",
-        read_only,
+        read_only: &move || read_only,
         local_only: false,
         platform: fake,
         new_id: &|| "1".to_string(),
@@ -225,6 +241,10 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
+    /// Writes fail.
+    full_disk: bool,
+    /// Read-only mode is switched on right after the next request is let through.
+    switched_on: Option<Cell<bool>>,
 }
 
 /// What `assistant:submit` does with the bar's input and the settings of the moment.
@@ -239,6 +259,8 @@ fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
         timers: &kept.timers,
         notes: &kept.notes,
         turns: &kept.turns,
+        save: &|| !kept.full_disk,
+        read_only_now: &|| kept.switched_on.as_ref().is_some_and(|on| on.replace(true)),
     };
     submit(
         &json!({ "text": text, "source": "text" }),
@@ -281,6 +303,94 @@ fn a_search_of_the_users_own_things_is_never_the_webs() {
         assert_ne!(result["cards"][0]["kind"], "search", "{text}");
     }
     assert!(fake.log.borrow().is_empty());
+}
+
+#[test]
+fn an_app_is_opened_asked_about_or_not_found() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    let opened = send(&fake, &kept, "open chrome", &settings);
+    assert_eq!(opened["cards"][0]["title"], "Opening Google Chrome");
+    // Two apps are as close: a question, and its button picks among what was offered.
+    let asked = send(&fake, &kept, "open visual studio", &settings);
+    assert_eq!(asked["cards"][0]["title"], "Which one did you mean?");
+    let button = &asked["cards"][0]["actions"][1];
+    assert_eq!(button["label"], "Open Visual Studio Installer");
+    let picked = send(&fake, &kept, button["text"].as_str().unwrap(), &settings);
+    assert_eq!(
+        picked["cards"][0]["title"],
+        "Opening Visual Studio Installer"
+    );
+    // No app of the name: a site of it, or a web search offered.
+    send(&fake, &kept, "open youtube", &settings);
+    let missing = send(&fake, &kept, "open zzqxv", &settings);
+    assert_eq!(missing["cards"][0]["title"], "I couldn't find \"zzqxv\"");
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "launch Google Chrome.lnk",
+            "launch Visual Studio Installer.lnk",
+            "open https://www.youtube.com/",
+        ]
+    );
+}
+
+#[test]
+fn a_change_that_is_not_on_the_disk_is_not_called_done() {
+    let fake = Fake::default();
+    let kept = Kept {
+        full_disk: true,
+        ..Kept::default()
+    };
+    let titles = |result: &Value| {
+        result["cards"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|card| card["title"].as_str().unwrap_or_default().to_string())
+            .collect::<Vec<_>>()
+    };
+    let note = send(&fake, &kept, "take a note buy milk", &json!({}));
+    assert_eq!(titles(&note), ["Not saved yet"]);
+    assert_eq!(note["speech"], "I couldn't save that yet.");
+    // The timer counts down, and is said not to be saved.
+    let timer = send(&fake, &kept, "set a timer for 5 minutes", &json!({}));
+    assert_eq!(timer["cards"][0]["kind"], "timer");
+    assert_eq!(titles(&timer).last().unwrap(), "Not saved yet");
+    // What changes nothing needs no disk.
+    let time = send(&fake, &kept, "what time is it", &json!({}));
+    assert_ne!(time["speech"], "I couldn't save that yet.");
+}
+
+#[test]
+fn read_only_switched_on_while_a_change_waits_stops_it() {
+    let fake = Fake::default();
+    let mut kept = Kept::default();
+    let settings = json!({});
+    send(&fake, &kept, "take a note buy milk", &settings);
+    send(&fake, &kept, "set a timer for 10 minutes", &settings);
+    send(&fake, &kept, "delete all my notes", &settings);
+    for text in [
+        "yes",
+        "delete the last note",
+        "take a note eggs",
+        "cancel the timer",
+        "open chrome",
+        "set a timer for 5 minutes",
+        "set an alarm for 7 am",
+        "remind me in 10 minutes to call mom",
+    ] {
+        kept.switched_on = Some(Cell::new(false));
+        let refused = send(&fake, &kept, text, &settings);
+        assert_eq!(
+            refused["cards"][0]["title"], "Read-only mode is on",
+            "{text}"
+        );
+    }
+    let notes = kept.notes.lock().unwrap().list(None, 10);
+    assert_eq!((notes.0[0].text.as_str(), notes.1), ("buy milk", 1));
+    assert_eq!(kept.timers.lock().unwrap().list(NOW).len(), 1);
 }
 
 #[test]
