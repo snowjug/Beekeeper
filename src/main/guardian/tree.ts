@@ -96,6 +96,7 @@ export class TaskTree {
   private readonly sources: SensitiveSource[] = [];
   /** The effects that the user said no to, and the task that was told no. */
   private readonly declined = new Map<string, string>();
+  private changed = 0;
   private readonly turns = new Turns();
   private readonly words: string[] = [];
   private replay = false;
@@ -170,11 +171,20 @@ export class TaskTree {
     if (!this.sources.includes(source)) this.sources.push(source);
   }
 
-  /** The user said no to this effect, to this task: no other task of the request asks for it again until `forgetDeclines`, or until the user says yes to it. */
-  decline(effect: string, taskId: string): void {
+  /**
+   * The user said no to this effect, to this task: no other task of the request asks for it again until `forgetDeclines`, or until the user says yes to it. `asked` is `changes` as it was
+   * when the question was put: a no to a question put before the request was changed is said to the request as it was, and is not held.
+   */
+  decline(effect: string, taskId: string, asked = this.changes): void {
+    if (asked !== this.changes) return;
     if (this.declined.size < MAX_DECLINED || this.declined.has(effect)) {
       this.declined.set(effect, taskId);
     }
+  }
+
+  /** How many times the request was changed (`forgetDeclines`): taken as a question is put. */
+  get changes(): number {
+    return this.changed;
   }
 
   /** Whether the user said no to this effect, to a task other than this one. */
@@ -195,6 +205,7 @@ export class TaskTree {
 
   /** The user changed the request: what they said no to may be asked again. */
   forgetDeclines(): void {
+    this.changed += 1;
     this.declined.clear();
   }
 

@@ -1555,6 +1555,19 @@ describe('windows that may not be looked at', () => {
     },
   );
 
+  it('hides a key that the window wrapped from the words of the picture too', async () => {
+    const key = `ghp_${'A1'.repeat(18)}`;
+    const { run, begin } = setup({
+      screens: [screen('one')],
+      screenText: `token: ${key.slice(0, 20)}\n${key.slice(20)}\nall saved`,
+      hideSecrets: () => true,
+    });
+    const outcome = await run(begin(), 'look_at_screen');
+    expect(outcome.observation).not.toContain(key.slice(4, 20));
+    expect(outcome.observation).not.toContain(key.slice(20));
+    expect(outcome.observation).toContain('all saved');
+  });
+
   it('does not show a picture of the window in front when it is one that may not be looked at, nor read its words', async () => {
     const { run, begin, read, desktop } = setup({
       screens: [screen('vault', VAULT)],

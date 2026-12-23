@@ -69,7 +69,7 @@ const OWN_THINGS = String.raw`(?:all\s+(?:of\s+)?)?my\s+${OWN_NOUN}`;
 /** The words with which a request looks for something. */
 const SEARCHES = String.raw`(?:search(?:\s+for)?|look\s+(?:for|up)|lookup|find|locate|show(?:\s+me)?|get(?:\s+me)?)`;
 const LOOK_IN = String.raw`^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?`;
-const PLACE = String.raw`\s(?:on|in|through|across|from)\s+`;
+const PLACE = String.raw`\s(?:on|in|through|across|from|inside|within)\s+`;
 
 /** "search my pc for ...", "search all my stuff": the user's own, whatever the words after say. */
 const MY_OWN = new RegExp(String.raw`${LOOK_IN}(?:${STUFF}|${THIS_PC})(?=[\s,;.]|$)`);
@@ -226,17 +226,23 @@ const I_KEPT = new RegExp(
 );
 /** "what's in my notes", "what did my documents say", "does my history mention …", "which of my documents …". */
 const MINE_SAYS = new RegExp(
-  String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
-  'g',
+  String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on|inside|within)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
 );
-/** "how do I see what is in …": a question of how to look, right before what it asks of. */
-const HOW_TO_SEE =
-  /\bhow\s+(?:to|do|can|could|should|would)\s+(?:(?:i|you|we|one)\s+)?(?:see|check|find\s+out|know|view|tell|list)\s+(?=what|which)/g;
+/** Videos and music as folders, not as arts or apps ("in my music app"). */
+const MEDIA = String.raw`(?:videos|music(?!\s+(?:app|player|service|account|subscription|theory|taste)\b))`;
+/** OneDrive and a drive of the user's ("my usb drive", "the d drive"), not the drive to work. */
+const DRIVE = String.raw`(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|[a-z])\s+)?drive(?!\s+(?:to|home|there|back)\b))`;
+/** "how do I see what's in my clipboard": a question of how to look, with nothing more asked of what is there. */
+const SEE_WHAT = new RegExp(
+  String.raw`^how\s+(?:to|(?:do|can|could|would|should)\s+(?:i|you|we))\s+(?:see|check|find\s+out|view|tell|list)\s+what(?:'?s|\s+is)\s+(?:in|on|inside|within)\s+(?:(?:my|your|the|this)\s+)?(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?\s*[?.!]*$`,
+);
 /** "go through my documents and …" looks through them. */
 const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\b`, 'g');
-/** "in my notes", "from my documents": anywhere in a sentence, at its start as well. */
+/**
+ * A folder or a drive of the user's, anywhere in a sentence, however it is named: "in my notes", "in the documents folder", "from your downloads", "on my usb drive", "in onedrive".
+ */
 const MY_PLACE = new RegExp(
-  String.raw`(?:^|\s)(?:on|in|through|across|from)\s+${OWN_THINGS}(?=[\s,;.?!]|$)`,
+  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:usb|external|[a-z])\s+drive)(?=[\s,;.?!']|$)`,
 );
 /**
  * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
@@ -251,8 +257,7 @@ const HOW_IT_IS_DONE =
  */
 function recallsMine(plain: string): boolean {
   return plain.split(/[.?!;]+(?=\s|$)/).some((sentence) => {
-    const seen = [...sentence.matchAll(HOW_TO_SEE)].map((how) => how.index + how[0].length);
-    if ([...sentence.matchAll(MINE_SAYS)].some(({ index }) => !seen.includes(index))) return true;
+    if (MINE_SAYS.test(sentence) && !SEE_WHAT.test(sentence.trim())) return true;
     const found = [
       ...sentence.matchAll(GO_THROUGH),
       ...(MY_PLACE.test(sentence) ? sentence.matchAll(I_KEPT) : []),
@@ -279,24 +284,63 @@ export function looksThroughMine(text: string): boolean {
   });
 }
 
-/** What is done with one's things, which asks nothing of what is in them: "organize", "back up" … */
-const UPKEEP = String.raw`(?:save|store|keep|put|organi[sz]e|sort|move|copy|back\s+up|sync|delete|clean|free\s+up|arrange|name|rename|share|protect|encrypt|restore|recover)`;
-/**
- * How something is done, advice, or trouble that is told of ("how do I sort …", "why is my … so big", "my photos are not syncing …"): it asks for help, not for what the user's own things
- * hold. "why did we …", "should I sign …" and "can you help me with …" ask about what they hold.
+/*
+ * What may be asked about the user's places and still go out: how to manage files as such, or a folder that is in trouble. Every word of such a clause is one of these lists, so that nothing
+ * of what is in the files ("the acquisition price in my documents …") can be in it.
  */
-const ASKS_HELP = new RegExp(
-  String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|can|should|would)\s+(?:i|you)|does\s+one|did\s+i\s+(?:ever\s+)?${UPKEEP})\b|^why\s+(?:is|are|does|do|isn'?t|aren'?t|doesn'?t|don'?t|won'?t|can'?t)\s+(?:my|the|a|this)\b|^(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\s+(?:do\s+to\s+)?(?:${UPKEEP}|use)\b|^(?:can|could)\s+you\s+(?:help\s+me\s+(?:to\s+)?${UPKEEP}|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it\s+(?:safe|ok|okay|fine|possible|risky|bad|good|a\s+good\s+idea)|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\s+(?:on|for)\s+\w+ing\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:an\s+error|error\s+(?:message|code)|crash(?:es|ed|ing)|stopped\s+working|not\s+(?:working|syncing|opening|showing|loading))\b`,
+/** Files as such, and nothing of what is in them: "a file", "my old photos", "them". */
+const SOME_FILES = String.raw`(?:(?:a|an|the|my|these|those|some|any|all|of|old|new|large|big|duplicate|temporary|hidden|deleted)\s+){0,4}(?:files?|photos?|pictures?|documents?|docs?|folders?|downloads?|notes?|videos?|music|pdfs?|backups?|passwords?|stuff|things|data|desktop|them|it)`;
+/** What is done with files, which asks nothing of what they hold. */
+const UPKEEP = String.raw`(?:sav(?:e|ing)|stor(?:e|ing)|keep(?:ing)?|put(?:ting)?|organi[sz](?:e|ing)|sort(?:ing)?|mov(?:e|ing)|cop(?:y|ying)|back(?:ing)?\s+up|sync(?:ing)?|delet(?:e|ing)|clean(?:ing)?(?:\s+up)?|free(?:ing)?\s+up|arrang(?:e|ing)|renam(?:e|ing)|nam(?:e|ing)|shar(?:e|ing)|protect(?:ing)?|encrypt(?:ing)?|restor(?:e|ing)|recover(?:ing)?|open(?:ing)?|find(?:ing)?|go(?:ing)?\s+through)`;
+/** A place of no one's words: the user's own folders, devices, and who is shared with. */
+const SOME_PLACE = String.raw`(?:(?:old|new|other|external|hard|shared|network)\s+)?(?:${OWN_NOUN}|videos|music|pc|computer|laptop|(?:[a-z]\s+)?drive|usb(?:\s+(?:drive|stick))?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
+/** Where, how and how well, after which the clause ends. */
+const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with|under)\s+(?:(?:my|your|our|the|this|that|a|an)\s+)?${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
+/** "how do I organize …", "how can I start going through …", "help me back up …", "is there anything wrong with saving …", "what should I put on …". */
+const UPKEEP_HELP = new RegExp(
+  String.raw`^(?:(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|go\s+about|best|even|just|ever|quickly|easily|properly|safely|actually|really|simply|correctly|automatically|efficiently|neatly|ideally|manually)\s+){0,3}|(?:(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to|help\s+me(?:\s+to)?|(?:give\s+me\s+)?(?:some\s+)?(?:tips|advice|ideas)\s+(?:on|for)|is\s+there\s+(?:anything|something)\s+(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)|(?:what\s+)?(?:should|can|could)\s+i)\s+)${UPKEEP}(?:\s+${SOME_FILES})?${AS_SUCH}`,
 );
+/** "why is my documents folder so big": the folder itself is asked about. */
+const WHY_SO = new RegExp(
+  String.raw`^why\s+(?:is|are)\s+(?:my|the|your)\s+(?:${OWN_NOUN}|videos|music|onedrive)(?:\s+folder)?\s+(?:so\s+)?(?:big|large|full|slow|empty|huge|cluttered|messy)\s*[?.!]*$`,
+);
+/** "my photos are not syncing from my pictures folder": trouble with them, not anything in them. */
+const TROUBLE = new RegExp(
+  String.raw`^(?:why\s+(?:is|are|isn'?t|aren'?t)\s+)?(?:my|the)\s+(?:${OWN_NOUN}|videos|music|onedrive)(?:\s+folder)?(?:\s+(?:is|are))?(?:\s+not|n't)?\s+(?:syncing|working|opening|showing(?:\s+up)?|loading|updating)(?:\s+(?:from|to|in|on|with)\s+(?:(?:my|the)\s+)?${SOME_PLACE})*\s*[?.!]*$`,
+);
+const HELP: readonly RegExp[] = [UPKEEP_HELP, WHY_SO, TROUBLE, SEE_WHAT];
 
-/** A clause that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
-function namesMyPlace(plain: string): boolean {
+/** "my notes about …", "my documents mentioning …": what is in them, with no word for where. */
+const MY_CONTENT =
+  /\bmy\s+(?:(?:latest|last|recent|old|new|onedrive)\s+)?(?:documents?|docs?|notes?|files?|downloads?|history|clipboard)\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from)\b/;
+
+/**
+ * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). One that
+ * begins by naming the web ("search the web for …") is the web's, as a search of this PC is told apart.
+ */
+function asksAboutMine(plain: string): boolean {
   return plain
     .split(NEXT_CLAUSE)
-    .some((clause) => MY_PLACE.test(clause) && !ASKS_HELP.test(clause.trim()));
+    .some(
+      (clause) =>
+        (MY_PLACE.test(clause) || MY_CONTENT.test(clause)) &&
+        !WEB_FIRST.test(clause.trim()) &&
+        !HELP.some((help) => help.test(clause.trim())),
+    );
+}
+
+/** A clause that says what to do with files ("move the PDFs in my downloads to documents"): it asks nothing about what is in them. */
+const MANAGES =
+  /^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)\b/;
+
+/** Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. */
+export function asksAboutContent(text: string): boolean {
+  return partsOf(maskQuotes(text))
+    .flatMap((part) => part.split(NEXT_CLAUSE))
+    .some((clause) => asksAboutMine(clause) && !MANAGES.test(clause.trim()));
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
 export function keepsWords(text: string): boolean {
-  return looksThroughMine(text) || namesMyPlace(maskQuotes(text));
+  return looksThroughMine(text) || asksAboutMine(maskQuotes(text));
 }

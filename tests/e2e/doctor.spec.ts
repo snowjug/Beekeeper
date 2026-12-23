@@ -306,11 +306,12 @@ test.describe('the PC doctor page', () => {
         },
       },
     });
-    const documents = await launched.app.evaluate(({ app }) => app.getPath('documents'));
-    const folder = join(documents, 'Beekeeper', 'Reports');
-    const reports = () => (existsSync(folder) ? readdirSync(folder) : []);
-    const before = reports();
     try {
+      // The folder may be the real one of the user (Windows): no report should be made in it, and nothing in it is removed.
+      const documents = await launched.app.evaluate(({ app }) => app.getPath('documents'));
+      const folder = join(documents, 'Beekeeper', 'Reports');
+      const reports = () => (existsSync(folder) ? readdirSync(folder) : []);
+      const before = reports();
       const page = await openAssistant(launched.app);
       const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
       /** Asks for a check and a report and allows the look; `answer` answers the question about the report. Gives what the task was told of the report. */
@@ -345,9 +346,6 @@ test.describe('the PC doctor page', () => {
     } finally {
       await launched.close();
       model.close();
-      for (const name of reports().filter((made) => !before.includes(made))) {
-        rmSync(join(folder, name), { force: true });
-      }
       rmSync(home, { recursive: true, force: true });
     }
   });

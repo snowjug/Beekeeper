@@ -1579,6 +1579,33 @@ describe('a request for the Queen', () => {
     expect(question?.outcome?.()).toMatchObject({ kind: 'task' });
   });
 
+  // c-wire 020810 F1: a question about what is in the user's things that begins with a verb of a task is hers only on the yes too.
+  it.each([
+    'check my files for the acquisition terms',
+    'read the plan in my documents',
+    'read the contract in the documents folder',
+    'move the reports in my downloads and then check my files for the acquisition terms',
+  ])('asks before it gives "%s" to the Queen', async (text) => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const built = setup({ queen: port });
+    const result = await built.service.submit(text, 'text');
+    expect(result.cards).toMatchObject([{ kind: 'confirm', action: 'start-task' }]);
+    expect(start).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'move the PDFs in my downloads to documents',
+    // The TO-07 check of a task that renames.
+    'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
+  ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const built = setup({ queen: port });
+    await built.service.submit(text, 'text');
+    expect(start).toHaveBeenCalledWith(text);
+  });
+
   it.each<[string, (built: ReturnType<typeof setup>, port: QueenPort) => void]>([
     // What was said in a private session must not become a task after it.
     ['the conversation was forgotten', ({ service }) => service.forgetConversation()],
@@ -1791,6 +1818,34 @@ describe('a request for the Queen', () => {
     'should I sign the acquisition contract in my documents',
     'is it true that the acquisition price is in my documents',
     'can you help me with the acquisition plan in my documents',
+    // c-cor 013257 F1, F2, F4, F5: help-shaped words that ask about what is there, a later part after "and", and other words for where.
+    'why is the acquisition price in my documents so high',
+    'is it possible that the acquisition price is in my documents',
+    'is it a good idea to sign the acquisition contract in my documents',
+    'how do I open the report and the acquisition plan in my documents',
+    'how do I open the report, the acquisition plan in my documents',
+    'how do I save the acquisition plan in my documents',
+    'what is the error message in my documents',
+    'tell me about the crash in my notes',
+    'what is the price inside my documents',
+    "what's inside my downloads",
+    'how do I check what my notes say about the acquisition',
+    // c-sec 014531 F1, F2.
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
+    'how do I organize files and what is the acquisition price in my documents',
+    // What is in the user's things, asked with no word for where.
+    'compare my documents about the acquisition',
+    'review my notes on the acquisition',
+    'check my files for the acquisition terms',
+    'analyze my downloads that mention the acquisition',
+    // c-win 021642 F1 F2: the folder as Windows names it, OneDrive, a drive, videos.
+    'what is the acquisition price in the documents folder',
+    'what is the acquisition price in the downloads folder',
+    'what is the contract value in your downloads',
+    'what is the acquisition price in my onedrive',
+    'what is the invoice number on my usb drive',
+    'what is the date in my videos',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1818,6 +1873,13 @@ describe('a request for the Queen', () => {
     // c-adv 010909 F4.
     "how do I see what's in my clipboard",
     'how can I check what is in my downloads',
+    // c-cor 013257 F3.
+    'can you help me organize the files in my documents',
+    'how do I back up my files on the cloud',
+    // c-win 021642: the same places in a question of how.
+    'how do I organize files in the documents folder',
+    'how do I organize files in my onedrive',
+    'what is a chord progression in music',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1825,9 +1887,17 @@ describe('a request for the Queen', () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
+  it('keeps the web for a request that asks for it, though it names a folder of the user’s', async () => {
+    const built = setup();
+    await built.service.submit('search google for fonts that look good in my documents', 'text');
+    expect(built.services.ui.openExternal).toHaveBeenCalledTimes(1);
+  });
+
   it.each([
     'the acquisition plan in my documents',
     'here is how to help: find acquisition-917 on my pc',
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
   ])('gives no search engine "%s"', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');

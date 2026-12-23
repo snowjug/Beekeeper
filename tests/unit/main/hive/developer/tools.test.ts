@@ -77,6 +77,7 @@ function world(
     protectedRoots: () => ['C:\\Windows'],
     profile: () => 'C:\\Users\\Ana',
   });
+  const listeners = new Set<() => void>();
   const family = createDeveloperTools({
     reader: options.reader?.(real) ?? real,
     enabled: () => state.enabled,
@@ -87,6 +88,10 @@ function world(
     readOnly: () => state.guardian.readOnly,
     ...(options.runner === undefined ? {} : { runner: options.runner }),
     testCommand: () => state.testCommand,
+    changes: (listener) => {
+      listeners.add(listener);
+      return () => listeners.delete(listener);
+    },
   });
   const toolbox = new Toolbox(family.tools, { visible: family.visible });
   let counter = 0;
@@ -115,7 +120,9 @@ function world(
     name,
     arguments: JSON.stringify(args),
   });
-  return { run, task, call, audit, approvals, state, toolbox, family, disk };
+  /** As the settings tell of a change: to everything that listens, at once. */
+  const changed = (): void => listeners.forEach((listener) => listener());
+  return { run, task, call, audit, approvals, state, changed, toolbox, family, disk };
 }
 
 describe('the tools of the project folder', () => {
@@ -799,6 +806,62 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
 
     expect(signals[0]?.aborted).toBe(true);
     expect(outcome.observation).toContain('Read-only mode was switched on while the test command');
+  });
+
+  // The command works on the project for as long as it runs, so taking the project away ends it too.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['reading the project is switched off', (w) => (w.state.enabled = false)],
+    [
+      'file access is set to Deny',
+      (w) => (w.state.guardian = GuardianSchema.parse({ fileAccess: 'deny' })),
+    ],
+    ['another folder is chosen', (w) => (w.state.folder = 'C:\\Users\\Ana\\other')],
+    ['the test command is changed', (w) => (w.state.testCommand = 'npm run other')],
+  ])('is ended when %s while it runs', async (_what, off) => {
+    const signals: AbortSignal[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        signals.push(request.signal);
+        return new Promise<RunResult>((resolve) => {
+          request.signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped' }));
+        });
+      },
+    };
+    const w = world({ testCommand: 'npm test', runner });
+    const running = runTests(w);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+    off(w);
+    w.changed();
+    const outcome = await running;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(outcome.observation).toContain('while the test command ran, so it was stopped');
+  });
+
+  // c-docs 020947 F2: a switch that was turned off and on again before the run looked was not seen.
+  it('is ended though what was taken away is given back a moment later', async () => {
+    const signals: AbortSignal[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        signals.push(request.signal);
+        return new Promise<RunResult>((resolve) => {
+          request.signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped' }));
+        });
+      },
+    };
+    const w = world({ testCommand: 'npm test', runner });
+    const running = runTests(w);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+    w.state.enabled = false;
+    w.changed();
+    w.state.enabled = true;
+    w.changed();
+    const outcome = await running;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(outcome.observation).toContain('while the test command ran, so it was stopped');
   });
 
   // c-adv 205104 F3, c-sec 213428 F2: also where its groups are padded, spaced wide or have blank lines between them.

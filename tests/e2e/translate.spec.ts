@@ -229,12 +229,20 @@ test.describe('Translate here', () => {
       ];
       const screenshot = await renderScreen(launched.app, lines);
       const page = await openCircleWithScreen(launched.app, screenshot);
-      await lassoAround(page, { x: 52, y: 90, width: 320, height: 180 }, 30);
+      await page.keyboard.down('Shift');
+      await page.mouse.move(22, 60);
+      await page.mouse.down();
+      await page.mouse.move(402, 300, { steps: 5 });
+      await page.mouse.up();
+      await page.keyboard.up('Shift');
       await expect(page.getByTestId('circle-text')).toContainText('settings', { timeout: 30_000 });
 
       await page.getByRole('button', { name: 'Translate here' }).click();
       const drawn = page.getByTestId('circle-translation').locator(':scope > div');
       await expect(drawn).toHaveCount(2, { timeout: 30_000 });
+      // The frozen screen comes back down from above the results: what follows is checked once it is there.
+      const selection = page.getByTestId('circle-selection');
+      await expect.poll(async () => (await selection.boundingBox())?.y).toBeCloseTo(60, 0);
       // A wrong scale would put a translation half as far again from the corner as its words are.
       for (const line of lines) {
         const box = (await drawn.filter({ hasText: line.text }).boundingBox())!;
