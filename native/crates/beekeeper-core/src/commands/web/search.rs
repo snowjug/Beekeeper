@@ -17,6 +17,33 @@ macro_rules! open_browser {
     };
 }
 
+/// Words that start another step after "then" or a full stop, or after "and" whatever follows.
+macro_rules! step_verbs {
+    () => {
+        r"open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e"
+    };
+}
+/// More of them, which after a bare "and" may be part of what is searched for ("hotels and check availability"): they
+/// count there only with a thing to act on.
+macro_rules! more_verbs {
+    () => {
+        r"close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|attach|share|print|upload|post|translate|go|switch|check|minimi[sz]e|maximi[sz]e"
+    };
+}
+/// Something of the PC, a timer however long it is said to be, or a thing of theirs.
+macro_rules! command_object {
+    () => {
+        r"(?:(?:up|down|on|off)\s+)?(?:(?:(?:the|my|a|an)\s+)?(?:chrome|edge|firefox|browser|notepad|calculator|spotify|word|excel|settings|volume|brightness|sound|music|timer|alarm|reminder|note|screenshot|pc|computer|window|app|tab|bluetooth|wi-?fi|lights?)|(?:[\w-]+\s+){0,4}?(?:timer|alarm|reminder|stopwatch)|(?:my|our)\s+(?:[\w-]+\s+){0,2}(?:notes?|documents?|docs?|files?|photos?|pictures?|pdfs?|downloads?|desktop|folders?|e-?mails?|mail|screenshots?|clipboard|history|videos?|music|contacts|calendar))\b"
+    };
+}
+/// Closing or silencing anything, and "remind me", are another step ("… and close discord"): not where the words go on
+/// what is searched for ("close to", "open and close", "how to quit smoking and …").
+macro_rules! always_a_step {
+    () => {
+        r"(?<!\bopen(?:s|ing)?(?:\s+\w+)?\s)\band\s+(?:(?:then|please)\s+)?(?:remind\s+me\b|(?<!\b(?:how|ways?|tips)\b.*)(?:close|quit|exit|kill|mute|unmute)\s+(?!(?:to|by|enough|together|up|down|early|late|smoking|drinking|vaping|signs?|strateg\w*|interviews?|polls?|routes?|doors?)\b)\S)"
+    };
+}
+
 patterns! {
     // "google best pizza", "bing weather paris", "google search for cats".
     ENGINE_FIRST = r"^(google|bing)\s+(?:search\s+)?(?:for\s+|about\s+)?(.+)$";
@@ -47,7 +74,20 @@ patterns! {
     BROWSER_THEN = concat!("^", open_browser!(), r"(search|look\s?up|find|google)\s+(.+)$");
     // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
     // "… cats. save it") is not only a search.
-    MORE_STEPS = r"(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|translate|go|switch|check|minimi[sz]e|maximi[sz]e)\b";
+    MORE_STEPS = concat!(
+        r"(?:\bthen\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:",
+        step_verbs!(),
+        "|",
+        more_verbs!(),
+        r")\b|\band\s+(?:(?:then|please)\s+)?(?:(?:",
+        step_verbs!(),
+        r")\b|(?:",
+        more_verbs!(),
+        r")\s+(?:it\b|",
+        command_object!(),
+        "))|",
+        always_a_step!()
+    );
 }
 
 /// Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"').
