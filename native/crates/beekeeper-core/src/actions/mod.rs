@@ -1,8 +1,10 @@
 //! What a request comes to: the cards the bar shows and the words it says, as the app's commands answer
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
+mod calc;
 mod close;
 mod confirm;
+mod control;
 mod info;
 mod notes;
 mod open;
@@ -17,7 +19,9 @@ mod web;
 
 pub use confirm::{Confirmations, Pending, confirm};
 pub use notes::{Note, NoteBook};
-pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+pub use platform::{
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Platform, SystemError, Volume,
+};
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
@@ -366,6 +370,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     match intent.id {
         "datetime" => info::datetime(slots, run),
         "battery" => info::battery(slots, run),
+        "calculate" => calc::calculate(slots, run),
+        "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),
         "volume" => system::volume(slots, run),
         "brightness" => system::brightness(slots, run),
@@ -378,6 +384,8 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "web-search" => web::search(slots, run),
         "open-app" => open::open_app(slots, run),
         "close-app" => close::close_app(slots, run),
+        "media" => control::media(slots, run),
+        "window-control" => control::window_control(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),

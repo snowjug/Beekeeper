@@ -208,6 +208,44 @@ describe('what only looks like a scroll bar or a page that stood still', () => {
     const close = new Stitcher(view(0, 480));
     expect(close.add(view(320, 480), 320)).toEqual({ status: 'moved', offset: 320 });
     expect(close.result().data.readUInt32LE((505 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
+    // The same blocks on a column of their own shade, on white: still only two frames.
+    for (let y = 0; y < 1000; y += 1) {
+      const block = (y >= 50 && y < 210) || (y >= 480 && y < 640);
+      for (let x = NARROW - 60; x < NARROW; x += 1) {
+        const column = x >= NARROW - 32 && x < NARROW - 8;
+        const color = column ? (block ? 0xff202020 : 0xffeeeeee) : 0xffffffff;
+        page.writeUInt32LE(color, (y * NARROW + x) * 4);
+      }
+    }
+    const tinted = new Stitcher(view(0, 480));
+    expect(tinted.add(view(320, 480), 320)).toEqual({ status: 'moved', offset: 320 });
+    expect(tinted.result().data.readUInt32LE((505 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
+  });
+
+  it('leaves a scroll bar on a track of the page colour out, once two steps show it is one', () => {
+    const page = pageRows(1440);
+    // A thumb of 160 rows that goes down by a third of what the page goes up, on white.
+    const view = (at: number): Frame => {
+      const data = Buffer.from(page.subarray((150 + at) * NARROW * 4, (630 + at) * NARROW * 4));
+      const thumb = Math.round((150 + at) / 3);
+      for (let y = 0; y < 480; y += 1) {
+        for (let x = NARROW - 60; x < NARROW; x += 1) {
+          const ink = x >= NARROW - 12 && x < NARROW - 3 && y >= thumb && y < thumb + 160;
+          data.writeUInt32LE(ink ? 0xff888888 : 0xffffffff, (y * NARROW + x) * 4);
+        }
+      }
+      return { width: NARROW, height: 480, data };
+    };
+    const stitcher = new Stitcher(view(0));
+    expect(stitcher.add(view(320), 320)).toEqual({ status: 'moved', offset: 320 });
+    expect(stitcher.add(view(340), 20)).toEqual({ status: 'moved', offset: 20 });
+    const result = stitcher.result();
+    const again = Array.from({ length: result.height }, (_, y) => y).filter(
+      (y) =>
+        (y < 50 || y >= 210) &&
+        result.data.readUInt32LE((y * NARROW + NARROW - 8) * 4) === 0xff888888,
+    );
+    expect(again).toEqual([]);
   });
 
   it('sees the page move above a footer that fills most of the window', () => {

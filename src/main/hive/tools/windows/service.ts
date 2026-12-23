@@ -526,6 +526,7 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     if (!arrangeable({ ...found, topmost: false, bounds }, deps.selfPid)) {
       return { ok: false, reason: 'no-window' };
     }
+    if (signal.aborted) return { ok: false, reason: 'stopped' };
     // Read-only mode may have been switched on while the windows were looked at.
     if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
     return deps.placer.close(key)
@@ -584,10 +585,12 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     // Marked, so that a new window that is given its handle meanwhile is not taken for it. One that takes no mark (run as administrator) is known by its title, and is still gone to, as that closes nothing.
     const key = deps.placer.mark({ id: window.id, pid: window.pid });
     const { title } = window;
+    const sameTitle = (): boolean => (deps.placer.titleOf(key)?.title ?? '') === title;
     const stillPicked = (): boolean =>
-      deps.placer.isThere(key) &&
-      (key.mark !== undefined || deps.placer.titleOf(key)?.title === title);
+      deps.placer.isThere(key) && (key.mark !== undefined || sameTitle());
     try {
+      // The mark is of whatever has the handle now: a window that was given it since it was picked is told by its title.
+      if (!sameTitle()) return { ok: false, reason: 'gone-window' };
       if (minimized) {
         // Read-only mode is asked of the placer too, right before it changes the window.
         const restored = await deps.placer.place(

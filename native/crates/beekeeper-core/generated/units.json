@@ -1,0 +1,531 @@
+[
+  {
+    "id": "mm",
+    "category": "length",
+    "factor": 0.001,
+    "singular": "millimeter",
+    "plural": "millimeters",
+    "symbol": "mm",
+    "useSymbol": false,
+    "aliases": [
+      "mm",
+      "millimeter",
+      "millimeters",
+      "millimetre",
+      "millimetres"
+    ]
+  },
+  {
+    "id": "cm",
+    "category": "length",
+    "factor": 0.01,
+    "singular": "centimeter",
+    "plural": "centimeters",
+    "symbol": "cm",
+    "useSymbol": false,
+    "aliases": [
+      "cm",
+      "centimeter",
+      "centimeters",
+      "centimetre",
+      "centimetres"
+    ]
+  },
+  {
+    "id": "m",
+    "category": "length",
+    "factor": 1,
+    "singular": "meter",
+    "plural": "meters",
+    "symbol": "m",
+    "useSymbol": false,
+    "aliases": [
+      "m",
+      "meter",
+      "meters",
+      "metre",
+      "metres"
+    ]
+  },
+  {
+    "id": "km",
+    "category": "length",
+    "factor": 1000,
+    "singular": "kilometer",
+    "plural": "kilometers",
+    "symbol": "km",
+    "useSymbol": false,
+    "aliases": [
+      "km",
+      "kms",
+      "kilometer",
+      "kilometers",
+      "kilometre",
+      "kilometres",
+      "klick",
+      "klicks"
+    ]
+  },
+  {
+    "id": "in",
+    "category": "length",
+    "factor": 0.0254,
+    "singular": "inch",
+    "plural": "inches",
+    "symbol": "in",
+    "useSymbol": false,
+    "aliases": [
+      "in",
+      "inch",
+      "inches"
+    ]
+  },
+  {
+    "id": "ft",
+    "category": "length",
+    "factor": 0.3048,
+    "singular": "foot",
+    "plural": "feet",
+    "symbol": "ft",
+    "useSymbol": false,
+    "aliases": [
+      "ft",
+      "foot",
+      "feet"
+    ]
+  },
+  {
+    "id": "yd",
+    "category": "length",
+    "factor": 0.9144,
+    "singular": "yard",
+    "plural": "yards",
+    "symbol": "yd",
+    "useSymbol": false,
+    "aliases": [
+      "yd",
+      "yds",
+      "yard",
+      "yards"
+    ]
+  },
+  {
+    "id": "mi",
+    "category": "length",
+    "factor": 1609.344,
+    "singular": "mile",
+    "plural": "miles",
+    "symbol": "mi",
+    "useSymbol": false,
+    "aliases": [
+      "mi",
+      "mile",
+      "miles"
+    ]
+  },
+  {
+    "id": "nmi",
+    "category": "length",
+    "factor": 1852,
+    "singular": "nautical mile",
+    "plural": "nautical miles",
+    "symbol": "nmi",
+    "useSymbol": false,
+    "aliases": [
+      "nmi",
+      "nautical mile",
+      "nautical miles"
+    ]
+  },
+  {
+    "id": "mg",
+    "category": "weight",
+    "factor": 0.001,
+    "singular": "milligram",
+    "plural": "milligrams",
+    "symbol": "mg",
+    "useSymbol": false,
+    "aliases": [
+      "mg",
+      "mgs",
+      "milligram",
+      "milligrams",
+      "milligramme",
+      "milligrammes"
+    ]
+  },
+  {
+    "id": "g",
+    "category": "weight",
+    "factor": 1,
+    "singular": "gram",
+    "plural": "grams",
+    "symbol": "g",
+    "useSymbol": false,
+    "aliases": [
+      "g",
+      "gm",
+      "gms",
+      "gram",
+      "grams",
+      "gramme",
+      "grammes"
+    ]
+  },
+  {
+    "id": "kg",
+    "category": "weight",
+    "factor": 1000,
+    "singular": "kilogram",
+    "plural": "kilograms",
+    "symbol": "kg",
+    "useSymbol": false,
+    "aliases": [
+      "kg",
+      "kgs",
+      "kilo",
+      "kilos",
+      "kilogram",
+      "kilograms",
+      "kilogramme",
+      "kilogrammes"
+    ]
+  },
+  {
+    "id": "oz",
+    "category": "weight",
+    "factor": 28.349523125,
+    "singular": "ounce",
+    "plural": "ounces",
+    "symbol": "oz",
+    "useSymbol": false,
+    "aliases": [
+      "oz",
+      "ounce",
+      "ounces"
+    ]
+  },
+  {
+    "id": "lb",
+    "category": "weight",
+    "factor": 453.59237,
+    "singular": "pound",
+    "plural": "pounds",
+    "symbol": "lb",
+    "useSymbol": false,
+    "aliases": [
+      "lb",
+      "lbs",
+      "pound",
+      "pounds"
+    ]
+  },
+  {
+    "id": "stone",
+    "category": "weight",
+    "factor": 6350.29318,
+    "singular": "stone",
+    "plural": "stone",
+    "symbol": "st",
+    "useSymbol": false,
+    "aliases": [
+      "stone",
+      "stones"
+    ]
+  },
+  {
+    "id": "tonne",
+    "category": "weight",
+    "factor": 1000000,
+    "singular": "tonne",
+    "plural": "tonnes",
+    "symbol": "t",
+    "useSymbol": false,
+    "aliases": [
+      "tonne",
+      "tonnes",
+      "ton",
+      "tons",
+      "metric ton",
+      "metric tons",
+      "metric tonne",
+      "metric tonnes"
+    ]
+  },
+  {
+    "id": "short-ton",
+    "category": "weight",
+    "factor": 907184.74,
+    "singular": "short ton",
+    "plural": "short tons",
+    "symbol": "ton",
+    "useSymbol": false,
+    "aliases": [
+      "short ton",
+      "short tons",
+      "us ton",
+      "us tons"
+    ]
+  },
+  {
+    "id": "c",
+    "category": "temperature",
+    "factor": 1,
+    "singular": "degree Celsius",
+    "plural": "degrees Celsius",
+    "symbol": "°C",
+    "useSymbol": true,
+    "aliases": [
+      "c",
+      "°c",
+      "celsius",
+      "celcius",
+      "centigrade",
+      "degree celsius",
+      "degrees celsius",
+      "degree c",
+      "degrees c",
+      "deg c",
+      "degrees centigrade"
+    ]
+  },
+  {
+    "id": "f",
+    "category": "temperature",
+    "factor": 1,
+    "singular": "degree Fahrenheit",
+    "plural": "degrees Fahrenheit",
+    "symbol": "°F",
+    "useSymbol": true,
+    "aliases": [
+      "f",
+      "°f",
+      "fahrenheit",
+      "farenheit",
+      "fahrenheight",
+      "degree fahrenheit",
+      "degrees fahrenheit",
+      "degree f",
+      "degrees f",
+      "deg f"
+    ]
+  },
+  {
+    "id": "k",
+    "category": "temperature",
+    "factor": 1,
+    "singular": "kelvin",
+    "plural": "kelvin",
+    "symbol": "K",
+    "useSymbol": true,
+    "aliases": [
+      "k",
+      "°k",
+      "kelvin",
+      "kelvins",
+      "degrees kelvin",
+      "degree kelvin"
+    ]
+  },
+  {
+    "id": "bit",
+    "category": "data",
+    "factor": 0.125,
+    "singular": "bit",
+    "plural": "bits",
+    "symbol": "bit",
+    "useSymbol": true,
+    "aliases": [
+      "bit",
+      "bits"
+    ]
+  },
+  {
+    "id": "byte",
+    "category": "data",
+    "factor": 1,
+    "singular": "byte",
+    "plural": "bytes",
+    "symbol": "B",
+    "useSymbol": true,
+    "aliases": [
+      "byte",
+      "bytes"
+    ]
+  },
+  {
+    "id": "kb",
+    "category": "data",
+    "factor": 1000,
+    "singular": "kilobyte",
+    "plural": "kilobytes",
+    "symbol": "KB",
+    "useSymbol": true,
+    "aliases": [
+      "kb",
+      "kilobyte",
+      "kilobytes"
+    ]
+  },
+  {
+    "id": "mb",
+    "category": "data",
+    "factor": 1000000,
+    "singular": "megabyte",
+    "plural": "megabytes",
+    "symbol": "MB",
+    "useSymbol": true,
+    "aliases": [
+      "mb",
+      "meg",
+      "megs",
+      "megabyte",
+      "megabytes"
+    ]
+  },
+  {
+    "id": "gb",
+    "category": "data",
+    "factor": 1000000000,
+    "singular": "gigabyte",
+    "plural": "gigabytes",
+    "symbol": "GB",
+    "useSymbol": true,
+    "aliases": [
+      "gb",
+      "gig",
+      "gigs",
+      "gigabyte",
+      "gigabytes"
+    ]
+  },
+  {
+    "id": "tb",
+    "category": "data",
+    "factor": 1000000000000,
+    "singular": "terabyte",
+    "plural": "terabytes",
+    "symbol": "TB",
+    "useSymbol": true,
+    "aliases": [
+      "tb",
+      "terabyte",
+      "terabytes"
+    ]
+  },
+  {
+    "id": "pb",
+    "category": "data",
+    "factor": 1000000000000000,
+    "singular": "petabyte",
+    "plural": "petabytes",
+    "symbol": "PB",
+    "useSymbol": true,
+    "aliases": [
+      "pb",
+      "petabyte",
+      "petabytes"
+    ]
+  },
+  {
+    "id": "kib",
+    "category": "data",
+    "factor": 1024,
+    "singular": "kibibyte",
+    "plural": "kibibytes",
+    "symbol": "KiB",
+    "useSymbol": true,
+    "aliases": [
+      "kib",
+      "kibibyte",
+      "kibibytes"
+    ]
+  },
+  {
+    "id": "mib",
+    "category": "data",
+    "factor": 1048576,
+    "singular": "mebibyte",
+    "plural": "mebibytes",
+    "symbol": "MiB",
+    "useSymbol": true,
+    "aliases": [
+      "mib",
+      "mebibyte",
+      "mebibytes"
+    ]
+  },
+  {
+    "id": "gib",
+    "category": "data",
+    "factor": 1073741824,
+    "singular": "gibibyte",
+    "plural": "gibibytes",
+    "symbol": "GiB",
+    "useSymbol": true,
+    "aliases": [
+      "gib",
+      "gibibyte",
+      "gibibytes"
+    ]
+  },
+  {
+    "id": "tib",
+    "category": "data",
+    "factor": 1099511627776,
+    "singular": "tebibyte",
+    "plural": "tebibytes",
+    "symbol": "TiB",
+    "useSymbol": true,
+    "aliases": [
+      "tib",
+      "tebibyte",
+      "tebibytes"
+    ]
+  },
+  {
+    "id": "kbit",
+    "category": "data",
+    "factor": 125,
+    "singular": "kilobit",
+    "plural": "kilobits",
+    "symbol": "kbit",
+    "useSymbol": true,
+    "aliases": [
+      "kbit",
+      "kbits",
+      "kilobit",
+      "kilobits"
+    ]
+  },
+  {
+    "id": "mbit",
+    "category": "data",
+    "factor": 125000,
+    "singular": "megabit",
+    "plural": "megabits",
+    "symbol": "Mbit",
+    "useSymbol": true,
+    "aliases": [
+      "mbit",
+      "mbits",
+      "megabit",
+      "megabits"
+    ]
+  },
+  {
+    "id": "gbit",
+    "category": "data",
+    "factor": 125000000,
+    "singular": "gigabit",
+    "plural": "gigabits",
+    "symbol": "Gbit",
+    "useSymbol": true,
+    "aliases": [
+      "gbit",
+      "gbits",
+      "gigabit",
+      "gigabits"
+    ]
+  }
+]

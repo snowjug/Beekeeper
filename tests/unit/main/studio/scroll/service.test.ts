@@ -257,8 +257,11 @@ describe('scroll capture on this PC', () => {
 
   it('takes no other window for the one in front, which the walks do not list', async () => {
     const pc = fakePc();
-    pc.state.list = [window('2')];
-    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
+    // Another window, or another program's under the handle of the one in front.
+    for (const list of [[window('2')], [window('1', { pid: 9, app: 'chrome.exe' })]]) {
+      pc.state.list = list;
+      await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
+    }
   });
 
   it('asks again for keys not given at once, and goes on after one failed look at the wheel', async () => {
@@ -346,8 +349,9 @@ describe('scroll capture on this PC', () => {
   });
 
   it('throws away a picture whose windows could not be listed after it, never checking it later', async () => {
-    // The walk fails, or ends above the window that is scrolled, as while a protected pop-up in the picture closes.
-    for (const broken of [null, []]) {
+    // The walk fails, or ends above the window that is scrolled (or gives its handle to another program's), as while a
+    // protected pop-up in the picture closes.
+    for (const broken of [null, [], [window('1', { pid: 9 })]]) {
       const pc = fakePc({ cover: () => true }, HEIGHT + 120);
       const grabber = (await pc.deps.grabber())!;
       let failNext = false;
@@ -365,6 +369,54 @@ describe('scroll capture on this PC', () => {
       };
       await expect(run(pc.deps)).rejects.toBeInstanceOf(CaptureNotChecked);
       expect(pc.frames).toEqual([]);
+    }
+  });
+
+  it('paints a pop-up that closes right after a picture taken again, also as a stop comes', async () => {
+    for (const stopIt of ['during the wait', 'at the retake'] as const) {
+      const abort = new AbortController();
+      const pc = fakePc({ cover: () => true }, HEIGHT + 200);
+      // Over the lower part of the window, which the result takes from the last picture.
+      const popup = window('2', {
+        app: 'keepass.exe',
+        bounds: { x: 40, y: 290, width: 30, height: 20 },
+      });
+      const grabber = (await pc.deps.grabber())!;
+      let failNext = false;
+      let failed = false;
+      pc.deps.grabber = () =>
+        Promise.resolve({
+          grab: (rect) => {
+            const picture = grabber.grab(rect);
+            if (pc.state.list.includes(popup)) {
+              // In this picture, and closed right after it.
+              for (let y = 270; y < 290; y += 1) {
+                picture.bitmap.fill(
+                  Buffer.from([0xff, 0, 0xff, 0xff]),
+                  y * rect.width * 4,
+                  (y * rect.width + 30) * 4,
+                );
+              }
+              pc.state.list = [pc.target];
+              abort.abort();
+            } else if (pc.state.turns === 2 && !failed) {
+              [failNext, failed] = [true, true];
+              pc.state.list = [popup, pc.target];
+            }
+            return picture;
+          },
+        });
+      pc.deps.windows.visible = () => {
+        const fails = failNext;
+        failNext = false;
+        return Promise.resolve(fails ? null : pc.state.list);
+      };
+      pc.deps.sleep = () => {
+        if (failed && stopIt === 'during the wait') abort.abort();
+        return Promise.resolve();
+      };
+      await run(pc.deps, abort.signal);
+      expect(pc.frames[0]!.data.includes(Buffer.from([0xff, 0, 0xff, 0xff]))).toBe(false);
     }
   });
 

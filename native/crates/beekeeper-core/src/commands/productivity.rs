@@ -1,6 +1,7 @@
-//! Timers, alarms, reminders and notes (`src/main/commands/productivity`).
+//! Timers, alarms, reminders, notes and "copy that" (`src/main/commands/productivity`).
 
 mod alarm;
+mod copy_that;
 mod notes;
 mod reminder;
 mod routines;
@@ -16,6 +17,7 @@ pub const MATCHERS: &[(&str, Matcher)] = &[
     ("reminder", reminder::match_reminder),
     ("alarm", alarm::match_alarm),
     ("notes", notes::match_notes),
+    ("copy-that", copy_that::copy_that),
     // A guard: the app reads "show my meeting notes" as this tools command, which outscores the notes.
     ("routines", routines::match_routines),
 ];

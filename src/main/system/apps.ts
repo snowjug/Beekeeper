@@ -1,6 +1,7 @@
 import { failureForLog } from '@shared/failure';
 import { programNameOfFile } from '@shared/hive/tools/windows/program';
 import type { Logger } from '@shared/logger';
+import { readExactly } from '../commands/text';
 import {
   aliasesRunningAs,
   displayNameFor,
@@ -565,7 +566,9 @@ export function createAppsApi(options: AppsApiOptions): AppsApi {
     async closeApp(query, closeOptions = {}) {
       const text = closableName(query);
       const windows = await openWindows(closeOptions.signal);
-      const { matches, protectedName } = matchProcesses(text, windows, selfPid);
+      const { matches, protectedName } = readExactly(closeOptions.exact === true, () =>
+        matchProcesses(text, windows, selfPid),
+      );
       if (matches.length === 0) {
         if (protectedName !== null) {
           throw new SystemError(

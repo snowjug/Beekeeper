@@ -6,7 +6,7 @@ use serde_json::{Value, json};
 
 use super::domain::parse_website;
 use super::js::{self, patterns};
-use crate::apps::{is_known_app, known_site};
+use crate::apps::{is_known_app, known_site, match_aliases, query_variants};
 use crate::commands::words::{match_leading_verb, match_phrase, strip_articles};
 use crate::commands::{Context, Found, Input, Turn};
 use crate::text::as_read;
@@ -14,6 +14,7 @@ use crate::text::as_read;
 const OPEN_VERBS: [&str; 8] = [
     "open", "launch", "start", "run", "fire up", "boot up", "bring up", "load",
 ];
+const GO_VERBS: [&str; 2] = ["go to", "take me to"];
 /// Words that stand for something said earlier, not for an app.
 const NOT_AN_APP: [&str; 10] = [
     "it",
@@ -148,7 +149,7 @@ patterns! {
     TASK = r"^task\s+";
     WINDOW_WORD = r"\s+(?:window|windows|process)$";
     APP_WORD = r"\s+(?:app|application|program)$";
-    SETTINGS_APP = r"^settings\s+(?:app|application|program)$";
+    SETTINGS_APP = r"^(?:settings|preferences|dashboard)\s+(?:app|application|program)$";
     PATH_MARK = r"[\\/:]";
     BROWSER_REQUEST = r"^(?:(?:my|the) )?(?:(?:default web|default|main|favou?rite|preferred|usual|web|internet) )?browser[.!?]?$";
     WITH_SUFFIX = r"^(?:(?:open|show(?:\s+me)?|go\s+to|take\s+me\s+to|launch|view|bring\s+up|pull\s+up|check|adjust|manage|configure|access|change|see)\s+)?(?:(?:the|my|windows|system|pc)\s+)*(.+?)\s+(?:settings|setting|options|preferences|page|panel)$";
@@ -256,6 +257,26 @@ pub(crate) fn offered_choice(input: &Input, context: &Context) -> Option<Found> 
 }
 
 pub fn open_app(input: &Input, context: &Context) -> Option<Found> {
+    // "Calculator" said on its own is the app, not a sum.
+    if input.text == "calculator" || input.text == "calc" {
+        return Some(Found {
+            score: 0.8,
+            slots: json!({ "query": "calculator" }),
+        });
+    }
+    // "go to downloads" goes to a folder; "go to sleep" and "go to youtube" are for others.
+    if let Some(going) = match_leading_verb(&input.text, &GO_VERBS)
+        && going.exact
+    {
+        let place = clean_open_query(&going.rest);
+        let is_place = match_aliases(&query_variants(&place))
+            .iter()
+            .any(|(alias, _)| alias.place);
+        return is_place.then(|| Found {
+            score: 0.93,
+            slots: json!({ "query": place }),
+        });
+    }
     let verb = match_leading_verb(&input.text, &OPEN_VERBS)?;
     let query = clean_open_query(&verb.rest);
     if query.is_empty() || query.split(' ').count() > 4 || NOT_AN_APP.contains(&query.as_str()) {
@@ -294,7 +315,8 @@ fn clean_close_query(rest: &str) -> String {
         query = js::replace_first(&TASK, &query, "");
     }
     let mut query = js::replace_first(&WINDOW_WORD, &query, "");
-    // "The settings app" is Windows' Settings, as "open the settings app" opens it, so it keeps its "app".
+    // "The settings app" (a "dashboard app" or a "preferences app") is an app, as "open the settings app" opens it, so it
+    // keeps its "app".
     if !js::test(&SETTINGS_APP, &query) {
         query = js::replace_first(&APP_WORD, &query, "");
     }

@@ -6,7 +6,7 @@ use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
 use icu_properties::{CodePointMapData, CodePointSetData};
 
 /// A character that a reader does not see: default-ignorable, format or control, except the blanks of lines and tabs.
-fn is_hidden(c: char) -> bool {
+pub(crate) fn is_hidden(c: char) -> bool {
     if matches!(c, '\n' | '\r' | '\t') {
         return false;
     }
