@@ -3,11 +3,12 @@
  * of the PC, and its switches for remembering (DO-16) and for the notices (DO-17) are kept in the settings. A complaint becomes a task of the Queen that asks before it looks and gives the
  * model the evidence of this PC (the doctor's done-when), with a model of the test on this machine. Asked to save a report, it writes one into Documents after a yes (DO-15).
  */
-import { readFileSync, rmSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync } from 'node:fs';
 import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import type { ElectronApplication } from '@playwright/test';
+import type { ElectronApplication, Page } from '@playwright/test';
 import { expect, launchApp, openAssistant, pageFor, test } from './fixtures';
 
 const ANSWER = 'E2E: the check of the PC was made.';
@@ -99,6 +100,13 @@ async function openDoctor(app: ElectronApplication) {
 const doctorSettings = (app: ElectronApplication) =>
   app.evaluate(() => (globalThis as unknown as Hooks).__beekeeper.ctx.settings.get().doctor);
 
+/** The Allow button of the question that says `words`: a card that was answered stays for a moment while it animates away. */
+const allowFor = (page: Page, words: string | RegExp) =>
+  page
+    .locator('[data-card-kind="confirm"]')
+    .filter({ hasText: words })
+    .getByRole('button', { name: 'Allow', exact: true });
+
 test.describe('the PC doctor page', () => {
   test('is off at a fresh install, and once on shows the figures of this PC and checks it on request', async () => {
     const launched = await launchApp();
@@ -119,11 +127,13 @@ test.describe('the PC doctor page', () => {
       await expect(page.getByText(/Checked at /)).toBeVisible({ timeout: 120_000 });
       await expect(page.getByText('Memory in use', { exact: true })).toBeVisible();
       // A virtual PC has no counters of a graphics processor, which is said (DO-02); nothing else may be unread.
-      await expect(
-        page.getByText(
-          /Could not read: (?!the graphics processor \(it is not available on this PC\)\.$)/,
+      const unread = await page.getByText(/^Could not read: /).allTextContents();
+      expect(
+        unread.filter(
+          (said) =>
+            said !== 'Could not read: the graphics processor (it is not available on this PC).',
         ),
-      ).toHaveCount(0);
+      ).toEqual([]);
     } finally {
       await launched.close();
     }
@@ -144,7 +154,7 @@ test.describe('the PC doctor page', () => {
         .poll(() => doctorSettings(launched.app))
         .toMatchObject({ remember: true, monitor: true, notify: true });
       await expect(page.getByRole('heading', { name: 'What the doctor remembers' })).toBeVisible();
-      await expect(page.getByText('Nothing yet')).toBeVisible();
+      await expect(page.getByText('Nothing yet', { exact: true })).toBeVisible();
     } finally {
       await launched.close();
     }
@@ -171,10 +181,9 @@ test.describe('the PC doctor page', () => {
       await input.press('Enter');
 
       // Guardian asks before the PC is looked at, and says that the model is told what is found.
-      await expect(page.getByText(/tell the AI model that plans it what it finds/)).toBeVisible({
-        timeout: 30_000,
-      });
-      await page.getByRole('button', { name: 'Allow', exact: true }).click();
+      const look = allowFor(page, /tell the AI model that plans it what it finds/);
+      await expect(look).toBeVisible({ timeout: 30_000 });
+      await look.click();
 
       await expect(page.getByText(ANSWER).first()).toBeVisible({ timeout: 150_000 });
       const told = model.told.join('\n');
@@ -189,7 +198,10 @@ test.describe('the PC doctor page', () => {
   test('saves a diagnostic report of the check in Documents, after a yes to each step (DO-15)', async () => {
     test.setTimeout(300_000);
     const model = await startPlanner(['check_pc', 'save_report']);
+    // Where no Documents folder is set up (Linux), the home folder is given for it: the report must not land in that of the PC's user.
+    const home = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-home-'));
     const launched = await launchApp({
+      env: { HOME: home },
       settings: {
         doctor: { enabled: true },
         ai: {
@@ -208,15 +220,12 @@ test.describe('the PC doctor page', () => {
       await input.fill('why is my pc slow, and save a report of what you found');
       await input.press('Enter');
 
-      const allow = page.getByRole('button', { name: 'Allow', exact: true });
-      await expect(page.getByText(/tell the AI model that plans it what it finds/)).toBeVisible({
-        timeout: 30_000,
-      });
-      await allow.click();
-      await expect(
-        page.getByText('Save a diagnostic report in your Documents folder').first(),
-      ).toBeVisible({ timeout: 150_000 });
-      await allow.click();
+      const look = allowFor(page, /tell the AI model that plans it what it finds/);
+      await expect(look).toBeVisible({ timeout: 30_000 });
+      await look.click();
+      const save = allowFor(page, 'Save a diagnostic report in your Documents folder');
+      await expect(save).toBeVisible({ timeout: 150_000 });
+      await save.click();
       await expect(page.getByText(ANSWER).first()).toBeVisible({ timeout: 60_000 });
 
       const name = /Saved the report "(Beekeeper report [0-9 -]+(?: \(\d+\))?\.md)"/.exec(
@@ -232,6 +241,7 @@ test.describe('the PC doctor page', () => {
       model.close();
       // The report is the test's own: nothing else in the folder is touched.
       if (written !== undefined) rmSync(written, { force: true });
+      rmSync(home, { recursive: true, force: true });
     }
   });
 });
