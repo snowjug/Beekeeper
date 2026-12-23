@@ -71,6 +71,14 @@ describe('a bar that the wake word opened for nothing', () => {
     expect(bar.inputsOf('assistant:close')).toEqual([{ reason: 'auto' }]);
     bar.stop();
   });
+  it('stays when the user went on to History while it listened', async () => {
+    const bar = await startBar();
+    act(() => useAssistantStore.getState().setView('history'));
+    bar.controller.dismissUnheard();
+    await settle();
+    expect(bar.inputsOf('assistant:close')).toEqual([]);
+    bar.stop();
+  });
 });
 
 describe('the answer to a request that was under way when the bar was closed', () => {

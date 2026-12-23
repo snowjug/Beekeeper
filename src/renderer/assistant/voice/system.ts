@@ -198,6 +198,8 @@ interface ListeningSession {
   epoch: number;
   /** A stop came while the utterance was being decoded: what the decode returns is not sent. */
   cancelled: boolean;
+  /** Whether the words are the answer to a question: a task's, as the capture began, or a command's, as main says when the capture is read. */
+  answers: { task: boolean; command: boolean };
 }
 
 /** The microphone that listens for a voice over the answer that is said, and then, for a moment, is the capture of what the voice says. */
@@ -639,18 +641,34 @@ export function createVoiceSystem({
     quiet();
   };
 
+  /** Whether a command of main asked a question whose answer is welcome; false when that cannot be told. */
+  const commandAwaits = async (): Promise<boolean> => {
+    try {
+      return (await bridge.invoke('assistant:awaitsAnswer')) === true;
+    } catch {
+      return false;
+    }
+  };
+
   /** What a recognizer made of the utterance of a capture that is over: that is the request, unless a stop came first. */
   const decode = async (session: ListeningSession): Promise<void> => {
     // Whisper decodes the finished recording: show the "thinking" orb while it does.
     if (session.engine === 'whisper') store.getState().setOrb('thinking');
+    // Asked of main before the recognizer is (main answers this at once, so its answer is back before the words are), and waited for after, as the recognizer is told to finish at once.
+    const asked = session.answers.task
+      ? Promise.resolve()
+      : commandAwaits().then((asks) => {
+          session.answers.command = asks;
+        });
     const heard = session.recognition ? await session.recognition.finish() : '';
+    await asked;
     session.recognition?.close();
     // A session that was abandoned during the decode is no longer the active one: the next may be.
     if (active === session) active = null;
     models.scheduleRelease();
     if (session.cancelled) return;
     // Noise and the lines of videos are no request; the answer to a question is judged by the recognizer itself.
-    const answering = route !== null && route.epoch === session.epoch;
+    const answering = (route !== null && route.epoch === session.epoch) || session.answers.command;
     const text = !answering && isJunkRequest(heard) ? '' : heard;
     if (text.trim().length > 0) store.getState().setTranscript({ partial: '', final: text });
     dispatch({ type: 'heard', epoch: session.epoch, text });
@@ -1065,6 +1083,8 @@ export function createVoiceSystem({
       },
     };
     let recognition: Recognition;
+    // What is said for the question of a task or of a command is an answer: a short one ("okay") is not taken for noise.
+    const answers = { task: route !== null && route.epoch === epoch, command: false };
     try {
       if (engine === 'azure' && azure) {
         recognition = new AzureRecognitionSession(azure.sdk, azure.token, handlers);
@@ -1073,8 +1093,11 @@ export function createVoiceSystem({
           (samples) => bridge.invoke('speech:transcribe', { samples }),
           handlers,
           () => detector.speechDurationMs / 1000,
-          // What is said for the question of a task is an answer: a short one ("okay") is not taken for noise.
-          { answering: route !== null && route.epoch === epoch },
+          {
+            get answering(): boolean {
+              return answers.task || answers.command;
+            },
+          },
         );
       } else {
         recognition = new RecognitionSession(models, status.modelUrl ?? '', handlers);
@@ -1106,6 +1129,7 @@ export function createVoiceSystem({
       source,
       epoch,
       cancelled: false,
+      answers,
     };
     active = session;
     owner = session;

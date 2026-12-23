@@ -48,9 +48,12 @@ const PHANTOMS: ReadonlySet<string> = new Set([
   'शुक्रिया',
 ]);
 
-/** Lines of the credits that are read off videos. */
+/**
+ * Lines that are read off the credits of videos, as a whole: a request that only holds one of their words ("open amara.org", a
+ * Hindi question about subscribing) is a request.
+ */
 const SUBTITLE_LINE =
-  /^(?:subtitles?|subtitled|subtitling|captions?|transcribed|transcription|translated|translation)\s+(?:by|provided)\b|amara\.org|सब्सक्राइब/;
+  /^(?:subtitles?|subtitled|subtitling|captions?|transcribed|transcription|translated|translation)\s+(?:by|provided)\b|^(?:(?:by|from) )?(?:the )?amara\.org(?: community)?$|^(?:कृपया )?(?:(?:हमारे |मेरे |इस )?(?:चैनल|वीडियो) को )?(?:लाइक (?:और |एवं )?(?:शेयर (?:और |एवं )?)?)?सब्सक्राइब(?: (?:करें|करे|कीजिए|कीजिये|करना न भूलें|करना ना भूलें))?(?: धन्यवाद)?$/;
 
 const plain = (text: string): string =>
   text

@@ -10,7 +10,7 @@ import {
 import type { ParseContext, RunContext, TimerRecord } from '../types';
 
 /** A question the user was asked stays answerable for this long. */
-const FOLLOW_UP_WINDOW_MS = 2 * 60 * 1000;
+export const FOLLOW_UP_WINDOW_MS = 2 * 60 * 1000;
 
 export interface StatusOptions {
   tone: CardTone;
