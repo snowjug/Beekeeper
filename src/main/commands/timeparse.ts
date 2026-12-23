@@ -383,10 +383,11 @@ interface Misheard {
   start: number;
   end: number;
   /**
-   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'either': it opens words that may give their subject ("two
-   * tours at 6 pm" after "remind me"). 'thing': anything else ("buy 3 mints").
+   * 'time': said as one ("for 5 minuses", "roughly 5 minuses"). 'opening': it opens the words that follow "remind me", and
+   * may be their subject ("two tours at 6 pm") or a time ("five minuses about thirty seconds"). 'topic': such words that
+   * "about" makes a subject ("about two tours"). 'thing': anything else ("buy 3 mints").
    */
-  kind: 'time' | 'either' | 'thing';
+  kind: 'time' | 'opening' | 'topic' | 'thing';
 }
 
 /**
@@ -403,7 +404,11 @@ function misheardLengths(words: readonly string[], subjects: boolean): Misheard[
     const quantity = words.slice(start, index);
     if (!quantity.some((part) => part !== 'of' && !JOINERS.has(part))) return;
     let before = start - 1;
-    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) before -= 1;
+    let about = false;
+    while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) {
+      about ||= wordAt(words, before) === 'about';
+      before -= 1;
+    }
     const said = wordAt(words, before);
     // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
     const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
@@ -413,7 +418,9 @@ function misheardLengths(words: readonly string[], subjects: boolean): Misheard[
       (!subjects && (said === 'of' || said === 'to')) ||
       (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
     const opens = before < 0;
-    const kind = cued || (opens && !subjects) ? 'time' : opens ? 'either' : 'thing';
+    let kind: Misheard['kind'] = 'thing';
+    if (cued || (opens && !subjects)) kind = 'time';
+    else if (opens) kind = about ? 'topic' : 'opening';
     // "a minuet and a half", "plus a quarter": the fraction that follows the unit is part of it.
     let next = index + 1;
     while (JOINERS.has(wordAt(words, next)) || isArticle(wordAt(words, next))) next += 1;
@@ -426,7 +433,7 @@ function misheardLengths(words: readonly string[], subjects: boolean): Misheard[
  * Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it, or
  * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "for 5 minuses at 6 pm"). No part of it is taken
  * then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "in 10
- * minutes for a mint", "about two tours at 6 pm") is no part of it.
+ * minutes for a mint", "about two tours around 6 pm") is no part of it.
  */
 function halfHeard(
   misheard: readonly Misheard[],
@@ -439,16 +446,15 @@ function halfHeard(
     const before = length.end <= start;
     const between = before ? words.slice(length.end, start) : words.slice(end, length.start);
     const and = between.some((word) => JOINERS.has(word));
-    // A time is also joined by "about", and by a lone "at" or "for" to what comes after it. Words that open what follows
-    // "remind me" may be its subject ("two tours at 6 pm"): they are a time only next to "and" or "or", or where "about"
-    // and its like lead to a time that a task follows ("five minuses about thirty seconds from now to call mom").
-    const asTime = length.kind === 'time' || (length.kind === 'either' && and);
-    const hedged = length.kind === 'either' && words.slice(end).includes('to');
+    // "About" and its like join a time, and words that open "remind me" unless they are its topic. A lone "at" or "for"
+    // joins only a time, to what comes after it.
+    const modified = length.kind === 'time' || length.kind === 'opening' || and;
+    const prepositioned = (length.kind === 'time' && before) || and;
     return between.every(
       (word) =>
         JOINERS.has(word) ||
-        ((asTime || hedged) && MODIFIERS.has(word)) ||
-        (asTime && PREPOSITIONS.has(word) && (and || before)),
+        (length.kind !== 'thing' &&
+          ((modified && MODIFIERS.has(word)) || (prepositioned && PREPOSITIONS.has(word)))),
     );
   });
 }
