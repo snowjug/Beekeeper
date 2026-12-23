@@ -319,15 +319,45 @@ function nearUnit(word: string): boolean {
   });
 }
 
+/** A word that may stand between a misheard length and what belongs to it ("a minuet and 30 seconds"). */
+const JOINERS: ReadonlySet<string> = new Set(['and', 'plus', 'then', 'uh', 'um', 'er', 'hmm']);
+
+/** A word of how much of a unit was said ("5", "a", "half an", "and a half"), or a filler before the unit. */
+function isQuantityWord(word: string): boolean {
+  return isNumberish(word) || FRACTIONS.has(word) || word === 'of' || JOINERS.has(word);
+}
+
 /**
- * Whether words that were heard hold a length that was not understood: a number with a unit that was heard off ("5 minuses").
- * No length and no time of such words is taken, as any part of them may be wrong: it is asked for instead.
+ * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet").
+ * Only what was heard is read so.
  */
-function halfHeard(words: readonly string[]): boolean {
-  return (
-    readsExactly() &&
-    words.some((word, index) => nearUnit(word) && numberAt(words, index - 1) !== null)
-  );
+function misheardLengths(words: readonly string[]): Array<{ start: number; end: number }> {
+  const found: Array<{ start: number; end: number }> = [];
+  if (!readsExactly()) return found;
+  words.forEach((word, index) => {
+    if (!nearUnit(word)) return;
+    let start = index;
+    while (start > 0 && isQuantityWord(wordAt(words, start - 1))) start -= 1;
+    const quantity = words.slice(start, index);
+    if (quantity.some((part) => part !== 'of' && !JOINERS.has(part))) {
+      found.push({ start, end: index + 1 });
+    }
+  });
+  return found;
+}
+
+/**
+ * Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it, or
+ * joins it ("a minuet and 30 seconds", "5 minutes and 30 mints"). No part of it is taken then, as any part may be wrong: it is
+ * asked for instead. What stands apart from it ("at 6 pm to buy 3 mints") is no part of it.
+ */
+function halfHeard(words: readonly string[], start: number, end: number): boolean {
+  return misheardLengths(words).some((length) => {
+    if (length.start < end && length.end > start) return true;
+    const between =
+      length.end <= start ? words.slice(length.end, start) : words.slice(end, length.start);
+    return between.every((word) => JOINERS.has(word));
+  });
 }
 
 /**
@@ -337,13 +367,13 @@ function halfHeard(words: readonly string[]): boolean {
 export function findDuration(tokens: readonly string[], from = 0): DurationMatch | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
-  if (halfHeard(words)) return null;
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index];
     if (piece === undefined || piece.first < from) continue;
     const hit = scanDuration(words, index);
     const lastPiece = hit === null ? undefined : pieces[hit.end - 1];
     if (hit !== null && lastPiece !== undefined) {
+      if (halfHeard(words, index, hit.end)) return null;
       return { ms: hit.ms, start: piece.first, end: lastPiece.last + 1 };
     }
   }
@@ -754,7 +784,6 @@ function locateClock(
 ): LocatedClock | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
-  if (halfHeard(words)) return null;
   const found = locateCore(words, whole ? CLOCK_PREPOSITIONS : BARE_PREPOSITIONS, whole);
   if (found === null) return null;
 
@@ -792,6 +821,7 @@ function locateClock(
     day = dayAfter;
     end += 1;
   }
+  if (halfHeard(words, found.start, end)) return null;
 
   const consumedPieces = new Set<number>();
   for (let index = start; index < end; index += 1) consumedPieces.add(index);
