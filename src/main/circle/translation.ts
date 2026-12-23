@@ -230,17 +230,6 @@ function piecesWithShort(words: readonly Word[], value: string, apart: boolean):
   return found.map((word) => word.index);
 }
 
-/** The words of the readings, each as often as in the reading that has it most often. */
-export function wordsRead(readings: ReadonlyArray<ReadonlyArray<readonly string[]>>): string[] {
-  const most = new Map<string, number>();
-  for (const lines of readings) {
-    for (const [word, count] of countsOf(lines.flat())) {
-      most.set(word, Math.max(count, most.get(word) ?? 0));
-    }
-  }
-  return [...most].flatMap(([word, count]) => Array<string>(count).fill(word));
-}
-
 /**
  * Whether the overlay may have put `word` together from words read, over the ends of lines (`segments.ts`), with one of
  * them that `matches`, as every one does by default.
