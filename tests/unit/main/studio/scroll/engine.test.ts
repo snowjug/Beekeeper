@@ -255,5 +255,6 @@ describe('scroll capture', () => {
     expect(rows.end).toBe('limit');
     expect(rows.frame.height).toBeGreaterThanOrEqual(SCROLL_LIMITS.height);
     expect(rows.frame.height).toBeLessThan(SCROLL_LIMITS.height + HEIGHT);
-  }, 30_000);
+    // Some 160 steps of pixel work, which coverage on a busy machine slows several times over.
+  }, 90_000);
 });
