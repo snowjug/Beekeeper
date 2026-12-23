@@ -24,6 +24,9 @@ class FakeListening implements WakeListener {
   fed = 0;
   flushed = 0;
   closed = 0;
+  /** What the second look hears; what was heard the first time, unless a test says otherwise. */
+  second: string | null = null;
+  private last = '';
 
   constructor(
     readonly modelUrl: string,
@@ -43,8 +46,18 @@ class FakeListening implements WakeListener {
     this.closed += 1;
   }
 
-  hear(text: string): void {
-    this.handlers.onFinal(text);
+  hearAgain(): Promise<string> {
+    return Promise.resolve(this.second ?? this.last);
+  }
+
+  /** A final result: every word heard with this sureness, a second long each. */
+  async hear(text: string, conf = 1): Promise<void> {
+    this.last = text;
+    const words = text
+      .split(' ')
+      .map((word, index) => ({ word, conf, start: index, end: index + 1 }));
+    this.handlers.onFinal(text, words);
+    await vi.advanceTimersByTimeAsync(0);
   }
 
   fail(message: string): void {
@@ -180,7 +193,7 @@ describe('WakeWorker: when it wakes', () => {
     const { worker, listening, wakes } = setup();
     worker.setConfig(config({ phrases: ['hey jarvis'] }));
     await settle();
-    listening().hear('um hey jarvis what time is it');
+    await listening().hear('um hey jarvis what time is it');
     expect(wakes()).toEqual([{ phrase: 'hey jarvis' }]);
   });
 
@@ -188,7 +201,7 @@ describe('WakeWorker: when it wakes', () => {
     const { worker, listening, wakes } = setup();
     worker.setConfig(config());
     await settle();
-    listening().hear('hey bee keeper');
+    await listening().hear('hey bee keeper');
     expect(wakes()).toEqual([{ phrase: 'hey beekeeper' }]);
   });
 
@@ -204,7 +217,54 @@ describe('WakeWorker: when it wakes', () => {
     const { worker, listening, wakes } = setup();
     worker.setConfig(config());
     await settle();
-    listening().hear(text);
+    await listening().hear(text);
+    expect(wakes()).toEqual([]);
+  });
+
+  // Words and sureness as the model gave them for speech that was measured: "a beekeeper" forced into "hey".
+  it('does not wake when the first word of the phrase was not heard clearly', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config());
+    await settle();
+    await listening().hear('hey beekeeper', 0.64);
+    expect(wakes()).toEqual([]);
+  });
+
+  it.each(['hey bookkeeper', 'a bookkeeper', ''])(
+    'does not wake when the second look heard %j',
+    async (second) => {
+      const { worker, listening, wakes } = setup();
+      worker.setConfig(config());
+      await settle();
+      listening().second = second;
+      await listening().hear('hey beekeeper');
+      expect(wakes()).toEqual([]);
+    },
+  );
+
+  it.each(['a beekeeper', 'hey bee keeper'])(
+    'wakes when the second look heard %j, which has the word that matters',
+    async (second) => {
+      const { worker, listening, wakes } = setup();
+      worker.setConfig(config());
+      await settle();
+      listening().second = second;
+      await listening().hear('hey beekeeper');
+      expect(wakes()).toHaveLength(1);
+    },
+  );
+
+  it('does not wake for a second look that ends after a pause', async () => {
+    const { worker, listening, wakes } = setup();
+    worker.setConfig(config());
+    await settle();
+    let answer: (text: string) => void = () => undefined;
+    listening().hearAgain = () => new Promise<string>((resolve) => (answer = resolve));
+    await listening().hear('hey beekeeper');
+    worker.setPaused(true);
+    await settle();
+    answer('hey beekeeper');
+    await settle();
     expect(wakes()).toEqual([]);
   });
 
@@ -212,7 +272,7 @@ describe('WakeWorker: when it wakes', () => {
     const { worker, listenings, listening } = setup();
     worker.setConfig(config());
     await settle();
-    listening(0).hear('hey beekeeper');
+    await listening(0).hear('hey beekeeper');
     expect(listening(0).closed).toBe(1);
     expect(listenings).toHaveLength(2);
   });
@@ -221,12 +281,12 @@ describe('WakeWorker: when it wakes', () => {
     const { worker, listening, wakes } = setup();
     worker.setConfig(config());
     await settle();
-    listening(0).hear('hey beekeeper');
-    listening(1).hear('hey beekeeper');
+    await listening(0).hear('hey beekeeper');
+    await listening(1).hear('hey beekeeper');
     expect(wakes()).toHaveLength(1);
 
     await vi.advanceTimersByTimeAsync(3000);
-    listening(1).hear('hey beekeeper');
+    await listening(1).hear('hey beekeeper');
     expect(wakes()).toHaveLength(2);
   });
 
@@ -249,11 +309,11 @@ describe('WakeWorker: what arrives late is dropped', () => {
     worker.setConfig(config({ phrases: ['hey nova'] }));
     await settle();
 
-    listening(0).hear('hey jarvis');
-    listening(0).hear('hey nova');
+    await listening(0).hear('hey jarvis');
+    await listening(0).hear('hey nova');
     expect(wakes()).toEqual([]);
 
-    listening(1).hear('hey nova');
+    await listening(1).hear('hey nova');
     expect(wakes()).toEqual([{ phrase: 'hey nova' }]);
   });
 
@@ -263,15 +323,15 @@ describe('WakeWorker: what arrives late is dropped', () => {
     await settle();
     worker.setPaused(true);
     await settle();
-    listening(0).hear('hey beekeeper');
+    await listening(0).hear('hey beekeeper');
     expect(wakes()).toEqual([]);
 
     worker.setPaused(false);
     await settle();
-    listening(0).hear('hey beekeeper');
+    await listening(0).hear('hey beekeeper');
     expect(wakes()).toEqual([]);
 
-    listening(1).hear('hey beekeeper');
+    await listening(1).hear('hey beekeeper');
     expect(wakes()).toHaveLength(1);
   });
 
@@ -281,14 +341,14 @@ describe('WakeWorker: what arrives late is dropped', () => {
     await settle();
     off.worker.setConfig(config({ enabled: false }));
     await settle();
-    off.listening().hear('hey beekeeper');
+    await off.listening().hear('hey beekeeper');
     expect(off.wakes()).toEqual([]);
 
     const gone = setup();
     gone.worker.setConfig(config());
     await settle();
     gone.worker.dispose();
-    gone.listening().hear('hey beekeeper');
+    await gone.listening().hear('hey beekeeper');
     expect(gone.wakes()).toEqual([]);
   });
 

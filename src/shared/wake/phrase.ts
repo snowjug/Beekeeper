@@ -188,3 +188,78 @@ export function phraseMatches(
     return wanted.length > 0 && !wanted.includes(UNKNOWN) && followsInOrder(said, wanted);
   });
 }
+
+/** A word as the recognizer gives it with `setWords`: how sure it is of it, and where it is in the audio, in seconds. */
+export interface RecognizedWord {
+  word: string;
+  conf: number;
+  start: number;
+  end: number;
+}
+
+/**
+ * The least confidence of the first word of the phrase. The grammar holds little but the phrase, so it writes "hey" for a
+ * "the" or an "a" before a "beekeeper"; those were measured at 0.5 to 0.72, and a "hey" that was said at 1 (5th
+ * percentile). The other words are not held to it: a phrase that is said is often heard with less sureness at its end.
+ */
+export const FIRST_WORD_CONFIDENCE = 0.9;
+
+/** Where the phrase stands in the words of a final result, when its first word was heard clearly; null otherwise. */
+export function findPhrase(
+  words: readonly RecognizedWord[],
+  phrase: string,
+  aliases: readonly string[] = [],
+): { start: number; end: number } | null {
+  const said = words.map((entry) => wordsOf(entry.word).join(' '));
+  for (const candidate of [phrase, ...aliases]) {
+    const wanted = wordsOf(candidate);
+    if (wanted.length === 0 || wanted.includes(UNKNOWN)) continue;
+    for (let at = 0; at + wanted.length <= said.length; at += 1) {
+      const first = words[at];
+      const last = words[at + wanted.length - 1];
+      if (first === undefined || last === undefined) continue;
+      if (!wanted.every((word, offset) => said[at + offset] === word)) continue;
+      if (first.conf >= FIRST_WORD_CONFIDENCE) return { start: first.start, end: last.end };
+    }
+  }
+  return null;
+}
+
+/** What people say that sounds like a part of "hey beekeeper": given to the second look, so that it can hear them instead. */
+const DECOYS: readonly string[] = [
+  ...['hey', 'bee', 'keeper', 'beekeeper', 'bee keeper', 'a beekeeper', 'the beekeeper'],
+  ...['hey bee', 'hey keeper', 'book keeper', 'bookkeeper', 'keep', 'keeping', 'speaker'],
+  ...['people', 'bigger', 'sleeper', 'he keeps', 'a', 'the', 'be', 'he'],
+];
+
+/**
+ * The grammar of the second look at the audio of a phrase: the phrase and its aliases, their words after the first, and
+ * words that sound like parts of them, so that what only sounded like the phrase comes out as something else.
+ */
+export function checkGrammarFor(phrase: string, aliases: readonly string[] = []): string {
+  const spoken = [phrase, ...aliases].map((entry) => wordsOf(entry));
+  const entries = [
+    ...spoken.map((words) => words.join(' ')),
+    ...DECOYS,
+    ...spoken.map((words) => words.slice(1).join(' ')),
+  ].filter((entry) => entry !== '' && !entry.includes(UNKNOWN));
+  return JSON.stringify([...new Set(entries), UNKNOWN]);
+}
+
+/**
+ * Whether the second look heard the phrase too: the words of the phrase (or an alias) that are not said all day, in their
+ * order. For the built-in phrase that is "beekeeper" or "bee keeper".
+ */
+export function confirmsPhrase(
+  text: string,
+  phrase: string,
+  aliases: readonly string[] = [],
+): boolean {
+  const said = wordsOf(text);
+  return [phrase, ...aliases].some((candidate) => {
+    const distinctive = wordsOf(candidate).filter((word) => !COMMON.has(word));
+    let found = 0;
+    for (const word of said) if (word === distinctive[found]) found += 1;
+    return distinctive.length > 0 && found === distinctive.length;
+  });
+}
