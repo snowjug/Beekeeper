@@ -522,6 +522,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let preview = app.clone();
     app.state::<SystemPlatform>()
         .preview_with(move |picture, path| studio::taken(&preview, picture, path));
+    let notices = app.clone();
+    app.state::<SystemPlatform>()
+        .notify_with(move |title, body| desk::notify(&notices, title, body));
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);

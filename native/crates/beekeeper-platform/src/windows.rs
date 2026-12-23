@@ -30,10 +30,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
-    WM_SYSCOMMAND,
+    EnumChildWindows, EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
+    ShowWindow, WM_SYSCOMMAND,
 };
 
 use crate::process::{run, spawn};
@@ -447,6 +447,67 @@ struct WindowOf {
     window: HWND,
 }
 
+fn class_name(window: HWND) -> String {
+    let mut class = [0u16; 64];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+    String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0).min(class.len())])
+}
+
+fn window_text(window: HWND) -> String {
+    let mut text = [0u16; 512];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
+    String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0).min(text.len())])
+}
+
+/// The window of a UWP app inside its frame, or a top-level one of the frame's title while it is minimized.
+struct CoreOf {
+    frame_pid: u32,
+    title: Option<String>,
+    pid: u32,
+}
+
+unsafe extern "system" fn core_of(window: HWND, search: LPARAM) -> i32 {
+    // SAFETY: `search` is the `CoreOf` that `app_pid` passes, which outlives the enumeration.
+    let search = unsafe { &mut *(search as *mut CoreOf) };
+    if class_name(window) == "Windows.UI.Core.CoreWindow"
+        && search
+            .title
+            .as_ref()
+            .is_none_or(|title| *title == window_text(window))
+    {
+        let pid = owner_pid(window);
+        if pid != search.frame_pid {
+            search.pid = pid;
+            return 0;
+        }
+    }
+    1
+}
+
+/// The program of a window as the list of windows names it (`ProcessIdOf` in `_windows.ps1`): the frame of a UWP app
+/// belongs to ApplicationFrameHost, and the window inside it to the app.
+fn app_pid(window: HWND) -> u32 {
+    let frame_pid = owner_pid(window);
+    if class_name(window) != "ApplicationFrameWindow" {
+        return frame_pid;
+    }
+    let mut core = CoreOf {
+        frame_pid,
+        title: None,
+        pid: frame_pid,
+    };
+    // SAFETY: the callback reads and writes `core` only during this call.
+    unsafe { EnumChildWindows(window, Some(core_of), &mut core as *mut CoreOf as LPARAM) };
+    if core.pid == frame_pid {
+        core.title = Some(window_text(window));
+        // SAFETY: as above.
+        unsafe { EnumWindows(Some(core_of), &mut core as *mut CoreOf as LPARAM) };
+    }
+    core.pid
+}
+
 /// Stops at the first window of the program that a user sees: shown (a minimized one too), owned by none, titled.
 unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
     // SAFETY: `search` is the `WindowOf` that `activate` passes, which outlives the enumeration.
@@ -457,7 +518,7 @@ unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
             && GetWindow(window, GW_OWNER).is_null()
             && GetWindowTextLengthW(window) > 0
     };
-    if seen && owner_pid(window) == search.pid {
+    if seen && app_pid(window) == search.pid {
         search.window = window;
         return 0;
     }

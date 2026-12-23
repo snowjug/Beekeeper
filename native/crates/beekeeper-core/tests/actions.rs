@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::Session;
+use beekeeper_core::studio::{Session, Taken, new_capture};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -27,6 +27,8 @@ struct Fake {
     cancel: Option<Arc<Mutex<Confirmations>>>,
     /// An app called "Browser" is installed too.
     browser_app: bool,
+    /// Stops while a picture is saved, which then cannot be taken away.
+    stuck: Option<Stops>,
 }
 
 impl Fake {
@@ -142,11 +144,24 @@ impl Platform for Fake {
     }
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
+        if let Some(stops) = &self.stuck {
+            stops.stop();
+        }
         Ok(format!("/pictures/{stem}.png"))
     }
     fn overwrite_picture(&self, path: &str, _png: &[u8]) -> Result<(), SystemError> {
         self.note(format!("overwrite {path}"));
         Ok(())
+    }
+    fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
+        self.note(format!("remove {path}"));
+        match self.stuck {
+            Some(_) => Err(SystemError::new(ErrorKind::Failed, "In use.")),
+            None => Ok(()),
+        }
+    }
+    fn notify(&self, title: &str, body: &str) {
+        self.note(format!("notify {title}: {body}"));
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
         self.note(format!("trash {path}"));
@@ -463,6 +478,70 @@ fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
 }
 
 #[test]
+fn a_screenshot_that_cannot_be_taken_away_is_told_outside_the_bar() {
+    let kept = Kept::default();
+    let fake = Fake {
+        stuck: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    send(&fake, &kept, "take a screenshot", &json!({}));
+    let log = fake.log.borrow();
+    assert!(
+        log.last()
+            .is_some_and(|line| line.starts_with("notify A screenshot was left behind: /pictures/")),
+        "{log:?}"
+    );
+}
+
+#[test]
+fn new_capture_saves_only_what_the_settings_say() {
+    let never = || false;
+    let log_of = |capture: Value| {
+        let fake = Fake::default();
+        let settings = json!({ "capture": capture });
+        let taken = new_capture(&settings, &fake, "Shot", &never, &never).unwrap();
+        let Taken::Picture(picture) = taken else {
+            panic!("{taken:?}");
+        };
+        (picture.saved, fake.log.into_inner())
+    };
+    // "Save automatically" off: the picture stays in memory.
+    let kept_in_memory = (None, vec!["capture".to_string()]);
+    assert_eq!(log_of(json!({ "autoSave": false })), kept_in_memory);
+    // Unless there is neither a preview nor a copy of it: it would be lost.
+    let (saved, log) = log_of(json!({ "autoSave": false, "openStudio": false }));
+    assert_eq!(saved.as_deref(), Some("/pictures/Shot.png"));
+    assert_eq!(log, ["capture", "save Shot"]);
+    assert_eq!(log_of(json!({})).1, ["capture", "save Shot"]);
+}
+
+#[test]
+fn new_capture_writes_nothing_once_ended_or_read_only() {
+    let never = || false;
+    let fake = Fake::default();
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_capture);
+    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    let fake = Fake::default();
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let refused = new_capture(&json!({}), &fake, "Shot", &after_the_capture, &never);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    // Ended while it was written: the file is taken away again.
+    let fake = Fake::default();
+    let after_the_save = || fake.log.borrow().len() > 1;
+    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_save);
+    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    assert_eq!(
+        *fake.log.borrow(),
+        ["capture", "save Shot", "remove /pictures/Shot.png"]
+    );
+}
+
+#[test]
 fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
     let fake = Fake::default();
     let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
@@ -678,6 +757,28 @@ fn ask_to_end_two(kept: &Kept) {
             targets: vec![target(20), target(21)],
         },
     );
+}
+
+/// Only Esc, "stop" and its Cancel end a force close that was said yes to, as SECURITY.md says.
+#[test]
+fn a_newer_request_does_not_end_a_force_close_said_yes_to() {
+    let kept = Kept::default();
+    let fake = Fake::default();
+    ask_to_end_two(&kept);
+    // Another request comes before each program is ended.
+    let a_request_comes = || {
+        kept.stops.request();
+        false
+    };
+    let answer = with_machine(
+        &fake,
+        &kept,
+        &kept.stops.confirmed(),
+        &a_request_comes,
+        |machine| confirm("c", machine),
+    );
+    assert_eq!(answer["status"], "executed", "{answer}");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD", "end WINWORD"]);
 }
 
 #[test]

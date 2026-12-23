@@ -2,7 +2,7 @@
 
 use std::fs::{self, OpenOptions};
 use std::io::{ErrorKind as IoKind, Write};
-use std::path::{Path, PathBuf};
+use std::path::{Component, Path, PathBuf};
 
 use beekeeper_core::actions::{ErrorKind, Picture, SystemError};
 
@@ -117,8 +117,12 @@ pub fn overwrite(folder: &Path, path: &Path, png: &[u8]) -> Result<(), SystemErr
     written.map_err(|_| not_saved())
 }
 
-/// Whether `path` is a file inside `folder`, links followed.
+/// Whether `path` is a file inside `folder`, links followed. What is not written under `folder` is refused before the
+/// disk is looked at: only resolving `\\host\share` already signs in to that host.
 pub fn inside(folder: &Path, path: &Path) -> bool {
+    if !path.starts_with(folder) || path.components().any(|part| part == Component::ParentDir) {
+        return false;
+    }
     let (Ok(folder), Ok(path)) = (fs::canonicalize(folder), fs::canonicalize(path)) else {
         return false;
     };
