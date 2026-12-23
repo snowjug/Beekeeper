@@ -347,6 +347,22 @@ describe('a folder of a trigger', () => {
     expect(w.told).toEqual(['wf-1']);
   });
 
+  it('offers a file that arrives while the first look is still under way (c-adv 032255 F1)', async () => {
+    const w = world();
+    w.files.set('/in', ['old.txt']);
+    let release = (): void => undefined;
+    w.listing.wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.listing.wait = null;
+    await w.put('/in', 'new.txt');
+    release();
+    await w.pass(0);
+    expect(w.told).toEqual(['wf-1']);
+  });
+
   it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {
     const w = world();
     w.files.set('/in', ['old.txt']);

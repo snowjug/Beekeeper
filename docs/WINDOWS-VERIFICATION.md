@@ -1627,7 +1627,7 @@ workflow, and was left out.`
    that another program has the file open, lists nothing and has no **Repair…** and no **Start again…** (a file that was read once is not read again until Beekeeper starts, so the lock is only seen from a start). Let go
    (`$h.Close()`) and open the page again: the list is there. Turn **Keep tasks as workflows** off with a workflow kept: the list stays, with **Delete**, **Delete all…** (and **Undo…** after a run) and without **Run**, **Export…** and
    **Import a workflow…**; delete it: the page says that no workflow is kept.
-10. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test. `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
+10. None of this has been seen by a person on Windows. `tests/e2e/workflows.spec.ts` deletes a workflow in the built app, and `npm run verify:windows` makes four checks of the files of the workflows on the real file system (a file put aside by a
     rename over a name that was taken first, a file given back by a hard link, no link over a file that has the name, and a file that another program holds), in a folder of its own that it removes.
 
 ### LE-14: The history of the runs, and the step that did not work (with LE-16)
@@ -1657,7 +1657,7 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
 11. Quit Beekeeper, hold `workflow-history.json` open from another program (`$h = [System.IO.File]::Open("$env:APPDATA\Beekeeper\workflows\workflow-history.json",'Open','Read','None')` in PowerShell), start Beekeeper and
     open the page: it says that another program has the file of the history open, lists no run, and has no **Delete history…** and no **Start the history again…** (a file that was read once is not read again until
     Beekeeper starts, so the lock is only seen from a start). Let go (`$h.Close()`) and open the page again: the runs are there.
-12. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test.
+12. None of this has been seen by a person on Windows. `tests/e2e/workflows.spec.ts` sees a run listed in the built app; the rest is tested with a fake window that is pressed by the test.
 
 ### LE-16: A step that keeps not working
 
@@ -1693,7 +1693,7 @@ The format of the file is in [`docs/WORKFLOW-FORMAT.md`](WORKFLOW-FORMAT.md). Ha
 9. `npm run verify:windows` writes an export on the real file system: over a read-only file, under a name of 255 characters, and over a file that another program holds for a moment. The windows of Windows are not in it.
 10. **A network share** (a test share that you may write to, `\\<test-server>\<share>`; `npm run verify:windows` does the writing and the reading of an export over this PC's own `C$` share): export to it, naming the file `\\<test-server>\<share>\start.workflow.json` in the save window. The file is on the share, and `Get-SmbConnection` shows the connection to
     the server: the file went over the network, as `PRIVACY.md` says. Map the share (`net use Z: \\<test-server>\<share>`), export to `Z:\` and import that file: both work, and again the server sees this PC. Begin a private session and export to the share once more: it is written there
-    too. None of this has been seen on Windows.
+    too. None of this has been seen by a person on Windows; `tests/e2e/workflows.spec.ts` imports a file and exports one in the built app.
 
 ### LE-13: A workflow with values
 
@@ -1703,7 +1703,7 @@ A workflow gets its parameters from a file only: **Keep as a workflow** makes no
 2. Press **Run…**: a field **Volume** opens with 30 in it. Type 55 and press **Run**: the window of Windows shows the step that sets the volume with 55. Press **Run workflow**: the volume of Windows is 55%.
 3. Press **Run…** again, type 101 and press **Run**: the page says that one of the values is not what the workflow asks for, and no window opens.
 4. In a copy of the file take the `"default"` out of the parameter and give the workflow another name, and import it: the window that keeps it says that a value which is asked for at a run is shown as a stand-in, and the row asks for it before it runs.
-5. None of this has been seen on Windows.
+5. None of this has been seen by a person on Windows; `tests/e2e/workflows.spec.ts` imports a workflow with a text value and runs it with another in the built app, not a number.
 
 ### LE-15: Put back what the last run of a workflow changed
 
@@ -1735,7 +1735,7 @@ nothing was put back.`, and **Undo…** is off while the private session lasts. 
 7. Run A twice and press **Undo…**: it puts back what the second run changed, and the row has no **Undo…** afterwards (the first run is not asked about). Delete A, keep it again and look at the row: no **Undo…**, since
    that is another workflow.
 8. Run A, quit Beekeeper from the tray and start it again: the row of A has no **Undo…** and says nothing of it (the register is kept in memory only: what a restart forgets is not offered, and no word of it is on the page).
-9. None of this has been seen on Windows: what the tests have is a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
+9. None of this has been seen by a person on Windows. `tests/e2e/workflows.spec.ts` puts back a note of a run in the built app; the rest is tested with a fake window that is pressed by the test, fake changes that the register is told of, and, for the stop, the real register and the real stop with changes that do nothing.
 
 ### LE-05: A workflow from words
 
@@ -1748,7 +1748,7 @@ Set-up: **Keep tasks as workflows, and run them** on, and a model that can call 
 4. Press **Draft it…** and then **Stop** (or Esc) at once: `Stopped: nothing was kept.`, and no window opens.
 5. Start a private session: **Draft it…** is off.
 6. With **Keep questions on this PC** on and no model on this PC: the page says why nothing was drafted.
-7. None of this has been seen on Windows or with a real model: the tests use a fake one.
+7. `tests/e2e/workflows.spec.ts` drafts a workflow from a scripted model in the built app and runs it. None of this has been done with a real model or seen by a person on Windows.
 
 ### LE-10: A step that did not work is tried once more
 
@@ -1781,7 +1781,7 @@ Set-up: **Keep tasks as workflows, and run them** on; Notepad closed; the volume
 3. Press **Stop and review…**: a window shows `Open Notepad`, the volume set to 20 and dark mode. Press **Save workflow**: the workflow is listed as recorded from what you did, and **Run** does the same.
 4. Record again, then right-click the tray icon and press **Stop recording what you do**: the page offers **Review…**; **Discard** removes it. Record again and say `Hey Beekeeper, stop`: the recording ends and
    waits. Record again and start a private session: the recording is gone.
-5. None of this has been seen on Windows: the tests use fake windows and settings.
+5. None of this has been seen by a person on Windows. `tests/e2e/workflows.spec.ts` starts a recording in the built app, sees Notepad noticed as it opens, and discards it; the tray, the settings and a kept recording are tested with fakes.
 
 ### LE-11: A workflow edited
 
@@ -1794,7 +1794,7 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 3. Edit it, press Escape: nothing changes. Edit it, delete the workflow from another window of Settings (or keep another task) before you save: the change is kept only if this workflow itself was not changed.
 4. With a private session on, **Edit steps…** is off.
 5. `tests/e2e/workflows.spec.ts` changes the name of a workflow, and removes a step of another, in the built app and saves them on a yes in the window, which the test answers. Moving steps and new steps from words are for a person.
-6. None of steps 1 to 4 has been seen on Windows: the tests use fake windows and a fake model.
+6. None of steps 1 to 4 has been seen by a person on Windows.
 
 ### LE-08: A workflow offered when something happens
 
@@ -1809,7 +1809,7 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
 5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
 6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
-   file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen on Windows.
+   file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen by a person on Windows.
 
 ### LE-07: A workflow offered at its time
 
@@ -1823,8 +1823,8 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 5. With a private session on at the time: no notification. Turn **Offer workflows when they are due** off: no notification, and the row says to turn it on.
 6. Close Beekeeper to the tray and check that the notification still comes and its click still opens the window. Let one go to the notification centre and click it there after a few minutes: it still opens.
 7. Press Escape twice during a task that works the screen (the emergency stop), quit and start Beekeeper: the Workflows page still says that the offers are held back, until the switch is turned off and on.
-8. `tests/e2e/time-zone.spec.ts` changes the time zone of a runner of CI and checks that the running app sees it, for the offers go by the clock of the zone you are in; it is skipped anywhere else.
-9. None of steps 1 to 7 has been seen on Windows: the tests use a fake clock and fake notices.
+8. `tests/e2e/time-zone.spec.ts` changes the time zone of a runner of CI and checks that the running app sees it, for the offers go by the clock of the zone you are in; it is skipped anywhere else. `tests/e2e/workflows.spec.ts` waits for a time in the built app and clicks the notice that it takes.
+9. None of steps 1 to 7 has been seen by a person on Windows.
 
 ### LE-06: A voice command for a workflow
 
@@ -1838,7 +1838,7 @@ Set-up: **Keep tasks as workflows, and run them** on, one workflow kept from a t
 4. Start a private session and say the phrase: the bar says that no workflow is run in a private session, no window opens, and **Change…** on the row is off. Turn **Keep tasks as workflows** off and say the phrase:
    it is no phrase, and goes on as any other request.
 5. Delete A: its phrase is gone with it (look at `%APPDATA%\Beekeeper\workflow-phrases.json`), and saying it does nothing more than any other request does.
-6. What the speech recognizer makes of the phrase is for Windows to show: check that it is heard as it was typed, in the voice and language that you use. None of this has been seen on Windows.
+6. What the speech recognizer makes of the phrase is for Windows to show: check that it is heard as it was typed, in the voice and language that you use. `tests/e2e/workflows.spec.ts` types the phrase into the bar of the built app; it has not been heard spoken.
 
 ## The Hive: specialized agents
 

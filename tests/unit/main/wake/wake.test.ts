@@ -205,6 +205,14 @@ describe('worker reports', () => {
     expect(publish).not.toHaveBeenCalled();
   });
 
+  // c-cor 032112 F3: a worker that is lost while it loads the voice model says `loading`.
+  it('says that a worker that was lost while it was loading stopped', () => {
+    const { controller, publish } = setup();
+    controller.handleStatus({ state: 'loading' });
+    controller.workerGone();
+    expect(publish).toHaveBeenLastCalledWith(expect.objectContaining({ state: 'off' }));
+  });
+
   it('dispose stops the worker and clears the armed state', () => {
     const { controller, stop, setArmed, update } = setup();
     update({ wakeWord: true });

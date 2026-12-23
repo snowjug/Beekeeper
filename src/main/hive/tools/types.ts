@@ -37,7 +37,7 @@ export interface ToolUndo<B = unknown> {
   before(services: CommandServices, signal: AbortSignal): Promise<B | null>;
   /**
    * The state is read again as the step begins, and that reading is what Undo puts back: what was read before the question may be out of date by then (the user changed it while it
-   * waited). For an undo whose `before` is a reading of the state, not one that the step's own calls fill (`watch`).
+   * waited). For an undo whose `before` holds a reading of the state.
    */
   readonly rereadAtStart?: boolean;
   /**

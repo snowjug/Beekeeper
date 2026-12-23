@@ -69,11 +69,45 @@ const whole = (state: VolumeState): VolumeState => ({
   ...(state.device === undefined ? {} : { device: state.device }),
 });
 
-export const volumeUndo: ToolUndo<VolumeState> = {
+/** The services as a step is given them, with what each of its own calls of `names` said that it left told to `heard`. Nothing else of them changes. */
+function hearing(
+  services: CommandServices,
+  names: readonly string[],
+  heard: (left: unknown) => void,
+): CommandServices {
+  const system = new Proxy(services.system, {
+    get(object, key) {
+      const value: unknown = Reflect.get(object, key, object);
+      if (typeof key !== 'string' || !names.includes(key) || typeof value !== 'function') {
+        return value;
+      }
+      const call = value as (...args: unknown[]) => Promise<unknown>;
+      return async (...args: unknown[]): Promise<unknown> => {
+        const left = await call.apply(object, args);
+        heard(left);
+        return left;
+      };
+    },
+  });
+  return { ...services, system };
+}
+
+const VOLUME_CALLS = ['setVolume', 'adjustVolume', 'setMuted', 'restoreVolume'] as const;
+
+/** The volume as the step began, and what its own call said that it left (`watch`). */
+type VolumeRead = VolumeState & { left?: VolumeState };
+
+export const volumeUndo: ToolUndo<VolumeRead> = {
   rereadAtStart: true,
-  before: (services) => services.system.getVolume(),
-  receipt: async (before, services) => {
-    const after = await services.system.getVolume();
+  before: async (services) => ({ ...(await services.system.getVolume()) }),
+  watch: (before, services) =>
+    hearing(services, VOLUME_CALLS, (left) => {
+      before.left = left as VolumeState;
+    }),
+  receipt: async (before, services, signal) => {
+    const after = before.left ?? (await services.system.getVolume());
+    // What is read once the task was stopped may be what a later task made of it: then only what the step's own call said is kept.
+    if (before.left === undefined && signal.aborted) return null;
     const was = whole(before);
     const now = whole(after);
     // Another device became the default while the step ran: what it did cannot be told.
@@ -83,14 +117,25 @@ export const volumeUndo: ToolUndo<VolumeState> = {
   },
 };
 
-export const brightnessUndo: ToolUndo<number> = {
+export const brightnessUndo: ToolUndo<{ was: number; left?: number }> = {
   rereadAtStart: true,
   // A display that has no software brightness (a desktop monitor) gives none: there is nothing to put back.
-  before: (services) => services.system.getBrightness(),
-  receipt: async (before, services) => {
-    const after = await services.system.getBrightness();
-    if (after === null || Math.round(after) === Math.round(before)) return null;
-    return { kind: 'brightness', data: { before: Math.round(before), after: Math.round(after) } };
+  before: async (services) => {
+    const was = await services.system.getBrightness();
+    return was === null ? null : { was };
+  },
+  watch: (before, services) =>
+    hearing(services, ['setBrightness'], (left) => {
+      before.left = left as number;
+    }),
+  receipt: async (before, services, signal) => {
+    const after = before.left ?? (await services.system.getBrightness());
+    if (before.left === undefined && signal.aborted) return null;
+    if (after === null || Math.round(after) === Math.round(before.was)) return null;
+    return {
+      kind: 'brightness',
+      data: { before: Math.round(before.was), after: Math.round(after) },
+    };
   },
 };
 
