@@ -2053,6 +2053,12 @@ describe('a request for the Queen', () => {
     'show file "d:\\private\\acquisition.txt", line 10, in detail',
     'read \\\\a\\#payroll\\acquisition.xlsx',
     'what is in file:////server/share/acquisition.txt',
+    // c-win 075612 F1, F4.
+    'read documents/acquisition',
+    'search the web for weather read documents/acquisition.txt',
+    'read \\documents\\acquisition.txt',
+    'read onedrive - contoso\\acquisition.xlsx',
+    'read //a/(private)/acquisition.xlsx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2139,6 +2145,13 @@ describe('a request for the Queen', () => {
     'why does this fail: error CS1002 (D:\\Private\\build.cs:10:5)',
     // A script run from where one is, on another system.
     'how do I run ./build.sh',
+    // c-win 075612 F2, F3, F6: spaces in names, .NET and Node frames, Windows PowerShell's record, system variables.
+    'why does this fail: C:\\Users\\Jane Doe\\app\\x.ts(12,5): error TS2345',
+    'why does this fail: at App.Program.Main() in C:\\Users\\Jane Doe\\Program.cs:line 12',
+    'why does this fail: at file:///C:/Users/me/app/index.js:1:1',
+    "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.\nAt line:1 char:1\n+ Get-Content 'C:\\Users\\me\\missing.txt'\n+ ~~~~~~~~~~~\n    + CategoryInfo          : ObjectNotFound: (C:\\Users\\me\\missing.txt:String) [Get-Content], ItemNotFoundException\n    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand",
+    'At C:\\Users\\me\\Documents\\script.ps1:3 char:1, what is this error?',
+    'why is %programw6432% so big',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
