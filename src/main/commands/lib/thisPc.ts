@@ -50,6 +50,14 @@ export function partsOf(text: string): string[] {
   return parts;
 }
 
+/** Where another question or request may begin: punctuation, or an "or" or "but" before one ("how do I open it or what is in …"; "by name or date" goes on). */
+const NEXT_CLAUSE =
+  /[.?!;:]+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)/;
+
+/** The clauses after the first, each on its own as a request: what a later one asks counts too ("here is how to help: find … on my pc"). */
+const laterClauses = (text: string): string[] =>
+  maskQuotes(text).split(NEXT_CLAUSE).slice(1).map(alone);
+
 export const THIS_PC = String.raw`(?:my|this)\s+(?:pc|computer|laptop)`;
 export const POLITE = String.raw`(?:\s+(?:please|now|right\s+now|today|tonight|for\s+me|thanks|thank\s+you|a\s+lot|so\s+much|very\s+much|okay|ok|too|also|as\s+well|first|again|quickly|real\s+quick|asap))*`;
 
@@ -104,8 +112,13 @@ const MY_OWN_IN_HINDI =
   /(?:^|\s)(?:mere|meri|apne|apni|मेरे|मेरी|अपने|अपनी|(?:is|iss|इस)(?=\s+(?:pc|computer|laptop|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी)\s))\s+(?:pc|computer|laptop|files?|documents?|downloads?|desktop|photos?|pictures?|folders?|notes?|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी|फ\u093c?ाइल\S*|डॉक्यूमेंट\S*|डाक्यूमेंट\S*|डाउनलोड\S*|डेस्कटॉप|फ\u093c?ोटो\S*|फ\u093c?ोल्डर\S*|नोट्स)\s+(?:mein|me|main|mai|par|pe|में|पर|पे)(?=\s|$)/;
 
 // A search that other words come before ("maybe search my pc for ...", "i want you to quickly look in my downloads"), unless they ask how it is done.
-/** A question of how or why that comes before the verb of looking ("tell me how to search my pc"): a "show me how" is one too. */
-const HOW_OR_WHY = String.raw`^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b|\b(?:show|get)(?:\s+me)?\b(?!\s+(?:how|why|the\s+(?:best\s+)?way)\b)).)*\b(?:how|why|ways?)\b`;
+/** What may stand between "how" or "why" and the verb of looking: "how do I …", "why can't I …", "the best way to …". No word is matched by two of them (that would take for ever to fail). */
+const HOW_HELPERS = String.raw`(?:\s+(?:come|to|do|does|did|can|can't|cannot|could|couldn't|should|would|is|are|am|i|you|we|they|one|it|the|my|a|an|be|not|don't|doesn't|won't|isn't|aren't|ever|even|just|best|go\s+about|start|begin|\w+ly))*`;
+/**
+ * A question of how or why that asks of the verb of looking, the first there is ("tell me how to search my pc", a "show me how" too). "here is how to help: find …" asks nothing of how of the
+ * search.
+ */
+const HOW_OR_WHY = String.raw`^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b|\b(?:show|get)(?:\s+me)?\b(?!\s+(?:how|why|the\s+(?:best\s+)?way)\b)).)*\b(?:how|why|ways?)\b${HOW_HELPERS}\s+(?:search|serach|look|lookup|find|locate|show|get)\b`;
 const ASKS_HOW = new RegExp(HOW_OR_WHY);
 /** A question ("where can i find drivers on my computer", "tell me how to search my pc") is the web's. "do" asks one only before who it asks about ("do i have"), else it says what to do ("do a search"). */
 const ASKING = new RegExp(
@@ -199,13 +212,13 @@ export function spelled(text: string): string {
 export function asksThisPc(text: string): boolean {
   // The first part is the start of the whole, and is read with what follows it (a place on the web said at the end).
   const whole = alone(text);
-  return [whole, ...partsOf(whole).slice(1)].some(
+  return [whole, ...partsOf(whole).slice(1), ...laterClauses(whole)].some(
     (part) => namesThisPc(part) || namesThisPc(spelled(part)),
   );
 }
 
-/** Advice asked about something done: "anything wrong with saving backups", which looks nothing up. */
-const EVALUATED = String.raw`(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)\s+\w+ing\b`;
+/** Advice asked about how things are kept: "anything wrong with saving backups" looks nothing up, "anything wrong with pricing" does. */
+const EVALUATED = String.raw`(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)\s+(?:saving|keeping|storing|putting|leaving|backing\s+up|syncing|sharing|moving|deleting|organi[sz]ing|naming|using|having)\b`;
 /** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it, and nor does advice asked for. */
 const I_KEPT = new RegExp(
   String.raw`\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+${EVALUATED})`,
@@ -214,7 +227,11 @@ const I_KEPT = new RegExp(
 /** "what's in my notes", "what did my documents say", "does my history mention …", "which of my documents …". */
 const MINE_SAYS = new RegExp(
   String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
+  'g',
 );
+/** "how do I see what is in …": a question of how to look, right before what it asks of. */
+const HOW_TO_SEE =
+  /\bhow\s+(?:to|do|can|could|should|would)\s+(?:(?:i|you|we|one)\s+)?(?:see|check|find\s+out|know|view|tell|list)\s+(?=what|which)/g;
 /** "go through my documents and …" looks through them. */
 const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\b`, 'g');
 /** "in my notes", "from my documents": anywhere in a sentence, at its start as well. */
@@ -222,19 +239,20 @@ const MY_PLACE = new RegExp(
   String.raw`(?:^|\s)(?:on|in|through|across|from)\s+${OWN_THINGS}(?=[\s,;.?!]|$)`,
 );
 /**
- * A question of how it is done, up to its verb: "how do I save", "how did I keep", "the best way to go through". Only the words of keeping or of looking through that it holds are part of
- * it: "here is how to help: what do my documents say …" asks nothing of how of what the documents say.
+ * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
+ * are part of it: "here is how to help: what do my documents say …" asks nothing of how of what the documents say.
  */
 const HOW_IT_IS_DONE =
-  /\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?(?:\w+ly\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b/g;
+  /\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:(?:start|begin|be|keep|continue|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b/g;
 
 /**
  * A question about what is in the user's own things, or a look through them by other words, in one sentence: "what did I write in my notes about …", "in my notes what did I write …",
- * "go through my documents and …". A question of how it is done ("how did I save …") is not one.
+ * "go through my documents and …". A question of how it is done ("how did I save …", "how do I see what is in …") is not one.
  */
 function recallsMine(plain: string): boolean {
   return plain.split(/[.?!;]+(?=\s|$)/).some((sentence) => {
-    if (MINE_SAYS.test(sentence)) return true;
+    const seen = [...sentence.matchAll(HOW_TO_SEE)].map((how) => how.index + how[0].length);
+    if ([...sentence.matchAll(MINE_SAYS)].some(({ index }) => !seen.includes(index))) return true;
     const found = [
       ...sentence.matchAll(GO_THROUGH),
       ...(MY_PLACE.test(sentence) ? sentence.matchAll(I_KEPT) : []),
@@ -253,7 +271,7 @@ function recallsMine(plain: string): boolean {
  */
 export function looksThroughMine(text: string): boolean {
   if (asksThisPc(text) || MY_OWN_IN_HINDI.test(maskQuotes(text))) return true;
-  return [text, ...partsOf(text)].some((part) => {
+  return [text, ...partsOf(text), ...laterClauses(text)].some((part) => {
     if (namesMyThings(part) || namesMyThings(spelled(part)) || looksInMine(part)) return true;
     const plain = maskQuotes(part);
     if (recallsMine(plain)) return true;
@@ -261,19 +279,21 @@ export function looksThroughMine(text: string): boolean {
   });
 }
 
+/** What is done with one's things, which asks nothing of what is in them: "organize", "back up" … */
+const UPKEEP = String.raw`(?:save|store|keep|put|organi[sz]e|sort|move|copy|back\s+up|sync|delete|clean|free\s+up|arrange|name|rename|share|protect|encrypt|restore|recover)`;
 /**
  * How something is done, advice, or trouble that is told of ("how do I sort …", "why is my … so big", "my photos are not syncing …"): it asks for help, not for what the user's own things
- * hold.
+ * hold. "why did we …", "should I sign …" and "can you help me with …" ask about what they hold.
  */
 const ASKS_HELP = new RegExp(
-  String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|do|can|should|would|does|did)\b|^why\b|\b(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\b|^(?:can|could)\s+you\s+(?:help|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:can'?t|cannot|won'?t|doesn'?t|isn'?t|aren'?t|error|crash(?:es|ed|ing)?|not\s+(?:working|syncing|opening|showing|loading)|stopped\s+working)\b`,
+  String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|can|should|would)\s+(?:i|you)|does\s+one|did\s+i\s+(?:ever\s+)?${UPKEEP})\b|^why\s+(?:is|are|does|do|isn'?t|aren'?t|doesn'?t|don'?t|won'?t|can'?t)\s+(?:my|the|a|this)\b|^(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\s+(?:do\s+to\s+)?(?:${UPKEEP}|use)\b|^(?:can|could)\s+you\s+(?:help\s+me\s+(?:to\s+)?${UPKEEP}|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it\s+(?:safe|ok|okay|fine|possible|risky|bad|good|a\s+good\s+idea)|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\s+(?:on|for)\s+\w+ing\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:an\s+error|error\s+(?:message|code)|crash(?:es|ed|ing)|stopped\s+working|not\s+(?:working|syncing|opening|showing|loading))\b`,
 );
 
-/** A sentence that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
+/** A clause that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
 function namesMyPlace(plain: string): boolean {
   return plain
-    .split(/[.?!;]+(?=\s|$)/)
-    .some((sentence) => MY_PLACE.test(sentence) && !ASKS_HELP.test(sentence.trim()));
+    .split(NEXT_CLAUSE)
+    .some((clause) => MY_PLACE.test(clause) && !ASKS_HELP.test(clause.trim()));
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
