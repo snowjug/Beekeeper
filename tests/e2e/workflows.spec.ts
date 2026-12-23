@@ -285,9 +285,7 @@ test.describe('workflows', () => {
       await page.getByRole('button', { name: 'Save', exact: true }).click();
       await expect(page.getByText(/^Offered every day at/)).toBeVisible();
 
-      await expect
-        .poll(() => noticesTaken(launched.app), { timeout: 150_000 })
-        .toBeGreaterThan(0);
+      await expect.poll(() => noticesTaken(launched.app), { timeout: 150_000 }).toBeGreaterThan(0);
       expect(notes(launched)).toBe('');
       await clickNotice(launched.app);
       await allowStep(launched.app);
