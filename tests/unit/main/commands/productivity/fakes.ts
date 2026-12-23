@@ -105,6 +105,9 @@ export class FakeUi implements UiBridge {
 
   openSettings(): void {}
   openDashboard(): void {}
+  closeSettings(): boolean {
+    return false;
+  }
   openCircleToSearch(): void {}
   startCapture(): void {}
   openCaptureStudio(): void {}
