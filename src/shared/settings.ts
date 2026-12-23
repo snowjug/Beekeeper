@@ -365,8 +365,10 @@ function keptRestrictions(section: keyof Settings, written: unknown): Record<str
     if (value[key] === stricter) kept[key] = stricter;
   };
   if (section === 'voice') keep('microphoneAllowed', false);
+  if (section === 'dictation') keep('enabled', false);
+  if (section === 'capture') keep('autoSave', false);
   if (section === 'privacy') keep('saveHistory', false);
-  if (section === 'ai') keep('localOnly', true);
+  if (section === 'ai') Object.assign(kept, keptLimits(value));
   if (section === 'guardian') {
     keep('readOnly', true);
     keep('hideSecrets', true);
@@ -381,6 +383,22 @@ function keptRestrictions(section: keyof Settings, written: unknown): Record<str
       .map((rule) => AppRuleSchema.safeParse(rule).data)
       .filter((rule) => rule !== undefined && rule.access !== 'allow')
       .slice(0, MAX_APP_RULES);
+  }
+  return kept;
+}
+
+/** What holds the models back in a section of the AI settings that is reset: questions kept on this PC, a spending limit, the Guardian Bee, and limits of a task that are lower than the default. */
+function keptLimits(value: Record<string, unknown>): Record<string, unknown> {
+  const kept: Record<string, unknown> = {};
+  if (value['localOnly'] === true) kept['localOnly'] = true;
+  if (value['guardianReviewRequired'] === true) kept['guardianReviewRequired'] = true;
+  const limit = AiSchema.shape.monthlyLimitUsd.safeParse(value['monthlyLimitUsd']).data;
+  if (typeof limit === 'number') kept['monthlyLimitUsd'] = limit;
+  const review = AiSchema.shape.guardianReview.safeParse(value['guardianReview']).data;
+  if (review !== undefined && review !== 'off') kept['guardianReview'] = review;
+  for (const cap of ['agentMaxSteps', 'agentMaxMinutes'] as const) {
+    const set = AiSchema.shape[cap].safeParse(value[cap]).data;
+    if (set !== undefined && set < DEFAULT_SETTINGS.ai[cap]) kept[cap] = set;
   }
   return kept;
 }
