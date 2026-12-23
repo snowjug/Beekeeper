@@ -142,6 +142,8 @@ const SURE_MATCH = 0.9;
 const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube']);
 /** Words of a step that speak of what a search found ("and email them to sam"): the search and that step are then one request. */
 const OF_WHAT_WAS_FOUND = /\b(?:it|them|those|these|the\s+results?)\b/i;
+/** A search of how something is done. */
+const HOW_TO = /\bhow\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\b/i;
 /** From this score an installed app is the one that was named (as the command that opens one takes it). */
 const APP_MATCH = 0.75;
 /** A program's name without spaces, marks and case: "Acme Tool" runs as "acmetool". */
@@ -671,8 +673,8 @@ export class AssistantService {
             ? (this.readOnlyRefusal(intent.command.id, intent.slots, settings, context) ??
               (await runIntent(intent, context)))
             : await this.fallback(text, context, settings, generation, source === 'voice', woken));
-      // The turn is the search's, unless the step asked a question ("delete all notes?"): what answers it is the step's.
-      if (two !== null) intent = result.context === undefined ? two.search : two.step;
+      // The turn is the step's: it may have asked a question ("delete all notes?"), and what it did (a note) may be for this PC alone.
+      if (two !== null) intent = two.step;
     } finally {
       // The command is over: a stop that comes now has nothing of it to end.
       if (this.underway === controller) this.underway = null;
@@ -850,7 +852,9 @@ export class AssistantService {
     if (intent !== null && !SEARCHES_THE_WEB.has(intent.command.id) && !looksInNotes(intent))
       return null;
     const split = splitStep(words);
-    if (split === null || OF_WHAT_WAS_FOUND.test(split.step) || keepsSaid(text)) return null;
+    // "how to set a timer and lock my computer" is one question: a how-to does nothing that only "and" leads to.
+    if (split === null || (split.bare && HOW_TO.test(split.head))) return null;
+    if (OF_WHAT_WAS_FOUND.test(split.step) || keepsSaid(text)) return null;
     if (intent === null && (this.deps.queen?.takes(text) ?? false)) return null;
     const parse = (part: string) =>
       this.deps.engine.parse(part, { now: context.now, turns: context.turns, heard });

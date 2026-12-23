@@ -76,16 +76,19 @@ export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(wor
 const STEP_AT = new RegExp(MORE_STEPS.source, 'i');
 
 /**
- * The words up to the step that they go on to, and that step ("search for cats" and "close discord"), both as they were written (an address and a note keep their capitals), or null when
- * they go on to none.
+ * The words up to the step that they go on to, and that step ("search for cats" and "close discord"), both as they were written (an address and a note keep their capitals), and whether only
+ * "and" leads to it (no "then", no mark); null when they go on to none.
  */
-export function splitStep(words: string): { head: string; step: string } | null {
+export function splitStep(words: string): { head: string; step: string; bare: boolean } | null {
   const straight = words.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019\u201b]/g, "'");
   const found = STEP_AT.exec(maskQuotes(straight));
   if (found === null) return null;
   const head = words.slice(0, found.index).replace(/[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$/i, '');
   const step = words.slice(found.index).replace(/^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*/i, '');
-  return head === '' || step === '' ? null : { head, step };
+  const between = words.slice(head.length, words.length - step.length);
+  return head === '' || step === ''
+    ? null
+    : { head, step, bare: !/\bthen\b|[.?!;]/i.test(between) };
 }
 
 /**
