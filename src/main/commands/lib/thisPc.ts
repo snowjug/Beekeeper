@@ -439,23 +439,26 @@ const RELATIVE_PATH = String.raw`(?:\.{1,2}[\\/](?=[^\s\\/])|[\\/]${PROFILE}[\\/
 const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /** Words that read what a folder holds or ask for it, after which even a pair is its path ("what is in documents/photos"). */
 const READS = String.raw`open|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of`;
-/** A folder read or asked about, a pair of kinds too ("read documents/photos", "what is in documents/photos"). */
-const READ_FOLDER = String.raw`(?:${READS})\s+(?:me\s+)?(?:(?:the|my|this|that|all|every)\s+)?(?:(?:files?|folder)\s+(?:in\s+)?)?['"]?${PROFILE}\/(?=[^\s\\/])`;
+/** What changes, sends or runs a file. */
+const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
+/** A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy everything from documents/photos"), as with "\". */
+const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:(?:the|my|this|that|all|every)\s+)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?${PROFILE}\/(?=[^\s\\/])`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
- * path, or a system variable's that climbs out of it), a folder's that is read, or a server's name alone after a word that opens or reads it or said first.
+ * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
+ * first.
  */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|${NAME}+\/)|(?!${SYSTEM_VARIABLES})%[\w()]+%[\\/]|${SYSTEM_VARIABLES}(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|\b${READ_FOLDER}|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\${NAME}{2,}`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,5}(?:${DRIVE_PATH}|${NAME}+\/)|(?!${SYSTEM_VARIABLES})%[\w()]+%[\\/]|${SYSTEM_VARIABLES}(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|${RELATIVE_PATH})|\b${NAMED_FOLDER}|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\${NAME}{2,}`,
 );
 /** What may be done with a file that is named, besides opening it. */
-const ACTS = String.raw`${OPENERS}|copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
+const ACTS = String.raw`${OPENERS}|${FILE_VERBS}`;
 /**
  * A path said after a word for what to do with it, any words between too ("email professor anna maria van der berg d:\…"): after a web search, it is asked after it, with nothing said between
  * ("… weather delete d:\…"). A question of how to do it ("how to open d:\…") is what is searched for.
  */
 const OPENS_A_PATH = new RegExp(
-  String.raw`(?<!\b(?:how|way|ways)\s+to)(?=\s+(?:${ACTS})\s+(?:(?:"[^"]*"|'[^']*'|(?:[^\s"']|(?<=\w)'(?=\w))+)\s+)*?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))|(?<!\b(?:how|way|ways)\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we|one)))(?=\s+${READ_FOLDER})`,
+  String.raw`(?<!\b(?:how|way|ways)\s+to)(?=\s+(?:${ACTS})\s+(?:(?:"[^"]*"|'[^']*'|(?:[^\s"']|(?<=\w)'(?=\w))+)\s+)*?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|${RELATIVE_PATH}))|(?<!\b(?:how|way|ways)\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we|one)))(?=\s+${NAMED_FOLDER})`,
   'g',
 );
 /** A path as a program writes it: quoted, or up to a space. */

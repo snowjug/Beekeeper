@@ -1633,6 +1633,8 @@ describe('a request for the Queen', () => {
     'read documents/notes.txt',
     // c-adv 094720 F5.
     'read "\\\\a\\财务\\payroll.xlsx"',
+    // c-win 110857 F1.
+    'copy documents/photos',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2145,6 +2147,11 @@ describe('a request for the Queen', () => {
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of the downloads folder',
     'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nexplain the downloads folder',
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d:',
+    // c-win 110857 F1: a pair after a word that changes or sends files is a folder, as with "\".
+    'copy documents/photos',
+    'search the web for weather copy documents/photos',
+    'zip documents/pdfs',
+    'copy everything from documents/photos to the usb drive',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
