@@ -83,6 +83,8 @@ interface Entry {
    * an earlier moment, and without this the time that was offered would be due once more and offered twice (c-cor 083709 F3).
    */
   handled: number | null;
+  /** The time that a change of the zone holds this schedule to (the same day by the new clock): nothing of it is due before that, however often the times are worked out again. The next change of the zone lets it go. */
+  held: number | null;
 }
 
 /** The order of the ids, as plain text (a code unit after another): the ids that are compared are different, for the list that is kept has none twice. */
@@ -128,7 +130,12 @@ export class WorkflowScheduler {
       const known = before.get(schedule.id);
       const same =
         known !== undefined && JSON.stringify(known.schedule) === JSON.stringify(schedule);
-      return { schedule, next: null, handled: same ? known.handled : null };
+      return {
+        schedule,
+        next: null,
+        handled: same ? known.handled : null,
+        held: same ? known.held : null,
+      };
     });
     this.recompute();
     this.arm();
@@ -215,8 +222,12 @@ export class WorkflowScheduler {
     }
     this.timesZone = this.zone();
     for (const entry of this.entries) {
-      // From now (or as far back as is asked for), and from the last time that was dealt with when that is later: that time is not due again.
-      const from = entry.handled === null ? now - back : Math.max(now - back, entry.handled);
+      // From now (or as far back as is asked for), from the last time that was dealt with when that is later (that time is not due again), and from just before the time that the schedule is held to.
+      const from = Math.max(
+        now - back,
+        entry.handled ?? -Infinity,
+        entry.held === null ? -Infinity : entry.held - 1,
+      );
       entry.next = this.nextOf(entry.schedule, from);
     }
   }
@@ -294,6 +305,7 @@ export class WorkflowScheduler {
     const due: { entry: Entry; at: number }[] = [];
     for (const entry of this.entries) {
       if (entry.next !== null && entry.next <= now) due.push({ entry, at: entry.next });
+      entry.held = null;
     }
     this.recompute(SCHEDULER_GRACE_MS);
     const to = this.timesZone;
@@ -302,7 +314,12 @@ export class WorkflowScheduler {
         entry.schedule.kind === 'every' || from === null || to === null
           ? null
           : atTimeOnThatDay(at, entry.schedule.at, from, to);
-      entry.next = same !== null && same > now - SCHEDULER_GRACE_MS ? same : at;
+      if (same !== null && same > now - SCHEDULER_GRACE_MS) {
+        entry.next = same;
+        entry.held = same;
+      } else {
+        entry.next = at;
+      }
     }
   }
 

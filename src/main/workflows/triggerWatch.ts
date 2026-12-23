@@ -57,6 +57,9 @@ interface Folder {
   known: Set<string> | null;
   /** The handle of the wait for the folder to be quiet, or null. */
   settle: unknown;
+  /** A listing is under way, and a change was heard during it, so that the folder is listed once more. */
+  listing: boolean;
+  stale: boolean;
   /** While a new name cannot be asked about: the handle of the wait for the next look (or null), and how long the one after it is. */
   again: unknown;
   againMs: number;
@@ -128,6 +131,8 @@ export class TriggerWatch {
       close: () => undefined,
       known: null,
       settle: null,
+      listing: false,
+      stale: false,
       again: null,
       againMs: FOLDER_RETRY_MS,
     };
@@ -196,7 +201,24 @@ export class TriggerWatch {
     }, FOLDER_SETTLE_MS);
   }
 
+  /** One listing at a time: an older one that ended after a newer one would undo what the newer saw, the looks that it asked for among it. */
   private async compare(path: string, folder: Folder): Promise<void> {
+    if (folder.listing) {
+      folder.stale = true;
+      return;
+    }
+    folder.listing = true;
+    try {
+      do {
+        folder.stale = false;
+        await this.lookIn(path, folder);
+      } while (folder.stale && this.folders.get(path) === folder);
+    } finally {
+      folder.listing = false;
+    }
+  }
+
+  private async lookIn(path: string, folder: Folder): Promise<void> {
     const listed = await this.listOf(path);
     if (this.folders.get(path) !== folder) return;
     if (listed === null) {

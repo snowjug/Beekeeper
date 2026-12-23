@@ -53,16 +53,19 @@ export function DoctorSection() {
   const updateDoctor = useSectionUpdater('doctor');
   // Counts the forgettings on this page: what a check showed before one goes with what was forgotten.
   const [forgotten, setForgotten] = useState(0);
-  // Counts the turns of the switches that delete, as the store is told them: two told at once leave no trace in what is drawn (c-adv 202553 F2).
+  // Counts the turns of what deletes a check: the switches, and Never for what runs on this PC, as the store is told them, since two told at once leave no trace in what is drawn (c-adv 202553 F2).
   const [turns, setTurns] = useState(0);
   useEffect(
     () =>
       controller.store.subscribe((state, previous) => {
         const [now, before] = [state.view?.doctor, previous.view?.doctor];
+        const never = (view: typeof state.view): boolean =>
+          view?.guardian.diagnosticsAccess === 'deny';
         if (
           now?.enabled !== before?.enabled ||
           now?.history !== before?.history ||
-          now?.remember !== before?.remember
+          now?.remember !== before?.remember ||
+          never(state.view) !== never(previous.view)
         ) {
           setTurns((count) => count + 1);
         }
@@ -167,7 +170,7 @@ export function DoctorSection() {
 
       {doctor.enabled ? (
         <HealthGroup
-          // A turn of a switch or a forgetting begins the check anew: what was found before, or is still being found, is let go (c-cor 192159 F1).
+          // A turn of a switch, Never or a forgetting begins the check anew: what was found before, or is still being found, is let go (c-cor 192159 F1).
           generation={`${turns.toString()} ${forgotten.toString()}`}
         />
       ) : null}

@@ -74,5 +74,7 @@ describe('what PRIVACY.md says of a workflow and the language models', () => {
     expect(adaptation).toContain('With a model in the cloud they leave this PC');
     expect(adaptation).toContain('"Keep questions on this PC" keeps them here');
     expect(adaptation).toContain('audit log');
+    expect(adaptation).toContain('only a label');
+    expect(adaptation).not.toContain('first 200');
   });
 });

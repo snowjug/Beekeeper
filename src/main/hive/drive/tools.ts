@@ -857,10 +857,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   });
 
   /**
-   * The names of windows as they were, where what is told of them has something hidden or taken out: what they say is still checked for orders, as hiding must not keep them from the check
-   * (c-sec 203810 F1).
+   * The names of windows and the words of a picture as they were, where what is told of them has something hidden or taken out: what they say is still checked for orders, as hiding must not keep
+   * them from the check (c-sec 203810 F1).
    */
-  const asTheyWere = (...windows: readonly (WindowInfo | null)[]): { scanText?: string } => {
+  const asTheyWere = (
+    words: string | null,
+    ...windows: readonly (WindowInfo | null)[]
+  ): { scanText?: string } => {
     const raw = windows.flatMap((window) => {
       if (window === null) return [];
       const told = screenWindow(window);
@@ -869,6 +872,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         ...(window.app === null || told.app === window.app ? [] : [window.app]),
       ];
     });
+    if (words !== null && pictureWords(words) !== words) raw.push(words);
     return raw.length === 0 ? {} : { scanText: raw.join('\n') };
   };
 
@@ -1915,7 +1919,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         ],
         ...(picture === null ? {} : { pictures: [picture] }),
         ...(written === null ? { unscanned: true } : {}),
-        ...asTheyWere(front),
+        ...asTheyWere(written, front),
       };
     }),
 
@@ -2162,7 +2166,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             : meant
               ? { stepNote: 'nothing changed' }
               : {}),
-          ...asTheyWere(...named),
+          ...asTheyWere(afterWords, ...named),
         };
       } catch (error) {
         await clearMarks(marked, ctx.signal);
