@@ -459,7 +459,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
             }
             // Esc is registered only while a dictation can be cancelled.
             if dictation::is_escape(pressed) {
-                dictation::cancel(app, Cancel::User);
+                dictation::cancel(app, Cancel::Escape);
             } else if dictation::shortcut(&app.state::<Shell>().settings()).as_ref()
                 == Some(pressed)
             {
