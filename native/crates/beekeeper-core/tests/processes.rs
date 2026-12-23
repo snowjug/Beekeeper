@@ -3,6 +3,26 @@
 use beekeeper_core::processes::{RunningProcess, match_processes};
 use serde_json::{Value, json};
 
+/// A folder of Linux is a window of its file manager, and closing that closes every folder window.
+#[test]
+fn a_folder_closes_no_file_manager() {
+    let windows = [
+        RunningProcess {
+            pid: 30,
+            name: "nautilus".to_string(),
+            title: "Downloads".to_string(),
+        },
+        RunningProcess {
+            pid: 30,
+            name: "nautilus".to_string(),
+            title: "Documents".to_string(),
+        },
+    ];
+    let found = match_processes("downloads", &windows, 1);
+    assert!(found.matches.is_empty());
+    assert_eq!(found.protected.as_deref(), Some("nautilus"));
+}
+
 #[test]
 fn names_mean_the_programs_that_the_app_takes_them_for() {
     let file: Value =

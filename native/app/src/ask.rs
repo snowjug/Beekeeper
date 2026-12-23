@@ -2,7 +2,7 @@
 
 use beekeeper_core::actions::{self, Machine, Platform};
 use beekeeper_core::security::safe_url;
-use beekeeper_platform::{SystemPlatform, copy_text};
+use beekeeper_platform::{SystemPlatform, copy_text, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -18,6 +18,8 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     let save = || desk.save();
     let shell = app.state::<Shell>();
     let read_only_now = || shell.read_only();
+    // A newer request, Esc or "stop" ends this one.
+    let ticket = desk.stops.request();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
@@ -31,10 +33,16 @@ fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
         save: &save,
         read_only_now: &read_only_now,
         confirms: &desk.confirms,
+        ticket: &ticket,
     };
     desk.reread();
-    let result = actions::submit(input, &shell.settings(), &machine);
-    desk.changed();
+    let running = ticket.clone();
+    let result = stopping(
+        move || running.ended(),
+        || actions::submit(input, &shell.settings(), &machine),
+    );
+    // The answer saved what it says it saved; the clock looks at the new times.
+    desk.wake_clock();
     result
 }
 

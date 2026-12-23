@@ -1,5 +1,13 @@
-use beekeeper_core::failure::failure_from_window;
+use beekeeper_core::failure::{failure_from_window, log_scope};
 use beekeeper_core::security::own_page;
+
+#[test]
+fn a_pages_scope_is_written_only_when_listed() {
+    assert_eq!(log_scope("settings:update"), "settings");
+    assert_eq!(log_scope("unhandledrejection"), "unhandledrejection");
+    assert_eq!(log_scope("not-a-real-secret4937"), "page");
+    assert_eq!(log_scope("my password"), "page");
+}
 
 #[test]
 fn a_line_of_listed_words_is_kept_without_its_places() {

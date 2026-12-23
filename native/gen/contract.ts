@@ -7,6 +7,7 @@ import modelManifest from '../../src/shared/model-manifest.json';
 import { allCommands, createCommandEngine } from '../../src/main/commands';
 import { decideLaunch } from '../../src/main/commands/apps-web/open-app';
 import { KNOWN_SITES } from '../../src/main/commands/apps-web/sites';
+import { keepsWords } from '../../src/main/commands/lib/thisPc';
 import { timeZonesByName } from '../../src/main/commands/lib/timezones';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
 import { lockedSettings } from '../../src/main/services/settingsStore';
@@ -21,7 +22,9 @@ import {
 } from '../../src/main/system/processes';
 import type { InstalledApp } from '../../src/main/system/types';
 import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
+import { normalizeInput } from '../../src/shared/assistant/normalize';
 import phrases from './command-phrases.json';
+import keepsPhrases from './keeps-phrases.json';
 import { APP_CASE_APPS, APP_CASE_NAMES, APP_CASE_QUERIES } from './app-cases';
 import { PROCESS_CASE_QUERIES, PROCESS_CASE_WINDOWS } from './process-cases';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
@@ -102,6 +105,11 @@ function commandCases(): unknown {
       return JSON.stringify(typed) === JSON.stringify(heard) ? [text, typed] : [text, typed, heard];
     }),
   };
+}
+
+/** Whether a request stays on this PC (`keepsWords`), as the fallback reads it. */
+function keepsCases(): unknown[] {
+  return keepsPhrases.map((phrase) => [phrase, keepsWords(normalizeInput(phrase).text)]);
 }
 
 /** The Windows built-ins: those that Windows lets a person take away are not listed where it has none of them. */
@@ -188,6 +196,7 @@ export default {
     sendsWords,
   })),
   'command-cases': commandCases(),
+  'keeps-cases': keepsCases(),
   // The places that "what time is it in ..." knows.
   'time-zones': timeZonesByName(),
   'app-aliases': APP_ALIASES,

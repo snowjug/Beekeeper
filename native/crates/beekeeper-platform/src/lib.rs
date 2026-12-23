@@ -26,6 +26,7 @@ use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
 
 pub use clipboard::copy_text;
+pub use process::stopping;
 #[cfg(windows)]
 pub use windows::{borderless, packaged_apps};
 
@@ -137,7 +138,7 @@ impl Platform for SystemPlatform {
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         let mut list = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(known) = list.as_mut() else {
-            let first = read_apps(&self.data_dir);
+            let first = process::unstoppable(|| read_apps(&self.data_dir));
             let apps = first.apps.clone();
             *list = Some(first);
             return Ok(apps);

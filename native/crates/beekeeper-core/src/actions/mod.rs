@@ -8,15 +8,17 @@ mod notes;
 mod open;
 mod platform;
 mod scheduled;
+mod stops;
 mod store;
 mod system;
 mod timers;
 mod weather;
 mod web;
 
-pub use confirm::{Confirmations, Pending};
+pub use confirm::{Confirmations, Pending, confirm};
 pub use notes::{Note, NoteBook};
 pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 
@@ -82,6 +84,8 @@ pub struct Run<'a> {
     pub notes: &'a Mutex<NoteBook>,
     /// Questions that wait for a yes.
     pub confirms: &'a Mutex<Confirmations>,
+    /// Ended by Esc, "stop" or a newer request.
+    pub ticket: &'a Ticket,
 }
 
 impl Run<'_> {
@@ -190,6 +194,10 @@ impl Run<'_> {
 
     /// Read-only mode may be switched on while a request waits: asked again right before a change.
     fn refused_now(&self) -> Option<Outcome> {
+        // Esc, "stop" or a newer request ended this one: nothing more is done for it.
+        if self.ticket.ended() {
+            return Some(Outcome::default());
+        }
         (self.read_only)().then(|| self.read_only_answer())
     }
 
@@ -227,6 +235,8 @@ pub struct Machine<'a> {
     /// Read-only mode as the settings are now: it may be switched on while a request waits.
     pub read_only_now: &'a dyn Fn() -> bool,
     pub confirms: &'a Mutex<Confirmations>,
+    /// The request's ticket (`Stops::request`).
+    pub ticket: &'a Ticket,
 }
 
 /// As many requests as the app keeps for follow-ups.
@@ -264,6 +274,7 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         timers: machine.timers,
         notes: machine.notes,
         confirms: machine.confirms,
+        ticket: machine.ticket,
     };
     let revisions = || {
         (
@@ -273,8 +284,8 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     };
     let before = revisions();
     let mut outcome = answer(text, intent.as_ref(), &run);
-    // A change is on the disk before it is said to be done.
-    if revisions() != before && !(machine.save)() {
+    // A change is on the disk before it is said to be done; a lock that just cleared is tried once more.
+    if revisions() != before && !(machine.save)() && !(machine.save)() {
         outcome = run.not_saved(outcome);
     }
     let turn = Turn {
@@ -284,7 +295,9 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         at: machine.now,
     };
     let mut kept = lock(machine.turns);
-    kept.push(turn);
+    // In the order they were asked: a slow answer that ends after a later one does not become the latest.
+    let place = kept.partition_point(|earlier| earlier.at <= turn.at);
+    kept.insert(place, turn);
     let extra = kept.len().saturating_sub(MAX_TURNS);
     kept.drain(..extra);
     drop(kept);
@@ -358,6 +371,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
         "stop" => {
+            run.ticket.stop_all();
             lock(run.confirms).cancel(None);
             system::stop()
         }
