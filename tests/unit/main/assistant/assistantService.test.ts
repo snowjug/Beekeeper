@@ -1803,6 +1803,10 @@ describe('a request for the Queen', () => {
     'what is the price inside my documents',
     "what's inside my downloads",
     'how do I check what my notes say about the acquisition',
+    // c-sec 014531 F1, F2.
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
+    'how do I organize files and what is the acquisition price in my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1842,6 +1846,8 @@ describe('a request for the Queen', () => {
   it.each([
     'the acquisition plan in my documents',
     'here is how to help: find acquisition-917 on my pc',
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
   ])('gives no search engine "%s"', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
