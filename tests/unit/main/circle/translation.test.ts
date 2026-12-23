@@ -248,6 +248,8 @@ describe('what is kept from the model', () => {
     ['read with a dash for its hyphen at a line end', 'a-b', ['a—', 'Help', 'b'], [0, 2]],
     ['read with hyphens around its first part', 'a-b', ['See -a-', 'b', 'Open'], [0, 1]],
     ['read with its hyphen before its end in one piece', 'a-b', ['a', '- b', 'Open'], [0, 1]],
+    ['with punctuation around its hyphen after it', 'a-b', ['(a -)', 'b', 'Open'], [0, 1]],
+    ['with punctuation around its hyphen before its end', 'a-b', ['a', '(- b)', 'Open'], [0, 1]],
     ['and not beside a dash of another line', 'a-b', ['Home - Page', 'a', 'b'], []],
     ['and not two words that nothing shows to be broken', 'a-b', ['a', 'Help', 'b'], []],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
