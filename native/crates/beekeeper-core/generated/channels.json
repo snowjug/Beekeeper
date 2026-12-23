@@ -1,0 +1,912 @@
+{
+  "invoke": {
+    "speech:status": [
+      "assistant",
+      "onboarding",
+      "settings",
+      "dictation"
+    ],
+    "speech:ensurePack": [
+      "assistant",
+      "onboarding",
+      "settings"
+    ],
+    "speech:cancelPack": [
+      "assistant",
+      "onboarding",
+      "settings"
+    ],
+    "speech:removePack": [
+      "settings"
+    ],
+    "speech:preload": [
+      "assistant",
+      "dictation",
+      "settings",
+      "onboarding"
+    ],
+    "speech:synthesize": [
+      "assistant",
+      "settings",
+      "onboarding",
+      "dictation",
+      "circle",
+      "studio"
+    ],
+    "speech:transcribe": [
+      "assistant",
+      "dictation",
+      "settings",
+      "onboarding"
+    ],
+    "capture:start": [
+      "assistant",
+      "settings",
+      "studio"
+    ],
+    "studio:getSession": [
+      "studio"
+    ],
+    "studio:ready": [
+      "studio"
+    ],
+    "studio:activity": [
+      "studio"
+    ],
+    "studio:copy": [
+      "studio"
+    ],
+    "studio:copyText": [
+      "studio"
+    ],
+    "studio:searchText": [
+      "studio"
+    ],
+    "studio:save": [
+      "studio"
+    ],
+    "studio:pin": [
+      "studio"
+    ],
+    "studio:wallpaper": [
+      "studio"
+    ],
+    "studio:share": [
+      "studio"
+    ],
+    "studio:assist": [
+      "studio"
+    ],
+    "studio:delete": [
+      "studio"
+    ],
+    "studio:openFolder": [
+      "studio"
+    ],
+    "studio:close": [
+      "studio"
+    ],
+    "pin:getInfo": [
+      "pin"
+    ],
+    "pin:action": [
+      "pin"
+    ],
+    "dictation:ready": [
+      "dictation"
+    ],
+    "dictation:submit": [
+      "dictation"
+    ],
+    "dictation:cancel": [
+      "dictation"
+    ],
+    "dictation:abort": [
+      "dictation"
+    ],
+    "guardian:stop": [
+      "assistant",
+      "settings"
+    ],
+    "guardian:preview": [
+      "settings"
+    ],
+    "guardian:audit": [
+      "settings"
+    ],
+    "guardian:verifyAudit": [
+      "settings"
+    ],
+    "guardian:clearAudit": [
+      "settings"
+    ],
+    "guardian:status": [
+      "assistant",
+      "settings"
+    ],
+    "guardian:setPrivate": [
+      "assistant",
+      "settings"
+    ],
+    "guardian:rollbacks": [
+      "settings"
+    ],
+    "guardian:undo": [
+      "settings"
+    ],
+    "hive:control": [
+      "assistant"
+    ],
+    "hive:amend": [
+      "assistant"
+    ],
+    "hive:answer": [
+      "assistant"
+    ],
+    "hive:tasks": [
+      "assistant"
+    ],
+    "hive:activity": [
+      "settings"
+    ],
+    "hive:clearActivity": [
+      "settings"
+    ],
+    "hive:kept": [
+      "settings"
+    ],
+    "drive:status": [
+      "settings"
+    ],
+    "drive:install": [
+      "settings"
+    ],
+    "drive:cancel": [
+      "settings"
+    ],
+    "drive:remove": [
+      "settings"
+    ],
+    "memory:view": [
+      "settings"
+    ],
+    "memory:edit": [
+      "settings"
+    ],
+    "memory:forget": [
+      "settings"
+    ],
+    "memory:forgetAll": [
+      "settings"
+    ],
+    "memory:startFresh": [
+      "settings"
+    ],
+    "learned:view": [
+      "settings"
+    ],
+    "learned:forget": [
+      "settings"
+    ],
+    "learned:forgetItem": [
+      "settings"
+    ],
+    "learned:prefer": [
+      "settings"
+    ],
+    "learned:tidy": [
+      "settings"
+    ],
+    "learned:startFresh": [
+      "settings"
+    ],
+    "suggestions:next": [
+      "assistant"
+    ],
+    "suggestions:shown": [
+      "assistant"
+    ],
+    "suggestions:answer": [
+      "assistant"
+    ],
+    "assistant:deleteHistory": [
+      "assistant"
+    ],
+    "workflows:view": [
+      "settings"
+    ],
+    "workflows:run": [
+      "settings"
+    ],
+    "workflows:saveTask": [
+      "assistant"
+    ],
+    "workflows:draft": [
+      "settings"
+    ],
+    "workflows:record": [
+      "settings"
+    ],
+    "workflows:reviewRecording": [
+      "settings"
+    ],
+    "workflows:discardRecording": [
+      "settings"
+    ],
+    "workflows:adapt": [
+      "settings"
+    ],
+    "workflows:editable": [
+      "settings"
+    ],
+    "workflows:edit": [
+      "settings"
+    ],
+    "workflows:export": [
+      "settings"
+    ],
+    "workflows:import": [
+      "settings"
+    ],
+    "workflows:undoRun": [
+      "settings"
+    ],
+    "workflows:setSchedule": [
+      "settings"
+    ],
+    "workflows:setTrigger": [
+      "settings"
+    ],
+    "workflows:chooseFolder": [
+      "settings"
+    ],
+    "workflows:programs": [
+      "settings"
+    ],
+    "workflows:setPhrase": [
+      "settings"
+    ],
+    "workflows:delete": [
+      "settings"
+    ],
+    "workflows:clear": [
+      "settings"
+    ],
+    "workflows:repair": [
+      "settings"
+    ],
+    "workflows:startFresh": [
+      "settings"
+    ],
+    "workflows:clearHistory": [
+      "settings"
+    ],
+    "workflows:startFreshHistory": [
+      "settings"
+    ],
+    "clipboard:status": [
+      "settings"
+    ],
+    "clipboard:clear": [
+      "settings"
+    ],
+    "workspaces:list": [
+      "settings"
+    ],
+    "workspaces:save": [
+      "settings"
+    ],
+    "workspaces:delete": [
+      "settings"
+    ],
+    "focus:status": [
+      "assistant",
+      "settings"
+    ],
+    "focus:end": [
+      "assistant",
+      "settings"
+    ],
+    "focus:programs": [
+      "settings"
+    ],
+    "palette:query": [
+      "assistant"
+    ],
+    "palette:open": [
+      "assistant"
+    ],
+    "doctor:live": [
+      "settings"
+    ],
+    "doctor:check": [
+      "settings"
+    ],
+    "doctor:checkUnderWay": [
+      "settings"
+    ],
+    "doctor:pendingCheck": [
+      "settings"
+    ],
+    "doctor:memory": [
+      "settings"
+    ],
+    "doctor:forgetMemory": [
+      "settings"
+    ],
+    "doctor:history": [
+      "settings"
+    ],
+    "doctor:removeHistory": [
+      "settings"
+    ],
+    "developer:chooseFolder": [
+      "settings"
+    ],
+    "plugins:list": [
+      "settings"
+    ],
+    "plugins:approve": [
+      "settings"
+    ],
+    "plugins:revoke": [
+      "settings"
+    ],
+    "plugins:openFolder": [
+      "settings"
+    ],
+    "live:status": [
+      "assistant",
+      "settings"
+    ],
+    "live:start": [
+      "assistant"
+    ],
+    "live:audio": [
+      "assistant"
+    ],
+    "live:played": [
+      "assistant"
+    ],
+    "live:speech": [
+      "assistant"
+    ],
+    "live:stop": [
+      "assistant"
+    ],
+    "context:status": [
+      "settings"
+    ],
+    "app:info": [
+      "assistant",
+      "circle",
+      "edgeGlow",
+      "settings",
+      "onboarding",
+      "worker",
+      "studio",
+      "pin",
+      "dictation"
+    ],
+    "app:log": [
+      "assistant",
+      "circle",
+      "edgeGlow",
+      "settings",
+      "onboarding",
+      "worker",
+      "studio",
+      "pin",
+      "dictation"
+    ],
+    "app:openExternal": [
+      "assistant",
+      "circle",
+      "settings",
+      "onboarding"
+    ],
+    "app:copyText": [
+      "assistant",
+      "circle",
+      "settings"
+    ],
+    "os:openMicSettings": [
+      "assistant",
+      "settings",
+      "onboarding"
+    ],
+    "settings:get": [
+      "assistant",
+      "circle",
+      "studio",
+      "onboarding",
+      "settings"
+    ],
+    "settings:update": [
+      "settings",
+      "onboarding"
+    ],
+    "hotkeys:status": [
+      "assistant",
+      "settings",
+      "onboarding"
+    ],
+    "hotkeys:set": [
+      "settings"
+    ],
+    "window:openSettings": [
+      "assistant",
+      "circle",
+      "studio"
+    ],
+    "window:openOnboarding": [
+      "settings"
+    ],
+    "window:closeSelf": [
+      "settings",
+      "onboarding",
+      "circle"
+    ],
+    "window:fullScreen": [
+      "settings"
+    ],
+    "assistant:submit": [
+      "assistant"
+    ],
+    "assistant:readsAsStop": [
+      "assistant"
+    ],
+    "assistant:confirm": [
+      "assistant"
+    ],
+    "assistant:cancelPending": [
+      "assistant"
+    ],
+    "assistant:cardAction": [
+      "assistant"
+    ],
+    "assistant:setPinned": [
+      "assistant"
+    ],
+    "assistant:setSpeaking": [
+      "assistant"
+    ],
+    "assistant:close": [
+      "assistant"
+    ],
+    "assistant:hidden": [
+      "assistant"
+    ],
+    "assistant:history": [
+      "assistant",
+      "settings"
+    ],
+    "assistant:clearHistory": [
+      "assistant",
+      "settings"
+    ],
+    "assistant:recall": [
+      "assistant"
+    ],
+    "assistant:timers": [
+      "assistant"
+    ],
+    "assistant:cancelTimer": [
+      "assistant"
+    ],
+    "assistant:stopStream": [
+      "assistant"
+    ],
+    "glow:set": [
+      "assistant"
+    ],
+    "voice:modelStatus": [
+      "assistant",
+      "onboarding",
+      "settings",
+      "worker"
+    ],
+    "voice:modelEnsure": [
+      "assistant",
+      "onboarding",
+      "settings"
+    ],
+    "voice:modelCancel": [
+      "assistant",
+      "onboarding",
+      "settings"
+    ],
+    "voice:modelRemove": [
+      "settings"
+    ],
+    "voice:micActive": [
+      "assistant",
+      "worker"
+    ],
+    "voice:wakeDetected": [
+      "worker"
+    ],
+    "voice:workerStatus": [
+      "worker"
+    ],
+    "ai:setKey": [
+      "settings"
+    ],
+    "ai:clearKey": [
+      "settings"
+    ],
+    "ai:test": [
+      "settings"
+    ],
+    "ai:testProvider": [
+      "settings"
+    ],
+    "ai:usage": [
+      "settings"
+    ],
+    "ai:clearUsage": [
+      "settings"
+    ],
+    "ai:speechToken": [
+      "assistant"
+    ],
+    "circle:getSession": [
+      "circle"
+    ],
+    "circle:ready": [
+      "circle"
+    ],
+    "circle:ocr": [
+      "circle"
+    ],
+    "circle:tap": [
+      "circle"
+    ],
+    "circle:copyImage": [
+      "circle"
+    ],
+    "circle:saveImage": [
+      "circle"
+    ],
+    "circle:searchImage": [
+      "circle"
+    ],
+    "circle:openText": [
+      "circle"
+    ],
+    "circle:smartAction": [
+      "circle"
+    ],
+    "circle:askAi": [
+      "circle"
+    ],
+    "circle:stopAi": [
+      "circle"
+    ],
+    "circle:translate": [
+      "circle"
+    ],
+    "circle:stopTranslate": [
+      "circle"
+    ],
+    "circle:close": [
+      "circle"
+    ],
+    "privacy:clearNotes": [
+      "settings"
+    ],
+    "privacy:openLogs": [
+      "settings"
+    ],
+    "updates:check": [
+      "settings",
+      "assistant"
+    ],
+    "updates:install": [
+      "settings",
+      "assistant"
+    ],
+    "updates:state": [
+      "settings",
+      "assistant"
+    ],
+    "onboarding:finish": [
+      "onboarding"
+    ]
+  },
+  "events": {
+    "speech:state": {
+      "roles": [
+        "assistant",
+        "onboarding",
+        "settings",
+        "dictation"
+      ],
+      "backlog": true
+    },
+    "studio:session": {
+      "roles": [
+        "studio"
+      ],
+      "backlog": true
+    },
+    "studio:cancel": {
+      "roles": [
+        "studio"
+      ],
+      "backlog": true
+    },
+    "pin:update": {
+      "roles": [
+        "pin"
+      ],
+      "backlog": true
+    },
+    "dictation:start": {
+      "roles": [
+        "dictation"
+      ],
+      "backlog": true
+    },
+    "dictation:stop": {
+      "roles": [
+        "dictation"
+      ],
+      "backlog": true
+    },
+    "dictation:status": {
+      "roles": [
+        "dictation"
+      ],
+      "backlog": true
+    },
+    "guardian:state": {
+      "roles": [
+        "assistant",
+        "settings"
+      ],
+      "backlog": true
+    },
+    "guardian:approval": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "guardian:rollbacksChanged": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "hive:task": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "hive:activityChanged": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": false
+    },
+    "drive:status": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "memory:changed": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "learned:changed": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "suggestions:withdrawn": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:historyChanged": {
+      "roles": [
+        "assistant",
+        "settings"
+      ],
+      "backlog": true
+    },
+    "workflows:changed": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "focus:changed": {
+      "roles": [
+        "assistant",
+        "settings"
+      ],
+      "backlog": true
+    },
+    "palette:forget": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "workspaces:changed": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "live:event": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "doctor:memoryChanged": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "theme:changed": {
+      "roles": [
+        "assistant",
+        "circle",
+        "edgeGlow",
+        "settings",
+        "onboarding",
+        "worker",
+        "studio",
+        "pin",
+        "dictation"
+      ],
+      "backlog": true
+    },
+    "settings:changed": {
+      "roles": [
+        "assistant",
+        "circle",
+        "studio",
+        "onboarding",
+        "settings"
+      ],
+      "backlog": true
+    },
+    "settings:navigate": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "window:fullScreenChanged": {
+      "roles": [
+        "settings"
+      ],
+      "backlog": true
+    },
+    "assistant:show": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:hide": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:startListening": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:stopListening": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:stopSpeaking": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:stream": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:timerFired": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "assistant:cardUpdate": {
+      "roles": [
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "toast:show": {
+      "roles": [
+        "assistant",
+        "settings"
+      ],
+      "backlog": true
+    },
+    "updates:state": {
+      "roles": [
+        "settings",
+        "assistant"
+      ],
+      "backlog": true
+    },
+    "voice:modelProgress": {
+      "roles": [
+        "assistant",
+        "onboarding",
+        "settings"
+      ],
+      "backlog": true
+    },
+    "voice:wakeStatus": {
+      "roles": [
+        "settings",
+        "onboarding"
+      ],
+      "backlog": true
+    },
+    "worker:config": {
+      "roles": [
+        "worker"
+      ],
+      "backlog": true
+    },
+    "worker:setPaused": {
+      "roles": [
+        "worker"
+      ],
+      "backlog": true
+    },
+    "glow:state": {
+      "roles": [
+        "edgeGlow"
+      ],
+      "backlog": true
+    },
+    "circle:session": {
+      "roles": [
+        "circle"
+      ],
+      "backlog": true
+    },
+    "circle:cancel": {
+      "roles": [
+        "circle"
+      ],
+      "backlog": true
+    },
+    "circle:aiChunk": {
+      "roles": [
+        "circle"
+      ],
+      "backlog": true
+    }
+  }
+}

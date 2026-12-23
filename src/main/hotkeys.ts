@@ -9,6 +9,7 @@ import {
 } from '@shared/hotkeys';
 import type { HotkeyId, HotkeySetResult, HotkeyStatus } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
+import type { Notice } from './notifier';
 import type { SettingsStore } from './services/settingsStore';
 
 const IDS: readonly HotkeyId[] = ['assistant', 'circle', 'capture', 'dictation'];
@@ -19,6 +20,18 @@ const LABELS: Record<HotkeyId, string> = {
   capture: 'Capture Studio',
   dictation: 'dictation',
 };
+
+/** What is said when a shortcut could not be had at the start: without it, its keys do nothing and say nothing. */
+export function takenNotice(status: HotkeyStatus, onClick: () => void): Notice | null {
+  const taken = IDS.filter((id) => !status[id].registered).map((id) => status[id].accelerator);
+  if (taken.length === 0) return null;
+  return {
+    title: 'Shortcut not working',
+    body: `Another app uses ${taken.join(', ')}. Click to change.`,
+    kind: 'essential',
+    onClick,
+  };
+}
 
 export interface HotkeyManagerDeps {
   settings: SettingsStore;

@@ -66,7 +66,9 @@ describe.skipIf(!enabled)(
     });
 
     afterAll(() => {
-      if (root !== '') rmSync(join(root, '..'), { recursive: true, force: true });
+      if (root !== '') {
+        rmSync(join(root, '..'), { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
+      }
     });
 
     it('[AG-07] lists what may be read, and leaves out a junction, a hidden file and a file with two names', async () => {
@@ -130,7 +132,7 @@ describe.skipIf(!enabled)(
         expect(reader.inPlace(chosen.toUpperCase())).toBe(true);
         expect(reader.inPlace(join(root, 'linked'))).toBe(false);
       } finally {
-        rmSync(chosen, { recursive: true, force: true });
+        rmSync(chosen, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 });
       }
     });
 

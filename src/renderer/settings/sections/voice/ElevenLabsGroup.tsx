@@ -28,27 +28,16 @@ export function ElevenLabsGroup() {
   const setVoice = useSetter('voice');
 
   return (
-    <SettingsGroup
-      title="ElevenLabs"
-      footer="ElevenLabs is optional and needs your own account. Without it Beekeeper keeps using the natural or Windows voice."
-    >
+    <SettingsGroup title="ElevenLabs">
       <div className="px-4 py-3">
         <InlineNotice icon="cloud">
-          The text of Beekeeper&apos;s replies is sent to ElevenLabs (api.elevenlabs.io) to be
-          turned into speech. Your key is stored encrypted on this PC.
+          Reply text is sent to ElevenLabs. Needs your account.
         </InlineNotice>
       </div>
-      <SettingRow
-        stacked
-        label="API key"
-        description="From your ElevenLabs account. Stored encrypted on this PC. It is never shown again."
-      >
+      <SettingRow stacked label="API key" description="Stored encrypted on this PC.">
         <SecretField name="elevenlabs" label="ElevenLabs API key" hint={secrets.elevenLabsKey} />
       </SettingRow>
-      <SettingRow
-        label="Voice ID"
-        description="Paste a voice ID from your ElevenLabs Voice Library."
-      >
+      <SettingRow label="Voice ID" description="From your Voice Library.">
         <TextField
           label="ElevenLabs voice ID"
           value={voice.elevenLabsVoiceId}
@@ -58,10 +47,7 @@ export function ElevenLabsGroup() {
           onCommit={(id) => setVoice('elevenLabsVoiceId', id)}
         />
       </SettingRow>
-      <SettingRow
-        label="Model"
-        description="Flash v2.5 answers fastest. Multilingual v2 has the best quality."
-      >
+      <SettingRow label="Model">
         <SelectField
           label="ElevenLabs model"
           value={voice.elevenLabsModel}
@@ -74,7 +60,7 @@ export function ElevenLabsGroup() {
       <ConnectionTest
         service="elevenlabs"
         label="Test voice"
-        description="Checks the saved key and voice ID with ElevenLabs."
+        description="Checks the key and voice ID."
         canTest={elevenLabsConfigured(view)}
         missingHint="Add an API key and a voice ID to test the voice."
         signature={`${voice.elevenLabsVoiceId}|${voice.elevenLabsModel}|${secrets.elevenLabsKey ?? ''}`}

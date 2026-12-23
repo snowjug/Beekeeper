@@ -26,6 +26,7 @@ import { release, tmpdir, version } from 'node:os';
 import { dirname, join, relative, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  NO_REASON,
   PSEUDO_ROWS,
   exitCodeOf,
   renderConsole,
@@ -134,6 +135,8 @@ function runVitest({ entry, root, env, jsonFile, timeoutMs }) {
         '--reporter=json',
         '--outputFile',
         jsonFile,
+        // What it prints is kept for the errors that the JSON report leaves out.
+        '--reporter=default',
         '--maxWorkers=1',
       ],
       { cwd: root, env: childEnv, stdio: ['ignore', 'pipe', 'pipe'] },
@@ -207,6 +210,10 @@ async function runChecks({ root, env, platform, report, timeoutMs, out, err }) {
         `The report of Vitest could not be read: ${error instanceof Error ? error.message : String(error)}\nWhat Vitest printed last:\n${run.tail}`,
       );
       return 2;
+    }
+    for (const result of results) {
+      if (result.message === NO_REASON)
+        result.message = `${NO_REASON} What it printed last:\n${run.tail}`;
     }
     // Vitest ends with an error that no test owns (an error that nothing caught, a worker that died): the run is not a pass.
     if (run.code !== 0 && results.every((result) => result.status !== 'failed')) {

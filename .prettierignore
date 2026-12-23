@@ -11,3 +11,6 @@ docs/screenshots
 assets
 resources
 *.tsbuildinfo
+native/crates/beekeeper-core/generated
+native/ui/dist
+native/app/gen

@@ -529,7 +529,7 @@ describe('Updates section', () => {
       },
     });
     expect(await screen.findByText('Updates off')).toBeInTheDocument();
-    expect(screen.getByText(/This is the portable build/)).toBeInTheDocument();
+    expect(screen.getByText('Get new versions from GitHub.')).toBeInTheDocument();
     expect(screen.getByRole('switch', { name: 'Update automatically' })).toBeDisabled();
     expect(screen.getByRole('button', { name: 'Check for updates' })).toBeDisabled();
 
@@ -544,9 +544,7 @@ describe('About section', () => {
   it('shows version details, the licence excerpt and third-party notices', async () => {
     const { h } = await mount(<AboutSection />);
     expect(screen.getByRole('img', { name: 'Beekeeper logo' })).toBeInTheDocument();
-    expect(
-      screen.getByText('A voice-first desktop assistant for Windows with Circle to Search.'),
-    ).toBeInTheDocument();
+    expect(screen.getByText('Your voice assistant.')).toBeInTheDocument();
     expect(screen.getByText('45.2.1')).toBeInTheDocument();
     expect(screen.getByText('140.0.0.0')).toBeInTheDocument();
     expect(screen.getByText('26100')).toBeInTheDocument();

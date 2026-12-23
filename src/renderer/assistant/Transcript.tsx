@@ -18,15 +18,15 @@ export function Transcript({ partial, final, listening }: TranscriptProps) {
 
   if (words.length === 0 && lockedWords.length === 0) {
     return (
-      <p className="text-[17px] text-fg-muted" aria-live="polite">
-        {listening ? 'Listening...' : ''}
+      <p className="sr-only" aria-live="polite">
+        {listening ? 'Listening' : ''}
       </p>
     );
   }
 
   return (
     <p
-      className="text-[19px] leading-snug font-medium text-fg"
+      className="text-[18px] leading-snug font-medium break-words text-fg"
       aria-live="polite"
       data-testid="transcript"
     >

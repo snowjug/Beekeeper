@@ -61,6 +61,12 @@ const NOT_AN_APP: ReadonlySet<string> = new Set([
   'this app',
   'that app',
   'current app',
+  // What a window is called by before its "window" is taken off ("close the current window"): any window with the word in its title would be closed.
+  'current',
+  'active',
+  'focused',
+  'foreground',
+  'other',
   'beekeeper',
   'assistant',
   'bar',

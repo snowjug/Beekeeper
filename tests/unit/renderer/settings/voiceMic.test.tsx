@@ -248,13 +248,11 @@ describe('Voice section: microphone devices', () => {
     expect(getUserMedia).not.toHaveBeenCalled();
 
     media.reveal(named);
-    await user.click(screen.getByRole('button', { name: 'Allow microphone to show device names' }));
+    await user.click(screen.getByRole('button', { name: 'Show device names' }));
     expect(getUserMedia).toHaveBeenCalledWith({ audio: true });
     expect(await screen.findByRole('option', { name: 'Headset (USB)' })).toBeInTheDocument();
     expect(track.stop).toHaveBeenCalledTimes(1);
-    expect(
-      screen.queryByRole('button', { name: 'Allow microphone to show device names' }),
-    ).toBeNull();
+    expect(screen.queryByRole('button', { name: 'Show device names' })).toBeNull();
     h.stop();
   });
 
@@ -267,9 +265,7 @@ describe('Voice section: microphone devices', () => {
     );
     const { h } = await mount();
 
-    await user.click(
-      await screen.findByRole('button', { name: 'Allow microphone to show device names' }),
-    );
+    await user.click(await screen.findByRole('button', { name: 'Show device names' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(MIC_ERROR_HELP.denied);
     h.stop();
   });

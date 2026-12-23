@@ -12,6 +12,9 @@
 /** @typedef {import('./verifyWindowsCore.d.mts').RowSummary} RowSummary */
 /** @typedef {import('./verifyWindowsCore.d.mts').Summary} Summary */
 
+/** What a check says when its file failed and Vitest's JSON report names no reason: it leaves out a hook that failed in a `describe`. */
+export const NO_REASON = 'Vitest did not say why.';
+
 /** Rows of the harness itself, which are not rows of the roadmap: the helper scripts and the code that runs the checks. */
 export const PSEUDO_ROWS = Object.freeze([
   Object.freeze({
@@ -552,7 +555,7 @@ export function resultsOfVitestReport(report) {
       results.push({
         title: `[WIN-HELPERS] ${fileLabel(fileResult['name'])} did not end cleanly`,
         status: 'failed',
-        message: said === '' ? 'Vitest did not say why.' : said,
+        message: said === '' ? NO_REASON : said,
       });
     }
   }

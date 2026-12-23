@@ -1,0 +1,210 @@
+/**
+ * What the user sees when Beekeeper is triggered, as real pixels of the Windows screen: the glow and the
+ * bar, at several scales and in both themes. The pictures go to ci-out/shots/ for a person to look at;
+ * what can be checked in them is checked here: the glow is one soft light with no hard edge, and no box
+ * is drawn round the bar.
+ */
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
+import type { ElectronApplication } from '@playwright/test';
+import { expect, launchApp, openAssistant, projectRoot, speechWav, test } from './fixtures';
+
+const SHOTS = join(projectRoot, 'ci-out', 'shots');
+const GREY = '#6b6b6b';
+
+// Real pixels of a Windows screen; BEEKEEPER_SHOTS=1 runs it elsewhere too, to debug the spec itself.
+test.skip(process.platform !== 'win32' && !process.env['BEEKEEPER_SHOTS'], 'Windows screen.');
+
+/** A plain window over the whole screen, so that what Beekeeper draws is all that differs between two pictures. */
+async function plainBackground(app: ElectronApplication): Promise<void> {
+  await app.evaluate(async ({ BrowserWindow, screen }, colour) => {
+    const { bounds } = screen.getPrimaryDisplay();
+    const back = new BrowserWindow({
+      ...bounds,
+      frame: false,
+      show: false,
+      skipTaskbar: true,
+      focusable: false,
+      backgroundColor: colour,
+    });
+    await back.loadURL(
+      `data:text/html,${encodeURIComponent(`<body style="margin:0;background:${colour}">`)}`,
+    );
+    back.setBounds(bounds);
+    back.showInactive();
+  }, GREY);
+  await new Promise((done) => setTimeout(done, 500));
+}
+
+/** Takes the primary screen as it is shown, keeps it under `name` in the main process, and writes it to ci-out/shots. */
+async function picture(app: ElectronApplication, name: string): Promise<void> {
+  const png = await app.evaluate(async ({ desktopCapturer, screen }, key) => {
+    const display = screen.getPrimaryDisplay();
+    const thumbnailSize = {
+      width: Math.round(display.size.width * display.scaleFactor),
+      height: Math.round(display.size.height * display.scaleFactor),
+    };
+    const sources = await desktopCapturer.getSources({ types: ['screen'], thumbnailSize });
+    const source = sources.find((one) => one.display_id === String(display.id)) ?? sources[0];
+    if (!source) throw new Error('No screen to take a picture of');
+    const store = globalThis as unknown as { __shots?: Record<string, typeof source.thumbnail> };
+    store.__shots ??= {};
+    store.__shots[key] = source.thumbnail;
+    return source.thumbnail.toPNG().toString('base64');
+  }, name);
+  mkdirSync(SHOTS, { recursive: true });
+  writeFileSync(join(SHOTS, `${name}.png`), Buffer.from(png, 'base64'));
+}
+
+/** How much each point (in screen pixels) changed between two kept pictures, as the largest change of a colour channel. */
+async function changes(
+  app: ElectronApplication,
+  before: string,
+  after: string,
+  points: ReadonlyArray<readonly [number, number]>,
+): Promise<number[]> {
+  return app.evaluate(
+    (_electron, { a, b, at }) => {
+      const store = globalThis as unknown as {
+        __shots: Record<string, { getSize: () => { width: number }; toBitmap: () => Buffer }>;
+      };
+      const first = store.__shots[a]!;
+      const second = store.__shots[b]!;
+      const { width } = second.getSize();
+      const one = first.toBitmap();
+      const two = second.toBitmap();
+      return at.map(([x, y]) => {
+        const i = (y * width + x) * 4;
+        return Math.max(
+          Math.abs(one[i]! - two[i]!),
+          Math.abs(one[i + 1]! - two[i + 1]!),
+          Math.abs(one[i + 2]! - two[i + 2]!),
+        );
+      });
+    },
+    { a: before, b: after, at: points },
+  );
+}
+
+const screenPixels = (app: ElectronApplication) =>
+  app.evaluate(({ screen }) => {
+    const { size, scaleFactor } = screen.getPrimaryDisplay();
+    return {
+      width: Math.round(size.width * scaleFactor),
+      height: Math.round(size.height * scaleFactor),
+      scale: scaleFactor,
+    };
+  });
+
+for (const scale of [1, 1.5, 2]) {
+  test(`the listening glow is one soft light round the screen at ${scale * 100}%`, async () => {
+    const launched = await launchApp({ args: [`--force-device-scale-factor=${scale}`] });
+    try {
+      const { app } = launched;
+      await plainBackground(app);
+      await picture(app, `glow-${scale * 100}-before`);
+      await app.evaluate(({ screen }) => {
+        const hooks = globalThis as unknown as {
+          __beekeeper: { ctx: { edgeGlow: { show: (display: unknown) => void } } };
+        };
+        hooks.__beekeeper.ctx.edgeGlow.show(screen.getPrimaryDisplay());
+      });
+      await new Promise((done) => setTimeout(done, 2000));
+      await picture(app, `glow-${scale * 100}`);
+
+      const { width, height } = await screenPixels(app);
+      const middle = Math.round(height / 2);
+      // A line into the screen from the left edge, past where the light ends.
+      const inward = Array.from(
+        { length: Math.round(110 * scale) },
+        (_, x) => [x, middle] as const,
+      );
+      const [left, right, top, centre] = await changes(
+        app,
+        `glow-${scale * 100}-before`,
+        `glow-${scale * 100}`,
+        [
+          [1, middle],
+          [width - 2, middle],
+          [Math.round(width / 2), 1],
+          [Math.round(width / 2), middle],
+        ],
+      );
+      expect(left).toBeGreaterThan(40);
+      expect(right).toBeGreaterThan(40);
+      expect(top).toBeGreaterThan(40);
+      expect(centre).toBeLessThan(8);
+      const line = await changes(app, `glow-${scale * 100}-before`, `glow-${scale * 100}`, inward);
+      // A box has a step where its edge is; a soft light only fades.
+      const step = Math.max(...line.slice(8).map((value, i) => Math.abs(value - line[7 + i]!)));
+      expect(step).toBeLessThan(30);
+      expect(line[line.length - 1]!).toBeLessThan(8);
+    } finally {
+      await launched.close();
+    }
+  });
+}
+
+for (const theme of ['dark', 'light'] as const) {
+  test(`the bar is a pill with no box round it, ${theme}`, async () => {
+    const launched = await launchApp({ settings: { general: { theme } } });
+    try {
+      const { app } = launched;
+      await plainBackground(app);
+      await picture(app, `bar-${theme}-before`);
+      const page = await openAssistant(app);
+      await new Promise((done) => setTimeout(done, 1000));
+      await picture(app, `bar-${theme}-idle`);
+
+      // The window is larger than the pill: what is not the pill or its shadow stays as it was.
+      const { scale } = await screenPixels(app);
+      const bounds = await app.evaluate(({ BrowserWindow }) =>
+        BrowserWindow.getAllWindows()
+          .find((window) => window.webContents.getURL().includes('/assistant/index.html'))!
+          .getBounds(),
+      );
+      const inside = (x: number, y: number) =>
+        [Math.round((bounds.x + x) * scale), Math.round((bounds.y + y) * scale)] as const;
+      const corners = [
+        inside(2, 2),
+        inside(bounds.width - 3, 2),
+        inside(2, Math.round(bounds.height / 2)),
+        inside(bounds.width - 3, Math.round(bounds.height / 2)),
+      ];
+      for (const change of await changes(app, `bar-${theme}-before`, `bar-${theme}-idle`, corners))
+        expect(change).toBeLessThan(8);
+
+      const field = page.getByRole('textbox', { name: 'Ask Beekeeper' });
+      await field.fill('what time is it');
+      await field.press('Enter');
+      await expect(page.locator('[data-card-kind="time"]')).toBeVisible();
+      await new Promise((done) => setTimeout(done, 800));
+      await picture(app, `bar-${theme}-answer`);
+      await page.getByRole('button', { name: 'More' }).click();
+      await new Promise((done) => setTimeout(done, 500));
+      await picture(app, `bar-${theme}-more`);
+    } finally {
+      await launched.close();
+    }
+  });
+
+  test(`the bar and the glow while it listens, ${theme}`, async () => {
+    const launched = await launchApp({
+      settings: { general: { theme }, voice: { ttsEnabled: false, earcons: false } },
+      model: true,
+      fakeMic: speechWav('what is the weather in Paris', 1500),
+    });
+    try {
+      const { app } = launched;
+      await plainBackground(app);
+      const page = await openAssistant(app, { listen: true });
+      await expect(page.getByRole('button', { name: 'Stop listening' })).toBeVisible();
+      await new Promise((done) => setTimeout(done, 1000));
+      await picture(app, `listening-${theme}`);
+      await expect(page.getByTestId('transcript')).toBeVisible({ timeout: 30_000 });
+      await picture(app, `listening-${theme}-words`);
+    } finally {
+      await launched.close();
+    }
+  });
+}

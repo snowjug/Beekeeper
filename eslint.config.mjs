@@ -21,6 +21,8 @@ export default defineConfig([
     'resources/**',
     'playwright-report/**',
     'test-results/**',
+    // The Rust app and its generator: checked by the native jobs of CI.
+    'native/**',
   ]),
   js.configs.recommended,
   {
