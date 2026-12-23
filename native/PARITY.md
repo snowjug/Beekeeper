@@ -9,7 +9,7 @@ settings file and changes nothing in it; a change of the file takes effect withi
 | 1    | Bar on the pointer's screen; hides on Esc, blur | done                           |
 | 1    | Wake word                                       | done                           |
 | 2    | Commands (typed or spoken)                      | partly                         |
-| 3    | Screenshot, Capture Studio, scroll capture      | no scroll capture yet          |
+| 3    | Screenshot, Capture Studio, scroll capture      | partly (see below)             |
 | 4    | Speech in and out, push-to-talk, dictation      | not yet                        |
 | 5    | Settings window, first-run tour                 | not yet                        |
 | 5    | Edge glow while the bar listens                 | done (lit when step 4 listens) |
@@ -49,8 +49,8 @@ Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there
 and switching need `wmctrl` on Linux (X11), "close this window" also `xprop`, and the media keys `playerctl`. macOS
 asks once for permission to control other apps; its media keys reach Spotify and Music only. A screenshot is of the
 screen under the pointer, without the bar; Linux needs X11 (not Wayland), and macOS asks for Screen Recording. Capture
-Studio edits, copies, saves and deletes; pinning, sharing, "Save as", the wallpaper, Photo assist and scroll capture
-are not there yet.
+Studio edits, copies, saves and deletes, and scroll capture makes one long picture of the window under the screenshot on
+Windows and Linux (not on macOS yet); pinning, sharing, "Save as", the wallpaper and Photo assist are not there yet.
 
 ## What differs per system
 

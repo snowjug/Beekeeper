@@ -73,6 +73,40 @@ pub fn new_capture(
     }))
 }
 
+/// A scroll capture's long picture, as it was kept.
+#[derive(Debug)]
+pub struct Long {
+    /// Its file, when it was saved.
+    pub saved: Option<String>,
+    /// Saving it failed.
+    pub unsaved: bool,
+}
+
+/// Saves and copies a scroll capture's long picture as the settings say (`capture.autoSave`, `capture.autoCopy`). In
+/// read-only mode, which may have come on while it scrolled, neither is done: the picture is only shown.
+pub fn keep_long(
+    settings: &Value,
+    platform: &dyn Platform,
+    stem: &str,
+    picture: &Picture,
+    read_only: &dyn Fn() -> bool,
+) -> Long {
+    let capture = &settings["capture"];
+    let save = capture["autoSave"] != false && !read_only();
+    let (saved, unsaved) = match save.then(|| platform.save_picture(stem, &picture.png)) {
+        None => (None, false),
+        Some(Ok(path)) => (Some(path), false),
+        Some(Err(_)) => (None, true),
+    };
+    if capture["autoCopy"] == true
+        && !read_only()
+        && let Err(error) = platform.copy_image(&picture.png)
+    {
+        eprintln!("The long picture could not be copied: {}", error.message);
+    }
+    Long { saved, unsaved }
+}
+
 /// The picture that is open in Capture Studio.
 #[derive(Debug, Clone)]
 pub struct Session {
