@@ -321,8 +321,8 @@ export function atTimeOnThatDay(at: number, time: string, from: string, to: stri
   if (left === null || right === null) return null;
   const timeOfDay = msOfDay(time);
   let date = Math.floor(wallAt(left, at) / DAY) * DAY;
-  // A time at the end of a day that the old clock skipped was due on the next day, and is still the time of the day before.
-  if (instantAtWall(left, date - DAY + timeOfDay) === at) date -= DAY;
+  // A time that is not due on its own date was skipped at the end of the day before, and is that day's.
+  if (instantAtWall(left, date + timeOfDay) !== at) date -= DAY;
   return instantAtWall(right, date + timeOfDay);
 }
 

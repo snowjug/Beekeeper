@@ -5,7 +5,7 @@
  * signals are made up (tests/unit/support/bargeFixtures.ts: an answer, its echo in a room, noise, a voice over it), so what they
  * show is that the pieces fit and in what order, and how much of a voice is handed over, and not how a real room sounds.
  */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import {
   BARGE_MONITOR_DEFAULTS,
   BargeMonitor,
@@ -114,6 +114,10 @@ const over = (level: number): ScenarioOptions => ({
   phrasing: 'run',
   near: { level, atMs: ONSET_MS, seconds: 3 },
 });
+
+// The runs below are arithmetic on seconds of audio: they take seconds each, and several times that under coverage on a
+// busy machine. Their times are those of the audio, so a longer limit loses nothing.
+vi.setConfig({ testTimeout: 120_000 });
 
 describe('talking over an answer, with the real ring, monitor and detector', () => {
   it.each([2, 1])(

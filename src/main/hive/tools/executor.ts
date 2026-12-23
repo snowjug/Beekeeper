@@ -510,7 +510,11 @@ function stepRunner(
     if (!parsed.success) {
       return outcome(name, 'refused', `${name}: bad arguments`, describeArgsProblem(parsed.error));
     }
-    await tool.ready?.();
+    // A look that is not yet answering (a module of Windows that loads) is not waited for once the task is stopped.
+    const ready = tool.ready;
+    if (ready !== undefined && (await untilStopped(() => ready(), task.signal)) === STOPPED) {
+      return outcome(name, 'stopped', `${name}: stopped`, 'The user stopped the task.');
+    }
     const planned = tool.plan(parsed.data, {
       now: now(),
       taskId: task.taskId,

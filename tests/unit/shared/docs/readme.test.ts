@@ -78,6 +78,13 @@ describe('what the roadmap says of learning by watching (LE-03)', () => {
     expect(row).toContain('**Record what you do…**');
     expect(row).toContain('no clicks or typing');
   });
+
+  it('does not say on UX-13 that there is no editor while the editor of LE-11 is built', () => {
+    const row = ROADMAP.split('\n').find((one) => one.startsWith('| UX-13 ')) ?? '';
+    expect(statusOf('LE-11')).not.toBe('\u{1f51c}');
+    expect(row).toContain('LE-11');
+    expect(row).not.toMatch(/there is no editor/i);
+  });
 });
 
 // c-docs 060822 F1 [P0]: the README and the roadmap promised that no secret could be in a log, and a password made of plain words, with nothing that names it, is kept as it is typed.
