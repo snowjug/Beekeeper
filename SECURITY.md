@@ -1847,6 +1847,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   of its list of known sites, when a request names one.
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
   program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
+- Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsWords`,
+  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root.
 
 ## Dependencies
 

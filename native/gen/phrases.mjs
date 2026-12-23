@@ -72,3 +72,28 @@ writeFileSync(
   `${JSON.stringify([...phrases].sort(), null, 2)}\n`,
 );
 console.log(`${phrases.size} phrases`);
+
+// The requests of the tests that name a path or the user's own things, which hold the Rust keeps_words to keepsWords.
+const OWN =
+  /[\\/]|\b[a-z]:|\b(?:my|our|documents?|downloads?|files?|folders?|pc|computer|laptop|desktop|photos?|pictures?|notes?|clipboard|history|drive)\b/i;
+const own = new Set();
+for (const file of ['assistant', 'ai', 'commands'].flatMap((dir) =>
+  sources(`tests/unit/main/${dir}`),
+)) {
+  const source = ts.createSourceFile(
+    file,
+    readFileSync(join(root, file), 'utf8'),
+    ts.ScriptTarget.Latest,
+    true,
+  );
+  const walk = (node) => {
+    if (ts.isStringLiteralLike(node) && !skipped(node)) {
+      const text = node.text;
+      if (text.length <= 600 && /\s/.test(text) && OWN.test(text)) own.add(text);
+    }
+    ts.forEachChild(node, walk);
+  };
+  walk(source);
+}
+writeFileSync(join(here, 'keeps-phrases.json'), `${JSON.stringify([...own].sort(), null, 2)}\n`);
+console.log(`${own.size} phrases about the user's things`);
