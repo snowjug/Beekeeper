@@ -372,6 +372,54 @@ describe('scroll capture on this PC', () => {
     }
   });
 
+  it('paints a pop-up that closes right after a picture taken again, also as a stop comes', async () => {
+    for (const stopIt of ['during the wait', 'at the retake'] as const) {
+      const abort = new AbortController();
+      const pc = fakePc({ cover: () => true }, HEIGHT + 200);
+      // Over the lower part of the window, which the result takes from the last picture.
+      const popup = window('2', {
+        app: 'keepass.exe',
+        bounds: { x: 40, y: 290, width: 30, height: 20 },
+      });
+      const grabber = (await pc.deps.grabber())!;
+      let failNext = false;
+      let failed = false;
+      pc.deps.grabber = () =>
+        Promise.resolve({
+          grab: (rect) => {
+            const picture = grabber.grab(rect);
+            if (pc.state.list.includes(popup)) {
+              // In this picture, and closed right after it.
+              for (let y = 270; y < 290; y += 1) {
+                picture.bitmap.fill(
+                  Buffer.from([0xff, 0, 0xff, 0xff]),
+                  y * rect.width * 4,
+                  (y * rect.width + 30) * 4,
+                );
+              }
+              pc.state.list = [pc.target];
+              abort.abort();
+            } else if (pc.state.turns === 2 && !failed) {
+              [failNext, failed] = [true, true];
+              pc.state.list = [popup, pc.target];
+            }
+            return picture;
+          },
+        });
+      pc.deps.windows.visible = () => {
+        const fails = failNext;
+        failNext = false;
+        return Promise.resolve(fails ? null : pc.state.list);
+      };
+      pc.deps.sleep = () => {
+        if (failed && stopIt === 'during the wait') abort.abort();
+        return Promise.resolve();
+      };
+      await run(pc.deps, abort.signal);
+      expect(pc.frames[0]!.data.includes(Buffer.from([0xff, 0, 0xff, 0xff]))).toBe(false);
+    }
+  });
+
   it('stops at Esc and at the emergency stop, and keeps what it has', async () => {
     for (const stopIt of ['esc', 'stop'] as const) {
       const pc = fakePc({

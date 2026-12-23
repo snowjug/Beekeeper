@@ -186,29 +186,40 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     if (excluded(window)) return { status: 'not-allowed' };
     const isTarget = (other: ProbedWindow | null): other is ProbedWindow =>
       other !== null && same(other, window);
+    /** The windows on screen, only as a walk that reached the window that is scrolled tells them. */
+    const around = async (): Promise<readonly ProbedWindow[] | null> => {
+      const list = await visible();
+      return list?.some(isTarget) ? list : null;
+    };
 
-    let before = windows;
-    /** A picture of the area, with the programs that are never touched blacked out while Guardian says so. */
+    /** The last picture that was checked, for a stop that comes while one is taken again. */
+    let checked: Frame | undefined;
+    /**
+     * A picture of the area, with the programs that are never touched blacked out while Guardian says so: the windows
+     * right before it and right after it say where they are. One whose walk fails is thrown away and taken again.
+     */
     const grab = async (rect: PixelRect): Promise<Frame> => {
       for (let look = 1; ; look += 1) {
+        const before = deps.cover() ? await around() : undefined;
         const picture = grabber.grab(rect);
         const frame = { width: picture.width, height: picture.height, data: picture.bitmap };
-        if (!deps.cover()) return frame;
-        const after = await visible();
-        // A walk that failed, or ended above the window that is scrolled, does not tell what this picture shows: it is
-        // thrown away and taken again, never checked by a later walk.
-        if (after?.some(isTarget)) {
+        if (before === undefined) return frame;
+        const after = await around();
+        if (before && after) {
           const parts = [
             ...excludedParts(before, rect, excluded),
             ...excludedParts(after, rect, excluded),
           ];
-          before = after;
-          if (parts.length === 0) return frame;
           const boxes = parts.map((part) => ({ ...part, x: part.x - rect.x, y: part.y - rect.y }));
-          return { ...frame, data: paintBoxes(frame.data, frame.width, frame.height, boxes) };
+          checked =
+            boxes.length === 0
+              ? frame
+              : { ...frame, data: paintBoxes(frame.data, frame.width, frame.height, boxes) };
+          return checked;
         }
         if (look === LOOKS) throw new CaptureNotChecked();
         await wait(LOOK_AGAIN_MS);
+        if (signal.aborted && checked) return checked;
       }
     };
     /** The wheel goes to the window under the pointer or, on a PC set up so, to the one in front: both must be it. */
