@@ -2,4 +2,4 @@
 
 use super::Matcher;
 
-pub const MATCHERS: &[(&str, Matcher)] = &[];
+pub const MATCHERS: &[(&str, Matcher)] = &[("datetime", super::datetime::match_datetime)];

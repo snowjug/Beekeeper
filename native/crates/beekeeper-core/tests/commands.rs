@@ -6,8 +6,8 @@
 use std::collections::HashSet;
 
 use beekeeper_core::actions;
-use beekeeper_core::commands::{self, Context, matchers};
-use chrono::Utc;
+use beekeeper_core::commands::{self, Context, Turn, Zone, matchers};
+use chrono::{FixedOffset, MappedLocalTime, NaiveDate, NaiveDateTime, NaiveTime, TimeZone, Utc};
 use serde_json::{Value, json};
 
 /// Numbers are equal by value (the app writes 1 where Rust may write 1.0).
@@ -83,4 +83,113 @@ fn requests_are_read_as_the_app_reads_them() {
         "{} of {checked} wrong:\n{shown}",
         wrong.len()
     );
+}
+
+/// The cases have no earlier turns: an answer to a question that a command asked, within two minutes of it.
+#[test]
+fn a_follow_up_answers_the_question_that_was_asked() {
+    // Monday 15 June 2026, 10:30 UTC.
+    let now = 1_781_519_400_000;
+    let read = |text: &str, command: &str, asked: Value, ago: i64| {
+        let turns = [Turn {
+            command_id: Some(command.to_string()),
+            context: asked,
+            at: now - ago,
+            ..Turn::default()
+        }];
+        let context = Context {
+            now,
+            zone: &Utc,
+            heard: true,
+            turns: &turns,
+        };
+        commands::parse(text, &context)
+            .map_or(Value::Null, |intent| json!([intent.id, intent.slots]))
+    };
+    let pasta = json!({ "awaiting": "timer-duration", "label": "Pasta" });
+    assert_eq!(
+        read("for 12 minutes", "timer", pasta.clone(), 120_000),
+        json!(["timer", { "action": "start", "durationMs": 720000, "label": "Pasta" }])
+    );
+    assert_eq!(
+        read("for 12 minutes", "timer", pasta.clone(), 120_001),
+        Value::Null
+    );
+    assert_eq!(read("for 12 minutes", "alarm", pasta, 0), Value::Null);
+    let alarm = json!({ "awaiting": "alarm-time", "day": "tomorrow" });
+    assert_eq!(
+        read("8", "alarm", alarm, 0),
+        json!(["alarm", { "at": 1781596800000_i64 }])
+    );
+    assert_eq!(
+        read(
+            "Call Mom",
+            "reminder",
+            json!({ "awaiting": "reminder-text", "at": null }),
+            0
+        ),
+        json!(["reminder", { "problem": "missing-time", "text": "Call Mom" }])
+    );
+    assert_eq!(
+        read(
+            "at 5pm",
+            "reminder",
+            json!({ "awaiting": "reminder-time", "text": "Call Mom" }),
+            0
+        ),
+        json!(["reminder", { "text": "Call Mom", "at": 1781542800000_i64 }])
+    );
+    assert_eq!(
+        read(
+            "Buy Oat Milk",
+            "notes",
+            json!({ "awaiting": "note-text" }),
+            0
+        ),
+        json!(["notes", { "action": "add", "text": "Buy Oat Milk" }])
+    );
+    assert_eq!(
+        read("yes", "notes", json!({ "awaiting": "notes-clear" }), 0),
+        json!(["notes", { "action": "clear", "confirmed": true }])
+    );
+}
+
+/// Central European time in 2026, without chrono's own mapping of local times.
+#[derive(Clone, Copy)]
+struct Berlin2026;
+
+impl TimeZone for Berlin2026 {
+    type Offset = FixedOffset;
+    fn from_offset(_: &FixedOffset) -> Self {
+        Berlin2026
+    }
+    fn offset_from_local_date(&self, _: &NaiveDate) -> MappedLocalTime<FixedOffset> {
+        MappedLocalTime::None
+    }
+    fn offset_from_local_datetime(&self, _: &NaiveDateTime) -> MappedLocalTime<FixedOffset> {
+        MappedLocalTime::None
+    }
+    fn offset_from_utc_date(&self, utc: &NaiveDate) -> FixedOffset {
+        self.offset_from_utc_datetime(&utc.and_time(NaiveTime::MIN))
+    }
+    fn offset_from_utc_datetime(&self, utc: &NaiveDateTime) -> FixedOffset {
+        let summer = (time(3, 29, 1, 0)..time(10, 25, 1, 0)).contains(utc);
+        FixedOffset::east_opt(if summer { 7200 } else { 3600 }).unwrap()
+    }
+}
+
+fn time(month: u32, day: u32, hour: u32, minute: u32) -> NaiveDateTime {
+    NaiveDate::from_ymd_opt(2026, month, day)
+        .and_then(|date| date.and_hms_opt(hour, minute, 0))
+        .unwrap()
+}
+
+#[test]
+fn local_times_are_read_as_javascript_reads_them_at_a_clock_change() {
+    let utc =
+        |month, day, hour, minute| time(month, day, hour, minute).and_utc().timestamp_millis();
+    // Repeated: the first one. The end of the repeated hour is not repeated. Skipped: after the gap.
+    assert_eq!(Berlin2026.epoch_ms(time(10, 25, 2, 30)), utc(10, 25, 0, 30));
+    assert_eq!(Berlin2026.epoch_ms(time(10, 25, 3, 0)), utc(10, 25, 2, 0));
+    assert_eq!(Berlin2026.epoch_ms(time(3, 29, 2, 30)), utc(3, 29, 1, 30));
 }
