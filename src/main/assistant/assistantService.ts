@@ -10,6 +10,7 @@ import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
 import {
+  asksAboutContent,
   asksThisPc,
   handsOnWhatIsFound,
   keepsWords,
@@ -145,6 +146,11 @@ function readings(text: string): string[] {
  */
 function keptFromTheQueen(text: string): boolean {
   return readings(text).some((read) => asksThisPc(read) || looksThroughMine(read));
+}
+
+/** Words that ask about what is in the user's own things, rather than say what to do with them ("check my files for …", "read the plan in my documents"). */
+function asksAboutTheirThings(text: string): boolean {
+  return readings(text).some(asksAboutContent);
 }
 
 /**
@@ -921,14 +927,16 @@ export class AssistantService {
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
     if (queen?.takes(text)) {
-      if (!keptFromTheQueen(text)) {
+      const kept = keptFromTheQueen(text);
+      if (!kept && !asksAboutTheirThings(text)) {
         const started = queen.start(text);
         const card = this.startedCard(started, context);
         if (started.ok) return { cards: [card], speech: 'On it.', pin: true };
         // A request that is refused is said aloud as well as shown: the user may not be looking at the bar.
         return { cards: [card], speech: this.refusalOf(started, context.services) };
       }
-      if (mayBeATask(text)) return this.offerTask(queen, text, context);
+      // What is asked about the user's things, and words that look through them and hand something on, are hers only on their yes.
+      if (!kept || mayBeATask(text)) return this.offerTask(queen, text, context);
     }
     // The user's own things: no model and no browser is given the words, and the answer says so.
     const own = readings(text).find((read) => keepsWords(read));
