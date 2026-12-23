@@ -1655,10 +1655,13 @@ describe('a request for the Queen', () => {
   });
 
   // c-adv 213518 F2: a long request is read at once, however its words repeat.
-  it('reads a long request about the user’s own things at once', async () => {
+  it.each([
+    `look through my documents for the lease and open it ${'to the '.repeat(200)}now`,
+    // Every word reads one way only: "on my usb drive" read two ways took minutes.
+    `how do I sort files ${'on my usb drive '.repeat(22)}x in my documents`,
+  ])('reads a long request about the user’s own things at once: %#', async (text) => {
     const { port } = queen();
     const built = setup({ queen: port });
-    const text = `look through my documents for the lease and open it ${'to the '.repeat(200)}now`;
     const began = performance.now();
     await built.service.submit(text, 'text');
     expect(performance.now() - began).toBeLessThan(5_000);
@@ -1897,6 +1900,10 @@ describe('a request for the Queen', () => {
     // c-sec 033020 F2, F3.
     'search the web for weather then please check my files for acquisition-917',
     'how do I find the acquisition price in my document',
+    // c-win 034455 F1.
+    'compare my doc about acquisition-917',
+    'compare my file about acquisition-917',
+    'compare my download about acquisition-917',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1938,6 +1945,10 @@ describe('a request for the Queen', () => {
     'how do I change the font in my documents',
     'how do I add a table of contents to my document',
     'why is my document so big',
+    // c-win 034455 F2.
+    'how do I organize files on the D drive',
+    'how do I organize files on the D: drive',
+    'how do I organize files on my external hard drive',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

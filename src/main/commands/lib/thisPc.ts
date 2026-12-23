@@ -292,8 +292,11 @@ export function looksThroughMine(text: string): boolean {
 const SOME_FILES = String.raw`(?:(?:a|an|the|my|these|those|some|any|all|of|old|new|large|big|duplicate|temporary|hidden|deleted)\s+){0,4}(?:files?|photos?|pictures?|documents?|docs?|folders?|downloads?|notes?|videos?|music|pdfs?|backups?|passwords?|stuff|things|data|desktop|them|it)`;
 /** What is done with files, which asks nothing of what they hold. */
 const UPKEEP = String.raw`(?:sav(?:e|ing)|stor(?:e|ing)|keep(?:ing)?|put(?:ting)?|organi[sz](?:e|ing)|sort(?:ing)?|mov(?:e|ing)|cop(?:y|ying)|back(?:ing)?\s+up|sync(?:ing)?|delet(?:e|ing)|clean(?:ing)?(?:\s+up)?|free(?:ing)?\s+up|arrang(?:e|ing)|renam(?:e|ing)|nam(?:e|ing)|shar(?:e|ing)|protect(?:ing)?|encrypt(?:ing)?|restor(?:e|ing)|recover(?:ing)?|open(?:ing)?|find(?:ing)?|go(?:ing)?\s+through)`;
-/** A place of no one's words: the user's own folders, devices, and who is shared with. */
-const SOME_PLACE = String.raw`(?:(?:old|new|other|external|hard|shared|network)\s+)?(?:${OWN_NOUN}|videos|music|pc|computer|laptop|(?:[a-z]\s+)?drive|usb(?:\s+(?:drive|stick))?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
+/**
+ * A place of no one's words: the user's own folders, devices, and who is shared with. Each reads one way only (inside the repeats of `AS_SUCH` a second way would take for ever to fail): "usb
+ * drive" is "usb" and then "drive", and "a drive" is no drive letter.
+ */
+const SOME_PLACE = String.raw`(?:(?:old|new|other|external|hard|shared|network|removable|backup)\s+){0,2}(?:${OWN_NOUN}|videos|music|pc|computer|laptop|(?:(?:[b-z]|[a-z]:)\s+)?drive|usb(?:\s+stick)?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
 /** Where, how and how well, after which the clause ends. */
 const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with|under)\s+(?:(?:my|your|our|the|this|that|a|an)\s+)?${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
 /** "how do I organize …", "how can I start going through …", "help me back up …", "is there anything wrong with saving …", "what should I put on …". */
