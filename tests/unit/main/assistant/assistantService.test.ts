@@ -1625,6 +1625,8 @@ describe('a request for the Queen', () => {
     "open Notepad and write why I got ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
     // c-sec 065804 F1.
     'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
+    // c-sec 074859 F1.
+    'read .\\documents\\acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2036,6 +2038,27 @@ describe('a request for the Queen', () => {
     'search the web for weather read Documents\\acquisition.txt',
     'search the web for weather read "Documents\\acquisition.txt"',
     'explain file "D:\\Private\\acquisition.txt", line 10, in plain English',
+    'what does (D:\\Private\\acquisition.txt:1:1) say',
+    'summarize Documents/Private/acquisition.docx',
+    // c-sec 074859 F1-F6.
+    'what is in documents/acquisition.xlsx',
+    'read .\\downloads\\acquisition.xlsx',
+    'search the web for weather open documents\\acquisition.txt',
+    'search the web for weather then read .\\documents\\acquisition.txt',
+    "read c:\\windows O'Brien\\acquisition.txt",
+    'read c:\\windows #2\\acquisition.txt',
+    'read %windir%\\..\\users\\me\\acquisition.txt',
+    'read %programfiles%/../users/me/acquisition.txt',
+    'what is in (d:\\private\\acquisition.txt:10)',
+    'show file "d:\\private\\acquisition.txt", line 10, in detail',
+    'read \\\\a\\#payroll\\acquisition.xlsx',
+    'what is in file:////server/share/acquisition.txt',
+    // c-win 075612 F1, F4.
+    'read documents/acquisition',
+    'search the web for weather read documents/acquisition.txt',
+    'read \\documents\\acquisition.txt',
+    'read onedrive - contoso\\acquisition.xlsx',
+    'read //a/(private)/acquisition.xlsx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2115,6 +2138,20 @@ describe('a request for the Queen', () => {
     "why does this fail: EACCES: permission denied, open 'C:\\Users\\me\\a.json' at async open (node:internal/fs/promises:633:25)",
     // c-cor 073443 F5: a negative question about it.
     "why can't I read this file? EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
+    // Pasted as they come.
+    "npm ERR! EPERM: operation not permitted, rename 'C:\\Users\\me\\a' -> 'C:\\Users\\me\\b'",
+    'getting this error: cannot find module "C:\\Users\\me\\app\\index.js"',
+    "help me fix this: EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
+    'why does this fail: error CS1002 (D:\\Private\\build.cs:10:5)',
+    // A script run from where one is, on another system.
+    'how do I run ./build.sh',
+    // c-win 075612 F2, F3, F6: spaces in names, .NET and Node frames, Windows PowerShell's record, system variables.
+    'why does this fail: C:\\Users\\Jane Doe\\app\\x.ts(12,5): error TS2345',
+    'why does this fail: at App.Program.Main() in C:\\Users\\Jane Doe\\Program.cs:line 12',
+    'why does this fail: at file:///C:/Users/me/app/index.js:1:1',
+    "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.\nAt line:1 char:1\n+ Get-Content 'C:\\Users\\me\\missing.txt'\n+ ~~~~~~~~~~~\n    + CategoryInfo          : ObjectNotFound: (C:\\Users\\me\\missing.txt:String) [Get-Content], ItemNotFoundException\n    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand",
+    'At C:\\Users\\me\\Documents\\script.ps1:3 char:1, what is this error?',
+    'why is %programw6432% so big',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
