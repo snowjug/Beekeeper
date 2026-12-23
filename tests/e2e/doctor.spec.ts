@@ -145,10 +145,10 @@ test.describe('the PC doctor page', () => {
       await expect(page.getByText(/^\d{1,3}% \(.+ of .+\)$/)).toBeVisible({ timeout: 15_000 });
       await expect(page.getByText(/ free of /)).toBeVisible();
 
-      // The check starts Windows PowerShell three times, which takes a while the first time.
+      // The check starts Windows PowerShell three times, which takes a while the first time: each helper may take 45 seconds.
       const recorded = await auditEntries(page);
       await page.getByRole('button', { name: 'Check now' }).click();
-      await expect(page.getByText(/Checked at /)).toBeVisible({ timeout: 120_000 });
+      await expect(page.getByText(/Checked at /)).toBeVisible({ timeout: 180_000 });
       await expect(page.getByText('Memory in use', { exact: true })).toBeVisible();
       // A virtual PC has no counters of a graphics processor, which is said (DO-02); nothing else may be unread.
       const unread = await page.getByText(/^Could not read: /).allTextContents();
