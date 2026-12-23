@@ -49,10 +49,11 @@ describe('the focus ring of the fields of the bar', () => {
     expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-2');
     // At full strength, or it falls under 3:1 on a light desktop (c-adv 113025 F3).
     expect(pill).toHaveClass('has-[input:focus-visible]:outline-[color:var(--bk-focus)]');
-    // The field keeps the keyboard while the bar listens, and keeps its ring, outside the ring of colour (c-cor 111105 F2).
+    // The field keeps the keyboard while the bar listens, and keeps its ring (c-cor 111105 F2), flush with the ring of
+    // colour that reaches 2px past the pill: a gap between them read as a frame round a frame.
     act(() => useAssistantStore.getState().setListening(true));
     expect(pill).toHaveClass('has-[input:focus-visible]:outline-2');
-    expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-[3px]');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-2');
     vi.unstubAllGlobals();
   });
 
