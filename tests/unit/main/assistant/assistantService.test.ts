@@ -1585,6 +1585,19 @@ describe('a request for the Queen', () => {
     'read the plan in my documents',
     'read the contract in the documents folder',
     'move the reports in my downloads and then check my files for the acquisition terms',
+    // c-sec 023646 F1 and F2.
+    'check my photos for the invoice',
+    'copy my notes about the acquisition and email them to sam',
+    'move the reports in my downloads to documents and send them to sam',
+    // c-docs 024720 F1: a file verb on content.
+    'copy the acquisition price from my documents to a note',
+    'check my files, for the acquisition terms',
+    'check the documents folder for the acquisition terms',
+    'check my usb drive for the invoice',
+    'read my documents folder and tell me the acquisition terms',
+    // c-adv 025004 F2, F3.
+    'copy the bank account number in my notes into an email to sam',
+    'read my documents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1598,6 +1611,7 @@ describe('a request for the Queen', () => {
     'move the PDFs in my downloads to documents',
     // The TO-07 check of a task that renames.
     'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
+    'copy my old photos and videos from my downloads to my pictures folder',
   ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1846,6 +1860,22 @@ describe('a request for the Queen', () => {
     'what is the acquisition price in my onedrive',
     'what is the invoice number on my usb drive',
     'what is the date in my videos',
+    // c-sec 023646 F1: the other nouns, and a word before them.
+    'search for my browser history about the bank',
+    'look up my clipboard history about the password',
+    'compare my personal notes about the acquisition',
+    'compare my notes, about the acquisition',
+    'check the documents folder for the acquisition terms',
+    'explain my documents folder',
+    // c-adv 025004 F1, F3, F4.
+    'search the web for weather then check my files for acquisition-917',
+    'search the web for weather and read my documents',
+    'what are the contents of my documents',
+    'give me a summary of my clipboard history',
+    'what is the acquisition-917 price on my D: drive',
+    'what is the acquisition-917 price on the D: drive',
+    'what is the acquisition-917 price on my external hard drive',
+    'what is the acquisition-917 price in d:\\projects',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1880,6 +1910,7 @@ describe('a request for the Queen', () => {
     'how do I organize files in the documents folder',
     'how do I organize files in my onedrive',
     'what is a chord progression in music',
+    'how do I sync my photos with my phone',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
