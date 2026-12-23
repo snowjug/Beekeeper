@@ -1,8 +1,16 @@
 //! The bar's place on the screen and its showing and hiding.
 
 use beekeeper_core::bar::{
-    BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, pick_screen, sizes,
+    BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, pick_screen, sizes, theme,
 };
+
+#[test]
+fn a_chosen_theme_stands_and_system_follows_the_system() {
+    assert_eq!(theme("light", true), "light");
+    assert_eq!(theme("dark", false), "dark");
+    assert_eq!(theme("system", true), "dark");
+    assert_eq!(theme("system", false), "light");
+}
 
 fn screen() -> Rect {
     Rect {

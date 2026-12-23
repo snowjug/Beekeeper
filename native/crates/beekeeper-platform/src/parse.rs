@@ -39,6 +39,45 @@ pub fn osascript_volume(out: &str) -> Option<Volume> {
     })
 }
 
+/// A window of `wmctrl -l -p`.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct WmWindow {
+    pub id: String,
+    pub pid: u32,
+    pub title: String,
+    /// On every workspace: a panel or the desktop, or a window that the user put there.
+    pub sticky: bool,
+}
+
+/// `wmctrl -l -p`: "0x02000003  0 1234   host The title". Windows that name no program are left out.
+pub fn wmctrl(out: &str) -> Vec<WmWindow> {
+    out.lines()
+        .filter_map(|line| {
+            let mut rest = line;
+            let mut field = || {
+                rest = rest.trim_start();
+                let end = rest.find(char::is_whitespace).unwrap_or(rest.len());
+                let (word, after) = rest.split_at(end);
+                rest = after;
+                word
+            };
+            let (id, desktop, pid, _host) = (field(), field(), field(), field());
+            let pid: u32 = pid.parse().ok().filter(|&pid| pid > 0)?;
+            id.starts_with("0x").then(|| WmWindow {
+                id: id.to_string(),
+                pid,
+                title: rest.trim().to_string(),
+                sticky: desktop == "-1",
+            })
+        })
+        .collect()
+}
+
+/// Whether `xprop _NET_WM_WINDOW_TYPE` says that the window is a panel or the desktop, which no one closes.
+pub fn is_dock_or_desktop(out: &str) -> bool {
+    out.contains("_NET_WM_WINDOW_TYPE_DOCK") || out.contains("_NET_WM_WINDOW_TYPE_DESKTOP")
+}
+
 /// `pmset -g batt`.
 pub fn pmset(out: &str) -> Battery {
     let on_ac = out.contains("'AC Power'");

@@ -1,11 +1,37 @@
 //! Running a program with a time limit, without a console window on Windows.
 
+use std::cell::RefCell;
 use std::io::Read;
 use std::process::{Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
 use beekeeper_core::actions::{ErrorKind, SystemError};
+
+thread_local! {
+    /// Whether the request that this thread answers was stopped: a program that it waits for is ended then.
+    static STOPPED: RefCell<Option<Box<dyn Fn() -> bool>>> = const { RefCell::new(None) };
+}
+
+/// Runs `act`, ending a program that it waits for as soon as `stopped` says so.
+pub fn stopping<T>(stopped: impl Fn() -> bool + 'static, act: impl FnOnce() -> T) -> T {
+    let before = STOPPED.replace(Some(Box::new(stopped)));
+    let result = act();
+    STOPPED.set(before);
+    result
+}
+
+/// Runs `act` to its end: what it reads is kept for later requests too.
+pub(crate) fn unstoppable<T>(act: impl FnOnce() -> T) -> T {
+    let before = STOPPED.take();
+    let result = act();
+    STOPPED.set(before);
+    result
+}
+
+fn stopped() -> bool {
+    STOPPED.with_borrow(|stopped| stopped.as_ref().is_some_and(|stopped| stopped()))
+}
 
 pub(crate) struct Ran {
     pub success: bool,
@@ -54,6 +80,11 @@ pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Ran
                     stdout: reader.join().unwrap_or_default(),
                 });
             }
+            Ok(None) if stopped() => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(failed("Stopped.".to_string()));
+            }
             Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
             Ok(None) => {
                 let _ = child.kill();
@@ -99,4 +130,17 @@ pub(crate) fn start(program: &str, args: &[&str]) -> bool {
         }
     }
     true
+}
+
+#[cfg(all(test, unix))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_stopped_request_ends_the_program_it_waits_for() {
+        let started = Instant::now();
+        let ran = stopping(|| true, || run("sleep", &["10"], Duration::from_secs(30)));
+        assert!(ran.is_err());
+        assert!(started.elapsed() < Duration::from_secs(5));
+    }
 }

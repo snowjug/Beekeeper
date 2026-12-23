@@ -2,7 +2,7 @@ import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
-import { browserFailure, spoken, tidyQuery } from './cards';
+import { browserFailure, MORE_STEPS, spoken, tidyQuery } from './cards';
 
 export type SearchEngine = 'google' | 'bing';
 
@@ -19,6 +19,9 @@ const DEFAULT_ENGINE: SearchEngine = 'bing';
 
 /** "google best pizza", "bing weather paris", "google search for cats". */
 const ENGINE_FIRST = /^(google|bing)\s+(?:search\s+)?(?:for\s+|about\s+)?(.+)$/;
+/** "open google and search for cats", "open chrome and search cats": the search is made, in the default browser. */
+const BROWSER_THEN =
+  /^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google|bing|google\s+chrome|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(?:search|look\s?up|find|google)\s+(?:(?:for|up)\s+)?(.+)$/;
 /** "search for cats", "look up electron docs", "search the web for x", "find x on google". */
 const VERB_FIRST =
   /^(?:(?:do|run|perform)\s+a\s+)?(?:(?:web|internet|online)\s+)?(search|look\s?up|find)\s+(.+)$/;
@@ -43,6 +46,15 @@ function asEngine(word: string | undefined): SearchEngine | null {
 }
 
 function parseSearch(text: string): ParsedSearch | null {
+  const then = BROWSER_THEN.exec(text);
+  if (then !== null) {
+    const [, browser = '', query = ''] = then;
+    if (MORE_STEPS.test(query) || /^(?:on\s+)?youtube\b/.test(query)) return null;
+    // The browser named says which search it usually makes; "my browser" says nothing.
+    const engine = /bing|edge/.test(browser) ? 'bing' : /browser/.test(browser) ? null : 'google';
+    return finish(engine, query, 0.95);
+  }
+
   const first = ENGINE_FIRST.exec(text);
   if (first !== null) {
     return finish(asEngine(first[1]), first[2] ?? '', 0.95);

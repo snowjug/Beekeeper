@@ -1,0 +1,63 @@
+//! What ends a request that is under way: Esc or "stop" ends everything, and a newer request ends the one before it, as
+//! in the app. What an ended request has not yet done, it does not do.
+
+use std::sync::Arc;
+use std::sync::atomic::{AtomicU64, Ordering};
+
+#[derive(Debug, Default)]
+struct Counts {
+    stops: AtomicU64,
+    requests: AtomicU64,
+}
+
+/// The user's stops and requests, shared by the app.
+#[derive(Debug, Clone, Default)]
+pub struct Stops(Arc<Counts>);
+
+impl Stops {
+    /// Esc or "stop": ends everything under way.
+    pub fn stop(&self) {
+        self.0.stops.fetch_add(1, Ordering::SeqCst);
+    }
+
+    /// A new request, which ends the one before it.
+    pub fn request(&self) -> Ticket {
+        let request = self.0.requests.fetch_add(1, Ordering::SeqCst) + 1;
+        Ticket {
+            request: Some(request),
+            ..self.confirmed()
+        }
+    }
+
+    /// A yes to a question, which only a stop ends.
+    pub fn confirmed(&self) -> Ticket {
+        Ticket {
+            stops: self.clone(),
+            at: self.0.stops.load(Ordering::SeqCst),
+            request: None,
+        }
+    }
+}
+
+#[derive(Debug, Clone)]
+pub struct Ticket {
+    stops: Stops,
+    at: u64,
+    request: Option<u64>,
+}
+
+impl Ticket {
+    /// Whether it was ended: nothing more is done for it.
+    pub fn ended(&self) -> bool {
+        let counts = &self.stops.0;
+        counts.stops.load(Ordering::SeqCst) != self.at
+            || self
+                .request
+                .is_some_and(|request| counts.requests.load(Ordering::SeqCst) != request)
+    }
+
+    /// Ends everything, as the "stop" command does.
+    pub fn stop_all(&self) {
+        self.stops.stop();
+    }
+}

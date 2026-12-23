@@ -52,6 +52,10 @@ export function browserFailure(ctx: RunContext): CommandResult {
   return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
 }
 
+/** A request that goes on to another step ("search for cats and email them to sam") is not only a search. */
+export const MORE_STEPS =
+  /\b(?:and|then)\s+(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e)\b/;
+
 /** Collapses whitespace and caps the length of text taken from the user. */
 export function tidyQuery(text: string, maxLength = 200): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, maxLength);

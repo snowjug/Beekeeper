@@ -1,6 +1,6 @@
 import type { CardIcon, CommandResult } from '@shared/cards';
 import { StoreLockedError } from '@shared/storeLocked';
-import { matchLeadingVerb } from '../text';
+import { matchLeadingVerb, readsExactly } from '../text';
 import { findDuration, formatClock, formatDuration, formatRemaining } from '../timeparse';
 import type { RunContext, TimerRecord } from '../types';
 import { capitalize, count, statusCard, timerCard } from './shared';
@@ -78,7 +78,7 @@ export type Target =
   | { kind: 'duration'; ms: number }
   | { kind: 'clock'; minuteOfDay: number };
 
-export type ManageIntent = { action: 'list' } | { action: 'cancel'; target: Target };
+export type ManageIntent = { action: 'list' } | { action: 'cancel'; target: Target; ask?: true };
 
 const CANCEL_VERBS: readonly string[] = [
   'cancel',
@@ -256,7 +256,13 @@ export function parseManage(
   if (!tokens.some((token) => isNoun(spec, token))) return null;
 
   const cancel = matchLeadingVerb(text, cancelVerbs);
-  if (cancel !== null) return parseCancel(cancel.rest.split(' ').filter(Boolean), spec);
+  if (cancel !== null) {
+    const intent = parseCancel(cancel.rest.split(' ').filter(Boolean), spec);
+    // Said aloud, cancelling them all asks first.
+    return readsExactly() && intent?.action === 'cancel' && intent.target.kind === 'all'
+      ? { ...intent, ask: true }
+      : intent;
+  }
 
   if (matchLeadingVerb(text, LIST_VERBS) !== null) return { action: 'list' };
   if (tokens.every((token) => BARE_WORDS.has(token) || isNoun(spec, token))) {
@@ -415,17 +421,45 @@ function timersInUse(ctx: RunContext, spec: NounSpec, done: number): CommandResu
 }
 
 /** Cancels the records `target` refers to and reports what happened. */
-export function cancelResult(ctx: RunContext, spec: NounSpec, target: Target): CommandResult {
+export function cancelResult(
+  ctx: RunContext,
+  spec: NounSpec,
+  target: Target,
+  ask = false,
+): CommandResult {
   const cancelled: TimerRecord[] = [];
   try {
     // Before anything is said of what is running: a file that cannot be read shows nothing running, so it is asked
     // and not taken from `list`.
     ctx.services.timers.assertReadable?.();
-    return cancelRecords(ctx, spec, target, cancelled);
+    return cancelRecords(ctx, spec, target, cancelled, ask);
   } catch (error) {
     if (error instanceof StoreLockedError) return timersInUse(ctx, spec, cancelled.length);
     throw error;
   }
+}
+
+/** Every one is to be cancelled, which was said aloud: a button does it. */
+function askToCancelAll(ctx: RunContext, spec: NounSpec, count: number): CommandResult {
+  const which = count === 1 ? `your ${spec.name}` : `all ${count} ${spec.name}s`;
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'warning',
+        icon: ICONS[spec.type],
+        title: `Cancel ${which}?`,
+        actions: [
+          {
+            type: 'command',
+            label: count === 1 ? 'Cancel it' : 'Cancel all',
+            text: `cancel all ${spec.name}s`,
+          },
+        ],
+      }),
+    ],
+    speech: `Cancel ${which}?`,
+    pin: true,
+  };
 }
 
 function cancelRecords(
@@ -433,6 +467,7 @@ function cancelRecords(
   spec: NounSpec,
   target: Target,
   cancelled: TimerRecord[],
+  ask: boolean,
 ): CommandResult {
   const running = ctx.services.timers.list().filter((record) => record.type === spec.type);
   if (running.length === 0) {
@@ -449,6 +484,7 @@ function cancelRecords(
       autoCloseMs: 2500,
     };
   }
+  if (ask && target.kind === 'all') return askToCancelAll(ctx, spec, running.length);
 
   const selected = selectRecords(running, target);
   if (selected.length === 0) {

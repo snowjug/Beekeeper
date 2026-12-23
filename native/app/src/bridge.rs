@@ -1,10 +1,10 @@
 //! The one command that the pages call: the channels of the app, each allowed only to the windows that may use it.
 
-use beekeeper_core::bar::{HideReason, accent_hex};
-use beekeeper_core::failure::failure_from_window;
+use beekeeper_core::bar::HideReason;
+use beekeeper_core::failure::{failure_from_window, log_scope};
 use beekeeper_core::{ipc as contract, settings};
 use serde_json::{Value, json};
-use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
+use tauri::{AppHandle, Manager, State, WebviewWindow};
 
 use crate::ask;
 use crate::desk::Desk;
@@ -16,15 +16,9 @@ pub fn bridge_ready(app: AppHandle, window: WebviewWindow) {
     shell::page_ready(&app, window.label());
 }
 
-fn app_info(window: &WebviewWindow, shell: &Shell) -> Value {
+fn app_info(window: &WebviewWindow) -> Value {
     let role = window.label();
-    let general = &shell.settings()["general"];
-    let theme = match general["theme"].as_str() {
-        Some("light") => "light",
-        Some("dark") => "dark",
-        _ if matches!(window.theme(), Ok(Theme::Dark)) => "dark",
-        _ => "light",
-    };
+    let look = shell::appearance(window.app_handle());
     let platform = match std::env::consts::OS {
         "windows" => "win32",
         "macos" => "darwin",
@@ -40,12 +34,9 @@ fn app_info(window: &WebviewWindow, shell: &Shell) -> Value {
         "isDev": cfg!(debug_assertions),
         "portable": false,
         "material": "none",
-        "theme": theme,
-        "accent": accent_hex(
-            general["accent"].as_str().unwrap_or_default(),
-            general["accentCustom"].as_str().unwrap_or_default(),
-        ),
-        "appearanceSeq": 1,
+        "theme": look["theme"],
+        "accent": look["accent"],
+        "appearanceSeq": look["seq"],
         "role": role,
         "osBuild": 0,
         "userDataPath": "",
@@ -77,15 +68,9 @@ fn log_from_page(role: &str, input: &Value) -> Result<(), String> {
     let (Some(level), Some(scope), Some(message)) = (level, scope, message) else {
         return Err("Invalid input for app:log".to_string());
     };
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_:".contains(c);
-    let scope = if scope.chars().all(plain) {
-        scope
-    } else {
-        "page"
-    };
     let line = failure_from_window(message)
         .unwrap_or_else(|| "a message of the page, not written".to_string());
-    eprintln!("[{role}:{scope}] {level}: {line}");
+    eprintln!("[{role}:{}] {level}: {line}", log_scope(scope));
     Ok(())
 }
 
@@ -125,7 +110,7 @@ pub fn ipc(
     allow(role, &channel)?;
     let input = input.unwrap_or(Value::Null);
     Ok(match channel.as_str() {
-        "app:info" => app_info(&window, &shell),
+        "app:info" => app_info(&window),
         "app:log" => {
             log_from_page(role, &input)?;
             Value::Null
@@ -156,6 +141,10 @@ pub fn ipc(
                 Some("blur") => HideReason::Blur,
                 _ => HideReason::Api,
             };
+            // Esc is the user's "stop": it ends whatever still runs for them.
+            if reason == HideReason::Escape {
+                app.state::<Desk>().stop();
+            }
             shell::hide(app.app_handle(), reason);
             Value::Null
         }

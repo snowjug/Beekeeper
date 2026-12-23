@@ -187,19 +187,26 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     let before = windows;
     /** A picture of the area, with the programs that are never touched blacked out while Guardian says so. */
     const grab = async (rect: PixelRect): Promise<Frame> => {
-      const picture = grabber.grab(rect);
-      const frame = { width: picture.width, height: picture.height, data: picture.bitmap };
-      if (!deps.cover()) return frame;
-      const after = await survey(wait);
-      if (!after) throw new CaptureNotChecked();
-      const parts = [
-        ...excludedParts(before, rect, excluded),
-        ...excludedParts(after, rect, excluded),
-      ];
-      before = after;
-      if (parts.length === 0) return frame;
-      const boxes = parts.map((part) => ({ ...part, x: part.x - rect.x, y: part.y - rect.y }));
-      return { ...frame, data: paintBoxes(frame.data, frame.width, frame.height, boxes) };
+      for (let look = 1; ; look += 1) {
+        const picture = grabber.grab(rect);
+        const frame = { width: picture.width, height: picture.height, data: picture.bitmap };
+        if (!deps.cover()) return frame;
+        const after = await visible();
+        // A walk that failed, or ended above the window that is scrolled, does not tell what this picture shows: it is
+        // thrown away and taken again, never checked by a later walk.
+        if (after && (look === LOOKS || after.some((each) => each.id === window.id))) {
+          const parts = [
+            ...excludedParts(before, rect, excluded),
+            ...excludedParts(after, rect, excluded),
+          ];
+          before = after;
+          if (parts.length === 0) return frame;
+          const boxes = parts.map((part) => ({ ...part, x: part.x - rect.x, y: part.y - rect.y }));
+          return { ...frame, data: paintBoxes(frame.data, frame.width, frame.height, boxes) };
+        }
+        if (look === LOOKS) throw new CaptureNotChecked();
+        await wait(LOOK_AGAIN_MS);
+      }
     };
     const isTarget = (other: ProbedWindow | null): other is ProbedWindow =>
       other !== null &&

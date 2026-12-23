@@ -68,6 +68,9 @@ fn searched(card: Value, say: String) -> Outcome {
 
 /// Opens the results, or shows what would have been searched and that the browser did not start.
 fn search_for(run: &Run, engine: &str, query: &str, url: &str, say: String) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     let card = search_card(run, engine, query, url, Some(query));
     if run.platform.open_url(url) {
         return searched(card, say);
@@ -103,6 +106,9 @@ pub(super) fn open_website(slots: &Value, run: &Run) -> Outcome {
     let url = slots["url"].as_str().unwrap_or_default();
     let host = slots["host"].as_str().unwrap_or_default();
     let web = url.starts_with("https://") || url.starts_with("http://");
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
     if !web || !run.platform.open_url(url) {
         return run.browser_failure();
     }
@@ -132,7 +138,7 @@ fn refusal(text: &str, run: &Run) -> Outcome {
     } else {
         (
             "That asks about your own PC",
-            "I did not send it to the web or to a model. Say “search everything for …” to look on this PC.",
+            "I did not send it to the web. Searching this PC is not in this version yet.",
         )
     };
     Outcome {
