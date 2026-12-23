@@ -92,6 +92,7 @@ impl Desk {
             slots: intent.map_or(Value::Null, |intent| intent.slots),
             context: outcome.context.clone().unwrap_or_default(),
             at: now,
+            ..Turn::default()
         });
         outcome
     }

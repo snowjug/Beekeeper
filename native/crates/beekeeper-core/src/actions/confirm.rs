@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::{Value, json};
 
-use super::{Machine, Run, TimerKind, notes, scheduled};
+use super::{Machine, Run, Ticket, TimerKind, notes, scheduled};
 use crate::commands::Context;
 use crate::processes::{RunningProcess, may_end};
 
@@ -109,8 +109,8 @@ struct Entry {
     id: String,
     expires: i64,
     pending: Pending,
-    /// It is being run: no stop or new question drops it until it is answered.
-    running: bool,
+    /// The ticket it is being run with: no stop or new question drops it until it is answered.
+    running: Option<Ticket>,
     /// The answer that the button got, and when.
     done: Option<(i64, Value)>,
 }
@@ -135,7 +135,7 @@ impl Confirmations {
             id,
             expires: now + TTL_MS,
             pending,
-            running: false,
+            running: None,
             done: None,
         });
     }
@@ -143,11 +143,11 @@ impl Confirmations {
     fn drop_stale(&mut self, now: i64) {
         self.entries.retain(|entry| match &entry.done {
             Some((at, _)) => now - at < KEPT_MS,
-            None => entry.running || now < entry.expires,
+            None => entry.running.is_some() || now < entry.expires,
         });
     }
 
-    fn take(&mut self, id: &str, now: i64) -> Found {
+    fn take(&mut self, id: &str, now: i64, ticket: &Ticket) -> Found {
         self.drop_stale(now);
         let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) else {
             return Found::Unknown;
@@ -155,27 +155,35 @@ impl Confirmations {
         if let Some((_, answer)) = &entry.done {
             return Found::Answered(answer.clone());
         }
-        if entry.running {
+        if entry.running.is_some() {
             return Found::Running;
         }
-        entry.running = true;
+        entry.running = Some(ticket.clone());
         Found::Run(entry.pending.clone())
     }
 
     fn answered(&mut self, id: &str, now: i64, answer: &Value) {
         if let Some(entry) = self.entries.iter_mut().find(|entry| entry.id == id) {
-            entry.running = false;
+            entry.running = None;
             entry.done = Some((now, answer.clone()));
         }
     }
 
-    /// Drops the question `id`, or all of them; how many that was. One that is being run is ended by its ticket.
+    /// Drops the question `id`, or all of them, and ends the run of one that is being run; how many that was.
     pub fn cancel(&mut self, id: Option<&str>) -> usize {
-        let before = self.entries.len();
+        let mut cancelled = 0;
         self.entries.retain(|entry| {
-            entry.done.is_some() || entry.running || id.is_some_and(|id| entry.id != id)
+            if entry.done.is_some() || id.is_some_and(|id| entry.id != id) {
+                return true;
+            }
+            cancelled += 1;
+            // What a running one has not done yet, it does not do.
+            entry.running.as_ref().is_some_and(|ticket| {
+                ticket.cancel();
+                true
+            })
         });
-        before - self.entries.len()
+        cancelled
     }
 }
 
@@ -192,7 +200,7 @@ pub fn confirm(id: &str, machine: &Machine) -> Value {
     let now = machine.now;
     let started = Instant::now();
     let pending = loop {
-        let found = lock().take(id, now);
+        let found = lock().take(id, now, machine.ticket);
         match found {
             Found::Unknown => return json!({ "status": "unknown" }),
             Found::Answered(answer) => return answer,

@@ -227,7 +227,15 @@ impl Run<'_> {
                 "danger": true,
             }),
         );
-        lock(self.confirms).ask(confirm_id, self.context.now, pending);
+        {
+            let mut confirms = lock(self.confirms);
+            // Esc, "stop" or a newer request may have ended this one while it ran: no question is left waiting then.
+            // Asked under the lock, so that a stop after it finds the question and drops it.
+            if self.ticket.ended() {
+                return Outcome::default();
+            }
+            confirms.ask(confirm_id, self.context.now, pending);
+        }
         Outcome {
             cards: vec![card],
             speech: Some(speech),
@@ -353,10 +361,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         slots: intent.map_or(Value::Null, |intent| intent.slots),
         context: outcome.context.clone().unwrap_or_default(),
         at: machine.now,
+        request: machine.ticket.number(),
     };
     let mut kept = lock(machine.turns);
     // In the order they were asked: a slow answer that ends after a later one does not become the latest.
-    let place = kept.partition_point(|earlier| earlier.at <= turn.at);
+    let place = kept.partition_point(|earlier| earlier.request <= turn.request);
     kept.insert(place, turn);
     let extra = kept.len().saturating_sub(MAX_TURNS);
     kept.drain(..extra);
