@@ -25,9 +25,14 @@ describe('youtube matching', () => {
     ['Hey Beekeeper, play Despacito on YouTube please', 'despacito'],
     ['open youtube and search for cats', 'cats'],
     ['go to youtube and play despacito', 'despacito'],
+    ['open chrome and search for cats on youtube', 'cats'],
   ])('"%s" searches YouTube for "%s"', (text, query) => {
     expect(slotsOf(youtubeCommand, text)).toEqual({ query });
     expect(scoreOf(youtubeCommand, text)).toBe(0.95);
+  });
+
+  it('opens a quoted title that looks like two sentences', () => {
+    expect(match(youtubeCommand, 'open youtube and play "Mr. Show"')).not.toBeNull();
   });
 
   it.each([
@@ -42,6 +47,7 @@ describe('youtube matching', () => {
     'watch tv',
     'open youtube and search for cats and email them to sam',
     'open youtube and play despacito. save it',
+    'open youtube and search cats then close chrome',
   ])('does not claim "%s"', (text) => {
     expect(match(youtubeCommand, text)).toBeNull();
   });
