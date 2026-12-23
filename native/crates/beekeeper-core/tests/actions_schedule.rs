@@ -118,7 +118,7 @@ fn timers_are_started_listed_and_cancelled() {
     assert_eq!(left.cards.len(), 2);
     assert_eq!(
         said(&left),
-        "You have 2 timers running. The next one has 3 minutes 59 seconds left."
+        "You have 2 timers running; the next has 3 minutes 59 seconds left."
     );
     let unknown = desk.say(NOW, "cancel the 30 second timer");
     assert_eq!(
@@ -161,17 +161,14 @@ fn alarms_are_set_in_the_users_time_and_cancelled_by_their_time() {
     assert_eq!(set.cards[0]["detail"], "In 20 hours 30 minutes");
     assert_eq!(set.auto_close_ms, Some(3500));
     let daily = desk.say(NOW, "wake me up at 6:30 every day");
-    assert_eq!(
-        daily.cards[0]["detail"],
-        "In 20 hours. Repeating alarms are not supported yet, so it rings once."
-    );
+    assert_eq!(daily.cards[0]["detail"], "In 20 hours. Once only.");
     let past = desk.say(NOW, "set an alarm for today at 9 am");
     assert_eq!(past.cards[0]["title"], "That time has already passed");
 
     let shown = desk.say(NOW, "show my alarms");
     assert_eq!(
         said(&shown),
-        "You have 2 alarms set. The next one is tomorrow at 6:30 AM."
+        "You have 2 alarms set; the next is tomorrow at 6:30 AM."
     );
     let gone = desk.say(NOW, "cancel the 7 am alarm");
     assert_eq!(gone.cards[0]["endsAt"], NOW + 20 * HOUR + HOUR / 2);
@@ -215,7 +212,7 @@ fn reminders_ask_for_what_is_missing() {
     let shown = desk.say(NOW, "show my reminders");
     assert_eq!(
         said(&shown),
-        "You have 4 reminders. The next one is at 10:35 AM: Stretch."
+        "You have 4 reminders; the next is at 10:35 AM: Stretch."
     );
     assert_eq!(shown.cards[1]["label"], "The meeting");
 }
@@ -232,7 +229,7 @@ fn notes_are_added_listed_searched_and_deleted() {
     assert_eq!(shown.cards[0]["kind"], "notes");
     assert_eq!(shown.cards[0]["total"], 2);
     assert_eq!(shown.cards[0]["copyText"], "- call John\n- buy milk");
-    assert_eq!(said(&shown), "You have 2 notes. The latest says: call John");
+    assert_eq!(said(&shown), "You have 2 notes; the latest says: call John");
     let found = desk.say(NOW, "search notes for milk");
     assert_eq!(found.cards[0]["title"], "Notes about \"milk\"");
     assert_eq!(said(&found), "I found 1 note about milk.");
