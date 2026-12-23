@@ -53,6 +53,18 @@ describe('the glow put aside for a picture of the screen', () => {
     expect(visible()).toBe(false);
   });
 
+  it('stays off until the last of two pictures that are taken at once is done', () => {
+    const { glow, visible } = setup();
+    glow.show(display);
+    glow.suspend();
+    glow.suspend();
+    glow.resume();
+    expect(visible()).toBe(false);
+
+    glow.resume();
+    expect(visible()).toBe(true);
+  });
+
   it('does not come back after it was taken away for good, as when the microphone is switched off', () => {
     const { glow, visible } = setup();
     glow.show(display);
