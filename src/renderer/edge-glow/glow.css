@@ -1,5 +1,6 @@
-/* Full-display border glow: a conic gradient that rotates behind a ring-shaped mask.
-   Only transform and opacity animate, and everything is paused + hidden while inactive. */
+/* The listening glow: one soft light round the screen that follows rounded corners. Each layer is a turning
+   gradient behind a static soft mask (drawn in main.ts for the screen's size), so no edge is hard. Only
+   transform and opacity animate, and everything is paused and hidden while inactive. */
 html,
 body {
   height: 100%;
@@ -27,48 +28,72 @@ body {
     visibility 0s;
 }
 
-.ring {
+.light {
   position: absolute;
   inset: 0;
   overflow: hidden;
-  padding: var(--ring, 5px);
-  -webkit-mask:
-    linear-gradient(#000 0 0) content-box,
-    linear-gradient(#000 0 0);
-  -webkit-mask-composite: xor;
-  mask:
-    linear-gradient(#000 0 0) content-box exclude,
-    linear-gradient(#000 0 0);
+  mask-repeat: no-repeat;
+  mask-size: 100% 100%;
 }
 
-.crisp {
-  --ring: 4px;
+.aura {
+  animation: breathe 3.4s ease-in-out infinite;
+  animation-play-state: paused;
 }
 
-.glow {
-  --ring: 28px;
-  filter: blur(22px) saturate(1.3);
-  opacity: 0.85;
+.shine {
+  opacity: 0.8;
 }
 
 .spin {
   position: absolute;
   left: 50%;
   top: 50%;
-  width: 300vmax;
-  height: 300vmax;
-  margin: -150vmax 0 0 -150vmax;
-  background: conic-gradient(from 0deg, #ffb300, #ff5a5f, #7c4dff, #00bcd4, #ffb300);
-  animation: flow 7s linear infinite;
+  /* The diagonal of the screen is at most 142% of its longer side. */
+  width: 150vmax;
+  height: 150vmax;
+  margin: -75vmax 0 0 -75vmax;
+  animation: flow 8s linear infinite;
   animation-play-state: paused;
   will-change: transform;
 }
 
+.aura .spin {
+  /* Amber only ever meets orange and pink: with green or cyan it would turn olive. */
+  background: conic-gradient(
+    #ffb300,
+    #ff6f3c,
+    #ff4f9a,
+    #9b5cff,
+    #4f7cff,
+    #00c2d8,
+    #4f7cff,
+    #9b5cff,
+    #ff4f9a,
+    #ff6f3c,
+    #ffb300
+  );
+}
+
+/* Two soft white sweeps that run round the edge faster than the colours. */
+.shine .spin {
+  background: conic-gradient(
+    transparent 0deg,
+    rgba(255, 255, 255, 0.85) 30deg,
+    transparent 70deg,
+    transparent 180deg,
+    rgba(255, 255, 255, 0.6) 210deg,
+    transparent 250deg
+  );
+  animation-duration: 3.6s;
+}
+
+.frame[data-active='true'] .aura,
 .frame[data-active='true'] .spin {
   animation-play-state: running;
 }
 
-html[data-theme='light'] .glow {
+html[data-theme='light'] .shine {
   opacity: 0.6;
 }
 
@@ -78,12 +103,23 @@ html[data-theme='light'] .glow {
   }
 }
 
-/* Reduced motion: keep a calm static border (fade only) instead of a flowing one. */
+@keyframes breathe {
+  0%,
+  100% {
+    opacity: 0.82;
+  }
+  50% {
+    opacity: 1;
+  }
+}
+
+/* Reduced motion: keep a calm still light (fade only). */
 @media (prefers-reduced-motion: reduce) {
-  .spin {
+  .spin,
+  .aura {
     animation: none;
   }
-  .glow {
+  .shine {
     display: none;
   }
 }
