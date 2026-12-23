@@ -27,6 +27,8 @@ struct Fake {
     cancel: Option<Arc<Mutex<Confirmations>>>,
     /// An app called "Browser" is installed too.
     browser_app: bool,
+    /// Two apps with names of five words are installed too.
+    long_named_apps: bool,
     /// Stops while a picture is saved, which then cannot be taken away.
     stuck: Option<Stops>,
 }
@@ -206,6 +208,10 @@ impl Platform for Fake {
         .to_vec();
         if self.browser_app {
             apps.push(shortcut("Browser"));
+        }
+        if self.long_named_apps {
+            apps.push(shortcut("Review Suite Dashboard Enterprise Alpha"));
+            apps.push(shortcut("Review Suite Dashboard Enterprise Beta"));
         }
         Ok(apps)
     }
@@ -851,6 +857,27 @@ fn an_app_is_opened_asked_about_or_not_found() {
             "open https://www.youtube.com/",
         ]
     );
+}
+
+#[test]
+fn an_offered_apps_button_still_means_it_after_other_requests_and_is_never_searched() {
+    let fake = Fake {
+        long_named_apps: true,
+        ..Fake::default()
+    };
+    let kept = Kept::default();
+    let asked = send(&fake, &kept, "open review suite", &json!({}));
+    let button = &asked["cards"][0]["actions"][0];
+    let text = button["text"].as_str().unwrap().to_string();
+    let name = button["label"].as_str().unwrap().replace("Open ", "");
+    send(&fake, &kept, "what time is it", &json!({}));
+    send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(*fake.log.borrow(), [format!("launch {name}.lnk")]);
+    // Long after its question, the button opens nothing and searches nothing.
+    kept.at.set(11 * 60_000);
+    let old = send_from(&fake, &kept, "chip", &text, &json!({}));
+    assert_eq!(old["cards"][0]["title"], "I can't find that app any more");
+    assert_eq!(fake.log.borrow().len(), 1);
 }
 
 #[test]

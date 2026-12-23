@@ -364,8 +364,11 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     let two = steps::search_and_step(text, intent.as_ref(), &context)
         .filter(|compound| compound.is_meant(&run));
     let before = machine.revisions();
+    // A button of a question that is gone ("open" and an app's key) is never searched for.
+    let expired = source == "chip" && intent.is_none() && text.starts_with("open ");
     let mut outcome = match &two {
         Some(compound) => steps::search_then_step(text, compound, &run),
+        None if expired => open::expired_choice(&run),
         None => answer(text, intent.as_ref(), &run),
     };
     // The turn is the step's: it may have asked a question, and what it did (a note) may be for this PC alone.
