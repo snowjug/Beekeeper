@@ -6,8 +6,10 @@ use std::fmt;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+use beekeeper_core::listener::{Engine, Recognizer as Recognize};
 use libloading::Library;
-use serde::Deserialize;
+
+pub use beekeeper_core::listener::{Heard, Word};
 
 /// The file of the library on this system.
 pub const LIBRARY_NAME: &str = if cfg!(windows) {
@@ -38,25 +40,6 @@ impl fmt::Display for VoskError {
 }
 
 impl std::error::Error for VoskError {}
-
-/// A word of a result, with how sure Vosk is of it (0 to 1) and when it was said (seconds from the start of the audio
-/// that the recogniser was given).
-#[derive(Debug, Clone, PartialEq, Deserialize)]
-pub struct Word {
-    pub word: String,
-    pub conf: f32,
-    pub start: f32,
-    pub end: f32,
-}
-
-/// What Vosk made of a stretch of audio.
-#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
-pub struct Heard {
-    #[serde(default)]
-    pub text: String,
-    #[serde(default, rename = "result")]
-    pub words: Vec<Word>,
-}
 
 struct Api {
     model_new: unsafe extern "C" fn(*const c_char) -> *mut c_void,
@@ -189,6 +172,25 @@ impl Drop for Recognizer {
     fn drop(&mut self) {
         // SAFETY: made by vosk_recognizer_new_grm, freed once.
         unsafe { (self.api.recognizer_free)(self.raw) };
+    }
+}
+
+impl Recognize for Recognizer {
+    fn accept(&mut self, samples: &[f32]) -> Option<Heard> {
+        Recognizer::accept(self, samples)
+    }
+
+    fn flush(&mut self) -> Heard {
+        Recognizer::flush(self)
+    }
+}
+
+impl Engine for Model {
+    type Session = Recognizer;
+    type Error = VoskError;
+
+    fn recognizer(&self, sample_rate: u32, grammar: &str) -> Result<Recognizer, VoskError> {
+        Model::recognizer(self, sample_rate, grammar)
     }
 }
 

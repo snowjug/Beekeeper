@@ -1,6 +1,8 @@
 //! The bar's place on the screen and its showing and hiding.
 
-use beekeeper_core::bar::{BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, sizes};
+use beekeeper_core::bar::{
+    BLUR_GRACE_MS, Bar, Rect, accent_hex, assistant_bounds, pick_screen, sizes,
+};
 
 fn screen() -> Rect {
     Rect {
@@ -73,13 +75,45 @@ fn a_loss_of_focus_hides_it_only_when_it_is_up_unpinned_and_not_just_shown() {
     assert!(bar.blur_hides(1_000 + BLUR_GRACE_MS));
     bar.set_pinned(true);
     assert!(!bar.blur_hides(5_000));
-    assert!(bar.hide());
-    assert!(!bar.hide());
+    assert!(bar.hide().is_some());
+    assert!(bar.hide().is_none());
     bar.show(9_000);
     assert!(
         bar.blur_hides(9_000 + BLUR_GRACE_MS),
         "a new showing is not pinned"
     );
+}
+
+#[test]
+fn the_fallback_of_a_hide_does_nothing_once_the_bar_was_shown_or_hidden_again() {
+    let mut bar = Bar::default();
+    bar.show(0);
+    let first = bar.hide().expect("it was up");
+    assert!(bar.still_hides(first));
+    bar.show(100);
+    assert!(!bar.still_hides(first));
+    let second = bar.hide().expect("it was up");
+    assert!(
+        !bar.still_hides(first),
+        "the newer leaving has its own time"
+    );
+    assert!(bar.still_hides(second));
+}
+
+#[test]
+fn a_pointer_between_screens_takes_the_nearest() {
+    let at = |x: f64| Rect {
+        x,
+        y: 0.0,
+        width: 100.0,
+        height: 100.0,
+    };
+    let screens = [at(0.0), at(200.0)];
+    assert_eq!(pick_screen(&screens, 250.0, 50.0), Some(1));
+    assert_eq!(pick_screen(&screens, 170.0, 50.0), Some(1));
+    assert_eq!(pick_screen(&screens, 130.0, 50.0), Some(0));
+    assert_eq!(pick_screen(&screens, 50.0, -40.0), Some(0));
+    assert_eq!(pick_screen(&[], 0.0, 0.0), None);
 }
 
 #[test]
