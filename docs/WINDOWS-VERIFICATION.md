@@ -953,7 +953,7 @@ studio`. The card "Which one did you mean?" lists every choice in full: the butt
 1. Turn the wake word on, leave the bar closed, and talk or play a video for 30 minutes without the phrase: the bar never opens. Say "hey bookkeeper" and "they be keeping it": it stays closed. Say "Hey Beekeeper" ten times: write down how many opened it.
 2. Wake it and say nothing: after a few seconds the bar closes by itself, with no card and no browser.
 3. Wake it and say something that is no command and asks nothing (`we went to the market`): a card shows the words that were heard, with a **Search** button. No browser opens by itself. With an AI model set up, `who wrote Hamlet` after the wake word is answered.
-4. With Notepad open, say `close this window` (it asks about unsaved text), `switch to chrome`, `pause` and `next song`: each does that and nothing else. With read-only mode on, `close this window` is refused.
+4. Play a playlist of two songs or more in Chrome, and open Notepad and type a few words. Click into Notepad, press the hotkey and say `close this window`: Notepad closes as its close button would (it asks about the words when Notepad is set to ask). Click into Chrome, open the bar again and say `pause` (the music stops), `play` (it goes on) and `next song` (the next one plays), opening the bar for each. Open Notepad again, click into Chrome and say `switch to notepad`: Notepad comes to the front and the bar goes away. With read-only mode on, `close this window` is refused.
 
 ## HiveLive
 
