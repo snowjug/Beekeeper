@@ -152,6 +152,12 @@ impl<E: Engine> WakeListener<E> {
         &self.phrase
     }
 
+    /// Forgets what was heard, when the microphone stops: what comes after is not one phrase with what came before.
+    pub fn reset(&mut self) {
+        self.gate.reset();
+        self.session = None;
+    }
+
     /// Takes a chunk of the microphone's audio, at `now` milliseconds of a clock that never goes back. True when the
     /// phrase woke Beekeeper.
     pub fn push(&mut self, chunk: &[f32], sample_rate: u32, now: u64) -> Result<bool, E::Error> {

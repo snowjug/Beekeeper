@@ -186,6 +186,18 @@ fn wakes_only_when_both_looks_agree_and_not_again_at_once() {
 }
 
 #[test]
+fn what_was_heard_before_the_microphone_stopped_is_forgotten() {
+    let fake = Fake::default();
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    assert!(listen(&mut listener, 2, 0).is_empty());
+    let opened = fake.0.borrow().opened.len();
+    listener.reset();
+    assert!(listen(&mut listener, 1, 1000).is_empty());
+    // A new recogniser: a "hey" from before cannot be joined to a "beekeeper" after.
+    assert_eq!(fake.0.borrow().opened.len(), opened + 1);
+}
+
+#[test]
 fn a_phrase_that_may_not_wake_is_not_listened_for() {
     assert!(WakeListener::new(Fake::default(), "stop it").is_none());
     assert_eq!(
