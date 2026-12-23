@@ -100,6 +100,10 @@ impl Platform for Fake {
             uptime_seconds: 3 * 86_400 + 4 * 3600 + 59,
         })
     }
+    fn set_dark_mode(&self, dark: Option<bool>) -> Result<bool, SystemError> {
+        self.note(format!("dark {dark:?}"));
+        Ok(dark.unwrap_or(true))
+    }
     fn lock(&self) -> Result<(), SystemError> {
         self.note("lock".into());
         Ok(())
@@ -633,6 +637,34 @@ fn a_search_and_a_step_are_both_done() {
         searched["cards"][1]["detail"],
         "I did not do \"email them to sam\". Ask for it on its own."
     );
+    // After a how-to, a step that deletes something kept here is neither done nor searched for.
+    let kept_out = send(
+        &fake,
+        &kept,
+        "search for how to sleep better and delete the reminder",
+        &json!({}),
+    );
+    assert_eq!(
+        fake.log.borrow()[2],
+        "open https://www.bing.com/search?q=how%20to%20sleep%20better"
+    );
+    assert_eq!(
+        kept_out["cards"][1]["detail"],
+        "I did not do \"delete the reminder\". Ask for it on its own."
+    );
+}
+
+#[test]
+fn dark_mode_is_set_and_toggled() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let light = send(&fake, &kept, "switch to light mode", &json!({}));
+    assert_eq!(light["speech"], "Light mode on.");
+    let toggled = send(&fake, &kept, "toggle dark mode", &json!({}));
+    assert_eq!(toggled["cards"][0]["title"], "Dark mode on");
+    let read_only = json!({ "guardian": { "readOnly": true } });
+    send(&fake, &kept, "dark mode", &read_only);
+    assert_eq!(*fake.log.borrow(), ["dark Some(false)", "dark None"]);
 }
 
 #[test]

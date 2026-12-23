@@ -89,16 +89,31 @@ pub(super) fn restore_case(raw: &str, phrase: &str) -> String {
     if utf16_len(&lower) != utf16_len(&flat) {
         return phrase.to_string();
     }
-    let Some(at) = lower.find(phrase) else {
-        return phrase.to_string();
+    let (at, length) = match lower.find(phrase) {
+        Some(at) => (at, utf16_len(phrase)),
+        // "youtube" is also how "you tube" is read (`normalize`): what was written is then two words.
+        None => match written_apart(&lower, phrase) {
+            Some((from, to)) => (from, utf16_len(&lower[from..to])),
+            None => return phrase.to_string(),
+        },
     };
     let start = utf16_len(&lower[..at]);
-    let units: Vec<u16> = flat
-        .encode_utf16()
-        .skip(start)
-        .take(utf16_len(phrase))
-        .collect();
+    let units: Vec<u16> = flat.encode_utf16().skip(start).take(length).collect();
     String::from_utf16_lossy(&units)
+}
+
+/// Where a phrase that says "youtube" was written, perhaps as "you tube".
+fn written_apart(lower: &str, phrase: &str) -> Option<(usize, usize)> {
+    if !phrase.contains("youtube") {
+        return None;
+    }
+    let pattern = phrase
+        .split("youtube")
+        .map(fancy_regex::escape)
+        .collect::<Vec<_>>()
+        .join("you ?tube");
+    let found = fancy_regex::Regex::new(&pattern).ok()?.find(lower).ok()??;
+    Some((found.start(), found.end()))
 }
 
 /// The context of the previous turn when `command` asked a question there (`awaiting` names it) and the answer is still

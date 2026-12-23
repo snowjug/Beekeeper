@@ -96,6 +96,13 @@ pub trait Platform {
         ))
     }
     fn lock(&self) -> Result<(), SystemError>;
+    /// Sets dark (`Some(true)`) or light colours, or toggles (`None`); true when they are dark now.
+    fn set_dark_mode(&self, _dark: Option<bool>) -> Result<bool, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "The theme can't be changed here yet.",
+        ))
+    }
     /// The programs that have windows (`windows.ps1`).
     fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
         Err(SystemError::new(
