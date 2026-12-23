@@ -437,12 +437,19 @@ const SAID_PAIRS = String.raw`(?:(?:music|videos|pictures)\/(?:videos|movies|mus
 const RELATIVE_PATH = String.raw`(?:\.{1,2}[\\/](?=[^\s\\/])|[\\/]${PROFILE}[\\/]|(?!${SAID_PAIRS})${PROFILE}(?:\\(?=[^\s\\])|\/(?=[^\s\\/])))`;
 /** Words that open or read what is named after them. */
 const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
-/** Words that read what a folder holds or ask for it, after which even a pair is its path ("what is in documents/photos"). */
-const READS = String.raw`open|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of`;
+/** Words that read what a folder holds or ask for it, after which even a pair is its path ("what is in documents/photos"; "open source desktop/mobile apps" is software). */
+const READS = String.raw`open(?!\s+source\b)|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+(?:at|in|inside|through)|search\s+(?:in|inside|through)|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of`;
 /** What changes, sends or runs a file. */
 const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt`;
-/** A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy from the tax documents/photos"), as a path with "\" is. */
-const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:(?:in|inside|from|into|to|of)\s+)?(?:(?:my|our)\s+${WORDS_BEFORE}|(?:(?:the|this|that|all|every)\s+)?(?:(?!(?:about|how|to|of|for|on|with|and|or|is|are|a|an|the|my|your|i|you)(?=\s))[\w'-]+\s+){0,3})(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?${PROFILE}[\\/](?=[^\s\\/])`;
+/** What is taken from or put into a folder: "the files", "all the photos", "it". */
+const FOLDER_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?|every\s+)?(?:(?:the|these|those|my|your|our)\s+)?(?:files?|photos?|pictures?|documents?|pdfs?|folders?|stuff|things)|all|everything|it|them|these|those)`;
+/** Words that begin another clause or action, or talk of the pair itself: none is in the phrase of a folder ("the difference between desktop/mobile", "how to organize music/videos"). */
+const ENDS_A_FOLDER = String.raw`(?:about|how|what|why|which|when|where|to|of|for|on|with|and|or|then|between|vs|versus|is|are|a|an|the|my|your|our|i|you|search|find|google)(?=\s)`;
+/**
+ * A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy the files out of the tax documents/photos"), as a path with "\" is. Each part is optional, and any
+ * number of the folder's own words may stand before it.
+ */
+const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:me\s+)?(?:${FOLDER_OBJECT}\s+(?:on\s+)?)?(?:(?:out\s+of|in|inside|from|into|to|of|within|onto)\s+)?(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${WORDS_BEFORE}|(?:(?:the|this|that|all|every)\s+(?:of\s+(?:the\s+)?)?)?(?:(?!${ENDS_A_FOLDER})(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*)(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|on|within)\s+)?)?['"]?${PROFILE}[\\/](?=[^\s\\/])`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
@@ -514,8 +521,13 @@ const MESSAGES = new RegExp(
 /** Words in a message that ask to do something with a file after all ("… read it", "show me that"): not a failure ("cannot read …"), a call ("open(…)") or a member ("res.send"). */
 const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
-/** A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and quoted path are the program's. */
-const CODE_LINE = String.raw`(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:|(?:assert|if|elif|while|return)\s+[\w.[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')`;
+/** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
+const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
+/**
+ * A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and quoted path are the program's: the whole line, so that words that run on
+ * after it are the user's.
+ */
+const CODE_LINE = String.raw`(?:(?:(?:async\s+)?for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:|(?:assert|if|elif|while|return)\s+[\w.[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*:|\s*,\s*(?:"[^"]*"|'[^']*'))?)${LINE_END}`;
 /**
  * Where a message names paths of its own beside its records: a traceback's later frames (and a quoted argument of the call on a frame's line, or its loop), PowerShell's source line and its
  * error's target, and MSBuild's project.
@@ -523,8 +535,8 @@ const CODE_LINE = String.raw`(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|
 const OWN_LINES = new RegExp(
   [
     String.raw`\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:${CODE_LINE}|(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*))?)?`,
-    // TypeScript's type of a module, by its path.
-    String.raw`\bimport\(\s*"[^"]*"\s*\)`,
+    // TypeScript's type of a module, by its path, quoted as the compiler writes a type ('typeof import("…")').
+    String.raw`(?<='(?:typeof\s+)?(?:[\w$.]+<(?:typeof\s+)?)*)import\(\s*"[^"]*"\s*\)`,
     String.raw`\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)`,
     String.raw`\bcategoryinfo\s*:\s*\w+:\s*\([a-z]:[\\/][^()]*?:\w+\)`,
     String.raw`\[[a-z]:[\\/][^\][]*?\.\w{0,4}proj\]`,
@@ -561,6 +573,28 @@ function onlyAsksAboutAnError(outside: string): boolean {
 
 /** A name that a message quotes ("reading 'open'", 'File "c:\…"'): it asks nothing. */
 const QUOTED_IN_MESSAGE = /(?<![a-z])'[^']*'(?![a-z])|"[^"]*"/g;
+/** The property that Node names in "(reading '…')": the program's word, whatever it says. */
+const READ_PROPERTY = /(?<=\(reading )'[^']*'(?=\))/g;
+
+/** The literals that a program quotes, as the records above pair them (Python's with its prefix). */
+const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'/g;
+/** A literal that starts with a rooted path holds the rest of it: only a further drive or server is not part of it. */
+const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
+const ANOTHER_ROOT = /\s(?:[a-z]:[\\/]|\\\\)/;
+const EACH_PATH = new RegExp(MY_PATHS, 'g');
+
+/**
+ * A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words before it that ran into the literal, as after a quote left open
+ * ('assert path == "x … what is in d:\…" …'): none of it is the program's then.
+ */
+const runsOn = (record: string): boolean =>
+  [...record.matchAll(LITERALS)].some(([literal]) => {
+    const inside = literal.slice(literal.search(/["']/) + 1, -1);
+    if (ROOTED.test(inside)) return ANOTHER_ROOT.test(inside);
+    return [...inside.matchAll(EACH_PATH)].some(
+      ({ index }) => index > 0 && !/["']/.test(inside[index - 1] ?? ''),
+    );
+  });
 
 /** A path that follows another in a location, after a space or a mark ("… and read documents\x"): a record names one, so words between two are the user's. */
 const SECOND_PATH = new RegExp(
@@ -586,6 +620,7 @@ function saysMoreThanOutput(message: string): boolean {
   const beside = withoutOwn(withoutOwn(message, OWN_LINES), DIAGNOSTIC_SPANS);
   const unquoted = beside.replace(QUOTED_IN_MESSAGE, ' ');
   return (
+    runsOn(message) ||
     MY_PATHS.test(beside) ||
     ASKS_IN_MESSAGE.test(unquoted) ||
     THEIRS_BESIDE.test(unquoted) ||
@@ -593,7 +628,7 @@ function saysMoreThanOutput(message: string): boolean {
     MY_PLACE.test(unquoted) ||
     MY_THING.test(unquoted) ||
     // What is quoted is said too, a path aside: 'summary of "the downloads folder"'.
-    [...message.matchAll(QUOTED_IN_MESSAGE)].some(
+    [...message.replace(READ_PROPERTY, ' ').matchAll(QUOTED_IN_MESSAGE)].some(
       ([quoted]) => !/[\\/]|[a-z]:/.test(quoted) && MY_THING.test(quoted),
     )
   );
@@ -603,7 +638,9 @@ function saysMoreThanOutput(message: string): boolean {
 function recordsOf(text: string): RegExpExecArray[] {
   return [
     ...[...text.matchAll(MESSAGES)].filter(([found]) => !saysMoreThanOutput(found)),
-    ...[...text.matchAll(DIAGNOSTIC_SPANS)].filter(([found]) => !namesASecondPath(found)),
+    ...[...text.matchAll(DIAGNOSTIC_SPANS)].filter(
+      ([found]) => !namesASecondPath(found) && !runsOn(found),
+    ),
   ];
 }
 
