@@ -9,7 +9,6 @@ import {
   sensitivePieces,
   translationMessages,
   wordsByLine,
-  wordsRead,
 } from '../../../../src/main/circle/translation';
 import { segmentsOf } from '../../../../src/renderer/circle/translate/segments';
 import {
@@ -217,15 +216,13 @@ describe('what is kept from the model', () => {
   );
 
   it('is the half that is left of a value when the overlay leaves out a line that was read too faintly', () => {
-    const read = wordsRead([[['Wint'], ['er2024!'], ['Open']]]);
+    const read = ['Wint', 'er2024!', 'Open'];
     expect([...sensitivePieces(['Wint', 'Open'], ['Winter2024!'], read)]).toEqual([0]);
   });
 
-  it('uses a word of the readings no more often than it is there (c-adv 001929 F2)', () => {
-    const readings = [[['a-', '1'], ['b'], ['Open']]];
-    const pieces = ['a- 1', 'b', 'Open'];
-    expect([...sensitivePieces(pieces, ['a-1-1-b'], wordsRead(readings))]).toEqual([]);
-    expect(wordsRead([[['7'], ['7']], [['7']]])).toEqual(['7', '7']);
+  it('uses a word of the reading no more often than it is there (c-adv 001929 F2)', () => {
+    const read = ['a-', '1', 'b', 'Open'];
+    expect([...sensitivePieces(['a- 1', 'b', 'Open'], ['a-1-1-b'], read)]).toEqual([]);
   });
 
   it.each([
@@ -272,10 +269,39 @@ describe('what is kept from the model', () => {
   });
 
   it('uses a word put together over the end of a line once, not its parts too (c-adv 020049 F3)', () => {
-    const read = wordsRead([[['This', 'word', 'is', 'test-'], ['go'], ['Open']]]);
+    const read = ['This', 'word', 'is', 'test-', 'go', 'Open'];
     const pieces = ['This word is testgo', 'Open'];
     expect([...sensitivePieces(pieces, ['test-test-go'], read)]).toEqual([]);
   });
+
+  it.each([
+    [
+      'and not take a word that another split would make it of (c-sec 030702 F1)',
+      'correct-horse',
+      ['See correct', 'Please save the xyhorse'],
+      [['See', 'correct'], ['Please', 'save', 'the', 'xyh-'], ['orse'], ['xy-', 'horse']],
+      [0, 1],
+    ],
+    [
+      'and keep them as the half of a short value (c-sec 030702 F2)',
+      'a-b',
+      ['Please save this amore', 'Say b-'],
+      [['Please', 'save', 'this', 'a-'], ['more'], ['Say', 'b-']],
+      [1],
+    ],
+    [
+      'and withhold it for a part that they hold',
+      'correct-horse',
+      ['Please save the correct', 'horse'],
+      [['Please', 'save', 'the', 'corr-'], ['ect'], ['horse']],
+      [0, 1],
+    ],
+  ])(
+    'takes the words that a word was put together from %s',
+    (_how, secret, pieces, lines, held) => {
+      expect([...sensitivePieces(pieces, [secret], lines.flat())].sort()).toEqual(held);
+    },
+  );
 
   property(
     'withholds every part of a value that a later reading shows broken, whatever stands at the break (VI-01)',
@@ -322,9 +348,24 @@ describe('what is kept from the model', () => {
       const parts = written.map((part) => random.pick([part, `Say ${part}`, `${part} now`]));
       const texts = [...parts, random.pick(['Open', 'Save', 'Help']), ...(own ? [own] : [])];
       if (random.chance()) texts.reverse();
+      // The lines that each text was read from: the overlay may have put a word of it together over the end of one.
+      const lines = new Map(texts.map((text) => [text, [text]]));
+      const cut = random.pick(texts);
+      const inside = [...cut.matchAll(/(?<=\p{L})(?=\p{Ll})/gu)].map((match) => match.index);
+      if (inside.length > 0 && random.chance(0.3)) {
+        const place = random.pick(inside);
+        lines.set(cut, [`${cut.slice(0, place)}-`, cut.slice(place)]);
+      }
+      // ...and a part broken at a line's end may be joined to what follows, and then that piece holds it no more.
+      const head = parts[0]!;
+      if (/\p{L}-$/u.test(head) && random.chance(0.5)) {
+        const glued = `${head.slice(0, -1)}more`;
+        texts[texts.indexOf(head)] = glued;
+        lines.set(glued, [head, 'more']);
+      }
       // The overlay makes no piece of a text without letters, but the reading has its words.
       const pieces = texts.filter((text) => /\p{L}/u.test(text));
-      const read = wordsRead([texts.map((text) => text.split(' '))]);
+      const read = texts.flatMap((text) => lines.get(text)!).flatMap((line) => line.split(' '));
       const held = sensitivePieces(pieces, [value], read);
       parts.forEach((part, index) => {
         // A part of marks alone (the value's own hyphen) holds nothing of it, and may be sent.

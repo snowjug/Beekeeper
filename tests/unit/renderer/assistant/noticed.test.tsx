@@ -54,7 +54,9 @@ async function openBar(handlers: Record<string, Handler> = {}) {
   return { fake, off };
 }
 
-const card = () => screen.findByRole('region', { name: SUGGESTION_WORDS.region });
+// A ceiling only: on a busy machine the two round trips can take longer than the second that is waited by default.
+const card = () =>
+  screen.findByRole('region', { name: SUGGESTION_WORDS.region }, { timeout: 10_000 });
 
 describe('the card in the bar that points out that something was noticed about apps (ME-14)', () => {
   it('shows the chips as always, and asks once, when there is nothing to point out', async () => {

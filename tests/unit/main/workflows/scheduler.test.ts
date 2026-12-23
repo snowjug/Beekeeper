@@ -808,6 +808,21 @@ describe('a change of the zone', () => {
     },
   );
 
+  it('keeps the day of a time when a whole day before it was skipped (c-adv 032255 F2)', () => {
+    // Apia skipped Friday 30 December 2011, so midnight of that day and of the Saturday are the one instant 10:00Z. In Pago Pago, that Saturday begins at 11:00Z of the 31st.
+    const { clock, scheduler, offers, state } = setup({
+      zone: 'Pacific/Apia',
+      start: at('2011-12-30T09:59:30Z'),
+      deps: { maxWaitMs: MINUTE },
+    });
+    scheduler.set([weekly('a', [6], '00:00')]);
+    state.zone = 'Pacific/Pago_Pago';
+    clock.advanceTo(at('2011-12-30T12:00:00Z'));
+    expect(offers).toEqual([]);
+    clock.advanceTo(at('2011-12-31T11:00:00Z'));
+    expect(offers.map((offer) => offer.at)).toEqual([at('2011-12-31T11:00:00Z')]);
+  });
+
   it('keeps the day that a change of the zone held a time for, at a wake and at every rearm() after it (c-adv 011118 F3)', () => {
     // Kiritimati is 25 hours ahead of Pago Pago: 08:00 on 11 June is 18:00Z of the 10th in the one, and 19:00Z of the 11th in the other.
     const { clock, scheduler, offers, state } = setup({

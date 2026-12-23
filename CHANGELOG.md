@@ -85,34 +85,37 @@ All notable changes to Beekeeper are documented here. The format follows
 - **A voice command for a workflow (Settings > Workflows, LE-06).** **Add a voice command…** on the row of a workflow gives it words of your own, such as `begin the morning routine`. Said or typed to the bar, they open
   the window of its steps, exactly as **Run** does, and only **Run workflow** in it starts it: the words run nothing by themselves. They are two words or more, not a command, a stop or a request to the memory of
   Beekeeper's own, and no other workflow's; they are read only when no command matches what was said, never from the text of a screen, and not while workflows are off. They are kept apart from the workflows, so
-  that a file that is brought in cannot give itself one, and are deleted with their workflow. A workflow whose values have no default is run from the settings. Unit-tested with fake windows, never heard or run on
-  Windows: see LE-06 in `docs/WINDOWS-VERIFICATION.md`.
+  that a file that is brought in cannot give itself one, and are deleted with their workflow. A workflow whose values have no default is run from the settings. The automated tests on Windows type such words into the bar;
+  it has not been heard spoken: see LE-06 in `docs/WINDOWS-VERIFICATION.md`.
 - **A workflow from your words (Settings > Workflows, LE-05).** Write what a new workflow should do, such as `open Notepad, then set the volume to 20`, and press **Draft it…**: a model turns it into steps, which you
   see, with what you wrote, in a window of Windows, with the values that it chose marked, and they are kept only if you say yes there. Nothing is run while it is drafted, and Esc or **Stop** ends the request. The
-  model is sent your words and the tools that a workflow can use, and nothing else of yours. Unit-tested with a fake model, never run with a real one or on Windows: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
+  model is sent your words and the tools that a workflow can use, and nothing else of yours. The automated tests on Windows draft one from a scripted model, never a real one: see LE-05 in `docs/WINDOWS-VERIFICATION.md`.
 - **Offer a workflow at its time (Settings > Workflows, LE-07).** Turn **Offer workflows when they are due** on and give a workflow a time on its row, every day or on some days: at that time a notification says that it is
   due, and a click on it opens the window of its steps, which is what runs it. Nothing runs by itself. A notice that is clicked an hour late, after you said or pressed stop, or after its time was changed or taken
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
-  from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
+  from you, or one that came from a file is not offered. The automated tests on Windows wait for a time, take its notice and click it; the notification of Windows itself has not been seen: see LE-07 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **Let Beekeeper work a workflow out (Settings > Workflows, LE-04, LE-09).** **Work it out…** on a workflow's row hands what it is for and its steps to the agent as a task, which finds another way where
   something has changed instead of repeating the steps; a window of Windows shows the whole task first, and Guardian asks as for any task. The words of the task (the name, what it is for and each step with what it
-  was given) go to the models that do a task, so with a model in the cloud they leave this PC. It needs the agent on and a model that can plan. Unit-tested with a fake
-  planner, never run on Windows: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
+  was given) go to the models that do a task, so with a model in the cloud they leave this PC. It needs the agent on and a model that can plan. The automated tests on Windows give a workflow to a scripted model;
+  no real model has worked one out there: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Show Beekeeper what to do (Settings > Workflows, LE-01, LE-02).** **Record what you do…** asks in a window of Windows what it may note, then watches which programs you open and how you change the volume, the
   brightness and dark mode until **Stop and review…** (10 minutes at most); the tray icon shows that it records. The steps that it noticed are shown in a window of Windows, and are kept as a workflow only if you
-  say yes there. It records no key, click, screen, file or title of a window. Unit-tested with fake windows and settings, never run on Windows: see LE-02 in `docs/WINDOWS-VERIFICATION.md`.
+  say yes there. It records no key, click, screen, file or title of a window. The automated tests on Windows see a program noticed as it opens, not a change of a setting nor a recording that is kept: see LE-02 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **Edit a workflow (Settings > Workflows, LE-11).** **Edit steps…** on a workflow's row shows its name, what it is for and its steps, which you can move, remove and give other values (an app, a level, a
   text), and a field for new steps in your words, which a model drafts as for a new workflow. **Save changes…** opens a window of Windows that shows every step as it will be, and only your yes there changes it.
-  Unit-tested with fake windows and a fake model, never run on Windows: see LE-11 in `docs/WINDOWS-VERIFICATION.md`.
+  The automated tests on Windows rename a workflow and remove a step, not move one nor add one from words: see LE-11 in `docs/WINDOWS-VERIFICATION.md`.
 - **Offer a workflow when something happens (Settings > Workflows, LE-08).** On a workflow's row press **Offer it when something happens…** and choose a new file in a folder, which you name in a window of
   Windows, or a program that opens a window, chosen from those that have one now. With **Offer workflows when they are due** on, a notice then says that it is offered, and a click on it opens the window of its
   steps, which is what runs it. Nothing runs by itself, nothing that happened (a file's name, a window's title) is given to the workflow, and a workflow is offered at most once in ten minutes for its trigger.
-  Unit-tested with fake windows and notices and the watch of a real folder, never run on Windows: see LE-08 in `docs/WINDOWS-VERIFICATION.md`.
+  The automated tests on Windows put a file in the folder of a trigger, take its notice and run the workflow; a program's window has set off no offer in the app there: see LE-08 in
+  `docs/WINDOWS-VERIFICATION.md`.
 - **A step that did not work is tried once more when that cannot do anything twice (LE-10).** In a run of a workflow, a step that sets the volume, the brightness or dark or light mode to a value, opens a page of Windows
   Settings or only looks something up is tried again after two seconds, and the answer says which steps worked on the second try. Anything else (an app, a site, a note, a timer) is not done again: the run stops and
   says which step, as before. Unit-tested with fakes, never run on Windows: see LE-10 in `docs/WINDOWS-VERIFICATION.md`.
 - **A step that keeps not working is pointed out (LE-16).** With the history of the runs on, a step that did not work in two of the newest five runs of a workflow as it is now is named on its row and beside it in
-  **Edit steps…**, where you can change or remove it. Nothing changes a workflow by itself. Never run on Windows.
+  **Edit steps…**, where you can change or remove it. Nothing changes a workflow by itself. The automated tests on Windows see it pointed out and remove it.
 
 - **The History of the bar as a timeline (ME-03, ME-09).** The saved requests are grouped by day (Today, Yesterday, the date) and, in a day, by conversation: requests with no more than half an hour between them, worked
   out when the list is drawn, from the whole list of 200, and not kept. The search (every word, in the request or the first line of its answer, in any case) is made on the page, marks the words that matched as plain text and
@@ -805,8 +808,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
   log hold it as they hold any change, and the emergency stop ends all of it, not only the change that is in flight (a stop, or a private session that begins, ends what is being put back, and the page says
   how many were put back before it; "forget that" said then is that stop, and forgets no memory; Esc or **Stop** on the Settings page ends it too). It is not done in a private session, while a task is under way (the
   changes of a run that goes on are not all there yet) or while Settings > Guardian puts a change back, and the row keeps it with the switch
-  of the workflows off. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. Unit-tested with a fake window, a fake
-  register and the real one with the real stop, never run on Windows: see LE-15 in `docs/WINDOWS-VERIFICATION.md`.
+  of the workflows off. The page names the workflow and nothing else, and a restart forgets the register, so the button is gone then and the page says nothing of it. The automated tests on Windows put back a
+  note that a run wrote, not a volume, a brightness or a timer: see LE-15 in `docs/WINDOWS-VERIFICATION.md`.
 
 ### Changed
 
@@ -871,6 +874,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **The microphone indicators stay true.** A dictation that ends while the assistant still listens no longer turns the tray's listening icon off; a screenshot or Circle to Search takes the glow off for the picture and puts it back; and a page of Beekeeper that stops working no longer leaves the icon and the glow on.
 - **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, dictation switched off, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, "no history", screenshots not saved by themselves, questions kept on this PC, the spending limit, the Guardian Bee and lower limits of a task stay as you set them.
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.
+- **Settings > Privacy lists a workflow file on a network share among what uses your network,** as PRIVACY.md does.
+- **A refused edit of a workflow keeps the focus in the editor,** so that Tab no longer goes on to **Delete all**, and a long program name of a trigger stays inside its card in a small window.
 - **A file of OneDrive that could not be looked at for a moment is not taken for a new one** when it can be again, and no workflow is offered for it; a new one that cannot be looked at yet is looked at again until it can be; a junction that cannot be looked at is not counted as a file either.
 - **Triggers are not watched while the file that keeps an emergency stop's hold cannot be read,** nor when the hold is read only while Beekeeper starts; and they are armed even when the file of the workflows was held only for the very first look at the start.
 - **Deleting a workflow no longer says that its trigger is gone while a copy of it that Beekeeper made when it last closed is still on the disk.**

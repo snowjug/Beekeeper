@@ -1186,6 +1186,51 @@ describe('a task the user changes while it runs', () => {
       expect(result).toMatchObject({ state: 'succeeded', answer: 'Left the volume.' });
     });
 
+    it('is read when the time runs out during the check, and the old draft does not end the task', async () => {
+      vi.useFakeTimers();
+      try {
+        const clock = { ms: 0 };
+        const inbox: string[] = [];
+        let turns = 0;
+        const model = {
+          async *run(_request: ChatRequest, signal: AbortSignal): AsyncGenerator<RunEvent> {
+            turns += 1;
+            if (turns === 1) {
+              yield call('calculate', { value: '1' });
+              yield done;
+              return;
+            }
+            if (turns === 2) {
+              yield text('Old request completed.');
+              yield done;
+              return;
+            }
+            // While the result is checked the user changes the request, and the time of the task runs out.
+            inbox.push('use three instead');
+            clock.ms = DEFAULT_BUDGET.maxMillis * 2;
+            await new Promise((_resolve, reject) =>
+              signal.addEventListener('abort', () => reject(new Error('aborted'))),
+            );
+          },
+        };
+        const { start } = setup([], undefined, undefined, {
+          model,
+          checked: new Set(['calculate']),
+        });
+        const pending = start(
+          {},
+          control({ elapsedMs: () => clock.ms, amendments: () => inbox.splice(0) }),
+        );
+        await vi.advanceTimersByTimeAsync(DEFAULT_BUDGET.maxMillis + 60_000);
+
+        const result = await pending;
+        expect(result.state).toBe('failed');
+        expect(result.answer).not.toContain('Old request completed');
+      } finally {
+        vi.useRealTimers();
+      }
+    });
+
     it('drops the check, and does not take its verdict, when the change comes while a step of the checker runs', async () => {
       const inbox: string[] = [];
       const { start, requests } = toBeChecked(

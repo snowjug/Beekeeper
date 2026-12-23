@@ -151,12 +151,8 @@ export class TriggerWatch {
       return;
     }
     this.folders.set(path, folder);
-    void this.listOf(path).then((listed) => {
-      // A look that a change asked for may have been done first, and it is the newer.
-      if (listed !== null && folder.known === null) {
-        folder.known = new Set([...listed.files, ...listed.unsure]);
-      }
-    });
+    // The first look, at what is there, takes its place in the queue of looks: a change that is heard meanwhile is looked at after it.
+    void this.compare(path, folder);
   }
 
   /** While a wanted folder is not watched, it is tried again after a while; once all are, nothing waits. */
