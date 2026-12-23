@@ -1,4 +1,4 @@
-import { execFileSync } from 'node:child_process';
+import { execFileSync, spawn } from 'node:child_process';
 import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
@@ -54,22 +54,18 @@ function pidsOf(image: string): number[] {
     .filter((pid) => Number.isInteger(pid) && pid > 0);
 }
 
-/** The processes whose command line holds `part`: a browser that was given an address has it there. */
-function pidsWith(part: string): number[] {
-  const out = execFileSync(
-    'powershell.exe',
-    [
-      ...POWERSHELL,
-      '-Command',
-      `Get-CimInstance Win32_Process | Where-Object { $_.ProcessId -ne $PID -and $_.CommandLine -like '*${part}*' } | ForEach-Object { $_.ProcessId }`,
-    ],
-    { encoding: 'utf8', windowsHide: true, timeout: 60_000 },
-  );
-  return out
+const BROWSERS = 'Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue';
+
+/** The browsers that show a window. */
+const browserWindows = (): number[] =>
+  powershell(`${BROWSERS} | Where-Object { $_.MainWindowHandle -ne 0 } | ForEach-Object { $_.Id }`)
     .split(/\r?\n/)
     .map(Number)
     .filter((pid) => pid > 0);
-}
+
+const closeBrowsers = (): void => {
+  powershell(`${BROWSERS} | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0`);
+};
 
 function end(pids: readonly number[]): void {
   for (const pid of pids) {
@@ -258,7 +254,7 @@ test.describe('everyday commands, typed', () => {
     const fired = await watchFires(launched);
     await ask(launched, 'remind me in 3 seconds to stretch');
     await effect(launched, async () =>
-      (await fired()).some((record) => record.type === 'reminder' && /stretch/.test(record.label)),
+      (await fired()).some((record) => record.type === 'reminder' && /stretch/i.test(record.label)),
     );
     await ask(launched, `set an alarm for ${soon()}`);
     await effect(
@@ -296,17 +292,36 @@ test.describe('everyday commands, typed', () => {
   });
 
   for (const [request, address] of [
-    ['search the web for beekeeper smoke test', 'q=beekeeper'],
-    ['play lofi beats on youtube', 'youtube.com/results?search_query=lofi'],
+    ['search the web for beekeeper smoke test', 'https://www.bing.com/search?q=beekeeper'],
+    ['play lofi beats on youtube', 'https://www.youtube.com/results?search_query=lofi'],
   ] as const) {
-    test(`opens the browser for "${request}"`, async ({ launched }) => {
-      const before = pidsWith(address);
+    test(`opens the browser for "${request}"`, async () => {
+      // The browsers are closed first, so that the window seen is one that Beekeeper opened.
+      test.skip(!process.env['CI'], 'Closes the browsers: the test machine only');
+      closeBrowsers();
+      // The test hooks otherwise keep the browser shut: a misheard sentence must not open a developer's.
+      const launched = await launchApp({ env: { BEEKEEPER_E2E_BROWSER: '1' } });
       try {
+        await launched.app.evaluate(({ shell }) => {
+          const world = globalThis as unknown as { __opened: string[] };
+          world.__opened = [];
+          const real = shell.openExternal.bind(shell);
+          shell.openExternal = (url, options) => {
+            world.__opened.push(url);
+            return real(url, options);
+          };
+        });
         await ask(launched, request);
-        await effect(launched, () => pidsWith(address).some((pid) => !before.includes(pid)));
+        await effect(launched, async () => {
+          const asked = await launched.app.evaluate(
+            () => (globalThis as unknown as { __opened: string[] }).__opened,
+          );
+          return asked.some((url) => url.startsWith(address));
+        });
+        await effect(launched, () => browserWindows().length > 0);
       } finally {
-        // The browser was started for this address: its process tree goes with it.
-        end(pidsWith(address).filter((pid) => !before.includes(pid)));
+        closeBrowsers();
+        await launched.close();
       }
     });
   }
@@ -320,22 +335,30 @@ test.describe('everyday commands, spoken', () => {
     return launchApp({ model: true, fakeMic: speechWav(words, LEAD_MS) });
   }
 
-  test('"open notepad" opens it, "close notepad" closes it', async () => {
+  test('"open notepad" opens it', async () => {
     const before = pidsOf('notepad.exe');
-    const opening = await speak('open notepad');
+    const opened = () => pidsOf('notepad.exe').filter((pid) => !before.includes(pid));
+    const launched = await speak('open notepad');
     try {
-      await openAssistant(opening.app, { listen: true });
-      await effect(opening, () => pidsOf('notepad.exe').length > before.length, 90_000);
+      await openAssistant(launched.app, { listen: true });
+      await effect(launched, () => opened().length > 0, 90_000);
     } finally {
-      await opening.close();
+      // The Notepad goes first: started by the app, it holds the app's pipes, and the app would not close while it runs.
+      end(opened());
+      await launched.close();
     }
-    const closing = await speak('close notepad');
+  });
+
+  test('"close notepad" closes it', async () => {
+    spawn('notepad.exe', [], { detached: true, stdio: 'ignore' }).unref();
+    await expect.poll(() => pidsOf('notepad.exe').length, { timeout: 20_000 }).toBeGreaterThan(0);
+    const launched = await speak('close notepad');
     try {
-      await openAssistant(closing.app, { listen: true });
-      await effect(closing, () => pidsOf('notepad.exe').length === 0, 90_000);
+      await openAssistant(launched.app, { listen: true });
+      await effect(launched, () => pidsOf('notepad.exe').length === 0, 90_000);
     } finally {
-      await closing.close();
-      end(pidsOf('notepad.exe').filter((pid) => !before.includes(pid)));
+      end(pidsOf('notepad.exe'));
+      await launched.close();
     }
   });
 

@@ -182,6 +182,13 @@ export const APP_ALIASES: readonly AppAlias[] = [
     place: true,
   },
   { display: 'Desktop', phrases: ['desktop', 'desktop folder'], names: ['desktop'], place: true },
+  { display: 'Music', phrases: ['music', 'music folder'], names: ['music folder'], place: true },
+  {
+    display: 'Videos',
+    phrases: ['videos', 'videos folder', 'video folder'],
+    names: ['videos folder'],
+    place: true,
+  },
   {
     display: 'This PC',
     phrases: ['this pc', 'my pc', 'computer', 'my computer', 'this computer'],
