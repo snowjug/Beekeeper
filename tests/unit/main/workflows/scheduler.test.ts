@@ -823,6 +823,23 @@ describe('a change of the zone', () => {
     expect(offers.map((offer) => offer.at)).toEqual([at('2011-12-31T11:00:00Z')]);
   });
 
+  it.each([daily('a', '00:00'), weekly('a', [5], '00:00'), weekly('a', [5, 6], '00:00')])(
+    'takes a time that a skipped day shares with the next one for the earlier of them that is chosen, for a $kind time (c-cor 050411 F1)',
+    (schedule) => {
+      const { clock, scheduler, offers, state } = setup({
+        zone: 'Pacific/Apia',
+        start: at('2011-12-30T09:59:30Z'),
+        deps: { maxWaitMs: MINUTE },
+      });
+      scheduler.set([schedule]);
+      state.zone = 'Pacific/Pago_Pago';
+      clock.advanceTo(at('2011-12-30T10:59:00Z'));
+      expect(offers).toEqual([]);
+      clock.advanceTo(at('2011-12-30T11:00:00Z'));
+      expect(offers.map((offer) => offer.at)).toEqual([at('2011-12-30T11:00:00Z')]);
+    },
+  );
+
   it('keeps the day that a change of the zone held a time for, at a wake and at every rearm() after it (c-adv 011118 F3)', () => {
     // Kiritimati is 25 hours ahead of Pago Pago: 08:00 on 11 June is 18:00Z of the 10th in the one, and 19:00Z of the 11th in the other.
     const { clock, scheduler, offers, state } = setup({

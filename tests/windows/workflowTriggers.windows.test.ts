@@ -2,13 +2,13 @@
  * The triggers of the workflows (LE-08) on a real Windows: what the app's watch of them says, on its real folder ports and window probe, of a new file in a folder of the temporary folder and of a window that a
  * program opens (a throw-away form of Windows PowerShell). Switched on by `npm run verify:windows`.
  */
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { createTriggerPorts } from '@main/system/triggerPorts';
-import { TriggerWatch } from '@main/workflows/triggerWatch';
+import { FOLDER_CHECK_MS, TriggerWatch } from '@main/workflows/triggerWatch';
 import { silentLogger } from '@shared/logger';
 import { createRealProbe } from './support/probe';
 import { startThrowawayWindow, type ThrowawayWindow } from './support/throwawayWindow';
@@ -28,13 +28,13 @@ describe.skipIf(!enabled)('the triggers of the workflows, on real Windows', () =
     }
   });
 
-  function watching() {
+  function watching(checkMs = FOLDER_CHECK_MS) {
     const ports = createTriggerPorts(createRealProbe().probe);
     const told: string[] = [];
     let looks = 0;
     const watch = new TriggerWatch({
       now: () => Date.now(),
-      setTimer: (run, ms) => setTimeout(run, ms),
+      setTimer: (run, ms) => setTimeout(run, ms === FOLDER_CHECK_MS ? checkMs : ms),
       clearTimer: (handle) => clearTimeout(handle as NodeJS.Timeout),
       ...ports,
       windows: async (programs) => {
@@ -60,6 +60,23 @@ describe.skipIf(!enabled)('the triggers of the workflows, on real Windows', () =
     writeFileSync(join(folder, 'there.txt'), 'changed');
     await sleep(3_000);
     expect(told).toEqual([]);
+    writeFileSync(join(folder, 'report.pdf'), 'new');
+    await vi.waitFor(() => expect(told).toEqual(['wf-folder']), { timeout: 20_000 });
+    expect([...watch.unwatched()]).toEqual([]);
+  });
+
+  it('[LE-08] watches the folder at the path once the watched one was renamed and another made in its place', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'beekeeper-verify-trigger-'));
+    roots.push(root);
+    const folder = join(root, 'in');
+    mkdirSync(folder);
+    const { watch, told } = watching(1_000);
+    watch.set([['wf-folder', { kind: 'folder', folder }]], true);
+    await sleep(1_000);
+    renameSync(folder, join(root, 'moved'));
+    mkdirSync(folder);
+    // The folder at the path is asked about, and the new one is watched.
+    await sleep(3_000);
     writeFileSync(join(folder, 'report.pdf'), 'new');
     await vi.waitFor(() => expect(told).toEqual(['wf-folder']), { timeout: 20_000 });
     expect([...watch.unwatched()]).toEqual([]);

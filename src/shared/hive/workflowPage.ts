@@ -163,7 +163,7 @@ export interface HistoryRunItem {
   readonly stepCount: number;
 }
 
-/** The step of a workflow that did not work most often in the runs that are kept (the report of LE-16): a place and counts, never what the step does. */
+/** The step of a workflow that did not work most often in the kept runs of it as it is now (the report of LE-16): a place and counts, never what the step does. */
 export interface HistoryTrouble {
   /** The id of the workflow, for the key of a list. */
   readonly id: string;

@@ -33,14 +33,31 @@ function world() {
   };
   const told = { changed: 0, timedOut: 0 };
   const logger = createFakeLogger();
+  /** What was read of the PC, and the reads that wait until they are let go. */
+  const reads: string[] = [];
+  const held = new Map<string, Promise<void>>();
+  const hold = (port: string): (() => void) => {
+    let release = (): void => undefined;
+    held.set(port, new Promise<void>((resolve) => (release = resolve)));
+    return () => {
+      held.delete(port);
+      release();
+    };
+  };
+  const read = async <T>(port: string, value: () => T): Promise<T> => {
+    reads.push(port);
+    await held.get(port);
+    return value();
+  };
   const recorder = new WorkflowRecorder({
     ports: {
       windows: () =>
-        pc.fails
-          ? Promise.reject(new Error('no windows'))
-          : Promise.resolve(pc.windows && [...pc.windows]),
-      putAway: () => Promise.resolve(pc.away && [...pc.away]),
-      settings: () => Promise.resolve(pc.settings),
+        read('windows', () => {
+          if (pc.fails) throw new Error('no windows');
+          return pc.windows && [...pc.windows];
+        }),
+      putAway: () => read('putAway', () => pc.away && [...pc.away]),
+      settings: () => read('settings', () => pc.settings),
       appName: (program) => Promise.resolve(pc.apps.get(program) ?? null),
     },
     now: () => now,
@@ -72,7 +89,7 @@ function world() {
     const done = await recorder.finish();
     return (done?.calls ?? []).map((call) => [call.tool, JSON.parse(call.arguments) as unknown]);
   };
-  return { recorder, pc, pass, open, steps, told, timers, logger };
+  return { recorder, pc, pass, open, steps, told, timers, logger, reads, hold };
 }
 
 describe('a recording', () => {
@@ -208,6 +225,34 @@ describe('a recording', () => {
     await w.pass(RECORDING_LIMITS.lookMs);
     await w.recorder.start();
     expect(w.recorder.view()).toMatchObject({ state: 'recording', apps: 0 });
+  });
+
+  it.each(['windows', 'putAway'])(
+    'reads nothing more of the PC once it was thrown away while it read %s at its beginning',
+    async (port) => {
+      const w = world();
+      const release = w.hold(port);
+      const began = w.recorder.start();
+      await flush();
+      const readSoFar = [...w.reads];
+      w.recorder.discard();
+      release();
+      await expect(began).resolves.toBe(false);
+      expect(w.reads).toEqual(readSoFar);
+    },
+  );
+
+  it('reads no setting once it was thrown away during the last look at its end', async () => {
+    const w = world();
+    await w.recorder.start();
+    const release = w.hold('windows');
+    const ended = w.recorder.finish();
+    await flush();
+    const readSoFar = [...w.reads];
+    w.recorder.discard();
+    release();
+    await expect(ended).resolves.toBeNull();
+    expect(w.reads).toEqual(readSoFar);
   });
 
   it('notes no more programs than it may', async () => {

@@ -442,11 +442,10 @@ export class WorkflowService {
         schedulable: workflow !== undefined && mayBeOffered(workflow),
       };
     });
-    const names = new Map(base.workflows.map((one) => [one.id, one.name]));
     return {
       ...base,
       workflows,
-      history: this.historyPage(history, names),
+      history: this.historyPage(history, base.workflows),
       confirming: this.deps.confirmer.busy,
       drafting: this.drafting !== null,
       puttingBack: this.puttingBack(),
@@ -459,7 +458,9 @@ export class WorkflowService {
    * What the page is told of the history: the newest runs (`HISTORY_PAGE_RUNS`), each with the name that its workflow has now or none (the workflow is not in the list), and for each workflow of the
    * list the step that did not work most often. A record holds no text, so there is none here but the names of the workflows, which are the user's own and are shown as data.
    */
-  private historyPage(history: HistoryView, names: ReadonlyMap<string, string>): HistoryPage {
+  private historyPage(history: HistoryView, listed: WorkflowStoreView['workflows']): HistoryPage {
+    const names = new Map(listed.map((one) => [one.id, one.name]));
+    const digests = new Map(listed.map((one) => [one.id, one.digest]));
     const runs = history.runs.slice(0, HISTORY_PAGE_RUNS).map((run): HistoryRunItem => ({
       id: run.id,
       name: names.get(run.workflowId) ?? null,
@@ -475,7 +476,11 @@ export class WorkflowService {
       dropped: history.dropped,
       total: history.runs.length,
       runs,
-      trouble: troubleOf(reportOf(history.runs), names),
+      // Steps are told by their places, so only of the workflow as it is: before a change they were other steps.
+      trouble: troubleOf(
+        reportOf(history.runs.filter((run) => digests.get(run.workflowId) === run.digest)),
+        names,
+      ),
       stamp: stampOf(history),
     };
   }

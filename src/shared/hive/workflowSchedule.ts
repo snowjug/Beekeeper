@@ -313,16 +313,29 @@ function msOfDay(time: string): number {
 
 /**
  * The instant at which the clock of the zone `to` shows the time of day `time` (`HH:MM`) of the day that the clock of the zone `from` showed at `at`, or null when a zone is not one that the language knows. It is
- * the time that was asked for, and not what the old clock showed at `at`: a time that a clock skips is due at the jump, as a later time.
+ * the time that was asked for, and not what the old clock showed at `at`: a time that a clock skips is due at the jump, as a later time. `days` are the weekdays (0 for Sunday) of a weekly time, null for every day.
  */
-export function atTimeOnThatDay(at: number, time: string, from: string, to: string): number | null {
+export function atTimeOnThatDay(
+  at: number,
+  time: string,
+  from: string,
+  to: string,
+  days: readonly number[] | null = null,
+): number | null {
   const left = clockOf(from);
   const right = clockOf(to);
   if (left === null || right === null) return null;
   const timeOfDay = msOfDay(time);
   let date = Math.floor(wallAt(left, at) / DAY) * DAY;
-  // A time that is not due on its own date was skipped at the end of the day before, and is that day's.
-  if (instantAtWall(left, date + timeOfDay) !== at) date -= DAY;
+  const dueOn = (day: number): boolean => instantAtWall(left, day + timeOfDay) === at;
+  // A time that is not due on its own date was skipped at the end of the day before, and is that day's. One that a whole skipped day shares with the date after it
+  // is the earlier one's when that day is chosen.
+  if (
+    !dueOn(date) ||
+    (dueOn(date - DAY) && (days?.includes(new Date(date - DAY).getUTCDay()) ?? true))
+  ) {
+    date -= DAY;
+  }
   return instantAtWall(right, date + timeOfDay);
 }
 
