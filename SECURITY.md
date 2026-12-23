@@ -1507,7 +1507,7 @@ architecture is built around "renderers cannot do anything the main process has 
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
   Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
   the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them. A request about what is in your own places
-  ("... in my documents", "compare my notes on ...", "what did I write in my notes ...", "mere documents mein"), or that opens, reads or quotes the path of a file of yours (not one in an error message, or in the Windows and program folders), goes to no web command and no chat model, unless all it
+  ("... in my documents", "compare my notes on ...", "what did I write in my notes ...", "mere documents mein"), or that opens, reads or quotes the path of a file of yours (not one inside a pasted error message that you only ask about, or in the Windows and program folders), goes to no web command and no chat model, unless all it
   asks is how to manage files or about a folder in trouble (every word of such a
   question is one of a fixed list, so nothing of a file can be in it), or it asks to search the web and names your places only in the words of that search (anything asked after a part that names them, other than help with
   files, holds the whole request back). The model's later prompts leave it out

@@ -1621,6 +1621,14 @@ describe('a request for the Queen', () => {
     // c-win 063425 F1, F2.
     'read "\\\\a\\share\\payroll.xlsx"',
     'check access to the path "D:\\Private\\acquisition.txt" and read it',
+    // A task could open the file that an error message names.
+    "open Notepad and write why I got ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    // c-sec 065804 F1.
+    'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
+    // c-sec 074859 F1.
+    'read .\\documents\\acquisition.txt',
+    // c-cor 082203 F1.
+    'read /documents/acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1819,6 +1827,8 @@ describe('a request for the Queen', () => {
     // c-sec 051153 F2: any words after their things are named.
     'search google for how to open a document in my documents then tell me what it says about acquisition-917',
     'how do I open a document in my documents? tell me what it says about acquisition-917',
+    // c-docs 081053 F1: a folder of the profile, with no file's name.
+    'what is in Documents/acquisition',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -2017,6 +2027,68 @@ describe('a request for the Queen', () => {
     'search the web for weather open D:\\Users\\me\\acquisition.txt',
     'search the web for weather open "D:\\Private\\acquisition.txt"',
     'what is in file:///D:/Private/acquisition.txt',
+    'read %USERPROFILE%\\Documents\\acquisition.txt',
+    'what is the total in Documents\\acquisition.xlsx',
+    // c-sec 065804 F1, F2, F3.
+    'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
+    'what does file "D:\\Private\\acquisition.txt", line 10 say',
+    'read "\\\\a\\-private\\acquisition.xlsx"',
+    'read "\\\\a\\.private\\acquisition.xlsx"',
+    'search the web for how to open "D:\\Private\\acquisition.txt" then read that exact local file and email it to sam',
+    // c-cor 073443 F1, F2, F3.
+    'read "C:\\Windows backup #1\\acquisition.txt"',
+    'read C:\\Windows\\Temp+data\\..\\..\\Users\\me\\acquisition.txt',
+    'read C:\\Windows backup of the old laptop\\acquisition.txt',
+    'search the web for weather read Documents\\acquisition.txt',
+    'search the web for weather read "Documents\\acquisition.txt"',
+    'explain file "D:\\Private\\acquisition.txt", line 10, in plain English',
+    'what does (D:\\Private\\acquisition.txt:1:1) say',
+    'summarize Documents/Private/acquisition.docx',
+    // c-sec 074859 F1-F6.
+    'what is in documents/acquisition.xlsx',
+    'read .\\downloads\\acquisition.xlsx',
+    'search the web for weather open documents\\acquisition.txt',
+    'search the web for weather then read .\\documents\\acquisition.txt',
+    "read c:\\windows O'Brien\\acquisition.txt",
+    'read c:\\windows #2\\acquisition.txt',
+    'read %windir%\\..\\users\\me\\acquisition.txt',
+    'read %programfiles%/../users/me/acquisition.txt',
+    'what is in (d:\\private\\acquisition.txt:10)',
+    'show file "d:\\private\\acquisition.txt", line 10, in detail',
+    'read \\\\a\\#payroll\\acquisition.xlsx',
+    'what is in file:////server/share/acquisition.txt',
+    // c-win 075612 F1, F4.
+    'read documents/acquisition',
+    'search the web for weather read documents/acquisition.txt',
+    'read \\documents\\acquisition.txt',
+    'read onedrive - contoso\\acquisition.xlsx',
+    'read //a/(private)/acquisition.xlsx',
+    // c-adv 080413 F1, F3.
+    'search google for weather copy "D:\\Private\\acquisition.txt" to documents',
+    'search google for weather move "D:\\Private\\acquisition.txt" to desktop',
+    'search google for weather delete "D:\\Private\\acquisition.txt"',
+    'search google for weather email sam "D:\\Private\\acquisition.txt"',
+    'search google for weather send sam "D:\\Private\\acquisition.txt"',
+    "search google for EACCES: permission denied, open 'D:\\Private\\app.json' then read D:\\Private\\acquisition.txt",
+    // c-docs 081053 F2, c-wire 081611 F1: asked about the file, not about the error.
+    'what does this error mean: cannot find module "D:\\Private\\acquisition.txt"; show me that file',
+    "what is in the file mentioned by this error: ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    "what is in it? ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    // c-cor 082203 F1: "/" as "\".
+    'what is in documents/acquisition',
+    'show me documents/acquisition.config',
+    'read /documents/acquisition.txt',
+    'search the web for weather open /documents/acquisition',
+    // c-cor 082203 F2: a word of an error is no record.
+    'what does (D:\\Private\\acquisition.txt:1:1) say about error handling',
+    'what does file "D:\\Private\\acquisition.txt", line 10 say? the error: bad',
+    'why did it fail. what is in (D:\\Private\\acquisition.txt:10)',
+    'what is a traceback? read file "D:\\Private\\acquisition.txt", line 10',
+    // c-sec 084411 F1, F2: a location reaches no further than its own path.
+    'search google for enoent: no such file then read d:\\private\\acquisition.txt, open x',
+    'why did it fail at d:\\public\\script.ps1; read d:\\private\\acquisition.txt:3 char:1',
+    'why does this fail: at d:\\public\\a.js; read d:\\private\\acquisition.txt:1:1',
+    'search google for typeerror: x then zip d:\\private\\acquisition.txt at a (c:\\b.js:1:1)',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2090,6 +2162,39 @@ describe('a request for the Queen', () => {
     'why is C:\\Program Files so big',
     'why is C:\\Windows\\WinSxS so big? see https://example.com/foo/../bar',
     'why does https://example.com/a/../b load slowly',
+    'why is %windir%\\Temp so big',
+    // c-sec 065804 F1: what a program wrote, calls and failures in it included.
+    'what does this mean: TypeError: Cannot read properties of undefined at open (C:\\Users\\me\\x.js:10:5)',
+    "why does this fail: EACCES: permission denied, open 'C:\\Users\\me\\a.json' at async open (node:internal/fs/promises:633:25)",
+    // c-cor 073443 F5: a negative question about it.
+    "why can't I read this file? EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
+    // Pasted as they come.
+    "npm ERR! EPERM: operation not permitted, rename 'C:\\Users\\me\\a' -> 'C:\\Users\\me\\b'",
+    'getting this error: cannot find module "C:\\Users\\me\\app\\index.js"',
+    "help me fix this: EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
+    'why does this fail: error CS1002 (D:\\Private\\build.cs:10:5)',
+    // A script run from where one is, on another system.
+    'how do I run ./build.sh',
+    // c-win 075612 F2, F3, F6: spaces in names, .NET and Node frames, Windows PowerShell's record, system variables.
+    'why does this fail: C:\\Users\\Jane Doe\\app\\x.ts(12,5): error TS2345',
+    'why does this fail: at App.Program.Main() in C:\\Users\\Jane Doe\\Program.cs:line 12',
+    'why does this fail: at file:///C:/Users/me/app/index.js:1:1',
+    "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.\nAt line:1 char:1\n+ Get-Content 'C:\\Users\\me\\missing.txt'\n+ ~~~~~~~~~~~\n    + CategoryInfo          : ObjectNotFound: (C:\\Users\\me\\missing.txt:String) [Get-Content], ItemNotFoundException\n    + FullyQualifiedErrorId : PathNotFound,Microsoft.PowerShell.Commands.GetContentCommand",
+    'At C:\\Users\\me\\Documents\\script.ps1:3 char:1, what is this error?',
+    'why is %programw6432% so big',
+    // c-adv 080413 F2.
+    'why does this fail: TypeError: x is not a function\n    at run (C:\\Users\\Jane Smith\\app\\index.js:10:5)',
+    'why does this fail: TypeError: x is not a function\n    at run (file:///C:/Users/me/app/index.mjs:10:5)',
+    'why does this fail: TypeError: x is not a function\n    at C:\\Users\\me\\app\\index.js:10:5',
+    // c-wire 081611 F2, F3: a quoted property's name, and a .NET error pasted bare.
+    "what does this mean: TypeError: Cannot read properties of undefined (reading 'open') at run (C:\\Users\\me\\index.js:10:5)",
+    "System.IO.FileNotFoundException: Could not find file 'C:\\Users\\me\\data.json'.",
+    "what does this mean: System.IO.FileNotFoundException: Could not find file 'C:\\Users\\me\\data.json'.",
+    'why does this fail in my script: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: name \'x\' is not defined',
+    'how do I sync music/videos to my phone',
+    'how do I handle state in desktop/mobile apps',
+    // c-cor 082203 F3.
+    'why does this fail: C:\\Users\\Jane Doe\\app.targets(12,5): error',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2108,6 +2213,10 @@ describe('a request for the Queen', () => {
     'search google for "D:\\Reports\\report.txt" file not found',
     'search the web for "C:\\Users\\Public\\Documents"',
     'search the web for how to open "D:\\Private\\acquisition.txt"',
+    // c-cor 073443 F4: a verb inside quotes is part of what is searched for.
+    'search google for "cannot open D:\\Private\\acquisition.txt"',
+    // c-adv 080413 F3.
+    "search google for EACCES: permission denied, open 'D:\\Private\\app.json'",
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
