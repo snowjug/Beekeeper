@@ -776,6 +776,21 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
   });
 
+  it('holds back what is left of a short value whose number the overlay leaves out (c-adv 001929 F1)', async () => {
+    let shown = page(textAt(10, 100, 'Password: A-7'));
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(lineAt(300, [10, 'A-'], [250, '7'], [600, 'Open']));
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual(['A-', 'Open']);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: true,
+      held: 1,
+    });
+    expect(asked.mock.calls[0]?.[0]).toEqual(['Open']);
+  });
+
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(
       rows('this is the password:', 'Remember me', 'Winter2024!'),
