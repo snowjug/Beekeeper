@@ -1,5 +1,5 @@
-//! The listening glow: a see-through window over the pointer's screen that clicks pass through, showing the app's
-//! edge-glow page (the same as the Electron app's). Showing it never takes the keyboard: the bar hides when it loses it.
+//! The listening glow: a see-through window over the bar's screen (the pointer's while the bar is away) that clicks
+//! pass through, showing the app's edge-glow page. Showing it never takes the keyboard: the bar hides when it loses it.
 
 use std::sync::{Mutex, PoisonError};
 use std::time::Duration;
@@ -57,7 +57,7 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
     system::prepare(&window)
 }
 
-/// Turns the glow on over the screen that the pointer is on, or off.
+/// Turns the glow on over the bar's screen (the pointer's while the bar is away), or off.
 pub fn set(app: &AppHandle, active: bool) {
     let Some(window) = app.get_webview_window(GLOW) else {
         return;
