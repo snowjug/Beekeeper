@@ -17,6 +17,10 @@ mod linux;
 mod macos;
 #[cfg(windows)]
 mod windows;
+#[cfg(windows)]
+mod windows_scroll;
+#[cfg(all(unix, not(target_os = "macos")))]
+mod x11_scroll;
 
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, OnceLock, PoisonError};
@@ -28,6 +32,8 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::service::ScrollSystem;
+use beekeeper_core::scroll::stitch::Frame;
 
 pub use clipboard::copy_text;
 pub use process::stopping;
@@ -40,6 +46,13 @@ use linux as os;
 use macos as os;
 #[cfg(windows)]
 use windows as os;
+
+/// A frame of the screen as a PNG picture.
+pub fn picture_of(frame: &Frame) -> Result<Picture, SystemError> {
+    let width = u32::try_from(frame.width).map_err(|_| screen::not_captured())?;
+    let height = u32::try_from(frame.height).map_err(|_| screen::not_captured())?;
+    screen::from_bgrx(width, height, &frame.data)
+}
 
 /// How long a list of apps serves before it is read again, and how soon one that came short is.
 const APPS_KEPT: Duration = Duration::from_secs(600);
@@ -78,6 +91,8 @@ pub(crate) struct Front {
 type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 /// The app's preview of a picture that was taken and saved at the path.
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
+/// The app's notification, with a title and a body.
+type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -85,7 +100,10 @@ pub struct SystemPlatform {
     /// Pictures/Beekeeper.
     pictures: Option<PathBuf>,
     aside: OnceLock<StepAside>,
+    /// One picture at a time: the windows are back only when the last one that asked for them gone is done.
+    capturing: Mutex<()>,
     preview: OnceLock<Preview>,
+    notice: OnceLock<Notice>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -96,7 +114,9 @@ impl SystemPlatform {
             data_dir,
             pictures,
             aside: OnceLock::new(),
+            capturing: Mutex::default(),
             preview: OnceLock::new(),
+            notice: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -113,6 +133,16 @@ impl SystemPlatform {
     /// Set once, by the app that shows a preview.
     pub fn preview_with(&self, preview: impl Fn(&Picture, &str) + Send + Sync + 'static) {
         let _ = self.preview.set(Box::new(preview));
+    }
+
+    /// Set once, by the app that shows notifications.
+    pub fn notify_with(&self, notify: impl Fn(&str, &str) + Send + Sync + 'static) {
+        let _ = self.notice.set(Box::new(notify));
+    }
+
+    /// The system as a scroll capture uses it, where it can be done.
+    pub fn scroll_system(&self) -> Result<Box<dyn ScrollSystem>, SystemError> {
+        os::scroll_system()
     }
 
     /// Opens the folder of the pictures, made if it is not there yet.
@@ -245,6 +275,10 @@ impl Platform for SystemPlatform {
     }
 
     fn capture_screen(&self) -> Result<Picture, SystemError> {
+        let _capturing = self
+            .capturing
+            .lock()
+            .unwrap_or_else(PoisonError::into_inner);
         let back = self.aside.get().map(|aside| aside());
         let picture = os::capture();
         if let Some(back) = back {
@@ -300,6 +334,12 @@ impl Platform for SystemPlatform {
     fn preview_picture(&self, picture: &Picture, path: &str) {
         if let Some(preview) = self.preview.get() {
             preview(picture, path);
+        }
+    }
+
+    fn notify(&self, title: &str, body: &str) {
+        if let Some(notify) = self.notice.get() {
+            notify(title, body);
         }
     }
 

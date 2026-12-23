@@ -6,12 +6,13 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::service::ScrollSystem;
 use x11rb::connection::Connection;
 use x11rb::protocol::randr::ConnectionExt as _;
 use x11rb::protocol::xproto::{ConnectionExt as _, ImageFormat, ImageOrder};
 
 use crate::process::{run, start};
-use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported};
+use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported, x11_scroll};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -27,6 +28,10 @@ pub(crate) fn open_file(path: &Path) -> bool {
 /// Shows the folder of the file: there is no common way to mark the file in it.
 pub(crate) fn reveal(path: &Path) -> bool {
     path.parent().is_some_and(open_file)
+}
+
+pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
+    Ok(Box::new(x11_scroll::Desktop::new()?))
 }
 
 /// The screen under the pointer, read from the X server.
@@ -136,7 +141,7 @@ fn window_list() -> Result<Vec<parse::WmWindow>, SystemError> {
 }
 
 /// The file of the program, else its (shortened) name.
-fn program_name(pid: u32) -> Option<String> {
+pub(crate) fn program_name(pid: u32) -> Option<String> {
     let exe = std::fs::read_link(format!("/proc/{pid}/exe")).ok();
     exe.and_then(|path| {
         // An updated program's old file is "(deleted)".

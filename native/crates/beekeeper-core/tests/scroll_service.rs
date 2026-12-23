@@ -1,0 +1,185 @@
+//! A whole scroll capture on a fake desktop: the window of the picture and no other, never one that is off limits, and
+//! the user's keys stop it.
+
+use beekeeper_core::scroll::engine::{Area, Point};
+use beekeeper_core::scroll::service::{Outcome, Screen, ScrollSystem, Target, capture, under};
+use beekeeper_core::scroll::stitch::Frame;
+use beekeeper_core::scroll::target::ScreenWindow;
+use serde_json::json;
+
+const WIDTH: usize = 240;
+const VIEW: usize = 300;
+const ROWS: usize = 1200;
+
+fn mix(value: u32) -> u8 {
+    let mut mixed = (value ^ (value >> 16)).wrapping_mul(0x45d_9f3b);
+    mixed = (mixed ^ (mixed >> 16)).wrapping_mul(0x45d_9f3b);
+    ((mixed ^ (mixed >> 16)) >> 24) as u8
+}
+
+fn page_rows() -> Vec<u8> {
+    let mut data = vec![255; ROWS * WIDTH * 4];
+    for y in 0..ROWS {
+        for x in 0..WIDTH {
+            let grey = mix((y as u32) * 4096 + (x as u32 >> 3) + 1);
+            data[(y * WIDTH + x) * 4..][..3].fill(grey);
+        }
+    }
+    data
+}
+
+struct Desk {
+    page: Vec<u8>,
+    at: usize,
+    cursor: Point,
+    app: &'static str,
+    /// A key is pressed from this turn of the wheel on.
+    key_after: Option<usize>,
+    turns: usize,
+    activated: usize,
+}
+
+impl Desk {
+    fn new() -> Self {
+        Desk {
+            page: page_rows(),
+            at: 0,
+            cursor: Point { x: 900, y: 900 },
+            app: "notepad",
+            key_after: None,
+            turns: 0,
+            activated: 0,
+        }
+    }
+
+    fn window(&self) -> ScreenWindow {
+        ScreenWindow {
+            id: 7,
+            pid: 70,
+            app: self.app.to_string(),
+            title: "Notes".to_string(),
+            bounds: Area {
+                x: 10,
+                y: 20,
+                width: WIDTH as i32,
+                height: VIEW as i32,
+            },
+            own: false,
+            click_through: false,
+            topmost: false,
+            shell: false,
+        }
+    }
+}
+
+impl ScrollSystem for Desk {
+    fn screen(&mut self) -> Result<Screen, String> {
+        Ok(Screen {
+            work: Area {
+                x: 0,
+                y: 0,
+                width: 1024,
+                height: 768,
+            },
+            windows: vec![self.window()],
+            front: Some(7),
+        })
+    }
+
+    fn activate(&mut self, _: u64) -> bool {
+        self.activated += 1;
+        true
+    }
+
+    fn grab(&mut self, area: Area) -> Result<Frame, String> {
+        assert_eq!((area.width, area.height), (WIDTH as i32, VIEW as i32));
+        Ok(Frame {
+            width: WIDTH,
+            height: VIEW,
+            data: self.page[self.at * WIDTH * 4..(self.at + VIEW) * WIDTH * 4].to_vec(),
+        })
+    }
+
+    fn cursor(&mut self) -> Option<Point> {
+        Some(self.cursor)
+    }
+
+    fn move_cursor(&mut self, point: Point) {
+        self.cursor = point;
+    }
+
+    fn pressed(&mut self) -> bool {
+        self.key_after.is_some_and(|after| self.turns >= after)
+    }
+
+    fn wheel(&mut self, notches: f64) -> bool {
+        self.turns += 1;
+        let by = (notches * 60.0).round() as i64;
+        self.at = (self.at as i64 - by).clamp(0, (ROWS - VIEW) as i64) as usize;
+        true
+    }
+
+    fn sleep(&mut self, _: u64) {}
+}
+
+fn target() -> Target {
+    Target {
+        id: 7,
+        pid: 70,
+        app: "notepad".to_string(),
+    }
+}
+
+#[test]
+fn the_window_of_the_picture_is_scrolled_whole() {
+    let mut desk = Desk::new();
+    let screen = desk.screen().unwrap();
+    assert_eq!(under(&screen), Some(target()));
+    let outcome = capture(&mut desk, &target(), &json!({}), 1.0, &|| false);
+    let Outcome::Picture { frame, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert_eq!(frame.height, ROWS);
+    assert!(frame.data == desk.page);
+    assert_eq!((desk.activated, desk.cursor), (1, Point { x: 900, y: 900 }));
+}
+
+#[test]
+fn another_window_or_a_secret_is_not_scrolled() {
+    let gone = Target { id: 8, ..target() };
+    let mut desk = Desk::new();
+    let outcome = capture(&mut desk, &gone, &json!({}), 1.0, &|| false);
+    assert!(matches!(outcome, Outcome::Nothing), "{outcome:?}");
+
+    let mut desk = Desk::new();
+    desk.app = "KeePass";
+    let secret = Target {
+        app: "KeePass".to_string(),
+        ..target()
+    };
+    let outcome = capture(&mut desk, &secret, &json!({}), 1.0, &|| false);
+    assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
+    assert_eq!((desk.activated, desk.turns), (0, 0));
+
+    let mut desk = Desk::new();
+    let covered = json!({ "guardian": { "coverInCaptures": true } });
+    let outcome = capture(&mut desk, &target(), &covered, 1.0, &|| false);
+    assert!(matches!(outcome, Outcome::NotAllowed), "{outcome:?}");
+}
+
+#[test]
+fn a_key_or_stop_ends_it() {
+    let mut desk = Desk::new();
+    desk.key_after = Some(2);
+    let outcome = capture(&mut desk, &target(), &json!({}), 1.0, &|| false);
+    let Outcome::Picture { frame, .. } = outcome else {
+        panic!("{outcome:?}");
+    };
+    assert!(frame.height < ROWS);
+    assert_eq!(desk.turns, 2);
+
+    let mut desk = Desk::new();
+    let outcome = capture(&mut desk, &target(), &json!({}), 1.0, &|| true);
+    assert!(matches!(outcome, Outcome::Stopped), "{outcome:?}");
+    assert_eq!(desk.turns, 0);
+}

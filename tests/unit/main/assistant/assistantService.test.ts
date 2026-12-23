@@ -1242,6 +1242,76 @@ describe('AI fallback streaming', () => {
   });
 });
 
+describe('a search that goes on to a second step', () => {
+  const discord = {
+    findApps: () =>
+      Promise.resolve([
+        {
+          app: {
+            name: 'Discord',
+            key: 'discord',
+            kind: 'shortcut' as const,
+            target: 'discord.lnk',
+          },
+          score: 1,
+        },
+      ]),
+  };
+
+  it.each([
+    ['search for cats and close discord', 'https://www.bing.com/search?q=cats', 'system.closeApp'],
+    [
+      'google cats and set a five minute timer',
+      'https://www.google.com/search?q=cats',
+      'timers.startTimer',
+    ],
+    [
+      'open google and search for cats and close discord',
+      'https://www.google.com/search?q=cats',
+      'system.closeApp',
+    ],
+    [
+      'search youtube for cats then close discord',
+      'https://www.youtube.com/results?search_query=cats',
+      'system.closeApp',
+    ],
+  ])('does both of "%s", typed or spoken', async (words, url, effect) => {
+    for (const source of ['text', 'voice'] as const) {
+      const { service, services, effects, historyAdd } = setup({ system: discord });
+      const result = await service.submit(words, source);
+      expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(url);
+      expect(effects).toContain(effect);
+      expect(result.cards[0]).toMatchObject({ kind: 'search', query: 'cats' });
+      expect(result.cards.length).toBeGreaterThan(1);
+      expect(historyAdd).toHaveBeenCalledTimes(1);
+    }
+  });
+
+  it.each([
+    ['search for hotels and read reviews', 'hotels%20and%20read%20reviews'],
+    // No app of that name is installed.
+    ['search for how to prepare and kill stress', 'how%20to%20prepare%20and%20kill%20stress'],
+  ])('keeps "%s" one search when the rest is no command', async (words, query) => {
+    const { service, services } = setup();
+    await service.submit(words, 'text');
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      `https://www.bing.com/search?q=${query}`,
+    );
+  });
+
+  it('searches its own words, and says what was not done, when no one can do the rest', async () => {
+    const { service, services } = setup();
+    const result = await service.submit(
+      'open google and search for cats and email them to sam',
+      'text',
+    );
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=cats',
+    );
+    expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
+  });
+});
+
 describe('the phrase of a workflow (LE-06)', () => {
   const PHRASE = 'begin the morning routine';
   const CARD: CommandResult = {
@@ -1398,6 +1468,15 @@ describe('a request for the Queen', () => {
     expect(result.cards).toEqual([taskCardOf(VIEW)]);
     expect(effects).toEqual([]);
     expect(service.getTurns()).toMatchObject([{ text: 'open Notepad then Word', commandId: null }]);
+  });
+
+  it('leaves a search that goes on to the Queen when she takes it', async () => {
+    const { port, start, takes } = queen();
+    takes.mockImplementation((asked) => wantsAction(asked));
+    const { service, services } = setup({ queen: port });
+    await service.submit('open google and search for cats and close discord', 'text');
+    expect(start).toHaveBeenCalledWith('open google and search for cats and close discord');
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
   });
 
   it('keeps the command when it is sure of what was said, "then" in it or not, and when she is not there to take the request', async () => {
@@ -1662,6 +1741,9 @@ describe('a request for the Queen', () => {
     'copy \\secrets to a note',
     'copy C:\\ProgramData\\Beekeeper\\notes.json to a note',
     'read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    // c-sec 195530.
+    'read \\x41',
+    'open youtube and play cats and share my documents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2332,6 +2414,38 @@ describe('a request for the Queen', () => {
     // c-sec 185331 F2.
     'open google and search for cats and share my documents',
     'open youtube and search for cats and share my notes',
+    // c-sec 195530: escape-like names, a request joined onto a quoted path, and every way of asking a search or a video to go on to their things.
+    'read \\x41',
+    'read \\u2026',
+    'explain \\d in regex and then read \\x41',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and email my documents to Sam'",
+    'open youtube and play cats and share my documents',
+    'open youtube and watch cats and share my documents',
+    'open youtube and put on jazz and share my documents',
+    'go to youtube and play cats and share my notes',
+    'open chrome and play cats on youtube and share my documents',
+    'youtube for cats and share my documents',
+    'watch cat videos and email my documents to Sam',
+    // c-cor 195553: how-questions, content without an extension, and a lookup after a browser search.
+    'how do I read the file at \\secrets',
+    'how do I read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    "what's the total in C:\\ProgramData\\Acme\\payroll",
+    'how many lines in \\secrets',
+    'open google and search for cats. share my documents',
+    'open google and lookup cats and share my documents',
+    // c-win 203937: a file after a pattern question, names that start with a quote or a space, and content with no extension.
+    'explain \\d in regex and also read \\x41',
+    'explain \\d in regex and please read c:\\x41',
+    'explain \\d in regex and now read c:\\n',
+    "read \\'payroll.txt",
+    'read \\ payroll.txt',
+    "what's the total in c:\\windows\\system32\\config\\sam",
+    'which lines are in c:\\windows\\system32\\drivers\\etc\\hosts',
+    "what's the total in \\id_rsa",
+    'which numbers are in c:payroll',
+    // c-cor 211010: a pattern question that goes on to a file.
+    'explain \\d in regex and list \\x41',
+    'what is in \\x41 about regex',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2495,6 +2609,8 @@ describe('a request for the Queen', () => {
     // c-adv 183227 F5: a pattern's escapes among words.
     'explain \\d in a regular expression',
     'explain \\s and \\w in regex',
+    'explain \\d, \\s and \\w in regex',
+    'explain \\d+',
     // c-adv 183227 F3, c-win 182721 F3: a path's last name that says "my".
     "why does this fail: ENOENT: no such file or directory, scandir 'C:\\work\\backup my notes'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026'",
@@ -2503,6 +2619,8 @@ describe('a request for the Queen', () => {
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',
     'how do I save a file to C:\\Program Files without admin rights',
+    "what's the total in the budget",
+    'explain / in linux paths',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

@@ -17,6 +17,8 @@ const NOW: i64 = 1_781_519_400_000;
 struct Web {
     asked: RefCell<Vec<String>>,
     offline: bool,
+    /// Tomorrow comes without its values.
+    gap: bool,
 }
 
 fn forecast() -> Value {
@@ -60,6 +62,11 @@ impl Platform for Web {
             "https://get.geojs.io/v1/ip/geo.json" => json!({
                 "city": "Pune", "country": "India", "latitude": "18.52", "longitude": "73.86"
             }),
+            _ if self.gap => {
+                let mut reply = forecast();
+                reply["daily"]["temperature_2m_max"][1] = Value::Null;
+                reply
+            }
             _ => forecast(),
         })
     }
@@ -162,6 +169,19 @@ fn where_this_pc_is_asked_once_and_the_answer_is_kept() {
     let asked = web.asked.borrow().len();
     ask(&web, &cache, json!({ "day": 0, "question": "general" }));
     assert_eq!(web.asked.borrow().len(), asked);
+}
+
+#[test]
+fn a_day_without_values_is_not_another_days() {
+    let web = Web {
+        gap: true,
+        ..Web::default()
+    };
+    let cache = Mutex::new(WeatherCache::default());
+    let tomorrow = ask(&web, &cache, json!({ "day": 1, "question": "general" }));
+    assert_ne!(tomorrow.cards[0]["kind"], "weather", "{:?}", tomorrow.cards);
+    let after = ask(&web, &cache, json!({ "day": 2, "question": "general" }));
+    assert_eq!(after.context.unwrap()["focusDate"], "2026-06-17");
 }
 
 #[test]

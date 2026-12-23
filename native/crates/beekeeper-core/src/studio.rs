@@ -7,6 +7,72 @@ use crate::actions::{Picture, Platform, SystemError};
 
 const PNG_START: &[u8] = b"\x89PNG\r\n\x1a\n";
 
+/// What "New capture" took.
+#[derive(Debug)]
+pub struct Capture {
+    pub picture: Picture,
+    /// Its file, when the settings say to save it.
+    pub saved: Option<String>,
+    /// Saving it failed.
+    pub unsaved: bool,
+}
+
+#[derive(Debug)]
+pub enum Taken {
+    Picture(Capture),
+    /// Ended meanwhile: nothing of it was kept.
+    Ended,
+    /// Ended meanwhile, but its file could not be taken away again.
+    LeftBehind(String),
+}
+
+/// "New capture": a picture of the screen under the pointer, saved when the settings say so (`capture.autoSave`).
+/// `ended` says that Esc, "stop", the Studio's closing or a newer capture ended it.
+pub fn new_capture(
+    settings: &Value,
+    platform: &dyn Platform,
+    stem: &str,
+    read_only: &dyn Fn() -> bool,
+    ended: &dyn Fn() -> bool,
+) -> Result<Taken, String> {
+    let read_only_refusal = || "Read-only mode is on".to_string();
+    if read_only() {
+        return Err(read_only_refusal());
+    }
+    // As for the command: covering sensitive programs is not ported yet.
+    if settings["guardian"]["coverInCaptures"] == true {
+        return Err("Sensitive programs cannot be covered yet".to_string());
+    }
+    let picture = platform.capture_screen().map_err(|error| error.message)?;
+    // Ended or read-only while the screen was taken: nothing is written.
+    if ended() {
+        return Ok(Taken::Ended);
+    }
+    if read_only() {
+        return Err(read_only_refusal());
+    }
+    let capture = &settings["capture"];
+    // Without a preview, a picture that is neither saved nor copied would be lost.
+    let save = capture["autoSave"] != false
+        || (capture["openStudio"] == false && capture["autoCopy"] != true);
+    let (saved, unsaved) = match save.then(|| platform.save_picture(stem, &picture.png)) {
+        None => (None, false),
+        Some(Ok(path)) => (Some(path), false),
+        Some(Err(_)) => (None, true),
+    };
+    if ended() {
+        return Ok(match saved {
+            Some(path) if platform.remove_picture(&path).is_err() => Taken::LeftBehind(path),
+            _ => Taken::Ended,
+        });
+    }
+    Ok(Taken::Picture(Capture {
+        picture,
+        saved,
+        unsaved,
+    }))
+}
+
 /// The picture that is open in Capture Studio.
 #[derive(Debug, Clone)]
 pub struct Session {

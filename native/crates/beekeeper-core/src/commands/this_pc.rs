@@ -323,6 +323,10 @@ patterns! {
     AFTER_WEB = r"\s*[,;()]\s*|\s+[&+/–—-]+(?=\s)|\s+(?:and(?:\/or)?|then|also|plus|next|finally|as\s+well\s+as|along\s+with|together\s+with|in\s+addition\s+to|besides|additionally|moreover|furthermore|meanwhile|after|afterwards|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|mail|message|share|forward|attach|upload|post|give|save|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|your|this|that|these|those|all|a|an|some|me|us|them|him|her|it)\b)";
     MY_THING = concat!(r"\b", my_object!(), r"\b");
     SEARCHED_FOR = r"^(?:\s+(?:for|about))?\s+";
+    // A search in a browser that is opened first ("open google and search for …"): what is asked after it is read as
+    // after "search google for".
+    SEARCH_IN_BROWSER = r"^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(?:google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|youtube|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(?=(?:search|google|look\s+up|find)\s)";
+    SEARCH_VERB = r"^(?:search|google|look\s+up|find)(?:\s+(?:for|about))?\s+";
 }
 
 /// What is in quotes says nothing of where to look: x's stand for it, byte for byte, so that places stay where they were.
@@ -558,10 +562,29 @@ fn parts_asked(clause: &str) -> Vec<Asked> {
     .collect()
 }
 
+/// Whether a search in a browser opened first goes on to a thing of theirs ("open google and search for cats and share
+/// my documents"), a search that asks how aside.
+fn goes_on_to_mine(plain: &str) -> bool {
+    let Some((_, end)) = js::find_from(&SEARCH_IN_BROWSER, plain, 0) else {
+        return false;
+    };
+    let search = &plain[end..];
+    if is_help(&js::replace_first(&SEARCH_VERB, search, "")) {
+        return false;
+    }
+    js::split(&AFTER_WEB, search)
+        .into_iter()
+        .skip(1)
+        .any(|part| js::test(&MY_THING, part) && !is_help(&alone(part)))
+}
+
 /// Whether a part names a place of the user's own, or what is in their things, or comes after one that does.
 fn asks_about_mine(plain: &str) -> bool {
     if is_help(plain.trim()) {
         return false;
+    }
+    if goes_on_to_mine(plain.trim()) {
+        return true;
     }
     let mut named = false;
     let mut searched = false;
@@ -660,27 +683,86 @@ fragment!(
     software_pair,
     r#"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?!(?:[^?"'<>|*]|(?<=\w)'(?=\w))*(?:[\\/]|\.[\w-]+))"#
 );
-// A path from the root or a drive that names a file or a folder within: "\users\jane doe\x.pdf", "\id_rsa", "\a\x.csv",
-// "/private-report.txt" (not a pattern's "\d+" or "\s*").
+// A pattern's escapes ("\d", "\s+", "\[" said alone), which are no name at a root: classes and marks, then a
+// quantifier, a mark that no name goes on with, a space or the end.
+fragment!(
+    regex_escape,
+    r#"(?:\\(?:[dwsbntr0-9pfv]|u[0-9a-f]{4}|x[0-9a-f]{2}|[.^$*+?()\[\]{}|-]))+(?=[*+?{]|\.(?![\w.])|[,;:!)"'\x60]|\s|$)"#
+);
+// Unix's devices, which are no one's files.
+fragment!(
+    device,
+    r"\/dev\/(?:null|zero|u?random|std(?:in|out|err)|tty)(?![\w.\\/-])"
+);
+// A path from a root, "\" or "/" (Windows takes both), with any name after it: "\x", "\$payroll", "\a\id_rsa",
+// "/etc/hosts".
 fragment!(
     root_file,
-    r#"[\\/](?![\\/\s])(?:[^"'?*<>|\\/+{}()^$=\[\]]{2,}(?![+*{}^$=\[\]|])|[a-z0-9_][\\/](?=[^\s\\/"'?*<>|+{}()^$=\[\]]{2,})|[^"'?*<>|\\/]*?\.\w{1,8}\b)"#
+    concat!(
+        r"(?:(?!",
+        regex_escape!(),
+        r#")\\(?=[^\s\\/"'?*<>|:])|(?!"#,
+        device!(),
+        r#")\/(?=[^\s\\/"'?*<>|:]))"#
+    )
 );
-// A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root,
-// or one in a system folder, which the rest of the gate leaves out. After a word that opens or reads it, any form counts;
-// after one that asks what is in it, the form must name a file.
+// A file or a folder by any path: a drive's, "\" or not ("c:payroll"), one from a folder's variable, or one from a root.
+fragment!(
+    any_path,
+    concat!(
+        r#"(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|"#,
+        root_file!(),
+        ")"
+    )
+);
+// Where a request starts: at the start, after a sentence or a part of one, or after words that lead on to what is asked
+// ("and read …", "i need to copy …", not "how to …").
+fragment!(
+    starts,
+    r"(?:^|[.!?;,]\s+|\b(?:and|then|also|now|next|please|kindly|just|(?:tell|show)\s+me|can\s+you|could\s+you|would\s+you|will\s+you|(?<!\bhow\s)to)\s+)"
+);
+// Up to ten words between a verb and the path that it takes ("read the file at …"), none of which makes it a question of
+// why or how.
+fragment!(
+    up_to_the_path,
+    r"(?:(?!(?:why|how|if|whether|because|what)(?![\w-]))(?:[^\s,;:!?.]|\.(?=\S))+,?\s+){0,10}"
+);
+// A topic said just before a path ("read about c:\windows") is no request to read it.
+fragment!(not_about, r#"(?<!\babout\s+(?:(?:the|a|an)\s+)?['"]?)"#);
+// A file that a word for reading, asking about or acting on it names, by any path, one in a system folder or from a root
+// too: right after the word, after words between when the word starts the request, or in a question of what it holds.
 fragment!(
     read_a_file,
     concat!(
         r"\b(?:",
         openers!(),
-        r#"|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|"#,
-        root_file!(),
-        r")|\b(?:",
+        "|",
         reads!(),
-        r#")\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:file\s+)?['"]?(?:(?:[a-z]:[\\/]|%[\w()]+%[\\/])[^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']+|"#,
-        root_file!(),
-        ")"
+        r#"|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?"#,
+        any_path!(),
+        "|(?:",
+        starts!(),
+        "(?:",
+        openers!(),
+        "|",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r"|view|display|see|find|get)|\b(?:what(?:'?s|\s+is)\s+in(?:side)?|contents\s+of))\s+",
+        up_to_the_path!(),
+        r#"['"]?"#,
+        not_about!(),
+        any_path!(),
+        r#"|\bwhat(?:\s+(?:does|do|is)|'s)\s+(?:(?:the|this|that|my)\s+)?(?:[\w-]+\s+)?(?:file|document)\s+(?:at|in)\s+['"]?"#,
+        any_path!(),
+        r"|\bwhat\s+(?:does|do)\s+",
+        up_to_the_path!(),
+        r#"['"]?"#,
+        not_about!(),
+        any_path!(),
+        r"(?=.*\b(?:say|says|contain|contains)\b)",
+        r#"|\b(?:what|which|who|when|how\s+(?:many|much))\b(?:(?!why)(?:[^,;:!?.]|\.(?=\S))){0,120}?\s(?:in|inside|from)\s+['"]?(?=[^"'?*<>|]*?\.\w{1,8}\b)"#,
+        any_path!()
     )
 );
 // Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"').
@@ -722,7 +804,7 @@ macro_rules! line_end {
 fragment!(
     private_within,
     concat!(
-        r"(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]])",
+        r"(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]<\/])",
         root_file!(),
         r"|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|",
         my_place!()
@@ -949,7 +1031,11 @@ patterns! {
         reads!(),
         "|",
         file_verbs!(),
-        r#"|view|display|cat)\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:contents?\s+of\s+(?:(?:the|my|this|that)\s+)?)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|at)\s+)?)?['"]?(?:[a-z]:[^\s"']|\\(?=[^\s\\"'])|/(?:\.(?=[\w-])|(?=[^\s/"'\\]+\.[a-z0-9]{1,16}(?![\w/]))|(?=[^\s/"'\\]{2,}/[^\s/"'\\])))"#
+        r#"|view|display|cat)\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:contents?\s+of\s+(?:(?:the|my|this|that)\s+)?)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|at)\s+)?)?['"]?(?:[a-z]:[^\s"']|(?!"#,
+        regex_escape!(),
+        r#")\\(?=[^\s\\"'])|(?!"#,
+        device!(),
+        r#")/(?:\.(?=[\w-])|(?=[^\s/"'\\]+\.[a-z0-9]{1,16}(?![\w/]))|(?=[^\s/"'\\]{2,}/[^\s/"'\\])))"#
     );
     THEIRS_BESIDE = r"\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b";
     A_PATH_MARK = r"[\\/]|[a-z]:";
@@ -1047,6 +1133,14 @@ fn diagnostic_spans(text: &str) -> Vec<(usize, usize)> {
 /// The matches of `OWN_LINES`.
 fn own_lines(text: &str) -> Vec<(usize, usize)> {
     spans(text, &[(&OWN_LINES, None), (&IMPORTED, Some(&AS_A_TYPE))])
+}
+
+/// A literal that a program quotes as one rooted path and no more: its names are the disk's, whatever they say
+/// ("…\backup my notes").
+fn is_one_path(literal: &str) -> bool {
+    let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
+    let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
+    js::test(&ROOTED, &inside) && !runs_on(literal)
 }
 
 /// A program's literal starts with its path (or quotes it within: 'typeof import("c:/…")'). A path further in has words
@@ -1205,6 +1299,13 @@ fn without_output(said: &str) -> String {
     }
     // No program writes "my notes": words that name the user's things outside a path's own names are the user's.
     let beside = js::replace_all(&READ_PROPERTY, said, " ");
+    let beside = js::replace_each(&LITERALS, &beside, |literal| {
+        if is_one_path(literal) {
+            " ".to_string()
+        } else {
+            literal.to_string()
+        }
+    });
     if js::test(&NAMES_MINE, &js::replace_all(&FOLDER_NAMES, &beside, "x")) {
         return said.to_string();
     }
@@ -1318,6 +1419,23 @@ mod tests {
     #[test]
     fn an_explicit_read_of_a_file_stays_on_this_pc() {
         for text in [
+            // c-adv: any legal name at a root, after a word that reads or opens it.
+            r"read \a",
+            r"open \x",
+            "read /x",
+            r"read \a:private",
+            "read /$payroll",
+            "open /+medical",
+            "read /[payroll]",
+            r"read \[payroll]",
+            r"open \+medical",
+            r"read \$payroll",
+            "read /x/secret-payroll",
+            "read /x:private-medical-records",
+            r"read \x:private-medical-records",
+            "read the file /[payroll]",
+            "open file /$payroll",
+            r#"read "/[payroll]""#,
             r"read c:payroll.csv",
             r"read /private-report.txt",
             r"show the contents of c:\programdata\beekeeper\notes.json",
@@ -1340,6 +1458,7 @@ mod tests {
             r"cat /var/log/syslog",
             // The app keeps this too: "open" and a drive path.
             r"how do i open c:\windows\system32\drivers",
+            r"is it safe to delete c:\program files\common files",
         ] {
             assert!(keeps_words(text), "{text}");
         }
@@ -1348,7 +1467,6 @@ mod tests {
             r"how do i match \bword\b",
             r"read about /usr/share conventions",
             r"why is c:\windows so big",
-            r"is it safe to delete c:\program files\common files",
             r"what is a 1:2 ratio",
         ] {
             assert!(!keeps_words(text), "{text}");

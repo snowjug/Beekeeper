@@ -1,14 +1,15 @@
 //! Capture Studio's window: the Electron app's page over the screen that was taken, with the picture in memory.
 
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use beekeeper_core::actions::{Picture, Platform};
+use beekeeper_core::actions::{Picture, Platform, Ticket};
 use beekeeper_core::bar::{Rect, pick_screen};
 use beekeeper_core::security::own_page;
-use beekeeper_core::studio::{Session, result};
-use beekeeper_platform::SystemPlatform;
+use beekeeper_core::studio::{Session, Taken, new_capture, result};
+use beekeeper_platform::{SystemPlatform, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
@@ -17,7 +18,7 @@ use tauri::{
     WebviewWindowBuilder,
 };
 
-use crate::desk::Desk;
+use crate::desk::{self, Desk};
 use crate::shell::{self, Shell};
 
 pub const STUDIO: &str = "studio";
@@ -36,18 +37,36 @@ struct Open {
 }
 
 #[derive(Default)]
-pub struct Studio(Mutex<Option<Open>>);
+pub struct Studio {
+    open: Mutex<Option<Open>>,
+    /// The number of the last "New capture", which closing the Studio counts too.
+    captures: AtomicU64,
+}
 
 impl Studio {
     fn lock(&self) -> MutexGuard<'_, Option<Open>> {
-        self.0.lock().unwrap_or_else(PoisonError::into_inner)
+        self.open.lock().unwrap_or_else(PoisonError::into_inner)
+    }
+
+    /// Ends the captures under way; the number of the next one.
+    fn next_capture(&self) -> u64 {
+        self.captures.fetch_add(1, Ordering::SeqCst) + 1
+    }
+
+    fn superseded(&self, capture: u64) -> bool {
+        self.captures.load(Ordering::SeqCst) != capture
     }
 }
 
 /// A screenshot was taken and saved: it is copied and previewed as the settings say.
 pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
     let settings = app.state::<Shell>().settings();
+    shown(app, picture, Some(path.to_string()), &settings);
+}
+
+fn shown(app: &AppHandle, picture: &Picture, saved: Option<String>, settings: &Value) {
     if settings["capture"]["autoCopy"] == true
+        && !app.state::<Shell>().read_only()
         && let Err(error) = app.state::<SystemPlatform>().copy_image(&picture.png)
     {
         eprintln!("The screenshot could not be copied: {}", error.message);
@@ -55,7 +74,7 @@ pub fn taken(app: &AppHandle, picture: &Picture, path: &str) {
     if settings["capture"]["openStudio"] == false {
         return;
     }
-    if let Err(error) = open(app, picture, Some(path.to_string())) {
+    if let Err(error) = open(app, picture, saved) {
         eprintln!("The preview could not be opened: {error}");
     }
 }
@@ -185,6 +204,8 @@ pub fn quick(app: &AppHandle, channel: &str, input: &Value) -> Option<Value> {
         "studio:close" => {
             if ours {
                 *open = None;
+                // A "New capture" that still runs does not bring it back.
+                studio.next_capture();
                 if let Some(window) = app.get_webview_window(STUDIO)
                     && let Err(error) = window.hide()
                 {
@@ -263,24 +284,39 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
     })
 }
 
-/// "New capture": a screenshot of the screen under the pointer, saved and previewed.
+/// "New capture": a screenshot of the screen under the pointer, saved and previewed as the settings say.
 fn take(app: &AppHandle) -> Result<(), String> {
+    let number = app.state::<Studio>().next_capture();
+    let ticket: Ticket = app.state::<Desk>().stops.confirmed();
+    // Esc, "stop", closing the Studio or a newer capture ends it.
+    let ended = {
+        let app = app.clone();
+        move || ticket.ended() || app.state::<Studio>().superseded(number)
+    };
     let shell = app.state::<Shell>();
-    if shell.read_only() {
-        return Err("Read-only mode is on".to_string());
-    }
-    // As for the command: covering sensitive programs is not ported yet.
-    if shell.settings()["guardian"]["coverInCaptures"] == true {
-        return Err("Sensitive programs cannot be covered yet".to_string());
-    }
+    let settings = shell.settings();
     let platform = app.state::<SystemPlatform>();
-    let picture = platform.capture_screen().map_err(|error| error.message)?;
     let stem = Local::now()
         .format("Screenshot %Y-%m-%d %H-%M-%S")
         .to_string();
-    let path = platform
-        .save_picture(&stem, &picture.png)
-        .map_err(|error| error.message)?;
-    taken(app, &picture, &path);
+    let taken = stopping(ended.clone(), || {
+        new_capture(
+            &settings,
+            platform.inner(),
+            &stem,
+            &|| shell.read_only(),
+            &ended,
+        )
+    })?;
+    match taken {
+        Taken::Picture(capture) => {
+            if capture.unsaved {
+                desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
+            }
+            shown(app, &capture.picture, capture.saved, &settings);
+        }
+        Taken::Ended => {}
+        Taken::LeftBehind(path) => desk::notify(app, "A screenshot was left behind", &path),
+    }
     Ok(())
 }

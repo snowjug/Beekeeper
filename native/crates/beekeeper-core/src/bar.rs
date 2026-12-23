@@ -3,6 +3,7 @@
 
 use std::collections::BTreeMap;
 use std::sync::LazyLock;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use serde::Deserialize;
 
@@ -57,6 +58,18 @@ pub fn theme(choice: &str, system_dark: bool) -> &'static str {
         "dark" => "dark",
         _ if system_dark => "dark",
         _ => "light",
+    }
+}
+
+/// A look read along with the number that it was painted under: read again when the number changed meanwhile, so that
+/// an old look never goes out under a newer number.
+pub fn numbered<T>(number: &AtomicU64, mut read: impl FnMut() -> T) -> (u64, T) {
+    loop {
+        let at = number.load(Ordering::SeqCst);
+        let look = read();
+        if number.load(Ordering::SeqCst) == at {
+            return (at, look);
+        }
     }
 }
 

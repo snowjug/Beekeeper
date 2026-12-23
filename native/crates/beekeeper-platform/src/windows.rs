@@ -8,6 +8,7 @@ use beekeeper_core::actions::{
 };
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::scroll::service::ScrollSystem;
 use serde_json::Value;
 use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
@@ -30,14 +31,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
-    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
-    PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
-    WM_SYSCOMMAND,
+    EnumChildWindows, EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow,
+    GetWindow, GetWindowTextLengthW, GetWindowTextW, GetWindowThreadProcessId, IsIconic, IsWindow,
+    IsWindowVisible, PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow,
+    ShowWindow, WM_SYSCOMMAND,
 };
 
 use crate::process::{run, spawn};
-use crate::{Front, SystemPlatform, apps, powershell, screen};
+use crate::{Front, SystemPlatform, apps, parse, powershell, screen, windows_scroll};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -71,13 +72,17 @@ fn wide(text: &str) -> Vec<u16> {
     text.encode_utf16().chain([0]).collect()
 }
 
+pub(crate) fn scroll_system() -> Result<Box<dyn ScrollSystem>, SystemError> {
+    Ok(Box::new(windows_scroll::Desktop::new()))
+}
+
 pub(crate) fn open_url(url: &str) -> bool {
-    shell_open(url)
+    shell_open(url, None)
 }
 
 /// Opens a file with its own app.
 pub(crate) fn open_file(path: &Path) -> bool {
-    path.to_str().is_some_and(shell_open)
+    path.to_str().is_some_and(|file| shell_open(file, None))
 }
 
 pub(crate) fn reveal(path: &Path) -> bool {
@@ -89,16 +94,18 @@ pub(crate) fn reveal(path: &Path) -> bool {
         .is_ok()
 }
 
-fn shell_open(target: &str) -> bool {
+/// Opens `target` as a double-click does, a program in `directory` when one is given; false when Windows refused.
+fn shell_open(target: &str, directory: Option<&str>) -> bool {
     let (verb, file) = (wide("open"), wide(target));
-    // SAFETY: both strings end with a zero and live through the call; the other arguments may be null.
+    let directory = directory.map(wide);
+    // SAFETY: the strings end with a zero and live through the call; the other arguments may be null.
     let shown = unsafe {
         ShellExecuteW(
             std::ptr::null_mut(),
             verb.as_ptr(),
             file.as_ptr(),
             std::ptr::null(),
-            std::ptr::null(),
+            directory.as_ref().map_or(std::ptr::null(), |d| d.as_ptr()),
             SW_SHOWNORMAL,
         )
     };
@@ -127,8 +134,17 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
         let area = monitor.rcMonitor;
         let width = u32::try_from(area.right - area.left).ok()?;
         let height = u32::try_from(area.bottom - area.top).ok()?;
-        let mut pixels = vec![0u8; usize::try_from(width.checked_mul(height)?).ok()? * 4];
-        let (across, down) = (width as i32, height as i32);
+        let pixels = pixels_of(area.left, area.top, width, height)?;
+        Some((width, height, pixels))
+    }
+}
+
+/// The pixels of a part of the screen, four bytes each, blue first, the top row first.
+pub(crate) fn pixels_of(left: i32, top: i32, width: u32, height: u32) -> Option<Vec<u8>> {
+    let mut pixels = vec![0u8; usize::try_from(width.checked_mul(height)?).ok()? * 4];
+    let (across, down) = (width as i32, height as i32);
+    // SAFETY: the pointers are to locals, and the handles made here are let go before it returns.
+    unsafe {
         let screen = GetDC(std::ptr::null_mut());
         let memory = CreateCompatibleDC(screen);
         let bitmap = CreateCompatibleBitmap(screen, across, down);
@@ -142,8 +158,8 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
                 across,
                 down,
                 screen,
-                area.left,
-                area.top,
+                left,
+                top,
                 SRCCOPY | CAPTUREBLT,
             ) != 0;
             // The bitmap's bits are read while no context holds it.
@@ -169,7 +185,7 @@ unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
         if !screen.is_null() {
             ReleaseDC(std::ptr::null_mut(), screen);
         }
-        read.then_some((width, height, pixels))
+        read.then_some(pixels)
     }
 }
 
@@ -270,6 +286,12 @@ pub(crate) fn installed_apps(data_dir: &Path) -> (Vec<InstalledApp>, bool) {
 
 /// Opens an app as a double click does (Explorer), which also opens packaged apps and the system's addresses.
 pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
+    let refused = || {
+        SystemError::new(
+            ErrorKind::Failed,
+            format!("Windows could not start {}.", app.name),
+        )
+    };
     let file = match app.kind {
         AppKind::Shortcut if !Path::new(&app.target).exists() => {
             return Err(SystemError::new(
@@ -281,15 +303,24 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
         AppKind::Packaged => format!("shell:AppsFolder\\{}", app.target),
         // "ms-settings:" and "shell:Downloads" are addresses; a program is opened by its whole path.
         AppKind::Builtin if app.target.contains(':') => app.target.clone(),
-        AppKind::Builtin => locate(&app.target)
-            .ok_or_else(|| {
-                SystemError::new(
-                    ErrorKind::NotFound,
-                    format!("{} is not where Windows keeps it.", app.name),
-                )
-            })?
-            .to_string_lossy()
-            .into_owned(),
+        AppKind::Builtin => {
+            let program = locate(&app.target)
+                .ok_or_else(|| {
+                    SystemError::new(
+                        ErrorKind::NotFound,
+                        format!("{} is not where Windows keeps it.", app.name),
+                    )
+                })?
+                .to_string_lossy()
+                .into_owned();
+            // In the user's folder, as from the Start menu: a shell would otherwise start in Beekeeper's.
+            let home = std::env::var("USERPROFILE").ok();
+            return if shell_open(&program, home.as_deref()) {
+                Ok(())
+            } else {
+                Err(refused())
+            };
+        }
     };
     let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
     let explorer = PathBuf::from(root).join("explorer.exe");
@@ -297,10 +328,7 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
     if spawn(&explorer.to_string_lossy(), &[&file]) {
         Ok(())
     } else {
-        Err(SystemError::new(
-            ErrorKind::Failed,
-            format!("Windows could not start {}.", app.name),
-        ))
+        Err(refused())
     }
 }
 
@@ -371,7 +399,7 @@ fn owner_pid(window: HWND) -> u32 {
 }
 
 /// The name of a process's program, without ".exe".
-fn process_name(pid: u32) -> Option<String> {
+pub(crate) fn process_name(pid: u32) -> Option<String> {
     // SAFETY: asks only for what any user may know of a process.
     let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
     if process.is_null() {
@@ -447,6 +475,67 @@ struct WindowOf {
     window: HWND,
 }
 
+pub(crate) fn class_name(window: HWND) -> String {
+    let mut class = [0u16; 64];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+    String::from_utf16_lossy(&class[..usize::try_from(length).unwrap_or(0).min(class.len())])
+}
+
+pub(crate) fn window_text(window: HWND) -> String {
+    let mut text = [0u16; 512];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetWindowTextW(window, text.as_mut_ptr(), text.len() as i32) };
+    String::from_utf16_lossy(&text[..usize::try_from(length).unwrap_or(0).min(text.len())])
+}
+
+/// The window of a UWP app inside its frame, or a top-level one of the frame's title while it is minimized.
+struct CoreOf {
+    frame_pid: u32,
+    title: Option<String>,
+    pid: u32,
+}
+
+unsafe extern "system" fn core_of(window: HWND, search: LPARAM) -> i32 {
+    // SAFETY: `search` is the `CoreOf` that `app_pid` passes, which outlives the enumeration.
+    let search = unsafe { &mut *(search as *mut CoreOf) };
+    if class_name(window) == "Windows.UI.Core.CoreWindow"
+        && search
+            .title
+            .as_ref()
+            .is_none_or(|title| *title == window_text(window))
+    {
+        let pid = owner_pid(window);
+        if pid != search.frame_pid {
+            search.pid = pid;
+            return 0;
+        }
+    }
+    1
+}
+
+/// The program of a window as the list of windows names it (`ProcessIdOf` in `_windows.ps1`): the frame of a UWP app
+/// belongs to ApplicationFrameHost, and the window inside it to the app.
+pub(crate) fn app_pid(window: HWND) -> u32 {
+    let frame_pid = owner_pid(window);
+    if class_name(window) != "ApplicationFrameWindow" {
+        return frame_pid;
+    }
+    let mut core = CoreOf {
+        frame_pid,
+        title: None,
+        pid: frame_pid,
+    };
+    // SAFETY: the callback reads and writes `core` only during this call.
+    unsafe { EnumChildWindows(window, Some(core_of), &mut core as *mut CoreOf as LPARAM) };
+    if core.pid == frame_pid {
+        core.title = Some(window_text(window));
+        // SAFETY: as above.
+        unsafe { EnumWindows(Some(core_of), &mut core as *mut CoreOf as LPARAM) };
+    }
+    core.pid
+}
+
 /// Stops at the first window of the program that a user sees: shown (a minimized one too), owned by none, titled.
 unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
     // SAFETY: `search` is the `WindowOf` that `activate` passes, which outlives the enumeration.
@@ -457,7 +546,7 @@ unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
             && GetWindow(window, GW_OWNER).is_null()
             && GetWindowTextLengthW(window) > 0
     };
-    if seen && owner_pid(window) == search.pid {
+    if seen && app_pid(window) == search.pid {
         search.window = window;
         return 0;
     }
@@ -648,19 +737,13 @@ pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
             "Windows did not say how the battery is.",
         ));
     }
-    // BatteryFlag 128: no system battery; 8: charging.
-    let has_battery = status.BatteryFlag != 255 && status.BatteryFlag & 128 == 0;
-    let on_ac = status.ACLineStatus == 1;
-    Ok(Battery {
-        has_battery,
-        percent: (has_battery && status.BatteryLifePercent <= 100)
-            .then_some(status.BatteryLifePercent),
-        charging: has_battery && status.BatteryFlag & 8 != 0,
-        on_ac: !has_battery || on_ac,
-        minutes_remaining: (has_battery && !on_ac && status.BatteryLifeTime != u32::MAX)
-            .then_some(status.BatteryLifeTime / 60)
-            .filter(|&minutes| minutes > 0),
-    })
+    parse::windows_battery(
+        status.BatteryFlag,
+        status.ACLineStatus,
+        status.BatteryLifePercent,
+        status.BatteryLifeTime,
+    )
+    .ok_or_else(|| SystemError::new(ErrorKind::Failed, "Windows did not say how the battery is."))
 }
 
 pub(crate) fn lock() -> Result<(), SystemError> {

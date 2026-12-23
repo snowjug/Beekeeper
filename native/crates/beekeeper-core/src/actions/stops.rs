@@ -29,7 +29,7 @@ impl Stops {
         }
     }
 
-    /// A yes to a question, which only a stop ends.
+    /// What only a stop ends: a yes to a question, or the Studio's "New capture".
     pub fn confirmed(&self) -> Ticket {
         Ticket {
             stops: self.clone(),
