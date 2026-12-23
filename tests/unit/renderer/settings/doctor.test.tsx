@@ -713,6 +713,34 @@ describe('PC doctor page', () => {
       },
     );
 
+    // PRIVACY says that Never drops a check: it must not come back when the permission does.
+    it('lets go of what a check found when what runs on this PC is set to Never, also after it is allowed again', async () => {
+      const { h } = await mount(on, {
+        handlers: {
+          'doctor:check': () => ({
+            ok: true,
+            takenAt: Date.now(),
+            headline: '1 warning or note',
+            findings: [{ severity: 'warning', title: 'Memory', summary: 'Before Never.' }],
+            figures: [],
+            unread: [],
+          }),
+        },
+      });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      expect(await screen.findByText(/Before Never/)).toBeInTheDocument();
+      const view = makeView(on);
+      act(() =>
+        h.emit('settings:changed', {
+          ...view,
+          guardian: { ...view.guardian, diagnosticsAccess: 'deny' },
+        }),
+      );
+      act(() => h.emit('settings:changed', view));
+      expect(screen.queryByText(/Before Never/)).toBeNull();
+      h.stop();
+    });
+
     // c-wire 211304 F2, c-cor 215416 F1: leaving the page does not end the check in the main process, so the page that comes back waits for it and shows what it found.
     it('stays busy with a check under way when the page is left and opened again, and shows what it found', async () => {
       const main = mainCheck();

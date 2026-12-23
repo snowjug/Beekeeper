@@ -11,16 +11,14 @@ import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
 import { hiddenModule } from '../tools/hidden';
 import { defineTool, type HiveTool } from '../tools/types';
-import { htmlToText, plainToText } from '../web/htmlText';
 import type { PageFetcher } from '../web/ports';
-import { describeFailure, PAGE_CHARS } from '../web/tools';
+import { describeFailure, PAGE_CHARS, readAnswer } from '../web/tools';
 import { digestOf, type PluginStore } from './store';
 
 export const PLUGIN_TOOL = 'use_plugin';
 
 /** As for a page that is read: the executor hides what it hides and cuts after. */
 const OBSERVATION_CHARS = PAGE_CHARS + 1_000;
-const READ_CHARS = OBSERVATION_CHARS + 1_500;
 /** The most characters of the list of the tools that the description of `use_plugin` holds. */
 const LIST_CHARS = 4_000;
 
@@ -31,7 +29,6 @@ const NO_SUCH_TOOL =
 const CHANGED =
   'The plug-in was changed, or its approval was taken back, since the call was asked about, so nothing was sent.';
 
-const MARKUP = /^(?:text\/html|application\/xhtml\+xml)$/;
 /** A request to use a plug-in ("use the weather plug-in for London"), which begins with no verb that the Queen knows as something to get done. */
 const USES_A_PLUGIN =
   /\b(?:use|using|ask|call|run|with|via|through|from)\b[^.?!]{0,60}?\bplug[- ]?ins?\b/i;
@@ -160,13 +157,7 @@ export function createPluginTools(deps: PluginToolsDeps): ToolFamily {
             );
           }
           const host = new URL(url).hostname;
-          const page = MARKUP.test(got.contentType)
-            ? htmlToText(got.body, {
-                base: url,
-                maxChars: READ_CHARS,
-                ...(deps.hide === undefined ? {} : { hide: deps.hide }),
-              })
-            : plainToText(got.body, READ_CHARS);
+          const page = readAnswer(got, url, deps.hide);
           const words = page.text === '' ? 'The answer has no words.' : page.text;
           const goesOn = page.truncated || got.truncated ? '\n(Only the first part is shown.)' : '';
           return {
