@@ -198,7 +198,8 @@ export interface SystemApi {
    * id and the same name): when the name has come to mean another one by now, nothing is closed and the call rejects.
    * `lastLook` is the caller's last look, asked after the windows were listed and as the last thing before windows are
    * asked to close, and before each program that is ended: it throws to say no, and the call then rejects with what it
-   * threw and closes or ends nothing more (`changedAlready` says that a program was ended before).
+   * threw and closes or ends nothing more (`changedAlready` says that a program was ended before). With `exact`, only a
+   * program that has the name as it is given is meant, not one whose name is like it (what was said aloud).
    */
   closeApp(
     query: string,
@@ -207,6 +208,7 @@ export interface SystemApi {
       signal?: AbortSignal;
       only?: readonly ProcessIdentity[];
       lastLook?: LastLook;
+      exact?: boolean;
     },
   ): Promise<CloseAppResult>;
 

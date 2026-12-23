@@ -1,4 +1,4 @@
-import { levenshtein, similarity, typoBudget } from '../commands/text';
+import { levenshtein, readsExactly, similarity, typoBudget } from '../commands/text';
 import { matchAliases, normalizeAppName, queryVariants, type AliasHit } from './appAliases';
 import { isRecord } from './guards';
 import type { RunningProcess } from './types';
@@ -105,7 +105,8 @@ function scoreWindow(
   for (const variant of variants) {
     const query = variant.replaceAll(' ', '');
     if (query === image) best = Math.max(best, 1);
-    if (query.length >= 5 && image.startsWith(query)) best = Math.max(best, 0.88);
+    if (!readsExactly() && query.length >= 5 && image.startsWith(query))
+      best = Math.max(best, 0.88);
     const budget = typoBudget(image.length);
     if (query.length >= 5 && budget > 0 && levenshtein(query, image, budget) <= budget) {
       best = Math.max(best, similarity(query, image));
