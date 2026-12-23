@@ -156,7 +156,10 @@ export async function pageFor(
   while (Date.now() < deadline) {
     const match = app.windows().find((page) => page.url().includes(`/${role}/index.html`));
     if (match) {
-      await match.waitForLoadState('domcontentloaded');
+      // Not `waitForLoadState`: Playwright can miss the load events of a window that loaded before it listened, and then waits out its time.
+      await expect
+        .poll(() => match.evaluate(() => document.readyState), { timeout: timeoutMs })
+        .not.toBe('loading');
       return match;
     }
     await new Promise((done) => setTimeout(done, 100));

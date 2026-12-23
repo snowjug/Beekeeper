@@ -33,7 +33,9 @@ Optional: copy `.env.example` to `.env` to try the Azure features without typing
 End-to-end tests drive the real app. The voice tests need the offline model once:
 `node scripts/fetch-model.mjs --dir node_modules/.cache/beekeeper/models` and use Windows' own
 speech synthesizer to create the audio they "speak" into a fake microphone. Run them on an
-unlocked desktop (they open real windows and take real screenshots of the screen).
+unlocked desktop (they open real windows and take real screenshots of the screen). To run them
+against a packaged build, set `BEEKEEPER_EXE` to its program (`release\win-unpacked\Beekeeper.exe`
+after `npm run dist`); a test run never updates Beekeeper or changes what starts with Windows.
 
 The README screenshots come from the running app: `$env:BEEKEEPER_DOCS = '1'; npm run build;
 npx playwright test tests/e2e/docs-screenshots.spec.ts` regenerates `docs/screenshots` on a

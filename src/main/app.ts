@@ -871,8 +871,9 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- tray, hotkeys, updates -------------------------------------------------------------------
   const quit = (): void => app.quit();
 
+  // An end-to-end run of a packaged build must not update itself: it would install a newer release on quit.
   const updates = new UpdateController({
-    enabled: !dev && !portable,
+    enabled: !dev && !portable && !e2e,
     disabledReason: portable
       ? 'The portable build does not update itself. Download a new version from GitHub.'
       : 'Updates are disabled in development builds.',
@@ -1195,10 +1196,8 @@ export function bootstrap(mainDir: string): AppContext {
     trends: doctorTrends,
     logger,
   });
-  // What a check of the Doctor page finds after a private session began is shown to no page that asks later.
-  privateSession.onChange((on) => {
-    if (on) doctorPage.letGo();
-  });
+  // What a check of the Doctor page found is shown to no page that asks after a private session began or ended: a check made during one is not kept after it.
+  privateSession.onChange(() => doctorPage.letGo());
   // The notices of the doctor (DO-17), off until "Tell me when something needs attention" is on: the figures are looked at once a minute, with no helper and no program named, and only the
   // times of the notices are kept, sealed. Nothing is looked at in a private session, while Guardian says Never for what runs on this PC, or while the session is locked.
   const doctorNotices = createNoticeStore({
@@ -1716,7 +1715,8 @@ export function bootstrap(mainDir: string): AppContext {
   // A key goes only to the address it was entered for: when an address moves to another host, its key is deleted.
   forgetKeysWhenAddressesMove({ settings, keys, env: azureEnv, logger });
   const applyLoginItem = (enabled: boolean): void => {
-    if (!app.isPackaged || portable) return;
+    // An end-to-end run must not change what starts with Windows: the build under test shares its name with the installed one.
+    if (!app.isPackaged || portable || e2e) return;
     app.setLoginItemSettings({ openAtLogin: enabled, args: ['--hidden'] });
   };
   settings.onChange((next, previous) => {
