@@ -39,17 +39,28 @@ function beats(
 export function createCommandEngine(options: CommandEngineOptions): CommandEngine {
   const { modules, minScore = 0.5, logger = silentLogger } = options;
 
+  /** The command whose question waits for words, or none. */
+  const asking = (ctx: ParseContext): AnyCommandModule | undefined => {
+    const turn = ctx.turns[ctx.turns.length - 1];
+    return turn?.context?.['awaiting'] === undefined
+      ? undefined
+      : modules.find((module) => module.id === turn.commandId);
+  };
+
   return {
     modules,
     parse(text, ctx) {
       const input = normalizeInput(text);
-      if (input.text.length === 0) return null;
+      // Words that are only politeness ("okay", "thank you") are no command, but they may be the words that a command asked for: it alone is given them.
+      const answering =
+        input.text.length === 0 && input.raw.trim() !== '' ? asking(ctx) : undefined;
+      if (input.text.length === 0 && answering === undefined) return null;
       // A search of the user's own things on this PC is never taken by a command that sends words out of it.
       const local = ctx.keepWords === true || keepsWords(input.text);
 
       const best = readExactly(ctx.heard === true, () => {
         let found: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
-        for (const module of modules) {
+        for (const module of answering === undefined ? modules : [answering]) {
           if (local && module.sendsWords === true) continue;
           try {
             const match = module.match(input, ctx);

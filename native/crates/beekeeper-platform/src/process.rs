@@ -68,6 +68,17 @@ pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Ran
     }
 }
 
+/// Starts a program and does not wait for it: false when it could not start.
+#[cfg_attr(not(windows), allow(dead_code))]
+pub(crate) fn spawn(program: &str, args: &[&str]) -> bool {
+    command(program)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+        .is_ok()
+}
+
 /// Starts a program that may stay (a browser): false when it could not start or ended with a failure at once.
 #[cfg_attr(windows, allow(dead_code))]
 pub(crate) fn start(program: &str, args: &[&str]) -> bool {

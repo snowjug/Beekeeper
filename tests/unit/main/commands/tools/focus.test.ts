@@ -151,7 +151,7 @@ describe('starting focus', () => {
       { type: 'command', label: 'Start focus for 1 hour', text: 'focus for 60 minutes' },
     ]);
     expect(result.speech).toBe(
-      'I cannot switch on Do Not Disturb in Windows. Focus mode holds my own notices instead.',
+      'I cannot switch on Do Not Disturb, but focus mode can hold my notices.',
     );
     expect(w.focus.status()).toEqual({ active: false });
     // The button says "focus for 60 minutes": that is the way to begin it.

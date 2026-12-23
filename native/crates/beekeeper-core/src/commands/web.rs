@@ -1,7 +1,7 @@
 //! Open and close apps, websites, web and YouTube searches (`src/main/commands/apps-web`), with guards: the matchers of
 //! the commands that take some of the same words, until those have their own ports.
 
-mod apps;
+pub(crate) mod apps;
 mod domain;
 mod guards;
 pub(crate) mod js;

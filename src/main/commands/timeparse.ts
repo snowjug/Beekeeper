@@ -303,19 +303,24 @@ export interface DurationMatch {
   end: number;
 }
 
+/** A unit that was heard a letter or two off ("minuses", "secants"). */
+function nearUnit(word: string): boolean {
+  if (word.length < 4 || unitMs(word) !== null) return false;
+  return FUZZY_UNITS.some(([name]) => {
+    const distance = levenshtein(word, name, 2);
+    // Two off is a likeness only for a long word ("house" is no "hours").
+    return distance <= 1 || (distance === 2 && word.length >= 6 && word[0] === name[0]);
+  });
+}
+
 /**
- * Whether a length of time starts in the middle of one that was not understood: a number with a word that is no unit, then
- * "and" ("5 minuses and 30 seconds"), stands before it.
+ * Whether words that were heard hold a length that was not understood: a number with a unit that was heard off ("5 minuses").
+ * No length and no time of such words is taken, as any part of them may be wrong: it is asked for instead.
  */
-function cutShort(words: readonly string[], index: number): boolean {
-  const word = wordAt(words, index - 2);
+function halfHeard(words: readonly string[]): boolean {
   return (
-    wordAt(words, index - 1) === 'and' &&
-    word !== 'am' &&
-    word !== 'pm' &&
-    unitMs(word) === null &&
-    numberAt(words, index - 2) === null &&
-    numberAt(words, index - 3) !== null
+    readsExactly() &&
+    words.some((word, index) => nearUnit(word) && numberAt(words, index - 1) !== null)
   );
 }
 
@@ -326,14 +331,13 @@ function cutShort(words: readonly string[], index: number): boolean {
 export function findDuration(tokens: readonly string[], from = 0): DurationMatch | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
+  if (halfHeard(words)) return null;
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index];
     if (piece === undefined || piece.first < from) continue;
     const hit = scanDuration(words, index);
     const lastPiece = hit === null ? undefined : pieces[hit.end - 1];
     if (hit !== null && lastPiece !== undefined) {
-      // Heard, the end of a length is not all of it: it is asked for rather than started short.
-      if (readsExactly() && cutShort(words, index)) return null;
       return { ms: hit.ms, start: piece.first, end: lastPiece.last + 1 };
     }
   }
@@ -744,6 +748,7 @@ function locateClock(
 ): LocatedClock | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
+  if (halfHeard(words)) return null;
   const found = locateCore(words, whole ? CLOCK_PREPOSITIONS : BARE_PREPOSITIONS, whole);
   if (found === null) return null;
 

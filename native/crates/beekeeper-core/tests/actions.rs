@@ -7,6 +7,7 @@ use beekeeper_core::actions::{
     Battery, ErrorKind, Machine, NoteBook, Outcome, Platform, Run, SystemError, TimerBook, Volume,
     WeatherCache, answer, submit,
 };
+use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use chrono::Utc;
 use serde_json::{Value, json};
@@ -70,6 +71,21 @@ impl Platform for Fake {
     }
     fn lock(&self) -> Result<(), SystemError> {
         self.note("lock".into());
+        Ok(())
+    }
+    fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
+        let shortcut =
+            |name: &str| InstalledApp::new(name, AppKind::Shortcut, format!("{name}.lnk"));
+        Ok([
+            "Google Chrome",
+            "Visual Studio 2022",
+            "Visual Studio Installer",
+        ]
+        .map(shortcut)
+        .to_vec())
+    }
+    fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {
+        self.note(format!("launch {}", app.target));
         Ok(())
     }
 }
@@ -290,6 +306,37 @@ fn a_search_of_the_users_own_things_is_never_the_webs() {
 }
 
 #[test]
+fn an_app_is_opened_asked_about_or_not_found() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    let opened = send(&fake, &kept, "open chrome", &settings);
+    assert_eq!(opened["cards"][0]["title"], "Opening Google Chrome");
+    // Two apps are as close: a question, and its button picks among what was offered.
+    let asked = send(&fake, &kept, "open visual studio", &settings);
+    assert_eq!(asked["cards"][0]["title"], "Which one did you mean?");
+    let button = &asked["cards"][0]["actions"][1];
+    assert_eq!(button["label"], "Open Visual Studio Installer");
+    let picked = send(&fake, &kept, button["text"].as_str().unwrap(), &settings);
+    assert_eq!(
+        picked["cards"][0]["title"],
+        "Opening Visual Studio Installer"
+    );
+    // No app of the name: a site of it, or a web search offered.
+    send(&fake, &kept, "open youtube", &settings);
+    let missing = send(&fake, &kept, "open zzqxv", &settings);
+    assert_eq!(missing["cards"][0]["title"], "I couldn't find \"zzqxv\"");
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "launch Google Chrome.lnk",
+            "launch Visual Studio Installer.lnk",
+            "open https://www.youtube.com/",
+        ]
+    );
+}
+
+#[test]
 fn a_change_that_is_not_on_the_disk_is_not_called_done() {
     let fake = Fake::default();
     let kept = Kept {
@@ -329,6 +376,7 @@ fn read_only_switched_on_while_a_change_waits_stops_it() {
         "delete the last note",
         "take a note eggs",
         "cancel the timer",
+        "open chrome",
         "set a timer for 5 minutes",
         "set an alarm for 7 am",
         "remind me in 10 minutes to call mom",

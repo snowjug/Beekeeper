@@ -243,11 +243,12 @@ export class StudioController implements SessionAccess {
 
       const settings = this.deps.settings();
       // The display it was taken of, though the pointer may have gone to another one while it was saved.
-      const display =
-        this.deps.platform.displays().find((each) => each.id === shot.display) ??
-        this.deps.platform.cursorDisplay();
+      const taken = this.deps.platform.displays().find((each) => each.id === shot.display);
+      const display = taken ?? this.deps.platform.cursorDisplay();
+      // Where that display is gone, what is under the pointer now is not in the picture.
+      const gone = shot.display !== undefined && !taken;
       // The command took it a moment ago: the screen is still as it shows.
-      const target = settings.capture.openStudio ? await this.windowUnder(display) : null;
+      const target = settings.capture.openStudio && !gone ? await this.windowUnder(display) : null;
       if (token !== this.generation) return;
       const record = this.newRecord(png, size, display, source, shot.path, target);
       const copied = this.autoCopy(record, settings);

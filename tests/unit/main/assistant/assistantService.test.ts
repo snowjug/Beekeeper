@@ -2793,6 +2793,11 @@ describe('a request for the Queen', () => {
       ['and then we went to the market', true, 'status'],
       ['I told him it was fine', true, 'status'],
       ['who wrote hamlet', true, 'answer'],
+      ['um who wrote hamlet', true, 'answer'],
+      ['I need help understanding recursion', true, 'answer'],
+      ['I would like you to explain gravity', true, 'answer'],
+      ['Hey Bee Keeper, why is the sky blue', true, 'answer'],
+      ['just tell me a joke', true, 'answer'],
       ['tell me a joke', true, 'answer'],
       ['hamlet was written by whom?', true, 'answer'],
       ['and then we went to the market', false, 'answer'],
@@ -2810,6 +2815,20 @@ describe('a request for the Queen', () => {
       },
     );
 
+    it.each([
+      ['read-only mode', { readOnly: true }],
+      ['questions kept on this PC', { localOnly: true }],
+    ])(
+      'shows the words of talk after a wake with no Search button, and says nothing, with %s',
+      async (_mode, options) => {
+        const { service } = setup({ ...options, takeWake: () => true });
+        const result = await service.submit('we went to the market', 'voice');
+        expect(result.speech).toBeUndefined();
+        expect(result.cards).toMatchObject([{ kind: 'status', title: '“we went to the market”' }]);
+        expect(result.cards[0]).not.toHaveProperty('actions');
+      },
+    );
+
     // What the bar asks before it takes a spoken answer such as "Subscribe" for noise.
     it('says that an answer is awaited while a command has asked for one', async () => {
       const { service } = setup();
@@ -2818,6 +2837,17 @@ describe('a request for the Queen', () => {
       expect(service.awaitsAnswer()).toBe(true);
       await service.submit('buy milk', 'voice');
       expect(service.awaitsAnswer()).toBe(false);
+    });
+
+    it('saves an answer of politeness only as the note that was asked for, and sends it nowhere', async () => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+      });
+      await service.submit('take a note', 'voice');
+      await service.submit('Thank you.', 'voice');
+      expect(effects).toContain('notes.add');
+      expect(stream).not.toHaveBeenCalled();
     });
 
     it('asks before it begins a task, and begins it after the yes', async () => {

@@ -91,8 +91,7 @@ export const searchFilesCommand = defineCommand<{ request: string }>({
             tone: 'neutral',
             icon: 'search',
             title: 'What should I look for?',
-            detail:
-              'Say part of the name, a kind of file, when it changed or how big it is, for example "find PDFs about taxes from last month".',
+            detail: 'For example: "find PDFs about taxes from last month".',
           }),
         ],
         speech: 'What should I look for?',
@@ -265,7 +264,7 @@ export const foundFileCommand = defineCommand<FoundSlots>({
               title: `I couldn't ${reveal ? 'show' : 'open'} ${name}`,
               detail: reveal
                 ? 'It may have moved, or it is not in one of the folders that I look in.'
-                : 'It may have moved, or it is not a kind of file that I open (a document, a picture, sound or video).',
+                : 'It may have moved, or it is not a kind of file that I open.',
             }),
       ],
       context: { found: listed },

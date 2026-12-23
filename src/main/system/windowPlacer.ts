@@ -614,13 +614,11 @@ export function createWindowPlacer(
   ): Promise<PlaceOutcome> {
     const { state: asked } = target;
     if (asked === 'unminimize') {
-      // One restore brings a minimized window back as it was: maximized, if it was.
+      // One restore brings a minimized window back as it was: maximized, if it was. The bar is not held up for it, unlike for arranging: the user is going to that window and the bar lets go.
       const before = look(api, handle);
       if (before === null) return fail('failed');
       if (before.standing.state !== 'minimized') return { ok: true, standing: before.standing };
-      return await whileActivating(async () =>
-        outcomeOf(await restoreOnce(api, handle, 'minimized')),
-      );
+      return outcomeOf(await restoreOnce(api, handle, 'minimized'));
     }
     if (asked === 'restore') {
       const before = look(api, handle);

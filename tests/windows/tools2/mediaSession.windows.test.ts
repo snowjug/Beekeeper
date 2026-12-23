@@ -19,6 +19,9 @@ describe.skipIf(!enabled)('pausing what plays, by the media session of Windows',
       [...WINDOWS_POWERSHELL_FLAGS, '-File', SCRIPT, '-Action', 'pause'],
       { windowsHide: true },
     );
-    expect(JSON.parse(stdout.trim())).toMatchObject({ ok: true, data: { done: false } });
+    expect(JSON.parse(stdout.trim())).toMatchObject({
+      ok: true,
+      data: { done: false, reason: 'none' },
+    });
   }, 30_000);
 });

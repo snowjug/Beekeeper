@@ -54,14 +54,15 @@ export const windowControlCommand = defineCommand<Slots>({
       slots.action === 'close'
         ? await windows.close(ctx.signal)
         : await windows.switchTo(slots.name, ctx.signal);
+    if (outcome.ok && slots.action === 'switch') {
+      // The user is going to that window: the bar goes away at once and takes nothing back.
+      const card = statusCard(ctx, { tone: 'success', icon: 'app', title: outcome.app });
+      return { cards: [card], closeNow: true };
+    }
     if (outcome.ok) {
-      const title = slots.action === 'close' ? `Closing ${outcome.app}` : outcome.app;
+      const title = `Closing ${outcome.app}`;
       const card = statusCard(ctx, { tone: 'success', icon: 'app', title });
-      return {
-        cards: [card],
-        ...(slots.action === 'close' ? { speech: title } : {}),
-        autoCloseMs: 1500,
-      };
+      return { cards: [card], speech: title, autoCloseMs: 1500 };
     }
     if (slots.action === 'switch' && outcome.reason === 'no-window') {
       const card = statusCard(ctx, {

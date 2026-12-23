@@ -283,6 +283,22 @@ describe('renaming files from the bar', () => {
         expect(questions(services)).toBe(0);
       },
     );
+
+    // Nothing of the request is kept, so an example has to be a whole one (c-adv 145301 F2).
+    it.each([
+      'rename my files',
+      'rename my frobs in downloads: lowercase',
+      'rename my files in downloads',
+    ])('"%s" shows an example that is understood when it is said', async (words) => {
+      const { ctx } = world();
+      const found = matchOf(renameFilesCommand, words);
+      if (found === null) throw new Error('not matched');
+      const result = await renameFilesCommand.run(found.slots, ctx);
+      const said = /^For example: (.+?)\. /.exec(status(result.cards[0]).detail ?? '')?.[1];
+      const intent = engine.parse(said ?? '', parseContext());
+      expect(intent?.command.id).toBe('rename-files');
+      expect(intent?.slots).toMatchObject({ ok: true });
+    });
   });
 
   it('asks for the everything selection when the words say nothing of which files', async () => {

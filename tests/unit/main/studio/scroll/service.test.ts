@@ -245,6 +245,27 @@ describe('scroll capture on this PC', () => {
     await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
   });
 
+  it('looks again where one look at the windows fails or ends early, as while one closes', async () => {
+    const pc = fakePc();
+    // A walk that failed, then one that ended at the closed window, without the target below it.
+    const answers: (ProbedWindow[] | null)[] = [null, [window('9', { own: true })]];
+    pc.deps.windows.visible = () =>
+      Promise.resolve(answers.length > 0 ? answers.shift()! : pc.state.list);
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toEqual(TARGET);
+  });
+
+  it('asks again for keys not given at once, and goes on after one failed look at the wheel', async () => {
+    const pc = fakePc();
+    const activate = pc.deps.windows.activate.bind(pc.deps.windows);
+    let asked = 0;
+    pc.deps.windows.activate = (window, signal) =>
+      (asked += 1) === 1 ? Promise.resolve(false) : activate(window, signal);
+    let looks = 0;
+    pc.deps.windows.visible = () =>
+      Promise.resolve(pc.state.turns === 2 && (looks += 1) === 1 ? null : pc.state.list);
+    await expect(run(pc.deps)).resolves.toMatchObject({ status: 'ok', height: 1000, end: 'end' });
+  });
+
   it('touches no program that Guardian keeps it from, nor one that it cannot tell', async () => {
     for (const app of ['keepass.exe', null, 'applicationframehost.exe']) {
       const pc = fakePc();

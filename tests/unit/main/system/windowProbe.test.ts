@@ -545,6 +545,16 @@ describe('the windows that exist and are not on the screen', () => {
     },
   );
 
+  it('say which are on another virtual desktop, by the shell that hides them there', async () => {
+    const away: FakeWindow = { handle: 50, pid: 100, title: 'Away', cloaked: true };
+    const tiny: FakeWindow = { handle: 51, pid: 100, title: 'Down', minimised: true };
+    const windows = await probeOf({ stack: [away, tiny], images: IMAGES }).probe.notShown?.(signal);
+    expect(windows?.map((window) => [window.id, window.otherDesktop])).toEqual([
+      ['50', true],
+      ['51', undefined],
+    ]);
+  });
+
   it("tell what is known of each, and say which is Beekeeper's own", async () => {
     const away: FakeWindow = { handle: 50, pid: 100, title: 'Untitled - Notepad', minimised: true };
     const mine: FakeWindow = { handle: 40, pid: SELF_PID, title: 'Beekeeper', visible: false };
