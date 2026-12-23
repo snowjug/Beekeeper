@@ -18,7 +18,7 @@ vi.mock('../../../e2e/fixtures', async () => {
       (_name: string, body: () => void) => {
         fake.body = body;
       },
-      { skip: () => undefined, setTimeout: () => undefined },
+      { skip: () => undefined, setTimeout: () => undefined, describe: { configure: () => {} } },
     ),
   };
 });

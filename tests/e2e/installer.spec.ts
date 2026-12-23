@@ -17,6 +17,8 @@ test.skip(
     setup === undefined,
   'Installs the app: only on a GitHub-hosted Windows runner, after npm run dist',
 );
+// Installing takes minutes, and a second try would find the first one's install.
+test.describe.configure({ retries: 0 });
 
 test('the installer installs Beekeeper with its shortcuts and the uninstaller removes it', () => {
   test.setTimeout(12 * 60_000);

@@ -175,7 +175,8 @@ function Start-Walk([string]$prefix, [int]$seconds) {
     $window = Find-Wizard
     if (-not $window) {
       $gone += 1
-      if ($page -gt 0 -and $gone -gt 20) { break }
+      # No wizard for 90 s, or for 10 s after a page: there is none to walk.
+      if ($gone -gt $(if ($page -gt 0) { 20 } else { 180 })) { break }
       Start-Sleep -Milliseconds 500
       continue
     }
