@@ -6,10 +6,12 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use beekeeper_core::actions::{Picture, Platform, Ticket};
-use beekeeper_core::bar::{Rect, pick_screen};
+use beekeeper_core::bar::{HideReason, Rect, pick_screen};
+use beekeeper_core::scroll::engine::ScrollEnd;
+use beekeeper_core::scroll::service::{Outcome, Target, capture, under};
 use beekeeper_core::security::own_page;
 use beekeeper_core::studio::{Session, Taken, new_capture, result};
-use beekeeper_platform::{SystemPlatform, stopping};
+use beekeeper_platform::{SystemPlatform, picture_of, stopping};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::webview::NewWindowResponse;
@@ -34,6 +36,8 @@ struct Area {
 struct Open {
     session: Session,
     area: Area,
+    /// The window under the picture, which "Scroll capture" scrolls.
+    target: Option<Target>,
 }
 
 #[derive(Default)]
@@ -74,12 +78,25 @@ fn shown(app: &AppHandle, picture: &Picture, saved: Option<String>, settings: &V
     if settings["capture"]["openStudio"] == false {
         return;
     }
-    if let Err(error) = open(app, picture, saved) {
+    // The screen is still as the picture shows it.
+    let target = window_under(app);
+    if let Err(error) = open(app, picture, saved, target) {
         eprintln!("The preview could not be opened: {error}");
     }
 }
 
-fn open(app: &AppHandle, picture: &Picture, saved: Option<String>) -> tauri::Result<()> {
+/// The window that a scroll capture of a picture taken now would scroll, where that can be done.
+fn window_under(app: &AppHandle) -> Option<Target> {
+    let mut system = app.state::<SystemPlatform>().scroll_system().ok()?;
+    under(&system.screen().ok()?)
+}
+
+fn open(
+    app: &AppHandle,
+    picture: &Picture,
+    saved: Option<String>,
+    target: Option<Target>,
+) -> tauri::Result<()> {
     let Some(area) = area_under_pointer(app)? else {
         return Ok(());
     };
@@ -89,7 +106,11 @@ fn open(app: &AppHandle, picture: &Picture, saved: Option<String>) -> tauri::Res
         saved,
         Utc::now().timestamp_millis(),
     );
-    let open = Open { session, area };
+    let open = Open {
+        session,
+        area,
+        target,
+    };
     let shown = describe(app, &open);
     *app.state::<Studio>().lock() = Some(open);
     // A page that is there listens; a new one asks for the session when it starts.
@@ -151,7 +172,11 @@ fn area_under_pointer(app: &AppHandle) -> tauri::Result<Option<Area>> {
 
 /// The page's `StudioSession`.
 fn describe(app: &AppHandle, open: &Open) -> Value {
-    let Open { session, area } = open;
+    let Open {
+        session,
+        area,
+        target,
+    } = open;
     let look = shell::appearance(app);
     let capture = app.state::<Shell>().settings()["capture"].clone();
     let logical = |pixels: f64| (pixels / area.scale).round();
@@ -174,8 +199,7 @@ fn describe(app: &AppHandle, open: &Open) -> Value {
         "theme": look["theme"],
         "accent": look["accent"],
         "appearanceSeq": look["seq"],
-        // Scroll capture is not in the Rust app yet.
-        "scrollable": false,
+        "scrollable": target.is_some(),
     })
 }
 
@@ -274,14 +298,126 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
                 _ => not_yet(),
             }
         }
-        "studio:pin" | "studio:scroll" | "studio:wallpaper" | "studio:copyText"
-        | "studio:searchText" => not_yet(),
+        "studio:scroll" => scroll(app, input),
+        "studio:pin" | "studio:wallpaper" | "studio:copyText" | "studio:searchText" => not_yet(),
         "capture:start" => {
             take(app)?;
             Value::Null
         }
         _ => return Err(format!("Not in the Rust app yet: {channel}")),
     })
+}
+
+/// "Scroll capture": the window under the picture is scrolled and everything that came into view opens as one long
+/// picture. The preview steps aside meanwhile, and comes back as it was when nothing could be taken.
+fn scroll(app: &AppHandle, input: &Value) -> Value {
+    let studio = app.state::<Studio>();
+    let found = studio
+        .lock()
+        .as_ref()
+        .filter(|open| input["sessionId"] == open.session.id.as_str())
+        .map(|open| (open.target.clone(), open.area.scale));
+    let Some((target, scale)) = found else {
+        return result(false, "That screenshot is closed.");
+    };
+    let Some(target) = target else {
+        return json!({ "ok": false });
+    };
+    let shell = app.state::<Shell>();
+    if shell.read_only() {
+        return result(false, "Read-only mode is on");
+    }
+    // A new capture, closing the Studio, Esc, "stop" or read-only mode ends it.
+    let number = studio.next_capture();
+    let ticket = app.state::<Desk>().stops.confirmed();
+    let ended = {
+        let app = app.clone();
+        move || {
+            ticket.ended()
+                || app.state::<Studio>().superseded(number)
+                || app.state::<Shell>().read_only()
+        }
+    };
+    let window = app.get_webview_window(STUDIO);
+    if let Some(window) = &window
+        && let Err(error) = window.hide()
+    {
+        eprintln!("The preview may be in the picture: {error}");
+    }
+    shell::hide(app, HideReason::Api);
+    let platform = app.state::<SystemPlatform>();
+    let settings = shell.settings();
+    let outcome = platform
+        .scroll_system()
+        .map(|mut system| capture(system.as_mut(), &target, &settings, scale, &ended));
+    // Closed or replaced meanwhile: what was scrolled is not wanted any more.
+    if studio.superseded(number) {
+        return json!({ "ok": false });
+    }
+    let message = match outcome {
+        Ok(Outcome::Picture { frame, end }) => match picture_of(&frame) {
+            Ok(picture) => {
+                open_long(app, &picture, &settings);
+                let partial = matches!(
+                    end,
+                    ScrollEnd::Lost | ScrollEnd::Covered | ScrollEnd::Refused | ScrollEnd::Limit
+                );
+                return if partial {
+                    result(true, "Not the whole page")
+                } else {
+                    json!({ "ok": true })
+                };
+            }
+            Err(error) => {
+                eprintln!("The long picture could not be made: {}", error.message);
+                Some("Could not scroll")
+            }
+        },
+        // Stopped before anything moved: the picture is back, and there is nothing to say.
+        Ok(Outcome::Stopped) => None,
+        Ok(Outcome::Nothing) => Some("Nothing to scroll"),
+        Ok(Outcome::NotAllowed) => Some("Not allowed here"),
+        Ok(Outcome::Unavailable) => Some("Could not scroll"),
+        Err(error) => {
+            eprintln!("Scroll capture: {}", error.message);
+            Some("Could not scroll")
+        }
+    };
+    if let Some(window) = &window
+        && let Err(error) = window.show().and_then(|()| window.set_focus())
+    {
+        eprintln!("The preview could not be shown again: {error}");
+    }
+    message.map_or_else(|| json!({ "ok": false }), |message| result(false, message))
+}
+
+/// The long picture of a scroll capture, saved and copied as the settings say.
+fn open_long(app: &AppHandle, picture: &Picture, settings: &Value) {
+    let saved = if settings["capture"]["autoSave"] == false {
+        None
+    } else {
+        let stem = Local::now()
+            .format("Screenshot %Y-%m-%d %H-%M-%S")
+            .to_string();
+        match app
+            .state::<SystemPlatform>()
+            .save_picture(&stem, &picture.png)
+        {
+            Ok(path) => Some(path),
+            Err(_) => {
+                desk::notify(app, "Screenshot not saved", "Use Save in the preview.");
+                None
+            }
+        }
+    };
+    if settings["capture"]["autoCopy"] == true
+        && let Err(error) = app.state::<SystemPlatform>().copy_image(&picture.png)
+    {
+        eprintln!("The long picture could not be copied: {}", error.message);
+    }
+    if let Err(error) = open(app, picture, saved, None) {
+        eprintln!("The preview could not be opened: {error}");
+    }
 }
 
 /// "New capture": a screenshot of the screen under the pointer, saved and previewed as the settings say.
