@@ -12,6 +12,7 @@ import {
   owedMarkFile,
   removeContextFiles,
 } from '@main/hive/extras/context/compose';
+import { earlierRequests } from '@main/ai/prompt';
 import { contextCodec } from '@main/hive/extras/context/codec';
 import { restoredFrom, type OwedMark } from '@main/hive/extras/context/keeper';
 import { MemoryWriteError } from '@main/memory/ports';
@@ -161,6 +162,22 @@ describe('the kept conversation', () => {
         restored: true,
       },
     ]);
+  });
+
+  it('gives no model, after restarts either, the words that a lookup of the user’s own things was asked (c-sec 000539 F1)', async () => {
+    const w = setup();
+    const words = 'show my notes about the acquisition';
+    w.state.turns = [turn('a', { commandId: 'notes', text: words })];
+    await w.keeper.sync();
+    const rows = [row('a', { commandId: 'notes', text: words })];
+    const once = await restart(w.files, rows);
+    expect(once).toHaveLength(1);
+    expect(earlierRequests(once)).toBe('');
+    // Kept again from what was brought back, and brought back once more.
+    const again = setup(w.files);
+    again.state.turns = once;
+    await again.keeper.sync();
+    expect(earlierRequests(await restart(w.files, rows))).toBe('');
   });
 
   it('keeps the weather follow-up only when all of what it asked is kept as it was', async () => {

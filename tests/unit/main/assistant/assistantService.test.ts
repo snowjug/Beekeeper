@@ -1723,6 +1723,16 @@ describe('a request for the Queen', () => {
     "what's in my notes about the acquisition",
     'what do my notes say about the acquisition',
     'tell me what my notes say about the acquisition',
+    // Said or typed otherwise: no command need take it for it to be kept.
+    'whats in my documents about the acquisition',
+    "what's saved in my documents about the acquisition",
+    'have I got anything about the acquisition in my documents',
+    'is there anything about the acquisition in my documents',
+    'does my history say anything about the acquisition',
+    'which of my documents mention the acquisition',
+    'go through my documents and find the acquisition',
+    // c-sec 000539 F2: "how" in what is looked for asks nothing of how.
+    'go through my documents about how we priced the acquisition',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1739,10 +1749,31 @@ describe('a request for the Queen', () => {
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
-  it('still gives the model a question of how something is done with the user’s own folders', async () => {
+  // c-cor 235313 F1 and F2: other nouns, the past tense, and the place before what was done with it.
+  it.each([
+    'what did my documents say about the acquisition',
+    "what's in my downloads",
+    'what does my clipboard contain about the invoice',
+    'where in my documents did I save the acquisition plan',
+    'in my notes what did I write about the acquisition',
+  ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
-    await built.service.submit('how do I save a file in my documents', 'text');
+    await built.service.submit(text, 'text');
+    expect(stream).not.toHaveBeenCalled();
+    expect(built.services.ui.openExternal).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    'how do I save a file in my documents',
+    'how do I go through my photos in my pictures folder faster',
+    // c-cor 235313 F3.
+    'how did I save a file in my documents',
+    'I mentioned the meeting. How do I save a file in my documents?',
+  ])('still gives the model a question of how something is done: %s', async (text) => {
+    const { stream, streamer } = modelOnThisPc();
+    const built = setup({ streamer });
+    await built.service.submit(text, 'text');
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
