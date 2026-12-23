@@ -424,13 +424,22 @@ const MY_PATHS = new RegExp(
 const DIAGNOSTIC =
   /\b(?:error|exception|errno|traceback|permission denied|access (?:is )?denied|e(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|rofs)|(?:cannot|can't|could not|couldn't|unable to|failed to)\s+(?:open|read|load|find|access|write))\b/;
 
+/** The words after those of a web search (its own go to the web: "search google for "d:\…" not found"), or all of them. */
+function notTheWebs(text: string): string {
+  if (!WEB_FIRST.test(text)) return text;
+  const masked = maskQuotes(text);
+  const ends = [NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)).filter((at) => at >= 0);
+  return ends.length === 0 ? '' : text.slice(Math.min(...ends));
+}
+
 /** Whether the words name a file or a folder of the user's by its path: said first, or not inside what a program wrote (an error message, a line of a traceback). */
 function namesAPath(text: string): boolean {
-  return [...text.matchAll(MY_PATHS)].some(({ 0: found, index }) => {
+  const words = notTheWebs(text);
+  return [...words.matchAll(MY_PATHS)].some(({ 0: found, index }) => {
     const end = index + found.length;
     return (
       index === 0 ||
-      !(DIAGNOSTIC.test(text.slice(0, end)) || /^[^"\n]*", line \d/.test(text.slice(end)))
+      !(DIAGNOSTIC.test(words.slice(0, end)) || /^[^"\n]*", line \d/.test(words.slice(end)))
     );
   });
 }
