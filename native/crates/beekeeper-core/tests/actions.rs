@@ -661,6 +661,26 @@ fn a_search_and_a_step_are_both_done() {
 }
 
 #[test]
+fn a_how_to_search_deletes_no_note_and_searches_only_the_question() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    send(&fake, &kept, "take a note buy milk", &json!({}));
+    let searched = send(
+        &fake,
+        &kept,
+        "google how to create a note and delete a note",
+        &json!({}),
+    );
+    assert_eq!(
+        *fake.log.borrow(),
+        ["open https://www.google.com/search?q=how%20to%20create%20a%20note"]
+    );
+    assert_eq!(searched["cards"][1]["title"], "I only searched");
+    let listed = send(&fake, &kept, "show my notes", &json!({}));
+    assert!(listed.to_string().contains("buy milk"), "{listed}");
+}
+
+#[test]
 fn dark_mode_is_set_and_toggled() {
     let fake = Fake::default();
     let kept = Kept::default();
