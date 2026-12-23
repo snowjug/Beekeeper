@@ -1654,6 +1654,8 @@ describe('a request for the Queen', () => {
     'read C:payroll',
     'read C:\\Windows\\System32\\drivers\\etc\\hosts',
     'read %PROGRAMDATA%\\Acme\\config.json',
+    // c-sec 180311 F1.
+    'read \\a\\id_rsa',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2282,6 +2284,13 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, open 'c:\\app\\x see c:Q4 Report.xlsx'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt? what did I write in my notes about acquisition.csv'",
     'why does this fail: Traceback (most recent call last): File "C:\\app\\x.py", line 1, in main for x in d: # see c:\\users\\me\\secret.txt TypeError: x',
+    // c-wire 175332, c-sec 180311: short and extensionless root paths, a read or a drive in a comment.
+    'read /a/payroll.csv',
+    'read \\a\\payroll.csv',
+    'read \\id_rsa',
+    'read \\a\\id_rsa',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read \\private-report.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 2, in main for row in d: # what is the acquisition-917 price on drive d TypeError: x',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2438,6 +2447,8 @@ describe('a request for the Queen', () => {
     'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for x in d:  # type: ignore\nTypeError: \'NoneType\' object is not iterable',
     'why does this fail: Traceback (most recent call last):\n  File "C:\\work\\a.py", line 2, in <module>\n    for row in d:  # iterate files\nTypeError: \'NoneType\' object is not iterable',
     "why does this fail: ENOENT: no such file or directory, open 'c:\\programdata\\beekeeper\\notes.json'",
+    // c-wire 175332 F3: "my" inside a folder's name.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026\\index.js'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
