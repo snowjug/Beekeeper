@@ -5,7 +5,10 @@ import { failureResult, statusCard } from '../apps-web/cards';
 import { matchPhrase } from '../text';
 import { defineCommand, type RunContext } from '../types';
 
-type NoSlots = Record<string, never>;
+interface ScreenshotSlots {
+  /** A window, a page or an app was asked for, which the screen command cannot take on its own. */
+  part?: boolean;
+}
 
 /** The picture of a request that ended could not be taken away again: where it is, and a way to get to it. */
 function leftBehind(ctx: RunContext, path: string): CommandResult {
@@ -27,16 +30,17 @@ function leftBehind(ctx: RunContext, path: string): CommandResult {
 
 const WHAT = String.raw`(?:screen\s?shots?|screen\s?captures?|screen\s?grabs?|screen\s?snaps?)`;
 const WHOLE_SCREEN = String.raw`(?:whole\s+|entire\s+|full\s+)?(?:screen|display|monitor|desktop)`;
-/** What "this" or "of the window" may name: the whole screen holds it, and Capture Studio can cut it out. */
-const SHOWN = String.raw`(?:${WHOLE_SCREEN}|window|page|app)`;
+/** A part of the screen, which cannot be taken on its own: a picture of the whole screen would keep what is beside it. */
+const PART = String.raw`(?:window|page|app)`;
 /** "take a screenshot", "screenshot", "screen capture", "take a screenshot of my screen", "screenshot this". */
 const NOUN_FORM = new RegExp(
-  String.raw`^(?:(?:take|grab|capture|make|snap|get|do|create|shoot)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?)?${WHAT}(?:\s+(?:of\s+)?(?:(?:the|my|this)\s+)?${SHOWN}|\s+(?:of\s+)?this)?$`,
+  String.raw`^(?:(?:take|grab|capture|make|snap|get|do|create|shoot)\s+(?:me\s+)?(?:a\s+|an\s+|the\s+|my\s+)?)?${WHAT}(?:\s+(?:of\s+)?(?:(?:the|my|this)\s+)?(?:${WHOLE_SCREEN}|${PART})|\s+(?:of\s+)?this)?$`,
 );
 /** "capture the screen", "snap my screen", "take a picture of the display", "capture this window". */
 const VERB_FORM = new RegExp(
   String.raw`^(?:capture|snap|grab|shoot|screenshot|take\s+a\s+(?:picture|photo|snapshot)\s+of)\s+(?:(?:the\s+|my\s+|this\s+)?${WHOLE_SCREEN}|this\s+(?:window|page))$`,
 );
+const OF_A_PART = new RegExp(String.raw`\s${PART}$`);
 /** Reached when speech recognition or typing garbles a word ("take a screnshot"). */
 const PHRASES = [
   'take a screenshot',
@@ -51,7 +55,7 @@ const PHRASES = [
   'print screen',
 ];
 
-export const screenshotCommand = defineCommand<NoSlots>({
+export const screenshotCommand = defineCommand<ScreenshotSlots>({
   id: 'screenshot',
   number: 20,
   group: 'system',
@@ -66,11 +70,22 @@ export const screenshotCommand = defineCommand<NoSlots>({
   ],
 
   match(input) {
-    if (NOUN_FORM.test(input.text) || VERB_FORM.test(input.text)) return { slots: {}, score: 0.95 };
+    if (NOUN_FORM.test(input.text) || VERB_FORM.test(input.text)) {
+      return { slots: OF_A_PART.test(input.text) ? { part: true } : {}, score: 0.95 };
+    }
     return matchPhrase(input.text, PHRASES) === null ? null : { slots: {}, score: 0.85 };
   },
 
-  async run(_slots, ctx) {
+  async run({ part }, ctx) {
+    if (part === true) {
+      const card = statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'screenshot',
+        title: 'I can only take the whole screen',
+        actions: [{ type: 'command', label: 'Whole screen', text: 'take a screenshot' }],
+      });
+      return { cards: [card], speech: 'I can only take the whole screen.' };
+    }
     let shot;
     try {
       // The picture is taken for this request: one that is replaced meanwhile saves nothing.
