@@ -377,6 +377,13 @@ describe('what is kept from the model', () => {
         texts[texts.indexOf(head)] = glued;
         lines.set(glued, [head, 'more']);
       }
+      // ...or a part may be joined to the line above it, in the same way.
+      const tail = random.pick(parts);
+      if (texts.includes(tail) && /^\p{Ll}/u.test(tail) && random.chance(0.3)) {
+        const glued = `p${tail}`;
+        texts[texts.indexOf(tail)] = glued;
+        lines.set(glued, ['p-', ...lines.get(tail)!]);
+      }
       // The overlay makes no piece of a text without letters, but the reading has its words.
       const pieces = texts.filter((text) => /\p{L}/u.test(text));
       const read = texts.flatMap((text) => lines.get(text)!).flatMap((line) => line.split(' '));
