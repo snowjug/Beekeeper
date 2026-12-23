@@ -955,6 +955,10 @@ studio`. The card "Which one did you mean?" lists every choice in full: the butt
 2. Where the keyboard is. Open the bar and press Tab through it: every button shows a ring, and while the keyboard is in the
    field "Ask Beekeeper" the ring is round the pill (the blinking caret is not the indicator). Open History (the clock
    button, under More): the search field shows a ring around its box when it has the keyboard.
+3. The listening glow. At 100, 150 and 200 percent scaling (Settings > System > Display), press the microphone: one soft
+   light runs round the whole screen, rounded at the corners, with no box, line or gap at any edge, and the screen under
+   its middle is as it was. With two screens it lights only the bar's screen; set a ten-second timer, start listening and
+   move the mouse to the other screen: when the timer brings the bar there, the light goes with it.
 
 ## Voice: no unasked wake, no guessed action
 
