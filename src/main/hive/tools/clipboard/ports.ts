@@ -8,7 +8,7 @@ import type { ClipboardItem } from '@shared/hive/tools/clipboard/item';
 
 /** What Windows says of the clipboard without opening it: a program that has it open is not disturbed by a question that these answer. */
 export interface ClipboardProbe {
-  /** The number that Windows counts the changes of the clipboard with; null when it cannot be read, and 0 when Windows says nothing. */
+  /** The number that Windows counts the changes of the clipboard with; null when it cannot be read or Windows says nothing. */
   sequence(): number | null;
   /** Who put the copy on the clipboard (`GetClipboardOwner`); null when nobody owns it or the owner cannot be told. */
   owner(): AppRef | null;

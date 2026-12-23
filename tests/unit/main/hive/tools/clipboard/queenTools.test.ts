@@ -6,6 +6,7 @@ import { describe, expect, it } from 'vitest';
 import type { ProviderInfo } from '@shared/ai/providers';
 import { SettingsSchema, type Settings } from '@shared/settings';
 import { pasteRules } from '@main/hive/tools/clipboard/pasteRules';
+import type { ClipboardProbe } from '@main/hive/tools/clipboard/ports';
 import { createHiveTools } from '@main/hive/tools/compose';
 import type { FileSearchPort } from '@main/hive/tools/ports';
 import type { ProbedWindow } from '@main/hive/drive/windows';
@@ -26,6 +27,11 @@ interface Options {
   answer?: string;
   finish?: 'stop' | 'length';
   autoAnswer?: 'approved' | 'declined' | null;
+  /** What happens as the window comes forward, or while the model rewrites. */
+  onActivate?: (settings: Settings) => void;
+  onModel?: (settings: Settings) => void;
+  /** What Windows makes of the keys of a paste. */
+  keys?: 'refused';
 }
 
 async function pc(
@@ -67,6 +73,7 @@ async function pc(
         choose: (localOnly) => (options.local === false ? (localOnly ? null : CLOUD) : MODEL),
         run: async function* () {
           await Promise.resolve();
+          options.onModel?.(settings);
           yield text(options.answer ?? 'REWRITTEN words');
           yield { type: 'done', reason: options.finish ?? 'stop' } as const;
         },
@@ -77,7 +84,10 @@ async function pc(
       windows: {
         visible: () => Promise.resolve([window]),
         notShown: () => Promise.resolve([]),
-        activate: () => Promise.resolve(true),
+        activate: () => {
+          options.onActivate?.(settings);
+          return Promise.resolve(true);
+        },
         foregroundNow: () => window,
         classOf: () => 'Notepad',
         blocksInput: () => false,
@@ -85,7 +95,11 @@ async function pc(
       pasteKeys: (guard) => {
         if (!guard()) return Promise.resolve({ status: 'failed', reason: 'interrupted' } as const);
         pasted.push(clipboard.content);
-        return Promise.resolve({ status: 'ok' } as const);
+        return Promise.resolve(
+          options.keys === 'refused'
+            ? ({ status: 'failed', reason: 'refused' } as const)
+            : ({ status: 'ok' } as const),
+        );
       },
       copyKeys: () => Promise.resolve({ status: 'ok' } as const),
       programsOfName: () => [],
@@ -239,6 +253,72 @@ describe('the clipboard tools of the Queen', () => {
     const world = await pc([turn('paste_clipboard', { app: 'notepad' }, 'c1'), last]);
     await world.ask();
     expect(JSON.stringify(world.audit.recent(100))).toContain('What was copied was pasted');
+  });
+
+  it('marks a task also when Windows took only a part of the keys: the text may be there', async () => {
+    const world = await pc(
+      [
+        turn('paste_clipboard', { app: 'notepad' }, 'c1'),
+        turn('set_volume', { action: 'set', percent: 30 }, 'c2'),
+        last,
+      ],
+      // Changing the volume is a low risk, which this level does without asking unless the task has read something.
+      { guardian: { autonomy: 'ask-risky' }, keys: 'refused' },
+    );
+    await world.ask();
+    expect(world.told()[0]).toContain('Windows did not take all the keys');
+    expect(world.asked()).toHaveLength(2);
+    expect(world.asked()[1]).toContain('Change the volume');
+    expect(JSON.stringify(world.audit.recent(100))).toContain('What was copied was pasted');
+  });
+
+  const denied = (settings: Settings): void => {
+    settings.guardian = { ...settings.guardian, clipboardAccess: 'deny' };
+  };
+
+  it('stops a paste when the clipboard permission is taken back as the window comes forward', async () => {
+    const world = await pc([turn('paste_clipboard', { app: 'notepad' }, 'c1'), last], {
+      onActivate: denied,
+    });
+    await world.ask();
+    expect(world.pasted).toEqual([]);
+    expect(world.told()[0]).toContain('Guardian does not allow this');
+  });
+
+  it('writes no rewrite when the clipboard permission is taken back while the model works', async () => {
+    const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last], {
+      onModel: denied,
+    });
+    await world.ask();
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.told()[0]).toContain('Tasks may not use your clipboard now');
+  });
+
+  it('rewrites no copy that was made after the question', async () => {
+    const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last]);
+    // Somebody copies between the look at the clipboard and the read of what is on it.
+    world.approvals.onAsk = () => {
+      (world.clipboard as ClipboardProbe).ready = () => {
+        (world.clipboard as ClipboardProbe).ready = undefined;
+        world.clipboard.copy('copied while the text was read', chrome);
+        return Promise.resolve();
+      };
+    };
+    await world.ask();
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.told()[0]).toContain('The clipboard changed');
+  });
+
+  it('rewrites an item without writing over what was copied after the question', async () => {
+    const world = await pc([
+      list,
+      turn('rewrite_clipboard', { action: 'proofread', item: 2 }, 'c2'),
+      last,
+    ]);
+    world.approvals.onAsk = () => world.clipboard.copy('copied while the question waited', chrome);
+    await world.ask();
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.told()[1]).toContain('You copied something else meanwhile');
   });
 
   it('is offered only while its switch is on', async () => {

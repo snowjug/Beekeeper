@@ -39,8 +39,12 @@ export interface ClipboardToolsDeps {
   probe?: Pick<ClipboardProbe, 'sequence' | 'owner' | 'ready'>;
   /** Puts a rewrite on the clipboard. */
   write?: (text: string) => Promise<void>;
+  /** Whether Guardian still lets tasks do this: asked again before each read, model and write, and right before the keys, for the leave may be taken back while a step runs. */
+  allowed: (kind: ClipboardStep) => boolean;
   now: () => number;
 }
+
+export type ClipboardStep = 'clipboard.read' | 'clipboard.put' | 'clipboard.transfer';
 
 const itemNumber = z.number().int().min(1).max(MAX_SHOWN);
 const listArgs = z.object({ kind: z.enum(CLIPBOARD_KINDS).optional() }).strict();
@@ -83,7 +87,10 @@ interface PasteSlots {
 interface RewriteSlots {
   task: WritingTask;
   source: WritingSource;
+  /** The copy that is rewritten; null for an item of the history. */
   sequence: number | null;
+  /** Where the clipboard stood when the question was made: what the result replaces. */
+  replaces: number | null;
 }
 
 const plural = (count: number, noun: string): string =>
@@ -129,6 +136,14 @@ const failed = (card: Card): CommandResult => ({ cards: [card], failed: true });
 
 const notWritten = (ctx: RunContext, title: string, detail: string): CommandResult =>
   failed(statusCard(ctx, { tone: 'warning', icon: 'info', title, detail }));
+
+/** The permission was taken back since the step was allowed. */
+const forbidden = (ctx: RunContext): CommandResult =>
+  notWritten(
+    ctx,
+    'Tasks may not use your clipboard now',
+    'What Guardian allows was changed in Settings, so nothing was done.',
+  );
 
 function listCards(ctx: RunContext, items: readonly ItemMeta[]): Card[] {
   const head = statusCard(ctx, {
@@ -215,7 +230,10 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
     | {
         ok: true;
         source: { kind: 'current' } | { kind: 'entry'; id: string };
+        /** The copy that is asked about; null for an item of the history. */
         sequence: number | null;
+        /** Where the clipboard stands as the question is made; null when it cannot be told. */
+        replaces: number | null;
         what: string;
         from: string;
       }
@@ -227,6 +245,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         ok: true,
         source: { kind: 'entry', id: found.item.id },
         sequence: null,
+        replaces: onClipboard()?.sequence ?? null,
         what: `item ${String(item)} of the clipboard list`,
         from: `It is ${describeItem(found.item, deps.now())}.`,
       };
@@ -239,6 +258,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       ok: true,
       source: { kind: 'current' },
       sequence: now.sequence,
+      replaces: now.sequence,
       what: 'what is on your clipboard',
       from:
         now.app === null
@@ -329,7 +349,12 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       return {
         ok: true,
         command: 'tools-clipboard-rewrite',
-        slots: { task, source: found.source, sequence: found.sequence } satisfies RewriteSlots,
+        slots: {
+          task,
+          source: found.source,
+          sequence: found.sequence,
+          replaces: found.replaces,
+        } satisfies RewriteSlots,
         gate: {
           kind: 'clipboard.put',
           summary: singleLine(
@@ -352,6 +377,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       (slots, ctx): CommandResult => {
         const history = ctx.services.tools?.clipboard;
         if (history === undefined) return failed(refusalCard(ctx, 'off'));
+        if (!deps.allowed('clipboard.read')) return forbidden(ctx);
         const { kind, task } = slots as ListSlots;
         const kept = history.metadata();
         if (!kept.ok) return failed(failureCard(ctx, kept.reason));
@@ -372,6 +398,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
       async (slots, ctx): Promise<CommandResult> => {
         const history = ctx.services.tools?.clipboard;
         if (history === undefined) return failed(refusalCard(ctx, 'off'));
+        if (!deps.allowed('clipboard.put')) return forbidden(ctx);
         const { id, number } = slots as CopySlots;
         const held = ctx.holdEffect?.(ctx.signal);
         let done: Awaited<ReturnType<typeof history.recopy>>;
@@ -402,6 +429,9 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         if (transfer === undefined || transfer.unavailable() !== null) {
           return failed(transferRefusalCard(ctx, { ok: false, reason: 'off' }));
         }
+        // The engine asks the permission of no one (the paste of the bar needs none): a task's leave is asked here, and again by the engine right before the keys.
+        const mayPaste = (): boolean => deps.allowed('clipboard.transfer');
+        if (!mayPaste()) return forbidden(ctx);
         const { app, source, sequence, said } = slots as PasteSlots;
         // What was asked about, and nothing that was copied since.
         const changed = (): boolean => sequence !== null && deps.probe?.sequence() !== sequence;
@@ -424,9 +454,23 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         const held = ctx.holdEffect?.(ctx.signal);
         let done: Awaited<ReturnType<typeof transfer.run>>;
         try {
-          done = await transfer.run(prepared, held?.signal ?? ctx.signal);
+          done = await transfer.run(prepared, held?.signal ?? ctx.signal, mayPaste);
         } finally {
           held?.release();
+        }
+        // Windows that refuses the keys may have taken a part of them: the text may be in the window already, and the task asks before what it does next, as after a paste.
+        if (!done.ok && done.reason === 'refused') {
+          return {
+            cards: [
+              statusCard(ctx, {
+                tone: 'warning',
+                icon: 'info',
+                title: 'Windows did not take all the keys',
+                detail: `Look at ${app}: a part of the paste may have happened.`,
+              }),
+            ],
+            sensitive: 'clipboard',
+          };
         }
         if (!done.ok) return failed(transferRefusalCard(ctx, done));
         // What was pasted can be read back off the window: the task asks before what it does next.
@@ -443,10 +487,14 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
         if (writing === undefined || write === undefined || writing.unavailable() !== null) {
           return failed(writingRefusalCard(ctx, { ok: false, reason: 'off' }));
         }
-        const { task, source, sequence } = slots as RewriteSlots;
-        if (sequence !== null && deps.probe?.sequence() !== sequence) {
-          return failed(writingRefusalCard(ctx, { ok: false, reason: 'changed' }));
-        }
+        const { task, source, sequence, replaces } = slots as RewriteSlots;
+        const mayPut = (): boolean => deps.allowed('clipboard.put');
+        if (!mayPut()) return forbidden(ctx);
+        const moved = (): CommandResult =>
+          failed(writingRefusalCard(ctx, { ok: false, reason: 'changed' }));
+        if (sequence !== null && deps.probe?.sequence() !== sequence) return moved();
+        // The result replaces what was on the clipboard at the question: a copy made since (while the text is read or the model works) is not written over.
+        const before = replaces ?? deps.probe?.sequence() ?? null;
         const ready = await writing.prepare(task, source, { localOnly: true });
         if (ctx.signal.aborted) return { cards: [] };
         if (!ready.ok) {
@@ -458,8 +506,9 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
               )
             : failed(writingRefusalCard(ctx, ready));
         }
-        // The result replaces what is on the clipboard now: a copy that is made while the model works is not written over.
-        const before = deps.probe?.sequence() ?? null;
+        // What was read is what was asked about.
+        if (sequence !== null && ready.prepared.sequence !== sequence) return moved();
+        if (!mayPut()) return forbidden(ctx);
         const held = ctx.holdEffect?.(ctx.signal);
         const signal = held?.signal ?? ctx.signal;
         try {
@@ -481,6 +530,7 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
           if (signal.aborted) {
             return failed(writingRefusalCard(ctx, { ok: false, reason: 'stopped' }));
           }
+          if (!mayPut()) return forbidden(ctx);
           if (before === null || deps.probe?.sequence() !== before) {
             return notWritten(
               ctx,

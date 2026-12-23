@@ -164,7 +164,14 @@ export interface ClipboardTransfer {
     source: TransferSource,
     signal: AbortSignal,
   ): Promise<{ ok: true; prepared: PreparedTransfer } | TransferRefused>;
-  run(prepared: PreparedTransfer, signal: AbortSignal): Promise<Transferred | TransferRefused>;
+  /**
+   * `allowed` is asked at every step and right before the keys, for a task whose leave may be taken back while it runs (the bar's paste asks no permission of its own: the person says yes to what they see).
+   */
+  run(
+    prepared: PreparedTransfer,
+    signal: AbortSignal,
+    allowed?: () => boolean,
+  ): Promise<Transferred | TransferRefused>;
   endPrivateSession(): void;
 }
 
@@ -466,11 +473,13 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       };
     },
 
-    async run(prepared, signal) {
+    async run(prepared, signal, allowed) {
       const { source, original, window } = prepared;
       const app = programOf(window);
       if (signal.aborted) return refused('stopped');
       if (!deps.enabled()) return refused('off');
+      const forbidden = (): boolean => allowed?.() === false;
+      if (forbidden()) return refused('denied', { app });
       // A private session that ended (or another that began since) drops what was asked in it, at the yes and right before the keys.
       const sessionOver = (): boolean =>
         prepared.private && (session !== prepared.session || !deps.isPrivate());
@@ -527,6 +536,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       // person say stop or the private session end.
       const halted = (): TransferRefused | null => {
         if (signal.aborted) return refused('stopped', { app });
+        if (forbidden()) return refused('denied', { app });
         if (sessionOver()) return refused('session-ended', { app });
         if (!deps.enabled()) return refused('off', { app });
         const front = deps.windows.foregroundNow?.() ?? null;
@@ -563,6 +573,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       if (outcome.status === 'failed') {
         if (outcome.reason !== 'interrupted') return failed(outcome.reason);
         if (signal.aborted) return failed('stopped');
+        if (forbidden()) return failed('denied');
         return failed(sessionOver() ? 'session-ended' : 'moved');
       }
       note('end', true);

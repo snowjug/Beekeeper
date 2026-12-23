@@ -133,6 +133,7 @@ export function ClipboardGroup() {
         label="Remember what I copy"
         description={
           'Keeps the text you copied lately, so you can find it again and put it back on the clipboard with a few words in the bar ("show my clipboard history", "copy number 2 again"). ' +
+          'Where Guardian lets tasks use your clipboard, a task can list what is there, never its text, and put an item back on the clipboard. ' +
           `It keeps up to ${String(CLIPBOARD_LIMITS.items)} items for a day (and up to ${String(CLIPBOARD_LIMITS.pinned)} pinned items for a week), in memory, and forgets them when you turn this off or close Beekeeper (unless you ask below for them to be kept). ` +
           'It never keeps what looks like a password, a key or a card number, what a password manager copied, or what comes from a program that your Guardian rules keep it away from. It all stays on this PC.'
         }

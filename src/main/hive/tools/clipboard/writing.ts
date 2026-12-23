@@ -61,6 +61,8 @@ export interface PreparedWriting {
   source: WritingSource;
   /** What is sent: what was read of the copy, as it was checked. */
   text: string;
+  /** The number of the clipboard that was read, or null for an item of the history. */
+  sequence: number | null;
   /** A summary reads only the first part of a long text. */
   cut: boolean;
   model: ProviderInfo;
@@ -175,22 +177,24 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
   /** Which private session is on, counted by their ends. */
   let session = 0;
 
-  /** The text of the copy that is on the clipboard now. */
-  async function current(): Promise<{ text: string } | Refused> {
+  /** The text of the copy that is on the clipboard now, with the number of the clipboard that it was read at. */
+  async function current(): Promise<{ text: string; sequence: number | null } | Refused> {
     const copy = await readCurrentCopy(deps);
-    return copy.ok ? { text: copy.text } : refused(copy.reason);
+    return copy.ok ? { text: copy.text, sequence: copy.sequence } : refused(copy.reason);
   }
 
-  function item(ref: ItemRef): { text: string } | Refused {
+  function item(ref: ItemRef): { text: string; sequence: number | null } | Refused {
     const found = deps.history?.textOf(ref);
     if (found === undefined) return refused('history-off');
-    if (found.ok) return { text: found.value };
+    if (found.ok) return { text: found.value, sequence: null };
     if (found.reason === 'off') return refused('history-off');
     if (found.reason === 'private') return refused('private');
     return refused(found.reason === 'stale' ? 'stale' : 'no-item');
   }
 
-  const read = async (source: WritingSource): Promise<{ text: string } | Refused> => {
+  const read = async (
+    source: WritingSource,
+  ): Promise<{ text: string; sequence: number | null } | Refused> => {
     if (source.kind === 'current') return await current();
     return item(source.kind === 'item' ? { number: source.number } : { id: source.id });
   };
@@ -227,6 +231,7 @@ export function createClipboardWriting(deps: WritingDeps): ClipboardWriting {
           task,
           source,
           text: checked.text.slice(0, most),
+          sequence: got.sequence,
           cut: long,
           model,
           private: privately,
