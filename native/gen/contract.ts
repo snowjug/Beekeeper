@@ -4,6 +4,8 @@
  */
 import { z } from 'zod';
 import modelManifest from '../../src/shared/model-manifest.json';
+import { allCommands, createCommandEngine } from '../../src/main/commands';
+import phrases from './command-phrases.json';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
@@ -53,6 +55,29 @@ function settingsCases(): unknown[] {
   });
 }
 
+/** 2026-06-15 10:30 UTC, a Monday: the command cases are read then, in UTC (generate.mjs sets TZ). */
+const NOW = Date.UTC(2026, 5, 15, 10, 30);
+
+/** What the engine reads of each sentence, typed and (where that differs) heard, as [text, typed, heard?]. */
+function commandCases(): unknown {
+  const engine = createCommandEngine({ modules: allCommands });
+  const sentences = [
+    ...new Set([...allCommands.flatMap((command) => command.examples), ...phrases]),
+  ].sort();
+  const read = (text: string, heard: boolean): unknown => {
+    const intent = engine.parse(text, { now: new Date(NOW), turns: [], heard });
+    return intent === null ? null : [intent.command.id, intent.slots];
+  };
+  return {
+    now: NOW,
+    cases: sentences.map((text) => {
+      const typed = read(text, false);
+      const heard = read(text, true);
+      return JSON.stringify(typed) === JSON.stringify(heard) ? [text, typed] : [text, typed, heard];
+    }),
+  };
+}
+
 export default {
   channels: {
     invoke: INVOKE_CHANNELS,
@@ -76,6 +101,13 @@ export default {
   },
   // The speech model of the wake word, which the Electron app downloads.
   'wake-model': modelManifest,
+  'command-registry': allCommands.map(({ id, number, priority = 0, sendsWords = false }) => ({
+    id,
+    number,
+    priority,
+    sendsWords,
+  })),
+  'command-cases': commandCases(),
   appearance: {
     accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
     assistant: {

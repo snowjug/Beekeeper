@@ -8,6 +8,8 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+fancy-regex = "0.22"
 icu_normalizer.workspace = true
 icu_properties.workspace = true
 regex-lite = "0.1"
