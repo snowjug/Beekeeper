@@ -294,6 +294,35 @@ describe('the long picture', () => {
     ).toBe(true);
   });
 
+  it('keeps a footer that takes more than half the window once, and every line once', () => {
+    // A cookie banner of 260 of the 480 rows, with room above its first line.
+    const banner = render(
+      WIDTH,
+      260,
+      `<rect width="100%" height="100%" fill="#374151"/>${Array.from(
+        { length: 9 },
+        (_, at) =>
+          `<text x="16" y="${40 + at * 25}" font-family="sans-serif" font-size="14" fill="#ffffff">Cookie choice ${at + 1}</text>`,
+      ).join('')}`,
+    );
+    const frame = (at: number): Frame => {
+      const shown = screenshot(at, { header: true });
+      put(shown, banner, 0, VIEW.height - banner.height);
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0));
+    for (let at = 48; at <= 480; at += 48) {
+      expect(stitcher.add(frame(at), 48)).toEqual({ status: 'moved', offset: 48 });
+    }
+    const result = stitcher.result();
+    const content = VIEW.height - VIEW.top - banner.height + 480;
+    expect(result.height).toBe(VIEW.top + content + banner.height);
+    expect(
+      rows(result, VIEW.top, VIEW.top + content, 0, page.width).equals(rows(page, 0, content)),
+    ).toBe(true);
+    expect(rows(result, VIEW.top + content, result.height).equals(rows(banner, 0, 260))).toBe(true);
+  });
+
   it('keeps what a side bar shows at its bottom, at the end', () => {
     const withMore = render(
       VIEW.side,

@@ -212,12 +212,38 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
 
   const same = Array.from({ length: height }, (_, y) => alike(pair, y, y));
   if (same.filter(Boolean).length >= height * 0.998) return { offset: 0, top: 0, bottom: 0 };
-  const limit = Math.floor(height * 0.45);
-  let top = 0;
-  while (top < limit && same[top]) top += 1;
-  let bottom = 0;
-  while (bottom < limit && same[height - 1 - bottom]) bottom += 1;
+  /**
+   * How far the rows that stay reach from an edge: to 45 % of the frame, and all the way where something stays beyond that.
+   */
+  const stays = (row: (at: number) => number): { near: number; far: number } => {
+    let run = 0;
+    while (run < height && same[row(run)]) run += 1;
+    const near = Math.min(run, Math.floor(height * 0.45));
+    let far = near;
+    for (let at = near; at < run && far === near; at += 1) {
+      if (textured(pair.previous, width, row(at), pair.columns)) far = run;
+    }
+    return { near, far };
+  };
+  const top = stays((at) => at);
+  const bottom = stays((at) => height - 1 - at);
+  const near = between(pair, height, top.near, bottom.near, expected);
+  if (near?.offset === 0 || (top.far === top.near && bottom.far === bottom.near)) return near;
+  // A band taller than that (a cookie banner, a big pane): the page may have moved between it and the other edge only.
+  // Its rows taken for page would be added again and again.
+  const far = between(pair, height, top.far, bottom.far, expected);
+  return far && far.offset > 0 ? far : near;
+}
 
+/** The movement of the rows between the `top` and `bottom` rows that stay, of two frames of `height` rows. */
+function between(
+  pair: Pair,
+  height: number,
+  top: number,
+  bottom: number,
+  expected: number | undefined,
+): Movement | null {
+  const { width } = pair;
   const end = height - bottom;
   const moving = movingColumns(pair, top, end);
   const says: Says = { previous: new Uint8Array(height), next: new Uint8Array(height) };

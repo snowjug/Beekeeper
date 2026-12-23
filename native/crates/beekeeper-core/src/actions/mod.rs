@@ -2,19 +2,25 @@
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
 mod info;
+mod notes;
 mod platform;
+mod scheduled;
+mod store;
 mod system;
+mod timers;
 mod weather;
 mod web;
 
+pub use notes::{Note, NoteBook};
 pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 
-use std::sync::Mutex;
+use std::sync::{Mutex, MutexGuard, PoisonError};
 
 use serde_json::{Map, Value, json};
 
-use crate::commands::{self, Context, Intent, Zone};
+use crate::commands::{self, Context, Intent, Turn, Zone};
 use crate::text::js_trim;
 
 /// The app's `CommandResult`, as far as the bar reads it.
@@ -62,10 +68,13 @@ pub struct Run<'a> {
     /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
     pub local_only: bool,
     pub platform: &'a dyn Platform,
+    /// Ids of cards, timers and notes. Timers and notes are saved, so theirs must not repeat after a restart.
     pub new_id: &'a dyn Fn() -> String,
     /// The general settings: units and the place of the weather.
     pub general: &'a Value,
     pub weather: &'a Mutex<WeatherCache>,
+    pub timers: &'a Mutex<TimerBook>,
+    pub notes: &'a Mutex<NoteBook>,
 }
 
 impl Run<'_> {
@@ -86,6 +95,41 @@ impl Run<'_> {
             "status",
             json!({ "tone": tone, "icon": icon, "title": title, "detail": detail }),
         )
+    }
+
+    /// A card and its words, which go after `auto_close_ms`.
+    fn reply(&self, card: Value, speech: impl Into<String>, auto_close_ms: u32) -> Outcome {
+        Outcome {
+            cards: vec![card],
+            speech: Some(speech.into()),
+            auto_close_ms: Some(auto_close_ms),
+            ..Outcome::default()
+        }
+    }
+
+    /// A question that the next request may answer (`context` says which).
+    fn question(&self, icon: &str, title: &str, detail: &str, context: Value) -> Outcome {
+        Outcome {
+            cards: vec![self.status("neutral", icon, title, Some(detail))],
+            speech: Some(title.into()),
+            pin: true,
+            context: Some(context),
+            ..Outcome::default()
+        }
+    }
+
+    /// What a command that failed unexpectedly comes to (`runner.ts`).
+    fn crashed(&self) -> Outcome {
+        Outcome {
+            cards: vec![self.status(
+                "error",
+                "error",
+                "Something went wrong",
+                Some("I ran into a problem while handling that. Please try again."),
+            )],
+            speech: Some("Sorry, something went wrong. Please try again.".into()),
+            ..Outcome::default()
+        }
     }
 
     /// `failureResult`: a friendly card for an action that did not work; `action` completes "I couldn't ...".
@@ -145,7 +189,14 @@ pub struct Machine<'a> {
     pub platform: &'a dyn Platform,
     pub new_id: &'a dyn Fn() -> String,
     pub weather: &'a Mutex<WeatherCache>,
+    pub timers: &'a Mutex<TimerBook>,
+    pub notes: &'a Mutex<NoteBook>,
+    /// The latest requests, the newest last, which a follow-up answers.
+    pub turns: &'a Mutex<Vec<Turn>>,
 }
+
+/// As many requests as the app keeps for follow-ups.
+const MAX_TURNS: usize = 5;
 
 /// `assistant:submit`: the bar's request, answered as the settings of the moment say.
 pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Value, String> {
@@ -157,11 +208,12 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
     {
         return Err("Invalid input for assistant:submit".to_string());
     }
+    let turns = lock(machine.turns).clone();
     let context = Context {
         now: machine.now,
         zone: machine.zone,
         heard: source == "voice",
-        turns: &[],
+        turns: &turns,
     };
     let intent = commands::parse(text, &context);
     let run = Run {
@@ -173,8 +225,32 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         new_id: machine.new_id,
         general: &settings["general"],
         weather: machine.weather,
+        timers: machine.timers,
+        notes: machine.notes,
     };
-    Ok(answer(text, intent.as_ref(), &run).into_submit_result(&(machine.new_id)()))
+    let outcome = answer(text, intent.as_ref(), &run);
+    let turn = Turn {
+        command_id: intent.as_ref().map(|intent| intent.id.to_string()),
+        slots: intent.map_or(Value::Null, |intent| intent.slots),
+        context: outcome.context.clone().unwrap_or_default(),
+        at: machine.now,
+    };
+    let mut kept = lock(machine.turns);
+    kept.push(turn);
+    let extra = kept.len().saturating_sub(MAX_TURNS);
+    kept.drain(..extra);
+    drop(kept);
+    Ok(outcome.into_submit_result(&(machine.new_id)()))
+}
+
+/// A lock that a panic elsewhere cannot make unusable.
+fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// "1 note", "2 notes".
+fn count(value: u64, noun: &str) -> String {
+    format!("{value} {noun}{}", if value == 1 { "" } else { "s" })
 }
 
 /// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the
@@ -237,6 +313,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "web-search" => web::search(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
+        "timer" => scheduled::timer(slots, run),
+        "alarm" => scheduled::alarm(slots, run),
+        "reminder" => scheduled::reminder(slots, run),
+        "notes" => notes::notes(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => Outcome {
             cards: vec![run.status("neutral", "info", "Not in this version yet", None)],

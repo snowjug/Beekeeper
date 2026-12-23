@@ -214,7 +214,7 @@ function setReminder(
       ctx,
       'That time has already passed',
       'Try a later time, or say "tomorrow at 9am" or "in 10 minutes".',
-      'That time has already passed. When should I remind you?',
+      'That time has passed; when instead?',
     );
   }
   if (slots.at - now > MAX_REMINDER_MS) {
@@ -231,7 +231,7 @@ function setReminder(
   const sentence = reminderSentence(slots.text, new Date(record.endsAt), ctx.now);
   const detail =
     slots.repeating === true
-      ? `In ${formatDuration(record.endsAt - now)}. I can only set one-time reminders for now.`
+      ? `In ${formatDuration(record.endsAt - now)}. Once only.`
       : `In ${formatDuration(record.endsAt - now)}`;
   return {
     cards: [statusCard(ctx, { tone: 'success', icon: 'bell', title: sentence, detail })],

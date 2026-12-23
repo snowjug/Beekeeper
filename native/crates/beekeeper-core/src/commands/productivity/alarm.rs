@@ -1,6 +1,9 @@
 //! `src/main/commands/productivity/alarm.ts`.
 
+use std::sync::LazyLock;
+
 use chrono::Timelike;
+use fancy_regex::Regex;
 use serde_json::{Value, json};
 
 use super::scheduled::{ALARM, Manage, Target, parse_manage};
@@ -8,9 +11,16 @@ use super::shared::{
     find_answered_time, find_day_word, find_repetition, find_schedule_time, match_set_verb, number,
     pending_question,
 };
-use crate::commands::time::{Unmarked, find_clock_time, word_at};
-use crate::commands::words::match_leading_verb;
+use crate::commands::time::{Unmarked, find_clock_time, is_match, regex, word_at};
+use crate::commands::words::{match_leading_verb, reads_exactly};
 use crate::commands::{Context, Found, Input};
+
+/// What may stand before "alarm" in a heard request that has no "set": articles, times and the like.
+static LEAD_WORD: LazyLock<Regex> = LazyLock::new(|| {
+    regex(
+        r"^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|am|pm|oclock|o'clock|[0-9]+(?::[0-9]+)?(?:am|pm)?)$",
+    )
+});
 
 const SET_VERBS: &[&str] = &[
     "set", "create", "add", "make", "schedule", "new", "put", "start",
@@ -60,6 +70,16 @@ fn leading_alarm(text: &str, tokens: &[String]) -> Option<Lead> {
     let first = usize::from(verb.is_some());
     let last = tokens.len().min(first + if verb.is_none() { 4 } else { 5 });
     let noun_at = (first..last).find(|&at| ALARM.is_singular(&tokens[at]))?;
+    // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("7 am alarm"): another
+    // sentence that has the word in it ("sat an alarm ...") sets none.
+    if reads_exactly()
+        && verb.is_none()
+        && !tokens[..noun_at]
+            .iter()
+            .all(|token| is_match(&LEAD_WORD, token))
+    {
+        return None;
+    }
     let clock = usize::from(word_at(tokens, noun_at + 1) == "clock");
     Some(Lead {
         from: noun_at + 1 + clock,

@@ -1,7 +1,7 @@
 //! Durations: "5 minutes", "an hour and a half", "1h30m".
 
 use super::{is_js_space, number_at, to_pieces, word_at};
-use crate::commands::words::levenshtein;
+use crate::commands::words::{levenshtein, reads_exactly};
 
 const SECOND: f64 = 1_000.0;
 const MINUTE: f64 = 60.0 * SECOND;
@@ -27,7 +27,7 @@ pub(super) fn unit_ms(word: &str) -> Option<f64> {
         "week" | "weeks" => Some(7.0 * DAY),
         _ => None,
     };
-    if exact.is_some() || word.encode_utf16().count() < 5 {
+    if exact.is_some() || word.encode_utf16().count() < 5 || reads_exactly() {
         return exact;
     }
     FUZZY_UNITS

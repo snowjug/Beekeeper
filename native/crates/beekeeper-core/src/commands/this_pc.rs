@@ -1,6 +1,1038 @@
-//! Requests about the user's own things on this PC, which no command sends to the internet (`lib/thisPc.ts`).
+//! Requests about the user's own things on this PC, which no command sends to the internet: the port of `keepsWords` of
+//! `src/main/commands/lib/thisPc.ts`, with its patterns in the same order and under the same names.
 
-/// Whether the words name the user's own things.
-pub fn keeps_words(_text: &str) -> bool {
+use std::borrow::Cow;
+
+use super::normalize::normalize;
+use super::web::js::{self, Regex, patterns};
+use super::words::match_leading_verb;
+
+/// A piece of patterns that others are made of with `concat!`, as the TypeScript's template strings are.
+macro_rules! fragment {
+    ($name:ident, $($value:tt)*) => {
+        macro_rules! $name {
+            () => {
+                $($value)*
+            };
+        }
+    };
+}
+
+fragment!(
+    words_before,
+    r"(?:of\s+(?:the|a|an)\s+|(?!(?:a|an|the|my|your|our|i|you|we|they|it|he|she|is|are|was|were|there|here)(?=\s))(?:[^\s,;:!?.]|\.(?=\S))+\s+)*"
+);
+fragment!(
+    qualifiers,
+    r"(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)"
+);
+fragment!(qualifier, concat!(r"(?:", qualifiers!(), r"\s+)?"));
+fragment!(
+    my_pc,
+    concat!(
+        r"(?:my|this)\s+",
+        words_before!(),
+        r"(?:pc|computer|laptop)"
+    )
+);
+fragment!(
+    stuff,
+    concat!(
+        r"(?:all\s+(?:of\s+)?)?my\s+",
+        words_before!(),
+        r"(?:stuff|things)"
+    )
+);
+fragment!(
+    own_noun,
+    r"(?:files?|documents?|docs?|downloads?|desktop|pictures?|photos?|folders?|notes?|reminders?|(?:browser\s+)?history|clipboard(?:\s+history)?)"
+);
+fragment!(
+    own_things,
+    concat!(r"(?:all\s+(?:of\s+)?)?my\s+", words_before!(), own_noun!())
+);
+fragment!(
+    searches,
+    r"(?:search(?:\s+for)?|look\s+(?:for|up)|lookup|find|locate|show(?:\s+me)?|get(?:\s+me)?)"
+);
+fragment!(look_in, r"^(?:search|look)\s+(?:through\s+|in\s+|on\s+)?");
+fragment!(place, r"\s(?:on|in|through|across|from|inside|within)\s+");
+fragment!(
+    general,
+    r"(?:how\s+(?:to|do|can|should|would|does)|(?:what(?:'s|\s+is|\s+are)\s+)?(?:the\s+)?best\s+way|where\s+(?:to|can|do)|why\s+(?:is|are|does|do)\s+(?:my|the|a|this)|can\s+(?:i|you|it)|is\s+(?:it|there)|should\s+i)\b"
+);
+fragment!(
+    polite,
+    r"(?:\s+(?:please|now|right\s+now|today|tonight|for\s+me|thanks|thank\s+you|a\s+lot|so\s+much|very\s+much|okay|ok|too|also|as\s+well|first|again|quickly|real\s+quick|asap))*"
+);
+fragment!(
+    how_helpers,
+    r"(?:\s+(?:come|to|do|does|did|can|can't|cannot|could|couldn't|should|would|is|are|am|i|you|we|they|one|it|the|my|a|an|be|not|don't|doesn't|won't|isn't|aren't|ever|even|just|best|go\s+about|start|begin|\w+ly))*"
+);
+fragment!(
+    how_or_why,
+    concat!(
+        r"^(?:(?!\b(?:search|serach|look|lookup|find|locate)\b|\b(?:show|get)(?:\s+me)?\b(?!\s+(?:how|why|the\s+(?:best\s+)?way)\b)).)*\b(?:how|why|ways?)\b",
+        how_helpers!(),
+        r"\s+(?:search|serach|look|lookup|find|locate|show|get)\b"
+    )
+);
+fragment!(
+    verbs_within,
+    r"\b(?:search(?:\s+for)?|serach|look(?:\s+(?:for|up))?|lookup|find|locate|show\s+me|get\s+me|(?:show|get)(?=\s+(?:the|my|that|this|all)\b))\b"
+);
+fragment!(
+    verb_within,
+    concat!(verbs_within!(), r"(?!\s+(?:for\s+)?", general!(), ")")
+);
+fragment!(
+    look_within,
+    r"\b(?:search|serach|look)\s+(?:through\s+|in\s+|on\s+|of\s+)?"
+);
+/// "... search my pc ...", or "... find the lease on my computer".
+macro_rules! looking_in {
+    ($verb:expr, $places:expr) => {
+        concat!(
+            r"(?:",
+            look_within!(),
+            $places,
+            "|",
+            $verb,
+            r".*?",
+            place!(),
+            $places,
+            r")(?=[\s,;.]|$)"
+        )
+    };
+}
+fragment!(
+    evaluated,
+    r"(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)\s+(?:saving|keeping|storing|putting|leaving|backing\s+up|syncing|sharing|moving|deleting|organi[sz]ing|naming|using|having)\b"
+);
+fragment!(name, r"[\w.$\x{80}-\x{10FFFF}-]");
+fragment!(
+    media,
+    r"(?:videos|music(?!\s+(?:app|player|service|account|subscription|theory|taste)\b))"
+);
+fragment!(
+    drive,
+    r"(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|removable|backup)\s+){0,2}(?:[a-z]:?\s+)?drive(?!\s+(?:to|home|there|back)\b))"
+);
+fragment!(drive_letter, r"drive\s+(?:[b-hj-z]:?|[ai]:)");
+fragment!(
+    some_files,
+    concat!(
+        r"(?:(?:a|an|the|my|these|those|some|any|all|of|large|big|duplicate|temporary|hidden|deleted|",
+        qualifiers!(),
+        r")\s+){0,4}(?:files?|photos?|pictures?|documents?|docs?|folders?|downloads?|notes?|videos?|music|pdfs?|backups?|passwords?|stuff|things|data|desktop|them|it)"
+    )
+);
+fragment!(
+    upkeep,
+    r"(?:sav(?:e|ing)|stor(?:e|ing)|keep(?:ing)?|put(?:ting)?|organi[sz](?:e|ing)|sort(?:ing)?|mov(?:e|ing)|cop(?:y|ying)(?:\s+and\s+past(?:e|ing))?|drag(?:ging)?\s+and\s+drop(?:ping)?|back(?:ing)?\s+up|sync(?:ing)?|delet(?:e|ing)|clean(?:ing)?(?:\s+up)?|free(?:ing)?\s+up|arrang(?:e|ing)|renam(?:e|ing)|nam(?:e|ing)|shar(?:e|ing)|protect(?:ing)?|encrypt(?:ing)?|restor(?:e|ing)|recover(?:ing)?|open(?:ing)?|find(?:ing)?|go(?:ing)?\s+through)"
+);
+fragment!(
+    some_place,
+    concat!(
+        r"(?:(?:old|new|other|external|hard|shared|network|removable|backup|latest|last|recent|personal|private|work|own|saved|school|business)\s+){0,2}(?:",
+        own_noun!(),
+        r"|videos|music|pc|computer|laptop|stuff|things|",
+        drive_letter!(),
+        r"|(?:(?:[b-z]|[a-z]:)\s+)?drive|usb(?:\s+stick)?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?"
+    )
+);
+fragment!(
+    as_such,
+    concat!(
+        r"(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with|under|or)\s+(?:(?:my|your|our|the|this|that|a|an)\s+)?",
+        some_place!(),
+        r"|faster|quickly|easily|better|properly|safely|automatically|again|and\s+",
+        upkeep!(),
+        r"\s+",
+        some_files!(),
+        r"))*\s*[?.!]*$"
+    )
+);
+fragment!(
+    see_what,
+    concat!(
+        r"^how\s+(?:to|(?:do|can|could|would|should)\s+(?:i|you|we))\s+(?:see|check|find\s+out|view|tell|list)\s+what(?:'?s|\s+is)\s+(?:in|on|inside|within)\s+(?:(?:my|your|the|this)\s+)?",
+        qualifier!(),
+        r"(?:",
+        own_noun!(),
+        "|",
+        media!(),
+        "|",
+        drive!(),
+        r"|stuff|things)(?:\s+folder)?\s*[?.!]*$"
+    )
+);
+fragment!(
+    editing,
+    r"(?:add|insert|create|make|change|edit|format|remove|delete|resize|move|copy|center|align|number|print|export|convert|save|protect|sign|compress|rotate|crop|fix|undo|find)"
+);
+fragment!(
+    document_part,
+    r"(?:tables?|table\s+of\s+contents|page\s+numbers?|page\s+breaks?|page\s+orientation|headers?|footers?|footnotes?|fonts?|font\s+size|margins?|images?|pictures?|photos?|links?|hyperlinks?|comments?|signatures?|watermarks?|columns?|rows?|titles?|headings?|bullet\s+points?|line\s+spacing|sections?|text\s+box(?:es)?|charts?|graphs?|shapes?|symbols?|colou?rs?|borders?|spelling|grammar|word\s+count|formatting|text|it|them|one)"
+);
+fragment!(
+    my_object,
+    concat!(
+        r"(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+",
+        words_before!(),
+        r"(?:",
+        own_noun!(),
+        "|",
+        media!(),
+        "|",
+        drive!(),
+        r"|stuff|things)(?:\s+folder)?|(?:the|this|that)\s+",
+        qualifier!(),
+        r"(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder)"
+    )
+);
+
+patterns! {
+    QUOTED = r#""[^"]*"|“[^”]*”|(?<!\S)'[^']*'(?=\s|$)|‘[^’]*’"#;
+    PARTS = r"\s+(?:and|then|after\s+that|afterwards|after\s+which|so|but|because|before|if|when|while)(?=\s|$)|\s*[,;]|\.(?=\s)|(?=\s+(?:in\s+order\s+)?to\s+(?:open|play|watch|stream|send|e-?mail|share|show|save|copy|read|see|view|print|post|upload|delete|check|use)\b)|(?=\s+(?:open|play|watch|stream|send|e-?mail|share|show|save|copy|read|print|post|upload|delete|youtube|google|bing|summari[sz]e)\s+(?:it|them|that|those|this)\b)";
+    LEADING = r"^(?:(?:then|and|also|please|now|next)\s+)+";
+    NEXT_CLAUSE = r"(?:[.?!;]|(?<!\b[a-z]):)+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)";
+
+    MY_OWN = concat!(look_in!(), "(?:", stuff!(), "|", my_pc!(), r")(?=[\s,;.]|$)");
+    EVERY_PLACE = r"^(?:search|look)\s+(?:through\s+|in\s+)?(?:everything|everywhere)(?=[\s,;.]|$)|^universal\s+search(?=[\s,;.]|$)";
+    SEARCHING = concat!("^", searches!(), r"\b");
+    ON_THIS_PC = concat!(place!(), "(?:", my_pc!(), "|", stuff!(), r")(?=[\s,;.]|$)");
+    ON_MY_STUFF = concat!(place!(), stuff!(), r"(?=[\s,;.]|$)");
+    QUESTION = concat!("^", searches!(), r"\s+(?:for\s+)?", general!());
+    EVERYWHERE_AT_END = concat!("^", searches!(), r"\s+.+\s+everywhere", polite!(), "$");
+    WEB_FIRST = r"^(?:search|look(?:\s+up)?|find)\s+(?:on\s+|in\s+)?(?:the\s+)?(?:web|internet|online|google|bing|youtube)\b";
+    WEB_AT_END = r"\s(?:on|in|using|with|via|through)\s+(?:the\s+)?(?:web|internet|google|bing|youtube)$|\s\S+\s+online$";
+    THEN_DOES = r"^(?:in\s+order\s+)?to\s+(?:open|play|watch|stream|send|e-?mail|share|show|save|copy|read|view|print|post|upload|delete|check|use)\b|\b(?:it|them|those|these|ones|that\s+one|this\s+one|the\s+results?)\b";
+    MY_THINGS_FIRST = concat!(look_in!(), "(?:", own_things!(), r")(?=[\s,;.]|$)");
+    IN_MY_THINGS = concat!(place!(), own_things!(), r"(?=[\s,;.]|$)");
+    PLAYING = r"^(?:play|watch|put\s+on|stream)\b";
+    MY_OWN_IN_HINDI = concat!(
+        r"(?:^|\s)(?:mere|meri|apne|apni|मेरे|मेरी|अपने|अपनी|(?:is|iss|इस)(?=\s+(?:pc|computer|laptop|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी)\s))\s+(?:pc|computer|laptop|files?|documents?|downloads?|desktop|photos?|pictures?|folders?|notes?|कंप्यूटर|कम्प्यूटर|लैपटॉप|पीसी|फ",
+        "\u{93c}",
+        r"?ाइल\S*|डॉक्यूमेंट\S*|डाक्यूमेंट\S*|डाउनलोड\S*|डेस्कटॉप|फ",
+        "\u{93c}",
+        r"?ोटो\S*|फ",
+        "\u{93c}",
+        r"?ोल्डर\S*|नोट्स)\s+(?:mein|me|main|mai|par|pe|में|पर|पे)(?=\s|$)"
+    );
+
+    ASKS_HOW = how_or_why!();
+    ASKING = concat!(
+        r"^(?:how|why|what|when|where|who|which|whether|is|are|does|did|should|do(?=\s+(?:i|we|you|they)\b))\b|",
+        how_or_why!()
+    );
+    MY_OWN_LATER = looking_in!(verb_within!(), concat!("(?:", my_pc!(), "|", stuff!(), ")"));
+    MY_THINGS_LATER = looking_in!(verbs_within!(), own_things!());
+    EVERY_PLACE_LATER = concat!(look_within!(), r"(?:everything|everywhere)(?=[\s,;.]|$)");
+    EVERYWHERE_LATER = concat!(verb_within!(), r"\s+.+\s+everywhere", polite!(), "$");
+
+    I_KEPT = concat!(
+        r"\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+",
+        evaluated!(),
+        ")"
+    );
+    MINE_SAYS = concat!(
+        r"\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on|inside|within)\s+my\s+",
+        words_before!(),
+        own_noun!(),
+        r"\b|\bwhat\s+my\s+",
+        words_before!(),
+        own_noun!(),
+        r"\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+",
+        words_before!(),
+        own_noun!(),
+        r"\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+",
+        words_before!(),
+        own_noun!(),
+        r"\b"
+    );
+    SEE_WHAT = see_what!();
+    GO_THROUGH = concat!(r"\bgo(?:ing)?\s+through\s+", own_things!(), r"\b");
+    MY_PLACE = concat!(
+        r"(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+",
+        words_before!(),
+        r"(?:",
+        own_noun!(),
+        "|",
+        media!(),
+        "|",
+        drive!(),
+        r"|stuff|things)|(?:(?:the|this|that)\s+)?",
+        qualifier!(),
+        r"(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:the|this|that|my|your|our)\s+)?",
+        drive_letter!(),
+        r"|(?:(?:my|the|your)\s+)?[a-z]:|(?:\\\\|//)(?:",
+        name!(),
+        r"+|\?(?=[\\/])))(?=[\s\\/,;.?!']|$)"
+    );
+    HOW_IT_IS_DONE = r"\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:(?:start|begin|be|keep|continue|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b";
+    SENTENCE_END = r"[.?!;]+(?=\s|$)";
+
+    UPKEEP_HELP = concat!(
+        r"^(?:(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|go\s+about|best|even|just|ever|quickly|easily|properly|safely|actually|really|simply|correctly|automatically|efficiently|neatly|ideally|manually)\s+){0,3}|(?:(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to|help\s+me(?:\s+to)?|(?:give\s+me\s+)?(?:some\s+)?(?:tips|advice|ideas)\s+(?:on|for)|is\s+there\s+(?:anything|something)\s+(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)|(?:what\s+)?(?:should|can|could)\s+i)\s+)",
+        upkeep!(),
+        r"(?:\s+",
+        some_files!(),
+        ")?",
+        as_such!()
+    );
+    WHY_SO = concat!(
+        r"^why\s+(?:is|are)\s+(?:my|the|your)\s+",
+        qualifier!(),
+        r"(?:",
+        own_noun!(),
+        r"|videos|music|onedrive)(?:\s+folder)?\s+(?:so\s+)?(?:big|large|full|slow|empty|huge|cluttered|messy)\s*[?.!]*$"
+    );
+    TROUBLE = concat!(
+        r"^(?:why\s+(?:is|are|isn'?t|aren'?t)\s+)?(?:my|the)\s+",
+        qualifier!(),
+        r"(?:",
+        own_noun!(),
+        r"|videos|music|onedrive)(?:\s+folder)?(?:\s+(?:is|are))?(?:\s+not|n't)?\s+(?:syncing|working|opening|showing(?:\s+up)?|loading|updating)(?:\s+(?:from|to|in|on|with)\s+(?:(?:my|the)\s+)?",
+        some_place!(),
+        r")*\s*[?.!]*$"
+    );
+    EDIT_HELP = concat!(
+        r"^(?:how\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you))|(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to)\s+",
+        editing!(),
+        r"\s+(?:(?:a|an|the|my|some|all|new|another)\s+)?",
+        document_part!(),
+        r"(?:\s+and\s+",
+        document_part!(),
+        ")?",
+        as_such!()
+    );
+
+    MY_CONTENT = concat!(
+        r"\b",
+        my_object!(),
+        r"(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+",
+        my_object!(),
+        r"\b"
+    );
+    AFTER_WEB = r"\s*[,;()]\s*|\s+[&+/–—-]+(?=\s)|\s+(?:and(?:\/or)?|then|also|plus|next|finally|as\s+well\s+as|along\s+with|together\s+with|in\s+addition\s+to|besides|additionally|moreover|furthermore|meanwhile|after|afterwards|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|mail|message|share|forward|attach|upload|post|give|save|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|your|this|that|these|those|all|a|an|some|me|us|them|him|her|it)\b)";
+    MY_THING = concat!(r"\b", my_object!(), r"\b");
+    SEARCHED_FOR = r"^(?:\s+(?:for|about))?\s+";
+}
+
+/// What is in quotes says nothing of where to look: x's stand for it, byte for byte, so that places stay where they were.
+pub(super) fn mask_quotes(text: &str) -> String {
+    js::replace_each(&QUOTED, text, |quoted| "x".repeat(quoted.len()))
+}
+
+/// The beginnings of a request that end where one of its parts ends, the shortest first, and the whole of it last.
+pub(super) fn clauses_of(text: &str) -> Vec<&str> {
+    js::match_all(&PARTS, &mask_quotes(text))
+        .into_iter()
+        .map(|(end, _)| text[..end].trim_end())
+        .chain([text])
+        .collect()
+}
+
+/// A part as a request of its own: without the words that join it to the others, the name of the bee and politeness.
+fn alone(part: &str) -> String {
+    let mut text = part.trim().to_string();
+    loop {
+        let next = normalize(&js::replace_first(&LEADING, &text, "")).text;
+        if next == text {
+            return text;
+        }
+        text = next;
+    }
+}
+
+/// The parts of a request, each on its own.
+pub(super) fn parts_of(text: &str) -> Vec<String> {
+    let mut from = 0;
+    let mut parts = Vec::new();
+    for (end, next) in js::match_all(&PARTS, &mask_quotes(text))
+        .into_iter()
+        .chain([(text.len(), text.len())])
+    {
+        let part = alone(text.get(from..end).unwrap_or_default());
+        if !part.is_empty() {
+            parts.push(part);
+        }
+        from = next;
+    }
+    parts
+}
+
+/// The clauses after the first, each on its own as a request.
+fn later_clauses(text: &str) -> Vec<String> {
+    js::split(&NEXT_CLAUSE, &mask_quotes(text))
+        .into_iter()
+        .skip(1)
+        .map(alone)
+        .collect()
+}
+
+fn names_the_web(plain: &str, first: &str) -> bool {
+    js::test(&WEB_AT_END, first)
+        || (js::test(&WEB_AT_END, plain)
+            && !parts_of(plain)
+                .iter()
+                .skip(1)
+                .any(|part| js::test(&THEN_DOES, part)))
+}
+
+fn names_this_pc(text: &str) -> bool {
+    let plain = mask_quotes(text);
+    if js::test(&MY_OWN, &plain) {
+        return true;
+    }
+    if js::test(&WEB_FIRST, &plain) {
+        return false;
+    }
+    let searching = js::test(&SEARCHING, &plain);
+    if (searching && js::test(&ON_MY_STUFF, &plain))
+        || (searching && !js::test(&QUESTION, &plain) && js::test(&ON_THIS_PC, &plain))
+    {
+        return true;
+    }
+    let clauses = clauses_of(&plain);
+    let first = clauses.first().copied().unwrap_or(&plain);
+    if js::test(&EVERY_PLACE, &plain) {
+        return !names_the_web(&plain, first);
+    }
+    if clauses
+        .iter()
+        .any(|clause| js::test(&EVERYWHERE_AT_END, clause))
+    {
+        return true;
+    }
+    if js::test(&ASKING, &plain) {
+        return false;
+    }
+    js::test(&MY_OWN_LATER, &plain)
+        || (js::test(&EVERY_PLACE_LATER, &plain) && !names_the_web(&plain, first))
+        || clauses
+            .iter()
+            .any(|clause| js::test(&EVERYWHERE_LATER, clause))
+}
+
+fn names_my_things(text: &str) -> bool {
+    let plain = mask_quotes(text);
+    if js::test(&MY_THINGS_FIRST, &plain) {
+        return true;
+    }
+    if js::test(&WEB_FIRST, &plain) {
+        return false;
+    }
+    (js::test(&SEARCHING, &plain) && js::test(&IN_MY_THINGS, &plain))
+        || (!js::test(&ASKING, &plain) && js::test(&MY_THINGS_LATER, &plain))
+}
+
+fn looks_in_mine(text: &str) -> bool {
+    let plain = mask_quotes(text);
+    !js::test(&WEB_FIRST, &plain)
+        && !js::test(&ASKS_HOW, &plain)
+        && (js::test(&MY_OWN_LATER, &plain) || js::test(&MY_THINGS_LATER, &plain))
+}
+
+/// The words with "search" that was typed wrong written right, else as they are.
+pub(super) fn spelled(text: &str) -> Cow<'_, str> {
+    match match_leading_verb(text, &["search"]) {
+        Some(fixed) if !fixed.exact => {
+            Cow::Owned(format!("search {}", fixed.rest).trim().to_string())
+        }
+        _ => Cow::Borrowed(text),
+    }
+}
+
+/// Whether the words ask for a search of this PC, in any part of them.
+pub(super) fn asks_this_pc(text: &str) -> bool {
+    let whole = alone(text);
+    let parts = parts_of(&whole).into_iter().skip(1);
+    let later = later_clauses(&whole);
+    std::iter::once(whole.clone())
+        .chain(parts)
+        .chain(later)
+        .any(|part| names_this_pc(&part) || names_this_pc(&spelled(&part)))
+}
+
+/// A question about what is in the user's own things, or a look through them by other words, in one sentence.
+fn recalls_mine(plain: &str) -> bool {
+    js::split(&SENTENCE_END, plain).into_iter().any(|sentence| {
+        if js::test(&MINE_SAYS, sentence) && !js::test(&SEE_WHAT, sentence.trim()) {
+            return true;
+        }
+        let mut found = js::match_all(&GO_THROUGH, sentence);
+        if js::test(&MY_PLACE, sentence) {
+            found.extend(js::match_all(&I_KEPT, sentence));
+        }
+        if found.is_empty() {
+            return false;
+        }
+        let asked = js::match_all(&HOW_IT_IS_DONE, sentence);
+        found.iter().any(|&(index, _)| {
+            !asked
+                .iter()
+                .any(|&(start, end)| index >= start && index < end)
+        })
+    })
+}
+
+/// Whether words look through the user's own things or ask what they kept in them.
+fn looks_through_mine(text: &str) -> bool {
+    if asks_this_pc(text) || js::test(&MY_OWN_IN_HINDI, &mask_quotes(text)) {
+        return true;
+    }
+    std::iter::once(text.to_string())
+        .chain(parts_of(text))
+        .chain(later_clauses(text))
+        .any(|part| {
+            if names_my_things(&part) || names_my_things(&spelled(&part)) || looks_in_mine(&part) {
+                return true;
+            }
+            let plain = mask_quotes(&part);
+            recalls_mine(&plain)
+                || (js::test(&PLAYING, &plain)
+                    && (js::test(&ON_THIS_PC, &plain) || js::test(&IN_MY_THINGS, &plain)))
+        })
+}
+
+fn is_help(text: &str) -> bool {
+    [&UPKEEP_HELP, &EDIT_HELP, &WHY_SO, &TROUBLE, &SEE_WHAT]
+        .iter()
+        .any(|help| js::test(help, text))
+}
+
+/// What a web search asks for: the words after "search the web for".
+fn searched_for(search: &str) -> String {
+    js::replace_first(
+        &SEARCHED_FOR,
+        &js::replace_first(&WEB_FIRST, search, ""),
+        "",
+    )
+}
+
+/// A part of a clause, as it is read for what it asks of the user's things.
+struct Asked {
+    words: String,
+    said: String,
+    the_webs: bool,
+    after_web: bool,
+}
+
+/// A web search takes its own words, not what is asked after them.
+fn parts_asked(clause: &str) -> Vec<Asked> {
+    let trimmed = clause.trim();
+    if !js::test(&WEB_FIRST, trimmed) {
+        return vec![Asked {
+            words: clause.to_string(),
+            said: trimmed.to_string(),
+            the_webs: false,
+            after_web: false,
+        }];
+    }
+    let mut pieces = if is_help(&searched_for(trimmed)) {
+        vec![trimmed]
+    } else {
+        js::split(&AFTER_WEB, trimmed)
+    }
+    .into_iter();
+    let search = pieces.next().unwrap_or_default();
+    std::iter::once(Asked {
+        words: search.to_string(),
+        said: search.to_string(),
+        the_webs: true,
+        after_web: false,
+    })
+    .chain(pieces.map(|part| Asked {
+        words: part.to_string(),
+        said: alone(part),
+        the_webs: false,
+        after_web: true,
+    }))
+    .collect()
+}
+
+/// Whether a part names a place of the user's own, or what is in their things, or comes after one that does.
+fn asks_about_mine(plain: &str) -> bool {
+    if is_help(plain.trim()) {
+        return false;
+    }
+    let mut named = false;
+    let mut searched = false;
+    for asked in js::split(&NEXT_CLAUSE, plain)
+        .into_iter()
+        .flat_map(parts_asked)
+    {
+        if asked.said.is_empty() {
+            continue;
+        }
+        let web = asked.the_webs || js::test(&WEB_FIRST, &asked.said);
+        let names = js::test(&MY_PLACE, &asked.words)
+            || js::test(&MY_CONTENT, &asked.words)
+            || ((asked.after_web || (searched && !web))
+                && (js::test(&MY_THING, &asked.words) || asks_this_pc(&asked.said)));
+        if named || (names && !web) {
+            let help = if web {
+                is_help(&searched_for(&asked.said))
+            } else {
+                is_help(&asked.said)
+            };
+            if !help {
+                return true;
+            }
+        }
+        named |= names;
+        searched |= web;
+    }
     false
+}
+
+fragment!(
+    unc,
+    concat!(
+        r"(?:\\\\(?:",
+        name!(),
+        r#"{2,}|[?.])\\|\\\\[\w$\x{80}-\x{10FFFF}-]\\(?:[^\s\\/"'*?<>|:]*[\w\x{80}-\x{10FFFF}]|[^\s\\/"'*?<>|:]+(?=\\[^\s\\]))|//(?:"#,
+        name!(),
+        r#"{2,}|[?.])/|//[\w$\x{80}-\x{10FFFF}-]/(?:[^\s\\/"'*?<>|:]*[\w\x{80}-\x{10FFFF}]|[^\s\\/"'*?<>|:]+(?=/[^\s/])))"#
+    )
+);
+fragment!(
+    drive_path,
+    r#"[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![^?*"<>|:]*[\\/]))(?![^?*"<>|:]*[\\/]\.\.))"#
+);
+fragment!(
+    profile,
+    r#"(?:documents|downloads|desktop|pictures|videos|music|onedrive(?:\s*-\s*[^\\/:*?"<>|]{1,64}?)?)"#
+);
+fragment!(
+    system_variables,
+    r"%(?:programfiles(?:\(x86\))?|programw6432|commonprogramfiles(?:\(x86\))?|programdata|allusersprofile|windir|systemroot)%"
+);
+fragment!(
+    said_pairs,
+    r#"(?:(?:music|videos|pictures)\/(?:videos|movies|music|pictures|photos|images|audio|podcasts)|documents\/(?:pdfs?|spreadsheets?|images|photos)|desktop\/(?:mobile|web|laptop|server|tablet|phone|client))(?=[?!.,;"')]*(?:\s|$))"#
+);
+fragment!(
+    relative_path,
+    concat!(
+        r"(?:\.{1,2}[\\/](?=[^\s\\/])|[\\/]",
+        profile!(),
+        r"[\\/]|(?!",
+        said_pairs!(),
+        ")",
+        profile!(),
+        r"(?:\\(?=[^\s\\])|\/(?=[^\s\\/])))"
+    )
+);
+fragment!(
+    openers,
+    r"open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through"
+);
+fragment!(
+    reads,
+    r"open|read|check|summari[sz]e|translate|review|scan|analy[sz]e|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through|list|what(?:'?s|\s+is)\s+in(?:side)?|(?:files?|photos?|pictures?|videos?|documents?|pdfs?)(?:\s+are)?\s+in(?:side)?|contents\s+of"
+);
+fragment!(
+    file_verbs,
+    r"copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt"
+);
+fragment!(
+    named_folder,
+    concat!(
+        r"(?:",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r")\s+(?:me\s+)?(?:(?:my|our)\s+",
+        words_before!(),
+        r"|(?:(?:the|this|that|all|every)\s+)?(?:",
+        qualifiers!(),
+        r#"\s+)*)(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?"#,
+        profile!(),
+        r"[\\/](?=[^\s\\/])"
+    )
+);
+fragment!(written, r#"(?:"[^"]*"|'[^']*'|[^\s"',]+)"#);
+fragment!(quoted_path, r#"(?:"[^"]*"|'[^']*')"#);
+fragment!(
+    line_path,
+    r#"[a-z]:[\\/](?:[^\s"'()<>|*?:;]|\s(?=[^\s"'()<>|*?:;]*[\\/]|[^\s\\/"'()<>|*?:;]*\.\w{1,16}(?:\(\d|:\d)))*"#
+);
+fragment!(
+    bracketed,
+    r#"\((?:file:\/\/\/)?[a-z]:[\\/][^"'()<>|*?:;]*?(?::\d+){1,2}\)"#
+);
+fragment!(
+    node_errors,
+    r"no such file or directory|permission denied|operation not permitted|file already exists|resource busy or locked|directory not empty|illegal operation on a directory|not a directory|too many open files|file table overflow|read-only file system|i\/o error|invalid argument"
+);
+
+patterns! {
+    MY_PATHS = concat!(
+        r"(?<![\w:\\/])(?:",
+        unc!(),
+        "|",
+        drive_path!(),
+        r")|\bfile:\/{2,5}(?:",
+        drive_path!(),
+        "|",
+        name!(),
+        r"+\/)|(?!",
+        system_variables!(),
+        r")%[\w()]+%[\\/]|",
+        system_variables!(),
+        r#"(?=[^?*"<>|:]*[\\/]\.\.)|(?<![\w\\/.])(?:~[\\/]|"#,
+        relative_path!(),
+        r")|\b",
+        named_folder!(),
+        r"|(?:^|\b(?:",
+        openers!(),
+        r#")\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\"#,
+        name!(),
+        "{2,}"
+    );
+    // The two halves of `OPENS_A_PATH`, without the lookbehind of each, which is looked at apart.
+    OPENS_A_FILE = concat!(
+        r"(?=\s+(?:",
+        openers!(),
+        "|",
+        file_verbs!(),
+        r#")\s+(?:(?:"[^"]*"|'[^']*'|(?:[^\s"']|(?<=\w)'(?=\w))+)\s+)*?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|"#,
+        relative_path!(),
+        "))"
+    );
+    HOW_TO = r"\b(?:how|way|ways)\s+to$";
+    OPENS_A_FOLDER = concat!(r"(?=\s+", named_folder!(), ")");
+    HOW_TO_DO = r"\b(?:how|way|ways)\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we|one))$";
+
+    // `DIAGNOSTIC_SPANS`, its alternatives in their order; those that look back any distance are apart.
+    DIAGNOSTICS = concat!(
+        r"\be(?:acces|noent|perm|exist|busy|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b:\s*(?:",
+        node_errors!(),
+        r"),\s*(?:open|scandir|stat|lstat|rename|unlink|mkdir|rmdir|access|realpath|readlink|copyfile|read|write)\s+",
+        quoted_path!(),
+        r"(?:\s*->\s*",
+        quoted_path!(),
+        r")?|\bcannot find module\s+",
+        written!(),
+        r"|\b(?:could not find (?:file|a part of the path)|permission denied:|no such file or directory:|access is denied:|invalid argument:|file exists:|already exists:|is a directory:|not a directory:|directory not empty:|cannot find the (?:path|file) specified:)\s+",
+        quoted_path!(),
+        r"|\baccess to the path\s+",
+        quoted_path!(),
+        r"\s+is denied|\bcannot find path\s+",
+        quoted_path!(),
+        r#"\s+because it does not exist|\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)(?:,\s*in\s+[\w<>.]+)?|\btraceback \(most recent call last\):\s*file\s+"[^"]*",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+)?|\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+"#,
+        bracketed!(),
+        r"|\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+\(node:[^()\s]*\)|\bat\s+(?:async\s+)?promise\.(?:all|allsettled|any|race)\s+\(index\s+\d+\)|\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+\(<anonymous>\)"
+    );
+    BRACKETED_AT = bracketed!();
+    AFTER_A_FAILURE = r"\b(?:error|exception|fails?|failed)\b[^()]*$";
+    MORE_DIAGNOSTICS = concat!(
+        bracketed!(),
+        r#"(?=[^()]*\b(?:error|exception)\b)|\bat\s+[\w.<>\x60$\[\]]+\([^():]*\)\s+in\s+[a-z]:[\\/][^"'<>|*?:;]*?:line\s+\d+|\bat\s+(?:async\s+)?file:\/\/\/[a-z]:\/[^\s"'():;]*:\d+:\d+|\bat\s+[a-z]:[\\/][^"'<>|*?:;]*?:\d+\s+char:\d+"#
+    );
+    FRAME_AT = r#"\bat\s+[a-z]:[\\/][^"'<>|*?():;]*?:\d+:\d+(?!\d)"#;
+    AFTER_AN_ERROR = r"\b\w*(?:error|exception)\b.*$";
+    COMPILER_LINE = concat!(
+        line_path!(),
+        r"(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b"
+    );
+
+    MESSAGES = concat!(
+        r#"\btraceback \(most recent call last\):\s*file\s+"[^"]*",\s*line\s+\d+.*|\b[a-z]+-[a-z]+\s*:\s.*?\bcategoryinfo\s*:.*?\bfullyqualifiederrorid\s*:\s*\S+|\b[\w.]*(?:error|exception):\s(?:(?!\b(?:error|exception):|[a-z]:[\\/]|\\\\).){0,400}?(?=\bat\s+(?:(?:async\s+|new\s+)?[\w.<>$\[\]\x60]+\s*\(|[a-z]:[\\/]|file:))|"#,
+        line_path!(),
+        r"(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:fatal\s+)?(?:error|warning)(?:\s+[a-z]{1,8}\d{2,6})?\s*:.*"
+    );
+    // `ASKS_IN_MESSAGE`, and the words before it that make it no request.
+    ASKS_IN_MESSAGE = r"(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()";
+    NOT_ASKING = r"\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?$";
+    OWN_LINES = r#"\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*)?)?|\bimport\(\s*"[^"]*"\s*\)|\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)|\bcategoryinfo\s*:\s*\w+:\s*\([a-z]:[\\/][^()]*?:\w+\)|\[[a-z]:[\\/][^\]\[]*?\.\w{0,4}proj\]"#;
+    THEIRS_BESIDE = r"\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b";
+    // A loop or a condition of code ("for x in d:"), whose "d:" is no drive.
+    CODE_IN = r"\b(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:";
+    A_PATH_MARK = r"[\\/]|[a-z]:";
+
+    FAILING = r"\b(?:can(?:'t|not)|cant|couldn't|could not|won't|unable to|failed to)\s+(?:(?:i|we|you|it)\s+)?(?:read|open|load|find|access|write|run)(?:\s+(?:it|(?:this|that|the|my)\s+(?:file|folder)))?\b|\bin\s+(?:my|the|this|our)\s+(?:code|app|script|project|terminal|console|build|program|pipeline|log)\b";
+    ERROR_NAMES = r"(?:[a-z_]+\.)*[a-z_]*(?:error|exception)\b";
+    ERROR_CODES = r"\b[a-z]+-[a-z]+(?=\s*:)|\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b|\b[a-z]{1,4}\d{2,6}\b|\b\d+\b";
+    A_WORD = r"[a-z]+(?:'[a-z]+)?";
+    QUOTED_IN_MESSAGE = r#"(?<![a-z])'[^']*'(?![a-z])|"[^"]*""#;
+    SECOND_PATH = concat!(
+        r#"(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)"#,
+        relative_path!(),
+        ")"
+    );
+    A_DRIVE = r"[a-z]:[\\/]";
+    SCRIPT_HELP = r"^how\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:run|execute|start|launch)\s+(?:(?:a|the)\s+(?:script\s+)?)?\.[\\/][\w-]+\.(?:sh|ps1|py|js|mjs|ts|bat|cmd|exe|rb|pl)(?:\s+script)?(?:\s+(?:on|in|from|with|using|under)\s+(?:(?:a|the|my)\s+)?(?:windows|linux|mac(?:os)?|ubuntu|powershell|pwsh|cmd|bash|shell|wsl|git\s+bash|terminal|console|command\s+(?:line|prompt)))*\s*[?.!]*$";
+}
+
+/// The words a question about an error may use beside the program's records.
+const ERROR_WORDS: &str = "a again always am an and any app are at bug build building but can can't cannot cant cause causes causing code command compile compiling could couldn't crash debug deploy did do does doesn't dotnet err error errors exception fail failed failing fails fix fixing following get gets getting got happen happening happens has have help here how i i'm idea im install installing is isn't issue it java just keep keeps launch line linux log mac macos me mean meaning means message my new node not now npm of on one or our output please powershell problem program python resolve run running script see seeing server so solve some something sometimes stack start starting still suddenly test testing that the these this to trace traceback understand was we what what's whats when while why windows with won't wrong";
+
+fn names_a_second_path(record: &str) -> bool {
+    let masked = js::replace_each(&QUOTED_IN_MESSAGE, record, |quoted| {
+        "x".repeat(quoted.len())
+    });
+    let Some((own, _)) = js::find_from(&A_DRIVE, &masked, 0) else {
+        return false;
+    };
+    [&record[..own], &record[own + 2..]]
+        .iter()
+        .any(|part| js::test(&SECOND_PATH, part))
+}
+
+/// The first match at or after `from` whose text before it matches `before` too: a lookbehind of any length.
+fn next_after(
+    regex: &Regex,
+    before: Option<&Regex>,
+    text: &str,
+    mut from: usize,
+) -> Option<(usize, usize)> {
+    loop {
+        let (start, end) = js::find_from(regex, text, from)?;
+        if before.is_none_or(|before| js::test(before, &text[..start])) {
+            return Some((start, end));
+        }
+        from = js::after(text, start);
+    }
+}
+
+/// The matches of `DIAGNOSTIC_SPANS`: the earliest of its alternatives each time, the first of them where two start.
+fn diagnostic_spans(text: &str) -> Vec<(usize, usize)> {
+    let alternatives: [(&Regex, Option<&Regex>); 5] = [
+        (&DIAGNOSTICS, None),
+        (&BRACKETED_AT, Some(&AFTER_A_FAILURE)),
+        (&MORE_DIAGNOSTICS, None),
+        (&FRAME_AT, Some(&AFTER_AN_ERROR)),
+        (&COMPILER_LINE, None),
+    ];
+    let mut next: [Option<Option<(usize, usize)>>; 5] = [None; 5];
+    let mut found = Vec::new();
+    let mut from = 0;
+    while from <= text.len() {
+        let mut best: Option<(usize, usize)> = None;
+        for (slot, (regex, before)) in next.iter_mut().zip(alternatives) {
+            if slot.is_none_or(|found| found.is_some_and(|(start, _)| start < from)) {
+                *slot = Some(next_after(regex, before, text, from));
+            }
+            if let Some(Some((start, end))) = *slot
+                && best.is_none_or(|(earliest, _)| start < earliest)
+            {
+                best = Some((start, end));
+            }
+        }
+        let Some((start, end)) = best else {
+            break;
+        };
+        found.push((start, end));
+        from = if end > start {
+            end
+        } else {
+            js::after(text, end)
+        };
+    }
+    found
+}
+
+/// The text with the records that name one path each blanked.
+fn without_own(text: &str, records: &[(usize, usize)]) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut last = 0;
+    for &(start, end) in records {
+        out.push_str(&text[last..start]);
+        let found = &text[start..end];
+        out.push_str(if names_a_second_path(found) {
+            found
+        } else {
+            " "
+        });
+        last = end;
+    }
+    out.push_str(&text[last..]);
+    out
+}
+
+/// `ASKS_IN_MESSAGE.test`.
+fn asks_in_message(text: &str) -> bool {
+    let mut from = 0;
+    while let Some((start, _)) = js::find_from(&ASKS_IN_MESSAGE, text, from) {
+        if !js::test(&NOT_ASKING, &text[..start]) {
+            return true;
+        }
+        from = js::after(text, start);
+    }
+    false
+}
+
+/// Whether a message names or asks for more than the program wrote.
+fn says_more_than_output(message: &str) -> bool {
+    let own = without_own(message, &js::match_all(&OWN_LINES, message));
+    let beside = without_own(&own, &diagnostic_spans(&own));
+    let unquoted = js::replace_all(&QUOTED_IN_MESSAGE, &beside, " ");
+    let said = js::replace_all(&CODE_IN, &unquoted, " ");
+    js::test(&MY_PATHS, &beside)
+        || asks_in_message(&unquoted)
+        || js::test(&THEIRS_BESIDE, &said)
+        // A folder or a drive of theirs as the gate knows one ("on the d: drive").
+        || js::test(&MY_PLACE, &said)
+        || js::test(&MY_THING, &unquoted)
+        // What is quoted is said too, a path aside: 'summary of "the downloads folder"'.
+        || js::match_all(&QUOTED_IN_MESSAGE, message)
+            .into_iter()
+            .any(|(start, end)| {
+                let quoted = &message[start..end];
+                !js::test(&A_PATH_MARK, quoted) && js::test(&MY_THING, quoted)
+            })
+}
+
+/// The messages that are only a program's, and the records.
+fn records_of(text: &str) -> Vec<(usize, usize)> {
+    let mut records = js::match_all(&MESSAGES, text);
+    records.retain(|&(start, end)| !says_more_than_output(&text[start..end]));
+    records.extend(
+        diagnostic_spans(text)
+            .into_iter()
+            .filter(|&(start, end)| !names_a_second_path(&text[start..end])),
+    );
+    records
+}
+
+/// Where `OPENS_A_PATH` matches: a word for what to do with a path, unless a question of how to do it goes before.
+fn opens_a_path(text: &str) -> Vec<usize> {
+    let mut found = Vec::new();
+    for (opens, how) in [(&OPENS_A_FILE, &HOW_TO), (&OPENS_A_FOLDER, &HOW_TO_DO)] {
+        found.extend(
+            js::match_all(opens, text)
+                .into_iter()
+                .map(|(at, _)| at)
+                .filter(|&at| !js::test(how, &text[..at])),
+        );
+    }
+    found
+}
+
+/// A web search's own words and what is asked after them, or None when the request is no web search.
+fn web_search(text: &str) -> Option<(&str, &str)> {
+    if !js::test(&WEB_FIRST, text) {
+        return None;
+    }
+    let masked = mask_quotes(text);
+    let records = records_of(text);
+    // A verb inside quotes opens nothing.
+    let openers = opens_a_path(text)
+        .into_iter()
+        .filter(|&at| masked.as_bytes().get(at) == text.as_bytes().get(at));
+    let cut = js::match_all(&NEXT_CLAUSE, &masked)
+        .into_iter()
+        .chain(js::match_all(&AFTER_WEB, &masked))
+        .map(|(at, _)| at)
+        .chain(openers)
+        .filter(|&at| !records.iter().any(|&(from, to)| at >= from && at < to))
+        .min()
+        .unwrap_or(text.len());
+    Some(text.split_at(cut))
+}
+
+fn speaks_of_a_path(text: &str, named: impl Fn(&str) -> bool) -> bool {
+    let Some((search, rest)) = web_search(text) else {
+        return named(text);
+    };
+    let asked = alone(&mask_quotes(rest));
+    named(rest) || (js::test(&MY_PATHS, search) && !asked.is_empty() && !is_help(&asked))
+}
+
+fn only_asks_about_an_error(outside: &str) -> bool {
+    let words = js::replace_all(&FAILING, outside, " ");
+    let words = js::replace_all(&ERROR_NAMES, &words, " ");
+    let words = js::replace_all(&ERROR_CODES, &words, " ");
+    js::match_all(&A_WORD, &words)
+        .into_iter()
+        .all(|(start, end)| {
+            ERROR_WORDS
+                .split(' ')
+                .any(|word| word == &words[start..end])
+        })
+}
+
+/// The words without what a program wrote, when what is said beside it only asks about it.
+fn without_output(said: &str) -> String {
+    if js::test(&SCRIPT_HELP, said.trim()) {
+        return String::new();
+    }
+    let records = records_of(said);
+    let outside: String = said
+        .char_indices()
+        .map(|(at, c)| {
+            if records.iter().any(|&(from, to)| at >= from && at < to) {
+                ' '
+            } else {
+                c
+            }
+        })
+        .collect();
+    if only_asks_about_an_error(&outside) {
+        outside
+    } else {
+        said.to_string()
+    }
+}
+
+/// Whether the words name a file or a folder of the user's by its path, outside what a program wrote.
+fn names_a_path(text: &str) -> bool {
+    speaks_of_a_path(text, |words| js::test(&MY_PATHS, &without_output(words)))
+}
+
+/// Whether no command that sends words out may take them: what looks through the user's own things, names a file of
+/// theirs, or asks about what is in them.
+pub fn keeps_words(text: &str) -> bool {
+    // One character for each UTF-16 unit, as JavaScript matches: a character beyond the first plane is two.
+    let text = text.replace(|c: char| c > '\u{ffff}', "\u{e000}\u{e000}");
+    js::completed(|| {
+        names_a_path(&text)
+            || looks_through_mine(&text)
+            || asks_about_mine(&mask_quotes(&without_output(&text)))
+    })
+    // A pattern that gave up: the words stay here.
+    .unwrap_or(true)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::keeps_words;
+
+    #[test]
+    fn a_request_about_this_pc_is_kept_from_the_web() {
+        for text in [
+            "search my pc for payroll",
+            "find payroll in my documents",
+            "search my private medical notes",
+        ] {
+            assert!(keeps_words(text), "{text}");
+        }
+    }
+
+    // The words of the generated cases name no program's errors: what the app does with them is checked here.
+    #[test]
+    fn a_pasted_error_is_asked_about_and_keeps_nothing_until_a_file_is_to_be_read() {
+        for text in [
+            r"why do i get enoent: no such file or directory, open 'c:\users\me\x.txt'",
+            r"why does it fail (c:\work\app.js:3:1)",
+            r"typeerror: x is not a function at c:\work\app.js:3:1",
+            r"search google for eacces: permission denied, open 'd:\x'",
+            r"how do i run .\build.ps1 in powershell",
+        ] {
+            assert!(!keeps_words(text), "{text}");
+        }
+        for text in [
+            r"why do i get enoent: no such file or directory, open 'c:\users\me\x.txt' and read it",
+            r"what is in (c:\work\app.js:3:1)",
+            r"search google for eacces: permission denied then read d:\x",
+            r"email professor smith d:\thesis.docx",
+            r"run .\build.ps1",
+        ] {
+            assert!(keeps_words(text), "{text}");
+        }
+    }
 }

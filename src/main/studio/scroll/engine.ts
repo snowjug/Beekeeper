@@ -14,7 +14,7 @@ export interface ScrollPorts {
   grab(area: PixelRect): Promise<Frame>;
   cursor(): Point | null;
   moveCursor(point: Point): void;
-  /** A key or a mouse button is held: the user is doing something. */
+  /** A key or a mouse button was pressed since the capture was asked for: the user is doing something. */
   pressed(): boolean;
   /** Turns the mouse wheel by `notches` (negative scrolls down, also parts of one); false when Windows would not take it. */
   wheel(notches: number): boolean;
@@ -149,8 +149,6 @@ export async function scrollAndStitch(
   let still = 0;
   let recoveries = 0;
   try {
-    // What was pressed before (the button that started this) does not count.
-    ports.pressed();
     place(park);
     stitcher = new Stitcher(await rest());
     for (let step = 0; step < SCROLL_LIMITS.steps; step += 1) {

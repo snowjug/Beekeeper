@@ -162,8 +162,8 @@ export const clipboardHistoryCommand = defineCommand<Slots>({
           entries.length === 0
             ? 'There is nothing in your clipboard history.'
             : entries.length === 1
-              ? 'There is one item in your clipboard history. It is on the screen.'
-              : `There are ${String(entries.length)} items in your clipboard history. They are on the screen.`,
+              ? 'One clipboard item is on the screen.'
+              : `${String(entries.length)} clipboard items are on the screen.`,
       };
     }
 

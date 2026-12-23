@@ -83,9 +83,7 @@ fn no_brightness(run: &Run) -> Outcome {
             "warning",
             "brightness",
             "Brightness can't be changed here",
-            Some(
-                "This display doesn't support software brightness control (most desktop monitors don't). Use the buttons on your monitor instead.",
-            ),
+            Some("Use your monitor's buttons."),
         )],
         speech: Some("This display doesn't support brightness control.".into()),
         ..Outcome::default()

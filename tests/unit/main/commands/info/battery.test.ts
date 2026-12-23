@@ -124,14 +124,12 @@ describe('battery: answers', () => {
       { hasBattery: true, percent: 80, charging: true, onAc: true },
       'charging',
     );
-    expect(yes.result.speech).toBe("Yes, your battery is charging. It's at 80 percent.");
+    expect(yes.result.speech).toBe("Yes, it's charging, at 80 percent.");
     const full = await run(
       { hasBattery: true, percent: 100, charging: false, onAc: true },
       'charging',
     );
-    expect(full.result.speech).toBe(
-      "No, it's plugged in but not charging. The battery is at 100 percent.",
-    );
+    expect(full.result.speech).toBe("No, it's plugged in but not charging, at 100 percent.");
     const no = await run(
       { hasBattery: true, percent: 62, charging: false, onAc: false },
       'charging',
@@ -143,7 +141,7 @@ describe('battery: answers', () => {
     const { result, card } = await run({ hasBattery: false, charging: false, onAc: true });
     expect(card).toMatchObject({ hasBattery: false, onAc: true });
     expect(card.percent).toBeUndefined();
-    expect(result.speech).toBe("This PC doesn't have a battery. It's running on AC power.");
+    expect(result.speech).toBe('This PC has no battery.');
   });
 
   it('shows a friendly error when Windows does not answer', async () => {

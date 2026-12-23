@@ -9,7 +9,7 @@ use fancy_regex::{Captures, Regex};
 use super::duration::{is_article, unit_ms};
 use super::{Piece, hour_word, is_match, number_at, regex, to_pieces, word_at, word_before};
 use crate::commands::Context;
-use crate::commands::words::levenshtein;
+use crate::commands::words::{levenshtein, reads_exactly};
 
 const MINUTES_PER_DAY: i32 = 24 * 60;
 /// Readings before 06:00 are not guessed for hours written without am or pm.
@@ -313,7 +313,7 @@ fn day_word_of(word: &str) -> Option<Day> {
         "tonight" | "tonite" => return Some(Day::Tonight),
         _ => {}
     }
-    if word.encode_utf16().count() >= 6 && word.starts_with("to") {
+    if word.encode_utf16().count() >= 6 && word.starts_with("to") && !reads_exactly() {
         if levenshtein(word, "tomorrow", 2) <= 2 {
             return Some(Day::Tomorrow);
         }

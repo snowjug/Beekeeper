@@ -7,7 +7,7 @@ use crate::commands::time::{
     Unmarked, find_clock_time, find_duration, is_day_word, is_js_space, parse_duration, word_at,
     word_before,
 };
-use crate::commands::words::{levenshtein, match_leading_verb};
+use crate::commands::words::{levenshtein, match_leading_verb, reads_exactly};
 use crate::commands::{Context, Input};
 
 /// A question the user was asked stays answerable for this long.
@@ -120,6 +120,10 @@ pub(super) fn pending_question<'a>(
 pub(super) fn match_set_verb(text: &str, verbs: &[&str]) -> Option<bool> {
     if let Some(hit) = match_leading_verb(text, verbs) {
         return Some(hit.exact);
+    }
+    // Heard words are never read as a slip: "sat a timer" is not "set a timer".
+    if reads_exactly() {
+        return None;
     }
     let first = text.split(' ').next().unwrap_or("");
     let slip = (3..=4).contains(&utf16_len(first))
