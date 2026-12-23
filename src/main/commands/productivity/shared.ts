@@ -88,8 +88,15 @@ export function restoreCase(raw: string, phrase: string): string {
     .replace(/[\u2013\u2014]/g, '-')
     .replace(/\s+/g, ' ');
   const lower = flat.toLowerCase();
-  const index = lower.length === flat.length ? lower.indexOf(phrase) : -1;
-  return index === -1 ? phrase : flat.slice(index, index + phrase.length);
+  if (lower.length !== flat.length) return phrase;
+  const index = lower.indexOf(phrase);
+  if (index !== -1) return flat.slice(index, index + phrase.length);
+  // "youtube" is also how "you tube" is read (`normalizeInput`): what was written is then two words.
+  if (!phrase.includes('youtube')) return phrase;
+  const written = new RegExp(
+    phrase.replace(/[.*+?^${}()|[\]\\]/g, '\\$&').replaceAll('youtube', 'you ?tube'),
+  ).exec(lower);
+  return written === null ? phrase : flat.slice(written.index, written.index + written[0].length);
 }
 
 /**
