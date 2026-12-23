@@ -177,25 +177,33 @@ function listCards(ctx: RunContext, items: readonly ItemMeta[]): Card[] {
 export function createClipboardTools(deps: ClipboardToolsDeps): {
   tools: readonly HiveTool[];
   modules: readonly AnyCommandModule[];
-  /** A task is looked at: the first time says which private session it began in. */
-  seen(task: string): void;
+  /** A task looks at its tools: it says whether it is private, asked when a private session ends. */
+  watch(task: string, isPrivate: () => boolean): void;
   endPrivateSession(): void;
 } {
-  /** How many private sessions have ended, and how many had when each task was first looked at: a private task whose session is over does nothing more, also once another one has begun. */
-  let sessionsEnded = 0;
-  const began = new Map<string, number>();
-  const firstLook = (task: string): number => {
-    const known = began.get(task);
-    if (known !== undefined) return known;
-    began.set(task, sessionsEnded);
-    const [oldest] = began.keys();
-    if (began.size > MAX_TASKS && oldest !== undefined) began.delete(oldest);
-    return sessionsEnded;
+  /** The tasks that looked at their tools lately, and whether each is private now. */
+  const watched = new Map<string, () => boolean>();
+  /** The tasks that were private when a private session ended: what they ask of the clipboard is dropped, also once another session has begun. */
+  const expired = new Set<string>();
+  const watch = (task: string, isPrivate: () => boolean): void => {
+    watched.delete(task);
+    watched.set(task, isPrivate);
+    const [oldest] = watched.keys();
+    if (watched.size > MAX_TASKS && oldest !== undefined) watched.delete(oldest);
+  };
+  const expire = (): void => {
+    for (const [task, isPrivate] of watched) {
+      if (isPrivate()) expired.add(task);
+    }
+    for (const task of expired) {
+      if (expired.size <= MAX_TASKS) break;
+      expired.delete(task);
+    }
   };
   const sessionOver = (ctx: ToolContext): (() => boolean) => {
-    const first = firstLook(ctx.taskId ?? 'task');
+    const task = ctx.taskId ?? 'task';
     const isPrivateTask = ctx.isPrivate ?? (() => false);
-    return () => isPrivateTask() && (first !== sessionsEnded || !deps.isPrivate());
+    return () => isPrivateTask() && (expired.has(task) || !deps.isPrivate());
   };
 
   /** The ids of the items in the order in which each task was told of them. */
@@ -634,9 +642,9 @@ export function createClipboardTools(deps: ClipboardToolsDeps): {
   return {
     tools: [listHistory, copyItem, paste, rewrite] as HiveTool[],
     modules,
-    seen: (task) => void firstLook(task),
+    watch,
     endPrivateSession: () => {
-      sessionsEnded += 1;
+      expire();
       lists.clear();
     },
   };

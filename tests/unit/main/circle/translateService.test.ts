@@ -839,6 +839,26 @@ describe('CircleService.translate, only what the main process read', () => {
     expect(asked.mock.calls[0]?.[0]).toEqual(pieces);
   });
 
+  it('withholds the half of a short value whose hyphen went into a joined paragraph (c-cor 043137 F1)', async () => {
+    let shown = page(textAt(10, 100, 'Password: a-b'));
+    const { service, asked } = circle({ reading: () => shown });
+    await service.recognize('session-translate', SCREEN);
+    shown = page(
+      textAt(10, 300, 'This word is p-'),
+      textAt(10, 324, 'a -'),
+      textAt(400, 300, 'b'),
+      textAt(600, 300, 'Open'),
+    );
+    const read = await service.recognize('session-translate', SCREEN);
+    const pieces = segmentsOf(read.lines).map((segment) => segment.text);
+    expect(pieces).toEqual(['This word is pa -', 'b', 'Open']);
+    await expect(service.translate('session-translate', pieces, 'es')).resolves.toMatchObject({
+      ok: true,
+      held: 1,
+    });
+    expect(asked.mock.calls[0]?.[0]).toEqual(['This word is pa -', 'Open']);
+  });
+
   it('looks at a piece as one line, so that a line break does not part a label from its value', async () => {
     const { service, asked } = await circleThatRead(
       rows('this is the password:', 'Remember me', 'Winter2024!'),

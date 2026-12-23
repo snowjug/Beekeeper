@@ -182,6 +182,7 @@ function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterabl
 /** A word of a piece: whether a hyphen ends it or begins it, and its parts between marks, without hyphens. */
 interface Word {
   index: number;
+  text: string;
   broken: boolean;
   continues: boolean;
   parts: string[];
@@ -202,6 +203,7 @@ const shortWords = (pieces: readonly string[]): Word[] =>
     // A hyphen that stands as a word of its own shows that the words around it are broken apart.
     return words.map((word, at) => ({
       index,
+      text: word,
       broken: BROKEN_VALUE.test(word) || hyphenBeside(words, at, 1),
       continues: CONTINUES_VALUE.test(word) || hyphenBeside(words, at, -1),
       parts: unbroken(word).split(BETWEEN),
@@ -211,17 +213,22 @@ const shortWords = (pieces: readonly string[]): Word[] =>
 /**
  * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
  * a word, or as the two parts that a line broke it in, in whatever order. A hyphen shows the break: one that ends the
- * first part or begins the rest, or one that was read `apart`, as a piece of its own.
+ * first part or begins the rest, or one that was read `apart`, as a piece of its own. The two parts are in two words,
+ * and not in one and in what it was put together from (`oneSource`).
  */
-function piecesWithShort(words: readonly Word[], value: string, apart: boolean): number[] {
+function piecesWithShort(
+  words: readonly Word[],
+  value: string,
+  apart: boolean,
+  oneSource: (one: Word, other: Word) => boolean,
+): number[] {
   const holding = (part: string) => words.filter((word) => word.parts.includes(part));
   const found = holding(value);
   for (let at = 1; at < value.length; at += 1) {
     const starts = holding(value.slice(0, at));
     const ends = holding(value.slice(at));
-    // One word cannot be both halves.
     const halves = (start: Word, end: Word) =>
-      start !== end && (start.broken || end.continues || apart);
+      start !== end && !oneSource(start, end) && (start.broken || end.continues || apart);
     found.push(
       ...starts.filter((start) => ends.some((end) => halves(start, end))),
       ...ends.filter((end) => starts.some((start) => halves(start, end))),
@@ -315,9 +322,29 @@ export function sensitivePieces(
     if (held) found.add(index);
   });
   const apart = [...pieces, ...extra].some((text) => LONE_HYPHEN.test(text));
-  const words = shortWords([...pieces, ...extra]);
+  // A word left out keeps the breaks that stand beside it in the reading: its hyphen may be in a piece.
+  const asRead = shortWords([read.join(' ')]);
+  const words = [
+    ...shortWords(pieces),
+    ...shortWords(extra).map((word) => {
+      const seen = asRead.filter((each) => each.text === word.text);
+      return {
+        ...word,
+        index: pieces.length + word.index,
+        broken: seen.some((each) => each.broken),
+        continues: seen.some((each) => each.continues),
+      };
+    }),
+  ];
+  // A word of a piece that was put together and a word left out that it was made of are one occurrence, not two.
+  const madeOf = (one: Word, part: Word): boolean =>
+    one.index < pieces.length &&
+    part.index >= pieces.length &&
+    !readWords.has(one.text) &&
+    joinedFrom(one.text, readWords, (text) => text === part.text);
+  const oneSource = (one: Word, other: Word) => madeOf(one, other) || madeOf(other, one);
   for (const value of short) {
-    for (const index of piecesWithShort(words, value, apart)) {
+    for (const index of piecesWithShort(words, value, apart, oneSource)) {
       if (index < pieces.length) found.add(index);
     }
   }

@@ -296,6 +296,20 @@ describe('what is kept from the model', () => {
       [['Please', 'save', 'the', 'corr-'], ['ect'], ['horse']],
       [0, 1],
     ],
+    [
+      'and see the hyphen that stood beside one of them (c-cor 043137 F1)',
+      'a-b',
+      ['This word is pa -', 'b', 'Open'],
+      [['This', 'word', 'is', 'p-'], ['a', '-'], ['b'], ['Open']],
+      [1],
+    ],
+    [
+      'and not count one of them twice for a short value (c-cor 043137 F2)',
+      'a-a',
+      ['This word is px.a-', 'Open'],
+      [['This', 'word', 'is', 'p-'], ['x.a-'], ['Open']],
+      [],
+    ],
   ])(
     'takes the words that a word was put together from %s',
     (_how, secret, pieces, lines, held) => {
@@ -362,6 +376,13 @@ describe('what is kept from the model', () => {
         const glued = `${head.slice(0, -1)}more`;
         texts[texts.indexOf(head)] = glued;
         lines.set(glued, [head, 'more']);
+      }
+      // ...or a part may be joined to the line above it, in the same way.
+      const tail = random.pick(parts);
+      if (texts.includes(tail) && /^\p{Ll}/u.test(tail) && random.chance(0.3)) {
+        const glued = `p${tail}`;
+        texts[texts.indexOf(tail)] = glued;
+        lines.set(glued, ['p-', ...lines.get(tail)!]);
       }
       // The overlay makes no piece of a text without letters, but the reading has its words.
       const pieces = texts.filter((text) => /\p{L}/u.test(text));

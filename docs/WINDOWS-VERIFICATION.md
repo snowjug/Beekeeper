@@ -1639,7 +1639,7 @@ Set-up: Settings > Workflows with **Keep tasks as workflows, and run them** and 
    (`2 seconds`) and `just now`, with `2 runs kept.` and **Delete history…** under them. The page says nothing of what a step said or was given: no address, note or answer.
 3. Run A again and say `stop` while it runs: the new row says `Stopped by you` and `1 of 3 steps done` (the steps after the one that was stopped are not counted as done), and it is above the others.
 4. Make the second step of A fail (put the name of an app that is not installed in it, or take the network away from a step that needs it) and run it three times. A list now sits above the runs (it has no heading of its own;
-   a screen reader says **Steps that did not work**), with `A` and `Step 2 did not work in 3 of its 5 runs.` (the count is of the runs of A that are kept). A step that you said no to, or that you stopped, is not counted.
+   a screen reader says **Steps that did not work**), with `A` and `Step 2 did not work in 3 of its 5 runs.` (`3 of its 3 runs` when you edited A to make the step fail: only the runs of A as it is now that are kept are counted). A step that you said no to, or that you stopped, is not counted.
 5. Delete B (its run is still in the history): its row says `A workflow that is not in the list`, and it is not in the list of steps that did not work.
 6. Turn **Keep a history of the runs** off: the runs that were kept are still listed, and **Delete history…** works; run A again and no row is added. Turn it on again.
 7. Press **Delete history…**. A window of Windows opens over the Settings window and blocks it, headed **Delete the history of the runs?**, says `6 runs will be deleted from this PC, and this cannot be undone` and that
@@ -1807,8 +1807,9 @@ Set-up: **Keep tasks as workflows, and run them** and **Offer workflows when the
 3. Change the trigger to **A program opens a window**: the list holds the programs that have a window (open Notepad first). Choose `notepad.exe`, close Notepad and open it again: a notification comes. Minimise
    Notepad and restore it: none.
 4. With a private session on, with the offers off, or after an emergency stop (Escape twice during a task that works the screen), a new file or window brings nothing.
-5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered.
-6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
+5. Give a workflow a folder and then delete that folder: nothing breaks, and nothing is offered. Make `bk-trigger` again, give it to the workflow, rename it to `bk-old` in File Explorer and make a new `bk-trigger`: after a
+   minute, a file put in the new one brings the notice, and one put in `bk-old` brings none.
+6. `npm run verify:windows` runs the watch of triggers, with the app's folder ports and window probe, on a new file in a temporary folder, on a folder that was renamed and made again, and on a window that a program opens. `tests/e2e/workflows.spec.ts` puts a
    file in the folder of a trigger of the built app, clicks the notice that the test takes, and runs the workflow. The notice of Windows itself is for a person: none of steps 1 to 5 has been seen by a person on Windows.
 
 ### LE-07: A workflow offered at its time
@@ -3317,8 +3318,8 @@ below that need no person (they leave a line of the check on the clipboard).
     (copy the folder back in while Beekeeper is closed) and start it: the files are removed at the start.
 14. A file that cannot be used. With Beekeeper closed, change one character of `clipboard.bin` in a hex editor and start it with both switches on: the history is empty, and the files are removed. Put the folder of a
     first Windows user in the place of a second user's (see the check of `tests/windows/tools2/clipboardFiles.windows.test.ts`) and start Beekeeper there: the second user sees an empty history, and the files are removed.
-    Make `%APPDATA%\Beekeeper\clipboard` unwritable for your account (Properties > Security > Deny Write) and copy something: the page says "Beekeeper could not keep the list on your disk, so it is in memory only for
-    now.", and the list in the bar still has the copy. Remove the deny entry and copy again: the notice goes and the files are made.
+    Make `%APPDATA%\Beekeeper\clipboard` unwritable for your account (Properties > Security > Deny Write) and copy something: the page says "Beekeeper could not save the list on your disk, and a file there may still hold
+    earlier copies.", and the list in the bar still has the copy. Remove the deny entry and copy again: the notice goes and the files are made.
 15. A program that holds the file. With the files in place, open `clipboard.bin` in a program that keeps it open and shut to others (a backup or an antivirus scan does so for a moment; the check of
     `clipboardFiles.windows.test.ts` makes one) and press **Clear now**: the page says "Beekeeper could not remove everything that it kept. Press "Clear now" to try again." and, when the program lets go, **Clear now**
     removes the files. A copy that is made while the program holds the file is written about a second later or, when it holds it for longer, not at all (the notice of step 14 says so), and nothing hangs.
