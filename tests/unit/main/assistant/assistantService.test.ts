@@ -1343,6 +1343,31 @@ describe('a search that goes on to a second step', () => {
     expect(clear).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    // c-sec 220816: a how-to, a quoted title and full-width letters, then a note.
+    'google "How to Train Your Dragon" and take a note Acquisition price is 42 million',
+    'google how to bake bread and take a note Acquisition price is 42 million',
+    'google cats ａｎｄ take a note Acquisition price is 42 million',
+  ])('keeps the note of "%s" from the web and from the next question', async (words) => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { add, notes } = oneNote();
+    const { service, services } = setup({ streamer, notes });
+    await service.submit(words, 'text');
+    await service.submit('how does a rainbow form?', 'text');
+    expect(add).toHaveBeenCalledWith('Acquisition price is 42 million');
+    expect(JSON.stringify(services.ui.openExternal.mock.calls)).not.toContain('42');
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('42 million');
+  });
+
   it('keeps a note said after a search from the next question to a model', async () => {
     const sent: string[] = [];
     const streamer: AnswerStreamer = {

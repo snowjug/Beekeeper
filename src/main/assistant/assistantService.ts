@@ -7,6 +7,7 @@ import { isTaskStatusActive, taskCardOf, type TaskView } from '@shared/hive/task
 import type { StreamEvent, SubmitResult } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
+import { OWN_LOOKUPS } from '../ai/prompt';
 import { heardFallback, runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { splitStep, statusCard } from '../commands/apps-web/cards';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
@@ -17,6 +18,7 @@ import {
   keepsSaid,
   keepsWords,
   looksThroughMine,
+  maskQuotes,
   requestLines,
 } from '../commands/lib/thisPc';
 import { normalizeInput, readExactly } from '../commands/text';
@@ -140,6 +142,13 @@ const QUOTED_TEXT = /["\u201c\u201d][^"\u201c\u201d]+["\u201c\u201d]/;
 const SURE_MATCH = 0.9;
 /** The commands that only search the web, which a step said after them does not belong to. */
 const SEARCHES_THE_WEB: ReadonlySet<string> = new Set(['web-search', 'youtube']);
+/** Commands whose words stay on this PC (a note, what to be reminded of): a step of theirs is never left in a search. */
+const KEEPS_ITS_WORDS: ReadonlySet<string> = new Set([
+  ...OWN_LOOKUPS,
+  'reminder',
+  'timer',
+  'alarm',
+]);
 /** A step whose object is what the search found ("email them to sam", "tell me about it"): the search and that step are then one request. */
 const OF_WHAT_WAS_FOUND =
   /^[\w-]+(?:\s+(?:me|us))?(?:\s+(?:all|both|some|a\s+copy)(?:\s+of)?)?(?:\s+(?:about|to|with|on))?\s+(?:it|them|those|these|(?:that|this)(?!\s+(?:window|app|tab|pc|computer|screen))|the\s+(?:(?:first|second|third|top|best|last)\s+)?(?:results?|ones?|links?|pages?))\b/i;
@@ -841,8 +850,9 @@ export class AssistantService {
   }
 
   /**
-   * "search for cats and close discord": the search, and the step that it goes on to, when that step is a command and is not about what the search found ("and email them to sam"). Words
-   * that keep to this PC, and a sentence that the Queen takes, are not split.
+   * "search for cats and close discord": the search, and the step that it goes on to, when that step is a command. Words that keep to this PC are not split. A step whose words stay here
+   * (a note, a reminder) is always done, and never searched for. Any other step is left in the search after a how-to and only "and" ("how to set a timer and lock my computer"), or when
+   * it speaks of what was found ("email them to sam"); and a sentence that the Queen takes is hers.
    */
   private searchAndStep(
     text: string,
@@ -855,16 +865,20 @@ export class AssistantService {
     if (intent !== null && !SEARCHES_THE_WEB.has(intent.command.id) && !looksInNotes(intent))
       return null;
     const split = splitStep(words);
-    // "how to set a timer and lock my computer" is one question: a how-to does nothing that only "and" leads to.
-    if (split === null || (split.bare && HOW_TO.test(split.head))) return null;
-    if (OF_WHAT_WAS_FOUND.test(split.step) || keepsSaid(text)) return null;
-    if (intent === null && (this.deps.queen?.takes(text) ?? false)) return null;
+    if (split === null || keepsSaid(text)) return null;
     const parse = (part: string) =>
       this.deps.engine.parse(part, { now: context.now, turns: context.turns, heard });
     const search = parse(split.head);
     const step = parse(split.step);
     if (search === null || !SEARCHES_THE_WEB.has(search.command.id)) return null;
     if (step === null || SEARCHES_THE_WEB.has(step.command.id)) return null;
+    const refers = OF_WHAT_WAS_FOUND.test(normalizeInput(split.step).text);
+    const keeps = KEEPS_ITS_WORDS.has(step.command.id);
+    // A quoted title ("How to Train Your Dragon") asks no how.
+    const howTo = split.bare && HOW_TO.test(maskQuotes(normalizeInput(split.head).text));
+    if (!keeps && (howTo || refers)) return null;
+    if (intent === null && (!keeps || refers) && (this.deps.queen?.takes(text) ?? false))
+      return null;
     return { search, step };
   }
 

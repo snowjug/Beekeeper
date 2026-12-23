@@ -75,20 +75,41 @@ export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(wor
 
 const STEP_AT = new RegExp(MORE_STEPS.source, 'i');
 
+/** The words in the form that the commands read them in (NFKC, straight quotes), and where each of its characters was written. */
+function asRead(words: string): { plain: string; at: number[] } {
+  let plain = '';
+  const at: number[] = [];
+  let written = 0;
+  for (const char of words) {
+    const read = char
+      .normalize('NFKC')
+      .replace(/[\u201c\u201d]/g, '"')
+      .replace(/[\u2018\u2019\u201b]/g, "'");
+    for (let unit = 0; unit < read.length; unit += 1) at.push(written);
+    plain += read;
+    written += char.length;
+  }
+  at.push(written);
+  return { plain, at };
+}
+
 /**
  * The words up to the step that they go on to, and that step ("search for cats" and "close discord"), both as they were written (an address and a note keep their capitals), and whether only
  * "and" leads to it (no "then", no mark); null when they go on to none.
  */
 export function splitStep(words: string): { head: string; step: string; bare: boolean } | null {
-  const straight = words.replace(/[\u201c\u201d]/g, '"').replace(/[\u2018\u2019\u201b]/g, "'");
-  const found = STEP_AT.exec(maskQuotes(straight));
+  const { plain, at } = asRead(words);
+  const found = STEP_AT.exec(maskQuotes(plain));
   if (found === null) return null;
-  const head = words.slice(0, found.index).replace(/[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$/i, '');
-  const step = words.slice(found.index).replace(/^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*/i, '');
-  const between = words.slice(head.length, words.length - step.length);
-  return head === '' || step === ''
-    ? null
-    : { head, step, bare: !/\bthen\b|[.?!;]/i.test(between) };
+  const head = plain.slice(0, found.index).replace(/[\s,;.?!]+(?:(?:and|then|please)\b\s*)*$/i, '');
+  const step = plain.slice(found.index).replace(/^[\s,;.?!]*(?:(?:and|then|please)\b\s*)*/i, '');
+  if (head === '' || step === '') return null;
+  const from = plain.length - step.length;
+  return {
+    head: words.slice(0, at[head.length]),
+    step: words.slice(at[from]),
+    bare: !/\bthen\b|[.?!;]/i.test(plain.slice(head.length, from)),
+  };
 }
 
 /**
