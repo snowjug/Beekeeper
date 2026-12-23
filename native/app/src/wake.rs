@@ -17,6 +17,7 @@ use beekeeper_speech::vosk::{LIBRARY_NAME, Model, Vosk};
 use serde_json::Value;
 use tauri::{AppHandle, Manager};
 
+use crate::dictation;
 use crate::shell;
 
 /// How long after the microphone failed it is asked for again.
@@ -108,8 +109,9 @@ fn listen(
 ) -> Result<(), Box<dyn Error>> {
     let model = model(app, electron_data)?;
     let mut listener = WakeListener::new(model, phrase).ok_or("the wake phrase is not valid")?;
-    // While the bar is open its page has the microphone, and what is said there is not a wake word.
-    let paused = || shell::visible(app);
+    // While the bar is open its page has the microphone (and a dictation has it too), and what is said there is not a
+    // wake word.
+    let paused = || shell::visible(app) || app.state::<dictation::State>().paused();
     listener.listen_until(
         || {
             let (sender, receiver) = sync_channel(WAITING);

@@ -144,6 +144,28 @@ pub(super) fn brightness(slots: &Value, run: &Run) -> Outcome {
     }
 }
 
+pub(super) fn dictate(run: &Run) -> Outcome {
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    if !run.platform.start_dictation() {
+        return Outcome {
+            cards: vec![run.status("neutral", "info", "Not in this version yet", None)],
+            ..Outcome::default()
+        };
+    }
+    Outcome {
+        cards: vec![run.status(
+            "neutral",
+            "mic",
+            "Dictation",
+            Some("Speak; press Esc to stop."),
+        )],
+        close_now: true,
+        ..Outcome::default()
+    }
+}
+
 pub(super) fn lock(run: &Run) -> Outcome {
     if let Some(refused) = run.refused_now() {
         return refused;

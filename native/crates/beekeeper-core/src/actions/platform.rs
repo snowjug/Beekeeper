@@ -143,6 +143,10 @@ pub trait Platform {
     }
     /// Tells the user outside the bar, which may have dropped the request: a notification of the system.
     fn notify(&self, _title: &str, _body: &str) {}
+    /// Starts a dictation ("start dictation"); false where the app has none.
+    fn start_dictation(&self) -> bool {
+        false
+    }
     /// Puts a PNG on the clipboard.
     fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
         Err(SystemError::new(

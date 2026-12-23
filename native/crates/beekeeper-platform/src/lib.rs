@@ -98,6 +98,8 @@ type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
 type Preview = Box<dyn Fn(&Picture, &str) + Send + Sync>;
 /// The app's notification, with a title and a body.
 type Notice = Box<dyn Fn(&str, &str) + Send + Sync>;
+/// The app's dictation.
+type Dictate = Box<dyn Fn() + Send + Sync>;
 
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
@@ -109,6 +111,7 @@ pub struct SystemPlatform {
     capturing: Mutex<()>,
     preview: OnceLock<Preview>,
     notice: OnceLock<Notice>,
+    dictate: OnceLock<Dictate>,
     apps: Arc<Mutex<Option<AppList>>>,
     front: Mutex<Option<(Front, Instant)>>,
 }
@@ -122,6 +125,7 @@ impl SystemPlatform {
             capturing: Mutex::default(),
             preview: OnceLock::new(),
             notice: OnceLock::new(),
+            dictate: OnceLock::new(),
             apps: Arc::default(),
             front: Mutex::default(),
         }
@@ -143,6 +147,11 @@ impl SystemPlatform {
     /// Set once, by the app that shows notifications.
     pub fn notify_with(&self, notify: impl Fn(&str, &str) + Send + Sync + 'static) {
         let _ = self.notice.set(Box::new(notify));
+    }
+
+    /// Set once, by the app that can take dictation.
+    pub fn dictate_with(&self, dictate: impl Fn() + Send + Sync + 'static) {
+        let _ = self.dictate.set(Box::new(dictate));
     }
 
     /// The system as a scroll capture uses it, where it can be done.
@@ -351,6 +360,10 @@ impl Platform for SystemPlatform {
         if let Some(notify) = self.notice.get() {
             notify(title, body);
         }
+    }
+
+    fn start_dictation(&self) -> bool {
+        self.dictate.get().map(|dictate| dictate()).is_some()
     }
 
     fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
