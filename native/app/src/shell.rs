@@ -9,6 +9,7 @@ use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bou
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_core::{ipc, settings};
+use beekeeper_platform::SystemPlatform;
 use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
@@ -351,6 +352,8 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
+    let data = app.path().app_data_dir()?;
+    app.manage(SystemPlatform::new(data));
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;

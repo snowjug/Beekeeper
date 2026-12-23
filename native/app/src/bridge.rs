@@ -6,6 +6,7 @@ use beekeeper_core::{ipc as contract, settings};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
 
+use crate::ask;
 use crate::shell::{self, Shell};
 
 #[tauri::command]
@@ -86,6 +87,30 @@ fn log_from_page(role: &str, input: &Value) -> Result<(), String> {
     Ok(())
 }
 
+/// The channels that can take a while (a PowerShell helper, the browser starting): off the main thread.
+#[tauri::command]
+pub async fn ipc_slow(
+    app: AppHandle,
+    window: WebviewWindow,
+    channel: String,
+    input: Option<Value>,
+) -> Result<Value, String> {
+    allow(window.label(), &channel)?;
+    tauri::async_runtime::spawn_blocking(move || {
+        ask::answer(&app, &channel, &input.unwrap_or(Value::Null))
+    })
+    .await
+    .map_err(|_| "The request did not finish".to_string())?
+}
+
+fn allow(role: &str, channel: &str) -> Result<(), String> {
+    if contract::can_invoke(role, channel) {
+        Ok(())
+    } else {
+        Err(format!("IPC channel not permitted for {role}: {channel}"))
+    }
+}
+
 #[tauri::command]
 pub fn ipc(
     app: AppHandle,
@@ -95,9 +120,7 @@ pub fn ipc(
     input: Option<Value>,
 ) -> Result<Value, String> {
     let role = window.label();
-    if !contract::can_invoke(role, &channel) {
-        return Err(format!("IPC channel not permitted for {role}: {channel}"));
-    }
+    allow(role, &channel)?;
     let input = input.unwrap_or(Value::Null);
     Ok(match channel.as_str() {
         "app:info" => app_info(&window, &shell),
@@ -133,8 +156,6 @@ pub fn ipc(
             shell::finish_hide(app.app_handle());
             Value::Null
         }
-        // The command engine is the next step (PARITY.md).
-        "assistant:submit" => json!({ "turnId": "0", "cards": [] }),
         _ => {
             eprintln!("Not in the Rust app yet: {channel}");
             return Err(format!("Not in the Rust app yet: {channel}"));
