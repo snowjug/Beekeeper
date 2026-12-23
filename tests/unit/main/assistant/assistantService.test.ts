@@ -17,7 +17,7 @@ import {
   type MemoryPort,
   type QueenPort,
 } from '@main/assistant/assistantService';
-import type { ConfirmationService, ConfirmRequest } from '@main/commands/types';
+import type { CommandServices, ConfirmationService, ConfirmRequest } from '@main/commands/types';
 import { createConfirmationService } from '@main/services/confirmation';
 import type { MemoryAnswer } from '@main/memory/assistant';
 import type { StopResult } from '@main/guardian/stop';
@@ -73,6 +73,8 @@ function setup(
     forecast?: () => Promise<ReturnType<typeof sampleForecast>>;
     /** Replaces calls of the PC: how the apps are looked for, for one. */
     system?: Partial<SystemApi>;
+    /** Replaces the notes, which are empty by default. */
+    notes?: CommandServices['notes'];
     isPrivate?: () => boolean;
     /** Where the task that Beekeeper carries out stands, as the commands are told: nothing by default. */
     tasks?: () => TaskStatus | null;
@@ -98,6 +100,7 @@ function setup(
     history: { add: historyAdd, noteTask: historyNote, list: () => [], clear: () => 0 },
     ...(options.confirm === undefined ? {} : { confirm: options.confirm }),
     ...(options.system === undefined ? {} : { system: createFakeSystem(options.system) }),
+    ...(options.notes === undefined ? {} : { notes: options.notes }),
     ...(options.forecast === undefined ? {} : { weather: { forecast: options.forecast } }),
     ...(options.tasks === undefined ? {} : { tasks: { current: options.tasks } }),
   });
@@ -1291,12 +1294,64 @@ describe('a search that goes on to a second step', () => {
     ['search for hotels and read reviews', 'hotels%20and%20read%20reviews'],
     // No app of that name is installed.
     ['search for how to prepare and kill stress', 'how%20to%20prepare%20and%20kill%20stress'],
+    // c-cor 211010: a pair that the question is about.
+    ['search for how to open and close notepad', 'how%20to%20open%20and%20close%20notepad'],
+    ['search for how to start and stop the timer', 'how%20to%20start%20and%20stop%20the%20timer'],
   ])('keeps "%s" one search when the rest is no command', async (words, query) => {
-    const { service, services } = setup();
+    const { service, services, effects } = setup();
     await service.submit(words, 'text');
     expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
       `https://www.bing.com/search?q=${query}`,
     );
+    expect(effects).not.toContain('system.closeApp');
+  });
+
+  /** Notes that take a note and, when asked, hold one. */
+  function oneNote() {
+    const add = vi.fn((text: string) => ({ id: 'n1', text, createdAt: 0 }));
+    const clear = vi.fn(() => 1);
+    const notes = {
+      add,
+      clear,
+      list: () => ({ notes: [], total: 1 }),
+      assertReadable: () => undefined,
+      deleteLast: () => null,
+    };
+    return { add, clear, notes };
+  }
+
+  it('keeps the capitals of an address and of a note said after a search', async () => {
+    const link = setup();
+    await link.service.submit('search for cats and open https://youtu.be/dQw4w9WgXcQ', 'text');
+    expect(link.services.ui.openExternal).toHaveBeenLastCalledWith('https://youtu.be/dQw4w9WgXcQ');
+
+    const { add, notes } = oneNote();
+    const note = setup({ notes });
+    await note.service.submit('search for cats and take a note Call Bob at Acme', 'text');
+    expect(note.services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.bing.com/search?q=cats',
+    );
+    expect(add).toHaveBeenCalledWith('Call Bob at Acme');
+  });
+
+  it('answers the question that the second step asked: "yes" clears the notes', async () => {
+    const { clear, notes } = oneNote();
+    const { service } = setup({ notes });
+    await service.submit('search for cats then delete all notes', 'text');
+    expect(clear).not.toHaveBeenCalled();
+    await service.submit('yes', 'text');
+    expect(clear).toHaveBeenCalledTimes(1);
+  });
+
+  it('closes a running program that the Start menu does not list, by its own name', async () => {
+    const { service, effects } = setup({
+      system: {
+        findOpenApps: () =>
+          Promise.resolve({ processes: [{ pid: 7, name: 'AcmeTool', title: 'Acme Tool' }] }),
+      },
+    });
+    await service.submit('search for cats and close acmetool', 'text');
+    expect(effects).toContain('system.closeApp');
   });
 
   it('searches its own words, and says what was not done, when no one can do the rest', async () => {
