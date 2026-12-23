@@ -423,13 +423,17 @@ describe('a private session', () => {
     await world.history.poll();
     // Another program copies: it is kept as always.
     await world.copyAndPoll('from the browser', chrome);
-    // A program that cannot be told (one that has closed) is left out, and the copy is still awaited.
+    // A program that cannot be told (one that has closed) is left out too.
     await world.copyAndPoll('from no program that can be told', null);
     world.clock.now += 60_000;
+    // Another window of the program, and another copy of the same process, stand for nothing that is owed (c-sec 231540 F1).
+    await world.copyAndPoll('from another Word', { pid: 301, app: word.app });
+    await world.copyAndPoll('something else by this Word', { pid: word.pid, app: word.app });
     await world.copyAndPoll('selected in private', { pid: word.pid, app: word.app });
     expect(world.texts()).toEqual(['from the browser']);
     expect(world.clipboard.reads).toBe(1);
-    // The next copy of that program is the person's own.
+    // Ten minutes after the keys, what the program copies is kept again.
+    world.clock.now += 10 * 60_000;
     await world.copyAndPoll('copied afterwards', { pid: word.pid, app: word.app });
     expect(world.texts()).toEqual(['copied afterwards', 'from the browser']);
   });
@@ -454,7 +458,7 @@ describe('a private session', () => {
     expect(world.clipboard.reads).toBe(0);
   });
 
-  it('takes one copy for one owed copy only, however often it is looked at (c-cor 230751 F2)', async () => {
+  it('leaves out both copies that two processes of one program owe, however often each is looked at (c-cor 230751 F2)', async () => {
     const world = historyWorld();
     await world.baseline();
     const before = world.clipboard.sequence() ?? 0;
