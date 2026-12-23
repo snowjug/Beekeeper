@@ -326,7 +326,10 @@ export class TriggerWatch {
     const now = this.deps.now();
     for (const [id, trigger] of this.triggers) {
       const last = this.told.get(id);
-      if (!matches(trigger) || (last !== undefined && now - last < TRIGGER_QUIET_MS)) continue;
+      // Either way from the last time: a clock that was set back far does not make the quiet time longer.
+      if (!matches(trigger) || (last !== undefined && Math.abs(now - last) < TRIGGER_QUIET_MS)) {
+        continue;
+      }
       this.told.set(id, now);
       this.deps.happened(id);
     }
