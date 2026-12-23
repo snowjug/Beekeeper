@@ -1618,6 +1618,9 @@ describe('a request for the Queen', () => {
     // c-adv 061246 F1, F2.
     'read the error log "D:\\Private\\acquisition.txt"',
     'read the contents of D:\\Private\\acquisition.txt',
+    // c-win 063425 F1, F2.
+    'read "\\\\a\\share\\payroll.xlsx"',
+    'check access to the path "D:\\Private\\acquisition.txt" and read it',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2004,6 +2007,10 @@ describe('a request for the Queen', () => {
     'read the error log "D:\\Private\\acquisition.txt"',
     'read the contents of D:\\Private\\acquisition.txt',
     'read the file at D:\\Private\\acquisition.txt',
+    // c-win 063425 F1, F2.
+    'read "\\\\a\\share\\payroll.xlsx"',
+    'what is the total in \\\\a\\share\\payroll.xlsx',
+    'check access to the path "D:\\Private\\acquisition.txt" and read it',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2067,6 +2074,9 @@ describe('a request for the Queen', () => {
     // A pattern's backslashes and a web address are no path.
     'what does \\\\d\\\\s mean in a pattern',
     'why does https://example.com/path load slowly',
+    // c-win 063425 F2, F3.
+    "what does this mean: System.UnauthorizedAccessException: Access to the path 'C:\\Users\\me\\a.txt' is denied.",
+    "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
