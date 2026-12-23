@@ -2083,7 +2083,8 @@ Set-up: Settings > Doctor on.
 
 ### DO-06: Identify resource-intensive applications
 
-`npm run verify:windows` runs a copy of a runtime under a name of its own that holds 1 GB and checks that the reading names it, with what it holds and that it has no window.
+`npm run verify:windows` runs a copy of a runtime under a name of its own that holds 1 GB and checks that the reading names it, with what it holds and that it has no window. The end-to-end test
+`tests/e2e/doctor.spec.ts` checks in the app that a task asks before it looks, and that under **Never** nothing is asked and the task is told that it is not allowed (part of step 3).
 
 Set-up: open a browser with many tabs, or any program that holds a few gigabytes, and leave Task Manager on the Processes tab.
 
@@ -2508,7 +2509,7 @@ computer is slow, find out why`) and no other bee has `explain_error`: only the 
 
 ### DO-15: Generate detailed diagnostic reports
 
-`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The end-to-end test `tests/e2e/doctor.spec.ts` asks a model of its own for a check and a report, allows both, and reads the report in your Documents folder (then removes it). The rest needs the app:
+`npm run verify:windows` writes reports into a folder of its own on a real drive: a new file, a second of the same name beside it, and nothing through a junction; and it asks Windows for the Documents folder with the app's helper. The end-to-end test `tests/e2e/doctor.spec.ts` asks a model of its own for a check and a report, allows both, and reads the report in your Documents folder (then removes it); it then asks again with a **No**, in read-only mode and in a private session, and checks that no file is written (step 3, but for "Suggest only"). The rest needs the app:
 
 Set-up: the set-up of DO-03 (Settings > Doctor on; a model that can use tools, as the planner). The report is written by Beekeeper itself, from what the checks of
 the same request found: ask for the checks and the report in one request. With each check a helper script asks Windows where Documents is, so that a folder moved while Beekeeper runs is followed. **This has not been tried with a moved folder on Windows.**
@@ -2527,7 +2528,9 @@ the same request found: ask for the checks and the report in one request. With e
 
 ### UX-14: The health view on the Doctor page (with DO-01)
 
-`npm run verify:windows` reads the figures of the view from the real PC (processors, memory, the drive of Windows, time since the start) with the reader that the page uses.
+`npm run verify:windows` reads the figures of the view from the real PC (processors, memory, the drive of Windows, time since the start) with the reader that the page uses. The end-to-end test `tests/e2e/doctor.spec.ts`
+presses **Check now** and checks that the audit log records nothing of it (part of step 3), that **Never** removes the result for good and the figures return when the permission does (step 4), and that switching the doctor off
+removes the group (step 5).
 
 Set-up: Settings > Doctor on. The figures come from the runtime of Beekeeper (no helper); **Check now** runs the helpers of DO-06. **How Windows counts them has not been compared on Windows.**
 
