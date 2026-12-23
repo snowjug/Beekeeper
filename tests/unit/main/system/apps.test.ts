@@ -1448,6 +1448,25 @@ describe('closeApp', () => {
     expect(await api.closeApp('crow')).toMatchObject({ processes: [windows[3]] });
   });
 
+  it('takes a terminal or a browser by its own name only when said aloud, and a store app by its title', async () => {
+    const windows = [
+      { pid: 100, name: 'WindowsTerminal', title: 'PowerShell' },
+      { pid: 200, name: 'chrome', title: 'Inbox - Gmail' },
+      { pid: 300, name: 'Microsoft.Photos', title: 'Photos' },
+    ];
+    const { api, calls } = setup({ windows });
+    for (const said of ['powershell', 'gmail']) {
+      expect(await api.closeApp(said, { exact: true })).toMatchObject({ status: 'not-running' });
+    }
+    expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+    expect(await api.closeApp('photos', { exact: true })).toMatchObject({
+      processes: [windows[2]],
+    });
+    expect(await api.closeApp('terminal', { exact: true })).toMatchObject({
+      processes: [windows[0]],
+    });
+  });
+
   it('keeps Notepad++ apart from Notepad when both run', async () => {
     const windows = [
       { pid: 100, name: 'notepad', title: 'Untitled - Notepad' },

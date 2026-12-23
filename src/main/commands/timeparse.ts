@@ -331,7 +331,7 @@ const JOINERS: ReadonlySet<string> = new Set([
   'hmm',
 ]);
 
-/** Words said before a length or a time that change nothing of it ("and about", "and another"). */
+/** Words said before a length or a time that change nothing of it ("and about", "or so", "and another"). */
 const MODIFIERS: ReadonlySet<string> = new Set([
   'about',
   'around',
@@ -342,10 +342,11 @@ const MODIFIERS: ReadonlySet<string> = new Set([
   'just',
   'like',
   'maybe',
+  'so',
 ]);
 
-/** Prepositions and modifiers that join a misheard length that was said as a time to what follows it ("and for", "at"). */
-const TIME_CUES: ReadonlySet<string> = new Set([
+/** Prepositions before a time, which join it to a misheard length that was said as a time only next to "and" or "or". */
+const PREPOSITIONS: ReadonlySet<string> = new Set([
   'for',
   'in',
   'after',
@@ -353,7 +354,6 @@ const TIME_CUES: ReadonlySet<string> = new Set([
   'by',
   'on',
   'within',
-  ...MODIFIERS,
 ]);
 
 /** The words before a misheard length that say it was said as a time and not as a thing ("buy 3 mints"). */
@@ -367,9 +367,6 @@ const BEFORE_A_TIME: ReadonlySet<string> = new Set([
   'set',
   'timer',
   'alarm',
-  'reminder',
-  'am',
-  'pm',
 ]);
 
 /** A word of how much of a unit was said ("5", "a", "half an", "and a half"), or a filler before the unit. */
@@ -380,13 +377,13 @@ function isQuantityWord(word: string): boolean {
 interface Misheard {
   start: number;
   end: number;
-  /** Said as a time ("for 5 minuses") and not as a thing ("3 mints"). */
+  /** Said as a time ("for 5 minuses") and not as a thing ("3 mints", "about two tours"). */
   timed: boolean;
 }
 
 /**
- * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet").
- * Only what was heard is read so.
+ * The places of the lengths that were heard off: a quantity with a unit that was not understood ("5 minuses", "a minuet and a
+ * half"). Only what was heard is read so.
  */
 function misheardLengths(words: readonly string[]): Misheard[] {
   const found: Misheard[] = [];
@@ -400,17 +397,22 @@ function misheardLengths(words: readonly string[]): Misheard[] {
     let before = start - 1;
     while (JOINERS.has(wordAt(words, before)) || MODIFIERS.has(wordAt(words, before))) before -= 1;
     const said = wordAt(words, before);
-    const timed = before < 0 || BEFORE_A_TIME.has(said) || unitMs(said) !== null;
-    found.push({ start, end: index + 1, timed });
+    // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
+    const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
+    const timed =
+      BEFORE_A_TIME.has(said) ||
+      (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
+    const half = fractionAfter(words, index + 1);
+    found.push({ start, end: half?.end ?? index + 1, timed });
   });
   return found;
 }
 
 /**
  * Whether the length or time at the words from `start` to `end` was heard only in part: a misheard length lies in it, or
- * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds"). No part of it is taken then, as any part may be
- * wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "book two tours at 6 pm") is no part
- * of it.
+ * joins it ("a minuet and 30 seconds", "5 minuses and about 30 seconds", "5 minuses or at 6 pm"). No part of it is taken
+ * then, as any part may be wrong: it is asked for instead. What stands apart from it ("at 6 pm to buy 3 mints", "for a
+ * mint") is no part of it.
  */
 function halfHeard(
   misheard: readonly Misheard[],
@@ -422,7 +424,12 @@ function halfHeard(
     if (length.start < end && length.end > start) return true;
     const between =
       length.end <= start ? words.slice(length.end, start) : words.slice(end, length.start);
-    return between.every((word) => JOINERS.has(word) || (length.timed && TIME_CUES.has(word)));
+    const and = between.some((word) => JOINERS.has(word));
+    return between.every(
+      (word) =>
+        JOINERS.has(word) ||
+        (length.timed && (MODIFIERS.has(word) || (and && PREPOSITIONS.has(word)))),
+    );
   });
 }
 
