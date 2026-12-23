@@ -11,7 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
-use beekeeper_core::studio::Session;
+use beekeeper_core::studio::{Session, Taken, new_capture};
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -146,6 +146,10 @@ impl Platform for Fake {
     }
     fn overwrite_picture(&self, path: &str, _png: &[u8]) -> Result<(), SystemError> {
         self.note(format!("overwrite {path}"));
+        Ok(())
+    }
+    fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
+        self.note(format!("remove {path}"));
         Ok(())
     }
     fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
@@ -460,6 +464,54 @@ fn no_screenshot_is_taken_while_sensitive_programs_are_to_be_covered() {
     let result = send(&fake, &Kept::default(), "take a screenshot", &covered);
     assert_eq!(result["cards"][0]["title"], "No screenshot was taken");
     assert!(fake.log.borrow().is_empty(), "{:?}", fake.log.borrow());
+}
+
+#[test]
+fn new_capture_saves_only_what_the_settings_say() {
+    let never = || false;
+    let log_of = |capture: Value| {
+        let fake = Fake::default();
+        let settings = json!({ "capture": capture });
+        let taken = new_capture(&settings, &fake, "Shot", &never, &never).unwrap();
+        let Taken::Picture(picture) = taken else {
+            panic!("{taken:?}");
+        };
+        (picture.saved, fake.log.into_inner())
+    };
+    // "Save automatically" off: the picture stays in memory.
+    let kept_in_memory = (None, vec!["capture".to_string()]);
+    assert_eq!(log_of(json!({ "autoSave": false })), kept_in_memory);
+    // Unless there is neither a preview nor a copy of it: it would be lost.
+    let (saved, log) = log_of(json!({ "autoSave": false, "openStudio": false }));
+    assert_eq!(saved.as_deref(), Some("/pictures/Shot.png"));
+    assert_eq!(log, ["capture", "save Shot"]);
+    assert_eq!(log_of(json!({})).1, ["capture", "save Shot"]);
+}
+
+#[test]
+fn new_capture_writes_nothing_once_ended_or_read_only() {
+    let never = || false;
+    let fake = Fake::default();
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_capture);
+    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    let fake = Fake::default();
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let refused = new_capture(&json!({}), &fake, "Shot", &after_the_capture, &never);
+    assert!(refused.is_err(), "{refused:?}");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    // Ended while it was written: the file is taken away again.
+    let fake = Fake::default();
+    let after_the_save = || fake.log.borrow().len() > 1;
+    let ended = new_capture(&json!({}), &fake, "Shot", &never, &after_the_save);
+    assert!(matches!(ended, Ok(Taken::Ended)), "{ended:?}");
+    assert_eq!(
+        *fake.log.borrow(),
+        ["capture", "save Shot", "remove /pictures/Shot.png"]
+    );
 }
 
 #[test]
