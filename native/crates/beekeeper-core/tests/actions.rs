@@ -732,6 +732,28 @@ fn ask_to_end_two(kept: &Kept) {
     );
 }
 
+/// Only Esc, "stop" and its Cancel end a force close that was said yes to, as SECURITY.md says.
+#[test]
+fn a_newer_request_does_not_end_a_force_close_said_yes_to() {
+    let kept = Kept::default();
+    let fake = Fake::default();
+    ask_to_end_two(&kept);
+    // Another request comes before each program is ended.
+    let a_request_comes = || {
+        kept.stops.request();
+        false
+    };
+    let answer = with_machine(
+        &fake,
+        &kept,
+        &kept.stops.confirmed(),
+        &a_request_comes,
+        |machine| confirm("c", machine),
+    );
+    assert_eq!(answer["status"], "executed", "{answer}");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD", "end WINWORD"]);
+}
+
 #[test]
 fn a_stop_during_a_force_close_ends_no_more_programs() {
     let kept = Kept::default();
