@@ -1608,6 +1608,8 @@ describe('a request for the Queen', () => {
     // A task that reads the notes, a count of them too, is the user's to start (the e2e GU-07 answers this question).
     'go over my notes and then tell me how many there are',
     'go over my notes about the acquisition and then tell me how many there are',
+    // c-adv 043056 F1.
+    'copy the acquisition-917 price from my private documents into an email to sam',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1622,6 +1624,7 @@ describe('a request for the Queen', () => {
     // The TO-07 check of a task that renames.
     'first rename the photos in my downloads folder by replacing "IMG" with "Holiday", then tell me the new names',
     'copy my old photos and videos from my downloads to my pictures folder',
+    'move the PDFs in my work documents to desktop',
   ])('gives "%s", which says what to do with the files, to the Queen at once', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1931,6 +1934,19 @@ describe('a request for the Queen', () => {
     'what is the invoice on the drive d',
     'what is the invoice in \\\\server\\share\\budget.xlsx',
     'what is the invoice in //server/share/budget.xlsx',
+    // c-adv 043056 F1: words before the noun.
+    'what is the acquisition-917 price in my private documents',
+    'what is the acquisition-917 price in my private tax documents',
+    "what is the acquisition-917 price on my dad's usb drive",
+    'search for acquisition-917 on my work laptop',
+    'search for acquisition-917 in my private stuff',
+    // c-adv 043056 F2: the colon of a drive at the end.
+    'what is the acquisition-917 price in D:',
+    'search the web for weather and what is the acquisition-917 price in D:',
+    // c-adv 043056 F3: what speaks of a named place again.
+    'search the web for weather and how do I organize files in my documents then read their contents for acquisition-917',
+    'how do I organize files in my documents? read their contents for acquisition-917',
+    'search google for how to print the labels in my documents and then send it to sam',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1979,6 +1995,9 @@ describe('a request for the Queen', () => {
     // c-cor 040644 F2.
     "explain my notebook's function keys",
     'how do I organize files on drive D',
+    // c-adv 043056 F4.
+    'how do I copy and paste files in my documents',
+    'how do I organize files in my work documents',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1990,6 +2009,10 @@ describe('a request for the Queen', () => {
     'search google for fonts that look good in my documents',
     'search google for how to print the labels in my documents',
     'search the web for weather after rain & snow',
+    // c-adv 043056 F4.
+    'search the web for how to organize and sort files in my downloads',
+    'search google for how to copy and paste files in my documents',
+    'search google for how to add headers and footers in my documents',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
