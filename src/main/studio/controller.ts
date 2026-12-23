@@ -509,7 +509,7 @@ export class StudioController implements SessionAccess {
       this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       this.deps.platform.notify({
         title: 'Screenshot not saved',
-        body: 'Beekeeper could not write the file. Use Save in the preview to pick another folder.',
+        body: 'Use Save in the preview to pick another folder.',
       });
     }
   }
@@ -550,7 +550,7 @@ export class StudioController implements SessionAccess {
     if (!path && !copied) {
       this.deps.platform.notify({
         title: 'Screenshot not saved',
-        body: 'Beekeeper could not save or copy the screenshot.',
+        body: 'It could not be saved or copied.',
       });
       return;
     }
