@@ -2,7 +2,7 @@
  * The health of this PC on the Doctor page (UX-14, DO-01): figures that are read every few seconds while the page is open and shown, and one check when the user asks for it.
  * Nothing is sent and nothing is offered: to do something about what it says, the user asks in the bar. The figures are not kept, and a check only in memory, for half an hour.
  */
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { SEVERITY_WORDS } from '@shared/hive/doctor/describe';
 import type {
   HealthCheck,
@@ -126,32 +126,40 @@ function CheckResult({ check }: { check: HealthCheck }) {
 }
 
 /**
- * One check on request. What it found may hold what kept happening and what is remembered, so it is shown only until a private session begins or ends (c-sec 141535 F2, c-adv 144934 F3,
- * c-cor 003640 F1); the page begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). The main process runs one check at a time, and goes on when
- * the page is left or the window closed: one under way is waited for, and the last one is shown to the page that comes back (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1,
- * c-adv 221155 F2).
+ * One check on request. What it found may hold what kept happening and what is remembered, so it is dropped when a private session begins or ends, and one asked for before is not
+ * taken after (c-sec 141535 F2, c-adv 144934 F3, c-cor 003640 F1); the page begins this anew when a switch of either turns or the memory is forgotten (c-cor 192159 F1). The main
+ * process runs one check at a time, and goes on when the page is left or the window closed: one under way is waited for, and the last one is shown to the page that comes back
+ * (c-cor 200833 F1, c-wire 211304 F2, c-cor 215416 F1, c-adv 221155 F2).
  */
 function useCheck() {
   const controller = useController();
-  const [sessions, setSessions] = useState(0);
-  const [check, setCheck] = useState<{ under: number; result: HealthCheck } | null>(null);
+  // Counts the starts and ends of private sessions that the page was told of.
+  const sessions = useRef(0);
+  const [check, setCheck] = useState<HealthCheck | null>(null);
   const [checking, setChecking] = useState(false);
 
   // The state is told only when a private session begins or ends.
   useEffect(
-    () => controller.bridge.on('guardian:state', () => setSessions((count) => count + 1)),
+    () =>
+      controller.bridge.on('guardian:state', () => {
+        sessions.current += 1;
+        setCheck(null);
+      }),
     [controller],
   );
 
   useEffect(() => {
     const showWhatWasChecked = async (): Promise<void> => {
+      const asked = sessions.current;
       // Under way: the button is busy until it ends. What ended while the page was away is shown too (c-cor 225536 F1).
       const underWay = await controller.bridge.invoke('doctor:checkUnderWay');
       if (underWay) setChecking(true);
       try {
         const result = await controller.bridge.invoke('doctor:pendingCheck');
         // One that was asked for on this page meanwhile is newer.
-        if (result !== null) setCheck((current) => current ?? { under: 0, result });
+        if (result !== null && sessions.current === asked) {
+          setCheck((current) => current ?? result);
+        }
       } finally {
         if (underWay) setChecking(false);
       }
@@ -161,15 +169,16 @@ function useCheck() {
 
   // Kept on the page no longer than the main process keeps it, also one that the page was given back (c-ui 000740 F1).
   useEffect(() => {
-    if (check === null || !check.result.ok) return;
+    if (check === null || !check.ok) return;
     const timer = window.setTimeout(
       () => setCheck(null),
-      check.result.takenAt + THRESHOLDS.offerMs - Date.now(),
+      check.takenAt + THRESHOLDS.offerMs - Date.now(),
     );
     return () => window.clearTimeout(timer);
   }, [check]);
 
   const run = async (): Promise<void> => {
+    const asked = sessions.current;
     setChecking(true);
     let result: HealthCheck | null;
     try {
@@ -182,11 +191,11 @@ function useCheck() {
       controller.report('doctor:check', error);
       result = { ok: false, reason: 'failed' };
     }
-    if (result !== null) setCheck({ under: sessions, result });
+    if (result !== null && sessions.current === asked) setCheck(result);
     setChecking(false);
   };
 
-  return { check: check?.under === sessions ? check.result : null, checking, run };
+  return { check, checking, run };
 }
 
 /** What a screen reader is told of the check that was asked for, whatever came of it (c-ui 100918 F3). */
