@@ -1,12 +1,14 @@
 import { displayNameFor, matchAliases, queryVariants } from '../../system/appAliases';
 import type { CloseAppResult, ProcessIdentity } from '../../system/types';
-import { matchLeadingVerb, stripArticles } from '../text';
+import { matchLeadingVerb, readsExactly, stripArticles } from '../text';
 import { defineCommand } from '../types';
 import { failureResult, statusCard } from './cards';
 
 export interface CloseAppSlots {
   /** The app name as spoken, without articles ("vs code"). */
   query: string;
+  /** Said aloud: only an app that has the name as it was heard is closed, nothing that is merely like it. */
+  heard?: true;
   /**
    * The processes that a task was asked about before this runs, which are the ones that may be closed, and no others:
    * the name may come to mean another process by the time it is closed. Absent for what the user says or types.
@@ -129,16 +131,15 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
     if (verb.verb === 'shut down' && COMPUTER_WORDS.has(query)) return null;
 
     const known = matchAliases(queryVariants(query)).length > 0;
+    const slots: CloseAppSlots = { query, ...(readsExactly() ? { heard: true as const } : {}) };
     if (!verb.exact) {
-      return known && TYPO_TOLERATED_VERBS.has(verb.verb)
-        ? { slots: { query }, score: 0.85 }
-        : null;
+      return known && TYPO_TOLERATED_VERBS.has(verb.verb) ? { slots, score: 0.85 } : null;
     }
     const score = known ? 0.93 : BLUNT_VERBS.has(verb.verb) ? 0.58 : 0.62;
-    return { slots: { query }, score };
+    return { slots, score };
   },
 
-  async run({ query, only }, ctx) {
+  async run({ query, heard, only }, ctx) {
     const { system, confirm } = ctx.services;
     // A task names the processes it was asked about, so only words of the user's close Beekeeper's own window.
     if (only === undefined && OWN_WINDOW.test(query) && ctx.services.ui.closeSettings()) {
@@ -149,7 +150,10 @@ export const closeAppCommand = defineCommand<CloseAppSlots>({
       };
     }
     const name = displayNameFor(query);
-    const checked = only === undefined ? {} : { only };
+    const checked = {
+      ...(only === undefined ? {} : { only }),
+      ...(heard === true ? { exact: true as const } : {}),
+    };
 
     let result: CloseAppResult;
     try {
