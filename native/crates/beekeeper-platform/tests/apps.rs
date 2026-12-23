@@ -121,7 +121,9 @@ fn a_shortcut_is_opened_as_the_shell_opens_it() {
         .unwrap();
     assert!(made.success() && link.exists());
     let app = InstalledApp::new("Mark", AppKind::Shortcut, link.to_string_lossy());
-    SystemPlatform::new(dir.clone()).launch_app(&app).unwrap();
+    SystemPlatform::new(dir.clone(), None)
+        .launch_app(&app)
+        .unwrap();
     let started = std::time::Instant::now();
     while !mark.exists() && started.elapsed().as_secs() < 30 {
         std::thread::sleep(std::time::Duration::from_millis(100));
@@ -147,7 +149,7 @@ fn a_window_is_listed_and_closed_as_its_close_button_closes_it() {
         ])
         .spawn()
         .unwrap();
-    let platform = SystemPlatform::new(dir.clone());
+    let platform = SystemPlatform::new(dir.clone(), None);
     let started = std::time::Instant::now();
     let window = loop {
         let windows = platform.open_windows().unwrap();

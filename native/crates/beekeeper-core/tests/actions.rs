@@ -5,8 +5,8 @@ use std::sync::Mutex;
 
 use beekeeper_core::actions::{
     Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
-    Pending, Platform, Run, Stops, SystemError, Ticket, TimerBook, Volume, WeatherCache, answer,
-    confirm, submit,
+    Pending, Picture, Platform, Run, Stops, SystemError, Ticket, TimerBook, Volume, WeatherCache,
+    answer, confirm, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -121,6 +121,19 @@ impl Platform for Fake {
     fn activate(&self, program: &RunningProcess) -> Result<(), SystemError> {
         self.note(format!("activate {}", program.name));
         Ok(())
+    }
+    fn capture_screen(&self) -> Result<Picture, SystemError> {
+        self.note("capture".into());
+        self.press_esc();
+        Ok(Picture {
+            png: vec![1],
+            width: 1920,
+            height: 1080,
+        })
+    }
+    fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
+        self.note(format!("save {stem}"));
+        Ok(format!("/pictures/{stem}.png"))
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         self.press_esc();
@@ -371,6 +384,51 @@ fn a_file_named_from_the_root_of_a_drive_is_never_searched() {
         &json!({}),
     );
     assert!(fake.log.borrow().is_empty(), "{result}");
+}
+
+#[test]
+fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_on() {
+    let fake = Fake::default();
+    let shot = send(&fake, &Kept::default(), "take a screenshot", &json!({}));
+    assert_eq!(shot["speech"], "Screenshot saved.");
+    let stem = fake.log.borrow()[1].trim_start_matches("save ").to_string();
+    assert!(stem.starts_with("Screenshot 2026-06-15 "), "{stem}");
+    assert_eq!(shot["cards"][0]["path"], format!("/pictures/{stem}.png"));
+
+    let fake = Fake::default();
+    let part = send(
+        &fake,
+        &Kept::default(),
+        "take a screenshot of this window",
+        &json!({}),
+    );
+    assert_eq!(
+        part["cards"][0]["title"],
+        "I can only take the whole screen"
+    );
+    assert!(fake.log.borrow().is_empty());
+
+    // Read-only mode comes on while the screen is taken: nothing is written.
+    let (fake, kept) = (Fake::default(), Kept::default());
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let ticket = kept.stops.request();
+    let request = json!({ "text": "take a screenshot", "source": "text" });
+    let answer = with_machine(&fake, &kept, &ticket, &after_the_capture, |machine| {
+        submit(&request, &json!({}), machine)
+    })
+    .unwrap();
+    assert_eq!(answer["cards"][0]["title"], "Read-only mode is on");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    // Esc while the screen is taken: nothing is written either.
+    let kept = Kept::default();
+    let fake = Fake {
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    let answer = send(&fake, &kept, "take a screenshot", &json!({}));
+    assert_eq!(answer["cards"], json!([]));
+    assert_eq!(*fake.log.borrow(), ["capture"]);
 }
 
 #[test]

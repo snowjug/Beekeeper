@@ -86,10 +86,17 @@ pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, St
             json!({ "cancelled": cancelled })
         }
         "app:openExternal" => json!(open(app, input["url"].as_str())),
-        // "command" buttons are submitted by the page; files come with screenshots.
+        // "command" buttons are submitted by the page; "path" ones open or show a picture that was taken.
         "assistant:cardAction" => {
             let action = &input["action"];
-            json!(action["type"] == "url" && open(app, action["url"].as_str()))
+            json!(match action["type"].as_str() {
+                Some("url") => open(app, action["url"].as_str()),
+                Some("path") => action["path"].as_str().is_some_and(|path| {
+                    app.state::<SystemPlatform>()
+                        .show_picture(path, action["mode"] == "reveal")
+                }),
+                _ => false,
+            })
         }
         "app:copyText" => {
             let text = input["text"]
