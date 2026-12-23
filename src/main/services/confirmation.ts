@@ -76,6 +76,8 @@ const COUNTDOWN_TITLES: Readonly<Record<ConfirmAction, string>> = {
   'workspace-delete': 'Deleting the workspace',
   'content-transfer': 'Pasting',
   'start-task': 'Starting the task',
+  'note-delete': 'Deleting the note',
+  'timers-cancel': 'Cancelling',
   'agent-action': 'Running the step',
 };
 
@@ -93,6 +95,8 @@ const FAILURE_PHRASES: Readonly<Record<ConfirmAction, string>> = {
   'workspace-delete': 'delete the workspace',
   'content-transfer': 'paste it',
   'start-task': 'start the task',
+  'note-delete': 'delete the note',
+  'timers-cancel': 'cancel them',
   'agent-action': 'do that step',
 };
 

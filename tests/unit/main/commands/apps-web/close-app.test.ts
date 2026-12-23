@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { closeAppCommand } from '@main/commands/apps-web/close-app';
+import { readExactly } from '@main/commands/text';
 import { SystemError, type CloseAppResult } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf, slotsOf } from './support';
 
@@ -90,6 +91,17 @@ describe('close-app run', () => {
     });
     expect(result.speech).toBe('Closed Notepad.');
     expect(result.autoCloseMs).toBe(1500);
+  });
+
+  it('asks for only an app of exactly that name when the words were said aloud', async () => {
+    const closeApp = vi.fn(() =>
+      Promise.resolve<CloseAppResult>({ status: 'closed', processes: [process('chrome')] }),
+    );
+    const harness = createHarness({ system: { closeApp } });
+    const heard = readExactly(true, () => match(closeAppCommand, 'close chrome'));
+    await runCommand(closeAppCommand, heard?.slots ?? { query: '' }, harness);
+
+    expect(closeApp).toHaveBeenCalledWith('chrome', { exact: true, signal: harness.ctx.signal });
   });
 
   it('uses the friendly app name from the alias table', async () => {

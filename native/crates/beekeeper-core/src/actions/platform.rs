@@ -100,6 +100,47 @@ pub trait Platform {
             "Apps can't be listed here yet.",
         ))
     }
+    /// Plays, pauses, stops or skips what plays.
+    fn control_media(&self, _action: MediaAction) -> Result<MediaOutcome, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Media controls aren't here yet.",
+        ))
+    }
+    /// Notes the window that has the keys, before the bar takes them: "this window" is it.
+    fn note_front(&self) {}
+    /// Asks the noted window to close, as its close button does: its program's name. The error says why not.
+    fn close_noted(&self) -> Result<String, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "I cannot close windows here yet.",
+        ))
+    }
+    /// Brings a window of the program to the front, a minimized one too.
+    fn activate(&self, _program: &RunningProcess) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "I cannot switch windows here yet.",
+        ))
+    }
+    /// The screen under the pointer, without Beekeeper's own windows.
+    fn capture_screen(&self) -> Result<Picture, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Writes a new picture file named `stem` (with a number if that is taken) into Pictures/Beekeeper: its path.
+    fn save_picture(&self, _stem: &str, _png: &[u8]) -> Result<String, SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Takes away a picture that `save_picture` wrote.
+    fn remove_picture(&self, _path: &str) -> Result<(), SystemError> {
+        Ok(())
+    }
     /// Opens an app of `installed_apps`.
     fn launch_app(&self, _app: &InstalledApp) -> Result<(), SystemError> {
         Err(SystemError::new(
@@ -107,4 +148,30 @@ pub trait Platform {
             "Apps can't be opened here yet.",
         ))
     }
+}
+
+/// A screen as a PNG.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Picture {
+    pub png: Vec<u8>,
+    pub width: u32,
+    pub height: u32,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaAction {
+    Play,
+    Pause,
+    Stop,
+    Next,
+    Previous,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MediaOutcome {
+    Done,
+    /// Nothing plays.
+    Nothing,
+    /// The player did not take it.
+    Refused,
 }

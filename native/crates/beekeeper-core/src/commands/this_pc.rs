@@ -638,19 +638,41 @@ fragment!(
     file_verbs,
     r"copy|move|delete|remove|rename|zip|compress|archive|back\s+up|forward|mail|message|run|execute|edit|save|load|import|export|convert|sign|encrypt|decrypt"
 );
-// Words that show that the pair after them is no folder: a question of how, a comparison, or another action.
+// Talk of a pair just before it, which makes it no folder: a topic ("read more about desktop/web"), a comparison ("the
+// difference between desktop/mobile"), a question of how it is done ("how to organize music/videos") or a search of the
+// web for it.
 fragment!(
-    ends_a_folder,
-    r"(?:how|difference|differences|then|search|google)(?=\s)"
+    topic_of,
+    concat!(
+        r"\b(?:about|differences?\s+between|how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we|one))\s+(?:(?:best|just|even|ever|\w+ly)\s+)?(?:",
+        upkeep!(),
+        r#"|[a-z]+)|(?:search|google)\s+(?:(?:google|bing|youtube|online|the\s+(?:web|internet))\s+)?(?:for|about))\s+(?:(?:the|a|an)\s+)?['"]?"#
+    )
 );
-// Devices said in a pair before what is made for them ("desktop/mobile apps") are talk of software, not a folder.
+// Devices said in a pair before what is made for them, to the end of the clause ("desktop/mobile apps"), are talk of
+// software, unless a path or a file's name goes on after.
 fragment!(
     software_pair,
-    r"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?)\b"
+    r#"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?![^?"'<>|*]*(?:[\\/]|\.[\w-]+))"#
+);
+// A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll.csv"), one from the
+// root ("/private-report.txt"), or one in a system folder, which the rest of the gate leaves out.
+fragment!(
+    read_a_file,
+    concat!(
+        r"\b(?:",
+        openers!(),
+        r#"|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:[\\/][^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']*\.\w{1,8}\b|\/(?!\/)(?:[^\s"'\/]+\/)*[^\s"'\/]*\.\w{1,8}\b|\/etc\/[^\s"']+)"#
+    )
+);
+// Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"').
+fragment!(
+    called_a_folder,
+    r"(?:files?|folders?|director(?:y|ies))\s+(?:(?:in|inside|from|of|on|named|called)\s+)?(?:(?:the|my|our|your|a|an|this|that)\s+)?(?:(?:folder|directory)\s+)?"
 );
 // A folder read, asked about or acted on, a pair of kinds too ("read documents/photos", "copy just the files out of the
-// tax documents/photos"), as a path with "\" is: any words may stand between, up to the end of a sentence, save those
-// that show it is none ("read about desktop/web" is a topic).
+// tax documents/photos"), as a path with "\" is: any words may stand between, up to the end of a sentence, and only talk
+// of the pair just before it makes it none. A quoted pair is a path's.
 fragment!(
     named_folder,
     concat!(
@@ -658,11 +680,15 @@ fragment!(
         reads!(),
         "|",
         file_verbs!(),
-        r")\s+(?!about\b)(?:(?!",
-        ends_a_folder!(),
-        r#")(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*['"]?(?!"#,
+        r")\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:",
+        called_a_folder!(),
+        r#"['"]?|['"](?<!"#,
+        topic_of!(),
+        r#")|(?<!['"])(?<!"#,
+        topic_of!(),
+        ")(?!",
         software_pair!(),
-        ")",
+        "))",
         profile!(),
         r"[\\/](?=[^\s\\/])"
     )
@@ -673,14 +699,29 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
+/// What a source line may go on with after a loop's or a condition's ":": a short statement with no path, and a comment
+/// that names none of the user's things (up to the error).
+macro_rules! inline_suite {
+    () => {
+        r"(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:[^()\\/]|\([^()\\/]*\))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#(?:(?!\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive|drive|folders?|files?)\b)[^?\\/.:])*?)?"
+    };
+}
 /// A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and
 /// quoted path are the program's: the whole line, so that words that run on after it are the user's.
 macro_rules! code_line {
     () => {
         concat!(
-            r#"(?:(?:(?:async\s+)?for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:|(?:assert|if|elif|while|return)\s+[\w.\[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*:|\s*,\s*(?:"[^"]*"|'[^']*'))?)"#,
+            r"(?:(?:(?:async\s+)?for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.\[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:",
+            inline_suite!(),
+            r#"|(?:assert|if|elif|while|return)\s+[\w.\[\]]+\s*(?:==|!=|\bin\b)\s*[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*:|\s*,\s*(?:"[^"]*"|'[^']*'))?)"#,
             line_end!()
         )
+    };
+}
+/// The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said.
+macro_rules! place_within {
+    () => {
+        r"\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)"
     };
 }
 fragment!(written, r#"(?:"[^"]*"|'[^']*'|[^\s"',]+)"#);
@@ -732,6 +773,8 @@ patterns! {
         relative_path!(),
         r")|\b",
         named_folder!(),
+        "|",
+        read_a_file!(),
         r"|(?<![\w:\\/.~-])",
         posix_home!(),
         r"|\b",
@@ -811,31 +854,43 @@ patterns! {
     READ_PROPERTY = r"(?<=\(reading )'[^']*'(?=\))";
     // The literals that a program quotes, as the records above pair them (Python's with its prefix).
     LITERALS = r#""[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'"#;
-    // A literal that starts with a rooted path is that one path, unless it goes on to another root or asks something
-    // ("c:\… what is in documents\…").
+    // A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is
+    // the price in documents/… ?").
     ROOTED = r"^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]";
-    // Another root after a space or a mark: a drive, a server, a variable or a "file:" address (a doubled "\" of a path
-    // is after ":" or a letter).
-    ANOTHER_ROOT = r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)";
-    // A word that asks or does something, on its own inside a literal.
-    ASKS_WITHIN = concat!(
-        r"\s(?:",
+    // Another root after a path, a place of the user's or a folder acted on (a doubled "\" of a path is after ":" or a
+    // letter): a request runs on.
+    GOES_ON = concat!(
+        r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])|",
+        place_within!(),
+        r"|\b",
+        named_folder!()
+    );
+    // A question or a new clause after a path's last folder, when the whole ends with no file's name ("c:\…\x is the
+    // …?"). A name may hold such words ("should i stay\track.mp3"), and a verb of a folder's own name is none.
+    ASKS_AFTER = r"\?|;\s|\s(?:is|are|was|were|does|do|did|can|could|will|would|should|has|have)\s+(?:the|my|your|our|there|this|that|it|i|you)(?=\s)";
+    FILE_END = r"\.\w{1,8}$";
+    // A line that asks something itself, whatever came before it.
+    REQUEST_LINE = concat!(
+        r"^(?:(?:please|now|then|also|and|so|just|kindly|hey|ok|okay|can\s+you|could\s+you|would\s+you)[\s,]+)*(?:",
         reads!(),
         "|",
         file_verbs!(),
-        r"|what|which|who|why|how|where|when|tell)(?=\s)"
+        r"|what|who|which|where|when|why|how|is|are|does|do|can|tell|give|find|search|get|i)\s"
     );
+    PLACE_IN_LITERAL = place_within!();
     // A label that a program may write before a path that it expects ("expected d:\…").
     LABEL = r"^(?:expected|actual|got|file|path)\s*[:=]?\s+";
-    // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), and a request to read or act on a
-    // file at the root ("/report.txt") or anywhere on a drive, a folder of the system too. A question about one is asked.
+    // Stricter than the app (c-adv): a drive-relative file anywhere ("c:payroll.csv"), a path from the root of the drive of
+    // two names or with an extension anywhere ("\users\alice\payroll.csv", not a pattern's "\d+"), and a request to read or
+    // act on a file anywhere on a drive or at the root, a folder of the system too. A question about one is asked.
     READS_A_FILE = concat!(
         r#"(?<![\w.:\\/])[a-z]:(?![\\/\s])[^\s"'\\/:*?<>|()]+\.[a-z0-9]{1,16}(?![\w.])"#,
-        r"|(?:^|[.;!?]\s|\b(?:and|then)\s)\W*(?:(?:please|hey|ok|okay|beekeeper|now|also|(?:can|could|would|will)\s+you)\W+)*(?:",
+        r#"|(?<![\w.:\\/%])\\[^\s\\/"'*?<>|:+{}^$()\[\]]{2,}(?:\\[^\s\\/"'*?<>|:+{}^$()\[\]]{2,}|\.[a-z0-9]{1,16}(?![\w.]))"#,
+        r"|(?:^|[.;!?]\s|\b(?:and|then)\s)\W*(?:(?:please|hey|ok|okay|beekeeper|now|also|(?:can|could|would|will)\s+you|tell\s+me|let\s+me|i\s+(?:need|want)\s+(?:you\s+)?to)\W+)*(?:",
         reads!(),
         "|",
         file_verbs!(),
-        r#")\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:contents?\s+of\s+(?:(?:the|my|this|that)\s+)?)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|at)\s+)?)?['"]?(?:[a-z]:[\\/]|/(?=[^\s/"'\\]+\.[a-z0-9]{1,16}(?![\w/])))"#
+        r#"|view|display|cat)\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:contents?\s+of\s+(?:(?:the|my|this|that)\s+)?)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of|at)\s+)?)?['"]?(?:[a-z]:[^\s"']|\\(?=[^\s\\"'])|/(?:\.(?=[\w-])|(?=[^\s/"'\\]+\.[a-z0-9]{1,16}(?![\w/]))|(?=[^\s/"'\\]{2,}/[^\s/"'\\])))"#
     );
     THEIRS_BESIDE = r"\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b";
     A_PATH_MARK = r"[\\/]|[a-z]:";
@@ -946,11 +1001,14 @@ fn runs_on(record: &str) -> bool {
             let open = literal.find(['"', '\'']).map_or(0, |at| at + 1);
             let inside = js::replace_first(&LABEL, &literal[open..literal.len() - 1], "");
             if js::test(&ROOTED, &inside) {
-                return js::test(&ANOTHER_ROOT, &inside) || js::test(&ASKS_WITHIN, &inside);
+                let last = inside.rsplit(['\\', '/']).next().unwrap_or_default();
+                return js::test(&GOES_ON, &inside)
+                    || (!js::test(&FILE_END, &inside) && js::test(&ASKS_AFTER, last));
             }
-            js::match_all(&MY_PATHS, &inside)
-                .into_iter()
-                .any(|(at, _)| at > 0 && !inside[..at].ends_with(['"', '\'']))
+            js::test(&PLACE_IN_LITERAL, &inside)
+                || js::match_all(&MY_PATHS, &inside)
+                    .into_iter()
+                    .any(|(at, _)| at > 0 && !inside[..at].ends_with(['"', '\'']))
         })
 }
 
@@ -1121,9 +1179,23 @@ pub fn keeps_words(text: &str) -> bool {
     .unwrap_or(true)
 }
 
+/// Whether what was typed or said keeps to this PC: the whole of it, and each of its request lines read on its own too
+/// (the lines are joined where the words are read, so what a program wrote before one could take it in).
+pub fn keeps_said(said: &str) -> bool {
+    const BREAKS: [char; 4] = ['\r', '\n', '\u{2028}', '\u{2029}'];
+    let mut parts = vec![said];
+    if said.contains(BREAKS) {
+        let lines = said.split(BREAKS);
+        parts.extend(lines.filter(|line| js::test(&REQUEST_LINE, &line.trim().to_lowercase())));
+    }
+    parts
+        .into_iter()
+        .any(|part| keeps_words(&normalize(part).text))
+}
+
 #[cfg(test)]
 mod tests {
-    use super::keeps_words;
+    use super::{keeps_said, keeps_words};
 
     /// Kept here though the app lets it go (c-adv).
     const STRICTER: [&str; 1] = [r"open c:\windows\system32\notepad.exe"];
@@ -1135,7 +1207,7 @@ mod tests {
         let wrong: Vec<&(String, bool)> = cases
             .iter()
             .filter(|(phrase, app)| {
-                let ours = keeps_words(&super::normalize(phrase).text);
+                let ours = keeps_said(phrase);
                 ours != *app && !(ours && STRICTER.contains(&phrase.as_str()))
             })
             .collect();
@@ -1145,6 +1217,19 @@ mod tests {
             wrong.len(),
             cases.len()
         );
+    }
+
+    /// Patterns are compiled again for words beyond ASCII, with their `\b` written out: each must compile.
+    #[test]
+    fn words_beyond_ascii_are_read_too() {
+        assert!(keeps_words("copy the résumé then documents/photos to sam"));
+        assert!(!keeps_words("in a café, read more about desktop/web"));
+        for text in [
+            r#"why does this fail: cannot find module "c:\é\x.js""#,
+            "why does this fail: Traceback (most recent call last):\n  File \"C:\\é\\a.py\", line 3, in <module>\n    for x in d:\nKeyError: 'é'",
+        ] {
+            keeps_words(text);
+        }
     }
 
     #[test]
@@ -1168,10 +1253,27 @@ mod tests {
             r"read c:\program files\acme\private-notes.txt",
             r"can you open c:\windows\temp\report.log",
             r"search google for this then read c:\windows\x.ini",
+            // c-adv: a path from the root of the drive, a drive-relative name, a dot file at the root.
+            r"read \Users\Alice\payroll.csv",
+            r"open \secrets",
+            r"what's in \temp\notes",
+            r#"please show "\Users\Alice\Documents""#,
+            r"tell me what is in \Users\Alice\payroll.csv",
+            r"i need you to read \Users\Alice\payroll",
+            r"is \users\alice\payroll.csv the right one",
+            r"read c:payroll",
+            r"can you open d:salaries",
+            r"view \payroll.xlsx",
+            r"read /.env",
+            r"open /.ssh/id_rsa",
+            r"cat /var/log/syslog",
         ] {
             assert!(keeps_words(text), "{text}");
         }
         for text in [
+            r"what does \d+\s+ mean in a regex",
+            r"how do i match \bword\b",
+            r"read about /usr/share conventions",
             r"why is c:\windows so big",
             r"how do i open c:\windows\system32\drivers",
             r"is it safe to delete c:\program files\common files",

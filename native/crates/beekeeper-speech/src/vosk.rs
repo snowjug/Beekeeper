@@ -102,7 +102,12 @@ pub struct Vosk {
 
 impl Vosk {
     pub fn load(path: &Path) -> Result<Vosk, VoskError> {
-        let api = Api::load(path).map_err(|e| VoskError::Library(e.to_string()))?;
+        let api = Api::load(path).map_err(|e| {
+            // The system's error is the source: without it "LoadLibraryExW failed" says nothing.
+            let why = std::error::Error::source(&e)
+                .map_or_else(String::new, |source| format!(": {source}"));
+            VoskError::Library(format!("{e}{why} ({})", path.display()))
+        })?;
         // SAFETY: takes an int; -1 keeps Vosk from writing to the console.
         unsafe { (api.set_log_level)(-1) };
         Ok(Vosk { api: Arc::new(api) })

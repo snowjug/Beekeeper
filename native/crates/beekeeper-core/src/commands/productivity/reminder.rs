@@ -59,7 +59,12 @@ fn with_day(mut slots: Value, day: Option<&str>) -> Value {
 /// Answers to "What should I remind you about?" and "When should I remind you?".
 fn match_answer(input: &Input, context: &Context) -> Option<Found> {
     if let Some(asked) = pending_question(context, "reminder", "reminder-text") {
-        let answer = remaining_text(&input.raw, &input.tokens, &[]);
+        // An answer that is only politeness ("thank you") is the text as it was said.
+        let answer = if input.text.is_empty() {
+            input.raw.trim().to_string()
+        } else {
+            remaining_text(&input.raw, &input.tokens, &[])
+        };
         if answer.is_empty() {
             return None;
         }
@@ -85,7 +90,9 @@ fn match_answer(input: &Input, context: &Context) -> Option<Found> {
 
 pub(super) fn match_reminder(input: &Input, context: &Context) -> Option<Found> {
     let Input { raw, text, tokens } = input;
-
+    if text.is_empty() {
+        return match_answer(input, context);
+    }
     if let Some(manage) = parse_manage(text, &REMINDER, CANCEL_VERBS) {
         return Some(manage.found(0.94));
     }

@@ -4,8 +4,9 @@ use std::cell::{Cell, RefCell};
 use std::sync::Mutex;
 
 use beekeeper_core::actions::{
-    Battery, Confirmations, ErrorKind, Machine, NoteBook, Outcome, Pending, Platform, Run, Stops,
-    SystemError, TimerBook, Volume, WeatherCache, answer, confirm, submit,
+    Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
+    Pending, Picture, Platform, Run, Stops, SystemError, Ticket, TimerBook, Volume, WeatherCache,
+    answer, confirm, submit,
 };
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
@@ -108,6 +109,31 @@ impl Platform for Fake {
         self.note(format!("end {}", program.name));
         self.press_esc();
         Ok(())
+    }
+    fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
+        self.note(format!("media {action:?}"));
+        Ok(MediaOutcome::Done)
+    }
+    fn close_noted(&self) -> Result<String, SystemError> {
+        self.note("close noted".into());
+        Ok("notepad".to_string())
+    }
+    fn activate(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        self.note(format!("activate {}", program.name));
+        Ok(())
+    }
+    fn capture_screen(&self) -> Result<Picture, SystemError> {
+        self.note("capture".into());
+        self.press_esc();
+        Ok(Picture {
+            png: vec![1],
+            width: 1920,
+            height: 1080,
+        })
+    }
+    fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
+        self.note(format!("save {stem}"));
+        Ok(format!("/pictures/{stem}.png"))
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         self.press_esc();
@@ -292,9 +318,15 @@ struct Kept {
     switched_on: Option<Cell<bool>>,
 }
 
-/// What `assistant:submit` does with the bar's input and the settings of the moment.
-fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
-    let machine = Machine {
+/// The machine that answers a request or a button with what is kept.
+fn with_machine<T>(
+    fake: &Fake,
+    kept: &Kept,
+    ticket: &Ticket,
+    read_only_now: &dyn Fn() -> bool,
+    answer: impl FnOnce(&Machine) -> T,
+) -> T {
+    answer(&Machine {
         now: NOW + kept.at.get(),
         zone: &Utc,
         zone_name: "UTC",
@@ -308,16 +340,95 @@ fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
         notes: &kept.notes,
         turns: &kept.turns,
         save: &|| !kept.full_disk && !kept.held_once.replace(false),
-        read_only_now: &|| kept.switched_on.as_ref().is_some_and(|on| on.replace(true)),
+        read_only_now,
         confirms: &kept.confirms,
-        ticket: &kept.stops.request(),
-    };
-    submit(
-        &json!({ "text": text, "source": "text" }),
-        settings,
-        &machine,
-    )
+        ticket,
+    })
+}
+
+/// What `assistant:submit` does with the bar's input and the settings of the moment.
+fn send_from(fake: &Fake, kept: &Kept, source: &str, text: &str, settings: &Value) -> Value {
+    let switched_on = || kept.switched_on.as_ref().is_some_and(|on| on.replace(true));
+    with_machine(fake, kept, &kept.stops.request(), &switched_on, |machine| {
+        submit(
+            &json!({ "text": text, "source": source }),
+            settings,
+            machine,
+        )
+    })
     .unwrap()
+}
+
+fn send(fake: &Fake, kept: &Kept, text: &str, settings: &Value) -> Value {
+    send_from(fake, kept, "text", text, settings)
+}
+
+/// What `assistant:confirm` does.
+fn yes(fake: &Fake, kept: &Kept, id: &str, read_only: bool) -> Value {
+    with_machine(
+        fake,
+        kept,
+        &kept.stops.confirmed(),
+        &|| read_only,
+        |machine| confirm(id, machine),
+    )
+}
+
+#[test]
+fn a_file_named_from_the_root_of_a_drive_is_never_searched() {
+    let fake = Fake::default();
+    let result = send(
+        &fake,
+        &Kept::default(),
+        r"read \Users\Alice\payroll.csv",
+        &json!({}),
+    );
+    assert!(fake.log.borrow().is_empty(), "{result}");
+}
+
+#[test]
+fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_on() {
+    let fake = Fake::default();
+    let shot = send(&fake, &Kept::default(), "take a screenshot", &json!({}));
+    assert_eq!(shot["speech"], "Screenshot saved.");
+    let stem = fake.log.borrow()[1].trim_start_matches("save ").to_string();
+    assert!(stem.starts_with("Screenshot 2026-06-15 "), "{stem}");
+    assert_eq!(shot["cards"][0]["path"], format!("/pictures/{stem}.png"));
+
+    let fake = Fake::default();
+    let part = send(
+        &fake,
+        &Kept::default(),
+        "take a screenshot of this window",
+        &json!({}),
+    );
+    assert_eq!(
+        part["cards"][0]["title"],
+        "I can only take the whole screen"
+    );
+    assert!(fake.log.borrow().is_empty());
+
+    // Read-only mode comes on while the screen is taken: nothing is written.
+    let (fake, kept) = (Fake::default(), Kept::default());
+    let after_the_capture = || !fake.log.borrow().is_empty();
+    let ticket = kept.stops.request();
+    let request = json!({ "text": "take a screenshot", "source": "text" });
+    let answer = with_machine(&fake, &kept, &ticket, &after_the_capture, |machine| {
+        submit(&request, &json!({}), machine)
+    })
+    .unwrap();
+    assert_eq!(answer["cards"][0]["title"], "Read-only mode is on");
+    assert_eq!(*fake.log.borrow(), ["capture"]);
+
+    // Esc while the screen is taken: nothing is written either.
+    let kept = Kept::default();
+    let fake = Fake {
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    let answer = send(&fake, &kept, "take a screenshot", &json!({}));
+    assert_eq!(answer["cards"], json!([]));
+    assert_eq!(*fake.log.borrow(), ["capture"]);
 }
 
 #[test]
@@ -408,18 +519,8 @@ fn an_app_that_does_not_close_is_ended_only_after_a_yes() {
         assert_eq!(asked["cards"][0]["title"], "Word didn't close");
         asked["cards"][0]["confirmId"].as_str().unwrap().to_string()
     };
-    let yes = |id: &str, read_only: bool| {
-        confirm(
-            &kept.confirms,
-            id,
-            NOW,
-            &|| read_only,
-            &kept.stops.confirmed(),
-            &fake,
-        )
-    };
     let id = ask();
-    let refused = yes(&id, true);
+    let refused = yes(&fake, &kept, &id, true);
     assert_eq!(refused["status"], "failed");
     assert!(
         refused["message"]
@@ -429,11 +530,15 @@ fn an_app_that_does_not_close_is_ended_only_after_a_yes() {
     );
     // The same question, answered twice, ends the app once.
     let id = ask();
-    assert_eq!(yes(&id, false), json!({ "status": "executed" }));
-    assert_eq!(yes(&id, false), json!({ "status": "executed" }));
+    let executed = json!({ "status": "executed" });
+    assert_eq!(yes(&fake, &kept, &id, false), executed);
+    assert_eq!(yes(&fake, &kept, &id, false), executed);
     let id = ask();
     send(&fake, &kept, "stop", &settings);
-    assert_eq!(yes(&id, false), json!({ "status": "unknown" }));
+    assert_eq!(
+        yes(&fake, &kept, &id, false),
+        json!({ "status": "unknown" })
+    );
     let gone = send(&fake, &kept, "close zzqxv", &settings);
     assert_eq!(gone["cards"][0]["title"], "Zzqxv isn't running");
     assert_eq!(
@@ -460,20 +565,14 @@ fn esc_while_the_apps_are_listed_opens_nothing() {
     assert!(fake.log.borrow().is_empty());
 }
 
-#[test]
-fn a_stop_during_a_force_close_ends_no_more_programs() {
-    let stops = Stops::default();
-    let fake = Fake {
-        esc: Some(stops.clone()),
-        ..Fake::default()
-    };
-    let confirms = Mutex::new(Confirmations::default());
+/// A question whether to force close two programs, asked as "c".
+fn ask_to_end_two(kept: &Kept) {
     let target = |pid| RunningProcess {
         pid,
         name: "WINWORD".to_string(),
         title: "Report - Word".to_string(),
     };
-    confirms.lock().unwrap().ask(
+    kept.confirms.lock().unwrap().ask(
         "c".to_string(),
         NOW,
         Pending::ForceClose {
@@ -481,9 +580,72 @@ fn a_stop_during_a_force_close_ends_no_more_programs() {
             targets: vec![target(20), target(21)],
         },
     );
-    let answer = confirm(&confirms, "c", NOW, &|| false, &stops.confirmed(), &fake);
+}
+
+#[test]
+fn a_stop_during_a_force_close_ends_no_more_programs() {
+    let kept = Kept::default();
+    let fake = Fake {
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    ask_to_end_two(&kept);
+    let answer = yes(&fake, &kept, "c", false);
     assert_eq!(answer["status"], "stopped");
     assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn read_only_switched_on_during_a_force_close_ends_no_more_programs() {
+    let kept = Kept::default();
+    let fake = Fake::default();
+    ask_to_end_two(&kept);
+    let after_the_first = || !fake.log.borrow().is_empty();
+    let ticket = kept.stops.confirmed();
+    let answer = with_machine(&fake, &kept, &ticket, &after_the_first, |machine| {
+        confirm("c", machine)
+    });
+    assert_eq!(answer["status"], "failed", "{answer}");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn what_is_said_aloud_asks_before_it_deletes_a_note_or_cancels_every_timer() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let settings = json!({});
+    let said = |text: &str| send_from(&fake, &kept, "voice", text, &settings);
+    let id = |asked: &Value| {
+        assert_eq!(asked["cards"][0]["kind"], "confirm", "{asked}");
+        asked["cards"][0]["confirmId"].as_str().unwrap().to_string()
+    };
+    let timers = || kept.timers.lock().unwrap().list(NOW).len();
+    said("set a timer for 5 minutes");
+    said("set a timer for 10 minutes");
+    let asked = said("cancel all timers");
+    assert_eq!(asked["cards"][0]["title"], "Cancel all 2 timers?");
+    assert_eq!(timers(), 2);
+    // One set after the question stays.
+    said("set a timer for 15 minutes");
+    let done = yes(&fake, &kept, &id(&asked), false);
+    assert_eq!(done["card"]["title"], "Cancelled 2 timers");
+    assert_eq!(timers(), 1);
+
+    said("take a note buy milk");
+    let asked = said("delete my last note");
+    assert_eq!(asked["cards"][0]["detail"], "buy milk");
+    said("take a note call mom");
+    let refused = yes(&fake, &kept, &id(&asked), false);
+    assert_eq!(refused["status"], "failed");
+    assert_eq!(kept.notes.lock().unwrap().list(None, 9).1, 2);
+    let asked = said("delete my last note");
+    let done = yes(&fake, &kept, &id(&asked), false);
+    assert_eq!(done["card"]["detail"], "call mom");
+    assert_eq!(kept.notes.lock().unwrap().list(None, 9).1, 1);
+
+    // Typed, it is done at once.
+    let typed = send(&fake, &kept, "cancel all timers", &settings);
+    assert_eq!(typed["cards"][0]["title"], "Cancelled your timer");
 }
 
 #[test]
@@ -495,6 +657,30 @@ fn a_newer_request_ends_the_one_before_but_no_yes() {
     assert!(first.ended() && !second.ended() && !yes.ended());
     stops.stop();
     assert!(second.ended() && yes.ended());
+}
+
+#[test]
+fn what_plays_is_controlled_and_windows_are_closed_and_gone_to() {
+    let fake = Fake::default();
+    let kept = Kept::default();
+    let paused = send(&fake, &kept, "pause", &json!({}));
+    assert_eq!(paused["cards"][0]["title"], "Paused");
+    // Nothing is said over what plays.
+    assert!(paused.get("speech").is_none());
+    let closed = send(&fake, &kept, "close this window", &json!({}));
+    assert_eq!(closed["cards"][0]["title"], "Closing notepad");
+    let switched = send(&fake, &kept, "switch to chrome", &json!({}));
+    assert_eq!(switched["cards"][0]["title"], "chrome");
+    assert_eq!(switched["closeNow"], true);
+    let missing = send(&fake, &kept, "switch to spotify", &json!({}));
+    assert_eq!(missing["cards"][0]["title"], "spotify is not open");
+    let read_only = json!({ "guardian": { "readOnly": true } });
+    let refused = send(&fake, &kept, "next song", &read_only);
+    assert_eq!(refused["cards"][0]["title"], "Read-only mode is on");
+    assert_eq!(
+        *fake.log.borrow(),
+        ["media Pause", "close noted", "activate chrome"]
+    );
 }
 
 #[test]

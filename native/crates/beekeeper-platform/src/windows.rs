@@ -1,21 +1,43 @@
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
-use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::actions::{
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+};
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
 };
+use windows_sys::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC, SRCCOPY, SelectObject,
+};
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
+use windows_sys::Win32::System::Threading::{
+    OpenProcess, PROCESS_QUERY_LIMITED_INFORMATION, QueryFullProcessImageNameW,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    INPUT, INPUT_0, INPUT_KEYBOARD, KEYBDINPUT, KEYEVENTF_EXTENDEDKEY, KEYEVENTF_KEYUP, SendInput,
+    VK_MEDIA_NEXT_TRACK, VK_MEDIA_PREV_TRACK, VK_MEDIA_STOP,
+};
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
-use windows_sys::Win32::UI::WindowsAndMessaging::SW_SHOWNORMAL;
+use windows_sys::Win32::UI::WindowsAndMessaging::{
+    EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    WM_SYSCOMMAND,
+};
 
 use crate::process::{run, spawn};
-use crate::{SystemPlatform, apps, powershell};
+use crate::{Front, SystemPlatform, apps, powershell, screen};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -50,7 +72,25 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 pub(crate) fn open_url(url: &str) -> bool {
-    let (verb, file) = (wide("open"), wide(url));
+    shell_open(url)
+}
+
+/// Opens a file with its own app.
+pub(crate) fn open_file(path: &Path) -> bool {
+    path.to_str().is_some_and(shell_open)
+}
+
+pub(crate) fn reveal(path: &Path) -> bool {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    // Explorer reads "/select," and the quoted path as they are written.
+    Command::new(PathBuf::from(root).join("explorer.exe"))
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn()
+        .is_ok()
+}
+
+fn shell_open(target: &str) -> bool {
+    let (verb, file) = (wide("open"), wide(target));
     // SAFETY: both strings end with a zero and live through the call; the other arguments may be null.
     let shown = unsafe {
         ShellExecuteW(
@@ -63,6 +103,74 @@ pub(crate) fn open_url(url: &str) -> bool {
         )
     };
     shown as usize > 32
+}
+
+/// The screen under the pointer.
+pub(crate) fn capture() -> Result<Picture, SystemError> {
+    // SAFETY: the pointers are to locals, and the handles made here are let go before it returns.
+    let (width, height, pixels) = unsafe { screen_pixels() }.ok_or_else(screen::not_captured)?;
+    screen::from_bgrx(width, height, &pixels)
+}
+
+/// The pixels of the screen under the pointer, four bytes each, blue first, the top row first.
+unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
+    unsafe {
+        let mut at = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut at) == 0 {
+            return None;
+        }
+        let mut monitor: MONITORINFO = std::mem::zeroed();
+        monitor.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0 {
+            return None;
+        }
+        let area = monitor.rcMonitor;
+        let width = u32::try_from(area.right - area.left).ok()?;
+        let height = u32::try_from(area.bottom - area.top).ok()?;
+        let mut pixels = vec![0u8; usize::try_from(width.checked_mul(height)?).ok()? * 4];
+        let (across, down) = (width as i32, height as i32);
+        let screen = GetDC(std::ptr::null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, across, down);
+        let mut read = false;
+        if !screen.is_null() && !memory.is_null() && !bitmap.is_null() {
+            let before = SelectObject(memory, bitmap);
+            let copied = BitBlt(
+                memory,
+                0,
+                0,
+                across,
+                down,
+                screen,
+                area.left,
+                area.top,
+                SRCCOPY | CAPTUREBLT,
+            ) != 0;
+            // The bitmap's bits are read while no context holds it.
+            SelectObject(memory, before);
+            let mut layout: BITMAPINFO = std::mem::zeroed();
+            layout.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            layout.bmiHeader.biWidth = across;
+            // Negative: the top row first.
+            layout.bmiHeader.biHeight = -down;
+            layout.bmiHeader.biPlanes = 1;
+            layout.bmiHeader.biBitCount = 32;
+            layout.bmiHeader.biCompression = BI_RGB;
+            let rows = pixels.as_mut_ptr().cast();
+            read = copied
+                && GetDIBits(screen, bitmap, 0, height, rows, &mut layout, DIB_RGB_COLORS) == down;
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !memory.is_null() {
+            DeleteDC(memory);
+        }
+        if !screen.is_null() {
+            ReleaseDC(std::ptr::null_mut(), screen);
+        }
+        read.then_some((width, height, pixels))
+    }
 }
 
 fn powershell_exe() -> String {
@@ -194,6 +302,195 @@ pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
             format!("Windows could not start {}.", app.name),
         ))
     }
+}
+
+/// Play and pause ask the media session (`media-session.ps1`), as their key only toggles; stop, next and previous are
+/// the media keys, which go to the player that has the session.
+pub(crate) fn control_media(
+    platform: &SystemPlatform,
+    action: MediaAction,
+) -> Result<MediaOutcome, SystemError> {
+    let key = match action {
+        MediaAction::Play | MediaAction::Pause => {
+            let wanted = if action == MediaAction::Play {
+                "play"
+            } else {
+                "pause"
+            };
+            let data = helper(&platform.data_dir, "media-session", &["-Action", wanted])?;
+            return Ok(if data["done"] == true {
+                MediaOutcome::Done
+            } else if data["reason"] == "none" {
+                MediaOutcome::Nothing
+            } else {
+                MediaOutcome::Refused
+            });
+        }
+        MediaAction::Stop => VK_MEDIA_STOP,
+        MediaAction::Next => VK_MEDIA_NEXT_TRACK,
+        MediaAction::Previous => VK_MEDIA_PREV_TRACK,
+    };
+    let event = |flags| INPUT {
+        r#type: INPUT_KEYBOARD,
+        Anonymous: INPUT_0 {
+            ki: KEYBDINPUT {
+                wVk: key,
+                wScan: 0,
+                dwFlags: flags,
+                time: 0,
+                dwExtraInfo: 0,
+            },
+        },
+    };
+    let events = [
+        event(KEYEVENTF_EXTENDEDKEY),
+        event(KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP),
+    ];
+    let size = size_of::<INPUT>() as i32;
+    // SAFETY: two events of this size.
+    let sent = unsafe { SendInput(2, events.as_ptr(), size) };
+    if sent == 2 {
+        return Ok(MediaOutcome::Done);
+    }
+    // A key that went down is let go of, so that no key is left pressed.
+    if sent == 1 {
+        // SAFETY: one event of this size.
+        unsafe { SendInput(1, &events[1], size) };
+    }
+    Err(SystemError::new(
+        ErrorKind::Failed,
+        "Windows did not take the key.",
+    ))
+}
+
+fn owner_pid(window: HWND) -> u32 {
+    let mut pid = 0;
+    // SAFETY: a window handle (a gone one gives 0) and a place for the id.
+    unsafe { GetWindowThreadProcessId(window, &mut pid) };
+    pid
+}
+
+/// The name of a process's program, without ".exe".
+fn process_name(pid: u32) -> Option<String> {
+    // SAFETY: asks only for what any user may know of a process.
+    let process = unsafe { OpenProcess(PROCESS_QUERY_LIMITED_INFORMATION, 0, pid) };
+    if process.is_null() {
+        return None;
+    }
+    let mut path = [0u16; 1024];
+    let mut length = path.len() as u32;
+    // SAFETY: the buffer and its length; the handle is open.
+    let read = unsafe { QueryFullProcessImageNameW(process, 0, path.as_mut_ptr(), &mut length) };
+    // SAFETY: opened above, closed once.
+    unsafe { CloseHandle(process) };
+    if read == 0 {
+        return None;
+    }
+    let path = String::from_utf16_lossy(path.get(..length as usize)?);
+    Some(Path::new(&path).file_stem()?.to_string_lossy().into_owned())
+}
+
+/// The window that has the keys, unless it is ours, the desktop or the taskbar.
+pub(crate) fn front_window() -> Option<Front> {
+    // SAFETY: no arguments.
+    let window = unsafe { GetForegroundWindow() };
+    if window.is_null() {
+        return None;
+    }
+    let pid = owner_pid(window);
+    if pid == 0 || pid == std::process::id() {
+        return None;
+    }
+    let mut class = [0u16; 64];
+    // SAFETY: the buffer and its length.
+    let length = unsafe { GetClassNameW(window, class.as_mut_ptr(), class.len() as i32) };
+    let class = String::from_utf16_lossy(class.get(..usize::try_from(length).ok()?)?);
+    if [
+        "Progman",
+        "WorkerW",
+        "Shell_TrayWnd",
+        "Shell_SecondaryTrayWnd",
+    ]
+    .contains(&class.as_str())
+    {
+        return None;
+    }
+    Some(Front {
+        id: window as u64,
+        pid,
+        name: process_name(pid).unwrap_or_else(|| "it".to_string()),
+    })
+}
+
+/// Posts the window what its close button posts.
+pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {
+    let window = front.id as usize as HWND;
+    // SAFETY: a handle that may be gone, which these answer.
+    if unsafe { IsWindow(window) } == 0 || owner_pid(window) != front.pid {
+        return Err(SystemError::new(
+            ErrorKind::NotFound,
+            "That window is gone.",
+        ));
+    }
+    // SAFETY: a message without pointers.
+    if unsafe { PostMessageW(window, WM_SYSCOMMAND, SC_CLOSE as usize, 0) } == 0 {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            "Windows did not allow it.",
+        ));
+    }
+    Ok(())
+}
+
+struct WindowOf {
+    pid: u32,
+    window: HWND,
+}
+
+/// Stops at the first window of the program that a user sees: shown (a minimized one too), owned by none, titled.
+unsafe extern "system" fn window_of(window: HWND, search: LPARAM) -> i32 {
+    // SAFETY: `search` is the `WindowOf` that `activate` passes, which outlives the enumeration.
+    let search = unsafe { &mut *(search as *mut WindowOf) };
+    // SAFETY: the handle that the enumeration gives.
+    let seen = unsafe {
+        IsWindowVisible(window) != 0
+            && GetWindow(window, GW_OWNER).is_null()
+            && GetWindowTextLengthW(window) > 0
+    };
+    if seen && owner_pid(window) == search.pid {
+        search.window = window;
+        return 0;
+    }
+    1
+}
+
+pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(), SystemError> {
+    let mut search = WindowOf {
+        pid: program.pid,
+        window: std::ptr::null_mut(),
+    };
+    // SAFETY: the callback reads and writes `search` only during this call.
+    unsafe { EnumWindows(Some(window_of), &mut search as *mut WindowOf as LPARAM) };
+    if search.window.is_null() {
+        return Err(SystemError::new(
+            ErrorKind::NotFound,
+            "That window is gone.",
+        ));
+    }
+    // SAFETY: a window handle, which these answer even when it is gone. The bar has the keys, so it may give them away.
+    let front = unsafe {
+        if IsIconic(search.window) != 0 {
+            ShowWindow(search.window, SW_RESTORE);
+        }
+        SetForegroundWindow(search.window)
+    };
+    if front == 0 {
+        return Err(SystemError::new(
+            ErrorKind::Failed,
+            "Windows did not allow it.",
+        ));
+    }
+    Ok(())
 }
 
 /// The windows that a user can close, by their program (`windows.ps1`).

@@ -31,6 +31,14 @@ patterns! {
     // "youtube lofi beats", "youtube search cats".
     YOUTUBE_FIRST = r"^youtube\s+(?:search\s+)?(?:for\s+)?(.+)$";
     FILLER = r"^(?:some|a|an|the|any)\s+";
+    // "open youtube and search for cats", "go to youtube and play despacito".
+    OPEN_THEN = r"^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$";
+    // "open google and search for cats", "open chrome and search cats": the search is made, in the default browser.
+    BROWSER_THEN = r"^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google|bing|google\s+chrome|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(?:search|look\s?up|find|google)\s+(?:(?:for|up)\s+)?(.+)$";
+    // A request that goes on to another step ("search for cats and email them to sam", "… cats. save it") is not only a
+    // search.
+    MORE_STEPS = r"(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|delete)\b";
+    ON_YOUTUBE = r"^(?:on\s+)?youtube\b";
 }
 
 /// Whitespace collapsed, and no longer than a search may be.
@@ -79,6 +87,21 @@ fn finish(engine: Option<&'static str>, query: &str, score: f64) -> Option<Searc
 }
 
 fn parse_search(text: &str) -> Option<Search> {
+    if let Some(then) = js::captures(&BROWSER_THEN, text) {
+        let (browser, query) = (then[1].unwrap_or_default(), then[2].unwrap_or_default());
+        if js::test(&MORE_STEPS, query) || js::test(&ON_YOUTUBE, query) {
+            return None;
+        }
+        // The browser named says which search it usually makes; "my browser" says nothing.
+        let engine = if browser.contains("bing") || browser.contains("edge") {
+            Some("bing")
+        } else if browser.contains("browser") {
+            None
+        } else {
+            Some("google")
+        };
+        return finish(engine, query, 0.95);
+    }
     if let Some(first) = js::captures(&ENGINE_FIRST, text) {
         return finish(
             first[1].and_then(engine_of),
@@ -144,7 +167,12 @@ pub fn web_search(input: &Input, _context: &Context) -> Option<Found> {
 }
 
 pub fn youtube(input: &Input, _context: &Context) -> Option<Found> {
+    let opened = js::captures(&OPEN_THEN, &input.text).and_then(|found| found[1]);
+    if opened.is_some_and(|query| js::test(&MORE_STEPS, query)) {
+        return None;
+    }
     [
+        &OPEN_THEN,
         &PLAY_ON_YOUTUBE,
         &SEARCH_ON_YOUTUBE,
         &SEARCH_YOUTUBE,

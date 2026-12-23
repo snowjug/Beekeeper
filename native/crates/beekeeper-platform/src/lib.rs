@@ -9,6 +9,7 @@ mod http;
 pub mod parse;
 pub mod powershell;
 mod process;
+pub mod screen;
 
 #[cfg(all(unix, not(target_os = "macos")))]
 mod linux;
@@ -18,10 +19,13 @@ mod macos;
 mod windows;
 
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, PoisonError};
+use std::sync::{Arc, Mutex, OnceLock, PoisonError};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+use beekeeper_core::actions::{
+    Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
+    Volume,
+};
 use beekeeper_core::apps::InstalledApp;
 use beekeeper_core::processes::RunningProcess;
 
@@ -56,17 +60,63 @@ fn read_apps(data_dir: &Path) -> AppList {
     }
 }
 
+/// How long the window noted at the bar's opening is "this window" (`NOTE_LIFETIME_MS`).
+const NOTE_LIFETIME: Duration = Duration::from_secs(600);
+
+/// The window that was in front when the bar was opened.
+pub(crate) struct Front {
+    /// The window of Windows or X11.
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub id: u64,
+    #[cfg_attr(target_os = "macos", allow(dead_code))]
+    pub pid: u32,
+    /// Its program's name.
+    pub name: String,
+}
+
+/// Takes Beekeeper's own windows off the screen while a picture is taken; what it returns brings them back.
+type StepAside = Box<dyn Fn() -> Box<dyn FnOnce()> + Send + Sync>;
+
 pub struct SystemPlatform {
     /// Where the Windows helpers are written and compiled.
     data_dir: PathBuf,
+    /// Pictures/Beekeeper.
+    pictures: Option<PathBuf>,
+    aside: OnceLock<StepAside>,
     apps: Arc<Mutex<Option<AppList>>>,
+    front: Mutex<Option<(Front, Instant)>>,
 }
 
 impl SystemPlatform {
-    pub fn new(data_dir: PathBuf) -> Self {
+    pub fn new(data_dir: PathBuf, pictures: Option<PathBuf>) -> Self {
         Self {
             data_dir,
+            pictures,
+            aside: OnceLock::new(),
             apps: Arc::default(),
+            front: Mutex::default(),
+        }
+    }
+
+    /// Set once, by the app that has windows to take off the screen.
+    pub fn step_aside_for_pictures(
+        &self,
+        aside: impl Fn() -> Box<dyn FnOnce()> + Send + Sync + 'static,
+    ) {
+        let _ = self.aside.set(Box::new(aside));
+    }
+
+    /// Opens a picture of Pictures/Beekeeper, or shows it in its folder; false for any other path.
+    pub fn show_picture(&self, path: &str, reveal: bool) -> bool {
+        let path = Path::new(path);
+        let ours = self
+            .pictures
+            .as_deref()
+            .is_some_and(|folder| screen::inside(folder, path));
+        ours && if reveal {
+            os::reveal(path)
+        } else {
+            os::open_file(path)
         }
     }
 }
@@ -135,6 +185,37 @@ impl Platform for SystemPlatform {
         os::end_process(program)
     }
 
+    fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
+        os::control_media(self, action)
+    }
+
+    fn note_front(&self) {
+        let noted = os::front_window().map(|front| (front, Instant::now()));
+        *self.front.lock().unwrap_or_else(PoisonError::into_inner) = noted;
+    }
+
+    fn close_noted(&self) -> Result<String, SystemError> {
+        if cfg!(target_os = "macos") {
+            return Err(unsupported("Closing this window isn't here on macOS yet."));
+        }
+        let front = self.front.lock().unwrap_or_else(PoisonError::into_inner);
+        let Some((front, _)) = front
+            .as_ref()
+            .filter(|(_, noted)| noted.elapsed() < NOTE_LIFETIME)
+        else {
+            return Err(SystemError::new(
+                ErrorKind::NotFound,
+                "I do not know which window.",
+            ));
+        };
+        os::close_front(front)?;
+        Ok(front.name.trim_end_matches(".exe").to_string())
+    }
+
+    fn activate(&self, program: &RunningProcess) -> Result<(), SystemError> {
+        os::activate(self, program)
+    }
+
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         let mut list = self.apps.lock().unwrap_or_else(PoisonError::into_inner);
         let Some(known) = list.as_mut() else {
@@ -153,6 +234,32 @@ impl Platform for SystemPlatform {
             });
         }
         Ok(known.apps.clone())
+    }
+
+    fn capture_screen(&self) -> Result<Picture, SystemError> {
+        let back = self.aside.get().map(|aside| aside());
+        let picture = os::capture();
+        if let Some(back) = back {
+            back();
+        }
+        picture
+    }
+
+    fn save_picture(&self, stem: &str, png: &[u8]) -> Result<String, SystemError> {
+        let folder = self
+            .pictures
+            .as_deref()
+            .ok_or_else(|| unsupported("There is no Pictures folder."))?;
+        screen::save(folder, stem, png).map(|path| path.to_string_lossy().into_owned())
+    }
+
+    fn remove_picture(&self, path: &str) -> Result<(), SystemError> {
+        match std::fs::remove_file(path) {
+            Err(error) if error.kind() != std::io::ErrorKind::NotFound => {
+                Err(screen::failed("The screenshot could not be removed."))
+            }
+            _ => Ok(()),
+        }
     }
 
     fn launch_app(&self, app: &InstalledApp) -> Result<(), SystemError> {

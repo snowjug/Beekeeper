@@ -1,0 +1,76 @@
+//! `commands/system-control/screenshot.ts`: a picture of the screen under the pointer, saved in Pictures/Beekeeper.
+
+use serde_json::{Value, json};
+
+use super::{Outcome, Run};
+
+pub(super) fn screenshot(slots: &Value, run: &Run) -> Outcome {
+    if slots["part"] == true {
+        // A picture of the whole screen would keep what is beside the part that was asked for.
+        let title = "I can only take the whole screen";
+        let card = run.card(
+            "status",
+            json!({
+                "tone": "neutral",
+                "icon": "screenshot",
+                "title": title,
+                "actions": [{ "type": "command", "label": "Whole screen", "text": "take a screenshot" }],
+            }),
+        );
+        return Outcome {
+            cards: vec![card],
+            speech: Some(format!("{title}.")),
+            ..Outcome::default()
+        };
+    }
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let picture = match run.platform.capture_screen() {
+        Ok(picture) => picture,
+        Err(error) => return run.failure("take a screenshot", &error),
+    };
+    // Read-only mode may have been switched on, or the request stopped, while the screen was taken: nothing is written.
+    if let Some(refused) = run.refused_now() {
+        return refused;
+    }
+    let taken = run.context.zone.local(run.context.now);
+    let stem = format!("Screenshot {}", taken.format("%Y-%m-%d %H-%M-%S"));
+    let path = match run.platform.save_picture(&stem, &picture.png) {
+        Ok(path) => path,
+        Err(error) => return run.failure("take a screenshot", &error),
+    };
+    // Stopped while it was written: nothing of it is kept, and what cannot be taken away is said.
+    if run.ticket.ended() {
+        return match run.platform.remove_picture(&path) {
+            Ok(()) => Outcome::default(),
+            Err(_) => Outcome {
+                cards: vec![run.status(
+                    "warning",
+                    "screenshot",
+                    "A screenshot was left behind",
+                    Some(&path),
+                )],
+                ..Outcome::default()
+            },
+        };
+    }
+    let card = run.card(
+        "screenshot",
+        json!({
+            "path": path,
+            "width": picture.width,
+            "height": picture.height,
+            "copyText": path,
+            "actions": [
+                { "type": "path", "label": "Open", "path": path, "mode": "open" },
+                { "type": "path", "label": "Show in folder", "path": path, "mode": "reveal" },
+            ],
+        }),
+    );
+    Outcome {
+        cards: vec![card],
+        speech: Some("Screenshot saved.".into()),
+        ..Outcome::default()
+    }
+}

@@ -8,6 +8,7 @@ use serde_json::{Value, json};
 use super::js::{self, Regex, patterns};
 use crate::commands::this_pc::{asks_this_pc, clauses_of, mask_quotes, parts_of, spelled};
 use crate::commands::time::parse_duration;
+use crate::commands::tools::organize::{folder, folder_of};
 use crate::commands::words::{correct_tokens, match_phrase};
 use crate::commands::{Context, Found, Input};
 
@@ -566,15 +567,20 @@ fn unquoted(words: &str) -> String {
     }
 }
 
+/// Whether the answer right before this one was the list of the history, and recent (`followsList`): only then is a bare
+/// number one of its items.
+pub(crate) fn follows_list(context: &Context) -> bool {
+    context.turns.last().is_some_and(|last| {
+        last.command_id.as_deref() == Some("clipboard-history")
+            && context.now - last.at <= LIST_FRESH_MS
+    })
+}
+
 /// An item by its number: a bare number is the history's only right after its list.
 fn numbered(action: &str, digits: &str, text: &str, context: &Context) -> Option<Found> {
     let number: u32 = digits.parse().ok().filter(|&number| number >= 1)?;
     let explicit = js::test(&NAMES_THE_HISTORY, text);
-    let follows = context.turns.last().is_some_and(|last| {
-        last.command_id.as_deref() == Some("clipboard-history")
-            && context.now - last.at <= LIST_FRESH_MS
-    });
-    if !explicit && !follows {
+    if !explicit && !follows_list(context) {
         return None;
     }
     let score = if explicit { 0.97 } else { 0.93 };
@@ -656,11 +662,6 @@ pub fn search_files(input: &Input, _context: &Context) -> Option<Found> {
 
 // `tools/duplicateFiles.ts`, with the folders of `organizeFiles.ts`
 
-macro_rules! folder {
-    () => {
-        r"(downloads?|documents|docs|pictures|photos|desktop)"
-    };
-}
 macro_rules! duplicate_noun {
     () => {
         r"(files?|copies|photos?|pictures?|images?|videos?|documents?|docs|music|songs?|stuff|things)"
@@ -692,16 +693,6 @@ patterns! {
         in_folder!(),
         r"\??$"
     );
-}
-
-fn folder_of(word: &str) -> Option<&'static str> {
-    match word {
-        "downloads" | "download" => Some("downloads"),
-        "documents" | "docs" => Some("documents"),
-        "pictures" | "photos" => Some("pictures"),
-        "desktop" => Some("desktop"),
-        _ => None,
-    }
 }
 
 pub fn find_duplicates(input: &Input, _context: &Context) -> Option<Found> {

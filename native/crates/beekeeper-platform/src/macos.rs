@@ -1,17 +1,72 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::actions::{
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+};
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
+use core_graphics::display::{CGDisplay, CGRect};
+use core_graphics::event::CGEvent;
+use core_graphics::event_source::{CGEventSource, CGEventSourceStateID};
 
 use crate::process::{run, start};
-use crate::{SystemPlatform, apps, parse, step, unsupported};
+use crate::{Front, SystemPlatform, apps, parse, screen, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
 pub(crate) fn open_url(url: &str) -> bool {
     start("/usr/bin/open", &[url])
+}
+
+pub(crate) fn open_file(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|path| start("/usr/bin/open", &[path]))
+}
+
+pub(crate) fn reveal(path: &Path) -> bool {
+    path.to_str()
+        .is_some_and(|path| start("/usr/bin/open", &["-R", path]))
+}
+
+/// The screen under the pointer, by `screencapture` (which needs the Screen Recording permission).
+pub(crate) fn capture() -> Result<Picture, SystemError> {
+    let area = pointer_screen().ok_or_else(screen::not_captured)?;
+    let file = std::env::temp_dir().join(format!("beekeeper-screen-{}.png", std::process::id()));
+    let region = format!(
+        "-R{},{},{},{}",
+        area.origin.x, area.origin.y, area.size.width, area.size.height
+    );
+    let target = file.to_str().ok_or_else(screen::not_captured)?;
+    let taken = run(
+        "/usr/sbin/screencapture",
+        &["-x", "-t", "png", &region, target],
+        TIMEOUT,
+    );
+    let png = std::fs::read(&file);
+    let _ = std::fs::remove_file(&file);
+    if !taken?.success {
+        return Err(screen::not_captured());
+    }
+    let png = png.map_err(|_| screen::not_captured())?;
+    let (width, height) = screen::png_size(&png).ok_or_else(screen::not_captured)?;
+    Ok(Picture { png, width, height })
+}
+
+/// Where the screen under the pointer is, in the global points that `screencapture -R` takes.
+fn pointer_screen() -> Option<CGRect> {
+    let source = CGEventSource::new(CGEventSourceStateID::CombinedSessionState).ok()?;
+    let at = CGEvent::new(source).ok()?.location();
+    let holds = |area: &CGRect| {
+        (area.origin.x..area.origin.x + area.size.width).contains(&at.x)
+            && (area.origin.y..area.origin.y + area.size.height).contains(&at.y)
+    };
+    let under = CGDisplay::active_displays()
+        .ok()?
+        .into_iter()
+        .map(|display| CGDisplay::new(display).bounds())
+        .find(holds);
+    Some(under.unwrap_or_else(|| CGDisplay::main().bounds()))
 }
 
 /// The application bundles of the Mac and of the user, and the Finder.
@@ -194,6 +249,50 @@ pub(crate) fn set_brightness(_: &SystemPlatform, _: u8) -> Result<u8, SystemErro
 pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
     let ran = run("/usr/bin/pmset", &["-g", "batt"], TIMEOUT)?;
     Ok(parse::pmset(&ran.stdout))
+}
+
+/// macOS has no one session of what plays: the players that take commands are asked, when they run.
+pub(crate) fn control_media(
+    _: &SystemPlatform,
+    action: MediaAction,
+) -> Result<MediaOutcome, SystemError> {
+    for player in ["Spotify", "Music"] {
+        if !run("/usr/bin/pgrep", &["-x", player], TIMEOUT)?.success {
+            continue;
+        }
+        let command = match (action, player) {
+            (MediaAction::Play, _) => "play",
+            (MediaAction::Pause, _) | (MediaAction::Stop, "Spotify") => "pause",
+            (MediaAction::Stop, _) => "stop",
+            (MediaAction::Next, _) => "next track",
+            (MediaAction::Previous, _) => "previous track",
+        };
+        let script = format!("tell application \"{player}\" to {command}");
+        let ran = run("/usr/bin/osascript", &["-e", &script], TIMEOUT)?;
+        return Ok(if ran.success {
+            MediaOutcome::Done
+        } else {
+            MediaOutcome::Refused
+        });
+    }
+    Ok(MediaOutcome::Nothing)
+}
+
+/// Closing "this window" isn't on macOS yet: asking for it at each opening of the bar would make it late.
+pub(crate) fn front_window() -> Option<Front> {
+    None
+}
+
+pub(crate) fn close_front(_: &Front) -> Result<(), SystemError> {
+    Err(unsupported("Closing this window isn't here on macOS yet."))
+}
+
+pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(), SystemError> {
+    about_programs(&format!(
+        "tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true",
+        program.pid
+    ))
+    .map(|_| ())
 }
 
 /// Sleeping the display locks the Mac when it asks for a password at once, which is its setting by default.

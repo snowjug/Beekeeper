@@ -35,6 +35,12 @@ describe('web-search matching', () => {
     ['open chrome and search cats', 'google', 'cats'],
     ['open edge and look up cats', 'bing', 'cats'],
     ['open my browser and search for cats', 'bing', 'cats'],
+    ['open chrome and search for cats on bing', 'bing', 'cats'],
+    [
+      'open google and search for hotels and check availability',
+      'google',
+      'hotels and check availability',
+    ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });
@@ -44,6 +50,10 @@ describe('web-search matching', () => {
     expect(scoreOf(webSearchCommand, 'search bing for cats')).toBe(0.95);
     expect(scoreOf(webSearchCommand, 'search for cats')).toBe(0.9);
     expect(scoreOf(webSearchCommand, 'look up cats')).toBe(0.85);
+  });
+
+  it('takes a quoted title that looks like two sentences', () => {
+    expect(match(webSearchCommand, 'open google and search for "mr. show"')).not.toBeNull();
   });
 
   it('forgives a typo in the verb with less confidence', () => {
@@ -85,6 +95,11 @@ describe('web-search matching', () => {
     'play some jazz',
     'open google.com',
     'open google and search for cats. email them to sam',
+    'open google and search for cats then close chrome',
+    'open chrome and search for cats on youtube',
+    'open bing and search for cats on youtube',
+    'take me to chrome and search cats on youtube',
+    'open google and search for cats and close chrome',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });

@@ -1,7 +1,7 @@
 import { act, fireEvent, screen, waitFor } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { useToastStore } from '@renderer/components/Toast';
-import { EDITED_BYTES, fakeImage, gate, renderStudio } from './support';
+import { EDITED_BYTES, fakeImage, gate, makeSession, renderStudio } from './support';
 
 afterEach(() => {
   useToastStore.setState({ toasts: [] });
@@ -239,6 +239,22 @@ describe('the edges of the preview', () => {
     expect(studio.flatten).toHaveBeenCalledTimes(2);
     expect(lastCrop(studio.flatten)!.width).toBeCloseTo(860, -1);
     expect(studio.inputsOf('studio:copy')).toHaveLength(1);
+  });
+
+  it('ask nothing of the next screenshot that keys asked of the one before', async () => {
+    const studio = await renderStudio();
+    const made = gate();
+    studio.flatten.mockImplementationOnce(() => made.promise.then(() => EDITED_BYTES));
+    const right = screen.getByRole('slider', { name: 'Right edge' });
+    act(() => void fireEvent.keyDown(right, { key: 'ArrowLeft' }));
+    act(() => void fireEvent.keyDown(right, { key: 'ArrowLeft' }));
+    await act(() => studio.controller.onSession(makeSession({ id: 'session-2' })));
+    await act(async () => {
+      made.open();
+      await made.promise;
+    });
+    expect(studio.flatten).toHaveBeenCalledTimes(1);
+    expect(studio.store.getState().crop).toBeNull();
   });
 
   it('give an export the last box that the arrow keys asked for', async () => {

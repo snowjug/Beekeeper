@@ -374,37 +374,24 @@ function edgeBands(previous: Frame, next: Frame, moved: Movement): Bands {
     return { count: stays, bar: Array.from({ length: narrow }, (_, x) => from + x * direction) };
   };
   const left = band(0, 1);
-  let right = band(width - 1, -1);
-  const thumb = thumbReach(previous, next, moved.top, height - moved.bottom, moved.offset);
-  if (thumb > right.count) {
-    right = { count: thumb, bar: Array.from({ length: thumb }, (_, x) => width - 1 - x) };
-  }
+  const right = band(width - 1, -1);
   return { left: left.count, right: right.count, bars: [...left.bar, ...right.bar] };
-}
-
-/** The brightness that most rows of column `x` between `top` and `end` have, and the share of the rows that have it. */
-function usualShade(
-  frame: Frame,
-  x: number,
-  top: number,
-  end: number,
-): { shade: number; share: number } {
-  const counts = new Uint16Array(256);
-  let shade = 0;
-  for (let y = top; y < end; y += 1) {
-    const value = luminance(frame.data, (y * frame.width + x) * 4);
-    counts[value]! += 1;
-    if (counts[value]! > counts[shade]!) shade = value;
-  }
-  return { shade, share: counts[shade]! / Math.max(1, end - top) };
 }
 
 /** The runs of rows [from, to) of column `x` between `top` and `end` that differ from the column's usual brightness. */
 function marks(frame: Frame, x: number, top: number, end: number): Array<[number, number]> {
-  const { shade } = usualShade(frame, x, top, end);
+  const values = new Uint8Array(end - top);
+  const counts = new Uint16Array(256);
+  let usual = 0;
+  for (let y = top; y < end; y += 1) {
+    const value = luminance(frame.data, (y * frame.width + x) * 4);
+    values[y - top] = value;
+    counts[value]! += 1;
+    if (counts[value]! > counts[usual]!) usual = value;
+  }
   const runs: Array<[number, number]> = [];
   for (let y = top; y < end; y += 1) {
-    if (Math.abs(luminance(frame.data, (y * frame.width + x) * 4) - shade) <= 12) continue;
+    if (Math.abs(values[y - top]! - usual) <= 12) continue;
     const last = runs.at(-1);
     if (last && last[1] === y) last[1] = y + 1;
     else runs.push([y, y + 1]);
@@ -424,52 +411,64 @@ function even(frame: Frame, x: number, from: number, to: number): boolean {
   return high - low <= 12;
 }
 
+/** A mark near the right edge that went down, as a scroll bar's thumb does, while the page went up. */
+interface Sighting {
+  /** Columns from the right edge that show it. */
+  reach: number;
+  /** How many rows it went down, and how long it is. */
+  moved: number;
+  length: number;
+  /** A row of the newer frame on its track, beside it. */
+  track: number;
+  /** Whether part of it would still be on screen, had it moved with the page: its absence there says it did not. */
+  proving: boolean;
+}
+
 /**
- * How far from the right edge a scroll bar's thumb shows: one even mark near that edge that went down while the page went
- * up by `offset` (arrows stay where they are), and by no more than its length is of the window: a mark that only left the
- * page as another came into view goes further. The rows compared above may hold none of it after a long step; 0 for no
- * thumb.
+ * The thumb that two frames may show: one even mark near the right edge that went down while the page went up by `offset`
+ * (arrows stay where they are), and by no more than its length is of the window: a mark that only left the page as
+ * another came into view goes further. The rows compared above may hold none of it after a long step; null for none.
  */
-function thumbReach(
+function thumbOf(
   previous: Frame,
   next: Frame,
   top: number,
   end: number,
   offset: number,
-): number {
+): Sighting | null {
   const { width } = next;
-  let reach = 0;
+  let found: Sighting | null = null;
   /** Columns side by side that show it: a thumb is wider than a stroke of writing. */
   let wide = 0;
-  // Two frames cannot tell a thumb from marks of the page that are spaced like one: a thumb runs on a track of its own
-  // shade beside the page's background. Where the page beside has none (a picture), the marks are kept.
-  const beside = usualShade(next, Math.max(0, width - SCROLL_BAR - 8), top, end);
-  if (beside.share < 0.5) return 0;
   const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
     runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
-  const goesDown = (x: number): boolean => {
-    if (Math.abs(usualShade(next, x, top, end).shade - beside.shade) < 2) return false;
+  const goesDown = (x: number): Omit<Sighting, 'reach'> | null => {
     const was = marks(previous, x, top, end);
     const is = marks(next, x, top, end);
     const [before, ...gone] = only(was, is);
     const [after, ...come] = only(is, was);
-    if (!before || !after || gone.length > 0 || come.length > 0) return false;
+    if (!before || !after || gone.length > 0 || come.length > 0) return null;
     const [from, to] = after;
-    if (from <= before[0] || to - from < MIN_THUMB) return false;
+    if (from <= before[0] || to - from < MIN_THUMB) return null;
     const length = Math.max(to - from, before[1] - before[0]);
     // A thumb goes down by the share of the page that the window shows, or by less when it is held at its smallest; a
     // tenth more and a few rows are allowed.
-    if ((from - before[0]) * (end - top) > offset * length * 1.1 + 4 * (end - top)) return false;
+    if ((from - before[0]) * (end - top) > offset * length * 1.1 + 4 * (end - top)) return null;
     // At an end of the rows looked at, only part of it shows.
     const whole = before[0] > top && to < end;
-    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return false;
-    return even(next, x, from + 3, to - 3);
+    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return null;
+    if (!even(next, x, from + 3, to - 3)) return null;
+    const track = from - 3 >= top ? from - 3 : Math.min(end - 1, to + 2);
+    // A row of it, moved up with the page, would be among those looked at (and make a second new mark).
+    const proving = before[1] - offset > top;
+    return { moved: from - before[0], length, track, proving };
   };
   for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
-    wide = goesDown(width - back) ? wide + 1 : 0;
-    if (wide >= THUMB_WIDTH) reach = back;
+    const seen = goesDown(width - back);
+    wide = seen ? wide + 1 : 0;
+    if (seen && wide >= THUMB_WIDTH) found = { reach: back, ...seen };
   }
-  return reach;
+  return found;
 }
 
 /** The colour of a column that shows most often in the rows given: its background. */
@@ -500,6 +499,14 @@ export class Stitcher {
   private lastBottom = 0;
   private fill = new Map<number, number>();
   private readonly bars = new Set<number>();
+  /** Thumbs that steps may have shown, and how far from the right edge the one reaches that two of them agree on. */
+  private readonly sightings: Array<{
+    speed: number;
+    length: number;
+    offset: number;
+    proving: boolean;
+  }> = [];
+  private thumb = 0;
 
   constructor(first: Frame) {
     this.width = first.width;
@@ -543,6 +550,8 @@ export class Stitcher {
       if (!this.fill.has(x)) this.fill.set(x, backgrounds(next, [x], this.height - footer).get(x)!);
     }
     for (const x of bands.bars) this.bars.add(x);
+    const sighting = thumbOf(this.last, next, top, this.height - bottom, offset);
+    if (sighting) this.note(sighting, offset, next);
     // A step that leaves less than the footer to overlap: the rows that were kept off come from the frame before.
     if (before !== null && footer < before) {
       this.append(this.last, this.height - before, this.height - footer, columns);
@@ -561,9 +570,42 @@ export class Stitcher {
     // Of the bottom, only what did not stay in place is page: a scroll bar there is not drawn a second time. A side bar's
     // items at the bottom are kept: they are its end.
     const page = this.footer - Math.min(this.footer, this.lastBottom);
+    // The thumb, told after the rows that hold it were added: it is painted out of all but the first picture.
+    const thumb = Array.from({ length: this.thumb }, (_, x) => this.width - 1 - x);
+    for (const chunk of this.chunks.slice(1)) {
+      this.paint(chunk, chunk.length / (this.width * 4), thumb);
+    }
     this.paint(footer, page, [...this.bars]);
     const data = Buffer.concat([...this.chunks, footer]).subarray(0, maxHeight * this.width * 4);
     return { width: this.width, height: data.length / (this.width * 4), data };
+  }
+
+  /**
+   * A mark that went down as a thumb does is one once another step agrees on its length and on how far it goes for the
+   * page's move, and one of the two shows that it is no part of the page: blocks spaced like the steps look like a thumb
+   * in every frame otherwise. Its columns show their track then.
+   */
+  private note(
+    { reach, moved, length, track, proving }: Sighting,
+    offset: number,
+    frame: Frame,
+  ): void {
+    const speed = moved / offset;
+    const agrees = this.sightings.some(
+      (one) =>
+        (one.proving || proving) &&
+        Math.abs(one.length - length) <= 4 &&
+        Math.abs(one.speed - speed) <= 2 / one.offset + 2 / offset,
+    );
+    this.sightings.push({ speed, length, offset, proving });
+    if (!agrees) return;
+    this.thumb = Math.max(this.thumb, reach);
+    for (let x = this.width - this.thumb; x < this.width; x += 1) {
+      if (!this.fill.has(x)) {
+        this.fill.set(x, frame.data.readUInt32LE((track * this.width + x) * 4));
+      }
+      this.bars.add(x);
+    }
   }
 
   private rowsFrom(frame: Frame, from: number, to: number): Buffer {

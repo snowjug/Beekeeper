@@ -142,10 +142,11 @@ const ALREADY_WORKING = 'I am already working on a task. Say stop to end it, or 
 
 /**
  * Words that ask for something, as the questions and requests that follow the wake word do and the talk of a television that
- * woke Beekeeper by mistake mostly does not: they begin as a question or a request, or end with a question mark.
+ * woke Beekeeper by mistake mostly does not: they begin as a question or a request, or end with a question mark. A leading
+ * "um" or "just" is no part of a question.
  */
 const ASKS =
-  /^\W*(?:(?:please|hey|ok|okay|so|beekeeper)\W+)*(?:what|whats|who|whos|whom|whose|how|hows|why|when|where|which|is|are|am|was|were|can|could|would|will|should|do|does|did|has|have|tell|explain|write|give|show|help|find|make|translate|summarize|summarise|suggest|list|describe|compare|define|recommend|draft|create|i wonder|i(?:'d| would)? (?:like to know|want to know|need help))\b|\?\W*$|क्या|कौन|कैसे|कब|कहाँ|कहां|क्यों|बताओ|बताइए|बता दो|\b(?:kya|kaise|kab|kahan|kyu|kyun|batao)\b/i;
+  /^\W*(?:(?:please|hey|ok|okay|so|and|well|just|um+|uh+|hmm+|er+|bee[\s-]?keepers?)\W+)*(?:what|whats|who|whos|whom|whose|how|hows|why|when|where|which|is|are|am|was|were|can|could|would|will|should|do|does|did|has|have|tell|explain|write|give|show|help|find|make|translate|summarize|summarise|suggest|list|describe|compare|define|recommend|draft|create|i wonder|i(?:'d| would)? (?:like to know|want to know|need help))\b|\?\W*$|क्या|कौन|कैसे|कब|कहाँ|कहां|क्यों|बताओ|बताइए|बता दो|\b(?:kya|kaise|kab|kahan|kyu|kyun|batao)\b/i;
 
 /** The words as the commands may read them: as said, and as the Hindi pipeline rewrites them. */
 function readings(text: string): string[] {

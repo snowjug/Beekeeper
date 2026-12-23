@@ -8,7 +8,7 @@ use serde_json::{Value, json};
 use super::shared::{pending_question, restore_case};
 use super::steps::step_follows;
 use crate::commands::time::{is_match, regex, word_at};
-use crate::commands::words::{match_leading_verb, strip_articles};
+use crate::commands::words::{match_leading_verb, reads_exactly, strip_articles};
 use crate::commands::{Context, Found, Input};
 
 const ADD_VERBS: &[&str] = &[
@@ -201,6 +201,9 @@ fn parse_delete(text: &str) -> Option<Found> {
     }
     if wants_all {
         found(0.95, json!({ "action": "clear", "confirmed": false }))
+    } else if reads_exactly() {
+        // Said aloud, a delete asks first.
+        found(0.97, json!({ "action": "delete-last", "ask": true }))
     } else {
         found(0.97, json!({ "action": "delete-last" }))
     }
@@ -277,7 +280,12 @@ fn parse_list(text: &str, tokens: &[String]) -> Option<Found> {
 /// Answers to "What should the note say?" and to "Delete all notes?".
 fn match_answer(input: &Input, context: &Context) -> Option<Found> {
     if pending_question(context, "notes", "note-text").is_some() {
-        let body = note_body(input, 0);
+        // An answer that is only politeness ("okay", "thank you") is the note as it was said.
+        let body = if input.text.is_empty() {
+            input.raw.trim().to_string()
+        } else {
+            note_body(input, 0)
+        };
         return if body.is_empty() {
             None
         } else {
@@ -294,6 +302,9 @@ fn match_answer(input: &Input, context: &Context) -> Option<Found> {
 
 pub(super) fn match_notes(input: &Input, context: &Context) -> Option<Found> {
     let Input { text, tokens, .. } = input;
+    if text.is_empty() {
+        return match_answer(input, context);
+    }
     if is_match(&CONFIRM_CLEAR, text) {
         return found(1.0, json!({ "action": "clear", "confirmed": true }));
     }

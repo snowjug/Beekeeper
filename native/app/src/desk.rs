@@ -8,10 +8,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::{
-    self, Confirmations, Fired, NoteBook, Platform, Stops, TimerBook, TimerKind, WeatherCache,
+    Confirmations, Fired, NoteBook, Stops, TimerBook, TimerKind, WeatherCache,
 };
 use beekeeper_core::commands::Turn;
-use beekeeper_platform::{documents, stopping};
+use beekeeper_platform::documents;
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -164,21 +164,6 @@ impl Desk {
         let saved = self.save();
         self.wake_clock();
         saved
-    }
-
-    /// The yes to a question (`assistant:confirm`): only a stop ends it.
-    pub fn confirm(
-        &self,
-        id: &str,
-        read_only: &dyn Fn() -> bool,
-        platform: &dyn Platform,
-    ) -> Value {
-        let ticket = self.stops.confirmed();
-        let running = ticket.clone();
-        stopping(
-            move || running.ended(),
-            || actions::confirm(&self.confirms, id, now(), read_only, &ticket, platform),
-        )
     }
 
     /// Esc: what runs is stopped, and what waits for a yes is dropped.
