@@ -306,11 +306,20 @@ function instantAtWall(clock: Intl.DateTimeFormat, wall: number): number {
   return high;
 }
 
-/** The instant at which the clock of the zone `to` shows what the clock of the zone `from` showed at `at`, or null when a zone is not one that the language knows. */
-export function atSameWallTime(at: number, from: string, to: string): number | null {
+/** The time of day `HH:MM` as milliseconds after midnight. */
+function msOfDay(time: string): number {
+  return (Number(time.slice(0, 2)) * 60 + Number(time.slice(3, 5))) * MINUTE;
+}
+
+/**
+ * The instant at which the clock of the zone `to` shows the time of day `time` (`HH:MM`) of the day that the clock of the zone `from` showed at `at`, or null when a zone is not one that the language knows. It is
+ * the time that was asked for, and not what the old clock showed at `at`: a time that a clock skips is due at the jump, as a later time.
+ */
+export function atTimeOnThatDay(at: number, time: string, from: string, to: string): number | null {
   const left = clockOf(from);
   const right = clockOf(to);
-  return left === null || right === null ? null : instantAtWall(right, wallAt(left, at));
+  if (left === null || right === null) return null;
+  return instantAtWall(right, Math.floor(wallAt(left, at) / DAY) * DAY + msOfDay(time));
 }
 
 /**
@@ -331,7 +340,7 @@ export function nextDue(schedule: Schedule, after: number, timeZone: string): nu
     const step = read.every * MINUTE;
     return (Math.floor(after / step) + 1) * step;
   }
-  const timeOfDay = (Number(read.at.slice(0, 2)) * 60 + Number(read.at.slice(3, 5))) * MINUTE;
+  const timeOfDay = msOfDay(read.at);
   const days = read.kind === 'weekly' ? read.days : null;
   const firstDate = Math.floor(wallAt(clock, after) / DAY) * DAY;
   for (let count = 0; count < DATES_LOOKED_AT; count += 1) {

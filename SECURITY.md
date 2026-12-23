@@ -302,7 +302,8 @@ architecture is built around "renderers cannot do anything the main process has 
   switch is turned off and on (a file of the times that another program holds locked keeps the hold once it lets go). No time is offered with workflows or offers off, or in a private session. A page of the settings that was taken over could give and take away times, which only brings notices.
 - **A workflow is handed to Beekeeper to work out only with a yes to the words of the task (LE-04, LE-09).** **Work it out…** (`workflows:adapt`: an id) is offered for a workflow that may be given a time (nothing
   in it chosen by a model or read from elsewhere, no value without a default, not from a file). The main process writes the task from the kept workflow (its name, what it is for, and each step as its tool says
-  it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task.
+  it), shows the whole of it in a native window with Cancel as the default, and on a yes starts it as any task, with the same planner, tools, Guardian questions and Esc. The page never writes the task. Its
+  words, which hold what the steps were given, go to the models of a task as any request does (PRIVACY.md).
 - **A recording notes only what it says it notes, and keeps nothing without a yes to every step (LE-01, LE-02).** **Record what you do…** asks (`workflows:record`) in a native window, which says what is
   noted and what is not, with Cancel as the default; nothing is watched before a yes, and workflows off or a private session record nothing. While it watches, the tray icon carries a dot and says so, and a
   notification said that it began. It notes the names of the programs that are opened (a program that had a window when it began is not noted), and reads the volume, the brightness and whether apps are shown in

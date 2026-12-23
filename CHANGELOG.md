@@ -95,7 +95,8 @@ All notable changes to Beekeeper are documented here. The format follows
   away, says that it has passed; an emergency stop holds the offers back, after a restart as well, until you turn the switch off and on again. A workflow with a value that was not in your words, one that needs a value
   from you, or one that came from a file is not offered. Unit-tested with a fake clock, never run on Windows: see LE-07 in `docs/WINDOWS-VERIFICATION.md`.
 - **Let Beekeeper work a workflow out (Settings > Workflows, LE-04, LE-09).** **Work it out…** on a workflow's row hands what it is for and its steps to the agent as a task, which finds another way where
-  something has changed instead of repeating the steps; a window of Windows shows the whole task first, and Guardian asks as for any task. It needs the agent on and a model that can plan. Unit-tested with a fake
+  something has changed instead of repeating the steps; a window of Windows shows the whole task first, and Guardian asks as for any task. The words of the task (the name, what it is for and each step with what it
+  was given) go to the models that do a task, so with a model in the cloud they leave this PC. It needs the agent on and a model that can plan. Unit-tested with a fake
   planner, never run on Windows: see LE-04 in `docs/WINDOWS-VERIFICATION.md`.
 - **Show Beekeeper what to do (Settings > Workflows, LE-01, LE-02).** **Record what you do…** asks in a window of Windows what it may note, then watches which programs you open and how you change the volume, the
   brightness and dark mode until **Stop and review…** (10 minutes at most); the tray icon shows that it records. The steps that it noticed are shown in a window of Windows, and are kept as a workflow only if you
