@@ -7,6 +7,7 @@ import modelManifest from '../../src/shared/model-manifest.json';
 import { allCommands, createCommandEngine } from '../../src/main/commands';
 import { timeZonesByName } from '../../src/main/commands/lib/timezones';
 import { kindOfCommand } from '../../src/main/hive/tools/effects';
+import { lockedSettings } from '../../src/main/services/settingsStore';
 import { ACTION_CATALOG } from '../../src/shared/guardian/actions';
 import phrases from './command-phrases.json';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
@@ -101,6 +102,8 @@ export default {
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
   'settings-defaults': SettingsSchema.parse({}),
+  // What stands for a settings file that another program holds.
+  'settings-locked': lockedSettings(),
   'settings-schema': settingsSchema,
   'settings-cases': settingsCases(),
   // The words that a page may write into the log (failureFromWindow).
