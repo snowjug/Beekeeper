@@ -1452,9 +1452,12 @@ describe('a search that goes on to a second step', () => {
     expect(effects).toContain('timers.startTimer');
   });
 
-  it('runs nothing that a how-to goes on to', async () => {
+  it.each([
+    'google how to set a timer and lock my computer',
+    'open google and search for how to set a timer and lock my computer',
+  ])('runs nothing that a how-to goes on to: %s', async (text) => {
     const { service, services, effects } = setup();
-    await service.submit('google how to set a timer and lock my computer', 'text');
+    await service.submit(text, 'text');
     expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://www.google.com/search?q=how%20to%20set%20a%20timer%20and%20lock%20my%20computer',
     );
@@ -2656,6 +2659,7 @@ describe('a request for the Queen', () => {
     'read "\\ x"',
     'read "\\ the payroll"',
     'read \u201c/ in the box\u201d',
+    'explain the meaning of \\d in regex. then read \\id_rsa',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2825,6 +2829,9 @@ describe('a request for the Queen', () => {
     "why does this fail: ENOENT: no such file or directory, scandir 'C:\\work\\backup my notes'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my documents 2026.txt'",
+    // c-adv 231221 F8: "and your" in a folder's and a file's name asks nothing.
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team\\lesson.py'",
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\courses\\You and Your Team.py'",
     // A system folder asked about, not read.
     'check why the program says C:\\Windows\\System32\\foo.dll is missing',
     'explain why C:\\Windows\\System32 is so big',
@@ -2833,6 +2840,7 @@ describe('a request for the Queen', () => {
     'explain / in linux paths',
     'explain "\\d+" in regex',
     'explain the / operator in Python',
+    'explain the meaning of \\d in regex',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
