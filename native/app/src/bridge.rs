@@ -1,7 +1,7 @@
 //! The one command that the pages call: the channels of the app, each allowed only to the windows that may use it.
 
 use beekeeper_core::bar::{HideReason, accent_hex};
-use beekeeper_core::failure::failure_from_window;
+use beekeeper_core::failure::{failure_from_window, log_scope};
 use beekeeper_core::{ipc as contract, settings};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
@@ -77,15 +77,9 @@ fn log_from_page(role: &str, input: &Value) -> Result<(), String> {
     let (Some(level), Some(scope), Some(message)) = (level, scope, message) else {
         return Err("Invalid input for app:log".to_string());
     };
-    let plain = |c: char| c.is_ascii_alphanumeric() || "-_:".contains(c);
-    let scope = if scope.chars().all(plain) {
-        scope
-    } else {
-        "page"
-    };
     let line = failure_from_window(message)
         .unwrap_or_else(|| "a message of the page, not written".to_string());
-    eprintln!("[{role}:{scope}] {level}: {line}");
+    eprintln!("[{role}:{}] {level}: {line}", log_scope(scope));
     Ok(())
 }
 
