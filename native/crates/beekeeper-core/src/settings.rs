@@ -1,14 +1,24 @@
-//! The settings as the pages of the app read them. The defaults and what each window is given are generated from the
-//! TypeScript (`gen/`); the user's file is laid over the defaults, a value of another kind than the default's being left out.
+//! The settings as the pages of the app read them. The schema, the defaults and what each window is given are generated
+//! from the TypeScript (`gen/`); the user's file is read as `parseStoredSettings` (src/shared/settings.ts) reads it.
 
+use std::collections::HashSet;
 use std::sync::LazyLock;
 
 use serde::Deserialize;
-use serde_json::{Map, Value};
+use serde_json::{Map, Value, json};
+
+use crate::hotkeys::Accelerator;
+use crate::schema;
+use crate::text::js_trim;
 
 static DEFAULTS: LazyLock<Value> = LazyLock::new(|| {
     serde_json::from_str(include_str!("../generated/settings-defaults.json"))
         .expect("generated/settings-defaults.json is written by gen/generate.mjs")
+});
+
+static SCHEMA: LazyLock<Value> = LazyLock::new(|| {
+    serde_json::from_str(include_str!("../generated/settings-schema.json"))
+        .expect("generated/settings-schema.json is written by gen/generate.mjs")
 });
 
 #[derive(Deserialize)]
@@ -27,42 +37,222 @@ pub fn defaults() -> Value {
     DEFAULTS.clone()
 }
 
-fn same_kind(a: &Value, b: &Value) -> bool {
-    matches!(
-        (a, b),
-        (Value::Bool(_), Value::Bool(_))
-            | (Value::Number(_), Value::Number(_))
-            | (Value::String(_), Value::String(_))
-            | (Value::Array(_), Value::Array(_))
-            | (Value::Object(_), Value::Object(_))
-    )
+/// The schema of one field of one section.
+fn field(section: &str, key: &str) -> &'static Value {
+    &SCHEMA["properties"][section]["properties"][key]
 }
 
-fn laid_over(default: &Value, user: &Value) -> Value {
-    match (default, user) {
-        // A map that is empty by default (names to values) is the user's as it is.
-        (Value::Object(base), Value::Object(given)) if base.is_empty() => {
-            Value::Object(given.clone())
-        }
-        (Value::Object(base), Value::Object(given)) => Value::Object(
-            base.iter()
-                .map(|(key, value)| {
-                    let next = given
-                        .get(key)
-                        .map_or_else(|| value.clone(), |theirs| laid_over(value, theirs));
-                    (key.clone(), next)
+fn fits(schema: &Value, value: &Value) -> bool {
+    schema::read(schema, Some(value)).is_ok()
+}
+
+/// The settings that the app reads from what is in its file. A section that cannot be read is set to its defaults,
+/// keeping the choices in it that are stricter than the default; a value that cannot be read on its own is repaired or
+/// left out where the app does so.
+pub fn read_stored(raw: Option<&Value>) -> Value {
+    let Some(Value::Object(record)) = raw else {
+        return defaults();
+    };
+    let mut record = record.clone();
+    recover_endpoint(&mut record);
+    recover_items(&mut record, "ai", "customBees");
+    recover_items(&mut record, "tools", "downloadRules");
+    recover_accent(&mut record);
+    let sections = SCHEMA["properties"].as_object().expect("the sections");
+    let read = sections.iter().map(|(name, schema)| {
+        let written = record.get(name);
+        let section = schema::read(schema, written)
+            .ok()
+            .flatten()
+            .filter(|section| refined(name, section))
+            .unwrap_or_else(|| with_restrictions(name, written));
+        (name.clone(), section)
+    });
+    Value::Object(read.collect())
+}
+
+/// The checks of the schema that JSON Schema cannot say (`.refine`).
+fn refined(section: &str, value: &Value) -> bool {
+    match section {
+        "hotkeys" => value.as_object().is_some_and(|keys| {
+            keys.values()
+                .all(|key| key.as_str().and_then(Accelerator::parse).is_some())
+        }),
+        "ai" => {
+            let providers = value["llmProviders"].as_array();
+            let mut ids = HashSet::new();
+            value["openAiEndpoint"]
+                .as_str()
+                .is_some_and(usable_endpoint)
+                && providers.into_iter().flatten().all(|provider| {
+                    let id = provider["id"].as_str().unwrap_or_default();
+                    let url = provider["baseUrl"].as_str().unwrap_or_default();
+                    id != "azure" && ids.insert(id) && safe_base_url(url).is_some()
                 })
-                .collect(),
-        ),
-        (Value::Null, theirs) => theirs.clone(),
-        (ours, theirs) if same_kind(ours, theirs) => theirs.clone(),
-        (ours, _) => ours.clone(),
+        }
+        _ => true,
     }
 }
 
-/// The settings with what the user's file (if it could be read) says.
-pub fn merged(user: Option<&Value>) -> Value {
-    user.map_or_else(defaults, |file| laid_over(&DEFAULTS, file))
+/// An address that a key may be sent to (`safeBaseUrl`): https, or http on this PC, with no user, query or fragment.
+fn safe_base_url(value: &str) -> Option<url::Url> {
+    let url = url::Url::parse(js_trim(value)).ok()?;
+    let named = |part: Option<&str>| part.is_some_and(|text| !text.is_empty());
+    if !url.username().is_empty()
+        || named(url.password())
+        || named(url.query())
+        || named(url.fragment())
+    {
+        return None;
+    }
+    let on_this_pc = url.host_str().is_some_and(|host| {
+        let octets: Vec<&str> = host.split('.').collect();
+        host == "localhost"
+            || host == "[::1]"
+            || (octets.len() == 4
+                && octets[0] == "127"
+                && octets.iter().all(|part| part.parse::<u8>().is_ok()))
+    });
+    (url.scheme() == "https" || (url.scheme() == "http" && on_this_pc)).then_some(url)
+}
+
+fn usable_endpoint(value: &str) -> bool {
+    value.is_empty() || safe_base_url(value).is_some_and(|url| url.scheme() == "https")
+}
+
+/// An Azure endpoint that is not taken any more is emptied, instead of the whole AI section being reset for it.
+fn recover_endpoint(record: &mut Map<String, Value>) {
+    let Some(endpoint) = record
+        .get_mut("ai")
+        .and_then(|ai| ai.get_mut("openAiEndpoint"))
+    else {
+        return;
+    };
+    let schema = field("ai", "openAiEndpoint");
+    let unusable = endpoint.is_string()
+        && !schema::read(schema, Some(endpoint))
+            .is_ok_and(|read| read.is_some_and(|e| e.as_str().is_some_and(usable_endpoint)));
+    if unusable {
+        *endpoint = json!("");
+    }
+}
+
+/// Lists that are read item by item: one that is not well formed is dropped, and the section keeps the rest.
+fn recover_items(record: &mut Map<String, Value>, section: &str, key: &str) {
+    let Some(list) = record.get_mut(section).and_then(|s| s.get_mut(key)) else {
+        return;
+    };
+    let each = &field(section, key)["items"];
+    match list {
+        Value::Array(items) => items.retain(|item| fits(each, item)),
+        other if key == "customBees" => *other = json!([]),
+        _ => {}
+    }
+}
+
+/// `#rrggbb` from a colour of three or six hex digits, with or without `#` (`normalizeHex`).
+fn normalize_hex(text: &str) -> Option<String> {
+    let text = js_trim(text);
+    let digits = text.strip_prefix('#').unwrap_or(text).to_ascii_lowercase();
+    if !matches!(digits.len(), 3 | 6) || !digits.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let full = if digits.len() == 3 {
+        digits.chars().flat_map(|c| [c, c]).collect()
+    } else {
+        digits
+    };
+    Some(format!("#{full}"))
+}
+
+/// A colour of the accent that cannot be read is dropped (or repaired), not worth losing the other general settings for.
+fn recover_accent(record: &mut Map<String, Value>) {
+    let Some(Value::Object(general)) = record.get_mut("general") else {
+        return;
+    };
+    let accent = general.remove("accent");
+    let custom = general.remove("accentCustom");
+    if let Some(accent) = accent
+        && fits(field("general", "accent"), &accent)
+    {
+        general.insert("accent".into(), accent);
+    }
+    if let Some(colour) = custom
+        .as_ref()
+        .and_then(Value::as_str)
+        .and_then(normalize_hex)
+    {
+        general.insert("accentCustom".into(), json!(colour));
+    }
+}
+
+/// The section's defaults with what was written in it that is stricter and can be read on its own: one bad value must
+/// not open what the user had closed (`keptRestrictions`).
+fn with_restrictions(section: &str, written: Option<&Value>) -> Value {
+    let mut kept = DEFAULTS[section].clone();
+    let Some(written) = written.and_then(Value::as_object) else {
+        return kept;
+    };
+    let read = |key: &str| {
+        let value = written.get(key)?;
+        schema::read(field(section, key), Some(value))
+            .ok()
+            .flatten()
+    };
+    let stricter: &[(&str, Value)] = match section {
+        "voice" => &[("microphoneAllowed", json!(false))],
+        "dictation" => &[("enabled", json!(false))],
+        "capture" => &[("autoSave", json!(false))],
+        "privacy" => &[("saveHistory", json!(false))],
+        "ai" => &[
+            ("localOnly", json!(true)),
+            ("guardianReviewRequired", json!(true)),
+        ],
+        "guardian" => &[
+            ("readOnly", json!(true)),
+            ("hideSecrets", json!(true)),
+            ("coverInCaptures", json!(true)),
+            ("autonomy", json!("suggest")),
+            ("screenAccess", json!("deny")),
+            ("clipboardAccess", json!("deny")),
+            ("fileAccess", json!("deny")),
+            ("diagnosticsAccess", json!("deny")),
+        ],
+        _ => &[],
+    };
+    for (key, value) in stricter {
+        if written.get(*key) == Some(value) {
+            kept[*key] = value.clone();
+        }
+    }
+    if section == "ai" {
+        if let Some(limit) = read("monthlyLimitUsd").filter(Value::is_number) {
+            kept["monthlyLimitUsd"] = limit;
+        }
+        if let Some(review) = read("guardianReview").filter(|review| review != "off") {
+            kept["guardianReview"] = review;
+        }
+        for cap in ["agentMaxSteps", "agentMaxMinutes"] {
+            let lower = |set: &Value| set.as_f64() < DEFAULTS["ai"][cap].as_f64();
+            if let Some(set) = read(cap).filter(lower) {
+                kept[cap] = set;
+            }
+        }
+    }
+    if section == "guardian" {
+        let rules = field("guardian", "appRules");
+        let limit = rules["maxItems"].as_u64().unwrap_or_default() as usize;
+        let written = written.get("appRules").and_then(Value::as_array);
+        let kept_rules: Vec<Value> = written
+            .into_iter()
+            .flatten()
+            .filter_map(|rule| schema::read(&rules["items"], Some(rule)).ok().flatten())
+            .filter(|rule| rule["access"] != "allow")
+            .take(limit)
+            .collect();
+        kept["appRules"] = Value::Array(kept_rules);
+    }
+    kept
 }
 
 /// What the window of `role` is given: the settings window all of it, every other window the fields that its page reads.

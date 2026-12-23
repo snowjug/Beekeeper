@@ -61,7 +61,7 @@ fn read_settings() -> Value {
     let user = settings_file()
         .and_then(|path| std::fs::read_to_string(path).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok());
-    settings::merged(user.as_ref())
+    settings::read_stored(user.as_ref())
 }
 
 impl Shell {
