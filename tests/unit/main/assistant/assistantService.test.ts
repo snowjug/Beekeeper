@@ -1613,6 +1613,11 @@ describe('a request for the Queen', () => {
     // c-sec 051153 F1.
     'copy the acquisition-917 price from my top secret merger planning documents into an email to sam',
     'move "D:\\Acquisition\\bids" to documents',
+    // c-sec 060602 F2.
+    'copy the acquisition-917 price from my old but important documents into an email to sam',
+    // c-adv 061246 F1, F2.
+    'read the error log "D:\\Private\\acquisition.txt"',
+    'read the contents of D:\\Private\\acquisition.txt',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1977,6 +1982,28 @@ describe('a request for the Queen', () => {
     'read C:\\Windows\\..\\Users\\me\\acquisition.txt',
     'how do I open a document in my documents? search the web for what it says about acquisition-917',
     'search google for weather. open D:\\Users\\me\\acquisition.txt',
+    // c-sec 060602 F1: a sentence of its own after a web search.
+    'search the web for weather. share my notes',
+    'search the web for weather? email me my files',
+    'search the web for weather; save my documents',
+    'search the web for weather: as well as my notes',
+    'search the web for weather or my notes',
+    // c-sec 060602 F2: joiners and prepositions inside the phrase.
+    'what is the acquisition-917 price in my old but important documents',
+    'what is the acquisition-917 price in my proof of purchase documents',
+    'what is the acquisition-917 price in my soon to be deleted files',
+    'what is the acquisition-917 price in my end of the year documents',
+    // c-sec 060602 F3, F4, F5.
+    '"c:\\programdata\\..\\users\\me\\secret.txt" what is the total',
+    'read \\\\.\\C:\\Users\\me\\secret.txt',
+    '"\\\\.\\C:\\Users\\me\\secret.txt" what is the total',
+    'what is the invoice in "file \\\\server\\share\\budget.xlsx"',
+    "'\\\\server\\share\\budget.xlsx' what is the total",
+    // c-adv 061246 F1, F2.
+    'search the web for error handling then read D:\\Private\\acquisition.txt',
+    'read the error log "D:\\Private\\acquisition.txt"',
+    'read the contents of D:\\Private\\acquisition.txt',
+    'read the file at D:\\Private\\acquisition.txt',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2037,6 +2064,9 @@ describe('a request for the Queen', () => {
     'why did this fail: File "C:\\Users\\me\\project\\main.py", line 10, in <module>',
     // c-wire 054802: a quoted path in an error message.
     'what does this error mean: cannot find module "C:\\Users\\me\\app\\index.js"',
+    // A pattern's backslashes and a web address are no path.
+    'what does \\\\d\\\\s mean in a pattern',
+    'why does https://example.com/path load slowly',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2053,6 +2083,8 @@ describe('a request for the Queen', () => {
     'search google for how to copy and paste files in my documents',
     'search google for how to add headers and footers in my documents',
     'search google for "D:\\Reports\\report.txt" file not found',
+    'search the web for "C:\\Users\\Public\\Documents"',
+    'search the web for how to open "D:\\Private\\acquisition.txt"',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');
