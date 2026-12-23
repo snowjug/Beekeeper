@@ -1,8 +1,9 @@
 /**
  * The workflows of Settings, on the built application: a workflow comes from a file and goes to one (LE-12), runs with a value (LE-13), is kept in the history of the runs (LE-14), is put back (LE-15)
- * and deleted (UX-13); it can be asked for by a voice command of the user's own (LE-06) and is offered at its time (LE-07). The windows of Windows that the application opens (the confirmation, Save as
- * and Open) are answered from the main process, for a test cannot press them, and the notice of an offer is taken there as well. The only step of the workflow writes a note, which changes nothing of the
- * PC, and the note is read from the user-data folder of the test.
+ * and deleted (UX-13); it can be asked for by a voice command of the user's own (LE-06) and is offered at its time (LE-07); a task that went well is kept as one (LE-03) and one is worked out again by
+ * the model (LE-04), and a step that keeps not working is pointed out (LE-16). The windows of Windows that the application opens (the confirmation, Save as and Open) are answered from the main
+ * process, for a test cannot press them, and the notice of an offer is taken there as well. The model is a server of the test on this PC. The steps write notes, which change nothing of the PC, and the
+ * notes are read from the user-data folder of the test; the app that one step opens is not installed.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -12,6 +13,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { ElectronApplication } from '@playwright/test';
 import { expect, launchApp, openAssistant, pageFor, test, type Launched } from './fixtures';
+import { startModel } from './model';
 
 const SETTINGS = { workflows: { enabled: true, history: true, offers: true } };
 
@@ -67,21 +69,28 @@ const notes = (launched: Launched): string => {
   return existsSync(file) ? readFileSync(file, 'utf8') : '';
 };
 
-/** Guardian asks about each step that changes something (its default level): the question is a card in the bar, which a run brings up. */
+/**
+ * Guardian asks about each step that changes something (its default level): the question is a card in the bar, which a run brings up. An answered card leaves
+ * the bar with an animation, so the answer is given to the one question that is there, and the next is looked for once that card is gone.
+ */
 async function allowStep(app: ElectronApplication): Promise<void> {
   const bar = await pageFor(app, 'assistant');
-  await bar.getByRole('button', { name: 'Allow', exact: true }).click();
+  const allow = bar.getByRole('button', { name: 'Allow', exact: true });
+  await expect(allow).toHaveCount(1);
+  const asked = await allow.elementHandle();
+  await asked?.click();
+  await asked?.waitForElementState('hidden');
 }
 
 /** A user-data folder in which the workflow is kept already, as one that the user wrote, and not as one that came from a file (which is never offered). */
-function keptAlready(): string {
+function keptAlready(workflow: object = WORKFLOW, settings: object = {}): string {
   const userData = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-workflows-'));
   mkdirSync(join(userData, 'workflows'), { recursive: true });
   const record = {
     id: 'wf-000001',
     createdAt: Date.now(),
     updatedAt: Date.now(),
-    workflow: { ...WORKFLOW, source: 'written' },
+    workflow: { ...workflow, source: 'written' },
   };
   writeFileSync(
     join(userData, 'workflows', 'workflows.json'),
@@ -93,10 +102,23 @@ function keptAlready(): string {
       onboarding: { completed: true },
       voice: { ttsEnabled: false, earcons: false },
       ...SETTINGS,
+      ...settings,
     }),
   );
   return userData;
 }
+
+/** The settings of a model on this PC that plans and takes tasks. */
+const tasks = (url: string) => ({
+  ai: {
+    agentEnabled: true,
+    llmProviders: [{ id: 'e2e', label: 'E2E model', baseUrl: url, model: 'e2e-model' }],
+  },
+});
+
+/** How often the words stand in the notes. */
+const noted = (launched: Launched, words: string): number =>
+  notes(launched).split(words).length - 1;
 
 test.describe('workflows', () => {
   test('a workflow comes from a file and goes to one, runs with a value, is kept in the history, is put back and is deleted', async () => {
@@ -316,6 +338,88 @@ test.describe('workflows', () => {
           return inner && outer ? inner.x + inner.width - (outer.x + outer.width) : 1;
         })
         .toBeLessThanOrEqual(0);
+    } finally {
+      await launched.close();
+      rmSync(userData, { recursive: true, force: true });
+    }
+  });
+
+  test('a task that went well is kept as a workflow from its card, and runs (LE-03)', async () => {
+    const model = await startModel(({ messages }) =>
+      messages.some((message) => message.role === 'tool')
+        ? 'Kept.'
+        : { tool: 'add_note', args: { text: 'water the plants' } },
+    );
+    const launched = await launchApp({ settings: { ...SETTINGS, ...tasks(model.url) } });
+    try {
+      await answerWindows(launched.app);
+      const bar = await openAssistant(launched.app);
+      const input = bar.getByRole('textbox', { name: 'Ask Beekeeper' });
+      // A request that starts with something to do is a task, which the model takes.
+      await input.fill('check on the plants and then tell me how it went');
+      await input.press('Enter');
+      await allowStep(launched.app);
+      await bar.getByRole('button', { name: 'Keep as a workflow' }).click();
+      const page = await openWorkflows(launched.app);
+      const run = page.getByRole('button', { name: /^Run: / });
+      await expect(run).toHaveCount(1);
+      await run.click();
+      await allowStep(launched.app);
+      await expect.poll(() => noted(launched, 'water the plants')).toBe(2);
+    } finally {
+      await launched.close();
+      model.close();
+    }
+  });
+
+  test('Work it out hands a kept workflow to the model as a task, which works out its steps again (LE-04)', async () => {
+    const model = await startModel(({ messages }) =>
+      messages.some((message) => message.role === 'tool')
+        ? 'Done again.'
+        : { tool: 'add_note', args: { text: 'worked out for Maya' } },
+    );
+    const userData = keptAlready(WORKFLOW, tasks(model.url));
+    const launched = await launchApp({ userData });
+    try {
+      await answerWindows(launched.app);
+      const page = await openWorkflows(launched.app);
+      await page.getByRole('button', { name: 'Work it out: E2E note' }).click();
+      await allowStep(launched.app);
+      await expect.poll(() => notes(launched)).toContain('worked out for Maya');
+      expect(model.asked[0]).toContain('E2E note');
+    } finally {
+      await launched.close();
+      model.close();
+      rmSync(userData, { recursive: true, force: true });
+    }
+  });
+
+  test('a step that keeps not working is pointed out on the row of its workflow and when it is edited (LE-16)', async () => {
+    const userData = keptAlready({
+      ...WORKFLOW,
+      params: [],
+      steps: [
+        { id: 'note', tool: 'add_note', args: { text: 'before the app' }, maxRisk: 'low' },
+        { id: 'open', tool: 'open_app', args: { name: 'zzqxvmissing' }, maxRisk: 'low' },
+      ],
+    });
+    const launched = await launchApp({ userData });
+    try {
+      await answerWindows(launched.app);
+      const page = await openWorkflows(launched.app);
+      const runs = page.getByRole('list', { name: 'Runs of your workflows' });
+      for (const round of [1, 2]) {
+        await page.getByRole('button', { name: 'Run: E2E note' }).click();
+        await allowStep(launched.app);
+        await expect.poll(() => noted(launched, 'before the app')).toBe(round);
+        await allowStep(launched.app);
+        await expect(runs.getByText(/1 of 2 steps done/)).toHaveCount(round);
+      }
+      await expect(page.getByText('Step 2 did not work in its last 2 runs.')).toBeVisible();
+      await page.getByRole('button', { name: 'Edit: E2E note' }).click();
+      await expect(
+        page.getByText('Step 2 did not work in its last 2 runs. Change it, or remove it.'),
+      ).toBeVisible();
     } finally {
       await launched.close();
       rmSync(userData, { recursive: true, force: true });
