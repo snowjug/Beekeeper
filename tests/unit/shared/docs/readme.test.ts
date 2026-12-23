@@ -69,6 +69,17 @@ describe('the README, which says that everything above The Hive ships in the dow
   });
 });
 
+// c-docs 010204 F2: LE-03 said that nothing is learned by watching you, while the recorder of LE-01 and LE-02 makes a workflow of what you do.
+describe('what the roadmap says of learning by watching (LE-03)', () => {
+  it('does not deny it while the recorder is built, and says what the recorder keeps and what it does not', () => {
+    const row = ROADMAP.split('\n').find((one) => one.startsWith('| LE-03 ')) ?? '';
+    expect(statusOf('LE-02')).not.toBe('\u{1f51c}');
+    expect(row).not.toMatch(/nothing is learned by watching/i);
+    expect(row).toContain('**Record what you do…**');
+    expect(row).toContain('no clicks or typing');
+  });
+});
+
 // c-docs 060822 F1 [P0]: the README and the roadmap promised that no secret could be in a log, and a password made of plain words, with nothing that names it, is kept as it is typed.
 describe('what the notices say that a log can hold', () => {
   const PRIVACY = read('PRIVACY.md');
