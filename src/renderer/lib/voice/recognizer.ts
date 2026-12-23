@@ -82,7 +82,9 @@ export class RecognitionSession {
   private queue: Array<[Float32Array, number]> = [];
   private queuedSeconds = 0;
   private readonly ready: Promise<void>;
-  private waiter: (() => void) | null = null;
+  /** Chunks of audio that the recognizer has not answered yet: each is answered once (a "result" at a pause, else a "partialresult"), and the end of the words once more. */
+  private unanswered = 0;
+  private onAnswer: ((last: boolean) => void) | null = null;
   private closed = false;
 
   constructor(
@@ -99,22 +101,27 @@ export class RecognitionSession {
         const recognizer = new model.KaldiRecognizer(sampleRate, grammar);
         recognizer.on('result', (message) => {
           if (message.event !== 'result') return;
+          const last = this.answered();
           const text = message.result.text.trim();
           if (text) this.finished.push(text);
           this.partial = '';
           this.emit();
-          this.waiter?.();
+          this.onAnswer?.(last);
         });
         recognizer.on('partialresult', (message) => {
           if (message.event !== 'partialresult') return;
+          this.answered();
           this.partial = message.result.partial.trim();
           this.emit();
+          this.onAnswer?.(false);
         });
         recognizer.on('error', (message) => {
-          if (message.event === 'error') this.handlers.onError(message.error);
+          if (message.event !== 'error') return;
+          this.answered();
+          this.handlers.onError(message.error);
         });
         this.recognizer = recognizer;
-        for (const [samples, rate] of this.queue) recognizer.acceptWaveformFloat(samples, rate);
+        for (const [samples, rate] of this.queue) this.accept(recognizer, samples, rate);
         this.queue = [];
       })
       .catch((error: unknown) => {
@@ -132,27 +139,31 @@ export class RecognitionSession {
   feed(samples: Float32Array, sampleRate: number): void {
     if (this.closed) return;
     if (this.recognizer) {
-      this.recognizer.acceptWaveformFloat(samples, sampleRate);
+      this.accept(this.recognizer, samples, sampleRate);
       return;
     }
     this.queuedSeconds += samples.length / sampleRate;
     if (this.queuedSeconds <= MAX_QUEUED_SECONDS) this.queue.push([samples, sampleRate]);
   }
 
-  /** Flushes the recognizer and returns the final text of the utterance. */
+  /**
+   * Flushes the recognizer and returns the final text of the utterance. It waits for the answer to that, not for a pause of the audio that still waits (a slow machine, or words said while the
+   * model loaded), and gives up `timeoutMs` after the last answer.
+   */
   async finish(timeoutMs = 3000): Promise<string> {
     await this.ready;
     const recognizer = this.recognizer;
     if (!recognizer || this.closed) return this.finalText();
     await new Promise<void>((resolve) => {
-      const timer = window.setTimeout(resolve, timeoutMs);
-      this.waiter = () => {
+      let timer = window.setTimeout(resolve, timeoutMs);
+      this.onAnswer = (last) => {
         window.clearTimeout(timer);
-        resolve();
+        if (last) resolve();
+        else timer = window.setTimeout(resolve, timeoutMs);
       };
       recognizer.retrieveFinalResult();
     });
-    this.waiter = null;
+    this.onAnswer = null;
     return this.finalText();
   }
 
@@ -166,6 +177,18 @@ export class RecognitionSession {
       // The worker may already be gone when the model was released.
     }
     this.recognizer = null;
+  }
+
+  private accept(recognizer: KaldiRecognizer, samples: Float32Array, sampleRate: number): void {
+    this.unanswered += 1;
+    recognizer.acceptWaveformFloat(samples, sampleRate);
+  }
+
+  /** Counts an answer, and says whether it was the one to the end of the words: every chunk was answered before it. */
+  private answered(): boolean {
+    const last = this.unanswered === 0;
+    this.unanswered = Math.max(0, this.unanswered - 1);
+    return last;
   }
 
   private finalText(): string {

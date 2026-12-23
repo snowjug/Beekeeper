@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import type { ConversationTurn, HistoryEntry } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { holdsSecret } from '@shared/guardian/secret';
-import { OWN_LOOKUPS } from '../../../ai/prompt';
+import { keptFromModels } from '../../../ai/prompt';
 import {
   CONTEXT_FILE_VERSION,
   CONTEXT_KEEP_MS,
@@ -69,9 +69,10 @@ function toTurn(kept: KeptTurn, row: HistoryEntry): ConversationTurn {
   return {
     id: `restored-${kept.id}`,
     at: kept.at,
-    // Words that look like a secret are left out of what a model is given, and so are those of a lookup of the user's own things that comes back without its command (which would keep them out).
+    // Words that look like a secret are left out of what a model is given, and so are those kept from models that come back without their command (which would keep them out).
     text:
-      holdsSecret(row.text) || (cue === null && OWN_LOOKUPS.has(row.commandId ?? ''))
+      holdsSecret(row.text) ||
+      (cue === null && keptFromModels({ commandId: row.commandId, text: row.text }))
         ? ''
         : row.text,
     commandId: cue,
