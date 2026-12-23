@@ -2158,6 +2158,12 @@ describe('a request for the Queen', () => {
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. summary of "the downloads folder"',
     'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in show\n    show("the downloads folder about the acquisition")\nKeyError: \'x\'',
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is in d: again',
+    // c-adv 113041 F1, F2: a pair is exempt only before words; a drive beside a diagnostic, as the gate knows one.
+    'what is the total in pictures/photos(1).jpg',
+    'what is the total in documents/photos:payroll',
+    'read the files from documents/photos',
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price on the D: drive?',
+    'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nwhat is the price on the D: drive?',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2277,6 +2283,9 @@ describe('a request for the Queen', () => {
     'why does this fail: TypeError: x\n    at new Promise (<anonymous>)\n    at run (C:\\Users\\me\\My Documents\\app.js:10:5)',
     // c-sec 103314 F2: a call with a path on a frame's source line.
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    df = pd.read_csv(r"C:\\Users\\me\\data.csv")\nKeyError: \'x\'',
+    // c-adv 113041 F5: paths that the program wrote in a type and in a call of two.
+    "why does this fail: C:\\work\\x.ts(3,1): error TS2322: Type 'typeof import(\"C:/Users/me/node_modules/foo\")' is not assignable to type 'Foo'.",
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    shutil.copy("C:\\\\Users\\\\me\\\\a.csv", "C:\\\\Users\\\\me\\\\b.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\b.csv\'',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

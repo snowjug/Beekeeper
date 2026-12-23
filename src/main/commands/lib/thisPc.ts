@@ -431,8 +431,8 @@ const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(
 const PROFILE = String.raw`(?:documents|downloads|desktop|pictures|videos|music|onedrive(?:\s*-\s*[^\\/:*?"<>|]{1,64}?)?)`;
 /** The variables of the folders of Windows and of programs, which hold nothing of the user's. */
 const SYSTEM_VARIABLES = String.raw`%(?:programfiles(?:\(x86\))?|programw6432|commonprogramfiles(?:\(x86\))?|programdata|allusersprofile|windir|systemroot)%`;
-/** Kinds of files and of devices said in a pair ("music/videos", "desktop/mobile apps"), which are no folder of the user's, unless a file or a deeper folder follows. */
-const SAID_PAIRS = String.raw`(?:(?:music|videos|pictures)\/(?:videos|movies|music|pictures|photos|images|audio|podcasts)|documents\/(?:pdfs?|spreadsheets?|images|photos)|desktop\/(?:mobile|web|laptop|server|tablet|phone|client))(?![\w-]|\.\w|[\\/])`;
+/** Kinds of files and of devices said in a pair ("music/videos", "desktop/mobile apps"), which are no folder of the user's when only words go on after them. */
+const SAID_PAIRS = String.raw`(?:(?:music|videos|pictures)\/(?:videos|movies|music|pictures|photos|images|audio|podcasts)|documents\/(?:pdfs?|spreadsheets?|images|photos)|desktop\/(?:mobile|web|laptop|server|tablet|phone|client))(?=[?!.,;"')]*(?:\s|$))`;
 /** A path from where one is or from the root, with no drive, "/" as "\": ".\notes.txt", "../…", "\documents\…", "documents/taxes". */
 const RELATIVE_PATH = String.raw`(?:\.{1,2}[\\/](?=[^\s\\/])|[\\/]${PROFILE}[\\/]|(?!${SAID_PAIRS})${PROFILE}(?:\\(?=[^\s\\])|\/(?=[^\s\\/])))`;
 /** Words that open or read what is named after them. */
@@ -520,7 +520,9 @@ const ASKS_IN_MESSAGE =
  */
 const OWN_LINES = new RegExp(
   [
-    String.raw`\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*'))?)?`,
+    String.raw`\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*)?)?`,
+    // TypeScript's type of a module, by its path.
+    String.raw`\bimport\(\s*"[^"]*"\s*\)`,
     String.raw`\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)`,
     String.raw`\bcategoryinfo\s*:\s*\w+:\s*\([a-z]:[\\/][^()]*?:\w+\)`,
     String.raw`\[[a-z]:[\\/][^\][]*?\.\w{0,4}proj\]`,
@@ -584,10 +586,13 @@ const withoutOwn = (text: string, records: RegExp): string =>
 function saysMoreThanOutput(message: string): boolean {
   const beside = withoutOwn(withoutOwn(message, OWN_LINES), DIAGNOSTIC_SPANS);
   const unquoted = beside.replace(QUOTED_IN_MESSAGE, ' ');
+  const said = unquoted.replace(CODE_IN, ' ');
   return (
     MY_PATHS.test(beside) ||
     ASKS_IN_MESSAGE.test(unquoted) ||
-    THEIRS_BESIDE.test(unquoted.replace(CODE_IN, ' ')) ||
+    THEIRS_BESIDE.test(said) ||
+    // A folder or a drive of theirs as the gate knows one ("on the d: drive").
+    MY_PLACE.test(said) ||
     MY_THING.test(unquoted) ||
     // What is quoted is said too, a path aside: 'summary of "the downloads folder"'.
     [...message.matchAll(QUOTED_IN_MESSAGE)].some(
