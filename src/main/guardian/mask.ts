@@ -641,11 +641,10 @@ export function linesOfWrappedValues(
 export function hidePicture(text: string): string {
   const lines = text.split('\n');
   const wrapped = linesOfWrappedValues(lines);
-  return hideJoined(
-    wrapped.size === 0
-      ? text
-      : lines.map((line, at) => (wrapped.has(at) ? '[hidden]' : line)).join('\n'),
-  );
+  if (wrapped.size === 0) return hideJoined(text);
+  // What is found in the text as it was stays hidden: without its first lines, the rest of a key that the screen cut off is no longer told for one.
+  const told = hideSensitive(text, { keepLines: true }).text.split('\n');
+  return hideJoined(told.map((line, at) => (wrapped.has(at) ? '[hidden]' : line)).join('\n'));
 }
 
 /** What was hidden, for the audit log: how many of what, and nothing of the values. */

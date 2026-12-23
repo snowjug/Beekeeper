@@ -92,6 +92,18 @@ describe('the places of a picture that are covered', () => {
     expect([...new Set(dialog.map((box) => box.y))]).toEqual([96]);
   });
 
+  // c-adv 020100 F5: a hanging indent puts the rest of a value under the value, not at the left edge of its line.
+  it('covers the rest of a key that is wrapped under the value', () => {
+    const key = `ghp_${'A1'.repeat(18)}`;
+    const reading = readingOf(
+      wordAt('token:', 100, 100),
+      wordAt(key.slice(0, 20), 200, 100),
+      wordAt(key.slice(20), 200, 120),
+    );
+
+    expect([...new Set(secretBoxes(reading).map((box) => box.y))]).toEqual([96, 116]);
+  });
+
   it('are kept inside the picture', () => {
     const [box] = secretBoxes(readingOf(wordAt('4111111111111111', 1250, 714, 60, 16)));
 

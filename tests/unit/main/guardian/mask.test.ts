@@ -1,5 +1,11 @@
 import { describe, expect, it } from 'vitest';
-import { describeHidden, hideSensitive, linesOfWrappedValues } from '@main/guardian/mask';
+import {
+  describeHidden,
+  hideJoined,
+  hidePicture,
+  hideSensitive,
+  linesOfWrappedValues,
+} from '@main/guardian/mask';
 import { looksSecret } from '@shared/looksSecret';
 
 // The lines of a key are made here and not written out, so that no secret-like literal is committed.
@@ -759,6 +765,17 @@ describe('hideSensitive: a name and its value on two lines, as JSON may be writt
     'Forgot your password:\nClick the link we send you.',
   ])('leaves %j as it is', (text) => {
     expect(hideSensitive(text).text).toBe(text);
+  });
+});
+
+describe('hidePicture', () => {
+  // c-adv 020100 F3: hiding the first lines of a key that the screen cut off took away what tells that the rest of it is one.
+  it('keeps the body of a private key that the screen cut off hidden', () => {
+    const body = 'AbCd1234'.repeat(8);
+    const text = [begin('PRIVATE KEY'), ...Array<string>(12).fill(body)].join('\n');
+
+    expect(hideJoined(text)).not.toContain(body);
+    expect(hideSensitive(hidePicture(text)).text).not.toContain(body);
   });
 });
 

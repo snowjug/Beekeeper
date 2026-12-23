@@ -50,17 +50,18 @@ function secretWords(reading: ScreenReading): ScreenWord[] {
   const hidden = hideSensitive(texts.join('\n'), { keepLines: true }).text.split('\n');
   const over = linesOfSplitValues(texts);
   const wrapped = linesOfWrappedValues(texts, (at) =>
-    beginsAtTheLeft(lines[at - 1] ?? [], lines[at] ?? []),
+    mayContinue(lines[at - 1] ?? [], lines[at] ?? []),
   );
   return lines.flatMap((line, at) =>
     over.has(at) || wrapped.has(at) || hidden[at] !== texts[at] ? line : [],
   );
 }
 
-/** Whether a line may be the rest of the one above it that the window wrapped: it begins no further right than that one. */
-function beginsAtTheLeft(above: readonly ScreenWord[], below: readonly ScreenWord[]): boolean {
-  const [start, next] = [above[0], below[0]];
-  return start !== undefined && next !== undefined && next.x <= start.x + start.height;
+/** Whether a line may be the rest of the one above it that the window wrapped: it begins no further right than that one, or under the value that was broken (a hanging indent). */
+function mayContinue(above: readonly ScreenWord[], below: readonly ScreenWord[]): boolean {
+  const [start, value, next] = [above[0], above[above.length - 1], below[0]];
+  if (start === undefined || value === undefined || next === undefined) return false;
+  return next.x <= start.x + start.height || Math.abs(next.x - value.x) <= value.height;
 }
 
 export function secretBoxes(reading: ScreenReading): Box[] {
