@@ -3670,8 +3670,8 @@ cloud model is optional (step 7): it needs a key of any OpenAI-compatible servic
 3. Switch **Use this model** on and press **Test connection**: it reads "Connected" with a time in milliseconds.
 4. Quit Ollama from its tray icon and press **Test connection** again: it reads "Connection failed" with a sentence
    that names Ollama and no key or server text. Start Ollama again.
-5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card titled
-   "Answer - llama3.2". Ask something long ("write a long story") and press Esc while it streams: it stops.
+5. Open the assistant bar (Ctrl+Shift+Space) and ask "why is the sky blue". The answer streams in a card with
+   "llama3.2" under it. Ask something long ("write a long story") and press Esc while it streams: it stops.
 6. On the Ollama card write `http://example.com/v1` in **Address**: the field refuses it and says to use https, or http
    for a server on this PC, and the saved address does not change. Write `http://127.0.0.1:11434/v1`: it is accepted, the
    pill stays "On this PC" and **Test connection** reads "Connected" again.
@@ -3709,11 +3709,11 @@ sees pictures (`ollama pull llava`) is only needed for AI-06.
    for** to "Careful thinking". Switch both on. Two groups appear below Language models: **Choosing a model** and
    **Spending and usage** (with no model added they are not there, unless something that they hold was set or counted:
    step 7).
-2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card is
-   titled "Answer - llama3.2:1b".
-3. Choose "Careful thinking" for **Answers** and ask again: "Answer - llama3.2:3b". Choose "Quick answers" again.
-4. Set **Favourite for quick answers** to "Careful" and ask: "Answer - llama3.2:3b". Set it back to "Choose for me" and
-   ask: "Answer - llama3.2:1b".
+2. In **Choosing a model**, **Answers** reads "Quick answers". Ask in the bar "why is the sky blue": the card says
+   "llama3.2:1b" under the answer (a screen reader calls it "Answer - llama3.2:1b").
+3. Choose "Careful thinking" for **Answers** and ask again: "llama3.2:3b". Choose "Quick answers" again.
+4. Set **Favourite for quick answers** to "Careful" and ask: "llama3.2:3b". Set it back to "Choose for me" and
+   ask: "llama3.2:1b".
 5. Switch **Keep questions on this PC** on: answers keep coming (both models are on this PC). Switch both models off:
    an amber note under the switch says that no model on this PC is switched on. Switch the models on and the switch off.
 6. Switch **Use Azure OpenAI** on without an endpoint: the favourites list "Azure OpenAI" too, but it is never asked
@@ -3755,7 +3755,7 @@ Continue with the two models of AI-04 (neither is marked "Can see pictures").
    pictures), and nothing is sent to any model.
 2. Add an Ollama model named "Eyes" with **Model** `llava`, tick **Can see pictures** and switch it on. Circle something
    again and press **Ask about this**: an answer about the picture streams in. Ask a text question in the bar: it is
-   still answered by "Quick" (the card reads "Answer - llama3.2:1b"), not by "Eyes".
+   still answered by "Quick" (the card says "llama3.2:1b"), not by "Eyes".
 3. An answer that runs out of room says so. Set the model's answer limit very low (a few tokens, where the model has
    one), circle something and press **Ask about this**: what the model got as far as is shown, and under it a line
    reads "The answer was cut off: the model ran out of room." Ask again with the limit raised: the line is gone.
@@ -3768,7 +3768,7 @@ three separate settings: changing one never changes another.
 Continue with "Quick" and "Careful" from AI-04, both switched on and **Answers** on "Quick answers".
 
 1. Change the **Address** of "Quick" to `http://localhost:11999/v1` (nothing listens there).
-2. Ask "why is the sky blue": the card is titled "Answer - llama3.2:3b" and a small line on it reads "Switched from Quick
+2. Ask "why is the sky blue": the card says "llama3.2:3b" under the answer and a small line on it reads "Switched from Quick
    to Careful: it could not be reached." The answer is complete.
 3. Press **Test connection** on "Quick": "Connection failed" and a sentence naming Quick (the test never falls back).
 4. Switch "Careful" off and ask again: the card reads "I could not reach Quick. Make sure it is running on this PC, and

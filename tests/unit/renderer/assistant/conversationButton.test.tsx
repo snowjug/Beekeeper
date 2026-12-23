@@ -108,6 +108,9 @@ describe('the conversation button of the bar', () => {
     expect(screen.getAllByRole('button', { name: 'Stop listening' }).length).toBeGreaterThan(0);
     const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
     expect(field).toHaveAttribute('placeholder', 'Live');
+    // The words have a row of their own, so the field is seen and a click on it reaches it (c-cor 111105 F1).
+    expect(field).not.toHaveClass('opacity-0');
+    expect(field).toHaveClass('[grid-area:2/1]');
     fireEvent.change(field, { target: { value: 'h' } });
     expect(listen).toHaveBeenCalledTimes(1);
 

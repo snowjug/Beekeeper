@@ -5,6 +5,7 @@ import { failureForLog } from '@shared/failure';
 import { ErrorBoundary } from '@renderer/components/ErrorBoundary';
 import { getBridge } from '@renderer/lib/bridge';
 import '../styles/index.css';
+import '../styles/ring.css';
 import { DictationPillController } from './controller';
 import { Pill } from './Pill';
 
