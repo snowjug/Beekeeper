@@ -118,7 +118,8 @@ words of what you wrote are its name. Words for new steps that you write while y
 **Work it out…** on a workflow's row is not a run: it gives the workflow to a task, which works out its own way to it, once you say yes in a window of Windows that shows the words of the task. Those words are the
 workflow's name, what it is for and each step with what it was given (the text of a note, an address, the words of a search; for a value that a run would ask for, its default). They go where your request to any task
 goes: to the model that plans it, to its fallbacks and the bees that help it, and to the model that checks its steps if you have one do that. With a model in the cloud they leave this PC; "Keep questions on this
-PC" keeps them here. The audit log keeps the first 200 characters of them, as of any request, and nothing is worked out in a private session.
+PC" keeps them here. The audit log keeps only a label of those words (that there was a text, how long, and a digest that is good for this run), for they have several lines; the steps that the task takes are recorded
+as those of any task. Nothing is worked out in a private session.
 While you record what you do (**Record what you do…**, after you allow it in a window of Windows), Beekeeper keeps in memory the names of the programs that you open and reads the volume, the brightness and dark
 mode at the start and the end; it records no key, click, screen, file or title of a window, sends nothing anywhere, and writes nothing to the disk unless you keep the steps as a workflow.
 A workflow that you give a time (**Offer it at a time…**, with **Offer workflows when they are due** on) keeps that time in `%APPDATA%\Beekeeper\workflow-schedules.json`, on this PC, and at that time a Windows
