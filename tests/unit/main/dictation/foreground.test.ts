@@ -7,6 +7,8 @@ interface FakeOptions {
   pid?: number;
   threadId?: number;
   caret?: { window: number; left: number; top: number; right: number; bottom: number };
+  /** The eight bytes of the caret window as they lie in the structure, when they are not those of a number that is written. */
+  caretHandleBytes?: readonly number[];
   guiThreadInfoOk?: boolean;
   clientOffset?: { x: number; y: number };
   clientToScreenOk?: boolean;
@@ -21,6 +23,8 @@ const SELF = -1;
 function fake(options: FakeOptions = {}) {
   const closed: number[] = [];
   const opened: number[] = [];
+  /** The window that each conversion of the caret was asked for. */
+  const clientHandles: number[] = [];
   const tokenOwners = new Map<number, number>();
   const closeHandle = vi.fn((handle: number) => {
     closed.push(handle);
@@ -42,13 +46,15 @@ function fake(options: FakeOptions = {}) {
         bottom: 0,
       };
       info.writeBigUInt64LE(BigInt(window), 48);
+      if (options.caretHandleBytes) Buffer.from(options.caretHandleBytes).copy(info, 48);
       info.writeInt32LE(left, 56);
       info.writeInt32LE(top, 60);
       info.writeInt32LE(right, 64);
       info.writeInt32LE(bottom, 68);
       return 1;
     },
-    clientToScreen: (_handle, point) => {
+    clientToScreen: (handle, point) => {
+      clientHandles.push(handle);
       if (options.clientToScreenOk === false) return 0;
       const offset = options.clientOffset ?? { x: 0, y: 0 };
       point.writeInt32LE(point.readInt32LE(0) + offset.x, 0);
@@ -88,7 +94,7 @@ function fake(options: FakeOptions = {}) {
     closeHandle,
     getCurrentProcess: () => SELF,
   };
-  return { win32, closed, opened, closeHandle };
+  return { win32, closed, opened, closeHandle, clientHandles };
 }
 
 describe('current', () => {
@@ -122,6 +128,29 @@ describe('caretRect', () => {
   it('gives a thin caret one pixel of width', () => {
     const { win32 } = fake({ caret: { window: 0x55, left: 5, top: 5, right: 5, bottom: 20 } });
     expect(createForegroundApi(win32).caretRect(window)?.width).toBe(1);
+  });
+
+  it('asks for the window that owns the caret, and for that one', () => {
+    const { win32, clientHandles } = fake({
+      caret: { window: 0x55, left: 12, top: 30, right: 14, bottom: 52 },
+    });
+    expect(createForegroundApi(win32).caretRect(window)).not.toBeNull();
+    expect(clientHandles).toEqual([0x55]);
+  });
+
+  // The handle of a window is 32 bits that matter, and Windows keeps it in 64 bits, with the sign of the 32 carried over
+  // (what the calls say as a number that can be negative). It is given back as it was read: a window is not another one.
+  it.each([
+    ['sign-extended from 32 bits', [0x02, 0x00, 0x00, 0x80, 0xff, 0xff, 0xff, 0xff], -2147483646],
+    ['zero-extended from the same 32 bits', [0x02, 0x00, 0x00, 0x80, 0, 0, 0, 0], 2147483650],
+    ['all ones', [0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff, 0xff], -1],
+  ])('asks for a caret window that is %s exactly as it lies', (_how, bytes, handle) => {
+    const { win32, clientHandles } = fake({
+      caret: { window: 0, left: 12, top: 30, right: 14, bottom: 52 },
+      caretHandleBytes: bytes,
+    });
+    expect(createForegroundApi(win32).caretRect(window)).not.toBeNull();
+    expect(clientHandles).toEqual([handle]);
   });
 
   it.each<[string, FakeOptions]>([

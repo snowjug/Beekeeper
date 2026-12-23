@@ -1,3 +1,4 @@
+import { useEffect } from 'react';
 import { Button } from '@renderer/components/Button';
 import { LevelMeter, SettingRow } from '@renderer/components/forms';
 import { useMicTest, type MicTestState } from '../../hooks/useMicTest';
@@ -38,9 +39,13 @@ function Feedback({ state }: { state: MicTestState }) {
 }
 
 /** "Test microphone": a live level meter for about five seconds, with clear idle / error states. */
-export function MicTestRow({ deviceId }: { deviceId: string }) {
+export function MicTestRow({ deviceId, allowed }: { deviceId: string; allowed: boolean }) {
   const { state, levelRef, start, stop } = useMicTest(deviceId);
   const listening = state.status === 'listening';
+  // Switched off in Settings > Guardian: a test that is under way lets go of the microphone.
+  useEffect(() => {
+    if (!allowed) stop();
+  }, [allowed, stop]);
   return (
     <SettingRow
       label="Test microphone"
@@ -56,7 +61,7 @@ export function MicTestRow({ deviceId }: { deviceId: string }) {
         size="sm"
         variant={listening ? 'secondary' : 'primary'}
         icon={listening ? 'stop' : 'mic'}
-        disabled={state.status === 'starting'}
+        disabled={!allowed || state.status === 'starting'}
         onClick={() => (listening ? stop() : void start())}
       >
         {listening ? 'Stop test' : 'Test microphone'}

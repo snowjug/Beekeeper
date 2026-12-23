@@ -5,6 +5,7 @@ release
 coverage
 playwright-report
 test-results
+windows-verification-report.md
 package-lock.json
 docs/screenshots
 assets

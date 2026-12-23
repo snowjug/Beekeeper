@@ -15,7 +15,7 @@ export interface PillProps {
 const TONES: Record<PillTone, string> = {
   neutral: 'bk-glass-card text-fg',
   good: 'border border-success/30 bg-success/15 text-success',
-  warn: 'border border-accent/30 bg-accent/15 text-accent-text',
+  warn: 'border border-warning/30 bg-warning/15 text-warning-text',
   bad: 'border border-danger/30 bg-danger/15 text-danger',
 };
 

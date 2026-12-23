@@ -1,3 +1,4 @@
+import type { EngineStatus } from '@shared/hive/engine';
 import type {
   HotkeyStatusEntry,
   SpeechPackState,
@@ -5,6 +6,7 @@ import type {
   VoiceModelState,
   WorkerStatus,
 } from '@shared/ipc/types';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import type { PillTone } from '@renderer/components/forms';
 import { formatBytes } from '@renderer/lib/format';
 import { formatEta, formatSpeed, fractionOf } from './format';
@@ -205,6 +207,65 @@ export function describePack(state: SpeechPackState, fallbackTotal: number): Mod
   }
 }
 
+/** Turns the state of the screen engine (DeskDive) into the labels and actions of its card. */
+export function describeEngine(status: EngineStatus): ModelSummary {
+  const total = status.totalBytes;
+  const fraction = fractionOf(status.receivedBytes, total);
+  switch (status.state) {
+    case 'missing':
+      return {
+        ...NO_ACTIONS,
+        phase: 'missing',
+        tone: 'neutral',
+        label: 'Not downloaded',
+        detail: `About ${formatBytes(total)}. Downloaded once, then it works offline.`,
+        primary: 'download',
+      };
+    case 'downloading':
+      return {
+        ...NO_ACTIONS,
+        phase: 'downloading',
+        tone: 'info',
+        label: 'Downloading',
+        detail: transferDetail(status, total),
+        fraction,
+        downloading: true,
+        canCancel: true,
+      };
+    case 'extracting':
+      return {
+        ...NO_ACTIONS,
+        phase: 'finishing',
+        tone: 'info',
+        label: 'Checking',
+        detail: 'Unpacking the download and making sure it is the program that was expected.',
+        fraction: 1,
+        downloading: true,
+      };
+    case 'ready':
+      return {
+        ...NO_ACTIONS,
+        phase: 'ready',
+        tone: 'success',
+        label: 'Ready',
+        detail: `Version ${status.version} is stored on this PC. It starts when a task needs the screen, and ends a minute after the last such task.`,
+        canRemove: true,
+      };
+    case 'error':
+      return {
+        ...NO_ACTIONS,
+        phase: 'error',
+        tone: 'danger',
+        label: 'Not ready',
+        detail: 'Check your connection, then try again.',
+        error:
+          status.message ?? 'The download did not finish. Check your connection and try again.',
+        primary: 'retry',
+        canRemove: true,
+      };
+  }
+}
+
 export interface UpdateSummary {
   tone: PillTone;
   label: string;
@@ -298,7 +359,11 @@ export interface WakeSummary {
 }
 
 /** Wake-word worker state; null while the worker has not reported yet. */
-export function describeWake(status: WorkerStatus | null, enabled: boolean): WakeSummary | null {
+export function describeWake(
+  status: WorkerStatus | null,
+  enabled: boolean,
+  phrase = '',
+): WakeSummary | null {
   if (!enabled) return { tone: 'neutral', label: 'Off', detail: null };
   if (!status) return null;
   const detail = status.message ?? null;
@@ -308,7 +373,11 @@ export function describeWake(status: WorkerStatus | null, enabled: boolean): Wak
     case 'loading':
       return { tone: 'info', label: 'Loading', detail };
     case 'armed':
-      return { tone: 'success', label: 'Listening for \u201cHey Beekeeper\u201d', detail };
+      return {
+        tone: 'success',
+        label: `Listening for \u201c${shownWakePhrase(phrase)}\u201d`,
+        detail,
+      };
     case 'paused':
       return { tone: 'warning', label: 'Paused', detail };
     case 'error':

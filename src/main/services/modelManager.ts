@@ -2,6 +2,7 @@ import { createHash, type Hash } from 'node:crypto';
 import { createReadStream, readFileSync, statSync, type Stats } from 'node:fs';
 import { mkdir, open, rename, rm, stat, writeFile, type FileHandle } from 'node:fs/promises';
 import { join } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import {
   assertValidManifest,
@@ -80,6 +81,11 @@ class ModelError extends Error {
   ) {
     super(message, { cause: details.cause });
     this.name = 'ModelError';
+  }
+
+  /** The status that a server refused with: the log says it, and the kind, in place of the message. */
+  get status(): number | undefined {
+    return this.details.status;
   }
 }
 
@@ -544,7 +550,7 @@ export class ModelManager {
     const failure = classifyError(error);
     const message = describeModelError(failure, false);
     this.lastError = message;
-    this.logger.error('Speech model download failed', failure);
+    this.logger.error('Speech model download failed', failureForLog(failure));
     this.emit('error', message);
     return { ...this.idleStatus(), state: 'error', message };
   }
@@ -585,7 +591,7 @@ export class ModelManager {
           lastFailure = failure;
           this.speed.reset();
           if (isFatal(failure)) throw failure;
-          this.logger.warn('Speech model download attempt failed', url, failure.message);
+          this.logger.warn('Speech model download attempt failed', url, failureForLog(failure));
           if (!isRetryable(failure)) break;
           const advanced = this.receivedBytes - this.attemptStartBytes;
           const madeProgress =
@@ -799,7 +805,7 @@ export class ModelManager {
       try {
         listener(progress);
       } catch (error) {
-        this.logger.warn('Model progress listener failed', error);
+        this.logger.warn('Model progress listener failed', failureForLog(error));
       }
     }
   }

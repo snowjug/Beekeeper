@@ -2,7 +2,13 @@ import type { MutableRefObject } from 'react';
 import type { Bridge } from '@shared/ipc/bridge';
 import type { DictationAbortReason, DictationStart, DictationStatus } from '@shared/ipc/types';
 import { earconLength, Earcons, type EarconKind } from '@renderer/assistant/voice/earcons';
-import { MicError, openMic as openRealMic, type MicSession } from '@renderer/lib/voice/mic';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
+import {
+  MicError,
+  openMic as openRealMic,
+  type MicSession,
+  type OpenMicOptions,
+} from '@renderer/lib/voice/mic';
 import { smoothTowards } from '@renderer/motion/math';
 import { Recording } from './recorder';
 import { usePillStore } from './store';
@@ -21,7 +27,7 @@ export interface EarconPlayer {
 export interface PillControllerDeps {
   bridge: Bridge<'dictation'>;
   store?: typeof usePillStore;
-  openMic?: (deviceId: string) => Promise<MicSession>;
+  openMic?: (deviceId: string, options?: OpenMicOptions) => Promise<MicSession>;
   earcons?: EarconPlayer;
 }
 
@@ -57,9 +63,11 @@ function abortReasonFor(error: unknown): DictationAbortReason {
 export class DictationPillController {
   /** Smoothed microphone level 0..1 for the waveform and the orb. */
   readonly levelRef: MutableRefObject<number> = { current: 0 };
+  /** Paints the newest of the looks (the theme and the accent) that the pill is told. */
+  private readonly keepLook = createLookKeeper();
 
   private readonly store: typeof usePillStore;
-  private readonly openMic: (deviceId: string) => Promise<MicSession>;
+  private readonly openMic: (deviceId: string, options?: OpenMicOptions) => Promise<MicSession>;
   private readonly earcons: EarconPlayer;
   private mic: MicSession | null = null;
   private recording: Recording | null = null;
@@ -67,6 +75,8 @@ export class DictationPillController {
   private finishing = false;
   /** The microphone is being opened (the page already shows the pill). */
   private opening = false;
+  /** Gives that opening up, with the stream that it may hold already, when the dictation is torn down. */
+  private attempt: AbortController | null = null;
   /** The user asked to finish before the microphone had opened. */
   private finishWhenOpen = false;
   /** Counts starts and teardowns: a mic that opens after one of them is dropped. */
@@ -83,6 +93,8 @@ export class DictationPillController {
   /** Subscribes to the main process and announces that the page is ready. */
   start(): () => void {
     const { bridge } = this.deps;
+    // The theme of the first paint, before any event or start says what it is: it is set before anything is listened to, so that it never paints over what was told.
+    applyTheme(systemTheme());
     const offs = [
       bridge.on('dictation:start', (payload) => {
         void this.begin(payload);
@@ -92,9 +104,8 @@ export class DictationPillController {
         else this.teardown();
       }),
       bridge.on('dictation:status', (status) => this.onStatus(status)),
-      bridge.on('theme:changed', ({ theme }) => applyTheme(theme)),
+      bridge.on('theme:changed', (look) => void this.keepLook(look)),
     ];
-    applyTheme(systemTheme());
     void bridge.invoke('dictation:ready').catch(() => undefined);
     return () => {
       for (const off of offs) off();
@@ -120,14 +131,16 @@ export class DictationPillController {
   private async begin(payload: DictationStart): Promise<void> {
     this.teardown();
     const generation = this.generation;
-    applyTheme(payload.theme);
+    this.keepLook(lookOf(payload));
     this.earconsOn = payload.earcons;
     this.opening = true;
     this.store.getState().begin({ language: payload.language, hotkey: payload.hotkey });
 
     let mic: MicSession;
+    const attempt = new AbortController();
+    this.attempt = attempt;
     try {
-      mic = await this.openMic(payload.micDeviceId);
+      mic = await this.openMic(payload.micDeviceId, { signal: attempt.signal });
     } catch (error) {
       if (generation !== this.generation) return;
       this.opening = false;
@@ -277,6 +290,8 @@ export class DictationPillController {
   private teardown(): void {
     // A microphone that is still opening belongs to the dictation that is being torn down.
     this.generation += 1;
+    this.attempt?.abort();
+    this.attempt = null;
     this.opening = false;
     this.finishWhenOpen = false;
     this.releaseMic();

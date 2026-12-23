@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type { StudioAssistResult, StudioAssistTask } from '@shared/ipc/types';
@@ -66,10 +67,7 @@ export function createAssist(deps: AssistDeps): Assist {
       } catch (error) {
         const code = (error as { code?: unknown } | null)?.code;
         if (code !== 'aborted' && code !== 'superseded') {
-          deps.logger.warn(
-            `Photo assist (${task}) failed`,
-            typeof code === 'string' ? code : 'unknown',
-          );
+          deps.logger.warn(`Photo assist (${task}) failed`, failureForLog(error));
         }
         return { ok: false, task, message: friendly(error) };
       } finally {

@@ -4,6 +4,7 @@ import {
   createInputInjector,
   encodeEvents,
   INPUT_SIZE,
+  sendPasteKeys,
   textToKeyGroups,
   type ClipboardPort,
   type InjectorDeps,
@@ -350,13 +351,46 @@ describe('pasteText', () => {
     expect(timers).toHaveLength(0);
   });
 
-  it('releases Ctrl when only part of the shortcut was accepted', async () => {
-    const { injector, sent } = setup({ accept: (count, call) => (call === 1 ? 2 : count) });
-    await expect(injector.pasteText('transcript')).resolves.toMatchObject({ status: 'failed' });
-    expect(sent).toHaveLength(2);
-    expect(
-      decode(sent[1]?.bytes ?? Buffer.alloc(0)).map((event) => [event.vk, event.flags]),
-    ).toEqual([[0x11, KEYUP]]);
+  it.each([
+    [1, [[0x11, KEYUP]]],
+    [
+      2,
+      [
+        [0x56, KEYUP],
+        [0x11, KEYUP],
+      ],
+    ],
+    [3, [[0x11, KEYUP]]],
+  ])(
+    'lets go of what went down when only %i of the four keys were taken',
+    async (taken, released) => {
+      const { injector, sent } = setup({ accept: (count, call) => (call === 1 ? taken : count) });
+      await expect(injector.pasteText('transcript')).resolves.toMatchObject({ status: 'failed' });
+      expect(sent).toHaveLength(2);
+      expect(
+        decode(sent[1]?.bytes ?? Buffer.alloc(0)).map((event) => [event.vk, event.flags]),
+      ).toEqual(released);
+    },
+  );
+
+  it('sends Ctrl+V alone for a clipboard that holds it already, only when the guard says yes, and leaves no key down', async () => {
+    const sent: Buffer[] = [];
+    const win32: Win32Input = {
+      sendInput: (_count, bytes) => {
+        sent.push(Buffer.from(bytes));
+        return sent.length === 1 ? 2 : 4;
+      },
+      getAsyncKeyState: () => 0,
+    };
+    await expect(sendPasteKeys(win32, () => false)).resolves.toMatchObject({
+      reason: 'interrupted',
+    });
+    expect(sent).toHaveLength(0);
+    await expect(sendPasteKeys(win32, () => true)).resolves.toMatchObject({ reason: 'refused' });
+    expect(decode(sent[1] ?? Buffer.alloc(0)).map((event) => [event.vk, event.flags])).toEqual([
+      [0x56, KEYUP],
+      [0x11, KEYUP],
+    ]);
   });
 
   it('does not paste while a hotkey modifier is held', async () => {

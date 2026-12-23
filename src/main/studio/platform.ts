@@ -3,7 +3,7 @@
  * `electron`, so unit tests drive them with small fakes. platform.electron.ts implements these.
  */
 import type { Rect } from '@shared/geometry';
-import type { PinInfo, StudioSession, ToastEvent } from '@shared/ipc/types';
+import type { Appearance, PinInfo, StudioSession, ToastEvent } from '@shared/ipc/types';
 import type { DisplayLike } from '../windows/placement';
 import type { PinMenuItem } from './pinMenu';
 
@@ -66,7 +66,8 @@ export interface StudioPlatform {
   /** The display the user is working on: the one under the mouse cursor. */
   cursorDisplay(): DisplayInfo;
   displays(): DisplayInfo[];
-  isDark(): boolean;
+  /** How the interface looks now: the colour scheme and the accent, with the number of that look (the windows are told of every change of it). */
+  appearance(): Appearance;
   /** Calls `listener` when a display is removed or changes size or scale. Returns the unsubscribe function. */
   onDisplayChange(listener: () => void): () => void;
   writeClipboardImage(png: Buffer): Promise<void>;

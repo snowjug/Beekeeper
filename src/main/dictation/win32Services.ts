@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { bindWin32Windows, createForegroundApi } from '../system/foreground';
 import { bindWin32Input, createInputInjector, type ClipboardPort } from '../system/inputInjector';
@@ -26,7 +27,7 @@ export async function loadWin32Services(
   } catch (error) {
     options.logger.warn(
       'Dictation cannot type into other apps: the Windows input helpers did not load',
-      error,
+      failureForLog(error),
     );
     return null;
   }

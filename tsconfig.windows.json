@@ -1,0 +1,14 @@
+{
+  "extends": "./tsconfig.base.json",
+  "compilerOptions": {
+    "lib": ["ES2023"],
+    "types": ["node"]
+  },
+  "include": [
+    "vitest.windows.config.mts",
+    "src/main/**/*",
+    "src/shared/**/*",
+    "tests/unit/support/**/*",
+    "tests/windows/**/*"
+  ]
+}

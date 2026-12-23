@@ -1,6 +1,6 @@
 import { win32 } from 'node:path';
 import type { Logger } from '@shared/logger';
-import { createAppsApi } from './apps';
+import { createAppsApi, type ShortcutLink } from './apps';
 import { createAudioApi } from './audio';
 import { createBatteryApi } from './battery';
 import { createDisplayApi } from './display';
@@ -12,7 +12,7 @@ import {
   type ExecFileFn,
   type SpawnDetachedFn,
 } from './exec';
-import { createPowerShellRunner } from './powershell';
+import { createPowerShellRunner, type ScriptArgs } from './powershell';
 import { createScreenshotApi, type CapturedScreen } from './screenshots';
 import { createShellApi } from './shell';
 import { createSystemInfoApi, nodeHost, type HostInfo } from './sysinfo';
@@ -39,6 +39,12 @@ export interface SystemApiOptions {
   sleep?: (ms: number) => Promise<void>;
   /** Process id closeApp must never close. Default: this process. */
   selfPid?: number;
+  /**
+   * What a shortcut says (where it leads and its arguments), or null when that cannot be told; see `createAppsApi`.
+   */
+  readShortcut?: (path: string) => ShortcutLink | null;
+  /** The program that Windows opens a file in, as the user set it; see `createAppsApi`. */
+  programForFile?: (path: string) => Promise<string | null>;
 }
 
 export interface SystemApiRuntime extends SystemApi {
@@ -47,7 +53,16 @@ export interface SystemApiRuntime extends SystemApi {
    * so the first "open <app>" is instant; resolves with the number of indexed apps.
    */
   refreshApps(): Promise<number>;
+  /**
+   * Runs the helper that reads a window through UI Automation and resolves with what it reported. The window reader of the
+   * Queen's tools names the window and checks the reply: nothing here knows what a window is. A window is read in a few
+   * seconds, so the helper has a limit of its own, and the signal ends it wherever it is.
+   */
+  readWindowTree(args: ScriptArgs, signal: AbortSignal): Promise<unknown>;
 }
+
+/** The longest that reading a window may take: a helper that takes longer is stuck, and the task goes on without it. */
+const READ_WINDOW_TIMEOUT_MS = 12_000;
 
 function defaultSleep(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
@@ -94,12 +109,16 @@ export function createSystemApi(options: SystemApiOptions): SystemApiRuntime {
       now,
       sleep,
       selfPid: options.selfPid ?? process.pid,
+      ...(options.readShortcut === undefined ? {} : { readShortcut: options.readShortcut }),
+      ...(options.programForFile === undefined ? {} : { programForFile: options.programForFile }),
     }),
     ...createAudioApi(runner),
     ...createDisplayApi(runner),
     ...createBatteryApi(runner),
     ...createSystemInfoApi({ host: options.host ?? nodeHost, env, platform, sleep }),
     ...createShellApi({ runner, exec, spawnDetached, paths, platform, logger }),
+    readWindowTree: (args, signal) =>
+      runner.run('ui-tree', args, { signal, timeoutMs: READ_WINDOW_TIMEOUT_MS }),
     ...createScreenshotApi({
       capture: options.capture,
       picturesDir: options.picturesDir,

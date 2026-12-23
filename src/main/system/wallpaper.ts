@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { assertWindows } from './exec';
 import { SystemError } from './types';
@@ -118,7 +119,7 @@ export function createWallpaperApi(options: WallpaperOptions): WallpaperApi {
         await fs.remove(win32.join(directory, name));
       }
     } catch (error) {
-      logger.debug('Could not remove old wallpaper images', error);
+      logger.debug('Could not remove old wallpaper images', failureForLog(error));
     }
   }
 
@@ -131,7 +132,10 @@ export function createWallpaperApi(options: WallpaperOptions): WallpaperApi {
         apply = await bind();
       } catch (error) {
         binding = undefined;
-        logger.warn('Changing the wallpaper is unavailable (koffi did not load)', error);
+        logger.warn(
+          'Changing the wallpaper is unavailable (koffi did not load)',
+          failureForLog(error),
+        );
         throw new SystemError(
           'unsupported',
           'Changing the wallpaper is not available on this PC.',
@@ -145,7 +149,7 @@ export function createWallpaperApi(options: WallpaperOptions): WallpaperApi {
       try {
         path = await writeImage(png);
       } catch (error) {
-        logger.warn('Could not save the wallpaper image', error);
+        logger.warn('Could not save the wallpaper image', failureForLog(error));
         throw new SystemError('failed', 'Could not save the wallpaper image.', { cause: error });
       }
 
@@ -153,7 +157,7 @@ export function createWallpaperApi(options: WallpaperOptions): WallpaperApi {
       try {
         applied = apply(path);
       } catch (error) {
-        logger.warn('SystemParametersInfo threw', error);
+        logger.warn('SystemParametersInfo threw', failureForLog(error));
       }
       if (!applied)
         throw new SystemError('failed', 'Windows did not let Beekeeper change the wallpaper.');

@@ -15,7 +15,11 @@ export const loadKoffi: KoffiLoader = async () => {
   return module.default ?? module;
 };
 
-/** Handles are 32-bit significant on 64-bit Windows, so a JS number holds them exactly. */
+/**
+ * A handle as Windows keeps it in a structure: 32 bits that matter, in the 64 bits of the field, with their sign carried over.
+ * That is the number that the calls speak (`intptr_t`, which can be negative), and a signed read of the field is that
+ * number exactly: an unsigned read is another one for a handle with the high bit set, out of the range that a number holds.
+ */
 export function readHandle(buffer: Buffer, offset: number): number {
-  return Number(buffer.readBigUInt64LE(offset));
+  return Number(buffer.readBigInt64LE(offset));
 }

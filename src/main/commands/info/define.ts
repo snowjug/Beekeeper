@@ -1,4 +1,5 @@
 import type { CommandResult, DefinitionCard, StatusCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { correctTokens } from '../lib/fuzzy';
 import { statusCard } from '../lib/status';
 import { defineCommand } from '../types';
@@ -89,6 +90,7 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
   group: 'info',
   title: 'Dictionary',
   icon: 'book',
+  sendsWords: true,
   examples: ['Define serendipity', 'What does ephemeral mean?', 'Meaning of resilient'],
 
   match(input) {
@@ -106,10 +108,14 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
     try {
       found = await ctx.services.dictionary.define(slots.word);
     } catch (error) {
-      ctx.logger.warn('Dictionary lookup failed:', error);
+      ctx.logger.warn('Dictionary lookup failed:', failureForLog(error));
       const title = "I couldn't reach the dictionary";
       const detail = 'Check your connection and try again.';
-      return { cards: [status(ctx, 'error', title, detail)], speech: `${title}. ${detail}` };
+      return {
+        cards: [status(ctx, 'error', title, detail)],
+        speech: `${title}. ${detail}`,
+        failed: true,
+      };
     }
 
     if (found === null) {
@@ -117,6 +123,7 @@ export const dictionaryCommand = defineCommand<DefineSlots>({
       return {
         cards: [status(ctx, 'warning', title, 'Check the spelling or try another word.')],
         speech: `I couldn't find a definition for ${slots.word}.`,
+        failed: true,
       };
     }
 

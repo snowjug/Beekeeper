@@ -18,13 +18,45 @@ const PHANTOMS = new Set([
   'thank you very much',
 ]);
 
-export function isPhantomTranscript(text: string): boolean {
+/**
+ * What may be said as the answer to a question although a burst of noise is taken for it too, and the least speech that it
+ * takes to say: a capture with less than that was the noise, and not those words said (a blip is not a word). "okay" is kept
+ * whatever the speech was (c-cor 062026 F5). What a question about what a note or a message should say is answered with
+ * ("thank you", "bye") is kept when there was as much speech as the words take, 0.2 s for each. "you", the endings of videos
+ * and a full stop are not on it: nobody answers with them, and they are what noise is taken for most.
+ */
+const PLAUSIBLE_ANSWERS: ReadonlyMap<string, number> = new Map([
+  ['okay', 0],
+  ['ok', 0],
+  ['thank you', 0.4],
+  ['thanks', 0.2],
+  ['thank you very much', 0.8],
+  ['bye', 0.2],
+  ['धन्यवाद', 0.2],
+  ['शुक्रिया', 0.2],
+]);
+
+/** A phantom phrase after less speech than this is noise, and not a request. */
+const SHORT_SPEECH_SECONDS = 1.2;
+
+/**
+ * Whether the words are what Whisper makes of noise. `answering`: they were asked for as the answer to a question, where the
+ * replies that noise is taken for too are what was said when there was speech enough to say them (`speechSeconds`: how much
+ * of the capture was speech; a capture of which that is not known has enough).
+ */
+export function isPhantomTranscript(
+  text: string,
+  answering = false,
+  speechSeconds = Number.POSITIVE_INFINITY,
+): boolean {
   const normalized = text
     .toLowerCase()
     .replace(/[\s.!?,।]+$/g, '')
     .replace(/^[\s.!?,।]+/g, '')
     .trim();
   if (normalized === '') return true;
+  const least = answering ? PLAUSIBLE_ANSWERS.get(normalized) : undefined;
+  if (least !== undefined) return speechSeconds < least;
   if (PHANTOMS.has(normalized)) return true;
   return /^[[(].*[\])]$/.test(normalized);
 }
@@ -52,6 +84,8 @@ export class WhisperRecognitionSession {
     private readonly handlers: RecognitionHandlers,
     /** Seconds of the utterance that were actual speech (from the voice activity detector). */
     private readonly speechSeconds: () => number = () => Number.POSITIVE_INFINITY,
+    /** `answering`: the words are the answer to a question that a task asked, which is not a request. */
+    private readonly options: { answering?: boolean } = {},
   ) {}
 
   /** The final text (empty until `finish` ran): Whisper has no live partial results. */
@@ -74,8 +108,12 @@ export class WhisperRecognitionSession {
     try {
       const { text } = await this.transcribe(audio);
       const clean = text.trim();
-      // A phantom phrase after a very short burst of sound is noise, not a request.
-      const phantom = isPhantomTranscript(clean) && this.speechSeconds() < 1.2;
+      const speech = this.speechSeconds();
+      // A phantom phrase after a very short burst of sound is noise, not a request; and so is a reply to a question that noise is
+      // taken for too, when there was less speech than it takes to say it.
+      const phantom =
+        isPhantomTranscript(clean, this.options.answering === true, speech) &&
+        speech < SHORT_SPEECH_SECONDS;
       this.result = phantom ? '' : clean;
     } catch (error) {
       this.handlers.onError(error instanceof Error ? error.message : 'Recognition failed.');

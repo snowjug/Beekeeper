@@ -6,6 +6,7 @@ import {
   createFakeLogger,
   createFakeServices,
   createFakeSystem,
+  loggedText,
   matchOf,
   runContext,
 } from '../helpers';
@@ -155,5 +156,20 @@ describe('battery: answers', () => {
     expect((result.cards[0] as StatusCard).title).toBe("I couldn't read the battery status");
     expect(result.speech).toBe("Sorry, I couldn't read the battery status.");
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('writes that the battery could not be read and what kind of failure it was, but not what the failure said', async () => {
+    const logger = createFakeLogger();
+    const services = createFakeServices([], {
+      system: createFakeSystem({
+        getBattery: () => Promise.reject(new RangeError('Priya quietly tango')),
+      }),
+    });
+    await batteryCommand.run({ focus: 'level' }, runContext({ services, logger }));
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Could not read the battery status:',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });

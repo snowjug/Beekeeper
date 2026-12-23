@@ -10,6 +10,14 @@ import {
 } from '@renderer/dictation/copy';
 import { Pill, type PillController } from '@renderer/dictation/Pill';
 import { resetPillStore, usePillStore } from '@renderer/dictation/store';
+import {
+  ACCENT_PRESET_IDS,
+  ACCENT_PRESETS,
+  accentTokens,
+  contrastRatio,
+  paintedOver,
+} from '@shared/appearance/accent';
+import { colourOf, DARK, LIGHT, overlayOf } from '../styles/tokens';
 
 function fakeController() {
   const finishNow = vi.fn();
@@ -104,6 +112,9 @@ describe('Pill', () => {
     );
     expect(screen.getByTestId('pill-language')).toHaveTextContent('हि');
     expect(screen.getByTestId('pill-language')).toHaveAttribute('title', 'Hindi');
+    // The accent of the person (UX-17) is on the badge and the ring of the microphone: the orb and the wave keep Beekeeper's own colors, as in the bar.
+    expect(screen.getByTestId('pill-language')).toHaveClass('bg-accent/15', 'text-accent-text');
+    expect(screen.getByRole('button', { name: 'Finish dictation' })).toHaveClass('border-accent');
   });
 
   it('does not invite the user to speak before the microphone is open', () => {
@@ -241,5 +252,65 @@ describe('Pill', () => {
       usePillStore.getState().begin({ language: 'en', hotkey: 'Alt+Shift+D' });
     });
     expect(usePillStore.getState().session).toBe(2);
+  });
+});
+
+describe('the language badge, over whatever is behind the pill (UX-17)', () => {
+  /** What the background classes paint, from the pill down to the badge. A class of a background that is not known here fails the test. */
+  function layersUnder(badge: Element, tokens: Map<string, string>, fill: string) {
+    const chain: Element[] = [badge];
+    while (chain[0]?.getAttribute('data-testid') !== 'dictation-pill') {
+      const parent = chain[0]?.parentElement;
+      if (!parent) throw new Error('The badge is not in the pill.');
+      chain.unshift(parent);
+    }
+    return chain
+      .flatMap((element) => [...element.classList].filter((name) => name.startsWith('bg-')))
+      .map((name) => {
+        const tint = /^bg-accent\/(\d+)$/.exec(name);
+        if (tint) return { colour: fill, alpha: Number(tint[1]) / 100 };
+        if (name === 'bg-surface') return overlayOf(tokens, '--bk-surface');
+        if (name === 'bg-surface-solid') {
+          return { colour: colourOf(tokens, '--bk-surface-solid'), alpha: 1 };
+        }
+        throw new Error(`What ${name} paints is not known.`);
+      });
+  }
+
+  it('holds 4.5:1 over a white and a black desktop, in both themes and with any accent', () => {
+    render(<Pill controller={fakeController().controller} />);
+    show({ phase: 'listening', language: 'hi' });
+    const badge = screen.getByTestId('pill-language');
+    expect(badge).toHaveClass('text-accent-text');
+
+    const bases = [
+      ...ACCENT_PRESET_IDS.map((id) => ACCENT_PRESETS[id].hex),
+      '#000000',
+      '#ffffff',
+      '#0000ff',
+      '#ffff00',
+    ];
+    const short: string[] = [];
+    for (const [theme, tokens] of [
+      ['dark', DARK],
+      ['light', LIGHT],
+    ] as const) {
+      for (const base of bases) {
+        // The honey of the brand is painted by the tokens themselves, and every other accent over them.
+        const accent = accentTokens(base, theme) ?? {
+          accent: colourOf(tokens, '--bk-accent'),
+          accentText: colourOf(tokens, '--bk-accent-text'),
+        };
+        for (const desktop of ['#ffffff', '#000000']) {
+          const behind = layersUnder(badge, tokens, accent.accent).reduce(
+            (under, layer) => paintedOver(layer.colour, layer.alpha, under),
+            desktop,
+          );
+          const ratio = contrastRatio(accent.accentText, behind);
+          if (ratio < 4.5) short.push(`${base}, ${theme}, over ${desktop}: ${ratio.toFixed(2)}:1`);
+        }
+      }
+    }
+    expect(short).toEqual([]);
   });
 });

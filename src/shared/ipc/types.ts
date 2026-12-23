@@ -1,5 +1,6 @@
 /** Data shapes that travel over IPC. Types only - safe to import from every process. */
 import type { Card, CountdownCard, HistoryEntry } from '../cards';
+import type { TranslateCode, Translator } from '../circle/translate';
 import type { WindowRole } from '../windows';
 
 export type {
@@ -9,6 +10,7 @@ export type {
   DictationStatus,
   DictationSubmitResult,
 } from './areas/dictation.contract';
+export type { GuardianStopResult } from './areas/guardian.contract';
 export type {
   SpeechPackState,
   SpeechState,
@@ -35,6 +37,16 @@ export interface Rect {
   height: number;
 }
 
+/**
+ * How the interface looks at one moment (UX-17): the colour scheme that was resolved, the base colour of the accent (`#rrggbb`; each window makes the colours that it uses of it), and a number that goes up at every
+ * change of either, so that of two snapshots that a window is told of (what it asks for when it starts, what is sent when it changes) the one with the greater number is the newer.
+ */
+export interface Appearance {
+  theme: 'light' | 'dark';
+  accent: string;
+  seq: number;
+}
+
 export interface AppInfo {
   name: string;
   version: string;
@@ -49,11 +61,20 @@ export interface AppInfo {
   material: 'mica' | 'acrylic' | 'none';
   /** Resolved colour scheme right now. */
   theme: 'light' | 'dark';
+  /** The base colour of the accent right now, and the number of the look that this and `theme` are of (`Appearance`). */
+  accent: string;
+  appearanceSeq: number;
   role: WindowRole;
   /** Windows build number, 0 when unknown. */
   osBuild: number;
+  /** The folder of the user's data: it holds their name, and no window but the settings window is told (see AppInfoFor). */
   userDataPath: string;
 }
+
+/** What a window is told of the app: everything, for the settings window, which shows where the data is kept; for any other, all but that. */
+export type AppInfoFor<R extends WindowRole> = R extends 'settings'
+  ? AppInfo
+  : Omit<AppInfo, 'userDataPath'>;
 
 export type HotkeyId = 'assistant' | 'circle' | 'capture' | 'dictation';
 
@@ -114,17 +135,24 @@ export interface SubmitResult {
 
 export type ConfirmResult =
   | { status: 'countdown'; card: CountdownCard }
-  | { status: 'executed' }
+  /** `card`: what the action says of itself (the files that were moved), in place of "Done". */
+  | { status: 'executed'; card?: Card }
   | { status: 'failed'; message: string }
+  /** The stop (Esc, the Stop buttons) ended the action while it ran: how far it got is not known. */
+  | { status: 'stopped'; message: string }
   | { status: 'unknown' };
 
-/** Streaming answer updates (Azure OpenAI). */
+/** Streaming answer updates (a language model's reply, or a vision answer). */
 export interface StreamEvent {
   cardId: string;
   /** Text appended to the card's markdown. */
   delta?: string;
   done?: boolean;
   error?: string;
+  /** The model that is answering now (it changes when another provider takes over). */
+  model?: string;
+  /** One line about why another provider took over. */
+  notice?: string;
 }
 
 export interface TimerInfo {
@@ -198,6 +226,10 @@ export interface CircleSession {
   display: { id: number; bounds: Rect };
   aiAvailable: boolean;
   defaultAction: 'show' | 'copy' | 'search' | 'translate';
+  /** The model that "Translate here" would use (VI-01), or null when no model can answer. */
+  translator: Translator | null;
+  /** The language picked last for it. */
+  translateTo: TranslateCode;
 }
 
 export interface OcrWordDto {

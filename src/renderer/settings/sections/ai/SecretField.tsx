@@ -3,13 +3,13 @@ import { Button } from '@renderer/components/Button';
 import { useRowDescription } from '@renderer/components/forms';
 import { showToast } from '@renderer/components/Toast';
 import { useController } from '../../context';
-import type { SecretName } from '../../controller';
+import type { KeyName } from '../../controller';
 import { friendlyError } from '../../lib/errors';
 import { validateApiKey } from '../../lib/validation';
 import { ConfirmButton } from '../../ui/ConfirmButton';
 
 export interface SecretFieldProps {
-  name: SecretName;
+  name: KeyName;
   /** Accessible name of the key input. */
   label: string;
   /** Masked hint such as "â€¢â€¢â€¢â€¢â€¢â€¢â€¢â€¢1a2b" from the main process; null when no key is stored. */

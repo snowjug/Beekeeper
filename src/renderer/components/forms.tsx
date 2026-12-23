@@ -46,7 +46,7 @@ export function SettingsGroup({ title, footer, children, className = '' }: Setti
       {title ? (
         <h2
           id={titleId}
-          className="mb-2 px-1 text-[12px] font-semibold tracking-wide text-fg-muted uppercase"
+          className="mb-2 px-1 text-[12px] font-semibold tracking-wide text-fg-muted uppercase [overflow-wrap:anywhere]"
         >
           {title}
         </h2>
@@ -95,11 +95,16 @@ export function SettingRow({
         <div className={`flex gap-x-4 gap-y-2.5 ${stacked ? 'flex-col' : 'items-center'}`}>
           <div className="min-w-0 flex-1">
             <div className="flex flex-wrap items-center gap-x-2 gap-y-1">
-              <span className="text-[14px] leading-5 font-medium text-fg">{label}</span>
+              <span className="min-w-0 max-w-full text-[14px] leading-5 font-medium text-fg [overflow-wrap:anywhere]">
+                {label}
+              </span>
               {status}
             </div>
             {description ? (
-              <p id={descriptionId} className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted">
+              <p
+                id={descriptionId}
+                className="mt-0.5 text-[12.5px] leading-[18px] text-fg-muted [overflow-wrap:anywhere]"
+              >
                 {description}
               </p>
             ) : null}
@@ -248,6 +253,8 @@ export interface SelectFieldProps {
   options: readonly SelectOption[];
   onChange: (value: string) => void;
   label: string;
+  /** For a visible label of its own that names it (`htmlFor`). */
+  id?: string;
   disabled?: boolean;
   /** Looks disabled but stays focusable and readable (a single fixed choice). */
   readOnly?: boolean;
@@ -260,6 +267,7 @@ export function SelectField({
   options,
   onChange,
   label,
+  id,
   disabled = false,
   readOnly = false,
   fullWidth = false,
@@ -268,6 +276,7 @@ export function SelectField({
   return (
     <div className={`relative ${fullWidth ? 'w-full' : 'w-[240px]'}`}>
       <select
+        id={id}
         aria-label={label}
         aria-describedby={describedBy}
         aria-disabled={readOnly || undefined}
@@ -371,7 +380,7 @@ const PILL_TONES: Record<PillTone, { text: string; icon: IconName | null }> = {
   neutral: { text: 'text-fg-muted', icon: null },
   info: { text: 'text-fg', icon: 'info' },
   success: { text: 'text-success', icon: 'check' },
-  warning: { text: 'text-accent-text', icon: 'warning' },
+  warning: { text: 'text-warning-text', icon: 'warning' },
   danger: { text: 'text-danger', icon: 'error' },
 };
 

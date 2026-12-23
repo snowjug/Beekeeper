@@ -1,3 +1,4 @@
+import { failureForLog } from '@shared/failure';
 import type { Point, Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import type { PinAction, PinInfo } from '@shared/ipc/types';
@@ -16,7 +17,7 @@ import {
 import { buildPinMenu } from './pinMenu';
 import type { DisplayInfo, PinWindow, PinWindows, StudioPlatform } from './platform';
 
-/** Pinned screenshots stay in memory for as long as their window is open. */
+/** How long the address of a pinned screenshot is served; the picture itself is held until its pin closes. */
 const PIN_TTL_MS = 30 * 24 * 60 * 60 * 1000;
 const MIN_OPACITY = 0.1;
 
@@ -152,7 +153,7 @@ export class PinManager {
     try {
       await run();
     } catch (error) {
-      this.deps.logger.warn('A pinned screenshot action failed', error);
+      this.deps.logger.warn('A pinned screenshot action failed', failureForLog(error));
     }
   }
 

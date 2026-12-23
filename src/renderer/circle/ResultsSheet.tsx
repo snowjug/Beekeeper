@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef } from 'react';
 import { Button } from '@renderer/components/Button';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { Sheet } from '@renderer/components/Sheet';
@@ -6,7 +6,9 @@ import type { Rect } from '@shared/geometry';
 import { detectSmartActions, type SmartActionType } from '@shared/smartActions';
 import { AnswerMarkdown } from './AnswerMarkdown';
 import { useController } from './context';
-import { useCircleStore } from './store';
+import { ASK_PRESETS, type AskPresetId } from './presets';
+import { useCircleStore, type AiState, type TranslateState } from './store';
+import { TranslatePanel } from './translate/TranslatePanel';
 
 const SMART_ICONS: Record<SmartActionType, IconName> = {
   url: 'link',
@@ -14,6 +16,12 @@ const SMART_ICONS: Record<SmartActionType, IconName> = {
   phone: 'phone',
   date: 'calendar',
   math: 'calculator',
+};
+
+const PRESET_ICONS: Record<AskPresetId, IconName> = {
+  identify: 'help',
+  'explain-error': 'warning',
+  'explain-chart': 'note',
 };
 
 const THUMB_WIDTH = 104;
@@ -153,6 +161,7 @@ function TextSection() {
           {speaking ? 'Stop' : 'Speak'}
         </Button>
       </div>
+      <TranslatePanel />
     </section>
   );
 }
@@ -211,7 +220,9 @@ function ImageSection() {
 function AskSection() {
   const controller = useController();
   const ai = useCircleStore((state) => state.ai);
-  const [question, setQuestion] = useState('');
+  // Kept outside this section: putting the results away for a translation does not lose what was typed.
+  const question = useCircleStore((state) => state.askDraft);
+  const setQuestion = useCircleStore((state) => state.setAskDraft);
   const streaming = ai.status === 'streaming';
 
   const submit = (): void => {
@@ -222,6 +233,20 @@ function AskSection() {
   return (
     <section className="bk-glass-card rounded-card p-4" aria-label="Ask about this">
       <SectionTitle icon="sparkle">Ask about this</SectionTitle>
+      <div role="group" aria-label="Quick questions" className="mb-3 flex flex-wrap gap-2">
+        {ASK_PRESETS.map((preset) => (
+          <Button
+            key={preset.id}
+            size="sm"
+            icon={PRESET_ICONS[preset.id]}
+            title={preset.description}
+            disabled={streaming}
+            onClick={() => void controller.askAi(preset.question, preset.label)}
+          >
+            {preset.label}
+          </Button>
+        ))}
+      </div>
       <form
         className="flex gap-2"
         onSubmit={(event) => {
@@ -233,39 +258,62 @@ function AskSection() {
           value={question}
           onChange={(event) => setQuestion(event.target.value)}
           aria-label="Question about the selected area"
-          placeholder="What is this? (or ask your own question)"
+          placeholder="Or ask your own question"
           maxLength={500}
           className="h-9 min-w-0 flex-1 rounded-control border border-line bg-sunken px-3 text-[14px] text-fg placeholder:text-fg-faint"
         />
+        {/* Keys of their own: the click that stops the answer must not find the submit button under it. */}
         {streaming ? (
-          <Button size="md" icon="stop" onClick={() => controller.stopAi()}>
+          <Button
+            key="stop"
+            size="md"
+            icon="stop"
+            type="button"
+            onClick={() => controller.stopAi()}
+          >
             Stop
           </Button>
         ) : (
-          <Button size="md" variant="primary" icon="sparkle" type="submit">
+          <Button key="ask" size="md" variant="primary" icon="sparkle" type="submit">
             Ask
           </Button>
         )}
       </form>
-      {ai.status !== 'idle' ? (
-        <div className="mt-3" aria-live="polite">
-          {ai.question ? (
-            <p className="mb-1 text-[13px] text-fg-muted">&ldquo;{ai.question}&rdquo;</p>
-          ) : null}
-          {ai.text === '' && streaming ? <Skeleton /> : null}
-          {ai.text !== '' ? <AnswerMarkdown text={ai.text} /> : null}
-          {ai.status === 'error' ? (
-            <p className="text-[14px] text-danger" role="alert">
-              {ai.message ?? 'The answer could not be completed.'}
-            </p>
-          ) : null}
-        </div>
-      ) : null}
+      {ai.status !== 'idle' ? <AiAnswer ai={ai} /> : null}
     </section>
   );
 }
 
-function announcement(status: string, text: string): string {
+/** The answer to a question about the selection as far as it goes, and a word about it when it is not the whole. */
+export function AiAnswer({ ai }: { ai: AiState }) {
+  const streaming = ai.status === 'streaming';
+  return (
+    <div className="mt-3" aria-live="polite">
+      {ai.question ? (
+        <p className="mb-1 text-[13px] text-fg-muted">&ldquo;{ai.question}&rdquo;</p>
+      ) : null}
+      {ai.text === '' && streaming ? <Skeleton /> : null}
+      {ai.text !== '' ? <AnswerMarkdown text={ai.text} /> : null}
+      {ai.notice ? (
+        <p className="mt-1 text-[13px] text-fg-muted [overflow-wrap:anywhere]">{ai.notice}</p>
+      ) : null}
+      {ai.status === 'error' ? (
+        <p className="text-[14px] text-danger" role="alert">
+          {ai.message ?? 'The answer could not be completed.'}
+        </p>
+      ) : null}
+    </div>
+  );
+}
+
+function announcement(status: string, text: string, translate: TranslateState): string {
+  // Said here, outside the results, because they are put away as soon as a translation is shown.
+  if (translate.status === 'working') return 'Translating';
+  if (translate.status === 'done') {
+    return translate.drawn?.boxes.length === 0
+      ? 'Translated. The translation is in the results.'
+      : 'Translated. The translation is drawn over the screen.';
+  }
   if (status === 'loading') return 'Reading the text in your selection';
   if (status === 'done')
     return text === '' ? 'No text found' : `Found ${text.length} characters of text`;
@@ -280,6 +328,7 @@ export function ResultsSheet() {
   const selection = useCircleStore((state) => state.selection);
   const ocr = useCircleStore((state) => state.ocr);
   const aiAvailable = useCircleStore((state) => state.session?.aiAvailable ?? false);
+  const translation = useCircleStore((state) => state.translate);
 
   return (
     <>
@@ -310,7 +359,7 @@ export function ResultsSheet() {
         </div>
       </Sheet>
       <div className="sr-only" role="status" aria-live="polite">
-        {announcement(ocr.status, ocr.text)}
+        {announcement(ocr.status, ocr.text, translation)}
       </div>
     </>
   );

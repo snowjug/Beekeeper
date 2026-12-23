@@ -1,8 +1,11 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { screenshotCommand } from '@main/commands/system-control/screenshot';
 import { lockCommand } from '@main/commands/system-control/lock';
-import { SystemError } from '@main/system/types';
+import { createScreenshotApi } from '@main/system/screenshots';
+import type { SystemFs } from '@main/system/systemFs';
+import { ScreenshotLeftBehind, SystemError } from '@main/system/types';
 import { createHarness, match, runCommand, scoreOf } from '../apps-web/support';
+import { createFakeLogger, loggedText } from '../helpers';
 
 describe('screenshot matching', () => {
   it.each(screenshotCommand.examples)('matches its own example "%s"', (example) => {
@@ -115,6 +118,41 @@ describe('screenshot run', () => {
     expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
   });
 
+  it('still shows the saved file when the preview cannot be opened: a picture that is on the disk is never turned into a failure', async () => {
+    const path = 'C:\\Users\\me\\Pictures\\Beekeeper\\Screenshot 2026-11-10 16-20-53.png';
+    const harness = createHarness({
+      system: { takeScreenshot: () => Promise.resolve({ path, width: 1920, height: 1080 }) },
+    });
+    harness.ui.openCaptureStudio.mockImplementation(() => {
+      throw new Error('Capture Studio is not there');
+    });
+    const result = await runCommand(screenshotCommand, {}, harness);
+
+    expect(result.failed).toBeUndefined();
+    expect(result.cards).toMatchObject([{ kind: 'screenshot', path, copyText: path }]);
+    expect(result.speech).toBe('Screenshot saved.');
+  });
+
+  it('writes that the preview could not be opened and what kind of failure it was, but not what the failure said', async () => {
+    const harness = createHarness({
+      system: {
+        takeScreenshot: () =>
+          Promise.resolve({ path: 'C:\\Users\\me\\Pictures\\s.png', width: 1920, height: 1080 }),
+      },
+    });
+    harness.ui.openCaptureStudio.mockImplementation(() => {
+      throw new RangeError('Priya quietly tango');
+    });
+    const logger = createFakeLogger();
+    await screenshotCommand.run({}, { ...harness.ctx, logger });
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'The preview of a screenshot could not be opened',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('explains a failed capture', async () => {
     const harness = createHarness({
       system: {
@@ -130,6 +168,149 @@ describe('screenshot run', () => {
       detail: 'Could not capture the screen.',
     });
     expect(result.speech).toBe("Sorry, I couldn't take a screenshot.");
+  });
+});
+
+describe('screenshot run of a request that is replaced', () => {
+  const picturesDir = 'C:\\Users\\me\\Pictures\\Beekeeper';
+  const path = `${picturesDir}\\Screenshot 2026-11-10 16-20-53.png`;
+  const reason = new Error('replaced');
+
+  /** The command run with the signal of a request that the test can replace. */
+  function replaceable(harness: ReturnType<typeof createHarness>) {
+    const request = new AbortController();
+    return { request, run: { ...harness, ctx: { ...harness.ctx, signal: request.signal } } };
+  }
+
+  it('is given the signal of its request', async () => {
+    const harness = createHarness({
+      system: { takeScreenshot: () => Promise.resolve({ path, width: 1, height: 1 }) },
+    });
+    const { run } = replaceable(harness);
+    await runCommand(screenshotCommand, {}, run);
+    expect(harness.system.takeScreenshot).toHaveBeenCalledWith(run.ctx.signal);
+  });
+
+  it('does not open Capture Studio when the request was replaced as the picture was saved', async () => {
+    const harness = createHarness();
+    const { request, run } = replaceable(harness);
+    harness.system.takeScreenshot.mockImplementation(() => {
+      request.abort(reason);
+      return Promise.resolve({ path, width: 1, height: 1 });
+    });
+    const result = await runCommand(screenshotCommand, {}, run);
+    expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
+    expect(result.cards).toEqual([]);
+  });
+
+  /** The way a picture is really taken and saved, with the steps that take time under the control of the test. */
+  function taken() {
+    // What is on the disk: a file that was written and not taken away again.
+    const saved: string[] = [];
+    const gates = {
+      capture: Promise.resolve(),
+      folder: Promise.resolve(),
+      write: Promise.resolve(),
+    };
+    const entered = { capture: false, folder: false, write: false };
+    const fs: SystemFs = {
+      kind: () => Promise.resolve(null),
+      driveKind: () => Promise.resolve('local'),
+      readdir: () => Promise.resolve([]),
+      exists: () => Promise.resolve(false),
+      mkdir: () => {
+        entered.folder = true;
+        return gates.folder;
+      },
+      async writeNewFile(written) {
+        entered.write = true;
+        await gates.write;
+        saved.push(written);
+      },
+      remove(gone) {
+        const at = saved.indexOf(gone);
+        if (at >= 0) saved.splice(at, 1);
+        return Promise.resolve();
+      },
+      removeWhileHolding(gone) {
+        return this.remove(gone).then(() => 'removed' as const);
+      },
+      fingerprint: () => Promise.resolve(null),
+      fingerprintPartOf: () => Promise.resolve(null),
+    };
+    const api = createScreenshotApi({
+      capture: async () => {
+        entered.capture = true;
+        await gates.capture;
+        return { png: Buffer.from([1, 2, 3]), width: 2, height: 1 };
+      },
+      picturesDir,
+      fs,
+      now: () => new Date(2026, 10, 10, 16, 20, 53).getTime(),
+    });
+    return { saved, gates, entered, takeScreenshot: api.takeScreenshot };
+  }
+
+  it.each(['capture', 'folder', 'write'] as const)(
+    'saves nothing and opens nothing when the request is replaced while the %s is awaited',
+    async (step) => {
+      const { saved, gates, entered, takeScreenshot } = taken();
+      let release: () => void = () => undefined;
+      gates[step] = new Promise<void>((resolve) => {
+        release = resolve;
+      });
+      const harness = createHarness({ system: { takeScreenshot } });
+      const { request, run } = replaceable(harness);
+
+      const running = runCommand(screenshotCommand, {}, run);
+      // The request is replaced while that very step is waited for, and not before it began.
+      await vi.waitFor(() => expect(entered[step]).toBe(true));
+      request.abort(reason);
+      release();
+      const result = await running;
+
+      expect(saved).toEqual([]);
+      expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
+      expect(result.cards.every((card) => card.kind !== 'screenshot')).toBe(true);
+    },
+  );
+
+  it('saves the picture and opens it as usual while the request stands', async () => {
+    const { saved, takeScreenshot } = taken();
+    const harness = createHarness({ system: { takeScreenshot } });
+    const { run } = replaceable(harness);
+    const result = await runCommand(screenshotCommand, {}, run);
+    expect(saved).toEqual([path]);
+    expect(harness.ui.openCaptureStudio).toHaveBeenCalledTimes(1);
+    expect(result.cards[0]).toMatchObject({ kind: 'screenshot', path });
+  });
+
+  it('says nothing of a request that was stopped and failed, but says where a picture is that could not be taken away again', async () => {
+    const quiet = createHarness();
+    const stopped = replaceable(quiet);
+    quiet.system.takeScreenshot.mockImplementation(() => {
+      stopped.request.abort(reason);
+      return Promise.reject(new SystemError('failed', 'Could not save the screenshot.'));
+    });
+    expect((await runCommand(screenshotCommand, {}, stopped.run)).cards).toEqual([]);
+
+    const harness = createHarness();
+    const { request, run } = replaceable(harness);
+    harness.system.takeScreenshot.mockImplementation(() => {
+      request.abort(reason);
+      return Promise.reject(new ScreenshotLeftBehind(path, new Error('EBUSY')));
+    });
+    const result = await runCommand(screenshotCommand, {}, run);
+    const [card] = result.cards;
+    expect(result.cards).toHaveLength(1);
+    expect(card).toMatchObject({
+      kind: 'status',
+      tone: 'warning',
+      title: 'A screenshot was left behind',
+      actions: [{ type: 'path', label: 'Show in folder', path, mode: 'reveal' }],
+    });
+    expect(card?.kind === 'status' ? card.detail : undefined).toContain(path);
+    expect(harness.ui.openCaptureStudio).not.toHaveBeenCalled();
   });
 });
 

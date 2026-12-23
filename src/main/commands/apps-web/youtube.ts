@@ -1,4 +1,5 @@
 import type { SearchCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
 import { browserFailure, spoken, tidyQuery } from './cards';
 
@@ -28,6 +29,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
   group: 'apps-web',
   title: 'Play on YouTube',
   icon: 'youtube',
+  sendsWords: true,
   examples: [
     'Play despacito on YouTube',
     'YouTube lofi beats',
@@ -52,7 +54,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
     try {
       opened = await ctx.services.ui.openExternal(url);
     } catch (error) {
-      ctx.logger.warn('Could not open the YouTube search', error);
+      ctx.logger.warn('Could not open a web search:', failureForLog(error));
     }
 
     const card: SearchCard = {
@@ -67,7 +69,7 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
     };
     if (!opened) {
       const failure = browserFailure(ctx);
-      return { cards: [card, ...failure.cards], speech: failure.speech };
+      return { cards: [card, ...failure.cards], speech: failure.speech, failed: true };
     }
     return {
       cards: [card],

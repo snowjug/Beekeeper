@@ -1,7 +1,8 @@
 import { nativeImage, screen, type BrowserWindow, type Display } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { CircleSession, ToastEvent } from '@shared/ipc/types';
-import { captureDisplay } from '../capture/screen';
+import { captureDisplay, type ScreenCapture } from '../capture/screen';
 import type { WindowManager } from '../windows/manager';
 import { displayUnderCursor } from '../windows/assistantController';
 import type { CircleCapture, CircleService } from './service';
@@ -21,6 +22,8 @@ export interface CircleWindowDeps {
   cancelOnBlur?: boolean;
   /** Destroy the idle overlay window after this long (it costs about 35 MB). Default 2 minutes. */
   idleDestroyMs?: number;
+  /** Takes the picture of the display (`app.ts` blacks out what Settings > Guardian says to); the whole display as it is when it is left out. */
+  capture?: (display: Display) => Promise<ScreenCapture>;
 }
 
 /** The renderer must confirm that the frozen frame is decoded before the overlay is shown. */
@@ -70,6 +73,7 @@ export class CircleWindowController {
       this.wiredWindow = win;
       win.on('blur', () => this.onBlur());
       win.on('focus', () => this.clearBlurTimer());
+      win.on('closed', () => this.onClosed());
     }
     if (this.screenWired) return;
     this.screenWired = true;
@@ -96,7 +100,10 @@ export class CircleWindowController {
       this.preload();
       const display = displayUnderCursor();
       if (this.deps.clearScreen()) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await captureDisplay(display, screen.getAllDisplays(), this.deps.logger);
+      const take =
+        this.deps.capture ??
+        ((at: Display) => captureDisplay(at, screen.getAllDisplays(), this.deps.logger));
+      const capture = await take(display);
       const session = this.deps.service.register({
         image: capture.image,
         width: capture.width,
@@ -201,7 +208,7 @@ export class CircleWindowController {
   }
 
   private fail(error: unknown): void {
-    this.deps.logger.error('Circle to Search failed to start', error);
+    this.deps.logger.error('Circle to Search failed to start', failureForLog(error));
     this.deps.notify({
       title: 'Circle to Search could not start',
       message: error instanceof Error ? error.message : 'Windows did not allow a screenshot.',
@@ -229,6 +236,23 @@ export class CircleWindowController {
       this.idleTimer = null;
       if (this.phase === 'idle') this.deps.windows.destroy('circle');
     }, this.deps.idleDestroyMs ?? IDLE_DESTROY_MS);
+  }
+
+  /**
+   * The window was closed from outside (Alt+F4, the task manager): the page that would have said that the overlay is over
+   * is gone with it, so nothing else would free the capture, and the next hotkey would end an overlay that is not there
+   * instead of opening one. An overlay that is still opening finds its own way (it makes a new window, or fails when
+   * nobody answers); what is open, or on its way out, is over now. The window is not touched: it is gone.
+   */
+  private onClosed(): void {
+    if (this.phase !== 'open' && this.phase !== 'closing') return;
+    if (this.closeTimer) {
+      clearTimeout(this.closeTimer);
+      this.closeTimer = null;
+    }
+    this.clearBlurTimer();
+    this.phase = 'idle';
+    this.deps.service.end();
   }
 
   private finishClose(): void {

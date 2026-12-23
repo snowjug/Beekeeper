@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { assertWindows, toSystemError, type ExecFileFn } from './exec';
 import { isRecord } from './guards';
@@ -11,9 +12,22 @@ export type PowerShellScript =
   | 'brightness'
   | 'clipboard-file'
   | 'close-windows'
+  | 'doctor-close'
+  | 'doctor-activity'
+  | 'doctor-background'
+  | 'doctor-events'
+  | 'doctor-health'
+  | 'doctor-network'
+  | 'doctor-programs'
+  | 'doctor-services'
+  | 'doctor-crashes'
+  | 'doctor-documents'
+  | 'doctor-startup'
+  | 'doctor-startup-off'
   | 'recycle-bin'
   | 'sleep'
   | 'theme'
+  | 'ui-tree'
   | 'uwp-apps'
   | 'windows';
 
@@ -23,6 +37,11 @@ export type ScriptArgs = Readonly<Record<string, ScriptArgValue>>;
 export interface PowerShellRunOptions {
   /** Kills PowerShell after this many ms. 0 disables the limit (used by sleep). Default 15 s. */
   timeoutMs?: number;
+  /**
+   * Ends the helper when it aborts, wherever it is (PowerShell takes a while to start and to compile what it uses): it
+   * does nothing more, and the call rejects with the reason of the signal. A signal that aborted already starts nothing.
+   */
+  signal?: AbortSignal;
 }
 
 export interface PowerShellRunner {
@@ -53,7 +72,9 @@ const POWERSHELL_FLAGS = ['-NoProfile', '-NonInteractive', '-ExecutionPolicy', '
 const CACHING_SCRIPTS: ReadonlySet<PowerShellScript> = new Set<PowerShellScript>([
   'audio',
   'close-windows',
+  'doctor-close',
   'theme',
+  'ui-tree',
   'windows',
 ]);
 const ARGUMENT_NAME = /^[A-Za-z][A-Za-z0-9]*$/;
@@ -138,6 +159,7 @@ export function createPowerShellRunner(options: PowerShellRunnerOptions): PowerS
   return {
     async run(script, args = {}, runOptions = {}) {
       assertWindows(platform);
+      runOptions.signal?.throwIfAborted();
       const scriptArgs =
         cacheDir !== undefined && cacheDir !== '' && CACHING_SCRIPTS.has(script)
           ? { ...args, CacheDir: cacheDir }
@@ -154,10 +176,18 @@ export function createPowerShellRunner(options: PowerShellRunnerOptions): PowerS
         ({ stdout } = await exec(powershellPath, argv, {
           timeout: runOptions.timeoutMs ?? DEFAULT_TIMEOUT_MS,
           windowsHide: true,
+          ...(runOptions.signal === undefined ? {} : { signal: runOptions.signal }),
         }));
       } catch (error) {
+        // A stop that ended the helper is no failure of it: the caller is told what stopped it.
+        runOptions.signal?.throwIfAborted();
         const failure = toSystemError(error, `The "${script}" helper`);
-        logger.warn(`PowerShell script ${script} failed after ${now() - startedAt} ms`, failure);
+        // What the helper was asked and what it said may be what the user asked about (a name, a place): the log says only
+        // which helper failed, how long it took and what kind of failure it was.
+        logger.warn(
+          `PowerShell script ${script} failed after ${now() - startedAt} ms`,
+          failureForLog(failure),
+        );
         throw failure;
       }
       logger.debug(`PowerShell script ${script} finished in ${now() - startedAt} ms`);

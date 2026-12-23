@@ -1,4 +1,5 @@
 import type { WorkerStatus } from '@shared/ipc/types';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import type { NoticeTone } from './components/Notice';
 
 export interface WakeHint {
@@ -8,6 +9,8 @@ export interface WakeHint {
 
 export interface WakeHintInput {
   wakeWord: boolean;
+  /** The phrase that the user chose, as the settings keep it; empty or missing is the built-in one. */
+  wakePhrase?: string;
   modelReady: boolean;
   /** The small offline model is being downloaded right now (so the wake word will start soon). */
   modelDownloading?: boolean;
@@ -16,11 +19,12 @@ export interface WakeHintInput {
 }
 
 /**
- * The line under the "Hey Beekeeper" switch. Without the small offline model the switch still works
+ * The line under the switch of the wake word. Without the small offline model the switch still works
  * (the choice is saved), so the hint says what is needed; with it, the worker's own status is shown.
  */
 export function describeWakeHint({
   wakeWord,
+  wakePhrase = '',
   modelReady,
   modelDownloading = false,
   worker,
@@ -44,7 +48,7 @@ export function describeWakeHint({
   if (!wakeWord) return null;
   switch (worker?.state) {
     case 'armed':
-      return { tone: 'good', text: 'Listening for “Hey Beekeeper”.' };
+      return { tone: 'good', text: `Listening for “${shownWakePhrase(wakePhrase)}”.` };
     case 'loading':
       return { tone: 'info', text: 'Getting ready…' };
     case 'paused':

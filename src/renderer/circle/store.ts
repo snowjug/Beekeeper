@@ -1,7 +1,13 @@
 import { create } from 'zustand';
+import type { TranslateCode, Translator } from '@shared/circle/translate';
 import type { Rect } from '@shared/geometry';
 import type { CircleSession, OcrResultDto } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
+import type { SettingsViewFor } from '@shared/settingsViews';
+import type { Drawn } from './translate/layout';
+import type { Segment } from './translate/segments';
+
+/** The settings as far as the main process gives them to the circle. */
+export type CircleSettings = SettingsViewFor<'circle'>;
 
 export type CirclePhase = 'idle' | 'drawing' | 'selected' | 'closing';
 export type SelectionSource = 'lasso' | 'rect' | 'tap' | 'keyboard';
@@ -20,7 +26,36 @@ export interface AiState {
   streamId: string | null;
   question: string;
   message?: string;
+  /** A word about the answer as it is, shown with it: it was cut off. */
+  notice?: string;
 }
+
+/**
+ * The translation in place of the selection (VI-01). It belongs to the reading that it was made of (`of`), and is drawn
+ * only while that is the reading of the selection.
+ */
+export type TranslateState =
+  | { status: 'idle' }
+  | { status: 'working'; of: OcrResultDto }
+  | { status: 'error'; message: string }
+  | {
+      status: 'done';
+      of: OcrResultDto;
+      language: TranslateCode;
+      segments: Segment[];
+      /** Text of the reading that is not translated: no translation is drawn over it. */
+      others: Rect[];
+      /** One for each segment; null keeps the original. */
+      translations: Array<string | null>;
+      translator: Translator;
+      /** The original is shown, the translation put aside. */
+      hidden: boolean;
+      notice?: string;
+      cut: boolean;
+      held: number;
+      /** What is drawn over the screen, once measured. */
+      drawn?: Drawn;
+    };
 
 export interface CircleState {
   session: CircleSession | null;
@@ -40,7 +75,14 @@ export interface CircleState {
   ocr: OcrState;
   ai: AiState;
   speaking: boolean;
-  settings: SettingsView | null;
+  settings: CircleSettings | null;
+  translate: TranslateState;
+  /** The language picked here; until one is, the session says which. */
+  translateTo: TranslateCode | null;
+  /** The question being typed about the selection. */
+  askDraft: string;
+  /** The results were asked for from the translation bar, which is gone: the focus goes into them. */
+  focusResults: boolean;
 }
 
 export interface CircleStoreActions {
@@ -56,11 +98,16 @@ export interface CircleStoreActions {
   setOcr: (ocr: OcrState) => void;
   setAi: (ai: Partial<AiState>) => void;
   setSpeaking: (speaking: boolean) => void;
-  setSettings: (settings: SettingsView) => void;
+  setSettings: (settings: CircleSettings) => void;
+  setTranslate: (translate: TranslateState) => void;
+  setTranslateTo: (language: TranslateCode) => void;
+  setAskDraft: (askDraft: string) => void;
+  setFocusResults: (focusResults: boolean) => void;
 }
 
 export const IDLE_OCR: OcrState = { status: 'idle', result: null, text: '' };
 export const IDLE_AI: AiState = { status: 'idle', text: '', streamId: null, question: '' };
+export const IDLE_TRANSLATE: TranslateState = { status: 'idle' };
 
 const initial: CircleState = {
   session: null,
@@ -77,6 +124,10 @@ const initial: CircleState = {
   ai: IDLE_AI,
   speaking: false,
   settings: null,
+  translate: IDLE_TRANSLATE,
+  translateTo: null,
+  askDraft: '',
+  focusResults: false,
 };
 
 export const useCircleStore = create<CircleState & CircleStoreActions>()((set) => ({
@@ -99,6 +150,10 @@ export const useCircleStore = create<CircleState & CircleStoreActions>()((set) =
   setAi: (ai) => set((state) => ({ ai: { ...state.ai, ...ai } })),
   setSpeaking: (speaking) => set({ speaking }),
   setSettings: (settings) => set({ settings }),
+  setTranslate: (translate) => set({ translate }),
+  setTranslateTo: (translateTo) => set({ translateTo }),
+  setAskDraft: (askDraft) => set({ askDraft }),
+  setFocusResults: (focusResults) => set({ focusResults }),
 }));
 
 /** Keeps the selection above the results sheet by shifting the frozen screen upwards. */

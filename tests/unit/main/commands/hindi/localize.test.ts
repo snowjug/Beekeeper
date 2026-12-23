@@ -509,6 +509,35 @@ describe('battery and system information', () => {
     );
   });
 
+  it('translates the summary that the history keeps in place of the card, and does not bring back what it leaves out (c-cor F3)', () => {
+    const english: CommandResult = {
+      speech: 'Opening Visual Studio Code.',
+      cards: [
+        {
+          kind: 'status',
+          id: 'card-1',
+          title: 'Opening Visual Studio Code',
+          detail: 'You chose it for \u201Ccode\u201D. You can change that in Settings > Memory.',
+          summary: 'Opening Visual Studio Code',
+        } as Card,
+      ],
+    };
+    const hindi = localizeResult(english, { commandId: 'open-app', locale: 'hi', now: NOW });
+    const [first] = hindi.cards;
+    expect(first?.summary).toBe('Visual Studio Code खोल रहा हूँ');
+    expect(first?.summary).toBe(first?.kind === 'status' ? first.title : undefined);
+    expect(first?.summary).not.toMatch(/code\u201D|Settings/);
+    // A card with no summary has none made for it, and an English reply is left as it is.
+    const plain = localizeResult(
+      { cards: [{ kind: 'status', id: 'card-2', title: 'Opening Notepad' } as Card] },
+      { commandId: 'open-app', locale: 'hi', now: NOW },
+    );
+    expect(plain.cards[0]?.summary).toBeUndefined();
+    expect(localizeResult(english, { commandId: 'open-app', locale: 'en' }).cards[0]?.summary).toBe(
+      'Opening Visual Studio Code',
+    );
+  });
+
   it('translates the system card summary', async () => {
     const { hindi } = await converse('सिस्टम की जानकारी दिखाओ');
     expect(card(hindi, 'sysinfo').copyText).toBe(

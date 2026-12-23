@@ -1,4 +1,5 @@
 import type { CardIcon, CommandResult } from '@shared/cards';
+import { StoreLockedError } from '@shared/storeLocked';
 import { matchLeadingVerb } from '../text';
 import { findDuration, formatClock, formatDuration, formatRemaining } from '../timeparse';
 import type { RunContext, TimerRecord } from '../types';
@@ -386,8 +387,53 @@ export function listResult(ctx: RunContext, spec: NounSpec): CommandResult {
   };
 }
 
+/**
+ * What is said when another program has the file of the timers: it is not said that there is nothing to cancel. A file
+ * that cannot be read shows no timers, and the alarms and reminders in it come back and fire when the program lets go
+ * (c-cor 191447 F2, c-wire 202037 F1). `done` is how many were cancelled before the file was found held: none, unless
+ * it was taken in the middle of several.
+ */
+function timersInUse(ctx: RunContext, spec: NounSpec, done: number): CommandResult {
+  const title =
+    done === 0
+      ? 'Nothing was cancelled'
+      : `Only ${count(done, spec.name)} ${done === 1 ? 'was' : 'were'} cancelled`;
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'error',
+        icon: ICONS[spec.type],
+        title,
+        detail:
+          'The file of your timers, alarms and reminders is in use by another program. Try again in a moment.',
+      }),
+    ],
+    speech: `${title}: the file of your timers is in use by another program.`,
+    autoCloseMs: 4000,
+    failed: true,
+  };
+}
+
 /** Cancels the records `target` refers to and reports what happened. */
 export function cancelResult(ctx: RunContext, spec: NounSpec, target: Target): CommandResult {
+  const cancelled: TimerRecord[] = [];
+  try {
+    // Before anything is said of what is running: a file that cannot be read shows nothing running, so it is asked
+    // and not taken from `list`.
+    ctx.services.timers.assertReadable?.();
+    return cancelRecords(ctx, spec, target, cancelled);
+  } catch (error) {
+    if (error instanceof StoreLockedError) return timersInUse(ctx, spec, cancelled.length);
+    throw error;
+  }
+}
+
+function cancelRecords(
+  ctx: RunContext,
+  spec: NounSpec,
+  target: Target,
+  cancelled: TimerRecord[],
+): CommandResult {
   const running = ctx.services.timers.list().filter((record) => record.type === spec.type);
   if (running.length === 0) {
     return {
@@ -417,10 +463,13 @@ export function cancelResult(ctx: RunContext, spec: NounSpec, target: Target): C
       ],
       speech: `I couldn't find that ${spec.name}.`,
       autoCloseMs: 4000,
+      failed: true,
     };
   }
 
-  const cancelled = selected.filter((record) => ctx.services.timers.cancel(record.id));
+  for (const record of selected) {
+    if (ctx.services.timers.cancel(record.id)) cancelled.push(record);
+  }
   const only = cancelled[0];
   if (only === undefined) {
     return {

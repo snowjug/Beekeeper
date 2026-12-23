@@ -15,6 +15,7 @@
 import { open, stat } from 'node:fs/promises';
 import { join } from 'node:path';
 import { Worker } from 'node:worker_threads';
+import { failureForLog } from '@shared/failure';
 import { clampRect, normalizeRect, type Rect, type Size } from '@shared/geometry';
 import type { Logger } from '@shared/logger';
 import { WORKER_SCRIPT_MODULE, unpackAsarPath } from './ocr-assets';
@@ -210,7 +211,7 @@ function readJpegSize(bytes: Uint8Array): Size | null {
 }
 
 /** Image size from the PNG or JPEG header, or null when the bytes are neither (or are absurdly large). */
-function readImageSize(bytes: Uint8Array): Size | null {
+export function readImageSize(bytes: Uint8Array): Size | null {
   const size = readPngSize(bytes) ?? readJpegSize(bytes);
   if (!size || size.width <= 0 || size.height <= 0) return null;
   return size.width * size.height <= MAX_IMAGE_PIXELS ? size : null;
@@ -366,6 +367,14 @@ function toError(value: unknown): Error {
   return value instanceof Error ? value : new Error(errorText(value));
 }
 
+/** A worker thread that ended: the log says its exit code, a number, and nothing that the thread said. */
+class WorkerExit extends Error {
+  constructor(readonly code: number) {
+    super(`The OCR worker thread exited with code ${code}`);
+    this.name = 'WorkerExit';
+  }
+}
+
 /** Talks to the worker script of tesseract.js 7 (see the file comment). */
 class ThreadOcrWorker implements OcrWorker {
   private readonly pending = new Map<number, PendingRequest>();
@@ -389,16 +398,17 @@ class ThreadOcrWorker implements OcrWorker {
       this.handleDeath(toError(error));
     });
     thread.on('exit', (code: number) => {
-      this.handleDeath(new Error(`The OCR worker thread exited with code ${code}`));
+      this.handleDeath(new WorkerExit(code));
     });
-    // tesseract prints progress and diagnostics to the console; keep them out of stdout.
+    // tesseract prints progress and diagnostics to the console; keep them out of stdout. What it prints can hold the
+    // path of its model (in the folder of the user) or a word it read, so the log is told how much it wrote, not what.
     thread.stdout.setEncoding('utf8');
     thread.stderr.setEncoding('utf8');
     thread.stdout.on('data', (text: string) => {
-      this.logger.debug('tesseract:', text.trim().slice(0, 300));
+      this.logger.debug(`The OCR engine wrote ${text.length} characters to its output`);
     });
     thread.stderr.on('data', (text: string) => {
-      this.logger.warn('tesseract:', text.trim().slice(0, 300));
+      this.logger.warn(`The OCR engine wrote ${text.length} characters to its error output`);
     });
   }
 
@@ -453,7 +463,7 @@ class ThreadOcrWorker implements OcrWorker {
     try {
       await this.thread.terminate();
     } catch (error) {
-      this.logger.warn('OCR worker termination failed', errorText(error));
+      this.logger.warn('OCR worker termination failed', failureForLog(error));
     }
   }
 
@@ -503,7 +513,7 @@ class ThreadOcrWorker implements OcrWorker {
     this.dead = true;
     if (this.terminating) return;
     this.crash = error;
-    this.logger.warn('OCR worker died', error.message);
+    this.logger.warn('OCR worker died', failureForLog(error));
     this.failAll(new OcrError('worker-crashed', error.message, { cause: error }));
     for (const listener of this.crashListeners.splice(0)) listener(error);
   }
@@ -887,7 +897,7 @@ class OcrEngine implements OcrService {
           this.logger.warn('OCR worker crashed, retrying with a new one');
           continue;
         }
-        if (!job.settled) this.logger.warn(`OCR failed (${error.code}): ${error.message}`);
+        if (!job.settled) this.logger.warn('OCR failed', failureForLog(error));
         this.settle(job, () => job.reject(error));
         return;
       }
@@ -988,7 +998,7 @@ class OcrEngine implements OcrService {
     try {
       await worker.terminate();
     } catch (error) {
-      this.logger.warn('OCR worker termination failed', errorText(error));
+      this.logger.warn('OCR worker termination failed', failureForLog(error));
     }
   }
 }

@@ -7,8 +7,9 @@ import type { SecretName } from '../../controller';
 import { formatLatency } from '../../lib/format';
 import { InlineNotice } from '../../ui/InlineNotice';
 
-export interface ConnectionTestProps {
-  service: SecretName;
+type TestTarget = { service: SecretName; provider?: never } | { provider: string; service?: never };
+
+export type ConnectionTestProps = TestTarget & {
   /** Everything needed (region / endpoint / deployment / key) is saved. */
   canTest: boolean;
   /** Why the button is disabled. */
@@ -19,20 +20,23 @@ export interface ConnectionTestProps {
   label?: string;
   /** What pressing the button checks (shown while the test is possible). */
   description?: string;
-}
+};
 
 type TestState =
   { status: 'idle' } | { status: 'testing' } | { status: 'done'; result: AiTestResult };
 
-/** "Test connection": ok / error with latency. A failing handler reads as a friendly error. */
-export function ConnectionTest({
-  service,
-  canTest,
-  missingHint,
-  signature,
-  label = 'Test connection',
-  description = 'Checks the saved settings and key against Azure.',
-}: ConnectionTestProps) {
+/**
+ * "Test connection": ok / error with latency. A service Beekeeper connects to by itself (`service`), or a
+ * language-model provider by its id (`provider`). A failing handler reads as a friendly error.
+ */
+export function ConnectionTest(props: ConnectionTestProps) {
+  const {
+    canTest,
+    missingHint,
+    signature,
+    label = 'Test connection',
+    description = 'Checks the saved settings and key against Azure.',
+  } = props;
   const controller = useController();
   const [state, setState] = useState<TestState>({ status: 'idle' });
   const run = useRef(0);
@@ -53,7 +57,9 @@ export function ConnectionTest({
     run.current += 1;
     const mine = run.current;
     setState({ status: 'testing' });
-    const result = await controller.testService(service);
+    const result = await (props.provider !== undefined
+      ? controller.testProvider(props.provider)
+      : controller.testService(props.service));
     if (run.current === mine) setState({ status: 'done', result });
   };
 

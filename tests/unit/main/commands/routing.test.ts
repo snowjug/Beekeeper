@@ -202,7 +202,142 @@ const PHRASES: Record<string, readonly string[]> = {
     'turn on dictation',
   ],
   briefing: ['good morning', 'brief me', 'daily briefing', 'what does my day look like'],
+  // Files and folders. "found-file" answers what the last search showed, so none of its phrases stands alone: they are tried with a list in view in tests/unit/main/commands/tools/searchFiles.test.ts.
+  'search-files': [
+    'find pdfs about taxes from last month',
+    'find large videos in my downloads',
+    'find files named budget',
+    'find the spreadsheet from last week in documents',
+    'where are my tax documents',
+    'locate photos from yesterday',
+    'search for files named invoice',
+    'look for folders called projects',
+  ],
+  'found-file': [],
+  // Sorting the files of a folder, and taking it back. Both ask with a card first, which is tried in tests/unit/main/commands/tools/organizeFiles.test.ts; a bare "undo" only means this right after a sorting.
+  'organize-files': [
+    'organize my downloads',
+    'sort my downloads by month',
+    'tidy up my desktop',
+    'clean up my documents folder',
+    'organize my pictures by type and month',
+  ],
+  'suggest-organization': [
+    'how should I organize my downloads?',
+    'suggest a way to sort my pictures',
+    "what's the best way to organize my documents",
+    'suggest how to tidy up my desktop',
+    'help me organize my downloads',
+  ],
+  // Copies of files: it looks and shows them, and removes only after a click, which is tried in tests/unit/main/commands/tools/duplicateFiles.test.ts.
+  'find-duplicates': [
+    'find duplicate files in downloads',
+    'remove duplicate photos in my pictures',
+    'find duplicates in documents, keep the newest',
+    'delete all duplicate files in my downloads',
+    'which files are duplicates in downloads',
+    'are there any duplicate videos on my desktop?',
+    'clean up duplicate music',
+    'get rid of the duplicate files in my downloads folder',
+  ],
+  // One document, summarized: tried in tests/unit/main/commands/tools/summarizeDocument.test.ts.
+  'summarize-document': [
+    'summarize budget.docx',
+    'give me a summary of the report in my downloads',
+    'tl;dr notes.md',
+    'sum up the budget document',
+    'summarise the file called meeting notes',
+    'find the summary of plan.pptx',
+  ],
+  // Every place that the user chose, searched at once: tried in tests/unit/main/commands/tools/searchEverything.test.ts.
+  'search-everything': [
+    'search everything for budget',
+    'find the lease everywhere',
+    'search my pc for taxes',
+    'look everywhere for the quarterly plan',
+    'search all my stuff for invoices',
+  ],
+  'undo-file-changes': [
+    'undo the file sorting',
+    'undo the last file changes',
+    'put my files back',
+    'undo organizing my downloads',
+    'undo the renaming',
+    'put the old names back',
+  ],
+  // Renaming many files at once: the words that go into a name are in double quotes. What is not understood is said by the command itself, which is tried in tests/unit/main/commands/tools/renameFiles.test.ts.
+  'rename-files': [
+    'rename the photos in my pictures folder: replace "IMG" with "Holiday"',
+    'rename my files in downloads to lowercase',
+    'add "2026-" to the start of the names of my files in documents',
+    'rename all the pdfs in documents by adding "_final" at the end',
+    'bulk rename my files in downloads: replace spaces with underscores',
+  ],
   repeat: ['repeat that', 'say that again', 'what did you say'],
+  'task-status': ['what are you doing', "how's it going", 'status', 'are you done'],
+  // The history of the clipboard. Its numbers only mean something right after its list: that is tried in tests/unit/main/commands/tools/clipboardHistory.test.ts.
+  'clipboard-history': [
+    'show my clipboard history',
+    'clipboard history',
+    'what did i copy earlier',
+    'find invoice in my clipboard history',
+    'copy clipboard item 2',
+    'pin clipboard item 3',
+    'clear my clipboard history',
+  ],
+  // What was copied, summarized, rewritten or translated: the words name the clipboard or an item of its list (tried in tests/unit/main/commands/tools/clipboardWriting.test.ts).
+  'clipboard-writing': [
+    'summarize my clipboard',
+    'make what i copied more polite',
+    'fix the grammar of my clipboard',
+    'translate my clipboard into hindi',
+    'translate clipboard item 2 into spanish',
+  ],
+  // What was copied, pasted into an app that is named: the words name the clipboard or an item of its list and the app (tried in tests/unit/main/commands/tools/pasteInto.test.ts).
+  'paste-into': [
+    'paste what i copied into notepad',
+    'put my clipboard into word',
+    'send clipboard item 2 to chrome',
+    'copy the selected text from chrome into notepad',
+  ],
+  // Arranging windows: "this window" is the one that was in front when the bar was opened (tried in tests/unit/main/commands/tools/arrangeWindows.test.ts).
+  'arrange-windows': [
+    'snap this window left',
+    'snap this window to the right half',
+    'maximize this window',
+    'minimize everything',
+    'move this window to my other monitor',
+    'tile my windows',
+    'put chrome and notepad side by side',
+    'put my windows back',
+  ],
+  // Workspaces: a name for a few apps, files and pages that are opened together (tried in tests/unit/main/commands/tools/workspace.test.ts).
+  workspace: [
+    'start my writing workspace',
+    'open the reading workspace',
+    'switch to my work workspace',
+    'list my workspaces',
+    "what's in my writing workspace",
+    'save my windows as writing',
+    'delete the writing workspace',
+  ],
+  // Focus mode: a time that ends by itself, quiet notices and windows kept out of the way (tried in tests/unit/main/commands/tools/focus.test.ts).
+  focus: [
+    'focus for 25 minutes',
+    'start focus mode',
+    'do not disturb for an hour',
+    'extend focus by 10 minutes',
+    'how long is left in focus mode',
+    'end focus',
+  ],
+  routines: [
+    'start a meeting',
+    'meeting note we ship on friday',
+    'action item send the report',
+    'show the meeting notes',
+    'end the meeting',
+    'wrap up my day',
+  ],
 };
 
 const TYPOS: Array<[string, string]> = [

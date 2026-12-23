@@ -55,7 +55,7 @@ describe('starting', () => {
   it('follows the theme the main process announces', async () => {
     const harness = createHarness();
     await harness.controller.start();
-    harness.emit('theme:changed', { theme: 'light' });
+    harness.emit('theme:changed', { theme: 'light', accent: '#ffb300', seq: 2 });
     expect(document.documentElement.dataset['theme']).toBe('light');
   });
 });

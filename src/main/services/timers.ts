@@ -1,6 +1,8 @@
 import { randomUUID } from 'node:crypto';
+import { failureForLog } from '@shared/failure';
 import { silentLogger, type Logger } from '@shared/logger';
 import type { TimerRecord, TimersService } from '../commands/types';
+import { Backoff } from './backoff';
 import { JsonStore } from './jsonStore';
 
 export type SetTimer = (fn: () => void, ms: number) => unknown;
@@ -130,6 +132,10 @@ function byDueTime(a: TimerRecord, b: TimerRecord): number {
 /**
  * Timers, alarms and reminders that survive restarts. Records live in a JsonStore; every
  * running record has a JS timer that is re-armed by `start()` (also after resume from sleep).
+ *
+ * A file that a program has open when `start()` is called holds no record that can be armed, and nothing reads it until somebody asks for a timer, so that the alarms and the reminders
+ * that it holds would stay silent after the program lets go of it. The service looks at it again by itself (see `Backoff`: after a second, and then as late again each time, to half
+ * a minute), arms what it holds as soon as it can be read, and looks no more after that, or after `dispose`.
  */
 export class TimersServiceImpl implements TimersService {
   private readonly store: JsonStore<TimersFile>;
@@ -141,6 +147,7 @@ export class TimersServiceImpl implements TimersService {
   private readonly handles = new Map<string, unknown>();
   private readonly fireListeners = new Set<TimerFireListener>();
   private readonly changeListeners = new Set<() => void>();
+  private readonly storageLook: Backoff;
   private disposed = false;
 
   constructor(options: TimersServiceOptions) {
@@ -150,6 +157,15 @@ export class TimersServiceImpl implements TimersService {
     this.clearTimer = options.clearTimer ?? defaultClearTimer;
     this.newId = options.newId ?? randomUUID;
     this.logger = options.logger ?? silentLogger;
+    this.storageLook = new Backoff({
+      look: () => this.store.isReady(),
+      setTimer: this.setTimer,
+      clearTimer: this.clearTimer,
+    });
+    // The timers that the file holds are armed when it can be read, after a start that could not: nothing was armed from the safe document, which has none.
+    this.store.onRecovered(() => {
+      this.start();
+    });
   }
 
   startTimer(options: { durationMs: number; label?: string }): TimerRecord {
@@ -178,7 +194,17 @@ export class TimersServiceImpl implements TimersService {
     return record === undefined ? null : snapshot(record);
   }
 
+  /**
+   * Throws `StoreLockedError` while the file cannot be read: what `list` gives then is the empty document that stands
+   * for it, and "nothing is running" made from that is false (see `JsonStore.assertReadable`).
+   */
+  assertReadable(): void {
+    this.store.assertReadable();
+  }
+
   cancel(id: string): boolean {
+    // What stands for a file that cannot be read holds no timer: "no such timer" is not known then (see `JsonStore.assertReadable`).
+    this.store.assertReadable();
     const record = this.find(id);
     if (record === undefined || record.state !== 'running') return false;
     this.disarm(id);
@@ -191,6 +217,7 @@ export class TimersServiceImpl implements TimersService {
   }
 
   cancelAll(): number {
+    this.store.assertReadable();
     const running = this.running();
     if (running.length === 0) return 0;
     const ids = new Set(running.map((record) => record.id));
@@ -234,12 +261,14 @@ export class TimersServiceImpl implements TimersService {
     for (const record of running) {
       if (record.endsAt <= stamp) this.fire(record.id, true);
     }
+    this.watchStorage();
   }
 
   /** Stops all JS timers and listeners and writes pending changes. Records stay on disk. */
   dispose(): void {
     this.disposed = true;
     this.clearHandles();
+    this.storageLook.cancel();
     this.fireListeners.clear();
     this.changeListeners.clear();
     this.store.flushSync();
@@ -299,6 +328,12 @@ export class TimersServiceImpl implements TimersService {
     for (const id of [...this.handles.keys()]) this.disarm(id);
   }
 
+  /** A storage that cannot be read is looked at again after a while; one that can be read is looked at no more. */
+  private watchStorage(): void {
+    if (this.store.isReady()) this.storageLook.cancel();
+    else this.storageLook.arm();
+  }
+
   /** Runs when a JS timer elapsed: fires the record, or re-arms for the rest of a long delay. */
   private onTimeout(id: string): void {
     this.handles.delete(id);
@@ -321,7 +356,7 @@ export class TimersServiceImpl implements TimersService {
       try {
         listener(snapshot(record), { missed });
       } catch (error) {
-        this.logger.error('Timer listener failed', error);
+        this.logger.error('Timer listener failed', failureForLog(error));
       }
     }
     this.emitChange();
@@ -343,7 +378,7 @@ export class TimersServiceImpl implements TimersService {
       try {
         listener();
       } catch (error) {
-        this.logger.error('Timer change listener failed', error);
+        this.logger.error('Timer change listener failed', failureForLog(error));
       }
     }
   }

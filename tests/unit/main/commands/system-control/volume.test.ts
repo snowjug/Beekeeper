@@ -160,7 +160,7 @@ describe('volume run', () => {
     const harness = createHarness({ system: { adjustVolume: () => Promise.resolve(state(50)) } });
     const result = await runCommand(volumeCommand, up(), harness);
 
-    expect(harness.system.adjustVolume).toHaveBeenCalledWith(10);
+    expect(harness.system.adjustVolume).toHaveBeenCalledWith(10, harness.ctx.signal);
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',
@@ -174,13 +174,13 @@ describe('volume run', () => {
   it('steps down with a negative delta', async () => {
     const harness = createHarness({ system: { adjustVolume: () => Promise.resolve(state(30)) } });
     await runCommand(volumeCommand, down(20), harness);
-    expect(harness.system.adjustVolume).toHaveBeenCalledWith(-20);
+    expect(harness.system.adjustVolume).toHaveBeenCalledWith(-20, harness.ctx.signal);
   });
 
   it('sets an exact level', async () => {
     const harness = createHarness({ system: { setVolume: () => Promise.resolve(state(40)) } });
     const result = await runCommand(volumeCommand, set(40), harness);
-    expect(harness.system.setVolume).toHaveBeenCalledWith(40);
+    expect(harness.system.setVolume).toHaveBeenCalledWith(40, harness.ctx.signal);
     expect(result.speech).toBe('Volume 40 percent.');
   });
 
@@ -193,7 +193,7 @@ describe('volume run', () => {
   it('mutes and says so', async () => {
     const harness = createHarness({ system: { setMuted: () => Promise.resolve(state(35, true)) } });
     const result = await runCommand(volumeCommand, { action: 'mute' }, harness);
-    expect(harness.system.setMuted).toHaveBeenCalledWith(true);
+    expect(harness.system.setMuted).toHaveBeenCalledWith(true, harness.ctx.signal);
     expect(result.cards[0]).toMatchObject({
       icon: 'mute',
       title: 'Muted',
@@ -205,7 +205,7 @@ describe('volume run', () => {
   it('unmutes and reads the level', async () => {
     const harness = createHarness({ system: { setMuted: () => Promise.resolve(state(35)) } });
     const result = await runCommand(volumeCommand, { action: 'unmute' }, harness);
-    expect(harness.system.setMuted).toHaveBeenCalledWith(false);
+    expect(harness.system.setMuted).toHaveBeenCalledWith(false, harness.ctx.signal);
     expect(result.cards[0]).toMatchObject({ icon: 'volume', detail: 'Sound is back on' });
     expect(result.speech).toBe('Unmuted. Volume 35 percent.');
   });

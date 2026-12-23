@@ -3,6 +3,7 @@ import { createHash } from 'node:crypto';
 import { createReadStream, existsSync, statSync } from 'node:fs';
 import { mkdir, readdir, rename, rm, stat, writeFile } from 'node:fs/promises';
 import { join } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { SpeechPackState } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import {
@@ -165,7 +166,7 @@ export class SpeechPackManager {
         const cancelled = error instanceof DownloadError && error.kind === 'cancelled';
         runtime.state = cancelled ? 'missing' : 'error';
         runtime.message = cancelled ? undefined : this.describe(error);
-        if (!cancelled) this.options.logger.warn(`Speech pack ${id} failed`, error);
+        if (!cancelled) this.options.logger.warn(`Speech pack ${id} failed`, failureForLog(error));
       })
       .finally(() => {
         runtime.run = null;
@@ -388,7 +389,7 @@ export class SpeechPackManager {
       try {
         listener();
       } catch (error) {
-        this.options.logger.warn('Speech pack listener failed', error);
+        this.options.logger.warn('Speech pack listener failed', failureForLog(error));
       }
     }
   }

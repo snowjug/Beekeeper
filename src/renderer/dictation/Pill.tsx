@@ -35,7 +35,7 @@ function Lead({ phase, levelRef, onFinish }: LeadProps) {
           aria-label="Finish dictation"
           title="Finish and type what I said"
           onClick={onFinish}
-          className={`${base} border border-line bg-raised transition-colors duration-[var(--bk-dur-fast)] hover:bg-raised-hover`}
+          className={`${base} border border-accent bg-raised transition-colors duration-[var(--bk-dur-fast)] hover:bg-raised-hover`}
         >
           <Orb state="listening" size={28} levelRef={levelRef} decorative />
         </button>
@@ -122,12 +122,15 @@ export function Pill({ controller }: { controller: PillController }) {
                   </div>
                 ) : null}
                 {listening ? (
-                  <span
-                    data-testid="pill-language"
-                    title={languageName(state.language)}
-                    className="shrink-0 rounded-full border border-line bg-raised px-2 text-[11px] leading-5 font-semibold text-fg-muted"
-                  >
-                    {languageBadge(state.language)}
+                  // The tint lies on an opaque fill of its own: on the glass of the pill the window behind shows through, and takes the text below 4.5:1.
+                  <span className="shrink-0 rounded-full bg-surface-solid">
+                    <span
+                      data-testid="pill-language"
+                      title={languageName(state.language)}
+                      className="block rounded-full border border-accent bg-accent/15 px-2 text-[11px] leading-5 font-semibold text-accent-text"
+                    >
+                      {languageBadge(state.language)}
+                    </span>
                   </span>
                 ) : null}
               </div>

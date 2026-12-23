@@ -1,4 +1,5 @@
 import type { AiService } from '../ai/aiService';
+import type { UsageMeter } from '../ai/usageMeter';
 import type { AiTestResult } from '@shared/ipc/types';
 import type { WindowManager } from '../windows/manager';
 import type { CircleWindowController } from '../circle/windowController';
@@ -40,6 +41,12 @@ export function registerCircleHandlers(router: IpcRouter, deps: CircleHandlerDep
   router.handle('circle:stopAi', () => {
     service.stopAi();
   });
+  router.handle('circle:translate', ({ sessionId, segments, language }) =>
+    service.translate(sessionId, segments, language),
+  );
+  router.handle('circle:stopTranslate', () => {
+    service.stopTranslate();
+  });
   router.handle('circle:close', () => {
     controller.acknowledgeClosed();
   });
@@ -47,6 +54,8 @@ export function registerCircleHandlers(router: IpcRouter, deps: CircleHandlerDep
 
 export interface AiHandlerDeps {
   ai: AiService;
+  /** What each language model used this month, and the limit it is held to. */
+  usage: Pick<UsageMeter, 'summary' | 'clear'>;
   keys: {
     set(name: SecretName, value: string): Promise<void>;
     delete(name: SecretName): Promise<void>;
@@ -76,5 +85,11 @@ export function registerAiHandlers(router: IpcRouter, deps: AiHandlerDeps): void
   router.handle('ai:test', ({ service }) =>
     service === 'elevenlabs' ? deps.testElevenLabs() : deps.ai.test(service),
   );
+  router.handle('ai:testProvider', ({ id }) => deps.ai.testProvider(id));
+  router.handle('ai:usage', () => deps.usage.summary());
+  router.handle('ai:clearUsage', () => {
+    deps.usage.clear();
+    return deps.usage.summary();
+  });
   router.handle('ai:speechToken', () => deps.ai.speechToken());
 }

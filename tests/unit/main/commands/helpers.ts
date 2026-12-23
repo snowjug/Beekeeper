@@ -38,6 +38,24 @@ export function createFakeLogger(): FakeLogger {
   return { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 }
 
+/**
+ * Everything that was given to a logger, as a log would write it: an error with its message, its stack and its cause
+ * (JSON.stringify of an Error is "{}", which would let a message that is written to the disk go unseen).
+ */
+export function loggedText(logger: FakeLogger): string {
+  const text = (part: unknown): string => {
+    if (part instanceof Error) {
+      const cause = part.cause === undefined ? '' : `\n${text(part.cause)}`;
+      return `${part.name}: ${part.message}\n${part.stack ?? ''}${cause}`;
+    }
+    return typeof part === 'string' ? part : JSON.stringify(part);
+  };
+  return [logger.debug, logger.info, logger.warn, logger.error]
+    .flatMap((spy) => spy.mock.calls.flat())
+    .map(text)
+    .join('\n');
+}
+
 type ForecastData = Awaited<ReturnType<WeatherService['forecast']>>;
 
 /** A 7-day forecast for Paris (metric): partly cloudy today, rain tomorrow. */
@@ -97,7 +115,10 @@ export const SAMPLE_SYSTEM_INFO = {
 export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi {
   return {
     findApps: vi.fn(() => Promise.resolve([])),
+    packagedAppsListed: vi.fn(() => Promise.resolve(true)),
+    findAppsByProgram: vi.fn(() => Promise.resolve([])),
     launchApp: vi.fn(() => Promise.resolve()),
+    findOpenApps: vi.fn(() => Promise.resolve({ processes: [] })),
     closeApp: vi.fn(() => Promise.resolve({ status: 'closed' as const, processes: [] })),
     openSettingsPage: vi.fn(() => Promise.resolve()),
     lockWorkstation: vi.fn(() => Promise.resolve()),
@@ -111,6 +132,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
     setVolume: vi.fn(() => Promise.resolve({ percent: 40, muted: false })),
     adjustVolume: vi.fn(() => Promise.resolve({ percent: 50, muted: false })),
     setMuted: vi.fn(() => Promise.resolve({ percent: 40, muted: true })),
+    restoreVolume: vi.fn(() => Promise.resolve({ percent: 40, muted: false })),
     getBrightness: vi.fn(() => Promise.resolve(60)),
     setBrightness: vi.fn(() => Promise.resolve(60)),
     getBattery: vi.fn(() =>
@@ -129,6 +151,7 @@ export function createFakeSystem(overrides: Partial<SystemApi> = {}): SystemApi 
 
 export interface FakeUi {
   openSettings: Mock<UiBridge['openSettings']>;
+  openDashboard: Mock<UiBridge['openDashboard']>;
   openCircleToSearch: Mock<UiBridge['openCircleToSearch']>;
   startCapture: Mock<UiBridge['startCapture']>;
   openCaptureStudio: Mock<UiBridge['openCaptureStudio']>;
@@ -167,6 +190,7 @@ export function createFakeServices(
     notes: {
       add: vi.fn(() => note),
       list: vi.fn(() => ({ notes: [], total: 0 })),
+      assertReadable: vi.fn(),
       deleteLast: vi.fn(() => null),
       clear: vi.fn(() => 0),
     },
@@ -174,12 +198,14 @@ export function createFakeServices(
       startTimer: vi.fn(() => record),
       schedule: vi.fn(() => record),
       list: vi.fn(() => []),
+      assertReadable: vi.fn(),
       cancel: vi.fn(() => false),
       cancelAll: vi.fn(() => 0),
       onFire: vi.fn(() => () => undefined),
     },
     history: {
       add: vi.fn((entry: Omit<HistoryEntry, 'id'>) => ({ id: 'history-1', ...entry })),
+      noteTask: vi.fn(() => true),
       list: vi.fn(() => []),
       clear: vi.fn(() => 0),
     },
@@ -197,6 +223,7 @@ export function createFakeServices(
     },
     ui: {
       openSettings: vi.fn(),
+      openDashboard: vi.fn(),
       openCircleToSearch: vi.fn(),
       startCapture: vi.fn(),
       openCaptureStudio: vi.fn(),
@@ -208,6 +235,7 @@ export function createFakeServices(
       openExternal: vi.fn(() => Promise.resolve(true)),
     },
     listCommands: () => commands,
+    tasks: { current: vi.fn(() => null) },
     ...overrides,
   };
 }

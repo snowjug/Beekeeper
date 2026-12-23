@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import type { WeatherCondition, WeatherDay } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { weekdayName } from '../commands/lib/days';
 import { getJson, HttpFailure } from '../commands/lib/http';
@@ -246,7 +247,7 @@ export function createWeatherService(options: WeatherServiceOptions): WeatherSer
       return await getJson(options.fetch, url, TIMEOUT_MS);
     } catch (error) {
       if (!(error instanceof HttpFailure)) throw error;
-      logger.warn('Weather request failed:', error.reason, error.status ?? '');
+      logger.warn('Weather request failed:', failureForLog(error));
       if (error.reason === 'network' || error.reason === 'timeout') {
         throw new WeatherError('no-network', 'Could not reach the weather service');
       }

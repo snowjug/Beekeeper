@@ -139,6 +139,21 @@ describe('hotkeys and wake word screen', () => {
     expect(await screen.findByText('The model failed to load')).toBeInTheDocument();
   });
 
+  it('names the phrase that was chosen on its switch and while it listens, and not Hey Beekeeper', async () => {
+    const fake = createFakeBridge();
+    fake.handle('voice:modelStatus', () => modelState({ state: 'ready' }));
+    fake.handle('settings:get', () =>
+      settingsView({ voice: { wakeWord: true, wakePhrase: 'okay hive' } }),
+    );
+    const { user } = renderApp({ fake });
+    await goTo(user, 'hotkeys');
+    expect(switchOf('okay hive')).toHaveAttribute('aria-checked', 'true');
+    expect(screen.queryByRole('switch', { name: 'Hey Beekeeper' })).toBeNull();
+    act(() => fake.emit('voice:wakeStatus', { state: 'armed' }));
+    expect(await screen.findByText('Listening for “okay hive”.')).toBeInTheDocument();
+    expect(screen.queryByText(/Hey Beekeeper/)).toBeNull();
+  });
+
   it('rolls a switch back and says so when saving fails', async () => {
     const fake = createFakeBridge();
     fake.handle('settings:update', () => {

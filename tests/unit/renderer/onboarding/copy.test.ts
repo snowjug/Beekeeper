@@ -129,6 +129,19 @@ describe('summarizeSetup', () => {
     expect(off?.tone).toBe('neutral');
     expect(off?.value).toMatch(/^Off/);
   });
+
+  it.each([
+    ['okay hive', 'On — say “okay hive”'],
+    ['  Okay Hive ', 'On — say “Okay Hive”'],
+    ['', 'On — say “Hey Beekeeper”'],
+    ['   ', 'On — say “Hey Beekeeper”'],
+  ])(
+    'says the phrase that was chosen (%j) when it is on and ready, and the built-in one when none was',
+    (wakePhrase, value) => {
+      const [, , , item] = summarizeSetup(snapshot({ model: ready, wakeWord: true, wakePhrase }));
+      expect(item).toEqual({ id: 'wakeWord', label: 'Wake word', value, tone: 'good' });
+    },
+  );
 });
 
 describe('micOutcomeOf', () => {
@@ -270,6 +283,25 @@ describe('describeWakeHint', () => {
     expect(describeWakeHint({ wakeWord: false, modelReady: true, worker: null })).toBeNull();
     expect(describeWakeHint({ wakeWord: true, modelReady: true, worker: null })).toBeNull();
   });
+
+  it.each([
+    ['okay hive', 'Listening for “okay hive”.'],
+    ['  Okay Hive ', 'Listening for “Okay Hive”.'],
+    ['', 'Listening for “Hey Beekeeper”.'],
+    ['   ', 'Listening for “Hey Beekeeper”.'],
+  ])(
+    'names the phrase that was chosen (%j) while it listens, and the built-in one when none was',
+    (wakePhrase, text) => {
+      expect(
+        describeWakeHint({
+          wakeWord: true,
+          wakePhrase,
+          modelReady: true,
+          worker: { state: 'armed' },
+        }),
+      ).toEqual({ tone: 'good', text });
+    },
+  );
 });
 
 describe('describeModelCopy', () => {

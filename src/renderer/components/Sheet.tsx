@@ -124,7 +124,13 @@ export function Sheet({
             />
             <IconButton size="sm" icon="close" label="Close results" onClick={onClose} />
           </div>
-          <div className="min-h-0 flex-1 overflow-y-auto px-4 pb-5">{children}</div>
+          {/* The part of the sheet that is below the screen is not part of the scroller: what takes the focus is scrolled into sight. */}
+          <motion.div
+            className="min-h-0 flex-1 overflow-y-auto px-4 pb-5"
+            style={{ marginBottom: y }}
+          >
+            {children}
+          </motion.div>
         </motion.div>
       ) : null}
     </AnimatePresence>

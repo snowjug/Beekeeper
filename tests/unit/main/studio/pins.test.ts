@@ -1,6 +1,7 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, describe, expect, it, vi } from 'vitest';
 import { CaptureStore } from '@main/capture/store';
 import { PinManager } from '@main/studio/pins';
+import { loggedText } from '../commands/helpers';
 import {
   createFakePinWindows,
   createFakePlatform,
@@ -21,6 +22,7 @@ function setup() {
   const windows = createFakePinWindows();
   const platform = createFakePlatform();
   const captures = new CaptureStore();
+  const logger = createLogger();
   const saveImage = vi.fn((_png: Buffer) => Promise.resolve('C:\\Shots\\pin.png'));
   let counter = 0;
   const manager = new PinManager({
@@ -29,9 +31,9 @@ function setup() {
     platform,
     saveImage,
     newId: () => `pin-${(counter += 1)}`,
-    logger: createLogger(),
+    logger,
   });
-  return { windows, platform, captures, saveImage, manager };
+  return { windows, platform, captures, saveImage, manager, logger };
 }
 
 function createPin(
@@ -252,6 +254,30 @@ describe('copy and save', () => {
   });
 });
 
+describe('how long a pin is held', () => {
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  it('holds the image for as long as the pin is open, however long, and releases it when the pin closes', async () => {
+    vi.useFakeTimers();
+    const harness = setup();
+    const { window, png } = createPin(harness);
+    // PRIVACY.md: kept while the pin is open, with no clock that frees it earlier (the address of the picture is
+    // served for thirty days, the picture itself is held until the pin closes).
+    await vi.advanceTimersByTimeAsync(31 * 24 * 60 * 60 * 1000);
+    expect(harness.manager.count).toBe(1);
+    await harness.manager.act(window.webContentsId, { type: 'copy' });
+    expect(harness.platform.writeClipboardImage).toHaveBeenCalledWith(png);
+
+    await harness.manager.act(window.webContentsId, { type: 'close' });
+    expect(harness.manager.count).toBe(0);
+    expect(harness.captures.size).toBe(0);
+    await harness.manager.act(window.webContentsId, { type: 'copy' });
+    expect(harness.platform.writeClipboardImage).toHaveBeenCalledTimes(1);
+  });
+});
+
 describe('closing', () => {
   it('closes a pin on request and forgets it', async () => {
     const harness = setup();
@@ -322,6 +348,22 @@ describe('context menu', () => {
     await harness.manager.act(window.webContentsId, { type: 'menu' });
     window.menus[0]?.find((item) => item.label === 'Copy image')?.click?.();
     await vi.waitFor(() => expect(harness.platform.writeClipboardImage).toHaveBeenCalled());
+  });
+
+  it('writes what kind of failure a menu action had, and not its words, which can hold a path', async () => {
+    const harness = setup();
+    harness.platform.writeClipboardImage.mockRejectedValueOnce(
+      new RangeError('Cannot copy C:\\Users\\Priya\\quietly\\tango.png'),
+    );
+    const { window } = createPin(harness);
+    await harness.manager.act(window.webContentsId, { type: 'menu' });
+    window.menus[0]?.find((item) => item.label === 'Copy image')?.click?.();
+    await vi.waitFor(() => expect(harness.logger.warn).toHaveBeenCalled());
+    expect(harness.logger.warn).toHaveBeenCalledWith(
+      'A pinned screenshot action failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(harness.logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });
 

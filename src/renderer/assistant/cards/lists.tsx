@@ -99,18 +99,34 @@ export function ConfirmCardView({ card, index }: { card: ConfirmCard; index: num
           ? 'trash'
           : card.action === 'force-close'
             ? 'close'
-            : 'power';
+            : card.action === 'remove-copies'
+              ? 'trash'
+              : card.action === 'send-to-cloud'
+                ? 'external'
+                : card.action === 'file-changes'
+                  ? 'folder'
+                  : card.action === 'clipboard-history'
+                    ? 'copy'
+                    : card.action === 'workspace'
+                      ? 'app'
+                      : card.action === 'workspace-delete'
+                        ? 'trash'
+                        : card.action === 'agent-action' || card.action === 'start-task'
+                          ? 'sparkle'
+                          : 'power';
 
   return (
     <CardShell
       card={card}
       index={index}
       icon={icon}
-      title="Please confirm"
+      title={card.action === 'agent-action' ? 'Beekeeper asks permission' : 'Please confirm'}
       className="ring-1 ring-accent/30"
     >
-      <p className="text-lg font-semibold">{card.title}</p>
-      {card.detail ? <p className="mt-0.5 text-[14px] text-fg-muted">{card.detail}</p> : null}
+      <p className="text-lg font-semibold [overflow-wrap:anywhere]">{card.title}</p>
+      {card.detail ? (
+        <p className="mt-0.5 text-[14px] text-fg-muted [overflow-wrap:anywhere]">{card.detail}</p>
+      ) : null}
       <div className="mt-3 flex gap-2">
         <Button
           ref={cancel}

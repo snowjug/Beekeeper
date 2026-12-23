@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { createDictionaryService } from '@main/services/dictionary';
-import { createFakeLogger } from '../commands/helpers';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const BASE = 'https://api.dictionaryapi.dev/api/v2/entries/en';
 
@@ -244,6 +244,22 @@ describe('dictionary service: failures', () => {
     const dictionary = createDictionaryService({ fetch: fetchFn, logger });
     await expect(dictionary.define('cat')).rejects.toThrow("Couldn't reach the dictionary service");
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('writes that the lookup failed and what kind of failure it was, but not the word that was looked up', async () => {
+    const fetchFn = vi.fn<typeof fetch>((input) =>
+      Promise.reject(new TypeError(`fetch failed: ${urlOf(input)}`)),
+    );
+    const logger = createFakeLogger();
+    const dictionary = createDictionaryService({ fetch: fetchFn, logger });
+    await expect(dictionary.define('divorce')).rejects.toThrow(
+      "Couldn't reach the dictionary service",
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Dictionary lookup failed:',
+      expect.stringMatching(/^HttpFailure \(reason network\)(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toContain('divorce');
   });
 
   it('throws on server errors', async () => {

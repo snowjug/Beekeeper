@@ -1,3 +1,5 @@
+import { failureForLog, listed } from '@shared/failure';
+import { DICTATION_ABORT_REASONS } from '@shared/ipc/areas/dictation.contract';
 import type {
   DictationAbortReason,
   DictationSubmitResult,
@@ -33,7 +35,21 @@ export const DEFAULT_TIMINGS: DictationTimings = {
 
 const SETTLE_POLL_MS = 40;
 
-type CancelReason = 'escape' | 'pill' | 'toggle';
+const CANCEL_REASONS = ['escape', 'pill', 'toggle', 'mic-off'] as const;
+type CancelReason = (typeof CANCEL_REASONS)[number];
+
+/** Why a text was not typed, as the log says it: what this file gives, and what the injector reports. */
+const NOT_TYPED = [
+  'typing is not available',
+  'cancelled',
+  'the focus moved',
+  'Beekeeper window',
+  'the app runs elevated',
+  'keys-held',
+  'refused',
+  'interrupted',
+] as const;
+type NotTyped = (typeof NOT_TYPED)[number];
 
 interface Session {
   readonly source: DictationSource;
@@ -44,6 +60,8 @@ interface Session {
   pillShown: boolean;
   micOn: boolean;
   wakePaused: boolean;
+  /** Given up on (cancelled, stuck past its watchdog, or the program ending): nothing more of it is typed or pasted, however late the injector comes back. */
+  abandoned: boolean;
   watchdog: NodeJS.Timeout | null;
   stopTimer: NodeJS.Timeout | null;
   hideTimer: NodeJS.Timeout | null;
@@ -96,7 +114,7 @@ export class DictationController implements DictationFeature {
       case 'idle':
       case 'finishing':
         this.begin(source).catch((error: unknown) => {
-          this.deps.logger.error('Dictation failed to start', error);
+          this.deps.logger.error('Dictation failed to start', failureForLog(error));
         });
         return;
       case 'listening':
@@ -130,12 +148,17 @@ export class DictationController implements DictationFeature {
       heard = await this.deps.speech.transcribe({ samples, language: resolveLanguage(settings) });
     } catch (error) {
       if (this.stale(session)) return { ok: false, message: 'Cancelled.' };
-      this.deps.logger.warn('Dictation: speech recognition failed', error);
+      this.deps.logger.warn('Dictation: speech recognition failed', failureForLog(error));
       const message = transcribeErrorMessage(error);
       await this.fail(session, message);
       return { ok: false, message };
     }
     if (this.stale(session)) return { ok: false, message: 'Cancelled.' };
+    // Switched off while it was being transcribed: nothing of it is written (GU-01).
+    if (!this.deps.settings().voice.microphoneAllowed) {
+      this.cancel('mic-off');
+      return { ok: false, message: 'Cancelled.' };
+    }
 
     const text = postProcess(heard.text, {
       spokenPunctuation: settings.dictation.spokenPunctuation,
@@ -152,21 +175,29 @@ export class DictationController implements DictationFeature {
     return this.deliver(session, text, settings);
   }
 
-  /** The pill gave up before it had audio (`dictation:abort`). */
-  abort(reason: DictationAbortReason, detail?: string): void {
+  /**
+   * The pill gave up before it had audio (`dictation:abort`). Only the reason is logged: the words that the pill adds
+   * come from the browser and the system, and can name a device.
+   */
+  abort(reason: DictationAbortReason): void {
     const session = this.session;
     if (!session || session.ended) return;
     if (this.state !== 'listening' && this.state !== 'starting') return;
-    this.deps.logger.info(`Dictation: the pill gave up (${reason})${detail ? `: ${detail}` : ''}`);
+    this.deps.logger.info(
+      `Dictation: the pill gave up (${listed(reason, DICTATION_ABORT_REASONS)})`,
+    );
     this.failQuietly(session, abortMessage(reason));
   }
 
-  /** Esc, the pill's close button or a second hotkey press while transcribing. */
+  /** Esc, the pill's close button, a second hotkey press while transcribing, or the microphone being switched off. */
   cancel(reason: CancelReason): void {
     const session = this.session;
     if (!session || session.ended) return;
-    if (this.state === 'typing' || this.state === 'idle' || this.state === 'finishing') return;
-    this.deps.logger.info(`Dictation cancelled (${reason})`);
+    if (this.state === 'idle' || this.state === 'finishing') return;
+    // What is being typed is not taken back by Esc; the microphone switched off stops it where it is (GU-01).
+    if (this.state === 'typing' && reason !== 'mic-off') return;
+    this.deps.logger.info(`Dictation cancelled (${listed(reason, CANCEL_REASONS)})`);
+    session.abandoned = true;
     this.end(session);
     this.deps.pill.stop(false);
     this.deps.pill.status({ phase: 'cancelled' });
@@ -178,6 +209,7 @@ export class DictationController implements DictationFeature {
     this.disposed = true;
     const session = this.session;
     if (session) {
+      session.abandoned = true;
       this.end(session);
       this.clearTimer(session, 'hideTimer');
     }
@@ -202,6 +234,7 @@ export class DictationController implements DictationFeature {
       pillShown: false,
       micOn: false,
       wakePaused: false,
+      abandoned: false,
       watchdog: null,
       stopTimer: null,
       hideTimer: null,
@@ -214,6 +247,10 @@ export class DictationController implements DictationFeature {
       const settings = this.deps.settings();
       if (!settings.dictation.enabled) {
         await this.fail(session, MESSAGES.disabled);
+        return;
+      }
+      if (!settings.voice.microphoneAllowed) {
+        await this.fail(session, MESSAGES.micOff);
         return;
       }
 
@@ -241,13 +278,16 @@ export class DictationController implements DictationFeature {
       this.deps.escape.arm(() => this.cancel('escape'));
       this.state = 'listening';
       this.arm(session, this.timings.listenMs);
+      const look = this.deps.appearance();
       this.deps.pill.start({
         language: resolveLanguage(settings),
         micDeviceId: settings.voice.micDeviceId,
         silenceMs: Math.round(settings.dictation.silenceSeconds * 1000),
         maxSeconds: this.timings.maxSeconds,
         earcons: settings.voice.earcons,
-        theme: this.deps.theme(),
+        theme: look.theme,
+        accent: look.accent,
+        appearanceSeq: look.seq,
         hotkey: this.deps.hotkey(),
       });
       this.deps.logger.info(
@@ -255,7 +295,7 @@ export class DictationController implements DictationFeature {
       );
     } catch (error) {
       if (this.stale(session)) return;
-      this.deps.logger.warn('Dictation could not start', error);
+      this.deps.logger.warn('Dictation could not start', failureForLog(error));
       await this.fail(session, MESSAGES.unresponsive);
     }
   }
@@ -325,7 +365,7 @@ export class DictationController implements DictationFeature {
       await this.deps.clipboard.writeText(delivery.rest);
     } catch (error) {
       // Neither typed nor copied: the text is lost, and the pill must not claim otherwise.
-      this.deps.logger.warn('Dictation: the clipboard could not be written', error);
+      this.deps.logger.warn('Dictation: the clipboard could not be written', failureForLog(error));
       if (this.stale(session)) return { ok: false, message: MESSAGES.lost };
       this.end(session);
       this.deps.pill.status({ phase: 'error', message: MESSAGES.lost });
@@ -341,8 +381,10 @@ export class DictationController implements DictationFeature {
 
   /** Types (or pastes) into the window that had the focus; never anywhere else. */
   private async inject(session: Session, text: string, settings: Settings): Promise<Delivery> {
-    const undelivered = (reason: string, rest = text): Delivery => {
-      this.deps.logger.info(`Dictation: not typed (${reason}), the text goes to the clipboard`);
+    const undelivered = (reason: NotTyped, rest = text): Delivery => {
+      this.deps.logger.info(
+        `Dictation: not typed (${listed(reason, NOT_TYPED)}), the text goes to the clipboard`,
+      );
       return { delivered: false, rest };
     };
 
@@ -358,12 +400,15 @@ export class DictationController implements DictationFeature {
     if (foreground.blocksInput(current)) return undelivered('the app runs elevated');
 
     const payload = `${this.continuation(target, text)}${text}`;
+    // Not into another window, nothing once the microphone is switched off, and nothing of a dictation that was given up on while the injector was waiting.
+    const shouldContinue = (): boolean =>
+      !session.abandoned &&
+      this.deps.settings().voice.microphoneAllowed &&
+      foreground.current()?.handle === target.handle;
     const outcome =
       settings.dictation.method === 'paste'
-        ? await injector.pasteText(payload)
-        : await injector.typeText(payload, {
-            shouldContinue: () => foreground.current()?.handle === target.handle,
-          });
+        ? await injector.pasteText(payload, { shouldContinue })
+        : await injector.typeText(payload, { shouldContinue });
     if (outcome.status === 'ok') {
       this.last = {
         handle: target.handle,
@@ -387,7 +432,7 @@ export class DictationController implements DictationFeature {
 
   private failQuietly(session: Session, message: string): void {
     this.fail(session, message).catch((error: unknown) => {
-      this.deps.logger.error('Dictation could not report a problem', error);
+      this.deps.logger.error('Dictation could not report a problem', failureForLog(error));
     });
   }
 
@@ -401,7 +446,7 @@ export class DictationController implements DictationFeature {
         session.pillShown = true;
       }
     } catch (error) {
-      this.deps.logger.warn('Dictation: the pill could not be shown', error);
+      this.deps.logger.warn('Dictation: the pill could not be shown', failureForLog(error));
       this.deps.pill.destroy();
       this.clearTimer(session, 'hideTimer');
       if (this.session === session) this.finish();
@@ -457,6 +502,8 @@ export class DictationController implements DictationFeature {
       session.watchdog = null;
       if (session.ended || this.session !== session) return;
       this.deps.logger.warn(`Dictation was stuck in "${this.state}" and was reset`);
+      // What is still under way (a clipboard that answers late) types nothing after this.
+      session.abandoned = true;
       this.end(session);
       this.clearTimer(session, 'hideTimer');
       // Closing the window is the sure way to release the microphone.

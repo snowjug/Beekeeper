@@ -205,6 +205,7 @@ function startTimer(
       ],
       speech: 'A timer needs to run for at least a moment.',
       autoCloseMs: 4000,
+      failed: true,
     };
   }
   if (durationMs > MAX_TIMER_MS) {
@@ -220,6 +221,7 @@ function startTimer(
       ],
       speech: 'Timers can run for up to 24 hours.',
       autoCloseMs: 5000,
+      failed: true,
     };
   }
 

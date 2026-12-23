@@ -126,9 +126,11 @@ describe('power run', () => {
       expect(result.speech).toBe(speech);
       expect(result.pin).toBe(true);
 
-      // The confirmation service calls run() after the user confirmed and the countdown elapsed.
-      await request?.run();
-      expect(harness.system.power).toHaveBeenCalledExactlyOnceWith(action);
+      // The confirmation service calls run() after the user confirmed and the countdown elapsed, with the signal that its
+      // stop (Esc, the emergency stop) aborts while the action runs.
+      const stop = new AbortController();
+      await request?.run(stop.signal);
+      expect(harness.system.power).toHaveBeenCalledExactlyOnceWith(action, stop.signal);
     },
   );
 });

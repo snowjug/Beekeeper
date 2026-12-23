@@ -1,4 +1,5 @@
 import type { BatteryCard, CommandResult } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { BatteryInfo } from '../../system/types';
 import { describeDuration } from '../lib/durations';
 import { correctTokens } from '../lib/fuzzy';
@@ -87,7 +88,7 @@ function failure(ctx: RunContext): CommandResult {
     title: "I couldn't read the battery status",
     detail: 'Windows did not answer. Please try again.',
   });
-  return { cards: [card], speech: "Sorry, I couldn't read the battery status." };
+  return { cards: [card], speech: "Sorry, I couldn't read the battery status.", failed: true };
 }
 
 export const batteryCommand = defineCommand<BatterySlots>({
@@ -108,7 +109,7 @@ export const batteryCommand = defineCommand<BatterySlots>({
     try {
       battery = await ctx.services.system.getBattery();
     } catch (error) {
-      ctx.logger.warn('Could not read the battery status:', error);
+      ctx.logger.warn('Could not read the battery status:', failureForLog(error));
       return failure(ctx);
     }
 

@@ -28,6 +28,7 @@ resources/tessdata/
 # Test output
 test-results/
 playwright-report/
+windows-verification-report.md
 blob-report/
 .vitest-cache/
 

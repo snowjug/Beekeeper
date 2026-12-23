@@ -7,6 +7,7 @@ import { saveFolders, writeNewScreenshot } from '@main/studio/files';
 import { MAIL_URL, type ShareActions } from '@main/studio/share';
 import { StudioError, type SessionAccess, type SessionRecord } from '@main/studio/session';
 import { SystemError } from '@main/system/types';
+import { loggedText } from '../commands/helpers';
 import {
   createFakePlatform,
   createLogger,
@@ -325,6 +326,32 @@ describe('share', () => {
     expect(result.message).toContain('paste it where you need it');
   });
 
+  it('writes what kind of failure the clipboard, the mail app and the folder had, and not their words', async () => {
+    const { actions, platform, logger } = setup();
+    const words = (): Error => new RangeError('Cannot open C:\\Users\\Priya\\quietly\\tango.png');
+    const KIND = /^RangeError(?: \||$)/;
+    platform.writeClipboardImage.mockRejectedValueOnce(words());
+    await actions.copy('session-1');
+    platform.openExternal.mockRejectedValueOnce(words());
+    await actions.share('session-1', 'mail');
+    platform.openFolder.mockRejectedValueOnce(words());
+    await actions.openFolder();
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      expect.stringMatching(/ failed$/),
+      expect.stringMatching(KIND),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'No mail app could be opened',
+      expect.stringMatching(KIND),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Opening the screenshots folder failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
+  });
+
   it('passes on errors the system layer wrote for the user', async () => {
     const { actions, share } = setup();
     share.copyFile.mockRejectedValueOnce(
@@ -561,6 +588,18 @@ describe('createAssist', () => {
       message: 'Cancelled.',
     });
     expect(logger.warn).not.toHaveBeenCalled();
+  });
+
+  it('writes what kind of failure the reading had (its code), and not its words, which can hold the text of the picture', async () => {
+    const { assist, logger } = assistSetup(() =>
+      Promise.reject(Object.assign(new RangeError('Priya quietly tango'), { code: 'failed' })),
+    );
+    await assist.run('text', png, size);
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Photo assist (text) failed',
+      expect.stringMatching(/^RangeError \(failed\)(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('cancels the previous request when a new one starts, and on cancel()', async () => {

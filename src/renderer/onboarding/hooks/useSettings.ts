@@ -1,18 +1,21 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DEFAULT_HOTKEYS } from '@shared/constants';
 import type { HotkeyId } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
+import type { SettingsViewFor } from '@shared/settingsViews';
 import { logFailure, type OnboardingBridge } from '../bridge';
+
+/** The settings as far as the main process gives them to this window. */
+type OnboardingSettings = SettingsViewFor<'onboarding'>;
 
 export interface VoicePrefs {
   micDeviceId: string;
   wakeWord: boolean;
   pushToTalk: boolean;
   ttsEnabled: boolean;
-  language: SettingsView['voice']['language'];
-  sttEngine: SettingsView['voice']['sttEngine'];
-  ttsEngine: SettingsView['voice']['ttsEngine'];
-  whisperModel: SettingsView['voice']['whisperModel'];
+  language: OnboardingSettings['voice']['language'];
+  sttEngine: OnboardingSettings['voice']['sttEngine'];
+  ttsEngine: OnboardingSettings['voice']['ttsEngine'];
+  whisperModel: OnboardingSettings['voice']['whisperModel'];
 }
 
 export type VoicePrefsPatch = Partial<Omit<VoicePrefs, 'micDeviceId'>>;
@@ -33,6 +36,13 @@ const SAVE_ERROR = 'Couldn’t save that setting. Please try again.';
 
 export interface SettingsController {
   voice: VoicePrefs;
+  /** Whether Beekeeper may open the microphone (Settings > Guardian): the page only reads it. */
+  microphoneAllowed: boolean;
+  /**
+   * The phrase that wakes Beekeeper, as the settings keep it (empty is the built-in one). The page only shows it: it is not
+   * among the preferences that it changes, and the window may not change it.
+   */
+  wakePhrase: string;
   hotkeys: Record<HotkeyId, string>;
   /** Friendly text of the last failed save; cleared by the next one. */
   error: string | null;
@@ -46,7 +56,7 @@ function withoutKeys(patch: VoicePrefsPatch, remove: VoicePrefsPatch): VoicePref
   return next;
 }
 
-function prefsOf(voice: SettingsView['voice']): VoicePrefs {
+function prefsOf(voice: OnboardingSettings['voice']): VoicePrefs {
   return {
     micDeviceId: voice.micDeviceId,
     wakeWord: voice.wakeWord,
@@ -61,7 +71,7 @@ function prefsOf(voice: SettingsView['voice']): VoicePrefs {
 
 /** Live view of the settings this window shows (voice preferences and hotkeys). */
 export function useSettings(bridge: OnboardingBridge): SettingsController {
-  const [settings, setSettings] = useState<SettingsView | null>(null);
+  const [settings, setSettings] = useState<OnboardingSettings | null>(null);
   const [pending, setPending] = useState<VoicePrefsPatch>({});
   const [error, setError] = useState<string | null>(null);
 
@@ -109,5 +119,12 @@ export function useSettings(bridge: OnboardingBridge): SettingsController {
     dictation: settings?.hotkeys.dictation ?? DEFAULT_HOTKEYS.dictation,
   };
 
-  return { voice, hotkeys, error, setVoicePref };
+  return {
+    voice,
+    microphoneAllowed: settings?.voice.microphoneAllowed ?? true,
+    wakePhrase: settings?.voice.wakePhrase ?? '',
+    hotkeys,
+    error,
+    setVoicePref,
+  };
 }

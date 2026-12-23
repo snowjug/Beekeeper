@@ -104,6 +104,8 @@ export function makeSession(overrides: Partial<StudioSession> = {}): StudioSessi
     glowFrame: true,
     dismissAfterSeconds: 0,
     theme: 'dark',
+    accent: '#ffb300',
+    appearanceSeq: 1,
     ...overrides,
   };
 }
@@ -111,7 +113,7 @@ export function makeSession(overrides: Partial<StudioSession> = {}): StudioSessi
 export function makeSettings(patch: SettingsPatch = {}): SettingsView {
   return {
     ...applySettingsPatch(DEFAULT_SETTINGS, patch),
-    secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null },
+    secrets: { speechKey: null, openAiKey: null, elevenLabsKey: null, llmKeys: {} },
   };
 }
 

@@ -67,7 +67,7 @@ export const darkModeCommand = defineCommand<DarkModeSlots>({
   async run({ mode }, ctx) {
     let applied: Theme;
     try {
-      applied = await ctx.services.system.setDarkMode(mode);
+      applied = await ctx.services.system.setDarkMode(mode, ctx.signal);
     } catch (error) {
       return failureResult(ctx, 'change the theme', error);
     }

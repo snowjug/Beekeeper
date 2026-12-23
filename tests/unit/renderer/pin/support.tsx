@@ -114,6 +114,8 @@ export const APP_INFO: AppInfo = {
   portable: false,
   material: 'mica',
   theme: 'light',
+  accent: '#ffb300',
+  appearanceSeq: 1,
   role: 'pin',
   osBuild: 26100,
   userDataPath: 'C:\\Users\\test\\AppData\\Roaming\\Beekeeper',

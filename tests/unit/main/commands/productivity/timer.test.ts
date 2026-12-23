@@ -66,6 +66,7 @@ describe('starting a timer', () => {
     const h = createHarness();
     const allowed = await execute(h, timerCommand, 'set a timer for 24 hours');
     expect(timerCards(allowed.cards)).toHaveLength(1);
+    expect(allowed.failed).toBeUndefined();
 
     const refused = await execute(h, timerCommand, 'set a timer for 25 hours');
     const card = refused.cards[0] as StatusCard;
@@ -76,6 +77,7 @@ describe('starting a timer', () => {
     });
     expect(card.detail).toContain('reminder');
     expect(refused.speech).toBe('Timers can run for up to 24 hours.');
+    expect(refused.failed).toBe(true);
     expect(h.timers.list()).toHaveLength(1);
   });
 
@@ -83,6 +85,7 @@ describe('starting a timer', () => {
     const h = createHarness();
     const result = await execute(h, timerCommand, 'set a timer for 0 minutes');
     expect(result.cards[0]).toMatchObject({ tone: 'warning', title: 'A timer needs some time' });
+    expect(result.failed).toBe(true);
     expect(h.timers.list()).toEqual([]);
   });
 });
@@ -239,12 +242,15 @@ describe('cancelling timers', () => {
       title: "I couldn't find that timer",
       detail: 'You have: Tea (3:00 left).',
     });
+    expect(result.failed).toBe(true);
     expect(h.timers.list()).toHaveLength(1);
   });
 
   it('is friendly when there is nothing to cancel', async () => {
     const h = createHarness();
     const result = await execute(h, timerCommand, 'cancel my timer');
+    // Nothing to cancel is what was asked for: it is not a step that did not work.
+    expect(result.failed).toBeUndefined();
     expect(result.cards[0]).toMatchObject({
       tone: 'neutral',
       title: 'No timers running',

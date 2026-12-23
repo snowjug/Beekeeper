@@ -9,11 +9,24 @@ const PATCH_SECTIONS = [
   'circle',
   'capture',
   'dictation',
+  'tools',
   'ai',
   'privacy',
+  'guardian',
   'updates',
   'onboarding',
+  'memory',
+  'workflows',
+  'doctor',
 ] as const satisfies readonly PatchSection[];
+
+// A section that a patch can touch and that is not listed above is dropped without a word by `applyPatch`, `isNoopPatch` and `settingsOf`: a switch of its page would send nothing.
+const EVERY_SECTION_IS_LISTED: [Exclude<PatchSection, (typeof PATCH_SECTIONS)[number]>] extends [
+  never,
+]
+  ? true
+  : never = true;
+void EVERY_SECTION_IS_LISTED;
 
 function assignPatch<S extends PatchSection>(
   target: SettingsPatch,
@@ -74,6 +87,18 @@ export function applyPatch(view: SettingsView, patch: SettingsPatch): SettingsVi
     if (values) assignSection(next, section, values);
   }
   return next;
+}
+
+/** The settings that a patch holds, each by its section and its key (`memory.enabled`). */
+export function settingsOf(patch: SettingsPatch): string[] {
+  const named: string[] = [];
+  for (const section of PATCH_SECTIONS) {
+    const values = patch[section];
+    if (values) {
+      for (const key of Object.keys(values)) named.push(`${section}.${key}`);
+    }
+  }
+  return named;
 }
 
 export function deepEqual(a: unknown, b: unknown): boolean {

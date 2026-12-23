@@ -7,6 +7,7 @@ import type { Logger } from '@shared/logger';
 import type { SpeechPackId, SpeechPackSpec } from '@shared/speech/packs';
 import { SPEECH_PACKS } from '@shared/speech/packs';
 import { SpeechPackManager, type ArchiveExtractor } from '@main/speech/packManager';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
 
@@ -184,6 +185,27 @@ describe('SpeechPackManager', () => {
     await packs.ensure('supertonic-3');
     expect(packs.status()['supertonic-3'].state).toBe('error');
     expect(packs.isReady('supertonic-3')).toBe(false);
+  });
+
+  it('writes what kind of failure a pack and a listener had, and not their words, which can hold a path', async () => {
+    const log = createFakeLogger();
+    const broken: ArchiveExtractor = () =>
+      Promise.reject(new RangeError('Cannot unpack C:\\Users\\Priya\\quietly\\tango.tar.bz2'));
+    const packs = manager({ extract: broken, logger: log });
+    packs.onChange(() => {
+      throw new TypeError('Priya quietly tango');
+    });
+    await packs.ensure('supertonic-3');
+
+    expect(log.warn).toHaveBeenCalledWith(
+      'Speech pack supertonic-3 failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(log.warn).toHaveBeenCalledWith(
+      'Speech pack listener failed',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+    expect(loggedText(log)).not.toMatch(/Priya|quietly|tango/);
   });
 
   it('joins a download that is already running', async () => {

@@ -1,7 +1,7 @@
 import type { KaldiRecognizer, Model } from 'vosk-browser';
 
-/** The model (~150 MB in memory) is dropped after this much idle time to keep RAM low. */
-export const MODEL_IDLE_RELEASE_MS = 10 * 60 * 1000;
+/** The model (~150 MB in memory) is dropped after this much idle time to keep RAM low: the three minutes that README.md and PRIVACY.md promise. */
+export const MODEL_IDLE_RELEASE_MS = 3 * 60 * 1000;
 
 /**
  * Lazily loads the Vosk model from the app protocol and keeps one instance alive. vosk-browser is

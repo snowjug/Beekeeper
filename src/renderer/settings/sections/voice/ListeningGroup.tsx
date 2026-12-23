@@ -1,11 +1,15 @@
 import { Button } from '@renderer/components/Button';
-import { SettingsGroup, StatusPill, ToggleRow } from '@renderer/components/forms';
+import { SettingRow, SettingsGroup, StatusPill, ToggleRow } from '@renderer/components/forms';
 import { formatBytes } from '@renderer/lib/format';
 import { modelManifest } from '@shared/models';
+import { bargeInAvailable } from '@shared/voiceEngines';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import { useController, useSettingsStore, useSetter, useView } from '../../context';
 import { describeModel, describeWake } from '../../lib/describe';
 import { formatPercent } from '../../lib/format';
+import { validateWakePhrase } from '../../lib/validation';
 import { InlineNotice } from '../../ui/InlineNotice';
+import { TextField } from '../../ui/fields';
 
 const MODEL_ACTION = {
   download: 'Download offline model',
@@ -56,7 +60,7 @@ export function ListeningGroup() {
   const setVoice = useSetter('voice');
   const model = useSettingsStore((state) => state.model);
   const wake = useSettingsStore((state) => state.wake);
-  const wakeSummary = describeWake(wake, voice.wakeWord);
+  const wakeSummary = describeWake(wake, voice.wakeWord, voice.wakePhrase);
   const modelReady = model?.state === 'ready';
   const needsModel = model !== null && !modelReady;
   const wakeDetail = wakeSummary?.detail ?? null;
@@ -70,7 +74,7 @@ export function ListeningGroup() {
         onChange={(on) => setVoice('pushToTalk', on)}
       />
       <ToggleRow
-        label={'Wake word \u201cHey Beekeeper\u201d'}
+        label={`Wake word \u201c${shownWakePhrase(voice.wakePhrase)}\u201d`}
         description="Say it to start listening hands-free. Off by default; it runs offline and keeps the microphone open while armed."
         checked={voice.wakeWord}
         disabled={!modelReady && !voice.wakeWord}
@@ -89,12 +93,36 @@ export function ListeningGroup() {
           ) : undefined
         }
       />
+      <SettingRow
+        label="Wake phrase"
+        description="Two to four words of letters. Leave it empty for Hey Beekeeper. Choosing a phrase does not turn the wake word on."
+      >
+        <TextField
+          label="Wake phrase"
+          value={voice.wakePhrase}
+          placeholder="Hey Beekeeper"
+          validate={validateWakePhrase}
+          onCommit={(phrase) => setVoice('wakePhrase', phrase)}
+        />
+      </SettingRow>
       <ToggleRow
         label="Pause wake word on battery saver"
         description="Stops listening for the wake word while Windows battery saver is on, to save power."
         checked={voice.wakeWordPauseOnBatterySaver}
         disabled={!voice.wakeWord}
         onChange={(on) => setVoice('wakeWordPauseOnBatterySaver', on)}
+      />
+      <ToggleRow
+        label="Interrupt by talking"
+        description={
+          bargeInAvailable(voice)
+            ? 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. The microphone stays open while it speaks, so use headphones if you can: speakers can make it hear itself.'
+            : 'In a voice conversation, start talking while Beekeeper speaks to cut its answer. It works only with the natural voice: choose it under Assistant voice.'
+        }
+        // With another voice the switch does nothing, so it is shown off, whatever it was set to under the natural voice.
+        checked={voice.bargeIn && bargeInAvailable(voice)}
+        disabled={!bargeInAvailable(voice)}
+        onChange={(on) => setVoice('bargeIn', on)}
       />
     </SettingsGroup>
   );

@@ -1,6 +1,7 @@
 import type { z } from 'zod';
 import { invokeSchemas } from '@shared/ipc/schemas';
 import { AiSchema, CaptureSchema, GeneralSchema, VoiceSchema } from '@shared/settings';
+import { normalizePhrase, type PhraseProblem } from '@shared/wake/phrase';
 
 /** Returns a friendly problem description, or null when the value may be sent to the main process. */
 export type FieldCheck = (value: string) => string | null;
@@ -68,14 +69,30 @@ export const validateEndpoint: FieldCheck = (value) => {
   if (AiSchema.shape.openAiEndpoint.safeParse(value).success) return null;
   if (value.length > 300) return 'That address is too long.';
   if (/^http:\/\//i.test(value)) return 'Use https:// - plain http is not allowed.';
-  return 'Enter an https:// address, for example https://my-resource.openai.azure.com.';
+  return 'Enter an https:// address, for example https://my-resource.openai.azure.com (no user name, no ? and no #).';
+};
+
+const WAKE_PHRASE_PROBLEMS: Record<Exclude<PhraseProblem, 'empty'>, string> = {
+  'too-short': 'Use two to four words, each of at least two letters.',
+  'too-long': 'Use two to four words, each of at most twenty letters.',
+  'not-letters':
+    'Use letters only: no digits or symbols (an apostrophe or a hyphen inside a word is fine).',
+  'too-common':
+    'That is said too often in a room to wake Beekeeper. Add a word that is not an everyday one.',
+  reserved:
+    '\u201cStop\u201d and \u201ccancel\u201d cannot be part of the phrase: they end what Beekeeper is doing.',
+};
+
+/** The wake phrase: empty (the built-in one), or two to four words that `normalizePhrase` accepts. */
+export const validateWakePhrase: FieldCheck = (value) => {
+  if (value === '') return null;
+  const checked = normalizePhrase(value);
+  if (checked.ok) return null;
+  return WAKE_PHRASE_PROBLEMS[checked.reason === 'empty' ? 'too-short' : checked.reason];
 };
 
 /** Same limits the main process enforces for `ai:setKey` (8-400 characters after trimming). */
-export function validateApiKey(
-  name: 'speech' | 'openai' | 'elevenlabs',
-  value: string,
-): string | null {
+export function validateApiKey(name: string, value: string): string | null {
   const trimmed = value.trim();
   if (trimmed.length === 0) return 'Paste your key first.';
   if (invokeSchemas['ai:setKey'].input.safeParse({ name, value }).success) return null;

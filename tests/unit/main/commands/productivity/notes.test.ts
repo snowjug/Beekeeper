@@ -1,5 +1,6 @@
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import type { NotesCard, StatusCard } from '@shared/cards';
+import { StoreLockedError } from '@shared/storeLocked';
 import { notesCommand } from '@main/commands/productivity/notes';
 import { normalizeInput } from '@main/commands/text';
 import { MAX_NOTE_LENGTH } from '@main/services/notes';
@@ -63,10 +64,40 @@ describe('adding notes', () => {
       tone: 'warning',
       title: 'That note is too long',
     });
+    expect(long.failed).toBe(true);
     expect(h.notes.list().total).toBe(0);
 
-    await execute(h, notesCommand, `take a note ${'x'.repeat(MAX_NOTE_LENGTH)}`);
+    const kept = await execute(h, notesCommand, `take a note ${'x'.repeat(MAX_NOTE_LENGTH)}`);
+    expect(kept.failed).toBeUndefined();
     expect(h.notes.list().notes[0]?.text).toHaveLength(MAX_NOTE_LENGTH);
+  });
+
+  it('does not say that a note was saved when the file of the notes is held by another program, and says what happened (c-cor 042713 F3)', async () => {
+    const h = createHarness();
+    vi.spyOn(h.notes, 'add').mockImplementation(() => {
+      throw new StoreLockedError();
+    });
+
+    const result = await execute(h, notesCommand, 'take a note buy milk');
+
+    expect(result.failed).toBe(true);
+    expect(result.speech).toBe('That note was not saved.');
+    expect(statusOf(result.cards[0])).toMatchObject({
+      tone: 'error',
+      title: 'That note was not saved',
+      detail: 'The file of your notes is in use by another program. Try again in a moment.',
+    });
+  });
+
+  it('does not hide another failure of the notes behind that message', async () => {
+    const h = createHarness();
+    vi.spyOn(h.notes, 'add').mockImplementation(() => {
+      throw new Error('the disk is full');
+    });
+
+    await expect(execute(h, notesCommand, 'take a note buy milk')).rejects.toThrow(
+      'the disk is full',
+    );
   });
 });
 
@@ -135,6 +166,48 @@ describe('listing and searching notes', () => {
     const none = await execute(h, notesCommand, 'search notes for dentist');
     expect(statusOf(none.cards[0]).title).toBe('No notes about "dentist"');
     expect(none.speech).toBe('I found no notes about dentist.');
+  });
+
+  // The verb is one that lists, but the note is what a later step makes: a request in steps must not be read as a search of the notes.
+  it.each([
+    'read src\\main.ts of my project, then save a note that says checked',
+    'show me the weather then save a note about it',
+    'list my downloads and then delete the oldest note',
+  ])('is not what "%s" asks for, where the note comes in a later step', (request) => {
+    const h = createHarness();
+    const match = notesCommand.match(normalizeInput(request), h.parseContext());
+    expect(match?.slots).not.toMatchObject({ action: 'list' });
+  });
+
+  it.each(['then', 'then and now', 'back then', 'if then'])(
+    'finds "%s" in a search that names the notes after its words',
+    (query) => {
+      const h = createHarness();
+      const match = notesCommand.match(
+        normalizeInput(`find ${query} in my notes`),
+        h.parseContext(),
+      );
+      expect(match?.slots).toMatchObject({ action: 'list', query });
+    },
+  );
+
+  // c-cor 192853 F3: the note search took the whole sentence, so the step before it never ran.
+  it('only guesses at a search of the notes where something else is to be done first', () => {
+    const h = createHarness();
+    const match = notesCommand.match(
+      normalizeInput('show me the recipe then find milk in my notes'),
+      h.parseContext(),
+    );
+    expect(match?.score ?? 0).toBeLessThan(0.9);
+  });
+
+  it('still searches for words with "then" in them, which come after the word "notes"', () => {
+    const h = createHarness();
+    const match = notesCommand.match(
+      normalizeInput('search my notes for then and now'),
+      h.parseContext(),
+    );
+    expect(match?.slots).toMatchObject({ action: 'list', query: 'then and now' });
   });
 });
 

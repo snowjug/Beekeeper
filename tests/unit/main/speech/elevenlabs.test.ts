@@ -27,6 +27,8 @@ describe('synthesizeElevenLabs', () => {
     );
     expect(init.method).toBe('POST');
     expect((init.headers as Record<string, string>)['xi-api-key']).toBe('sk-test');
+    // The key goes to that one address and nowhere else: an answer that redirects is an error.
+    expect(init.redirect).toBe('error');
     expect(JSON.parse(init.body as string)).toEqual({
       text: 'नमस्ते',
       model_id: 'eleven_flash_v2_5',

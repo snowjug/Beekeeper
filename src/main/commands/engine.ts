@@ -1,5 +1,7 @@
+import { failureForLog } from '@shared/failure';
 import { silentLogger } from '@shared/logger';
 import type { Logger } from '@shared/logger';
+import { keepsWords } from './lib/thisPc';
 import { normalizeInput } from './text';
 import type { AnyCommandModule, ParseContext, ParsedIntent } from './types';
 
@@ -42,16 +44,19 @@ export function createCommandEngine(options: CommandEngineOptions): CommandEngin
     parse(text, ctx) {
       const input = normalizeInput(text);
       if (input.text.length === 0) return null;
+      // A search of the user's own things on this PC is never taken by a command that sends words out of it.
+      const local = ctx.keepWords === true || keepsWords(input.text);
 
       let best: { module: AnyCommandModule; score: number; slots: unknown } | null = null;
       for (const module of modules) {
+        if (local && module.sendsWords === true) continue;
         try {
           const match = module.match(input, ctx);
           if (!match || !(match.score >= minScore)) continue;
           const candidate = { module, score: Math.min(1, match.score), slots: match.slots };
           if (best === null || beats(candidate, best)) best = candidate;
         } catch (error) {
-          logger.warn(`Command "${module.id}" failed to match`, error);
+          logger.warn(`Command "${module.id}" failed to match:`, failureForLog(error));
         }
       }
       return best === null

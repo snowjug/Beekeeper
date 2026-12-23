@@ -1,12 +1,11 @@
 import type { CommandResult } from '@shared/cards';
+import { isDismissalText, isStopText } from '@shared/assistant/stopWords';
 import { defineCommand } from '../types';
 
-type NoSlots = Record<string, never>;
+/** `dismissal`: the words only close the bar or quiet it ("close", "never mind", "be quiet"), and are not said to what works in the background for the person's own purpose (focus mode keeping windows out of the way). */
+type Slots = { dismissal?: true };
 
-const STOP_WORDS =
-  /^(?:stop|cancel|never ?mind|nvm|forget (?:it|that|about it)|be quiet|quiet|silence|hush|shush|enough|that'?s (?:all|enough)|that will be all|that'?ll be all|dismiss|close)(?:\s+(?:that|it|this|now|listening|talking|speaking|everything))?$/;
-
-export const stopCommand = defineCommand<NoSlots>({
+export const stopCommand = defineCommand<Slots>({
   id: 'stop',
   number: 28,
   group: 'assistant',
@@ -17,12 +16,15 @@ export const stopCommand = defineCommand<NoSlots>({
   priority: 10,
 
   match(input) {
-    return STOP_WORDS.test(input.text) ? { slots: {}, score: 0.98 } : null;
+    if (!isStopText(input.text)) return null;
+    return { slots: isDismissalText(input.text) ? { dismissal: true } : {}, score: 0.98 };
   },
 
-  run(_slots, ctx): CommandResult {
+  run(slots, ctx): CommandResult {
     ctx.services.ui.stopSpeaking();
-    ctx.services.ui.cancelPending();
+    // Everything that is under way is stopped either way; the words only say what they were said to.
+    if (slots.dismissal === true) ctx.services.ui.cancelPending({ dismissal: true });
+    else ctx.services.ui.cancelPending();
     return { cards: [], closeNow: true };
   },
 });

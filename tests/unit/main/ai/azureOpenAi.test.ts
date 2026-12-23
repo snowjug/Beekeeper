@@ -10,6 +10,7 @@ import {
   readSse,
   type AzureOpenAiConfig,
 } from '@main/ai/azureOpenAi';
+import { lazyBody } from './support';
 
 const CONFIG: AzureOpenAiConfig = {
   endpoint: 'https://example.openai.azure.com/',
@@ -63,6 +64,60 @@ describe('readSse / deltaOf', () => {
   it('reads a final line without a trailing newline', async () => {
     const response = sse('data: last');
     expect(await collect(readSse(response.body as ReadableStream<Uint8Array>))).toEqual(['last']);
+  });
+
+  describe('a line that goes on and on', () => {
+    // A line of an answer is a few hundred characters; a million is far more than any server has a reason to send.
+    const LIMIT = 1_000_000;
+    const PIECE = 65_536;
+
+    it('fails, and is not read on, when it never ends: what a server sends without a newline is not kept for ever', async () => {
+      const { body, state } = lazyBody(
+        64,
+        (index) => (index === 0 ? 'data: ' : '') + 'x'.repeat(PIECE),
+      );
+      await expect(collect(readSse(body))).rejects.toMatchObject({ kind: 'server' });
+      expect(state.cancelled).toBe(true);
+      expect(state.made * PIECE).toBeLessThanOrEqual(LIMIT + 3 * PIECE);
+    });
+
+    it('fails when it is long though it was ended: the line is the limit, not what is waiting for its end', async () => {
+      const response = sse(`data: ${'x'.repeat(LIMIT)}\n\n`);
+      await expect(
+        collect(readSse(response.body as ReadableStream<Uint8Array>)),
+      ).rejects.toMatchObject({
+        kind: 'server',
+      });
+    });
+
+    it('is read when it is as long as a line may be, and is not when it is one character longer', async () => {
+      const line = (length: number): Response =>
+        sse(`data: ${'x'.repeat(length - 'data: '.length)}\n\n`);
+      const fits = await collect(readSse(line(LIMIT).body as ReadableStream<Uint8Array>));
+      expect(fits).toEqual(['x'.repeat(LIMIT - 'data: '.length)]);
+      await expect(
+        collect(readSse(line(LIMIT + 1).body as ReadableStream<Uint8Array>)),
+      ).rejects.toMatchObject({
+        kind: 'server',
+      });
+    });
+
+    it('is the only limit: an answer of many lines is read to its end however long it is', async () => {
+      const { body, state } = lazyBody(8, () => `data: ${'y'.repeat(600_000)}\n\n`);
+      const payloads = await collect(readSse(body));
+      expect(payloads).toHaveLength(8);
+      expect(state.made).toBe(8);
+    });
+
+    it('says which model was the one, and never what it sent', async () => {
+      const { body } = lazyBody(64, () => 'secret words '.repeat(5_000));
+      const failure = await collect(readSse(body, 'Ollama llama3.2')).catch(
+        (error: unknown) => error,
+      );
+      expect(failure).toBeInstanceOf(AiError);
+      expect((failure as AiError).message).toContain('Ollama llama3.2');
+      expect((failure as AiError).message).not.toContain('secret');
+    });
   });
 
   it('extracts content deltas and ignores filter / role chunks', () => {
@@ -131,6 +186,18 @@ describe('AzureOpenAiClient', () => {
     await expect(collect(offline.stream(CONFIG, []))).rejects.toMatchObject({ kind: 'network' });
   });
 
+  it('reads the first words of what the server says about an error, and not the rest of it', async () => {
+    const PIECE = 4_096;
+    const { body, state } = lazyBody(1_024, () => 'x'.repeat(PIECE));
+    const client = new AzureOpenAiClient({
+      fetch: () => Promise.resolve(new Response(body, { status: 500 })),
+      logger: silentLogger,
+    });
+    await expect(collect(client.stream(CONFIG, []))).rejects.toMatchObject({ kind: 'server' });
+    expect(state.cancelled).toBe(true);
+    expect(state.made * PIECE).toBeLessThanOrEqual(8 * 1_024 + 2 * PIECE);
+  });
+
   it('reports an aborted request as aborted', async () => {
     const controller = new AbortController();
     controller.abort();
@@ -158,5 +225,17 @@ describe('AzureOpenAiClient', () => {
       logger: silentLogger,
     });
     expect(await missing.test(CONFIG)).toMatchObject({ ok: false });
+  });
+
+  it('test() reads the first part of a reply that does not end, and says that it is connected', async () => {
+    const PIECE = 4_096;
+    const { body, state } = lazyBody(4_096, () => 'x'.repeat(PIECE));
+    const client = new AzureOpenAiClient({
+      fetch: () => Promise.resolve(new Response(body, { status: 200 })),
+      logger: silentLogger,
+    });
+    expect(await client.test(CONFIG)).toMatchObject({ ok: true });
+    expect(state.cancelled).toBe(true);
+    expect(state.made * PIECE).toBeLessThanOrEqual(64 * 1_024 + 2 * PIECE);
   });
 });

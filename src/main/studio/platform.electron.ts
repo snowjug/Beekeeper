@@ -4,13 +4,13 @@ import {
   ClipboardItem,
   dialog,
   Menu,
-  nativeTheme,
-  Notification,
   screen,
   shell,
   webContents,
   type MenuItemConstructorOptions,
 } from 'electron';
+import type { Notifier } from '../notifier';
+import type { AppearanceState } from '../appearance';
 import type { WindowManager } from '../windows/manager';
 import { displayUnderCursor, toDisplayLike } from '../windows/assistantController';
 import type { PinMenuItem } from './pinMenu';
@@ -133,11 +133,15 @@ export function createPinWindows(windows: WindowManager): PinWindows {
 }
 
 /** Clipboard, dialogs, Explorer and notifications through Electron. */
-export function createElectronPlatform(windows: WindowManager): StudioPlatform {
+export function createElectronPlatform(
+  windows: WindowManager,
+  notifier: Pick<Notifier, 'notify'>,
+  appearance: Pick<AppearanceState, 'current'>,
+): StudioPlatform {
   return {
     cursorDisplay: () => toDisplayLike(displayUnderCursor()),
     displays: () => screen.getAllDisplays().map(toDisplayLike),
-    isDark: () => nativeTheme.shouldUseDarkColors,
+    appearance: () => appearance.current(),
     onDisplayChange(listener) {
       screen.on('display-removed', listener);
       screen.on('display-metrics-changed', listener);
@@ -166,11 +170,9 @@ export function createElectronPlatform(windows: WindowManager): StudioPlatform {
     revealInFolder: (path) => shell.showItemInFolder(path),
     openFolder: async (path) => (await shell.openPath(path)) === '',
     openExternal: (url) => shell.openExternal(url),
+    // What Capture Studio tells is the answer to what the person just did (a picture was saved, copied or pinned): it is never held back.
     notify({ title, body, onClick }) {
-      if (!Notification.isSupported()) return;
-      const notification = new Notification({ title, body, silent: true });
-      if (onClick) notification.on('click', onClick);
-      notification.show();
+      notifier.notify({ title, body, kind: 'own', ...(onClick ? { onClick } : {}) });
     },
   };
 }

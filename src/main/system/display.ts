@@ -24,10 +24,14 @@ export function createDisplayApi(runner: PowerShellRunner): DisplayApi {
         throw error;
       }
     },
-    async setBrightness(percent) {
+    async setBrightness(percent, signal) {
       const level = toPercent(percent, 'Brightness');
       const applied = parseBrightness(
-        await runner.run('brightness', { Action: 'set', Percent: level }),
+        await runner.run(
+          'brightness',
+          { Action: 'set', Percent: level },
+          signal === undefined ? {} : { signal },
+        ),
       );
       if (applied === null) {
         throw new SystemError('unsupported', 'This display does not support brightness control.');

@@ -1,10 +1,11 @@
-/* global AudioWorkletProcessor, registerProcessor */
-// Collects the microphone into 100 ms mono Float32 chunks (1600 samples at 16 kHz) and posts them
-// to the main thread, where they are fed to the speech recognizer.
+/* global AudioWorkletProcessor, registerProcessor, currentFrame, sampleRate */
+// Collects the microphone into mono Float32 chunks and posts them to the main thread, where they are fed to the speech
+// recognizer (100 ms of 16 kHz, 1600 samples, unless the node asks for another size). Each chunk says where it ends on the
+// clock of the audio context, so that a page that was busy knows how long ago it was heard.
 class BeekeeperCaptureProcessor extends AudioWorkletProcessor {
-  constructor() {
+  constructor(options) {
     super();
-    this.chunk = new Float32Array(1600);
+    this.chunk = new Float32Array(options?.processorOptions?.chunkSamples ?? 1600);
     this.filled = 0;
   }
 
@@ -19,7 +20,9 @@ class BeekeeperCaptureProcessor extends AudioWorkletProcessor {
         offset += count;
         if (this.filled === this.chunk.length) {
           const copy = this.chunk.slice(0);
-          this.port.postMessage(copy, [copy.buffer]);
+          this.port.postMessage({ samples: copy, end: (currentFrame + offset) / sampleRate }, [
+            copy.buffer,
+          ]);
           this.filled = 0;
         }
       }

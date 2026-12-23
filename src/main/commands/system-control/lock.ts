@@ -47,7 +47,7 @@ export const lockCommand = defineCommand<NoSlots>({
 
   async run(_slots, ctx) {
     try {
-      await ctx.services.system.lockWorkstation();
+      await ctx.services.system.lockWorkstation(ctx.signal);
     } catch (error) {
       return failureResult(ctx, 'lock your PC', error);
     }

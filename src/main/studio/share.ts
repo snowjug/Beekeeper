@@ -1,4 +1,5 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import {
   assertWindows,
@@ -51,7 +52,7 @@ export function createShareActions(deps: ShareDeps): ShareActions {
         await spawnDetached(paths.rundll32, ['shell32.dll,OpenAs_RunDLL', path]);
       } catch (error) {
         const failure = toSystemError(error, 'The "Open with" dialog');
-        logger.warn('Opening the "Open with" dialog failed', failure);
+        logger.warn('Opening the "Open with" dialog failed', failureForLog(failure));
         throw failure;
       }
     },

@@ -1,8 +1,10 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { CaptureNotChecked, NOT_CHECKED_MESSAGE } from '@main/capture/notChecked';
 import { CaptureStore } from '@main/capture/store';
 import { StudioController, shortPath } from '@main/studio/controller';
 import { saveFolders, writeNewScreenshot } from '@main/studio/files';
 import type { StudioSettings } from '@main/studio/session';
+import { loggedText } from '../commands/helpers';
 import {
   createFakePlatform,
   createFakeWindows,
@@ -82,6 +84,8 @@ describe('capture', () => {
       glowFrame: true,
       dismissAfterSeconds: 0,
       theme: 'light',
+      accent: '#ffb300',
+      appearanceSeq: 1,
     });
     expect(captures.get('session-1')).toEqual({ data: SHOT, mime: 'image/png' });
     expect(controller.describeCurrent()).toEqual(session);
@@ -106,6 +110,14 @@ describe('capture', () => {
       dismissAfterSeconds: 7,
       source: 'tray',
     });
+  });
+
+  it('tells the accent that the user chose, and the number of the look that it is of, with the session: the window has them before the first event', async () => {
+    const { controller, windows, platform } = setup();
+    platform.look.accent = '#7c4dff';
+    platform.look.seq = 5;
+    await controller.capture('tray');
+    expect(windows.sessions[0]).toMatchObject({ accent: '#7c4dff', appearanceSeq: 5 });
   });
 
   it('does not show the window until the page has decoded the image', async () => {
@@ -153,6 +165,13 @@ describe('capture', () => {
 
     await controller.capture('hotkey');
     expect(windows.window?.show).toHaveBeenCalledOnce();
+  });
+
+  it('says why where the screenshot was not taken because the windows could not be told', async () => {
+    const { controller, platform, captureScreen } = setup();
+    captureScreen.mockRejectedValueOnce(new CaptureNotChecked());
+    await controller.capture('hotkey');
+    expect(platform.notices[0]?.body).toBe(NOT_CHECKED_MESSAGE);
   });
 
   it('ignores a second capture while the first one is still being taken', async () => {
@@ -522,6 +541,21 @@ describe('the window that asked for the capture', () => {
 });
 
 describe('window lifetime', () => {
+  it('holds the screenshot for as long as the preview stays open, however long, and frees it when the preview closes', async () => {
+    const { controller, captures } = setup(studioSettings({ dismissAfterSeconds: 0 }));
+    await controller.capture('hotkey');
+    // PRIVACY.md: kept while the window is open, with no clock that frees it earlier (the address of the
+    // picture is served for eight hours, the picture itself is held until the window closes).
+    await vi.advanceTimersByTimeAsync(9 * 60 * 60 * 1000);
+    expect(controller.require('session-1').png).toBe(SHOT);
+
+    controller.requestClose('escape');
+    controller.acknowledgeClosed('session-1');
+    expect(controller.current()).toBeNull();
+    expect(captures.size).toBe(0);
+    expect(() => controller.require('session-1')).toThrow(/no longer open/);
+  });
+
   it('destroys the hidden window after the idle time', async () => {
     const { controller, windows } = setup();
     await controller.capture('hotkey');
@@ -711,5 +745,59 @@ describe('opening an image from memory', () => {
     expect(captures.get('session-1')).toBeUndefined();
     expect(controller.current()?.id).toBe('session-2');
     expect(windows.window?.visible).toBe(true);
+  });
+});
+
+describe('what the controller writes to the log', () => {
+  // The log stays on the disk: the words of a failure can hold a path with the name of the person.
+  const WORDS = /Priya|quietly|tango/;
+  const KIND = /^RangeError(?: \||$)/;
+  const words = (): Error => new RangeError('Cannot open C:\\Users\\Priya\\quietly\\tango.png');
+
+  it('says what kind of failure the clipboard had, and not its words', async () => {
+    const { controller, platform, logger } = setup(studioSettings({ autoCopy: true }));
+    platform.writeClipboardImage.mockRejectedValueOnce(words());
+    await controller.capture('hotkey');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Copying the capture failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(logger)).not.toMatch(WORDS);
+  });
+
+  it('says what kind of failure the screenshot had, and not its words', async () => {
+    const { controller, captureScreen, logger } = setup();
+    captureScreen.mockRejectedValueOnce(words());
+    await controller.capture('hotkey');
+    expect(logger.error).toHaveBeenCalledWith(
+      'Capture Studio failed to open',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(logger)).not.toMatch(WORDS);
+  });
+
+  it('says what kind of failure hiding and bringing back the window that asked had, and not their words', async () => {
+    const hiding = setup();
+    await hiding.controller.capture('ui', () => {
+      throw words();
+    });
+    expect(hiding.logger.warn).toHaveBeenCalledWith(
+      'Hiding the window that asked for the capture failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(hiding.logger)).not.toMatch(WORDS);
+
+    const restoring = setup();
+    const restore = vi.fn(() => {
+      throw words();
+    });
+    const capturing = restoring.controller.capture('ui', () => restore);
+    await vi.advanceTimersByTimeAsync(100);
+    await capturing;
+    expect(restoring.logger.warn).toHaveBeenCalledWith(
+      'Bringing the window back after the capture failed',
+      expect.stringMatching(KIND),
+    );
+    expect(loggedText(restoring.logger)).not.toMatch(WORDS);
   });
 });

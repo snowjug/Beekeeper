@@ -1,8 +1,11 @@
 import { create, type StoreApi, type UseBoundStore } from 'zustand';
 import type { Size } from '@shared/geometry';
 import type { StudioSession } from '@shared/ipc/types';
-import type { SettingsView } from '@shared/settings';
+import type { SettingsViewFor } from '@shared/settingsViews';
 import type { RedactionBox } from './edit/redaction';
+
+/** The settings as far as the main process gives them to the preview. */
+export type StudioSettings = SettingsViewFor<'studio'>;
 
 export type StudioMode = 'view' | 'edit';
 export type ActionId =
@@ -42,7 +45,7 @@ export interface StudioState {
   actions: Record<ActionId, ActionStatus>;
   sheet: SheetState;
   redaction: RedactionState;
-  settings: SettingsView | null;
+  settings: StudioSettings | null;
   /** Spoken by screen readers (the visual feedback is a toast or an icon). */
   announcement: string;
 }
@@ -57,7 +60,7 @@ export interface StudioActions {
   setAction: (id: ActionId, status: ActionStatus) => void;
   setSheet: (sheet: Partial<SheetState>) => void;
   setRedaction: (redaction: Partial<RedactionState>) => void;
-  setSettings: (settings: SettingsView) => void;
+  setSettings: (settings: StudioSettings) => void;
   announce: (message: string) => void;
 }
 

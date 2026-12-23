@@ -7,6 +7,7 @@ import {
   validateDeployment,
   validateEndpoint,
   validateSpeechRegion,
+  validateWakePhrase,
   type FieldCheck,
 } from '@renderer/settings/lib/validation';
 
@@ -18,6 +19,29 @@ function check(validate: FieldCheck, cases: readonly Case[]): void {
     expect(problem === null, `${JSON.stringify(value)} -> ${String(problem)}`).toBe(valid);
   }
 }
+
+describe('the wake phrase', () => {
+  it('may be empty (the built-in phrase) or two to four words that may wake Beekeeper', () => {
+    check(validateWakePhrase, [
+      ['', true],
+      ['okay hive', true],
+      ["Hey Bee's Hive", true],
+      ['ok', false],
+      ['one two three four five', false],
+      ['hey 2', false],
+      ['hey okay', false],
+      ['stop it now', false],
+    ]);
+  });
+
+  it('says a different thing for each way that a phrase is wrong', () => {
+    const problems = ['ok', 'one two three four five', 'hey 2', 'hey okay', 'stop it now'].map(
+      (phrase) => validateWakePhrase(phrase),
+    );
+    expect(problems.every((problem) => problem !== null)).toBe(true);
+    expect(new Set(problems).size).toBe(problems.length);
+  });
+});
 
 describe('field validators (backed by the shared zod schemas)', () => {
   it('speech region', () => {
@@ -75,6 +99,17 @@ describe('field validators (backed by the shared zod schemas)', () => {
     ]);
     expect(validateEndpoint('http://x.test')).toContain('https');
     expect(validateEndpoint('nope')).toContain('https://');
+  });
+
+  it('endpoint has no user name, query or fragment: the key could be sent to another host than the one that was typed first', () => {
+    check(validateEndpoint, [
+      ['https://my-resource.openai.azure.com/', true],
+      ['https://my-resource.openai.azure.com@attacker.example', false],
+      ['https://user:secret@my-resource.openai.azure.com', false],
+      ['https://my-resource.openai.azure.com/?next=attacker', false],
+      ['https://my-resource.openai.azure.com/#attacker', false],
+    ]);
+    expect(validateEndpoint('https://a@b.example')).toContain('no user name');
   });
 });
 

@@ -26,6 +26,62 @@ afterEach(() => {
 });
 
 describe('Voice section: wake word and voice model', () => {
+  it('has a switch for talking over an answer that is off, sends one minimal patch, and is locked unless the natural voice speaks', async () => {
+    const user = userEvent.setup();
+    const natural = await mount();
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).toHaveAttribute('aria-checked', 'false');
+    expect(talkOver).toBeEnabled();
+    await user.click(talkOver);
+    expect(natural.h.inputsOf('settings:update')).toEqual([{ voice: { bargeIn: true } }]);
+    expect(screen.getByRole('switch', { name: 'Interrupt by talking' })).toHaveAttribute(
+      'aria-checked',
+      'true',
+    );
+    natural.h.stop();
+  });
+
+  it.each(['system', 'elevenlabs', 'azure'] as const)(
+    'shows the switch for talking over an answer as off while the voice is %s, whatever it was set to under the natural voice: it does nothing with that voice',
+    async (engine) => {
+      const { h } = await mount({
+        view: makeView((view) => {
+          view.voice.ttsEngine = engine;
+          view.voice.bargeIn = true;
+        }),
+      });
+      const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+      expect(talkOver).toBeDisabled();
+      expect(talkOver).toHaveAttribute('aria-checked', 'false');
+      h.stop();
+    },
+  );
+
+  it('shows the switch for talking over an answer as on with the natural voice when it was turned on', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.voice.ttsEngine = 'natural';
+        view.voice.bargeIn = true;
+      }),
+    });
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).toBeEnabled();
+    expect(talkOver).toHaveAttribute('aria-checked', 'true');
+    h.stop();
+  });
+
+  it('says why the switch for talking over an answer is locked with another voice than the natural one', async () => {
+    const { h } = await mount({
+      view: makeView((view) => {
+        view.voice.ttsEngine = 'system';
+      }),
+    });
+    const talkOver = screen.getByRole('switch', { name: 'Interrupt by talking' });
+    expect(talkOver).toBeDisabled();
+    expect(screen.getByText(/only with the natural voice/)).toBeInTheDocument();
+    h.stop();
+  });
+
   it('locks the wake word until the offline model exists, and offers the download right there', async () => {
     const user = userEvent.setup();
     const { h } = await mount({
@@ -168,6 +224,93 @@ describe('Voice section: wake word and voice model', () => {
     expect(within(card).getByText(/39\.3 MB stored on this PC/)).toBeInTheDocument();
     expect(within(card).getByRole('button', { name: 'Remove' })).toBeInTheDocument();
     expect(within(card).queryByRole('progressbar')).toBeNull();
+    h.stop();
+  });
+});
+
+describe('Voice section: the wake phrase', () => {
+  const FIELD = 'Wake phrase';
+  const READY = makeModel({ state: 'ready' });
+
+  it('has a field that is empty, with the built-in phrase as its example, and names the built-in phrase on the wake word', async () => {
+    const { h } = await mount({ model: READY });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    expect(field).toHaveValue('');
+    expect(field).toHaveAttribute('placeholder', 'Hey Beekeeper');
+    expect(screen.getByRole('switch', { name: WAKE })).toBeInTheDocument();
+    h.stop();
+  });
+
+  it('is passed through with Tab and Shift+Tab one switch at a time: from the field back is the switch of the wake word, and nothing inside a switch takes the focus', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ model: READY });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    await user.click(field);
+    await user.tab({ shift: true });
+    expect(screen.getByRole('switch', { name: WAKE })).toHaveFocus();
+    await user.tab({ shift: true });
+    expect(screen.getByRole('switch', { name: 'Push-to-talk' })).toHaveFocus();
+    await user.tab();
+    expect(screen.getByRole('switch', { name: WAKE })).toHaveFocus();
+    await user.tab();
+    expect(field).toHaveFocus();
+    h.stop();
+  });
+
+  it('saves a phrase that may wake Beekeeper, trimmed, and changes nothing else: the wake word stays as it is', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({ model: READY });
+    await user.type(screen.getByRole('textbox', { name: FIELD }), '  Okay Hive {Enter}');
+    expect(h.inputsOf('settings:update')).toEqual([{ voice: { wakePhrase: 'Okay Hive' } }]);
+    h.stop();
+  });
+
+  it.each([
+    ['beekeeper', 'Use two to four words'],
+    ['a bee keeper in the hive', 'Use two to four words'],
+    ['hey bee2', 'Use letters only'],
+    ['hey okay', 'said too often'],
+    ['hey stop it', 'cannot be part of the phrase'],
+  ])('does not save %s, and says why', async (phrase, reason) => {
+    const user = userEvent.setup();
+    const { h } = await mount({ model: READY });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    await user.type(field, `${phrase}{Enter}`);
+    expect(field).toHaveAttribute('aria-invalid', 'true');
+    expect(screen.getByRole('alert')).toHaveTextContent(reason);
+    expect(h.inputsOf('settings:update')).toEqual([]);
+    h.stop();
+  });
+
+  it('goes back to the built-in phrase when the field is emptied', async () => {
+    const user = userEvent.setup();
+    const { h } = await mount({
+      model: READY,
+      view: makeView((view) => {
+        view.voice.wakePhrase = 'okay hive';
+      }),
+    });
+    const field = screen.getByRole('textbox', { name: FIELD });
+    expect(field).toHaveValue('okay hive');
+    await user.clear(field);
+    await user.keyboard('{Enter}');
+    expect(h.inputsOf('settings:update')).toEqual([{ voice: { wakePhrase: '' } }]);
+    h.stop();
+  });
+
+  it('names the phrase that is listened for, on the wake word and in what the worker says', async () => {
+    const { h } = await mount({
+      model: READY,
+      view: makeView((view) => {
+        view.voice.wakeWord = true;
+        view.voice.wakePhrase = 'okay hive';
+      }),
+    });
+    expect(
+      screen.getByRole('switch', { name: 'Wake word \u201cokay hive\u201d' }),
+    ).toBeInTheDocument();
+    h.emit('voice:wakeStatus', { state: 'armed' });
+    expect(await screen.findByText(/Listening for \u201cokay hive\u201d/)).toBeInTheDocument();
     h.stop();
   });
 });

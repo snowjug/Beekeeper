@@ -1,4 +1,5 @@
 import type { CommandResult } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand, type CommandMatch, type NormalizedInput } from '../types';
 import { snippet, statusCard } from './shared';
@@ -76,7 +77,7 @@ export const copyThatCommand = defineCommand<CopySlots>({
     try {
       ui.copyToClipboard(answer);
     } catch (error) {
-      ctx.logger.warn('Copy to clipboard failed', error);
+      ctx.logger.warn('Copy to clipboard failed', failureForLog(error));
       return {
         cards: [
           statusCard(ctx, {
@@ -92,12 +93,16 @@ export const copyThatCommand = defineCommand<CopySlots>({
     }
     return {
       cards: [
-        statusCard(ctx, {
-          tone: 'success',
-          icon: 'copy',
-          title: 'Copied to clipboard',
-          detail: snippet(answer, PREVIEW_LENGTH),
-        }),
+        {
+          ...statusCard(ctx, {
+            tone: 'success',
+            icon: 'copy',
+            title: 'Copied to clipboard',
+            detail: snippet(answer, PREVIEW_LENGTH),
+          }),
+          // The history keeps no word of what was copied: the answer may be of something that is not kept (what was copied, a document).
+          summary: 'Copied the last answer',
+        },
       ],
       speech: 'Copied to clipboard',
       autoCloseMs: 1200,

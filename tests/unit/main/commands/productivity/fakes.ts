@@ -104,6 +104,7 @@ export class FakeUi implements UiBridge {
   copyError: Error | null = null;
 
   openSettings(): void {}
+  openDashboard(): void {}
   openCircleToSearch(): void {}
   startCapture(): void {}
   openCaptureStudio(): void {}
@@ -178,6 +179,7 @@ export function createHarness(start: Date = NOW) {
     history: unused('history'),
     confirm: unused('confirm'),
     ui,
+    tasks: unused('tasks'),
     listCommands: () => [],
   };
 

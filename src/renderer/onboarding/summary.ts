@@ -1,5 +1,6 @@
 import type { VoiceModelState } from '@shared/ipc/types';
 import type { VoiceLanguage } from '@shared/settings';
+import { shownWakePhrase } from '@shared/wake/phrase';
 import { percentOf } from './modelFormat';
 import type { PackProgress } from './packFormat';
 import type { MicTestState } from './types';
@@ -32,6 +33,8 @@ export interface SetupSnapshot {
   /** The small offline model; null while its status has not been read (yet). */
   model: VoiceModelState | null;
   wakeWord: boolean;
+  /** The phrase that the user chose, as the settings keep it; empty or missing is the built-in one. */
+  wakePhrase?: string;
 }
 
 function microphoneItem(mic: MicOutcome): SummaryItem {
@@ -149,7 +152,11 @@ function lightItem(model: VoiceModelState | null): SummaryItem {
   }
 }
 
-function wakeWordItem(wakeWord: boolean, model: VoiceModelState | null): SummaryItem {
+function wakeWordItem(
+  wakeWord: boolean,
+  model: VoiceModelState | null,
+  phrase: string,
+): SummaryItem {
   const label = 'Wake word';
   if (!wakeWord) {
     return {
@@ -160,7 +167,12 @@ function wakeWordItem(wakeWord: boolean, model: VoiceModelState | null): Summary
     };
   }
   if (model?.state === 'ready') {
-    return { id: 'wakeWord', label, value: 'On — say “Hey Beekeeper”', tone: 'good' };
+    return {
+      id: 'wakeWord',
+      label,
+      value: `On — say “${shownWakePhrase(phrase)}”`,
+      tone: 'good',
+    };
   }
   if (model?.state === 'missing' || model?.state === 'partial' || model?.state === 'error') {
     return {
@@ -186,11 +198,12 @@ export function summarizeSetup({
   best,
   model,
   wakeWord,
+  wakePhrase = '',
 }: SetupSnapshot): SummaryItem[] {
   return [
     microphoneItem(mic),
     languageItem(language),
     quality === 'best' ? bestItem(best) : lightItem(model),
-    wakeWordItem(wakeWord, model),
+    wakeWordItem(wakeWord, model, wakePhrase),
   ];
 }

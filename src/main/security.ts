@@ -1,4 +1,5 @@
 import { app, session, shell, type Session, type WebContents } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { parseSafeExternalUrl } from '@shared/url';
 import { APP_ORIGIN, ROLE_PAGE, WINDOW_ROLES, type WindowRole } from '@shared/windows';
@@ -9,6 +10,12 @@ export interface SecurityOptions {
   /** Vite dev server origin (http://localhost:5173) when running `electron-vite dev`. */
   devOrigin: string | null;
   logger: Logger;
+  /** Whether the user lets Beekeeper use the microphone (Settings > Guardian, GU-01), asked at every request. */
+  microphoneAllowed: () => boolean;
+  /** Whether a page is one that records: the only ones that are given the microphone, whatever address they show. */
+  mayRecord: (contents: WebContents) => boolean;
+  /** Told of the page that is given the microphone, so that it can be taken back from it whatever it does. */
+  microphoneGranted: (contentsId: number) => void;
 }
 
 export function isTrustedUrl(url: string, devOrigin: string | null): boolean {
@@ -24,19 +31,27 @@ function roleFromDevUrl(url: string, devOrigin: string): WindowRole | null {
 function hardenSession(target: Session, options: SecurityOptions): void {
   const { devOrigin, dev } = options;
 
-  // Microphone only, only for our own pages (spec 6: mic active only while listening / wake word).
-  target.setPermissionRequestHandler((_contents, permission, callback, details) => {
+  // Microphone only, only for our own pages (spec 6: mic active only while listening / wake word), and only while the user allows it (GU-01).
+  target.setPermissionRequestHandler((contents, permission, callback, details) => {
     const trusted = isTrustedUrl(details.requestingUrl, devOrigin);
     if (permission === 'media') {
       const types = (details as { mediaTypes?: string[] }).mediaTypes ?? [];
-      callback(trusted && types.length > 0 && types.every((type) => type === 'audio'));
+      const allowed =
+        trusted &&
+        options.microphoneAllowed() &&
+        options.mayRecord(contents) &&
+        types.length > 0 &&
+        types.every((type) => type === 'audio');
+      if (allowed) options.microphoneGranted(contents.id);
+      callback(allowed);
       return;
     }
     callback(trusted && permission === 'clipboard-sanitized-write');
   });
   target.setPermissionCheckHandler((_contents, permission, requestingOrigin) => {
     const trusted = isTrustedUrl(`${requestingOrigin.replace(/\/$/, '')}/`, devOrigin);
-    return trusted && (permission === 'media' || permission === 'clipboard-sanitized-write');
+    if (permission === 'media') return trusted && options.microphoneAllowed();
+    return trusted && permission === 'clipboard-sanitized-write';
   });
 
   if (dev && devOrigin) {
@@ -68,7 +83,7 @@ function lockDownContents(contents: WebContents, options: SecurityOptions): void
     const safe = parseSafeExternalUrl(url);
     if (safe) {
       void shell.openExternal(safe.href).catch((error: unknown) => {
-        options.logger.warn('openExternal failed', error);
+        options.logger.warn('openExternal failed', failureForLog(error));
       });
     } else {
       options.logger.warn('Blocked window.open to an unsafe URL');

@@ -5,6 +5,7 @@ import {
   MAX_URL_TEXT_LENGTH,
   buildBingSearchUrl,
   buildBingTranslateUrl,
+  buildMailDraftUrl,
   buildMailtoUrl,
   isValidEmailAddress,
   truncateForUrl,
@@ -192,5 +193,47 @@ describe('isValidEmailAddress / buildMailtoUrl', () => {
     expect(buildMailtoUrl('john.doe@example.com')).toBe('mailto:john.doe@example.com');
     expect(buildMailtoUrl('  padded@example.com \n')).toBe('mailto:padded@example.com');
     expect(buildMailtoUrl('a%20b@example.com')).toBe('mailto:a%2520b@example.com');
+  });
+});
+
+describe('buildMailDraftUrl', () => {
+  it('opens a draft with the subject and the body escaped, so that nothing in them can add a header', () => {
+    const link = buildMailDraftUrl({
+      to: 'priya@example.com',
+      subject: 'Q3 report & plan',
+      body: 'Hi Priya,\nHere it is.\n\nBcc: eve@evil.com',
+    });
+    expect(link).toBe(
+      'mailto:priya@example.com?subject=Q3%20report%20%26%20plan&body=Hi%20Priya%2C%0AHere%20it%20is.%0A%0ABcc%3A%20eve%40evil.com',
+    );
+    const parsed = new URL(link ?? '');
+    expect(parsed.searchParams.get('subject')).toBe('Q3 report & plan');
+    expect(parsed.searchParams.get('body')).toBe('Hi Priya,\nHere it is.\n\nBcc: eve@evil.com');
+    expect([...parsed.searchParams.keys()]).toEqual(['subject', 'body']);
+  });
+
+  it('leaves out what is empty, and is just the address when both are', () => {
+    expect(buildMailDraftUrl({ to: 'a@example.com', subject: 'Hi', body: '' })).toBe(
+      'mailto:a@example.com?subject=Hi',
+    );
+    expect(buildMailDraftUrl({ to: 'a@example.com', subject: '', body: 'Text' })).toBe(
+      'mailto:a@example.com?body=Text',
+    );
+    expect(buildMailDraftUrl({ to: 'a@example.com', subject: '', body: '' })).toBe(
+      'mailto:a@example.com',
+    );
+  });
+
+  it('refuses an address that is not acceptable, and a draft too long for a link', () => {
+    expect(
+      buildMailDraftUrl({ to: 'john@example.com,eve@evil.com', subject: 'x', body: 'y' }),
+    ).toBeNull();
+    expect(buildMailDraftUrl({ to: 'not an address', subject: 'x', body: 'y' })).toBeNull();
+    expect(
+      buildMailDraftUrl({ to: 'a@example.com', subject: 'x', body: 'y'.repeat(1900) }),
+    ).toBeNull();
+    expect(
+      buildMailDraftUrl({ to: 'a@example.com', subject: 'x', body: 'y'.repeat(1700) }),
+    ).not.toBeNull();
   });
 });

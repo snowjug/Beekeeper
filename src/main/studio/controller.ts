@@ -1,8 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import type { StudioSession, StudioSource } from '@shared/ipc/types';
 import { APP_ORIGIN } from '@shared/windows';
+import { CaptureNotChecked } from '../capture/notChecked';
 import type { CaptureStore } from '../capture/store';
 import { isPngPath, type StudioFs } from './files';
 import { readPngSize } from './png';
@@ -25,7 +27,7 @@ export interface StudioControllerDeps {
   platform: Pick<
     StudioPlatform,
     | 'cursorDisplay'
-    | 'isDark'
+    | 'appearance'
     | 'onDisplayChange'
     | 'writeClipboardImage'
     | 'revealInFolder'
@@ -55,7 +57,7 @@ const CLOSE_FALLBACK_MS = 500;
 const SCREEN_SETTLE_MS = 70;
 /** A hidden window still holds a renderer: let go of it when it was not used. */
 const IDLE_DESTROY_MS = 60_000;
-/** The capture stays available to the page for as long as the preview is open. */
+/** How long the address of the capture is served to the page; the capture itself is held until the preview closes. */
 const SESSION_TTL_MS = 8 * 60 * 60 * 1000;
 
 function sleep(ms: number): Promise<void> {
@@ -129,7 +131,10 @@ export class StudioController implements SessionAccess {
       try {
         restore({ focus });
       } catch (error) {
-        this.deps.logger.warn('Bringing the window back after the capture failed', error);
+        this.deps.logger.warn(
+          'Bringing the window back after the capture failed',
+          failureForLog(error),
+        );
       }
     };
     try {
@@ -166,7 +171,10 @@ export class StudioController implements SessionAccess {
     try {
       return stepAside();
     } catch (error) {
-      this.deps.logger.warn('Hiding the window that asked for the capture failed', error);
+      this.deps.logger.warn(
+        'Hiding the window that asked for the capture failed',
+        failureForLog(error),
+      );
       return null;
     }
   }
@@ -361,6 +369,7 @@ export class StudioController implements SessionAccess {
     record: SessionRecord,
     settings: StudioSettings = this.deps.settings(),
   ): StudioSession {
+    const look = this.deps.platform.appearance();
     return {
       id: record.id,
       imageUrl: `${APP_ORIGIN}/capture/${record.id}.png`,
@@ -374,7 +383,9 @@ export class StudioController implements SessionAccess {
       aiAvailable: settings.aiAvailable,
       glowFrame: settings.capture.glowFrame,
       dismissAfterSeconds: settings.capture.dismissAfterSeconds,
-      theme: this.deps.platform.isDark() ? 'dark' : 'light',
+      theme: look.theme,
+      accent: look.accent,
+      appearanceSeq: look.seq,
     };
   }
 
@@ -385,7 +396,7 @@ export class StudioController implements SessionAccess {
     try {
       record.originalPath = await this.deps.saveNew(record.png);
     } catch (error) {
-      this.deps.logger.warn('Saving the capture failed', error);
+      this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       this.deps.platform.notify({
         title: 'Screenshot not saved',
         body: 'Beekeeper could not write the file. Use Save in the preview to pick another folder.',
@@ -398,7 +409,7 @@ export class StudioController implements SessionAccess {
     try {
       await this.deps.platform.writeClipboardImage(record.png);
     } catch (error) {
-      this.deps.logger.warn('Copying the capture failed', error);
+      this.deps.logger.warn('Copying the capture failed', failureForLog(error));
     }
   }
 
@@ -415,7 +426,7 @@ export class StudioController implements SessionAccess {
       try {
         path = await this.deps.saveNew(record.png);
       } catch (error) {
-        this.deps.logger.warn('Saving the capture failed', error);
+        this.deps.logger.warn('Saving the capture failed', failureForLog(error));
       }
     }
     if (settings.capture.autoCopy) {
@@ -423,7 +434,7 @@ export class StudioController implements SessionAccess {
         await this.deps.platform.writeClipboardImage(record.png);
         copied = true;
       } catch (error) {
-        this.deps.logger.warn('Copying the capture failed', error);
+        this.deps.logger.warn('Copying the capture failed', failureForLog(error));
       }
     }
     if (!path && !copied) {
@@ -452,10 +463,13 @@ export class StudioController implements SessionAccess {
   // ---- closing ----------------------------------------------------------------------------------
 
   private fail(error: unknown): void {
-    this.deps.logger.error('Capture Studio failed to open', error);
+    this.deps.logger.error('Capture Studio failed to open', failureForLog(error));
     this.deps.platform.notify({
       title: 'Capture Studio could not open',
-      body: error instanceof StudioError ? error.message : 'Windows did not allow a screenshot.',
+      body:
+        error instanceof StudioError || error instanceof CaptureNotChecked
+          ? error.message
+          : 'Windows did not allow a screenshot.',
     });
     this.finishClose();
   }

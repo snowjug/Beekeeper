@@ -6,10 +6,12 @@ import {
   type BrowserWindowConstructorOptions,
   type WebContents,
 } from 'electron';
+import { failureForLog, listed } from '@shared/failure';
 import { canReceive, type EventChannel } from '@shared/ipc/channels';
 import type { EventPayload } from '@shared/ipc/schemas';
 import type { Logger } from '@shared/logger';
 import { APP_ORIGIN, ROLE_PAGE, WINDOW_ROLES, type WindowRole } from '@shared/windows';
+import { payloadFor } from '../ipc/settingsViewFor';
 import type { AppPaths } from '../paths';
 import { backdropFor, parseWindowsBuild, type BackdropMaterial } from './material';
 
@@ -23,6 +25,24 @@ export interface WindowManagerDeps {
 
 type Pending = Array<() => void>;
 
+/** A window that is one of many of its role (a pinned screenshot): `pending` holds what waits for its page to load, and is null once it has. */
+interface Extra {
+  role: WindowRole;
+  pending: Pending | null;
+}
+
+/** What Electron says when the process of a page is gone: the log is given one of these, never a word that was made up. */
+const RENDERER_GONE_REASONS = [
+  'clean-exit',
+  'abnormal-exit',
+  'killed',
+  'crashed',
+  'oom',
+  'launch-failed',
+  'integrity-failure',
+  'memory-eviction',
+] as const;
+
 /**
  * Owns every BrowserWindow. Windows are created lazily (or pre-created hidden for instant show),
  * always with the hardened webPreferences, and are looked up by role. Messages sent before a page
@@ -33,10 +53,23 @@ export class WindowManager {
   private readonly loaded = new Set<WindowRole>();
   private readonly queues = new Map<WindowRole, Pending>();
   private readonly roleByContents = new Map<number, WindowRole>();
-  private readonly extras = new Set<BrowserWindow>();
+  private readonly extras = new Map<BrowserWindow, Extra>();
+  private readonly goneListeners = new Set<(role: WindowRole) => void>();
   readonly osBuild = parseWindowsBuild(release());
 
   constructor(private readonly deps: WindowManagerDeps) {}
+
+  /** Calls `listener` when the page of a window is gone (its process died or it closed): what is sent to it goes nowhere. */
+  onGone(listener: (role: WindowRole) => void): () => void {
+    this.goneListeners.add(listener);
+    return () => {
+      this.goneListeners.delete(listener);
+    };
+  }
+
+  private gone(role: WindowRole): void {
+    for (const listener of this.goneListeners) listener(role);
+  }
 
   materialFor(role: WindowRole): BackdropMaterial {
     return backdropFor(role, this.osBuild);
@@ -66,42 +99,63 @@ export class WindowManager {
     if (existing) return existing;
 
     const win = new BrowserWindow(this.optionsFor(role));
+    // Making a window can run other events before it returns (a nested message loop), and one of them may have asked for
+    // this role: that window is the one that stays, or what is sent would go to a second one that nobody sees.
+    const meanwhile = this.get(role);
+    if (meanwhile) {
+      win.destroy();
+      return meanwhile;
+    }
     this.windows.set(role, win);
     this.roleByContents.set(win.webContents.id, role);
+    // A new window has loaded nothing, also when the one before it was destroyed and its `closed` has not been told yet.
+    this.loaded.delete(role);
     const contentsId = win.webContents.id;
 
+    // What a window that was replaced says afterwards (its process ending, a late load) is not of the one that took its place.
+    const current = (): boolean => this.windows.get(role) === win;
     win.webContents.on('did-finish-load', () => {
+      if (!current()) return;
       this.loaded.add(role);
       const queue = this.queues.get(role) ?? [];
       this.queues.delete(role);
       for (const flush of queue) flush();
     });
     win.webContents.on('render-process-gone', (_event, details) => {
-      this.deps.logger.error(`Renderer for ${role} gone`, details.reason);
+      if (!current()) return;
+      this.deps.logger.error(
+        `Renderer for ${role} gone`,
+        listed(details.reason, RENDERER_GONE_REASONS),
+      );
       this.loaded.delete(role);
+      this.gone(role);
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     win.on('closed', () => {
+      this.roleByContents.delete(contentsId);
+      if (!current()) return;
       this.windows.delete(role);
       this.loaded.delete(role);
       this.queues.delete(role);
-      this.roleByContents.delete(contentsId);
+      this.gone(role);
     });
 
     void win.loadURL(this.urlFor(role, query)).catch((error: unknown) => {
-      this.deps.logger.error(`Failed to load the ${role} window`, error);
+      this.deps.logger.error(`Failed to load the ${role} window`, failureForLog(error));
     });
     return win;
   }
 
-  /** Sends an event to one window (queued while its page is still loading). */
+  /**
+   * Sends an event to one window (queued while its page is still loading). The settings view goes as the part of it that the
+   * window is given, whoever sends it: this is the one place that every event passes.
+   */
   send<C extends EventChannel>(role: WindowRole, channel: C, payload: EventPayload<C>): void {
     if (!canReceive(role, channel)) return;
     const win = this.get(role);
     if (!win) return;
-    const deliver = (): void => {
-      if (!win.isDestroyed()) win.webContents.send(channel, payload);
-    };
+    const deliver = this.delivery(win, role, channel, payload);
+    if (deliver === null) return;
     if (this.loaded.has(role)) {
       deliver();
       return;
@@ -111,9 +165,38 @@ export class WindowManager {
     this.queues.set(role, queue);
   }
 
-  /** Sends an event to every existing window that is allowed to receive it. */
+  /** Sends an event to every existing window that is allowed to receive it, the windows of a role that exists many times among them. */
   broadcast<C extends EventChannel>(channel: C, payload: EventPayload<C>): void {
     for (const role of WINDOW_ROLES) this.send(role, channel, payload);
+    for (const [win, extra] of this.extras) {
+      if (!canReceive(extra.role, channel)) continue;
+      const deliver = this.delivery(win, extra.role, channel, payload);
+      if (deliver === null) continue;
+      if (extra.pending === null) deliver();
+      else extra.pending.push(deliver);
+    }
+  }
+
+  /** What sends an event to one window, with the part of it that the role is given; null when that part cannot be made. */
+  private delivery<C extends EventChannel>(
+    win: BrowserWindow,
+    role: WindowRole,
+    channel: C,
+    payload: EventPayload<C>,
+  ): (() => void) | null {
+    let given: unknown;
+    try {
+      given = payloadFor(channel, role, payload);
+    } catch (error) {
+      this.deps.logger.error(
+        `Refused to send ${channel} to the ${role} window`,
+        failureForLog(error),
+      );
+      return null;
+    }
+    return () => {
+      if (!win.isDestroyed()) win.webContents.send(channel, given);
+    };
   }
 
   destroy(role: WindowRole): void {
@@ -138,21 +221,27 @@ export class WindowManager {
     });
     const contentsId = win.webContents.id;
     this.roleByContents.set(contentsId, role);
-    this.extras.add(win);
+    const extra: Extra = { role, pending: [] };
+    this.extras.set(win, extra);
+    win.webContents.on('did-finish-load', () => {
+      const pending = extra.pending ?? [];
+      extra.pending = null;
+      for (const flush of pending) flush();
+    });
     win.on('closed', () => {
       this.extras.delete(win);
       this.roleByContents.delete(contentsId);
     });
     win.on('unresponsive', () => this.deps.logger.warn(`Window ${role} is unresponsive`));
     void win.loadURL(this.urlFor(role, query)).catch((error: unknown) => {
-      this.deps.logger.error(`Failed to load an extra ${role} window`, error);
+      this.deps.logger.error(`Failed to load an extra ${role} window`, failureForLog(error));
     });
     return win;
   }
 
   destroyAll(): void {
     for (const role of WINDOW_ROLES) this.destroy(role);
-    for (const win of [...this.extras]) if (!win.isDestroyed()) win.destroy();
+    for (const win of [...this.extras.keys()]) if (!win.isDestroyed()) win.destroy();
   }
 
   /** Resolves once the role's page has loaded (immediately when it already did). */

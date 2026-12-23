@@ -61,7 +61,13 @@ class FakeWindow {
 const loggerError = vi.fn();
 const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: loggerError };
 
-function setup(options: { idleDestroyMs?: number; cancelOnBlur?: boolean } = {}) {
+function setup(
+  options: {
+    idleDestroyMs?: number;
+    cancelOnBlur?: boolean;
+    capture?: NonNullable<ConstructorParameters<typeof CircleWindowController>[0]['capture']>;
+  } = {},
+) {
   let current: FakeWindow | undefined;
   const created: FakeWindow[] = [];
   const events: string[] = [];
@@ -119,6 +125,17 @@ describe('CircleWindowController window lifetime', () => {
   });
   afterEach(() => {
     vi.useRealTimers();
+  });
+
+  it('takes the picture that it is given to take, which app.ts makes to black out what Settings > Guardian says', async () => {
+    const taken = vi.fn(() =>
+      Promise.resolve({ image: {}, width: 1920, height: 1080, scaleFactor: 1.5, display }),
+    );
+    const { controller, service } = setup({ capture: taken as never });
+    await open(controller);
+    expect(taken).toHaveBeenCalledWith(display);
+    expect(capture.run).not.toHaveBeenCalled();
+    expect(service.register).toHaveBeenCalledOnce();
   });
 
   it('creates nothing until the hotkey is used', () => {
@@ -207,5 +224,62 @@ describe('CircleWindowController window lifetime', () => {
     expect(controller.isOpen()).toBe(false);
     expect(service.end).toHaveBeenCalled();
     expect(loggerError).toHaveBeenCalled();
+  });
+
+  it('writes what kind of failure the start had, and not its words, which can hold a path', async () => {
+    const { controller } = setup();
+    loggerError.mockClear();
+    capture.run.mockImplementation(() =>
+      Promise.reject(new RangeError('Cannot capture C:\\Users\\Priya\\quietly\\tango')),
+    );
+    await controller.toggle('hotkey');
+    expect(loggerError).toHaveBeenCalledWith(
+      'Circle to Search failed to start',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(JSON.stringify(loggerError.mock.calls)).not.toMatch(/Priya|quietly|tango/);
+  });
+
+  it('lets go of the capture when its window is closed from outside (Alt+F4), and opens again at the next hotkey', async () => {
+    const { controller, windows, service, created } = setup();
+    await open(controller);
+    expect(controller.isOpen()).toBe(true);
+    expect(service.end).not.toHaveBeenCalled();
+
+    // The window is gone, and with it the page that would have said that the overlay is over: nothing else frees the picture.
+    windows.destroy();
+    created[0]?.emit('closed');
+    expect(service.end).toHaveBeenCalledTimes(1);
+    expect(controller.isOpen()).toBe(false);
+
+    // The next hotkey is a new overlay, and not the end of one that is not there.
+    await open(controller);
+    expect(created).toHaveLength(2);
+    expect(service.register).toHaveBeenCalledTimes(2);
+    expect(controller.isOpen()).toBe(true);
+  });
+
+  it('lets go of the capture at once when the window is closed from outside while the overlay is closing, and only once', async () => {
+    const { controller, windows, service, created } = setup();
+    await open(controller);
+    controller.cancel('api');
+    windows.destroy();
+    created[0]?.emit('closed');
+    expect(service.end).toHaveBeenCalledTimes(1);
+    expect(controller.isOpen()).toBe(false);
+    // The timer that waited for the page to say that it is over is gone with the window.
+    await vi.advanceTimersByTimeAsync(1_000);
+    expect(service.end).toHaveBeenCalledTimes(1);
+  });
+
+  it('has nothing to let go of when its window closes while no overlay is open', async () => {
+    const { controller, service, created } = setup();
+    await open(controller);
+    controller.cancel('api');
+    controller.acknowledgeClosed();
+    service.end.mockClear();
+    created[0]?.emit('closed');
+    expect(service.end).not.toHaveBeenCalled();
+    expect(controller.isOpen()).toBe(false);
   });
 });

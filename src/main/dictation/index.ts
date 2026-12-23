@@ -1,4 +1,4 @@
-import { BrowserWindow, globalShortcut, nativeTheme } from 'electron';
+import { BrowserWindow, globalShortcut } from 'electron';
 import type { FeatureDeps } from '../features/types';
 import { createElectronClipboard } from './clipboard.electron';
 import { DictationController } from './controller';
@@ -56,12 +56,12 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
       windows.send('assistant', 'assistant:stopListening', { submit: false }),
     // The wake-word worker lets go of the microphone while the assistant bar is open.
     setWakePaused: (paused) => ctx.wake.setAssistantOpen(paused || ctx.assistant.isVisible()),
-    setMicActive: (active) => ctx.trayState.setMicActive(active),
+    setMicActive: (active) => ctx.trayState.setMicActive(active, 'dictation'),
     hotkey: () => {
       const entry = ctx.hotkeys.status().dictation;
       return entry.registered ? entry.accelerator : null;
     },
-    theme: () => (nativeTheme.shouldUseDarkColors ? 'dark' : 'light'),
+    appearance: () => ctx.appearance.current(),
     clipboard,
   });
 
@@ -72,12 +72,13 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
   router.handle('dictation:cancel', () => {
     controller.cancel('pill');
   });
-  router.handle('dictation:abort', ({ reason, message }) => {
-    controller.abort(reason, message);
+  router.handle('dictation:abort', ({ reason }) => {
+    controller.abort(reason);
   });
 
   return {
     toggle: (source) => controller.toggle(source),
+    cancel: (reason) => controller.cancel(reason),
     get active() {
       return controller.active;
     },

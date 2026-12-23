@@ -1,45 +1,8 @@
-import type { NormalizedInput } from './types';
-
 // ---------------------------------------------------------------------------
-// Normalisation
+// Normalisation (shared with the assistant bar, which reads what it hears the same way: see stopWords.ts)
 // ---------------------------------------------------------------------------
 
-const WAKE_PREFIX = /^(?:(?:hey|ok|okay|hi|hello|yo)[\s,]+)?bee[\s-]?keepers?\b[\s,:.!-]*/;
-const LEADING_FILLERS: readonly RegExp[] = [
-  /^(?:please|pls|kindly|just|um+|uh+|hmm+|er+|so|well|okay|ok|and)\b[\s,]*/,
-  /^(?:can|could|would|will) you(?: please)?\b[\s,]*/,
-  /^i(?:'d| would| will| want| need|'ll)(?: like)?(?: you)? to\b[\s,]*/,
-  /^i want\b(?= (?:the|a|an|you)\b)[\s,]*/,
-  /^(?:go ahead and|try to|let's|let us)\b[\s,]*/,
-];
-const TRAILING_FILLERS = /[\s,]*\b(?:please|pls|for me|thanks|thank you|right now)$/;
-
-/** Lower-cases and strips wake phrases, politeness fillers and trailing punctuation. */
-export function normalizeInput(raw: string): NormalizedInput {
-  let text = raw
-    .normalize('NFKC')
-    .replace(/[\u2018\u2019\u201b]/g, "'")
-    .replace(/[\u201c\u201d]/g, '"')
-    .replace(/[\u2013\u2014]/g, '-')
-    .toLowerCase()
-    .replace(/\s+/g, ' ')
-    .trim();
-
-  text = text.replace(WAKE_PREFIX, '');
-  for (let pass = 0; pass < 4; pass += 1) {
-    const before = text;
-    for (const filler of LEADING_FILLERS) text = text.replace(filler, '');
-    if (text === before) break;
-  }
-  for (let pass = 0; pass < 3; pass += 1) {
-    const before = text;
-    text = text.replace(TRAILING_FILLERS, '').replace(/[\s?!.,;:]+$/, '');
-    if (text === before) break;
-  }
-  text = text.replace(/\s+/g, ' ').trim();
-
-  return { raw, text, tokens: text.length === 0 ? [] : text.split(' ') };
-}
+export { normalizeInput } from '@shared/assistant/normalize';
 
 // ---------------------------------------------------------------------------
 // Fuzzy matching

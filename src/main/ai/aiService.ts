@@ -1,39 +1,52 @@
 import type { ConversationTurn } from '@shared/cards';
+import type { CircleTranslateResult, TranslateCode, Translator } from '@shared/circle/translate';
+import { failureForLog } from '@shared/failure';
 import type { AiTestResult, SpeechTokenResult, StreamEvent } from '@shared/ipc/types';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import type { AnswerStreamer } from '../assistant/assistantService';
+import { MAX_REPLY_CHARS, parseTranslations, translationMessages } from '../circle/translation';
 import type { AzureEnv } from '../env';
-import {
-  AiError,
-  describeAiError,
-  type AzureOpenAiClient,
-  type AzureOpenAiConfig,
-  type ChatMessage,
-} from './azureOpenAi';
+import type { AzureOpenAiClient, AzureOpenAiConfig } from './azureOpenAi';
+import { resolveAzureConfig } from './azureConfig';
+import type { ChatRequest, FinishReason } from './chat';
+import type { ChatRunner, RunOptions } from './chatRunner';
+import { AiError, describeFailure } from './errors';
+import { describeFallback } from './fallback';
+import { buildMessages, buildVisionMessages, type PromptStyle } from './prompt';
 
-const SYSTEM_PROMPT =
-  'You are Beekeeper, a concise voice-first desktop assistant for Windows. Answer directly in a ' +
-  'few sentences or a short list. Use light Markdown only when it helps. The reply may be read ' +
-  'aloud, so avoid long URLs and avoid code unless asked.';
-
-const VISION_PROMPT =
-  'You are the visual search of Beekeeper. The user circled part of their screen. Say what it shows, ' +
-  'answer their question if they asked one, and quote exact text when that is useful. Be concise.';
-
-const DEFAULT_QUESTION = 'What is this? Explain what is shown and read out any important text.';
-const MAX_CONTEXT_TURNS = 4;
 const SPEECH_TOKEN_TTL_MS = 9 * 60_000;
 const SPEECH_TIMEOUT_MS = 10_000;
+/** The most a connection test of a language model may take, a slow local model included. */
+const PROVIDER_TEST_TIMEOUT_MS = 45_000;
 const REGION = /^[a-z0-9-]{1,40}$/i;
-const DEFAULT_API_VERSION = '2024-10-21';
+/** What the user is told when an answer ran out of room: what there is of it is shown, and it is not the whole. */
+const CUT_OFF_NOTICE = 'The answer was cut off: the model ran out of room.';
+/** What a question about a picture asks of a model, for the answer and for whether there is anyone to give it. */
+const PICTURE_QUESTION: RunOptions = { needs: ['vision'] };
+/**
+ * A translation is a quick task. It sends no sampling settings or length limit: reasoning models refuse them, and the
+ * reply is bounded while it streams.
+ */
+const TRANSLATION_RUN: RunOptions = { mode: 'fast' };
+
+function unreadableTranslation(reason: FinishReason): string {
+  if (reason === 'filtered') return 'The model declined to translate this text.';
+  if (reason === 'length') {
+    return 'The model ran out of room before it finished. Select less text and try again.';
+  }
+  return 'The reply of the model could not be read as a translation.';
+}
 
 export interface SecretReader {
   get(name: 'speech' | 'openai'): string | null;
 }
 
 export interface AiServiceDeps {
+  /** Tests the connection of the Azure deployment (Settings > AI). */
   client: AzureOpenAiClient;
+  /** Answers with whichever language model is set up: router, fallback, usage and spending limit. */
+  chat: ChatRunner;
   fetch: typeof fetch;
   settings: () => Settings;
   keys: SecretReader;
@@ -53,41 +66,21 @@ export interface VisionRequest {
 export type VisionEmit = (event: {
   streamId: string;
   delta?: string;
+  /** A word to the user about the answer as it is (another model took over, or it was cut off): shown with it, and not part of it. */
+  notice?: string;
   done?: boolean;
   error?: string;
 }) => void;
 
-/** Builds the chat history for a plain question: system prompt, short context, the question. */
-export function buildMessages(prompt: string, turns: readonly ConversationTurn[]): ChatMessage[] {
-  const recent = turns
-    .slice(-MAX_CONTEXT_TURNS)
-    .map((turn) => `- ${turn.text.trim()}`)
-    .filter((line) => line.length > 2);
-  const system =
-    recent.length > 0
-      ? `${SYSTEM_PROMPT}\n\nEarlier requests from the user in this conversation (oldest first):\n${recent.join('\n')}`
-      : SYSTEM_PROMPT;
-  return [
-    { role: 'system', content: system },
-    { role: 'user', content: prompt },
-  ];
-}
-
-export function buildVisionMessages(png: Buffer, question: string | undefined): ChatMessage[] {
-  const text = question && question.trim() !== '' ? question.trim() : DEFAULT_QUESTION;
-  return [
-    { role: 'system', content: VISION_PROMPT },
-    {
-      role: 'user',
-      content: [
-        { type: 'text', text },
-        {
-          type: 'image_url',
-          image_url: { url: `data:image/png;base64,${png.toString('base64')}` },
-        },
-      ],
-    },
-  ];
+/** Where the pieces of an answer go: a card in the bar, or the Circle to Search overlay. */
+interface AnswerSink {
+  delta: (text: string) => void;
+  /** Which model answers, and why another one took over. */
+  source: (source: { model?: string; notice?: string }) => void;
+  /** The answer ran out of room: what there is of it was shown, and the user is told that it is not the whole. */
+  cutOff: () => void;
+  done: () => void;
+  error: (message: string) => void;
 }
 
 /**
@@ -107,22 +100,31 @@ export class AiService implements AnswerStreamer {
 
   /** Endpoint + deployment + key are present and valid (the user's toggle is checked separately). */
   openAiConfig(): AzureOpenAiConfig | null {
-    const { ai } = this.deps.settings();
-    const { env, keys } = this.deps;
-    const endpoint = (ai.openAiEndpoint || env.openAiEndpoint || '').trim();
-    const deployment = (ai.openAiDeployment || env.openAiDeployment || '').trim();
-    const apiVersion = (ai.openAiApiVersion || env.openAiApiVersion || DEFAULT_API_VERSION).trim();
-    const apiKey = keys.get('openai');
-    if (!endpoint || !deployment || !apiKey || !endpoint.startsWith('https://')) return null;
-    return { endpoint, deployment, apiVersion, apiKey };
+    return resolveAzureConfig(this.deps.settings(), this.deps.keys, this.deps.env);
   }
 
   isConfigured(): boolean {
-    return this.deps.settings().ai.useAzureOpenAi && this.openAiConfig() !== null;
+    return this.deps.chat.isAvailable();
   }
 
+  /**
+   * Some model could answer a question about a picture now. `isConfigured` only says that one could answer a question
+   * of words: a model that cannot look at pictures is configured and still cannot answer this. The router is asked what
+   * `askAboutImage` asks it, so what it knows of each model decides, as it will when the question is asked.
+   */
+  canAskAboutImage(): boolean {
+    return this.deps.chat.isAvailable(PICTURE_QUESTION);
+  }
+
+  /** The model that would be asked first: the card shows it until another one takes over. */
   modelName(): string {
-    return this.openAiConfig()?.deployment ?? '';
+    return this.deps.chat.firstModel();
+  }
+
+  /** How answers should sound, as the settings say right now: a change counts from the next question. */
+  private style(): PromptStyle {
+    const { personality, instructions } = this.deps.settings().ai;
+    return { personality, instructions };
   }
 
   async stream(
@@ -131,23 +133,18 @@ export class AiService implements AnswerStreamer {
     emit: (event: StreamEvent) => void,
   ): Promise<void> {
     const { cardId } = request;
-    try {
-      const config = this.require();
-      for await (const delta of this.deps.client.stream(
-        config,
-        buildMessages(request.prompt, request.turns),
-        signal,
-      )) {
-        emit({ cardId, delta });
-      }
-      emit({ cardId, done: true });
-    } catch (error) {
-      this.finishWithError(
-        error,
-        (message) => emit({ cardId, error: message }),
-        () => emit({ cardId, done: true }),
-      );
-    }
+    await this.answer(
+      { messages: buildMessages(request.prompt, request.turns, this.style()) },
+      signal,
+      {},
+      {
+        delta: (delta) => emit({ cardId, delta }),
+        source: (source) => emit({ cardId, ...source }),
+        cutOff: () => emit({ cardId, notice: CUT_OFF_NOTICE }),
+        done: () => emit({ cardId, done: true }),
+        error: (message) => emit({ cardId, error: message }),
+      },
+    );
   }
 
   /** Streams an answer about a circled screenshot region (Circle to Search "Ask about this"). */
@@ -157,23 +154,90 @@ export class AiService implements AnswerStreamer {
     emit: VisionEmit,
   ): Promise<void> {
     const { streamId } = request;
+    await this.answer(
+      { messages: buildVisionMessages(request.png, request.question, this.style()) },
+      signal,
+      PICTURE_QUESTION,
+      {
+        delta: (delta) => emit({ streamId, delta }),
+        // The overlay shows one answer: which model gave it does not matter there. That another one took over, and why, does: it is told
+        // in the words of the bar, when the runner says it, which is before the model that took over has written anything.
+        source: ({ notice }) => {
+          if (notice !== undefined) emit({ streamId, notice });
+        },
+        cutOff: () => emit({ streamId, notice: CUT_OFF_NOTICE }),
+        done: () => emit({ streamId, done: true }),
+        error: (message) => emit({ streamId, error: message }),
+      },
+    );
+  }
+
+  /** The model that "Translate here" would use (VI-01), or null when none can answer. */
+  translator(): Translator | null {
+    const first = this.deps.chat.first(TRANSLATION_RUN);
+    return first === null ? null : { model: first.model, local: first.local === true };
+  }
+
+  /**
+   * Translates pieces of text that were read from a screen (Circle to Search, VI-01). The reply is read as it arrives
+   * and stopped when it grows far beyond what a translation needs. What goes wrong is in the result. `onThisPc` holds
+   * the run to a model on this PC: the user was told that the text would stay here.
+   */
+  async translate(
+    pieces: readonly string[],
+    language: TranslateCode,
+    signal: AbortSignal,
+    { onThisPc = false }: { onThisPc?: boolean } = {},
+  ): Promise<CircleTranslateResult> {
+    const stopped: CircleTranslateResult = { ok: false, message: 'Stopped.' };
+    const runaway = new AbortController();
+    let reply = '';
+    let used: Translator = { model: '', local: false };
+    let notice: string | undefined;
+    let reason: FinishReason = 'stop';
     try {
-      const config = this.require();
-      for await (const delta of this.deps.client.stream(
-        config,
-        buildVisionMessages(request.png, request.question),
-        signal,
-      )) {
-        emit({ streamId, delta });
-      }
-      emit({ streamId, done: true });
-    } catch (error) {
-      this.finishWithError(
-        error,
-        (message) => emit({ streamId, error: message }),
-        () => emit({ streamId, done: true }),
+      const run = this.deps.chat.run(
+        { messages: translationMessages(pieces, language) },
+        AbortSignal.any([signal, runaway.signal]),
+        onThisPc ? { ...TRANSLATION_RUN, localOnly: true } : TRANSLATION_RUN,
       );
+      for await (const event of run) {
+        if (signal.aborted) return stopped;
+        if (event.type === 'text') {
+          reply += event.delta;
+          if (reply.length > MAX_REPLY_CHARS) {
+            runaway.abort();
+            return {
+              ok: false,
+              message: 'The model wrote far more than a translation needs, so it was stopped.',
+            };
+          }
+        } else if (event.type === 'provider') {
+          used = { model: event.info.model, local: event.info.local === true };
+        } else if (event.type === 'fallback') notice = describeFallback(event);
+        else if (event.type === 'done') reason = event.reason;
+      }
+      if (signal.aborted) return stopped;
+      const translations = parseTranslations(reply, pieces.length);
+      if (translations === null) return { ok: false, message: unreadableTranslation(reason) };
+      return {
+        ok: true,
+        translations,
+        ...used,
+        ...(notice === undefined ? {} : { notice }),
+        cut: reason === 'length',
+        held: 0,
+      };
+    } catch (error) {
+      if (signal.aborted) return stopped;
+      this.deps.logger.warn('Translation failed', failureForLog(error));
+      return { ok: false, message: describeFailure(error) };
     }
+  }
+
+  /** Tests one language-model provider (the Azure deployment or one the user added) with a tiny question. */
+  testProvider(id: string): Promise<AiTestResult> {
+    return this.deps.chat.test(id, AbortSignal.timeout(PROVIDER_TEST_TIMEOUT_MS));
   }
 
   async test(service: 'speech' | 'openai'): Promise<AiTestResult> {
@@ -198,13 +262,33 @@ export class AiService implements AnswerStreamer {
   async speechToken(): Promise<SpeechTokenResult | null> {
     if (!this.deps.settings().ai.useAzureSpeech) return null;
     const result = await this.fetchSpeechToken(false);
+    // The request to Azure takes seconds, and the switch can be turned off, or the key deleted, in them: what is handed over is what is
+    // allowed when it is handed over, and not what was allowed when the request was made.
+    if (!this.deps.settings().ai.useAzureSpeech || !this.deps.keys.get('speech')) return null;
     return typeof result === 'string' ? null : result;
   }
 
-  private require(): AzureOpenAiConfig {
-    const config = this.openAiConfig();
-    if (!config) throw new AiError('unconfigured', 'Azure OpenAI is not configured.');
-    return config;
+  /** Runs a request on the models that are set up and hands what comes back to the sink. */
+  private async answer(
+    request: ChatRequest,
+    signal: AbortSignal,
+    options: RunOptions,
+    sink: AnswerSink,
+  ): Promise<void> {
+    try {
+      for await (const event of this.deps.chat.run(request, signal, options)) {
+        // Whatever still arrives after a cancel is not shown: the user asked for the answer to stop.
+        if (signal.aborted) break;
+        if (event.type === 'text') sink.delta(event.delta);
+        else if (event.type === 'provider') sink.source({ model: event.info.model });
+        else if (event.type === 'fallback') sink.source({ notice: describeFallback(event) });
+        // An answer that ran out of room is shown as far as it goes, and said to be cut off.
+        else if (event.type === 'done' && event.reason === 'length') sink.cutOff();
+      }
+      sink.done();
+    } catch (error) {
+      this.finishWithError(error, sink.error, sink.done);
+    }
   }
 
   private finishWithError(
@@ -216,13 +300,8 @@ export class AiService implements AnswerStreamer {
       onAbort();
       return;
     }
-    this.deps.logger.warn(
-      'AI request failed',
-      error instanceof AiError
-        ? `${error.kind} (${error.status ?? 'no status'})`
-        : 'unexpected error',
-    );
-    onError(describeAiError(error));
+    this.deps.logger.warn('AI request failed', failureForLog(error));
+    onError(describeFailure(error));
   }
 
   /** Returns the token, or a user-facing reason string when it cannot be issued. */
@@ -246,6 +325,8 @@ export class AiService implements AnswerStreamer {
         {
           method: 'POST',
           headers: { 'Ocp-Apim-Subscription-Key': key },
+          // The key goes to that one address and nowhere else.
+          redirect: 'error',
           signal: AbortSignal.timeout(SPEECH_TIMEOUT_MS),
         },
       );

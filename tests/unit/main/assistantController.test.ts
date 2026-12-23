@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { Logger } from '@shared/logger';
+import { FakeBarWindow } from '../support/fakeBarWindow';
 
 const display = {
   id: 1,
@@ -18,41 +19,11 @@ vi.mock('electron', () => ({
 
 const { AssistantController } = await import('@main/windows/assistantController');
 
-class FakeWindow {
-  visible = false;
-  readonly listeners = new Map<string, Array<() => void>>();
-  readonly show = vi.fn(() => {
-    this.visible = true;
-  });
-  readonly hide = vi.fn(() => {
-    this.visible = false;
-  });
-  readonly focus = vi.fn();
-  readonly setBounds = vi.fn();
-  readonly setAlwaysOnTop = vi.fn();
+const warn = vi.fn();
+const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
 
-  on(event: string, listener: () => void): this {
-    this.listeners.set(event, [...(this.listeners.get(event) ?? []), listener]);
-    return this;
-  }
-
-  listenerCount(event: string): number {
-    return this.listeners.get(event)?.length ?? 0;
-  }
-
-  isVisible(): boolean {
-    return this.visible;
-  }
-
-  emit(event: string): void {
-    for (const listener of this.listeners.get(event) ?? []) listener();
-  }
-}
-
-const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() };
-
-function setup(options: { hideOnBlur?: boolean } = {}) {
-  const win = new FakeWindow();
+function setup(options: { hideOnBlur?: boolean; beforeShow?: () => void } = {}) {
+  const win = new FakeBarWindow();
   const send = vi.fn();
   const windows = { ensure: () => win, get: () => win, send };
   const controller = new AssistantController({
@@ -205,6 +176,252 @@ describe('AssistantController', () => {
       win.show.mockClear();
       controller.resume();
       expect(win.show).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('what is asked before the bar is shown', () => {
+    it('is asked before the bar takes its place, once for each time that the bar comes up', () => {
+      const order: string[] = [];
+      const { controller, win } = setup({ beforeShow: () => order.push('asked') });
+      win.show.mockImplementation(() => {
+        order.push('shown');
+        win.visible = true;
+      });
+      controller.show({ listen: true, source: 'hotkey' });
+      // Shown again while it is up: the window in front is the bar itself, and nothing is asked.
+      controller.show({ listen: true, source: 'wake' });
+      controller.hide('api');
+      vi.advanceTimersByTime(1000);
+      controller.hideImmediately();
+      controller.show({ listen: true, source: 'hotkey' });
+      expect(order).toEqual(['asked', 'shown', 'shown', 'asked', 'shown']);
+    });
+
+    it('shows the bar all the same, and says so, when what is asked fails', () => {
+      const { controller, win } = setup({
+        beforeShow: () => {
+          throw new Error('The window in front could not be told.');
+        },
+      });
+      controller.show({ listen: false, source: 'api' });
+      expect(win.show).toHaveBeenCalledTimes(1);
+      expect(controller.isVisible()).toBe(true);
+      expect(warn).toHaveBeenCalledWith(
+        'Something that is asked before the bar is shown failed',
+        expect.anything(),
+      );
+    });
+  });
+
+  describe('while it holds its blur for a window that it changes (maximizing or restoring one gives it the focus)', () => {
+    function shownBar(options: Parameters<typeof setup>[0] = {}) {
+      const made = setup(options);
+      made.controller.preload();
+      made.controller.show({ listen: false, source: 'api' });
+      // Past the moment after it is shown in which a loss of focus is not taken for the user leaving it.
+      vi.advanceTimersByTime(400);
+      made.win.focus.mockClear();
+      return made;
+    }
+
+    it('stays up when the focus is lost while it holds, and for a moment after the hold ends', () => {
+      const { controller, win, send } = shownBar();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+      release();
+      vi.advanceTimersByTime(399);
+      win.loseFocus();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+      expect(controller.isVisible()).toBe(true);
+    });
+
+    it('hides on blur again once that moment is over, as it did', () => {
+      const { controller, win, send } = shownBar();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(400);
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+      expect(controller.isVisible()).toBe(false);
+    });
+
+    it('hides on blur as before when nothing is held', () => {
+      const { controller, win, send } = shownBar();
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+      expect(controller.isVisible()).toBe(false);
+    });
+
+    it('takes the focus back, once, when it lost it during the hold, after that moment', () => {
+      const { controller, win } = shownBar();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(399);
+      expect(win.focus).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(win.focus).toHaveBeenCalledOnce();
+      vi.advanceTimersByTime(5000);
+      expect(win.focus).toHaveBeenCalledOnce();
+      // A later hold in which it lost nothing does not take it back again, though it has no focus.
+      win.focused = false;
+      controller.holdBlur()();
+      vi.advanceTimersByTime(1000);
+      expect(win.focus).toHaveBeenCalledOnce();
+    });
+
+    it('takes the focus back only after the last of two holds, one after the other, and its moment', () => {
+      const { controller, win } = shownBar();
+      const first = controller.holdBlur();
+      win.loseFocus();
+      first();
+      vi.advanceTimersByTime(100);
+      const second = controller.holdBlur();
+      // The moment of the first hold is over, and the second goes on.
+      vi.advanceTimersByTime(300);
+      expect(win.focus).not.toHaveBeenCalled();
+      second();
+      vi.advanceTimersByTime(399);
+      expect(win.focus).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(win.focus).toHaveBeenCalledOnce();
+    });
+
+    it('takes the focus back a moment after a second hold that ended before the moment of the first was over, and not at the end of that moment', () => {
+      const { controller, win } = shownBar();
+      const first = controller.holdBlur();
+      win.loseFocus();
+      first();
+      vi.advanceTimersByTime(100);
+      const second = controller.holdBlur();
+      vi.advanceTimersByTime(100);
+      second();
+      vi.advanceTimersByTime(399);
+      expect(win.focus).not.toHaveBeenCalled();
+      vi.advanceTimersByTime(1);
+      expect(win.focus).toHaveBeenCalledOnce();
+    });
+
+    it('leaves no timer waiting once a hold has ended and its moment is over', () => {
+      const { controller } = shownBar();
+      const before = vi.getTimerCount();
+      controller.holdBlur()();
+      vi.advanceTimersByTime(400);
+      expect(vi.getTimerCount()).toBe(before);
+    });
+
+    it('does not touch the focus when it lost none during the hold, or has it already', () => {
+      const { controller, win } = shownBar();
+      controller.holdBlur()();
+      vi.advanceTimersByTime(1000);
+      expect(win.focus).not.toHaveBeenCalled();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      win.focused = true;
+      release();
+      vi.advanceTimersByTime(1000);
+      expect(win.focus).not.toHaveBeenCalled();
+    });
+
+    // c-win F2 (044022), c-adv F7: a loss of focus in the moment after the bar is shown was let go before it was recorded, and the focus was never taken back.
+    it('takes the focus back when it lost it during a hold in the moment after it was shown, and is hidden by a click elsewhere after that, as it is', () => {
+      const { controller, win, send } = setup();
+      controller.preload();
+      controller.show({ listen: false, source: 'api' });
+      vi.advanceTimersByTime(100);
+      win.focus.mockClear();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(400);
+      expect(win.focus).toHaveBeenCalledOnce();
+      expect(controller.isVisible()).toBe(true);
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+    });
+
+    it('takes the focus back while it is pinned too: it is not hidden by it, and what is typed must still reach it', () => {
+      const { controller, win, send } = shownBar();
+      controller.setPinned(true);
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(400);
+      expect(win.focus).toHaveBeenCalledOnce();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+    });
+
+    it('does not take the focus back when it was hidden meanwhile', () => {
+      const { controller, win } = shownBar();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      controller.hideImmediately();
+      release();
+      vi.advanceTimersByTime(1000);
+      expect(win.focus).not.toHaveBeenCalled();
+    });
+
+    it('does not take the focus back while it is taken off the screen for a screenshot', () => {
+      const { controller, win } = shownBar();
+      const release = controller.holdBlur();
+      win.loseFocus();
+      controller.suspend();
+      release();
+      vi.advanceTimersByTime(1000);
+      expect(win.focus).not.toHaveBeenCalled();
+    });
+
+    it('is held until the last of two holds that overlap ends', () => {
+      const { controller, win, send } = shownBar();
+      const first = controller.holdBlur();
+      const second = controller.holdBlur();
+      first();
+      vi.advanceTimersByTime(1000);
+      win.loseFocus();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+      second();
+      vi.advanceTimersByTime(399);
+      win.loseFocus();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+      vi.advanceTimersByTime(1);
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+    });
+
+    it('counts a hold once, however many times it is ended', () => {
+      const { controller, win, send } = shownBar();
+      const first = controller.holdBlur();
+      first();
+      first();
+      first();
+      const second = controller.holdBlur();
+      vi.advanceTimersByTime(1000);
+      win.loseFocus();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+      second();
+    });
+
+    it('lets go of a hold that is never ended, so that it is not kept up for ever', () => {
+      const { controller, win, send } = shownBar();
+      controller.holdBlur();
+      vi.advanceTimersByTime(9999);
+      win.loseFocus();
+      expect(sentChannels(send)).not.toContain('assistant:hide');
+      vi.advanceTimersByTime(1);
+      vi.advanceTimersByTime(400);
+      win.loseFocus();
+      expect(send).toHaveBeenLastCalledWith('assistant', 'assistant:hide', { reason: 'blur' });
+    });
+
+    it('is no concern of a bar that never hides on blur (automated tests)', () => {
+      const { controller, win } = shownBar({ hideOnBlur: false });
+      const release = controller.holdBlur();
+      win.loseFocus();
+      release();
+      vi.advanceTimersByTime(1000);
+      expect(controller.isVisible()).toBe(true);
     });
   });
 });

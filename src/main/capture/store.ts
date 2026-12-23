@@ -11,8 +11,10 @@ interface Entry {
 const DEFAULT_TTL_MS = 5 * 60 * 1000;
 
 /**
- * In-memory binary blobs served through `beekeeper://app/capture/<id>.<ext>` (frozen screenshots for
- * Circle to Search). Entries expire so a capture never lingers in memory.
+ * In-memory binary blobs served through `beekeeper://app/capture/<id>.<ext>` (frozen screenshots for Circle to
+ * Search, Capture Studio previews and pins). The time is how long the address serves a blob and the bytes are
+ * dropped when an entry is next touched; what frees a picture is its owner (the Circle session, the Studio session
+ * or the pin) deleting it when it closes, which PRIVACY.md describes and the lifecycle tests hold the owners to.
  */
 export class CaptureStore implements BinaryStore {
   private readonly entries = new Map<string, Entry>();

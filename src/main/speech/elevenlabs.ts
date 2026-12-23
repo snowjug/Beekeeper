@@ -74,6 +74,8 @@ export async function synthesizeElevenLabs(request: ElevenLabsRequest): Promise<
         model_id: request.model,
         ...(supportsLanguageCode(request.model) ? { language_code: request.lang } : {}),
       }),
+      // The key goes to that one address and nowhere else.
+      redirect: 'error',
       signal: AbortSignal.timeout(request.timeoutMs ?? 20_000),
     });
   } catch {

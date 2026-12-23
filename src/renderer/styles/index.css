@@ -22,6 +22,9 @@
   --color-accent: var(--bk-accent);
   --color-accent-text: var(--bk-accent-text);
   --color-accent-contrast: var(--bk-accent-contrast);
+  --color-accent-knob: var(--bk-accent-knob);
+  --color-warning: var(--bk-warning);
+  --color-warning-text: var(--bk-warning-text);
   --color-danger: var(--bk-danger);
   --color-danger-contrast: var(--bk-danger-contrast);
   --color-success: var(--bk-success);
@@ -143,10 +146,10 @@
   .bk-brand-text {
     background: linear-gradient(
       100deg,
-      var(--bk-honey) 0%,
-      var(--bk-coral) 40%,
-      var(--bk-violet) 75%,
-      var(--bk-cyan) 100%
+      var(--bk-brand-text-1) 0%,
+      var(--bk-brand-text-2) 40%,
+      var(--bk-brand-text-3) 75%,
+      var(--bk-brand-text-4) 100%
     );
     -webkit-background-clip: text;
     background-clip: text;

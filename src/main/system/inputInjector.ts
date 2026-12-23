@@ -23,10 +23,12 @@ const VK_CONTROL = 0x11;
 const VK_MENU = 0x12;
 const VK_LWIN = 0x5b;
 const VK_RWIN = 0x5c;
+const VK_C = 0x43;
 const VK_V = 0x56;
 const SCAN_TAB = 0x0f;
 const SCAN_RETURN = 0x1c;
 const SCAN_CONTROL = 0x1d;
+const SCAN_C = 0x2e;
 const SCAN_V = 0x2f;
 const MODIFIERS = [VK_SHIFT, VK_CONTROL, VK_MENU, VK_LWIN, VK_RWIN] as const;
 
@@ -146,13 +148,13 @@ export type InjectOutcome =
     };
 
 export interface TypeOptions {
-  /** Asked before every batch; false stops typing (the user switched to another window). */
+  /** Asked before every batch, and by a paste after each wait and before Ctrl+V; false stops (the user switched to another window, or the microphone was switched off). */
   shouldContinue?: () => boolean;
 }
 
 export interface InputInjector {
   typeText(text: string, options?: TypeOptions): Promise<InjectOutcome>;
-  pasteText(text: string): Promise<InjectOutcome>;
+  pasteText(text: string, options?: TypeOptions): Promise<InjectOutcome>;
   /** Puts back a clipboard that is still waiting to be restored. */
   dispose(): void;
 }
@@ -178,7 +180,19 @@ const failed = (reason: InjectFailure, typed: number): InjectOutcome => ({
 
 const CTRL_DOWN: KeyEvent = { vk: VK_CONTROL, scan: SCAN_CONTROL, flags: 0 };
 const CTRL_UP: KeyEvent = { ...CTRL_DOWN, flags: KEYEVENTF_KEYUP };
-const PASTE_KEYS: readonly KeyEvent[] = [CTRL_DOWN, ...keyPress(VK_V, SCAN_V), CTRL_UP];
+
+/** Presses Ctrl with a key. When Windows takes only part of it, what went down is let go of. True when all of it was taken. */
+function sendCtrlShortcut(win32: Win32Input, vk: number, scan: number): boolean {
+  const events = [CTRL_DOWN, ...keyPress(vk, scan), CTRL_UP];
+  const accepted = win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE);
+  if (accepted >= events.length) return true;
+  if (accepted > 0) {
+    // The key is down when its press was taken and not its release, which is the third event.
+    const held = accepted === 2 ? [{ vk, scan, flags: KEYEVENTF_KEYUP }, CTRL_UP] : [CTRL_UP];
+    win32.sendInput(held.length, encodeEvents(held), INPUT_SIZE);
+  }
+  return false;
+}
 
 const defaultSleep = (ms: number): Promise<void> =>
   new Promise((resolve) => setTimeout(resolve, ms));
@@ -188,6 +202,54 @@ const defaultSchedule = (run: () => void, ms: number): (() => void) => {
   timer.unref();
   return () => clearTimeout(timer);
 };
+
+/** Waits until Shift, Ctrl, Alt and Win are up: one still held (the hotkey) would turn typing into shortcuts. False when they stay down. */
+async function modifiersUp(
+  win32: Win32Input,
+  sleep: (ms: number) => Promise<void>,
+  pollMs: number,
+  timeoutMs: number,
+): Promise<boolean> {
+  const modifierDown = (): boolean =>
+    MODIFIERS.some((key) => (win32.getAsyncKeyState(key) & 0x8000) !== 0);
+  for (let waited = 0; modifierDown(); waited += pollMs) {
+    if (waited >= timeoutMs) return false;
+    await sleep(pollMs);
+  }
+  return true;
+}
+
+/** Ctrl with one key, once Shift, Ctrl, Alt and Win are up; `guard` is asked right before the keys go. */
+async function sendShortcut(
+  win32: Win32Input,
+  key: { vk: number; scan: number },
+  guard: () => boolean,
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'>,
+): Promise<InjectOutcome> {
+  const released = await modifiersUp(
+    win32,
+    options.sleep ?? defaultSleep,
+    options.modifierPollMs ?? MODIFIER_POLL_MS,
+    options.modifierTimeoutMs ?? MODIFIER_TIMEOUT_MS,
+  );
+  if (!released) return failed('keys-held', 0);
+  if (!guard()) return failed('interrupted', 0);
+  return sendCtrlShortcut(win32, key.vk, key.scan) ? OK : failed('refused', 0);
+}
+
+/** Ctrl+V alone, for a clipboard that already holds what is to be pasted: the clipboard is not touched. `guard` is asked right before the keys go. */
+export const sendPasteKeys = (
+  win32: Win32Input,
+  guard: () => boolean,
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'> = {},
+): Promise<InjectOutcome> => sendShortcut(win32, { vk: VK_V, scan: SCAN_V }, guard, options);
+
+/** Ctrl+C alone, which copies what is selected in the window in front. `guard` is asked right before the keys go. */
+export const sendCopyKeys = (
+  win32: Win32Input,
+  guard: () => boolean,
+  options: Pick<InjectorDeps, 'sleep' | 'modifierPollMs' | 'modifierTimeoutMs'> = {},
+): Promise<InjectOutcome> => sendShortcut(win32, { vk: VK_C, scan: SCAN_C }, guard, options);
 
 /** Characters of the groups whose events were all accepted. */
 function deliveredChars(batch: readonly KeyGroup[], accepted: number): number {
@@ -211,30 +273,25 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
   const restoreDelayMs = deps.restoreDelayMs ?? PASTE_RESTORE_MS;
   const pendingRestores = new Set<{ cancel: () => void; restore: () => Promise<void> }>();
 
-  const modifierDown = (): boolean =>
-    MODIFIERS.some((key) => (win32.getAsyncKeyState(key) & 0x8000) !== 0);
-
-  /** Shift, Ctrl, Alt or Win still held (the hotkey) would turn typing into shortcuts. */
-  async function modifiersReleased(): Promise<boolean> {
-    for (let waited = 0; modifierDown(); waited += modifierPollMs) {
-      if (waited >= modifierTimeoutMs) return false;
-      await sleep(modifierPollMs);
-    }
-    return true;
-  }
+  const modifiersReleased = (): Promise<boolean> =>
+    modifiersUp(win32, sleep, modifierPollMs, modifierTimeoutMs);
 
   const send = (events: readonly KeyEvent[]): number =>
     win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE);
 
+  /** Takes `transcript` off the clipboard again, only while it is still there (the user may have copied since): what was there before comes back, or nothing when it could not be saved. */
+  async function putBack(transcript: string, before: { snapshot: unknown } | null): Promise<void> {
+    try {
+      if ((await clipboard.readText()) !== transcript) return;
+      if (before === null) await clipboard.writeText('');
+      else await clipboard.restore(before.snapshot);
+    } catch {
+      // Best effort: the clipboard may be locked by another app.
+    }
+  }
+
   function scheduleRestore(transcript: string, snapshot: unknown): void {
-    const restore = async (): Promise<void> => {
-      try {
-        // Only when the clipboard still holds the transcript: the user may have copied since.
-        if ((await clipboard.readText()) === transcript) await clipboard.restore(snapshot);
-      } catch {
-        // Best effort: the clipboard may be locked by another app.
-      }
-    };
+    const restore = (): Promise<void> => putBack(transcript, { snapshot });
     const entry = {
       cancel: schedule(() => {
         pendingRestores.delete(entry);
@@ -282,9 +339,12 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
       return flush() ?? OK;
     },
 
-    async pasteText(text) {
+    async pasteText(text, options = {}) {
       if (text === '') return OK;
+      // Asked again after each wait: what stops the paste may have happened during it.
+      const stopped = (): boolean => options.shouldContinue?.() === false;
       if (!(await modifiersReleased())) return failed('keys-held', 0);
+      if (stopped()) return failed('interrupted', 0);
 
       let snapshot: unknown;
       let restorable = true;
@@ -293,14 +353,16 @@ export function createInputInjector(deps: InjectorDeps): InputInjector {
       } catch {
         restorable = false;
       }
+      if (stopped()) return failed('interrupted', 0);
       await clipboard.writeText(text);
-
-      const accepted = send(PASTE_KEYS);
-      if (accepted < PASTE_KEYS.length) {
-        // Never leave Ctrl pressed; the transcript stays on the clipboard for the user.
-        if (accepted > 0) send([CTRL_UP]);
-        return failed('refused', 0);
+      if (stopped()) {
+        // Nothing is pasted, and the text that was put there for it is not left there.
+        await putBack(text, restorable ? { snapshot } : null);
+        return failed('interrupted', 0);
       }
+
+      // Refused: the transcript stays on the clipboard for the user.
+      if (!sendCtrlShortcut(win32, VK_V, SCAN_V)) return failed('refused', 0);
       if (restorable) scheduleRestore(text, snapshot);
       return OK;
     },

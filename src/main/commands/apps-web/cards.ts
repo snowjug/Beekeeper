@@ -1,4 +1,5 @@
 import type { CardAction, CardIcon, CardTone, CommandResult, StatusCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
 import type { RunContext } from '../types';
 
@@ -25,7 +26,10 @@ const EXPECTED_FAILURES: ReadonlySet<SystemError['code']> = new Set([
 
 /** A friendly card for a failed action; `action` completes "I couldn't ...". Never throws. */
 export function failureResult(ctx: RunContext, action: string, error: unknown): CommandResult {
-  ctx.logger.warn(`Could not ${action}`, error);
+  // A run that was stopped (Esc, a Stop button) ended the helper itself: that is no failure to apologise for.
+  if (ctx.signal.aborted) return { cards: [], failed: true };
+  // What the log says is what kind of failure it was: `action` and the error carry what was asked for.
+  ctx.logger.warn('A command could not do what was asked:', failureForLog(error));
   const expected = error instanceof SystemError && EXPECTED_FAILURES.has(error.code);
   const detail =
     error instanceof SystemError
@@ -37,7 +41,7 @@ export function failureResult(ctx: RunContext, action: string, error: unknown): 
     title: `I couldn't ${action}`,
     detail,
   });
-  return { cards: [card], speech: `Sorry, I couldn't ${action}.` };
+  return { cards: [card], speech: `Sorry, I couldn't ${action}.`, failed: true };
 }
 
 /** `ui.openExternal` returned false or threw: the default browser could not be started. */
@@ -48,7 +52,7 @@ export function browserFailure(ctx: RunContext): CommandResult {
     title: "I couldn't open your browser",
     detail: 'Check your default browser and try again.',
   });
-  return { cards: [card], speech: "Sorry, I couldn't open your browser." };
+  return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
 }
 
 /** Collapses whitespace and caps the length of text taken from the user. */

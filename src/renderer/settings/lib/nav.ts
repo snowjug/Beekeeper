@@ -21,7 +21,16 @@ const GENERAL: SectionMeta = {
   icon: 'sliders',
 };
 
+const DASHBOARD: SectionMeta = {
+  id: 'dashboard',
+  label: 'Dashboard',
+  title: 'Dashboard',
+  description: 'What your bees are doing, how your PC is and what Beekeeper keeps, at a glance.',
+  icon: 'dashboard',
+};
+
 export const SECTIONS: readonly SectionMeta[] = [
+  DASHBOARD,
   GENERAL,
   {
     id: 'voice',
@@ -59,11 +68,41 @@ export const SECTIONS: readonly SectionMeta[] = [
     icon: 'mic',
   },
   {
+    id: 'tools',
+    label: 'Tools',
+    title: 'Everyday tools',
+    description: 'What the everyday tools of this PC may do. Each one is off until you turn it on.',
+    icon: 'app',
+  },
+  {
     id: 'ai',
     label: 'AI',
-    title: 'AI (optional Azure)',
-    description: 'Bring your own Azure keys for cloud speech and smarter answers.',
+    title: 'AI (optional)',
+    description: 'Bring your own models and keys, on this PC or in the cloud.',
     icon: 'sparkle',
+  },
+  {
+    id: 'memory',
+    label: 'Memory',
+    title: 'Memory',
+    description:
+      'What Beekeeper remembers when you ask it to. It stays on this PC and is sealed so that only you, on this PC, can read it.',
+    icon: 'note',
+  },
+  {
+    id: 'workflows',
+    label: 'Workflows',
+    title: 'Workflows',
+    description:
+      'Steps that you kept from a task. A workflow runs only when you press Run and confirm every step in a window of Windows.',
+    icon: 'bolt',
+  },
+  {
+    id: 'hive',
+    label: 'Hive',
+    title: 'Hive',
+    description: 'What your bees are doing right now, and how the tasks of this session went.',
+    icon: 'history',
   },
   {
     id: 'privacy',
@@ -71,6 +110,21 @@ export const SECTIONS: readonly SectionMeta[] = [
     title: 'Privacy',
     description: 'You decide what stays on this PC.',
     icon: 'shield',
+  },
+  {
+    id: 'doctor',
+    label: 'Doctor',
+    title: 'PC doctor',
+    description:
+      'Find out why your PC feels slow, with the figures to show for it, and fix it with your say-so.',
+    icon: 'cpu',
+  },
+  {
+    id: 'guardian',
+    label: 'Guardian',
+    title: 'Guardian',
+    description: 'What Beekeeper may do on its own, what it asks first and what it never touches.',
+    icon: 'lock',
   },
   {
     id: 'updates',

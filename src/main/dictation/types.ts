@@ -1,5 +1,5 @@
 import type { Logger } from '@shared/logger';
-import type { DictationStart, DictationStatus } from '@shared/ipc/types';
+import type { Appearance, DictationStart, DictationStatus } from '@shared/ipc/types';
 import type { Settings } from '@shared/settings';
 import type { SpeechService } from '../speech/types';
 import type { ForegroundApi, WindowRef } from '../system/foreground';
@@ -14,6 +14,8 @@ export type DictationState =
 export interface DictationFeature {
   /** Starts dictation, or finishes it when it is already listening. */
   toggle(source: DictationSource): void;
+  /** The microphone was switched off (GU-01): a dictation that holds it is given up. */
+  cancel(reason: 'mic-off'): void;
   readonly active: boolean;
   /** For diagnostics and automated tests. */
   readonly phase: DictationState;
@@ -85,7 +87,8 @@ export interface DictationControllerDeps {
   setMicActive: (active: boolean) => void;
   /** The accelerator that works for dictation right now, null when it is not registered. */
   hotkey: () => string | null;
-  theme: () => 'light' | 'dark';
+  /** How the interface looks now (the scheme and the accent), as the pill is told of it when it starts. */
+  appearance: () => Appearance;
   clipboard: { writeText: (text: string) => Promise<void> };
   now?: () => number;
   sleep?: (ms: number) => Promise<void>;

@@ -7,24 +7,28 @@ const REMARK_PLUGINS = [remarkGfm];
 /**
  * Markdown for answer cards. Raw HTML is never rendered (react-markdown escapes it), images are
  * dropped (the CSP forbids remote images anyway) and links open in the default browser through the
- * main process after validation - navigation inside the window is blocked.
+ * main process after validation - navigation inside the window is blocked. With `inertLinks` a link
+ * is only its words.
  */
-export function Markdown({ text }: { text: string }) {
+export function Markdown({ text, inertLinks = false }: { text: string; inertLinks?: boolean }) {
   const controller = useController();
 
   const components: Components = {
-    a: ({ href, children }) => (
-      <a
-        href={href}
-        className="text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text"
-        onClick={(event) => {
-          event.preventDefault();
-          if (href) void controller.openUrl(href);
-        }}
-      >
-        {children}
-      </a>
-    ),
+    a: ({ href, children }) =>
+      inertLinks ? (
+        <span>{children}</span>
+      ) : (
+        <a
+          href={href}
+          className="text-accent-text underline decoration-accent-text/40 underline-offset-2 hover:decoration-accent-text"
+          onClick={(event) => {
+            event.preventDefault();
+            if (href) void controller.openUrl(href);
+          }}
+        >
+          {children}
+        </a>
+      ),
     img: () => null,
     p: ({ children }) => <p className="my-2 first:mt-0 last:mb-0">{children}</p>,
     ul: ({ children }) => <ul className="my-2 list-disc space-y-1 pl-5">{children}</ul>,
@@ -50,7 +54,8 @@ export function Markdown({ text }: { text: string }) {
       </pre>
     ),
     table: ({ children }) => (
-      <div className="my-2 overflow-x-auto">
+      // A table that is too wide scrolls sideways and keeps its words whole, unlike the text around it.
+      <div className="my-2 overflow-x-auto [overflow-wrap:normal]">
         <table className="w-full border-collapse text-sm">{children}</table>
       </div>
     ),
@@ -61,7 +66,8 @@ export function Markdown({ text }: { text: string }) {
   };
 
   return (
-    <div className="text-[15px] leading-relaxed" data-selectable="true">
+    // A path or a link has no space to break at, and the bar hides what runs over its side: the text breaks anywhere.
+    <div className="text-[15px] leading-relaxed [overflow-wrap:anywhere]" data-selectable="true">
       <ReactMarkdown remarkPlugins={REMARK_PLUGINS} components={components}>
         {text}
       </ReactMarkdown>

@@ -1,20 +1,23 @@
 import { AnimatePresence, motion } from 'framer-motion';
-import { useEffect, useMemo, type MutableRefObject } from 'react';
+import { useEffect, type MutableRefObject } from 'react';
 import { parseAccelerator, releasesAccelerator } from '@shared/hotkeys';
 import { Button } from '@renderer/components/Button';
 import { Icon } from '@renderer/components/Icon';
 import { barVariants } from '@renderer/motion/variants';
+import { useAnnouncement } from './announcement';
 import { AutoHeight } from './AutoHeight';
 import { CardView } from './cards/CardView';
 import { useController } from './context';
+import { FocusChip } from './FocusChip';
 import { HistoryPanel } from './HistoryPanel';
+import { IdleHome } from './IdleHome';
 import { InputBar } from './InputBar';
-import { describeCard, useAssistantStore } from './store';
-import { Suggestions } from './Suggestions';
+import { useAssistantStore } from './store';
 
 export interface AppProps {
   levelRef: MutableRefObject<number>;
   onToggleListening: () => void;
+  onToggleConversation: () => void;
 }
 
 const CONTENT_MAX_HEIGHT = 'calc(100vh - 72px - 140px)';
@@ -42,7 +45,7 @@ function usePushToTalk(onRelease: () => void): void {
   }, [pushToTalk, listening, source, accelerator, onRelease]);
 }
 
-export function App({ levelRef, onToggleListening }: AppProps) {
+export function App({ levelRef, onToggleListening, onToggleConversation }: AppProps) {
   const controller = useController();
   const visible = useAssistantStore((state) => state.visible);
   const view = useAssistantStore((state) => state.view);
@@ -51,28 +54,31 @@ export function App({ levelRef, onToggleListening }: AppProps) {
   const input = useAssistantStore((state) => state.input);
   const notice = useAssistantStore((state) => state.notice);
   const pending = useAssistantStore((state) => state.pending);
+  const live = useAssistantStore((state) => state.live);
 
   usePushToTalk(onToggleListening);
 
-  // Esc closes everything (back out of History first); it also stops speech and listening.
+  // Esc is the stop, whichever view is open (History has its Back button): it ends what runs for the user, speech and
+  // listening too, and closes the bar. A first press that only left History would leave a task running.
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent): void => {
       if (event.key !== 'Escape' || !visible) return;
       event.preventDefault();
-      if (useAssistantStore.getState().view === 'history') controller.closeHistory();
-      else void controller.close('escape');
+      void controller.close('escape');
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
   }, [controller, visible]);
 
-  const announcement = useMemo(() => {
-    const latest = cards[cards.length - 1];
-    return latest ? describeCard(latest) : '';
-  }, [cards]);
+  const announcement = useAnnouncement(cards);
 
   const showSuggestions =
-    view === 'home' && cards.length === 0 && !listening && input === '' && !pending;
+    view === 'home' &&
+    cards.length === 0 &&
+    !listening &&
+    live === null &&
+    input === '' &&
+    !pending;
 
   return (
     <div
@@ -103,7 +109,7 @@ export function App({ levelRef, onToggleListening }: AppProps) {
             ) : (
               <AutoHeight
                 maxHeight={CONTENT_MAX_HEIGHT}
-                followCount={cards.length}
+                followKey={cards[cards.length - 1]?.id}
                 followSelector="[data-card-kind]"
               >
                 <div className="flex flex-col gap-2.5 px-3 pt-3 pb-3 empty:hidden">
@@ -112,27 +118,39 @@ export function App({ levelRef, onToggleListening }: AppProps) {
                       <CardView key={card.id} card={card} index={index} />
                     ))}
                   </AnimatePresence>
-                  {notice ? (
-                    <div
-                      role="status"
-                      className="flex items-center gap-3 rounded-control bg-accent/12 px-3.5 py-2.5 text-[14px]"
-                    >
-                      <span className="text-accent-text">
-                        <Icon name={notice.tone === 'error' ? 'error' : 'info'} size={18} />
-                      </span>
-                      <span className="flex-1">{notice.text}</span>
-                      {notice.actionLabel && notice.onAction ? (
-                        <Button size="sm" variant="primary" onClick={notice.onAction}>
-                          {notice.actionLabel}
-                        </Button>
-                      ) : null}
-                    </div>
-                  ) : null}
                 </div>
-                {showSuggestions ? <Suggestions /> : null}
+                {showSuggestions ? <IdleHome /> : null}
               </AutoHeight>
             )}
-            <InputBar levelRef={levelRef} onToggleListening={onToggleListening} />
+            {/* Outside what scrolls and over either view: what a press of the microphone says is seen in History too, and under a long answer. */}
+            {notice ? (
+              <div
+                className={`shrink-0 px-3 pb-3 ${view === 'home' && cards.length > 0 ? '' : 'pt-3'}`}
+              >
+                <div
+                  role="status"
+                  className="flex items-center gap-3 rounded-control bg-accent/12 px-3.5 py-2.5 text-[14px]"
+                >
+                  <span className="text-accent-text">
+                    <Icon name={notice.tone === 'error' ? 'error' : 'info'} size={18} />
+                  </span>
+                  <span className="max-h-[30vh] min-w-0 flex-1 overflow-y-auto [overflow-wrap:anywhere]">
+                    {notice.text}
+                  </span>
+                  {notice.actionLabel && notice.onAction ? (
+                    <Button size="sm" variant="primary" onClick={notice.onAction}>
+                      {notice.actionLabel}
+                    </Button>
+                  ) : null}
+                </div>
+              </div>
+            ) : null}
+            <FocusChip />
+            <InputBar
+              levelRef={levelRef}
+              onToggleListening={onToggleListening}
+              onToggleConversation={onToggleConversation}
+            />
             <div className="sr-only" role="status" aria-live="polite" aria-atomic>
               {announcement}
             </div>

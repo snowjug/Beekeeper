@@ -1,17 +1,14 @@
+import { failureForLog } from '@shared/failure';
 import { getBridge } from '@renderer/lib/bridge';
 import { WakeWorker } from './WakeWorker';
 
 const bridge = getBridge('worker');
 const worker = new WakeWorker(bridge);
 
+/** What a crash tells the log: the kind of failure and where it came from, never its message or its stack. */
 function report(error: Error, scope: string): void {
   void bridge
-    .invoke('app:log', {
-      level: 'error',
-      scope,
-      message: error.message.slice(0, 3900),
-      ...(error.stack ? { stack: error.stack.slice(0, 7900) } : {}),
-    })
+    .invoke('app:log', { level: 'error', scope, message: failureForLog(error) })
     .catch(() => undefined);
 }
 

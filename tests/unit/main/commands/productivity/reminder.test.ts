@@ -96,6 +96,7 @@ describe('setting a reminder', () => {
       tone: 'warning',
       title: 'That time has already passed',
     });
+    expect(result.failed).toBe(true);
     expect(h.timers.list()).toEqual([]);
   });
 
@@ -103,9 +104,11 @@ describe('setting a reminder', () => {
     const h = createHarness();
     const far = await execute(h, reminderCommand, 'remind me in 400 days to renew the passport');
     expect(statusOf(far.cards[0]).title).toBe("That's too far away");
+    expect(far.failed).toBe(true);
     expect(h.timers.list()).toEqual([]);
 
-    await execute(h, reminderCommand, 'remind me in 300 days to renew the passport');
+    const long = await execute(h, reminderCommand, 'remind me in 300 days to renew the passport');
+    expect(long.failed).toBeUndefined();
     expect(h.timers.list()).toHaveLength(1);
     expect(h.clock.longestDelay).toBeLessThanOrEqual(2_147_483_647);
   });

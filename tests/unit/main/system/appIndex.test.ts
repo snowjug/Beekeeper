@@ -9,10 +9,11 @@ import {
   startMenuRoots,
 } from '@main/system/appIndex';
 import { builtinApps, isUriTarget } from '@main/system/builtinApps';
+import { programOfShortcutTarget } from '@main/system/appPrograms';
 import type { SystemFs } from '@main/system/systemFs';
 import { SystemError } from '@main/system/types';
 import { silentLogger } from '@shared/logger';
-import { app, createMemoryFs, fakeRunner } from './support';
+import { app, createMemoryFs, fakeRunner, REMOVABLE_PROGRAMS } from './support';
 
 const APPDATA = 'C:\\Users\\me\\AppData\\Roaming';
 const PROGRAM_DATA = 'C:\\ProgramData';
@@ -180,6 +181,15 @@ describe('mergeApps', () => {
   it('ignores entries without a usable name', () => {
     expect(mergeApps([{ name: '***', key: '', kind: 'shortcut', target: 'x.lnk' }])).toEqual([]);
   });
+
+  it('marks the one that it keeps when another of the same name and kind, leading elsewhere, is left out', () => {
+    const own = app('Code', 'shortcut', `${USER_MENU}\\Code.lnk`);
+    const common = app('Code', 'shortcut', `${COMMON_MENU}\\Code.lnk`);
+    expect(mergeApps([own, common])).toEqual([{ ...own, twin: true }]);
+    expect(mergeApps([own], [common])).toEqual([{ ...own, twin: true }]);
+    expect(mergeApps([own, { ...own }])).toEqual([own]);
+    expect(mergeApps([own, app('Code', 'uwp', 'Code_1!App')])).toEqual([own]);
+  });
 });
 
 describe('builtinApps', () => {
@@ -207,6 +217,30 @@ describe('builtinApps', () => {
     expect(isUriTarget('ms-settings:')).toBe(true);
     expect(isUriTarget('notepad.exe')).toBe(false);
     expect(isUriTarget('ms-settings:network')).toBe(false);
+  });
+
+  it('says which program shows the windows of each: the file of its target, as a shortcut to it would say, except where the target only hands over, and none where a console or the shell draws them or where many apps share one', () => {
+    const handsOver: Record<string, string> = {
+      Calculator: 'calculatorapp',
+      Settings: 'systemsettings',
+    };
+    // The consoles of Windows run in "mmc", whose windows do not tell which console they are.
+    const noneToldApart = [
+      'Command Prompt',
+      'Windows PowerShell',
+      'Control Panel',
+      'Device Manager',
+      'Event Viewer',
+    ];
+    for (const builtin of builtinApps()) {
+      if (noneToldApart.includes(builtin.name)) {
+        expect(builtin.program, builtin.name).toBeUndefined();
+      } else {
+        expect(builtin.program, builtin.name).toBe(
+          handsOver[builtin.name] ?? programOfShortcutTarget(builtin.target),
+        );
+      }
+    }
   });
 });
 
@@ -241,7 +275,7 @@ function createIndex(
   const warn = vi.fn();
   const index = new AppIndex({
     runner,
-    fs: options.fs ?? createMemoryFs(SHORTCUTS),
+    fs: options.fs ?? createMemoryFs([...SHORTCUTS, ...REMOVABLE_PROGRAMS]),
     env: ENV,
     logger: { ...silentLogger, warn },
     now: options.now ?? (() => 0),
@@ -347,14 +381,52 @@ describe('AppIndex', () => {
 
   it('keeps the built-in apps when the Start menu scan itself fails', async () => {
     const broken = {
-      ...createMemoryFs(SHORTCUTS),
+      ...createMemoryFs([...SHORTCUTS, ...REMOVABLE_PROGRAMS]),
       readdir: () => Promise.resolve(undefined as never),
     };
     const { index, warn } = createIndex({ fs: broken });
     const apps = await index.snapshot();
     expect(names(apps)).toContain('Notepad');
     expect(apps.some((candidate) => candidate.kind === 'shortcut')).toBe(false);
-    expect(warn).toHaveBeenCalledWith('Scanning the Start menu failed', expect.any(Error));
+    // What kind of failure it was; its words are not written.
+    expect(warn).toHaveBeenCalledWith(
+      'Scanning the Start menu failed',
+      expect.stringMatching(/^TypeError(?: \||$)/),
+    );
+  });
+
+  it('writes what kind of failure a Start menu folder and the packaged apps had, and not their words, which can hold a path', async () => {
+    const words = (): Error => new RangeError('Cannot read C:\\Users\\Priya\\quietly\\tango');
+    const unreadable = {
+      ...createMemoryFs([...SHORTCUTS, ...REMOVABLE_PROGRAMS]),
+      readdir: () => Promise.reject(words()),
+    };
+    const debug = vi.fn();
+    const warn = vi.fn();
+    const { runner } = fakeRunner(() => Promise.reject(words()));
+    const index = new AppIndex({
+      runner,
+      fs: unreadable,
+      env: ENV,
+      logger: { ...silentLogger, debug, warn },
+      now: () => 0,
+      sleep: () => Promise.resolve(),
+    });
+    await index.snapshot();
+    await index.waitForUwp(1000);
+
+    const KIND = /^RangeError(?: \||$)/;
+    expect(debug).toHaveBeenCalledWith(
+      'A Start menu folder is not readable',
+      expect.stringMatching(KIND),
+    );
+    expect(warn).toHaveBeenCalledWith(
+      'Listing Start menu apps failed; packaged apps will not be found',
+      expect.stringMatching(KIND),
+    );
+    expect(JSON.stringify([...debug.mock.calls, ...warn.mock.calls])).not.toMatch(
+      /Priya|quietly|tango/,
+    );
   });
 
   it('knows which apps it may launch', async () => {
@@ -368,5 +440,44 @@ describe('AppIndex', () => {
     expect(
       index.contains({ name: 'Notepad', key: 'notepad', kind: 'shortcut', target: 'notepad.exe' }),
     ).toBe(false);
+  });
+
+  describe('a built-in app that Windows can have taken away (Notepad, Paint, Snipping Tool)', () => {
+    const LOCAL_ALIASES = 'C:\\Users\\me\\AppData\\Local\\Microsoft\\WindowsApps';
+    const REMOVABLE = ['Notepad', 'Paint', 'Snipping Tool'];
+    const builtinNames = async (files: readonly string[]): Promise<string[]> => {
+      const { index } = createIndex({ fs: createMemoryFs(files) });
+      return (await index.snapshot())
+        .filter((candidate) => candidate.kind === 'builtin')
+        .map((candidate) => candidate.name);
+    };
+
+    it.each([
+      ['in the system folder', 'C:\\Windows\\System32\\mspaint.exe', 'Paint'],
+      ['in the home of Windows', 'C:\\Windows\\notepad.exe', 'Notepad'],
+      [
+        'as the alias of an app of the Store',
+        `${LOCAL_ALIASES}\\SnippingTool.exe`,
+        'Snipping Tool',
+      ],
+    ])('is listed when its program is %s, and only that one', async (_where, file, name) => {
+      expect((await builtinNames([file])).filter((each) => REMOVABLE.includes(each))).toEqual([
+        name,
+      ]);
+    });
+
+    it('is not listed when Windows has none of them, while the programs that every Windows has are', async () => {
+      const listed = await builtinNames([]);
+      expect(listed.filter((each) => REMOVABLE.includes(each))).toEqual([]);
+      expect(listed).toEqual(expect.arrayContaining(['Calculator', 'Command Prompt', 'Settings']));
+    });
+
+    it('gives way to the entry of the Start menu with its name, which is the one that Windows has', async () => {
+      const { index } = createIndex({
+        fs: createMemoryFs([`${COMMON_MENU}\\Accessories\\Notepad.lnk`]),
+      });
+      const notepad = (await index.snapshot()).filter((candidate) => candidate.name === 'Notepad');
+      expect(notepad.map((candidate) => candidate.kind)).toEqual(['shortcut']);
+    });
   });
 });

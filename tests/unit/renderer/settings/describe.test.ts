@@ -162,6 +162,18 @@ describe('describeWake', () => {
     expect(describeWake(null, true)).toBeNull();
   });
 
+  it('names the built-in phrase, or the one that was chosen, in the state that is listening', () => {
+    expect(describeWake({ state: 'armed' }, true)).toMatchObject({
+      label: 'Listening for \u201cHey Beekeeper\u201d',
+    });
+    expect(describeWake({ state: 'armed' }, true, '')).toMatchObject({
+      label: 'Listening for \u201cHey Beekeeper\u201d',
+    });
+    expect(describeWake({ state: 'armed' }, true, ' Okay Hive ')).toMatchObject({
+      label: 'Listening for \u201cOkay Hive\u201d',
+    });
+  });
+
   it.each([
     ['loading', 'info'],
     ['armed', 'success'],

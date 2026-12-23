@@ -87,7 +87,7 @@ function unknownPlace(place: string, ctx: RunContext): CommandResult {
       },
     ],
   });
-  return { cards: [card], speech: `I don't know the time zone for ${name}.` };
+  return { cards: [card], speech: `I don't know the time zone for ${name}.`, failed: true };
 }
 
 export const dateTimeCommand = defineCommand<DateTimeSlots>({

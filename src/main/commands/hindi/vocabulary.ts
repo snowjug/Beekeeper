@@ -1,3 +1,10 @@
+import {
+  HINDI_EXIT_WORDS,
+  HINDI_OFF_WORDS,
+  HINDI_STOP_COMPANIONS,
+  HINDI_STOP_WORDS,
+} from '@shared/assistant/stopWords';
+
 /**
  * The Hindi / Hinglish concept vocabulary: every word the command rules care about, in Devanagari
  * (with the spellings speech recognisers produce) and in Latin script.
@@ -9,15 +16,7 @@
 export type VocabularyEntry = readonly [symbol: string, spellings: string];
 
 /** Words with no meaning of their own for a command; the lexer drops them. */
-const FILLERS: readonly VocabularyEntry[] = [
-  [
-    'FILLER',
-    '!!कृपया !प्लीज़ !ज़रा !जरा !जी !अच्छा !हेलो !हैलो !हाय !अरे !सुनो !सुनिए !सुनिये !बीकीपर ' +
-      '!!तो !!ही !!भी !!ना !ज़रा_सा !जरा_सा !please !pls !plz !zara !!अ !!एन !!a !!an !!the ' +
-      '!ji !accha !acha !toh !hi !hello !hey !okay !ok !beekeeper !bee_keeper !!द !!दि !!yaar !!yar ' +
-      '!!bhai !!bhaiya !!bro !!boss !!arre !!arey !!oye !!यार !!भाई !!भैया !!ओए',
-  ],
-];
+const FILLERS: readonly VocabularyEntry[] = [['FILLER', HINDI_STOP_COMPANIONS.FILLER]];
 
 const GRAMMAR: readonly VocabularyEntry[] = [
   [
@@ -30,10 +29,7 @@ const GRAMMAR: readonly VocabularyEntry[] = [
   ['WHICH', 'कौनसा कौनसी कौनसे कौन_सा कौन_सी कौन_से kaunsa kaunsi kaunse kaun_sa kaun_si konsa'],
   ['WHO', '!!कौन !!kaun !!kon'],
   ['WHERE', '!!कहाँ !!कहां !!kahan !!kaha'],
-  [
-    'BE',
-    '!!है !!हैं !!हें !!हूँ !!हूं !!हो !!hai !!hain !!hun !!ho !!hein !!इज़ !!इज !!आर !!is !!are',
-  ],
+  ['BE', HINDI_STOP_COMPANIONS.BE],
   ['WENT', '!!गए !!गये !!गया !!गई !!गयी !!gaye !!gaya !!gayi'],
   [
     'FUT',
@@ -42,13 +38,9 @@ const GRAMMAR: readonly VocabularyEntry[] = [
       '!nikalegi !padegi !chalegi',
   ],
   ['PAST', '!!था !!थी !!थे !!थीं !!tha !!thi'],
-  [
-    'HOTA',
-    '!!हुआ !!हुई !!हुए !!हुयी !!होता !!होती !!होते !!होने !!रहा !!रही !!रहे !!hua !!hui !!hue !!hota ' +
-      '!!hoti !!hote !!raha !!rahi !!rahe',
-  ],
+  ['HOTA', HINDI_STOP_COMPANIONS.HOTA],
   ['KA', '!!का !!की !!के !!कि !!ka !!kaa !!ki !!kee !!ke'],
-  ['KO', '!!को !!ko'],
+  ['KO', HINDI_STOP_COMPANIONS.KO],
   ['IN', '!!में !!मे !!mein !!men !!mai !!me !!in !!इन'],
   ['I', '!!मैं !!main'],
   ['ON', '!!पर !!पे !!par !!pe !!pr'],
@@ -61,10 +53,7 @@ const GRAMMAR: readonly VocabularyEntry[] = [
   ['OR', '!!या !!ya'],
   ['WITH', '!!साथ !!saath !!sath'],
   ['ABOUT', '!के_बारे_में !के_बारे_मे !के_बारे !ke_bare_mein !ke_baare_mein !ke_bare_me'],
-  [
-    'THAT',
-    '!!यह !!ये !!इस !!इसे !!इसको !!वह !!वो !!उस !!उसे !!उसको !!जो !!yeh !!ye !!ise !!isko !!woh !!wo !!jo',
-  ],
+  ['THAT', HINDI_STOP_COMPANIONS.THAT],
   [
     'ALL',
     'सब सभी सारे सारी सारा सबको सबकुछ सब_कुछ sab sabhi saare sare saari saara all every everything',
@@ -81,19 +70,16 @@ const GRAMMAR: readonly VocabularyEntry[] = [
     '!!हाँ !!हां !!हा !!हाँजी !!हांजी !!बिल्कुल !!बिलकुल !!ज़रूर !!जरूर !!yes !!haan !!han !!bilkul ' +
       '!!zaroor !जी_हाँ !जी_हां !जी_हा !ठीक_है !ठीक_हैं !ji_haan !theek_hai !thik_hai',
   ],
-  ['CAN', '!सकता !सकती !सकते !सकूँ !सकूं !सकें !सकोगे !sakta !sakti !sakte !sakun'],
-  ['WANT', '!चाहिए !चाहिये !चाहता !चाहती !चाहते !chahiye !chahta !chahti !chahte'],
-  [
-    'YOU',
-    '!!आप !!तुम !!तू !!तुम्हें !!आपको !!तुमने !!आपने !!aap !!tum !!tu !!tumhe !!apko !!aapko !!tumne !!aapne',
-  ],
-  ['ME', '!!मुझे !!मुझको !!मुझ !!mujhe !!mujhko !!mujh !मेरे_लिए !mere_liye !!मी'],
+  ['CAN', HINDI_STOP_COMPANIONS.CAN],
+  ['WANT', HINDI_STOP_COMPANIONS.WANT],
+  ['YOU', HINDI_STOP_COMPANIONS.YOU],
+  ['ME', HINDI_STOP_COMPANIONS.ME],
   ['MY', '!!मेरा !!मेरी !!मेरे !!mera !!meri !!mere !!माय !!my'],
   ['OUTSIDE', '!बाहर !बाहरी !bahar !outside !outdoor !outdoors'],
-  ['TURN', '!!टर्न !!turn'],
-  ['LIKE', '!!लाइक !!like'],
+  ['TURN', HINDI_STOP_COMPANIONS.TURN],
+  ['LIKE', HINDI_STOP_COMPANIONS.LIKE],
   ['YOUR', '!!आपका !!आपकी !!आपके !!तुम्हारा !!तुम्हारी !!तुम्हारे !!aapka !!aapki !!tumhara'],
-  ['NOW', '!!अभी !!अब !!फिलहाल !इस_समय !!abhi !!ab !!filhal'],
+  ['NOW', HINDI_STOP_COMPANIONS.NOW],
   ['HERE', 'यहाँ यहां यहीं मेरे_शहर शहर मेरे_यहाँ मेरे_यहां मेरे_इलाके इलाके yahan yaha here'],
   ['THODA', 'थोड़ा थोड़ी थोड़े थोड़ा_सा थोड़ी_सी थोड़ा_और thoda thodi thoda_sa thodi_si'],
   ['MAX', 'फुल फूल मैक्स मैक्सिमम पूरा पूरी पूरे full max maximum highest'],
@@ -107,15 +93,8 @@ const GRAMMAR: readonly VocabularyEntry[] = [
   ['TODAY', '!!आज !!aaj !!aj !!today !!टुडे'],
   ['TOMORROW', '!!कल !!kal !!tomorrow !!tmrw !!टुमॉरो !!टुमारो !!टुमोरो'],
   ['DAYAFTER', '!परसों !परसो !parson !parso'],
-  [
-    'DO',
-    'करो करें कीजिए कीजिये कीजिएगा करिए करिये करना करता करती करते करके !!कर !!kar !!kr karo kro ' +
-      'karein kare kijiye kijiyega kariye karna',
-  ],
-  [
-    'GIVE',
-    '!!दो !!दीजिए !!दीजिये !!दीजिएगा !!दें !!दे !!देना !!do !!de !!dijiye !!dijiyega !!dena',
-  ],
+  ['DO', HINDI_STOP_COMPANIONS.DO],
+  ['GIVE', HINDI_STOP_COMPANIONS.GIVE],
 ];
 
 const TIME_AND_DAY: readonly VocabularyEntry[] = [
@@ -235,7 +214,7 @@ const COMPUTER: readonly VocabularyEntry[] = [
       '!!pankha !!fan !!tv !!ac !!bulb !!geyser !!gas !!nal',
   ],
   ['MAKE', 'बनाओ बना बनाइए बनाइये बनाना बनाएँ बनाएं banao banana'],
-  ['GO', '!जाओ !जा !जाइए !जाइये !jao !ja'],
+  ['GO', HINDI_STOP_COMPANIONS.GO],
   [
     'RECYCLE',
     'रीसायकल_बिन रिसाइकल_बिन रीसाइकिल_बिन रिसायकल_बिन रीसायकल रिसाइकल रीसाइकिल बिन ट्रैश कचरा कूड़ा ' +
@@ -243,6 +222,8 @@ const COMPUTER: readonly VocabularyEntry[] = [
   ],
   ['EMPTY', 'खाली ख़ाली साफ़ साफ सफाई क्लियर क्लीयर एम्प्टी clear empty saaf khali'],
   ['SETTINGS', 'सेटिंग सेटिंग्स सेटिंगस सेटिंग्ज़ settings setting'],
+  // Only in Devanagari: "dashboard" in Latin letters needs no help, and without these words the loanword fallback hears an app that sounds like it.
+  ['DASHBOARD', 'डैशबोर्ड डेशबोर्ड डैशबॉर्ड डेशबॉर्ड'],
   [
     'WIFI',
     'वाईफाई वाई_फाई वाईफ़ाई वाइफाई वाई_फ़ाई वायफाई नेटवर्क इंटरनेट इन्टरनेट wifi wi_fi network internet wlan',
@@ -262,6 +243,17 @@ const COMPUTER: readonly VocabularyEntry[] = [
   ['TYPE', '!टाइप !टाइपिंग !type !typing'],
   ['VOICE', '!वॉइस !वॉयस !वायस !voice'],
 ];
+
+/**
+ * The words for "off": "बंद", "off" and the like (`HINDI_OFF_WORDS`) are an answer to a question ("on or off?") as often as a stop, so what is said to the question of a task is their answer, and not the stop of the
+ * user; "close", "quit", "exit" and "kill" (`HINDI_EXIT_WORDS`) are not, and are a stop wherever they are said, and are what the commands close a program with ("quit Notepad"). The commands read both as the word for off
+ * (`OFF`: the rules of a program, of the volume, of the power and of the stop go by it), and the second kind is told from the first by its payload, `OFF=exit` (`endsWhatIsGoingOn`).
+ */
+const marked = (spellings: string): string =>
+  spellings
+    .split(' ')
+    .map((spelling) => `!${spelling}`)
+    .join(' ');
 
 const VERBS: readonly VocabularyEntry[] = [
   [
@@ -283,10 +275,8 @@ const VERBS: readonly VocabularyEntry[] = [
     'चलाओ चला चलाइए चलाइये चलाएँ चलाएं चलाना बजाओ बजाइए बजाइये बजाना प्ले सुनाओ सुनाइए सुना ' +
       'सुनाना chalao chala chalaiye chalana bajao play sunao',
   ],
-  [
-    'OFF',
-    '!बंद !बन्द !band !bandh !bnd !ऑफ !off !क्लोज़ !क्लोज !close !क्विट !quit !एग्जिट !एग्ज़िट !exit !किल !kill',
-  ],
+  ['OFF', marked(HINDI_OFF_WORDS)],
+  ['OFF=exit', marked(HINDI_EXIT_WORDS)],
   [
     'INC',
     'बढ़ाओ बढ़ा बढ़ाइए बढ़ाइये बढ़ाएँ बढ़ाएं बढ़ाना बढ़ाओगे ज़्यादा ज्यादा अधिक तेज़ तेज ऊँचा ऊंचा ऊपर ऊँची ऊंची ' +
@@ -312,7 +302,7 @@ const VERBS: readonly VocabularyEntry[] = [
     'हटाओ हटा हटाइए हटाइये हटाएँ हटाएं हटाना मिटाओ मिटा मिटाइए मिटाना मिटाएँ डिलीट डीलीट रिमूव इरेज़ ' +
       'hatao hata hatana mitao mita delete remove erase',
   ],
-  ['CANCEL', 'रद्द रद रदद कैंसल कैन्सल कैंसिल निरस्त cancel'],
+  ['CANCEL', HINDI_STOP_WORDS.CANCEL],
   [
     'SEARCH',
     'सर्च खोज खोजो खोजिए खोजें ढूंढो ढूँढो ढूँढ़ो ढूंढ ढूँढ तलाश search find lookup khojo dhundo',
@@ -320,13 +310,9 @@ const VERBS: readonly VocabularyEntry[] = [
   ['CALC', 'कैलकुलेट कैल्कुलेट कैलक्युलेट गणना हिसाब निकालो निकाल सॉल्व calculate calc solve'],
   ['CONVERT', 'कन्वर्ट रूपांतरित convert'],
   ['CHANGE', '!!बदल बदलो बदलिए चेंज टॉगल स्विच toggle switch change badlo'],
-  ['STOPW', 'रुको रुक रोको रोक स्टॉप स्टाप बस ruko ruk roko stop bas'],
-  ['QUIET', 'चुप शांत ख़ामोश खामोश chup shant quiet'],
-  [
-    'NEVERMIND',
-    'रहने_दो छोड़ो छोड़_दो जाने_दो भूल_जाओ कोई_बात_नहीं नेवर_माइंड नेवरमाइंड कुछ_नहीं rehne_do ' +
-      'chhodo koi_baat_nahi nevermind never_mind',
-  ],
+  ['STOPW', HINDI_STOP_WORDS.STOPW],
+  ['QUIET', HINDI_STOP_WORDS.QUIET],
+  ['NEVERMIND', HINDI_STOP_WORDS.NEVERMIND],
 ];
 
 /** Calculator, dictionary and web-address words. */

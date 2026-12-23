@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { containsWakePhrase, SpeechGate, WAKE_GRAMMAR } from '@renderer/worker/wake';
+import { phraseMatches } from '@shared/wake/phrase';
+import { buildGrammar, SpeechGate } from '@renderer/worker/wake';
 
 const RATE = 16_000;
 
@@ -11,7 +12,13 @@ function chunk(level: number, ms = 100): Float32Array {
   return samples;
 }
 
-describe('containsWakePhrase', () => {
+describe('buildGrammar', () => {
+  it('lists the built-in phrase, its other spelling and [unk] when no phrase is given', () => {
+    const grammar = buildGrammar([], 7);
+    expect(grammar).toMatchObject({ version: 7, phrase: 'hey beekeeper' });
+    expect(JSON.parse(grammar?.json ?? '')).toEqual(['hey beekeeper', 'hey bee keeper', '[unk]']);
+  });
+
   it.each([
     ['hey beekeeper', true],
     ['Hey, Bee Keeper!', true],
@@ -20,13 +27,34 @@ describe('containsWakePhrase', () => {
     ['beekeeper', false],
     ['[unk]', false],
     ['', false],
-  ])('%j -> %s', (text, expected) => {
-    expect(containsWakePhrase(text)).toBe(expected);
+  ])(
+    'makes a grammar of the built-in phrase for which a final result %j is a wake: %s',
+    (text, expected) => {
+      const grammar = buildGrammar([], 1);
+      expect(grammar).not.toBeNull();
+      if (!grammar) return;
+      expect(phraseMatches({ text, final: true }, grammar.phrase, grammar.aliases)).toBe(expected);
+    },
+  );
+
+  it('lists the phrase that it is given, as it is kept, and [unk], with no alias of the built-in one', () => {
+    const grammar = buildGrammar(['  Hey   JARVIS '], 3);
+    expect(grammar).toMatchObject({ version: 3, phrase: 'hey jarvis', aliases: [] });
+    expect(JSON.parse(grammar?.json ?? '')).toEqual(['hey jarvis', '[unk]']);
   });
 
-  it('uses a grammar that lists the phrase spellings and [unk]', () => {
-    expect(JSON.parse(WAKE_GRAMMAR)).toEqual(['hey beekeeper', 'hey bee keeper', '[unk]']);
+  it('takes the first phrase it is given, and the built-in one when that is empty', () => {
+    expect(buildGrammar(['hey nova', 'hey jarvis'], 1)?.phrase).toBe('hey nova');
+    expect(buildGrammar(['', 'hey jarvis'], 1)?.phrase).toBe('hey beekeeper');
+    expect(buildGrammar(['   '], 1)?.phrase).toBe('hey beekeeper');
   });
+
+  it.each(['stop', 'stop it', 'ok computer', 'hey 5', 'hey', 'hey beekeeper!'])(
+    'makes no grammar of %j, which may not wake Beekeeper',
+    (phrase) => {
+      expect(buildGrammar([phrase], 1)).toBeNull();
+    },
+  );
 });
 
 describe('SpeechGate', () => {

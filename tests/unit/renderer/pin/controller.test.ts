@@ -49,7 +49,9 @@ describe('start', () => {
     const [entry, ...rest] = logsOf(harness);
     expect(rest).toEqual([]);
     expect(entry).toMatchObject({ level: 'error', scope: 'pin' });
-    expect(entry?.message).toContain('boom');
+    // What kind of failure it was; the words of the error stay out of the log, which is kept on the disk.
+    expect(entry?.message).toMatch(/^pin:getInfo failed: Error(?: \||$)/);
+    expect(entry?.message).not.toContain('boom');
   });
 
   it('still starts when the theme cannot be read', async () => {
@@ -95,7 +97,7 @@ describe('updates of the main process', () => {
 
   it('follows a theme change', async () => {
     const harness = await started();
-    harness.emit('theme:changed', { theme: 'dark' });
+    harness.emit('theme:changed', { theme: 'dark', accent: '#ffb300', seq: 2 });
     expect(document.documentElement.dataset['theme']).toBe('dark');
   });
 
@@ -215,7 +217,8 @@ describe('zooming', () => {
     const [entry, ...rest] = logsOf(harness);
     expect(rest).toEqual([]);
     expect(entry?.level).toBe('warn');
-    expect(entry?.message).toContain('rejected');
+    expect(entry?.message).toMatch(/^Pin action "scale" failed: Error(?: \||$)/);
+    expect(entry?.message).not.toContain('rejected');
   });
 });
 
@@ -285,7 +288,8 @@ describe('copy and save', () => {
     const [entry, ...rest] = logsOf(harness);
     expect(rest).toEqual([]);
     expect(entry?.level).toBe('warn');
-    expect(entry?.message).toContain('clipboard is locked');
+    expect(entry?.message).toMatch(/^Pin action "copy" failed: Error(?: \||$)/);
+    expect(entry?.message).not.toContain('clipboard is locked');
     await vi.waitFor(() => expect(harness.store.getState().buttons.copy).toBe('idle'));
   });
 });
@@ -319,7 +323,8 @@ describe('the other requests', () => {
     const [entry, ...rest] = logsOf(harness);
     expect(rest).toEqual([]);
     expect(entry?.level).toBe('warn');
-    expect(entry?.message).toContain('"close"');
+    expect(entry?.message).toMatch(/^Pin action "close" failed: Error(?: \||$)/);
+    expect(entry?.message).not.toContain('gone');
   });
 });
 

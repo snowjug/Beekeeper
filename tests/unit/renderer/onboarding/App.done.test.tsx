@@ -1,7 +1,7 @@
 import { act, screen, within } from '@testing-library/react';
 import { describe, expect, it } from 'vitest';
 import { button, goTo, heading, renderApp, stubCanvas } from './appHarness';
-import { createFakeBridge, modelState, readyPack, speechState } from './testUtils';
+import { createFakeBridge, modelState, readyPack, settingsView, speechState } from './testUtils';
 
 stubCanvas();
 
@@ -117,5 +117,18 @@ describe('done screen', () => {
 
     act(() => fake.emit('voice:modelProgress', modelState({ state: 'ready' })));
     expect(await within(summary).findByText('Ready — voice works offline')).toBeInTheDocument();
+  }, 20_000);
+
+  it('says the phrase that was chosen for the wake word, and not Hey Beekeeper', async () => {
+    const fake = createFakeBridge();
+    fake.handle('voice:modelStatus', () => modelState({ state: 'ready' }));
+    fake.handle('settings:get', () =>
+      settingsView({ voice: { wakeWord: true, wakePhrase: 'okay hive' } }),
+    );
+    const { user } = renderApp({ fake });
+    await goTo(user, 'done');
+    const summary = screen.getByRole('list', { name: 'Setup summary' });
+    expect(within(summary).getByText('On — say “okay hive”')).toBeInTheDocument();
+    expect(within(summary).queryByText(/Hey Beekeeper/)).toBeNull();
   }, 20_000);
 });

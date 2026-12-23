@@ -16,7 +16,3 @@ export function friendlyError(error: unknown, fallback: string): string {
   }
   return message;
 }
-
-export function toError(value: unknown): Error {
-  return value instanceof Error ? value : new Error(String(value));
-}

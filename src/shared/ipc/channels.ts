@@ -4,9 +4,26 @@
  * out of their bundles. Payload schemas live in ./schemas.ts and must cover every channel here.
  */
 import type { WindowRole } from '../windows';
+import { CLIPBOARD_INVOKE } from './areas/clipboard.channels';
+import { CONTEXT_INVOKE } from './areas/context.channels';
+import { DEVELOPER_INVOKE } from './areas/developer.channels';
 import { DICTATION_EVENTS, DICTATION_INVOKE } from './areas/dictation.channels';
+import { DOCTOR_EVENTS, DOCTOR_INVOKE } from './areas/doctor.channels';
+import { DRIVE_EVENTS, DRIVE_INVOKE } from './areas/drive.channels';
+import { FOCUS_EVENTS, FOCUS_INVOKE } from './areas/focus.channels';
+import { GUARDIAN_EVENTS, GUARDIAN_INVOKE } from './areas/guardian.channels';
+import { HIVE_EVENTS, HIVE_INVOKE, HIVE_PICTURE_EVENTS } from './areas/hive.channels';
+import { HISTORY_EVENTS, HISTORY_INVOKE } from './areas/history.channels';
+import { LEARNED_EVENTS, LEARNED_INVOKE } from './areas/learned.channels';
+import { LIVE_EVENTS, LIVE_INVOKE } from './areas/live.channels';
+import { MEMORY_EVENTS, MEMORY_INVOKE } from './areas/memory.channels';
+import { PALETTE_EVENTS, PALETTE_INVOKE } from './areas/palette.channels';
+import { PLUGINS_INVOKE } from './areas/plugins.channels';
 import { SPEECH_EVENTS, SPEECH_INVOKE } from './areas/speech.channels';
 import { STUDIO_EVENTS, STUDIO_INVOKE } from './areas/studio.channels';
+import { SUGGESTIONS_EVENTS, SUGGESTIONS_INVOKE } from './areas/suggestions.channels';
+import { WORKFLOWS_EVENTS, WORKFLOWS_INVOKE } from './areas/workflows.channels';
+import { WORKSPACES_EVENTS, WORKSPACES_INVOKE } from './areas/workspaces.channels';
 
 type Roles = readonly WindowRole[];
 
@@ -23,12 +40,31 @@ const ALL = [
 ] as const;
 const UI = ['assistant', 'circle', 'settings', 'onboarding'] as const;
 const SETTINGS_UI = ['settings', 'onboarding'] as const;
+/** The windows whose page reads the settings (see settingsViews.ts): no other is given them, nor told that they changed. */
+const SETTINGS_READERS = ['assistant', 'circle', 'studio', 'onboarding', 'settings'] as const;
 
 /** renderer -> main (ipcRenderer.invoke / ipcMain.handle) */
 export const INVOKE_CHANNELS = {
   ...SPEECH_INVOKE,
   ...STUDIO_INVOKE,
   ...DICTATION_INVOKE,
+  ...GUARDIAN_INVOKE,
+  ...HIVE_INVOKE,
+  ...DRIVE_INVOKE,
+  ...MEMORY_INVOKE,
+  ...LEARNED_INVOKE,
+  ...SUGGESTIONS_INVOKE,
+  ...HISTORY_INVOKE,
+  ...WORKFLOWS_INVOKE,
+  ...CLIPBOARD_INVOKE,
+  ...WORKSPACES_INVOKE,
+  ...FOCUS_INVOKE,
+  ...PALETTE_INVOKE,
+  ...DOCTOR_INVOKE,
+  ...DEVELOPER_INVOKE,
+  ...PLUGINS_INVOKE,
+  ...LIVE_INVOKE,
+  ...CONTEXT_INVOKE,
 
   // app
   'app:info': ALL,
@@ -38,22 +74,26 @@ export const INVOKE_CHANNELS = {
   'os:openMicSettings': ['assistant', 'settings', 'onboarding'],
 
   // settings & hotkeys
-  'settings:get': ALL,
+  'settings:get': SETTINGS_READERS,
   'settings:update': SETTINGS_UI,
   'hotkeys:status': ['assistant', 'settings', 'onboarding'],
-  'hotkeys:set': SETTINGS_UI,
+  'hotkeys:set': ['settings'],
 
   // windows
   'window:openSettings': ['assistant', 'circle', 'studio'],
   'window:openOnboarding': ['settings'],
   'window:closeSelf': ['settings', 'onboarding', 'circle'],
+  /** Puts the window of Settings into full screen or takes it out, and says which it is in (UX-10). Settings only. */
+  'window:fullScreen': ['settings'],
 
   // assistant bar
   'assistant:submit': ['assistant'],
+  'assistant:readsAsStop': ['assistant'],
   'assistant:confirm': ['assistant'],
   'assistant:cancelPending': ['assistant'],
   'assistant:cardAction': ['assistant'],
   'assistant:setPinned': ['assistant'],
+  'assistant:setSpeaking': ['assistant'],
   'assistant:close': ['assistant'],
   'assistant:hidden': ['assistant'],
   'assistant:history': ['assistant', 'settings'],
@@ -79,6 +119,9 @@ export const INVOKE_CHANNELS = {
   'ai:setKey': ['settings'],
   'ai:clearKey': ['settings'],
   'ai:test': ['settings'],
+  'ai:testProvider': ['settings'],
+  'ai:usage': ['settings'],
+  'ai:clearUsage': ['settings'],
   'ai:speechToken': ['assistant'],
 
   // circle to search
@@ -93,6 +136,8 @@ export const INVOKE_CHANNELS = {
   'circle:smartAction': ['circle'],
   'circle:askAi': ['circle'],
   'circle:stopAi': ['circle'],
+  'circle:translate': ['circle'],
+  'circle:stopTranslate': ['circle'],
   'circle:close': ['circle'],
 
   // privacy / maintenance / updates / onboarding
@@ -109,10 +154,25 @@ export const EVENT_CHANNELS = {
   ...SPEECH_EVENTS,
   ...STUDIO_EVENTS,
   ...DICTATION_EVENTS,
+  ...GUARDIAN_EVENTS,
+  ...HIVE_EVENTS,
+  ...DRIVE_EVENTS,
+  ...MEMORY_EVENTS,
+  ...LEARNED_EVENTS,
+  ...SUGGESTIONS_EVENTS,
+  ...HISTORY_EVENTS,
+  ...WORKFLOWS_EVENTS,
+  ...FOCUS_EVENTS,
+  ...PALETTE_EVENTS,
+  ...WORKSPACES_EVENTS,
+  ...LIVE_EVENTS,
+  ...DOCTOR_EVENTS,
 
   'theme:changed': ALL,
-  'settings:changed': ALL,
+  'settings:changed': SETTINGS_READERS,
   'settings:navigate': ['settings'],
+  /** The window of Settings went into full screen or came out of it, by F11 or anything else. */
+  'window:fullScreenChanged': ['settings'],
   'assistant:show': ['assistant'],
   'assistant:hide': ['assistant'],
   'assistant:startListening': ['assistant'],
@@ -161,4 +221,14 @@ export function canInvoke(role: WindowRole, channel: string): channel is InvokeC
 
 export function canReceive(role: WindowRole, channel: string): channel is EventChannel {
   return isEventChannel(channel) && (EVENT_CHANNELS[channel] as Roles).includes(role);
+}
+
+const PICTURE_EVENTS: ReadonlySet<string> = new Set<string>(HIVE_PICTURE_EVENTS);
+
+/**
+ * Whether what comes on an event before any page listens is kept for the first page that does (the preload does so, so that a hotkey pressed while a page starts is not lost). It is not for an event
+ * that tells a whole picture, which the page asks for when it opens: an older picture that was kept may hold what has been made private or cleared since, and would be shown for a moment.
+ */
+export function keepsBacklog(channel: string): boolean {
+  return !PICTURE_EVENTS.has(channel);
 }

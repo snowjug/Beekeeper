@@ -1,9 +1,14 @@
 import type { AppLogger } from './logging';
 import type { AiService } from './ai/aiService';
 import type { AppPaths } from './paths';
+import type { AppearanceState } from './appearance';
 import type { AssistantService } from './assistant/assistantService';
+import type { SpeechActivity } from './assistant/speechActivity';
 import type { CircleWindowController } from './circle/windowController';
 import type { WakeWordController } from './wake/controller';
+import type { AuditLog } from './guardian/audit';
+import type { HiveActivity } from './hive/monitor/activity';
+import type { EmergencyStop } from './guardian/stop';
 import type { ConfirmationServiceImpl } from './services/confirmation';
 import type { HistoryServiceImpl } from './services/history';
 import type { ModelManager } from './services/modelManager';
@@ -32,6 +37,8 @@ export interface AppContext {
   settings: SettingsStore;
   keys: SecureKeys;
   windows: WindowManager;
+  /** How the interface looks (the scheme and the accent), as the windows are told of it. */
+  appearance: AppearanceState;
   openers: WindowOpeners;
   assistant: AssistantController;
   assistantService: AssistantService;
@@ -43,11 +50,20 @@ export interface AppContext {
   trayState: TrayStateMachine;
   hotkeys: HotkeyManager;
   history: HistoryServiceImpl;
+  /** How the tasks of the Queen went (AG-16), kept for the session; "Clear history" forgets it with the history. */
+  hiveActivity: Pick<HiveActivity, 'clear' | 'kept'>;
   notes: NotesService;
   timers: TimersServiceImpl;
   confirmations: ConfirmationServiceImpl;
+  /** The emergency stop: Esc, "stop" and the Stop buttons all end up here. */
+  stop: EmergencyStop;
+  /** Whether the bar is speaking, as it tells: what a stop that interrupts speech counts. */
+  speech: SpeechActivity;
+  /** Guardian's audit log, opened on first use. */
+  audit: () => AuditLog;
   models: ModelManager;
   updates: UpdateController;
+  /** The whole settings view. The router and the window manager give each window the part of it that its page reads. */
   settingsView: () => SettingsView;
   quit: () => void;
 }

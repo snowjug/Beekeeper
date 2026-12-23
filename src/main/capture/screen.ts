@@ -1,4 +1,5 @@
 import { desktopCapturer, nativeImage, screen, type Display, type NativeImage } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { createScreenGrabber, type ScreenGrabber } from './gdi';
 
@@ -24,7 +25,10 @@ let grabber: Promise<ScreenGrabber | null> | undefined;
 /** Loads the GDI grabber once. Resolves to null when it cannot be used on this machine. */
 export function loadScreenGrabber(logger?: Logger): Promise<ScreenGrabber | null> {
   grabber ??= createScreenGrabber().catch((error: unknown) => {
-    logger?.warn('Fast screen capture is unavailable; using the slower desktopCapturer.', error);
+    logger?.warn(
+      'Fast screen capture is unavailable; using the slower desktopCapturer.',
+      failureForLog(error),
+    );
     return null;
   });
   return grabber;
@@ -49,7 +53,10 @@ async function captureWithGdi(display: Display, logger?: Logger): Promise<Screen
       scaleFactor: display.scaleFactor,
     };
   } catch (error) {
-    logger?.warn('GDI screen capture failed; using the slower desktopCapturer.', error);
+    logger?.warn(
+      'GDI screen capture failed; using the slower desktopCapturer.',
+      failureForLog(error),
+    );
     return null;
   }
 }

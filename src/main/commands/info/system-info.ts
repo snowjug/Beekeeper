@@ -1,4 +1,5 @@
 import type { CommandResult, SystemInfoCard } from '@shared/cards';
+import { failureForLog } from '@shared/failure';
 import type { SystemInfoData } from '../../system/types';
 import { describeDuration } from '../lib/durations';
 import { correctTokens } from '../lib/fuzzy';
@@ -136,7 +137,11 @@ function failure(ctx: RunContext): CommandResult {
     title: "I couldn't read the system information",
     detail: 'Windows did not answer. Please try again.',
   });
-  return { cards: [card], speech: "Sorry, I couldn't read the system information." };
+  return {
+    cards: [card],
+    speech: "Sorry, I couldn't read the system information.",
+    failed: true,
+  };
 }
 
 function describe(data: SystemInfoData, focus: Focus): string {
@@ -174,7 +179,7 @@ export const systemInfoCommand = defineCommand<SystemInfoSlots>({
     try {
       data = await ctx.services.system.getSystemInfo();
     } catch (error) {
-      ctx.logger.warn('Could not read the system information:', error);
+      ctx.logger.warn('Could not read the system information:', failureForLog(error));
       return failure(ctx);
     }
 

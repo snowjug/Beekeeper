@@ -1,4 +1,5 @@
 import { showToast } from '@renderer/components/Toast';
+import { createLookKeeper, lookOf } from '@renderer/lib/appearance';
 import { SpeechPlayer } from '@renderer/lib/voice/player';
 import type { Bridge } from '@shared/ipc/bridge';
 import type {
@@ -55,10 +56,6 @@ export async function decodeImage(url: string): Promise<HTMLImageElement> {
   return image;
 }
 
-export function applyTheme(theme: 'light' | 'dark'): void {
-  document.documentElement.dataset['theme'] = theme;
-}
-
 function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
@@ -71,6 +68,8 @@ function fileName(path: string): string {
  */
 export class StudioController {
   readonly store: StudioStore;
+  /** Paints the newest of the looks (the theme and the accent) that the window is told. */
+  private readonly keepLook = createLookKeeper();
   private readonly flatten: Flattener;
   private readonly player: SpeechOutput;
   private readonly shutter: ShutterSound;
@@ -110,7 +109,7 @@ export class StudioController {
       bridge.on('studio:session', (session) => void this.onSession(session)),
       bridge.on('studio:cancel', () => this.beginExit()),
       bridge.on('settings:changed', (settings) => store.getState().setSettings(settings)),
-      bridge.on('theme:changed', ({ theme }) => applyTheme(theme)),
+      bridge.on('theme:changed', (look) => void this.keepLook(look)),
     ];
     const unsubscribeBusy = store.subscribe(() => this.syncBusy());
     const [settings, pending] = await Promise.all([
@@ -145,7 +144,7 @@ export class StudioController {
     const state = this.store.getState();
     state.reset();
     state.setSession(session);
-    applyTheme(session.theme);
+    this.keepLook(lookOf(session));
 
     let image: HTMLImageElement;
     try {

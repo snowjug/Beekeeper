@@ -1,7 +1,8 @@
 import { win32 } from 'node:path';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { normalizeAppName } from './appAliases';
-import { builtinApps } from './builtinApps';
+import { presentBuiltinApps } from './builtinApps';
 import { getEnv } from './exec';
 import { isRecord } from './guards';
 import type { PowerShellRunner } from './powershell';
@@ -53,7 +54,7 @@ async function scanRoot(root: string, fs: SystemFs, logger: Logger): Promise<Sca
     try {
       entries = await fs.readdir(directory);
     } catch (error) {
-      logger.debug(`Start menu folder not readable: ${directory}`, error);
+      logger.debug('A Start menu folder is not readable', failureForLog(error));
       return;
     }
     const subfolders: Promise<void>[] = [];
@@ -115,14 +116,25 @@ function uwpApp(app: StartApp): InstalledApp {
   return { name: app.name, key: normalizeAppName(app.name), kind: 'uwp', target: app.appId };
 }
 
-/** One entry per name: built-ins win over shortcuts, shortcuts over AppUserModelIDs. */
+/**
+ * One entry per name: built-ins win over shortcuts, shortcuts over AppUserModelIDs. The one that is kept is marked a
+ * `twin` when another of its kind and name, leading elsewhere, is left out.
+ */
 export function mergeApps(...groups: ReadonlyArray<readonly InstalledApp[]>): InstalledApp[] {
-  const seen = new Set<string>();
+  const places = new Map<string, number>();
   const merged: InstalledApp[] = [];
   for (const app of groups.flat()) {
-    if (app.key === '' || seen.has(app.key)) continue;
-    seen.add(app.key);
-    merged.push(app);
+    if (app.key === '') continue;
+    const place = places.get(app.key);
+    if (place === undefined) {
+      places.set(app.key, merged.length);
+      merged.push(app);
+      continue;
+    }
+    const kept = merged[place];
+    if (kept?.kind === app.kind && kept.target !== app.target) {
+      merged[place] = { ...kept, twin: true };
+    }
   }
   return merged;
 }
@@ -219,12 +231,12 @@ export class AppIndex {
 
   private async scanFast(): Promise<InstalledApp[]> {
     const { env, fs, logger } = this.options;
-    const builtins = builtinApps();
+    const builtins = await presentBuiltinApps(fs, env);
     try {
       const shortcuts = await scanStartMenu(startMenuRoots(env), fs, logger);
       return [...builtins, ...shortcuts.map(shortcutApp)];
     } catch (error) {
-      logger.warn('Scanning the Start menu failed', error);
+      logger.warn('Scanning the Start menu failed', failureForLog(error));
       return builtins;
     }
   }
@@ -235,7 +247,10 @@ export class AppIndex {
       const data = await runner.run('uwp-apps', {}, { timeoutMs: UWP_LIST_TIMEOUT_MS });
       return parseStartApps(data).map(uwpApp);
     } catch (error) {
-      logger.warn('Listing Start menu apps failed; packaged apps will not be found', error);
+      logger.warn(
+        'Listing Start menu apps failed; packaged apps will not be found',
+        failureForLog(error),
+      );
       return [];
     }
   }

@@ -43,9 +43,9 @@ export interface StudioFeature {
  * the pinned screenshots. Nothing exists until the first capture: no window, no timers.
  */
 export function createStudio(deps: FeatureDeps): StudioFeature {
-  const { ctx, router, captures, ocr, captureScreen } = deps;
+  const { ctx, router, captures, ocr, captureScreen, notifier } = deps;
   const logger = ctx.logger.scope('studio');
-  const platform = createElectronPlatform(ctx.windows);
+  const platform = createElectronPlatform(ctx.windows, notifier, ctx.appearance);
   const systemPaths = resolveSystemPaths(process.env);
 
   const settings = (): StudioSettings => ({

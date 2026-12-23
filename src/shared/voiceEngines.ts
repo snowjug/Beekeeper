@@ -30,7 +30,7 @@ export interface ResolvedEngines {
  * just because a model is still downloading.
  */
 export function resolveEngines(
-  voice: Settings['voice'],
+  voice: Pick<Settings['voice'], 'sttEngine' | 'ttsEngine' | 'whisperModel'>,
   available: EngineAvailability,
 ): ResolvedEngines {
   const ready = new Set<SpeechPackId>(available.packs);
@@ -71,4 +71,13 @@ export function resolveEngines(
     sttFallback,
     ttsFallback,
   };
+}
+
+/**
+ * Whether a voice over the answer that is said can cut it with the voice that is chosen. Only the natural voice gives the sound
+ * that it plays, which is what a voice over it is told from; the voice of Windows and Azure give none, and ElevenLabs is
+ * not tried. Settings > Voice locks the switch with this, and the assistant window opens no microphone for it with any other.
+ */
+export function bargeInAvailable(voice: Pick<Settings['voice'], 'ttsEngine'>): boolean {
+  return voice.ttsEngine === 'natural';
 }

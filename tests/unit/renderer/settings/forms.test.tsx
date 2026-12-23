@@ -199,6 +199,42 @@ describe('rows, groups and small primitives', () => {
     expect(screen.getByRole('switch', { name: 'Switch' })).toBeChecked();
   });
 
+  it('breaks the name and the words of a row that have no space to break at, so that they stay clear of the control beside them', () => {
+    const name = 'MicrosoftWindowsClientWebExperienceHost.exe';
+    const words = `Only windows whose title contains "${'x'.repeat(120)}".`;
+    render(
+      <MotionConfig reducedMotion="always">
+        <SettingsGroup title="Group">
+          <SettingRow label={name} description={words}>
+            <SelectField
+              label="Access"
+              value="a"
+              onChange={vi.fn()}
+              options={[{ value: 'a', label: 'Ask first' }]}
+            />
+          </SettingRow>
+        </SettingsGroup>
+      </MotionConfig>,
+    );
+    expect(screen.getByText(name)).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByText(words)).toHaveClass('[overflow-wrap:anywhere]');
+  });
+
+  it('breaks the heading of a group that has no space to break at, so that a long model name does not widen the pane', () => {
+    const title = `model-${'x'.repeat(54)}`;
+    render(
+      <MotionConfig reducedMotion="always">
+        <SettingsGroup title={title}>
+          <SettingRow label="Row">
+            <span>control</span>
+          </SettingRow>
+        </SettingsGroup>
+      </MotionConfig>,
+    );
+    expect(screen.getByRole('heading', { name: title })).toHaveClass('[overflow-wrap:anywhere]');
+    expect(screen.getByRole('group', { name: title })).toBeInTheDocument();
+  });
+
   it('KeyCombo draws one cap per key, with an optional pending placeholder', () => {
     const { container, rerender } = render(<KeyCombo accelerator="Ctrl+Shift+Space" />);
     expect(container.querySelectorAll('kbd')).toHaveLength(3);

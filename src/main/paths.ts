@@ -13,6 +13,8 @@ export interface AppPaths {
   resourcesDir: string;
   userData: string;
   logsDir: string;
+  /** Guardian's audit log: one folder of audit-NNNNNN.jsonl files. */
+  auditDir: string;
   modelsDir: string;
   picturesDir: string;
   tempDir: string;
@@ -38,6 +40,7 @@ export function resolveAppPaths(mainDir: string): AppPaths {
     resourcesDir: app.isPackaged ? process.resourcesPath : join(appRoot, 'resources'),
     userData,
     logsDir: join(userData, 'logs'),
+    auditDir: join(userData, 'audit'),
     modelsDir: join(userData, 'models'),
     picturesDir: join(app.getPath('pictures'), 'Beekeeper'),
     tempDir: app.getPath('temp'),

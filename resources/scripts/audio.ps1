@@ -1,7 +1,10 @@
 param(
-  [Parameter(Mandatory = $true)][ValidateSet('get', 'set', 'adjust', 'mute', 'unmute')][string]$Action,
+  [Parameter(Mandatory = $true)][ValidateSet('get', 'set', 'adjust', 'mute', 'unmute', 'restore')][string]$Action,
   [ValidateRange(0, 100)][int]$Percent = 0,
   [ValidateRange(-100, 100)][int]$Delta = 0,
+  # For 'restore': whether it was muted, and the device that it was read from.
+  [switch]$Muted,
+  [string]$Device = '',
   [string]$CacheDir = ''
 )
 
@@ -37,6 +40,8 @@ namespace Beekeeper
     internal interface IMMDevice
     {
         [PreserveSig] int Activate(ref Guid iid, int clsCtx, IntPtr activationParams, out IAudioEndpointVolume endpointVolume);
+        [PreserveSig] int OpenPropertyStore(int access, out IntPtr store);
+        [PreserveSig] int GetId([MarshalAs(UnmanagedType.LPWStr)] out string id);
     }
 
     [Guid("A95664D2-9614-4F35-A746-DE8DB63617E6"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
@@ -51,11 +56,21 @@ namespace Beekeeper
     {
     }
 
-    public static class Audio
+    // The default playback device as it was when it was looked for: everything that a run does is done to that one.
+    public sealed class Audio
     {
         private const int ERender = 0;
         private const int EMultimedia = 1;
         private const int ClsCtxAll = 23;
+
+        private readonly IAudioEndpointVolume endpoint;
+        private readonly string id;
+
+        private Audio(IAudioEndpointVolume endpoint, string id)
+        {
+            this.endpoint = endpoint;
+            this.id = id;
+        }
 
         private static void Check(int hr)
         {
@@ -65,41 +80,48 @@ namespace Beekeeper
             }
         }
 
-        private static IAudioEndpointVolume Endpoint()
+        public static Audio Default()
         {
             IMMDeviceEnumerator enumerator = (IMMDeviceEnumerator)new MMDeviceEnumeratorComObject();
             IMMDevice device;
             Check(enumerator.GetDefaultAudioEndpoint(ERender, EMultimedia, out device));
+            string id;
+            Check(device.GetId(out id));
             Guid iid = typeof(IAudioEndpointVolume).GUID;
             IAudioEndpointVolume endpoint;
             Check(device.Activate(ref iid, ClsCtxAll, IntPtr.Zero, out endpoint));
-            return endpoint;
+            return new Audio(endpoint, id);
         }
 
-        public static float GetVolume()
+        public string Id
+        {
+            get { return id; }
+        }
+
+        public float GetVolume()
         {
             float level;
-            Check(Endpoint().GetMasterVolumeLevelScalar(out level));
+            Check(endpoint.GetMasterVolumeLevelScalar(out level));
             return level;
         }
 
-        public static void SetVolume(float level)
+        public void SetVolume(float level)
         {
             Guid context = Guid.Empty;
-            Check(Endpoint().SetMasterVolumeLevelScalar(level, ref context));
+            Check(endpoint.SetMasterVolumeLevelScalar(level, ref context));
         }
 
-        public static bool GetMute()
+        public bool GetMute()
         {
             bool mute;
-            Check(Endpoint().GetMute(out mute));
+            Check(endpoint.GetMute(out mute));
             return mute;
         }
 
-        public static void SetMute(bool mute)
+        public void SetMute(bool mute)
         {
             Guid context = Guid.Empty;
-            Check(Endpoint().SetMute(mute, ref context));
+            Check(endpoint.SetMute(mute, ref context));
         }
     }
 }
@@ -112,32 +134,44 @@ function ConvertTo-Percent {
 
 try {
   Import-CachedType -Name 'BeekeeperAudio' -Source $source -CacheDir $CacheDir
-  $current = ConvertTo-Percent ([Beekeeper.Audio]::GetVolume())
-  $wasMuted = [Beekeeper.Audio]::GetMute()
+  $audio = [Beekeeper.Audio]::Default()
+  if ($Action -eq 'restore' -and $Device -ne '' -and $audio.Id -ne $Device) {
+    Exit-Failure 'failed' 'The playback device has changed.'
+  }
+  $current = ConvertTo-Percent ($audio.GetVolume())
+  $wasMuted = $audio.GetMute()
   $target = $null
 
   switch ($Action) {
     'set' { $target = $Percent }
     'adjust' { $target = [Math]::Max(0, [Math]::Min(100, $current + $Delta)) }
-    'mute' { [Beekeeper.Audio]::SetMute($true) }
-    'unmute' { [Beekeeper.Audio]::SetMute($false) }
-  }
-
-  if ($null -ne $target) {
-    [Beekeeper.Audio]::SetVolume([single]($target / 100.0))
-    # Like the hardware volume keys: raising the level above zero also unmutes.
-    if ($wasMuted -and $target -gt 0 -and ($Action -eq 'set' -or $Delta -gt 0)) {
-      [Beekeeper.Audio]::SetMute($false)
+    'mute' { $audio.SetMute($true) }
+    'unmute' { $audio.SetMute($false) }
+    'restore' {
+      # Put back as it was, with none of the unmuting of the volume keys: muted before the level is set, unmuted after it, so that nothing is heard in between.
+      if ($Muted) { $audio.SetMute($true) }
+      $audio.SetVolume([single]($Percent / 100.0))
+      if (-not $Muted) { $audio.SetMute($false) }
     }
   }
 
-  $level = ConvertTo-Percent ([Beekeeper.Audio]::GetVolume())
-  $muted = [Beekeeper.Audio]::GetMute()
-  Write-Result ('{"percent":' + $level + ',"muted":' + (ConvertTo-JsonBool $muted) + '}')
+  if ($null -ne $target) {
+    $audio.SetVolume([single]($target / 100.0))
+    # Like the hardware volume keys: raising the level above zero also unmutes.
+    if ($wasMuted -and $target -gt 0 -and ($Action -eq 'set' -or $Delta -gt 0)) {
+      $audio.SetMute($false)
+    }
+  }
+
+  $level = ConvertTo-Percent ($audio.GetVolume())
+  $muted = $audio.GetMute()
+  Write-Result ('{"percent":' + $level + ',"muted":' + (ConvertTo-JsonBool $muted) + ',"device":' + (ConvertTo-JsonString $audio.Id) + '}')
 } catch {
+  # PowerShell wraps what a .NET call throws, so the innermost error is asked.
+  $cause = $_.Exception.GetBaseException()
   # 0x80070490 (E_NOTFOUND): there is no default playback device.
-  if ($_.Exception -is [System.Runtime.InteropServices.COMException] -and $_.Exception.HResult -eq 0x80070490) {
+  if ($cause -is [System.Runtime.InteropServices.COMException] -and $cause.HResult -eq 0x80070490) {
     Exit-Failure 'unsupported' 'No audio output device is available.'
   }
-  Exit-Failure 'failed' $_.Exception.Message
+  Exit-Failure 'failed' $cause.Message
 }

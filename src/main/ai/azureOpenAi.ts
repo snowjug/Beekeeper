@@ -1,5 +1,13 @@
 import type { Logger } from '@shared/logger';
 import type { AiTestResult } from '@shared/ipc/types';
+import { AiError, failureMessage, type AiErrorKind } from './errors';
+import { MAX_ERROR_BODY_BYTES, MAX_REPLY_BODY_BYTES, readLimitedText } from './responseBody';
+import { readSse } from './sse';
+
+// The error type is shared by every provider; it started life here.
+export { AiError, type AiErrorKind } from './errors';
+// So is the reader of server-sent events.
+export { readSse } from './sse';
 
 export interface AzureOpenAiConfig {
   /** https://<resource>.openai.azure.com (a trailing slash is tolerated). */
@@ -17,30 +25,12 @@ export interface ChatMessage {
   content: string | ChatPart[];
 }
 
-export type AiErrorKind =
-  | 'unconfigured'
-  | 'auth'
-  | 'not-found'
-  | 'rate-limit'
-  | 'content-filter'
-  | 'bad-request'
-  | 'server'
-  | 'network'
-  | 'timeout'
-  | 'aborted';
+type AzureErrorKind = Exclude<
+  AiErrorKind,
+  'budget' | 'unpriced' | 'no-provider' | 'local-only' | 'memory'
+>;
 
-export class AiError extends Error {
-  constructor(
-    readonly kind: AiErrorKind,
-    message: string,
-    readonly status?: number,
-  ) {
-    super(message);
-    this.name = 'AiError';
-  }
-}
-
-const FRIENDLY: Record<AiErrorKind, string> = {
+const FRIENDLY: Record<AzureErrorKind, string> = {
   unconfigured: 'Azure OpenAI is not set up. Add an endpoint, deployment and key in Settings > AI.',
   auth: 'Azure rejected the API key. Check the key in Settings > AI.',
   'not-found':
@@ -56,7 +46,14 @@ const FRIENDLY: Record<AiErrorKind, string> = {
 
 /** User-facing sentence for any failure (never contains keys or response bodies). */
 export function describeAiError(error: unknown): string {
-  return error instanceof AiError ? FRIENDLY[error.kind] : FRIENDLY.server;
+  if (!(error instanceof AiError)) return FRIENDLY.server;
+  return error.kind === 'budget' ||
+    error.kind === 'unpriced' ||
+    error.kind === 'no-provider' ||
+    error.kind === 'local-only' ||
+    error.kind === 'memory'
+    ? failureMessage(error.kind, 'Azure OpenAI')
+    : FRIENDLY[error.kind];
 }
 
 export function errorFromStatus(status: number, body: string): AiError {
@@ -77,32 +74,6 @@ export function buildChatUrl(config: AzureOpenAiConfig): string {
   const deployment = encodeURIComponent(config.deployment.trim());
   const version = encodeURIComponent(config.apiVersion.trim());
   return `${base}/openai/deployments/${deployment}/chat/completions?api-version=${version}`;
-}
-
-/** Yields the payload of every `data:` line of a server-sent-events body until `[DONE]`. */
-export async function* readSse(body: ReadableStream<Uint8Array>): AsyncGenerator<string> {
-  const reader = body.getReader();
-  const decoder = new TextDecoder();
-  let buffer = '';
-  const payloadOf = (line: string): string | null =>
-    line.startsWith('data:') ? line.slice(5).trim() : null;
-  try {
-    for (;;) {
-      const { done, value } = await reader.read();
-      if (done) break;
-      buffer += decoder.decode(value, { stream: true });
-      for (let end = buffer.indexOf('\n'); end >= 0; end = buffer.indexOf('\n')) {
-        const payload = payloadOf(buffer.slice(0, end).replace(/\r$/, ''));
-        buffer = buffer.slice(end + 1);
-        if (payload === '[DONE]') return;
-        if (payload) yield payload;
-      }
-    }
-    const rest = payloadOf(buffer.trim());
-    if (rest && rest !== '[DONE]') yield rest;
-  } finally {
-    await reader.cancel().catch(() => undefined);
-  }
 }
 
 interface ChatChunk {
@@ -151,7 +122,7 @@ export class AzureOpenAiClient {
     const response = await this.post(config, { messages, stream: true }, signal);
     if (!response.body) throw new AiError('server', FRIENDLY.server);
     try {
-      for await (const payload of readSse(response.body)) {
+      for await (const payload of readSse(response.body, 'Azure OpenAI')) {
         const delta = deltaOf(payload);
         if (delta) yield delta;
       }
@@ -172,7 +143,7 @@ export class AzureOpenAiClient {
         },
         signal,
       );
-      await response.arrayBuffer();
+      await readLimitedText(response.body, MAX_REPLY_BODY_BYTES);
       return {
         ok: true,
         message: `Connected to deployment "${config.deployment}".`,
@@ -196,13 +167,15 @@ export class AzureOpenAiClient {
         method: 'POST',
         headers: { 'Content-Type': 'application/json', 'api-key': config.apiKey },
         body: JSON.stringify(body),
+        // The key and the question go to the endpoint that was set up and nowhere else.
+        redirect: 'error',
         signal: combined,
       });
     } catch (error) {
       throw this.normalize(error, signal);
     }
     if (!response.ok) {
-      const text = await response.text().catch(() => '');
+      const text = await readLimitedText(response.body, MAX_ERROR_BODY_BYTES).catch(() => '');
       this.deps.logger.warn(`Azure OpenAI responded with HTTP ${response.status}`);
       throw errorFromStatus(response.status, text);
     }

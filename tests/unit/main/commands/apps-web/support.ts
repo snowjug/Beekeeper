@@ -7,6 +7,7 @@ import type {
   CommandModule,
   CommandServices,
   ConfirmRequest,
+  MemoryService,
   RunContext,
   UiBridge,
 } from '@main/commands/types';
@@ -26,11 +27,12 @@ export function scoreOf<S>(command: CommandModule<S>, text: string): number {
   return match(command, text)?.score ?? 0;
 }
 
-export type SystemMocks = { [K in keyof SystemApi]: Mock<SystemApi[K]> };
+export type SystemMocks = { [K in keyof SystemApi]: Mock<NonNullable<SystemApi[K]>> };
 
 const SYSTEM_METHODS: ReadonlyArray<keyof SystemApi> = [
   'findApps',
   'launchApp',
+  'findOpenApps',
   'closeApp',
   'openSettingsPage',
   'lockWorkstation',
@@ -42,6 +44,7 @@ const SYSTEM_METHODS: ReadonlyArray<keyof SystemApi> = [
   'setVolume',
   'adjustVolume',
   'setMuted',
+  'restoreVolume',
   'getBrightness',
   'setBrightness',
   'getBattery',
@@ -78,6 +81,8 @@ export interface HarnessOptions {
   system?: Partial<SystemApi>;
   /** Result of ui.openExternal. Default true. */
   openExternal?: boolean | (() => Promise<boolean>);
+  /** What the commands may know of the memory: the browser of the user. Absent: the commands have no memory, as in a build without it. */
+  memory?: MemoryService;
 }
 
 export function createHarness(options: HarnessOptions = {}): Harness {
@@ -86,6 +91,7 @@ export function createHarness(options: HarnessOptions = {}): Harness {
   const openExternal = options.openExternal ?? true;
   const ui = {
     openSettings: vi.fn(),
+    openDashboard: vi.fn(),
     openCircleToSearch: vi.fn(),
     startCapture: vi.fn(),
     openCaptureStudio: vi.fn(),
@@ -124,7 +130,9 @@ export function createHarness(options: HarnessOptions = {}): Harness {
     notes: unusedService('notes'),
     timers: unusedService('timers'),
     history: unusedService('history'),
+    tasks: unusedService('tasks'),
     listCommands: () => [],
+    ...(options.memory === undefined ? {} : { memory: options.memory }),
   };
 
   let counter = 0;

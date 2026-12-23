@@ -8,6 +8,7 @@ import {
   createFakeLogger,
   createFakeServices,
   createFakeSystem,
+  loggedText,
   matchOf,
   runContext,
 } from '../helpers';
@@ -141,5 +142,20 @@ describe('system info: answers', () => {
     expect((result.cards[0] as StatusCard).tone).toBe('error');
     expect(result.speech).toBe("Sorry, I couldn't read the system information.");
     expect(logger.warn).toHaveBeenCalled();
+  });
+
+  it('writes that the system information could not be read and what kind of failure it was, but not what the failure said', async () => {
+    const logger = createFakeLogger();
+    const services = createFakeServices([], {
+      system: createFakeSystem({
+        getSystemInfo: () => Promise.reject(new RangeError('Priya quietly tango')),
+      }),
+    });
+    await systemInfoCommand.run({ focus: 'cpu' }, runContext({ services, logger }));
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Could not read the system information:',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/Priya|quietly|tango/);
   });
 });

@@ -4,6 +4,11 @@
   --bk-coral: #ff5a5f;
   --bk-violet: #7c4dff;
   --bk-cyan: #00bcd4;
+  /* The gradient of the brand when it is the colour of text: on a dark surface it is the brand colours, and on a light one (below) it is the same hues darkened (c-ui 092516 F2). */
+  --bk-brand-text-1: var(--bk-honey);
+  --bk-brand-text-2: var(--bk-coral);
+  --bk-brand-text-3: var(--bk-violet);
+  --bk-brand-text-4: var(--bk-cyan);
 
   /* Nirmala UI is the Windows font with Devanagari glyphs (Hindi); Segoe UI has none. */
   --bk-font:
@@ -40,6 +45,11 @@
   --bk-accent: #ffb300;
   --bk-accent-text: #ffc640;
   --bk-accent-contrast: #231a00;
+  /* The knob of a switch that is on: white, unless an accent is so light that white would not show on it. */
+  --bk-accent-knob: #ffffff;
+  /* The colour of a warning is amber in every accent: it says "careful", which no other colour of the interface says. The accent of the user never paints it. */
+  --bk-warning: #ffb300;
+  --bk-warning-text: #ffc640;
   --bk-danger: #ff7a7e;
   --bk-danger-contrast: #2a0507;
   --bk-success: #5ee0a0;
@@ -64,10 +74,18 @@
   --bk-accent: #ffb300;
   --bk-accent-text: #8a5a00;
   --bk-accent-contrast: #231a00;
+  --bk-accent-knob: #ffffff;
+  --bk-warning: #ffb300;
+  --bk-warning-text: #8a5a00;
   --bk-danger: #c4262e;
   --bk-danger-contrast: #ffffff;
-  --bk-success: #0f7a45;
+  --bk-success: #0d6e3f;
   --bk-focus: #6a3df0;
+  /* The bright stops of the gradient hold 1.8:1 (honey) and 2.3:1 (cyan) on a light surface, and the calculator's result and the headings that are written with it could not be read: the same hues, darkened until the whole run of the gradient holds 4.5:1 on the solid surface. */
+  --bk-brand-text-1: #946200;
+  --bk-brand-text-2: #c4262e;
+  --bk-brand-text-3: #6a3df0;
+  --bk-brand-text-4: #007382;
   --bk-shadow-1: 0 1px 2px rgba(20, 20, 40, 0.12), 0 4px 12px rgba(20, 20, 40, 0.08);
   --bk-shadow-2:
     0 2px 4px rgba(20, 20, 40, 0.1), 0 12px 28px rgba(20, 20, 40, 0.14),

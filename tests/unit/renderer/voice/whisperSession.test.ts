@@ -75,6 +75,82 @@ describe('WhisperRecognitionSession', () => {
     expect(await spoken.finish()).toBe('Thank you.');
   });
 
+  /** What a session gives back for the words that Whisper made of a capture with this much speech in it. */
+  async function heard(said: string, speech: number, answering: boolean): Promise<string> {
+    const session = new WhisperRecognitionSession(
+      vi.fn(() => Promise.resolve(result(said))),
+      handlers(),
+      () => speech,
+      { answering },
+    );
+    feedSeconds(session, 1);
+    return session.finish();
+  }
+
+  it('keeps what a question is answered with although noise is taken for it too: "okay", and "thank you" and "bye" for a question about what a message should say (c-cor 062026 F5, 081501 F1)', async () => {
+    for (const [said, speech] of [
+      // "okay" is kept whatever the speech was, as it was.
+      ['Okay.', 0.4],
+      ['ok', 0.4],
+      ['Okay.', 0.1],
+      ['Thank you.', 0.7],
+      ['Bye.', 0.4],
+      ['Thanks!', 0.4],
+      ['Thank you very much.', 1],
+      ['धन्यवाद।', 0.5],
+    ] as const) {
+      expect(await heard(said, speech, true), `${said} after ${speech} s`).toBe(said);
+    }
+  });
+
+  it('takes for noise what a question may be answered with when there was less speech than it takes to say it: a blip is not the words', async () => {
+    for (const [said, speech] of [
+      ['Thank you.', 0.3],
+      ['Thanks.', 0.1],
+      ['Bye.', 0.15],
+      ['Thank you very much.', 0.7],
+      ['धन्यवाद।', 0.1],
+    ] as const) {
+      expect(await heard(said, speech, true), `${said} after ${speech} s`).toBe('');
+    }
+  });
+
+  it('never takes for an answer what nobody answers with, after a short burst of sound: "you", the endings of videos, nothing, a mark of noise', async () => {
+    for (const said of [
+      'you',
+      'You.',
+      'Thanks for watching!',
+      'Thank you for watching.',
+      '.',
+      '',
+      '[Music]',
+      '(applause)',
+    ]) {
+      expect(await heard(said, 0.9, true), said).toBe('');
+    }
+    // After speech enough for an utterance they are what was said, as for a request.
+    expect(await heard('you', 1.5, true)).toBe('you');
+  });
+
+  it('filters a request as before: what a question is answered with is what noise is taken for, for a request, until 1.2 s of it was speech', async () => {
+    for (const said of ['Okay.', 'ok', 'Thank you.', 'Bye.', 'Thanks!', 'you']) {
+      expect(await heard(said, 0.9, false), said).toBe('');
+    }
+    expect(await heard('Thank you.', 1.19, false)).toBe('');
+    expect(await heard('Thank you.', 1.2, false)).toBe('Thank you.');
+  });
+
+  it('knows from the words and from how much of the capture was speech whether they are noise', () => {
+    // Whether the capture was speech is not known: it had speech enough.
+    expect(isPhantomTranscript('Thank you.', true)).toBe(false);
+    expect(isPhantomTranscript('Thank you.', true, 0.7)).toBe(false);
+    expect(isPhantomTranscript('Thank you.', true, 0.3)).toBe(true);
+    expect(isPhantomTranscript('you', true, 5)).toBe(true);
+    expect(isPhantomTranscript('Thank you.')).toBe(true);
+    expect(isPhantomTranscript('okay', true)).toBe(false);
+    expect(isPhantomTranscript('okay')).toBe(true);
+  });
+
   it('reports a recognition failure and returns nothing', async () => {
     const failing = handlers();
     const session = new WhisperRecognitionSession(

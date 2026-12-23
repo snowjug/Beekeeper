@@ -7,6 +7,7 @@ import type { WeatherErrorCode, WeatherService } from '@main/commands/types';
 import {
   createFakeLogger,
   createFakeServices,
+  loggedText,
   matchOf,
   parseContext,
   runContext,
@@ -185,6 +186,16 @@ describe('weather: follow-ups', () => {
     });
   });
 
+  it('keeps the calendar day of the previous answer for a follow-up that names none', () => {
+    const ctx = parseContext([
+      parisTurn({ context: { place: 'Paris, France', focusDay: 1, focusDate: '2027-01-16' } }),
+    ]);
+    expect(matchOf(weatherCommand, 'and in london', ctx)?.slots).toEqual(
+      general({ day: 1, place: 'london', date: '2027-01-16' }),
+    );
+    expect(matchOf(weatherCommand, 'what about saturday', ctx)?.slots).not.toHaveProperty('date');
+  });
+
   it('uses the default place when the previous answer was for it', () => {
     const ctx = parseContext([turn('weather', 'weather', { context: { focusDay: 0 } })]);
     expect(matchOf(weatherCommand, 'what about tomorrow', ctx)?.slots).toEqual(general({ day: 1 }));
@@ -283,13 +294,28 @@ describe('weather: answers', () => {
       'Weather in Paris, France: 18°C, partly cloudy (feels like 17°C)\nToday: partly cloudy, high 21°C, low 12°C, 10% chance of rain',
     );
     expect(result.speech).toBe("It's 18 degrees and partly cloudy in Paris. Today's high is 21.");
-    expect(result.context).toEqual({ focusDay: 0 });
+    expect(result.context).toEqual({ focusDay: 0, focusDate: sampleForecast().days[0]?.date });
+  });
+
+  it.each([
+    ['the day that was asked about, wherever it is in the forecast now', 1, 0, 0],
+    ['today, when the day that was asked about has passed', 2, -1, 0],
+    ['the day of the offset, when the date is beyond the forecast', 3, 99, 3],
+  ])('answers a follow-up that keeps a date about %s', async (_what, day, at, expected) => {
+    const days = sampleForecast().days;
+    const date = at === -1 ? '2000-01-01' : (days[at]?.date ?? '2999-01-01');
+    const { card } = await run(general({ day, date }));
+    expect(card.focusDay).toBe(expected);
   });
 
   it('remembers a named place and the day for follow-ups', async () => {
     const { forecast, result } = await run(general({ place: 'paris', day: 1 }));
     expect(forecast).toHaveBeenCalledWith({ place: 'paris', units: 'metric' });
-    expect(result.context).toEqual({ place: 'Paris, France', focusDay: 1 });
+    expect(result.context).toEqual({
+      place: 'Paris, France',
+      focusDay: 1,
+      focusDate: sampleForecast().days[1]?.date,
+    });
   });
 
   it('passes the unit system on and writes Fahrenheit', async () => {
@@ -409,6 +435,24 @@ describe('weather: answers', () => {
       expect(card).toMatchObject({ kind: 'status', tone: 'error', icon: 'wifi' });
       expect(result.speech).toBe("I couldn't reach the weather service. Check your connection.");
       expect(logger.warn).toHaveBeenCalled();
+    });
+
+    it('writes the kind and the code of the failure, and not its message, which can name the place that was asked for', async () => {
+      const services = createFakeServices();
+      services.weather = {
+        forecast: () =>
+          Promise.reject(new WeatherError('not-found', 'No place found for "Priya Divorce Court"')),
+      };
+      const logger = createFakeLogger();
+      await weatherCommand.run(
+        general({ place: 'priya divorce court' }),
+        runContext({ services, logger }),
+      );
+      expect(logger.warn).toHaveBeenCalledWith(
+        'Weather lookup failed:',
+        expect.stringMatching(/^WeatherError \(not-found\)(?: \||$)/),
+      );
+      expect(loggedText(logger)).not.toMatch(/Priya|divorce/i);
     });
 
     it('names the place it could not find', async () => {

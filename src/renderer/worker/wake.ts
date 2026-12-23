@@ -1,13 +1,30 @@
-/** The phrase the wake word listens for, plus the spelling the recognizer may produce. */
-export const WAKE_PHRASES = ['hey beekeeper', 'hey bee keeper'] as const;
+import {
+  DEFAULT_WAKE_PHRASE,
+  grammarFor,
+  normalizePhrase,
+  wakeAliasesOf,
+} from '@shared/wake/phrase';
 
-/** Vosk grammar: the wake phrase or "anything else" ([unk]); this keeps recognition tiny and cheap. */
-export const WAKE_GRAMMAR = JSON.stringify([...WAKE_PHRASES, '[unk]']);
+/** What the worker listens for: one phrase, the grammar made of it, and which listening that grammar belongs to. */
+export interface WakeGrammar {
+  /** Changes every time the worker stops, so a result that carries another number is one from before. */
+  version: number;
+  phrase: string;
+  aliases: readonly string[];
+  /** The Vosk grammar: the phrase, its aliases or "anything else" ([unk]); this keeps recognition tiny and cheap. */
+  json: string;
+}
 
-/** True when recognised text contains the wake phrase ("hey, bee keeper" counts too). */
-export function containsWakePhrase(text: string): boolean {
-  const squashed = text.toLowerCase().replace(/[^a-z]/g, '');
-  return squashed.includes('heybeekeeper');
+/**
+ * The grammar for the phrase the main process asked for (the first one it sent, the built-in one when it sent none).
+ * It is null for a phrase that may not wake Beekeeper, so that a phrase that was not checked is never listened for.
+ */
+export function buildGrammar(phrases: readonly string[], version: number): WakeGrammar | null {
+  const asked = phrases[0]?.trim() || DEFAULT_WAKE_PHRASE;
+  const checked = normalizePhrase(asked);
+  if (!checked.ok) return null;
+  const aliases = wakeAliasesOf(checked.phrase);
+  return { version, phrase: checked.phrase, aliases, json: grammarFor(checked.phrase, aliases) };
 }
 
 export interface GateOptions {

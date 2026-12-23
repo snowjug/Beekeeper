@@ -6,13 +6,17 @@ import { defineCommand } from '../types';
 import type { AnyCommandModule, CommandGroup } from '../types';
 
 interface SettingsAndHelpSlots {
-  action: 'settings' | 'help';
+  action: 'settings' | 'dashboard' | 'help';
 }
 
 /** Only the bare word: "open wifi settings" and "open the settings app" belong to other commands. */
 const SETTINGS_PATTERN =
   /^(?:(?:open|show|launch|go to|bring up|pull up)\s+)?(?:the\s+|my\s+)?(?:(?:beekeeper|assistant)\s+)?(?:settings|preferences)(?:\s+(?:window|panel|page))?$/;
 const SETTINGS_VOCABULARY = ['settings', 'preferences'];
+
+/** The dashboard: "open dashboard", "show my dashboard", "the Beekeeper dashboard" (UX-10). */
+const DASHBOARD_PATTERN =
+  /^(?:(?:open|show|launch|go to|bring up|pull up)\s+)?(?:the\s+|my\s+)?(?:(?:beekeeper|assistant)\s+)?dashboard$/;
 
 const HELP_PHRASES = [
   'help',
@@ -76,6 +80,8 @@ export function buildGallery(commands: readonly AnyCommandModule[]): GalleryCard
   return GROUP_ORDER.flatMap(([group, title]) => {
     const members = commands
       .filter((command) => command.group === group)
+      // A command that answers what another one showed has nothing to say that stands alone: it is not in the list.
+      .filter((command) => command.examples.length > 0)
       .sort((a, b) => a.number - b.number)
       .map((command) => ({
         title: command.title,
@@ -92,13 +98,16 @@ export const settingsAndHelpCommand = defineCommand<SettingsAndHelpSlots>({
   group: 'assistant',
   title: 'Settings & help',
   icon: 'help',
-  examples: ['Open settings', 'What can you do?', 'Help', 'Show commands'],
+  examples: ['Open settings', 'What can you do?', 'Open my dashboard', 'Help', 'Show commands'],
   // "open settings" must beat the generic open-app matcher.
   priority: 10,
 
   match(input) {
     if (SETTINGS_PATTERN.test(input.text)) {
       return { slots: { action: 'settings' }, score: 0.97 };
+    }
+    if (DASHBOARD_PATTERN.test(input.text)) {
+      return { slots: { action: 'dashboard' }, score: 0.97 };
     }
     const fixed = correctTokens(input.tokens, SETTINGS_VOCABULARY, (index) => index < 4);
     if (fixed.corrected && SETTINGS_PATTERN.test(fixed.tokens.join(' '))) {
@@ -119,6 +128,16 @@ export const settingsAndHelpCommand = defineCommand<SettingsAndHelpSlots>({
         title: 'Opening settings',
       });
       return { cards: [card], speech: 'Opening settings.', autoCloseMs: 1200 };
+    }
+
+    if (slots.action === 'dashboard') {
+      ctx.services.ui.openDashboard();
+      const card = statusCard(ctx, {
+        tone: 'neutral',
+        icon: 'app',
+        title: 'Opening your dashboard',
+      });
+      return { cards: [card], speech: 'Opening your dashboard.', autoCloseMs: 1200 };
     }
 
     const gallery: GalleryCard = {

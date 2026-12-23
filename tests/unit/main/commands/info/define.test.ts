@@ -136,6 +136,7 @@ describe('define: answers', () => {
     expect(output.speech).toBe(
       'serendipity, noun. A combination of events which have come together by chance.',
     );
+    expect(output.failed).toBeUndefined();
   });
 
   it('copes with entries without phonetics or a source', async () => {
@@ -175,6 +176,8 @@ describe('define: answers', () => {
       title: 'I couldn\'t find "blorptastic"',
     });
     expect(output.speech).toBe("I couldn't find a definition for blorptastic.");
+    // A word that was asked for and not given is a lookup that did not work, in a task as well as for the user.
+    expect(output.failed).toBe(true);
   });
 
   it('shows a friendly error when the dictionary cannot be reached', async () => {
@@ -184,6 +187,7 @@ describe('define: answers', () => {
     expect(output.speech).toBe(
       "I couldn't reach the dictionary. Check your connection and try again.",
     );
+    expect(output.failed).toBe(true);
     expect(logger.warn).toHaveBeenCalled();
   });
 });

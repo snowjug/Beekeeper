@@ -25,6 +25,7 @@ import {
 } from '@main/services/modelManager';
 import type { Logger } from '@shared/logger';
 import type { ModelManifest, ModelProgress } from '@shared/models';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 // Pass-through wrappers so individual tests can inject disk errors; real I/O otherwise.
 vi.mock('node:fs/promises', async (importOriginal) => {
@@ -1146,6 +1147,80 @@ function runScript(args: string[]): Promise<ScriptRun> {
     });
   });
 }
+
+describe('ModelManager: what it writes to the log', () => {
+  // The log stays on the disk: a failure is written as what kind it was (and the status that a server refused with),
+  // never as its words, which can hold a path with the name of the person.
+  const KNOWN_TEXT = ['Priya', 'quietly', 'tango'];
+  const absent = (written: string): void => {
+    for (const word of KNOWN_TEXT) expect(written).not.toContain(word);
+  };
+
+  it('writes the status that the sources refused with and that the download failed, as kinds', async () => {
+    const first = await startServer((_req, res) => sendStatus(res, 500));
+    const second = await startServer((_req, res) => sendStatus(res, 502));
+    const logger = createFakeLogger();
+    const { manager } = createManager(manifestFor([first.url, second.url]), {
+      maxAttempts: 1,
+      logger,
+    });
+
+    expect((await manager.ensure()).state).toBe('error');
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Speech model download attempt failed',
+      first.url,
+      expect.stringMatching(/^ModelError \(status 500, kind http\)(?: \||$)/),
+    );
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Speech model download attempt failed',
+      second.url,
+      expect.stringMatching(/^ModelError \(status 502, kind http\)(?: \||$)/),
+    );
+    expect(logger.error).toHaveBeenCalledWith(
+      'Speech model download failed',
+      expect.stringMatching(/^ModelError \(status 502, kind http\)(?: \||$)/),
+    );
+  });
+
+  it('writes that a folder was refused as a kind, and not the path that the failure and the screen name', async () => {
+    const secret = 'C:\\Users\\Priya\\AppData\\quietly\\tango.part';
+    const denied = Object.assign(new Error(`EACCES: permission denied, open '${secret}'`), {
+      code: 'EACCES',
+      path: secret,
+    });
+    vi.mocked(open).mockRejectedValueOnce(denied);
+    const server = await startServer((_req, res) => sendFull(res));
+    const logger = createFakeLogger();
+    const { manager } = createManager(manifestFor([server.url]), { logger });
+
+    const status = await manager.ensure();
+
+    expect(status.message).toBe(`Permission denied writing to ${secret}`);
+    expect(logger.error).toHaveBeenCalledWith(
+      'Speech model download failed',
+      expect.stringMatching(/^ModelError \(kind permission\)(?: \||$)/),
+    );
+    absent(loggedText(logger));
+  });
+
+  it('writes that a progress listener failed and what kind of failure it was, but not what it said', async () => {
+    const server = await startServer((_req, res) => sendFull(res));
+    const logger = createFakeLogger();
+    const { manager } = createManager(manifestFor([server.url]), { logger });
+    manager.onProgress(() => {
+      throw new RangeError('Priya quietly tango');
+    });
+
+    expect((await manager.ensure()).state).toBe('ready');
+
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Model progress listener failed',
+      expect.stringMatching(/^RangeError(?: \||$)/),
+    );
+    absent(loggedText(logger));
+  });
+});
 
 describe('scripts/fetch-model.mjs', () => {
   function writeManifest(manifest: ModelManifest): string[] {

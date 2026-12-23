@@ -78,7 +78,7 @@ describe('close-app run', () => {
     const harness = createHarness({ system: { closeApp } });
     const result = await runCommand(closeAppCommand, { query: 'notepad' }, harness);
 
-    expect(closeApp).toHaveBeenCalledWith('notepad');
+    expect(closeApp).toHaveBeenCalledWith('notepad', { signal: harness.ctx.signal });
     expect(result.cards[0]).toMatchObject({
       kind: 'status',
       tone: 'success',
@@ -133,8 +133,34 @@ describe('close-app run', () => {
     expect(result.cards[0]).toMatchObject({ kind: 'confirm', action: 'force-close', danger: true });
     expect(result.pin).toBe(true);
 
-    await request?.run();
-    expect(closeApp).toHaveBeenLastCalledWith('notepad', { force: true });
+    const stop = new AbortController();
+    await request?.run(stop.signal);
+    // The force close is the click of the user, which comes when the request is long over (and often replaced): it is not
+    // given the signal of that request, which would refuse it, but one of its own that the stop of the confirmation ends.
+    expect(closeApp).toHaveBeenLastCalledWith('notepad', { force: true, signal: stop.signal });
+  });
+
+  it('closes only what was checked when it is told what that was, politely and when the user forces it', async () => {
+    const closeApp = vi.fn((_query: string, options?: { force?: boolean }) =>
+      Promise.resolve<CloseAppResult>(
+        options?.force === true
+          ? { status: 'closed', processes: [process('notepad')] }
+          : { status: 'needs-force', processes: [process('notepad')] },
+      ),
+    );
+    const harness = createHarness({ system: { closeApp } });
+    const only = [{ pid: 100, name: 'notepad' }];
+    await runCommand(closeAppCommand, { query: 'notepad', only }, harness);
+    expect(closeApp).toHaveBeenCalledWith('notepad', { signal: harness.ctx.signal, only });
+
+    // What the user forces is what was checked: no other process is ended by it.
+    const stop = new AbortController();
+    await harness.confirmations[0]?.run(stop.signal);
+    expect(closeApp).toHaveBeenLastCalledWith('notepad', {
+      force: true,
+      only,
+      signal: stop.signal,
+    });
   });
 
   it('explains protected processes and other failures without throwing', async () => {

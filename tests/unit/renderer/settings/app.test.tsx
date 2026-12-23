@@ -3,6 +3,7 @@ import userEvent from '@testing-library/user-event';
 import { afterEach, describe, expect, it } from 'vitest';
 import { App } from '@renderer/settings/App';
 import { SettingsController } from '@renderer/settings/controller';
+import { SECTIONS } from '@renderer/settings/lib/nav';
 import { createSettingsStore } from '@renderer/settings/store';
 import {
   clearToasts,
@@ -43,7 +44,8 @@ describe('Settings window', () => {
     renderWithController(<App />, controller);
 
     expect(screen.getByRole('status', { name: 'Loading settings' })).toBeInTheDocument();
-    expect(screen.getAllByRole('tab')).toHaveLength(10);
+    // One tab for each page that the settings have (the pages are counted in nav.test.ts): a page that is added must not need this line changed.
+    expect(screen.getAllByRole('tab')).toHaveLength(SECTIONS.length);
     expect(screen.queryByRole('heading', { level: 1 })).toBeNull();
 
     open();
@@ -110,8 +112,10 @@ describe('Settings window', () => {
       ['Circle to Search', 'Circle to Search'],
       ['Capture Studio', 'Capture Studio'],
       ['Dictation', 'Dictation'],
-      ['AI', 'AI (optional Azure)'],
+      ['AI', 'AI (optional)'],
+      ['Memory', 'Memory'],
       ['Privacy', 'Privacy'],
+      ['Guardian', 'Guardian'],
       ['Updates', 'Updates'],
       ['About', 'About'],
       ['General', 'General'],
@@ -119,6 +123,54 @@ describe('Settings window', () => {
       await user.click(screen.getByRole('tab', { name: tab }));
       expect(await heading(title)).toBeInTheDocument();
     }
+    h.stop();
+  }, 20_000);
+
+  it('reaches the Memory page, and its switches, with the keyboard alone', async () => {
+    const user = userEvent.setup();
+    const h = await startController({
+      section: 'privacy',
+      handlers: {
+        'memory:view': () => ({
+          state: 'absent',
+          enabled: false,
+          private: false,
+          snapshot: '0'.repeat(32),
+          items: [],
+        }),
+      },
+    });
+    renderWithController(<App />, h.controller);
+    await heading('Privacy');
+
+    // The arrow keys walk the tabs one by one, whatever pages lie between the two.
+    const memory = screen.getByRole('tab', { name: 'Memory' });
+    screen.getByRole('tab', { name: 'Privacy' }).focus();
+    for (
+      let presses = 0;
+      presses < SECTIONS.length && document.activeElement !== memory;
+      presses += 1
+    ) {
+      await user.keyboard('{ArrowUp}');
+    }
+    expect(memory).toHaveFocus();
+    await user.keyboard('{Enter}');
+    expect(await heading('Memory')).toBeInTheDocument();
+    expect(screen.getByRole('tab', { name: 'Memory' })).toHaveAttribute('aria-selected', 'true');
+
+    await user.tab();
+    const remember = screen.getByRole('switch', {
+      name: 'Remember what I ask Beekeeper to remember',
+    });
+    expect(remember).toHaveFocus();
+    await user.keyboard(' ');
+    expect(h.inputsOf('settings:update')).toEqual([{ memory: { enabled: true } }]);
+    await waitFor(() => expect(remember).toHaveAttribute('aria-checked', 'true'));
+
+    await user.tab();
+    expect(
+      screen.getByRole('switch', { name: 'Use my memories when a task is planned in the cloud' }),
+    ).toHaveFocus();
     h.stop();
   }, 20_000);
 

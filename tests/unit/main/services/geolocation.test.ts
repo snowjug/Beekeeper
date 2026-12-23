@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { createGeolocationService } from '@main/services/geolocation';
 import { WeatherError } from '@main/commands/types';
-import { createFakeLogger } from '../commands/helpers';
+import { createFakeLogger, loggedText } from '../commands/helpers';
 
 const IPWHO = 'https://ipwho.is/';
 const GEOJS = 'https://get.geojs.io/v1/ip/geo.json';
@@ -198,6 +198,21 @@ describe('geolocation provider chain', () => {
     });
     await geolocation.locate();
     expect(JSON.stringify(logger.warn.mock.calls)).not.toMatch(/48\.85|2\.35/);
+  });
+
+  it('writes that a provider failed and what kind of failure it was, but not a piece of what it sent', async () => {
+    // The first characters of a body that is not JSON are in the message of the error that reading it gives.
+    const { geolocation, logger } = service({
+      [IPWHO]: () => new Response('x48.8566,2.3522 not json'),
+      [GEOJS]: () => json({}, 500),
+      [IPAPI]: () => json({}, 500),
+    });
+    expect(await code(geolocation.locate())).toBe('no-location');
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Geolocation: ipwho.is failed',
+      expect.stringMatching(/^HttpFailure \(status 200, reason json\)(?: \||$)/),
+    );
+    expect(loggedText(logger)).not.toMatch(/48\.85|2\.35/);
   });
 });
 

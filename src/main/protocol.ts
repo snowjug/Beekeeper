@@ -1,5 +1,6 @@
 import { pathToFileURL } from 'node:url';
 import { net, protocol } from 'electron';
+import { failureForLog } from '@shared/failure';
 import type { Logger } from '@shared/logger';
 import { APP_SCHEME } from '@shared/windows';
 import type { BinaryStore } from './capture/store';
@@ -82,7 +83,7 @@ export function registerAppProtocol(deps: AppProtocolDeps): void {
         }
       }
     } catch (error) {
-      logger.warn('app protocol request failed', url.pathname, error);
+      logger.warn('app protocol request failed', url.pathname, failureForLog(error));
       return plain(404, 'Not found');
     }
   });

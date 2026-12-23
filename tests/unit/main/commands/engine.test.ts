@@ -175,7 +175,12 @@ describe('createCommandEngine: choosing a command', () => {
     });
     const engine = createCommandEngine({ modules: [broken, fake('fine', 2)], logger });
     expect(engine.parse('x', parseContext())?.command.id).toBe('fine');
-    expect(logger.warn).toHaveBeenCalledWith('Command "broken" failed to match', expect.any(Error));
+    expect(logger.warn).toHaveBeenCalledWith(
+      'Command "broken" failed to match:',
+      expect.any(String),
+    );
+    // What the matcher threw said something: the log does not repeat it.
+    expect(JSON.stringify(logger.warn.mock.calls)).not.toContain('kaboom');
   });
 
   it('does not need a logger', () => {
@@ -329,7 +334,9 @@ describe('runIntent', () => {
     });
     expect(result.speech).toBe('Sorry, something went wrong. Please try again.');
     expect(JSON.stringify(result)).not.toMatch(/secret|stack|Error/);
-    expect(logger.error).toHaveBeenCalledWith('Command "weather" failed', expect.any(Error));
+    // The log says which command failed and what kind of failure it was, and not what the failure said.
+    expect(logger.error).toHaveBeenCalledWith('Command "weather" failed:', expect.any(String));
+    expect(JSON.stringify(logger.error.mock.calls)).not.toContain('secret stack detail');
   });
 
   it('returns an empty result when the run was already aborted', async () => {
@@ -351,6 +358,41 @@ describe('runIntent', () => {
       runContext({ signal: controller.signal }),
     );
     expect(result).toEqual({ cards: [] });
+  });
+
+  it('keeps what a command says of something that the stop could not undo, which is the one answer that is still wanted', async () => {
+    const controller = new AbortController();
+    const warning = {
+      cards: [
+        {
+          kind: 'status' as const,
+          id: 'card-1',
+          createdAt: NOW.getTime(),
+          tone: 'warning' as const,
+          icon: 'warning' as const,
+          title: 'A screenshot was left behind',
+        },
+      ],
+      failed: true,
+      keepWhenStopped: true,
+    };
+    const result = await runIntent(
+      intentFor(() => {
+        controller.abort();
+        return warning;
+      }),
+      runContext({ signal: controller.signal }),
+    );
+    expect(result).toEqual(warning);
+
+    // A command that is already stopped when it is asked to run still says nothing: it was never started.
+    const before = new AbortController();
+    before.abort();
+    const run = vi.fn(() => warning);
+    expect(await runIntent(intentFor(run), runContext({ signal: before.signal }))).toEqual({
+      cards: [],
+    });
+    expect(run).not.toHaveBeenCalled();
   });
 
   it('stays quiet about errors that happen after an abort', async () => {
@@ -407,6 +449,20 @@ describe('webSearchFallback', () => {
     ]);
     expect(result.speech).toBe('Searching the web for who painted the mona lisa');
     expect(result.autoCloseMs).toBe(3000);
+  });
+
+  it('never opens a search of the user’s own things on this PC, with a verb typed wrong either', async () => {
+    const services = createFakeServices();
+    for (const text of [
+      'Search my PC for the payroll file',
+      'serach my computer about taxes',
+      'search for payroll on my pc afterwards',
+      'look up payroll in my documents',
+    ]) {
+      const result = await webSearchFallback(text, runContext({ services }));
+      expect(result.cards[0]).toMatchObject({ title: 'That asks about your own PC' });
+    }
+    expect(services.ui.openExternal).not.toHaveBeenCalled();
   });
 
   it('encodes the query and tidies whitespace', async () => {

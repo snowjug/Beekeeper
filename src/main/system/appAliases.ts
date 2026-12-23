@@ -140,7 +140,8 @@ export const APP_ALIASES: readonly AppAlias[] = [
     display: 'Snipping Tool',
     phrases: ['snipping tool', 'snip', 'snipping', 'snip and sketch', 'screen snip'],
     names: ['snipping tool'],
-    processes: ['snippingtool'],
+    // Snip & Sketch of Windows 10 is ScreenSketch.exe (c-win 135249 F2).
+    processes: ['snippingtool', 'screensketch'],
   },
   {
     display: 'Control Panel',
@@ -217,6 +218,44 @@ export function matchAliases(variants: readonly string[]): AliasHit[] {
     if (best !== null) hits.push(best);
   }
   return hits;
+}
+
+/**
+ * The programs (names of files, without ".exe") of the app that a word is the name of in this table: "file explorer" and "files" are explorer, "word" is winword. Only the names that the table holds as they are count
+ * (a name that is near one of them is no name of an app). None when the word is the name of no app of the table, or of one that has no program in it. This is what the arranging of windows is given to find the windows
+ * of an app that a person named by the name that people know it by (`WindowArrangerDeps.knownPrograms`): the hive does not import the adapters.
+ */
+export function programsOfKnownApp(name: string): string[] {
+  const programs = new Set<string>();
+  for (const { alias, exact } of matchAliases(queryVariants(name))) {
+    if (!exact) continue;
+    for (const program of alias.processes ?? []) programs.add(program);
+  }
+  return [...programs];
+}
+
+/** The aliases whose apps show their windows as this program (the name of its file, without ".exe", in lower case). */
+export function aliasesRunningAs(program: string): AppAlias[] {
+  return APP_ALIASES.filter((alias) => alias.processes?.includes(program) === true);
+}
+
+/** What may follow the name of an app in a shortcut of the app itself: a version or the size of its build ("x64"). */
+const NAME_QUALIFIERS = /(?: (?:\d+|x64|x86|arm64|bit))+$/;
+
+/**
+ * Whether a name is a name of one of these apps itself, and not of something else that starts their programs: one of the
+ * names of the table, with no more than a version or a build after it, or a word in brackets that says which build it is
+ * ("Word 2016", "PowerShell 7 (x64)", "Outlook (classic)"). "Chrome Remote Desktop" and "Chrome Gmail" are other apps
+ * than Chrome.
+ */
+export function isNameOfApp(
+  app: { name: string; key: string },
+  aliases: readonly AppAlias[],
+): boolean {
+  const bare = normalizeAppName(app.name.replace(/\([^()]*\)\s*$/, ''))
+    .replace(/^microsoft office /, '')
+    .replace(NAME_QUALIFIERS, '');
+  return aliases.some((alias) => alias.names.includes(app.key) || alias.names.includes(bare));
 }
 
 function titleCase(text: string): string {
