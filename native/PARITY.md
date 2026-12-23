@@ -1,7 +1,7 @@
 # The Rust app: what it does so far
 
 The Electron app stays the one to install until every row here says **done**. The Rust app reads the Electron app's
-settings file and changes nothing in it.
+settings file and changes nothing in it; a change of the file takes effect within a second or two.
 
 | Step | Part                                            | State   |
 | ---- | ----------------------------------------------- | ------- |
@@ -61,6 +61,6 @@ For the wake word, download `libvosk` for the system from the [Vosk releases](ht
 ## Check it
 
 ```sh
-cd native && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace
+(cd native && cargo clippy --workspace --all-targets -- -D warnings && cargo test --workspace)
 node native/gen/generate.mjs   # after a change to channels, settings or looks in src/: the result must be committed
 ```

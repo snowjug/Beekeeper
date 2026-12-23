@@ -39,6 +39,16 @@ pub fn defaults() -> Value {
     DEFAULTS.clone()
 }
 
+/// What stands for a settings file that another program holds (`lockedSettings`): nothing that reaches out, changes or
+/// listens, until the file can be read.
+pub fn locked() -> Value {
+    static LOCKED: LazyLock<Value> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../generated/settings-locked.json"))
+            .expect("generated/settings-locked.json is written by gen/generate.mjs")
+    });
+    LOCKED.clone()
+}
+
 /// The schema of one field of one section.
 fn field(section: &str, key: &str) -> &'static Value {
     &SCHEMA["properties"][section]["properties"][key]

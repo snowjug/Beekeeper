@@ -207,8 +207,8 @@ spending limit is set for cloud models).
 
 The **Rust app** in `native/` (not in the installer yet) reads the settings file of the app and the speech model that it
 downloaded, and changes neither. With the wake word on and the microphone allowed, it listens on this PC for the phrase
-and keeps none of the sound. It writes no log file; of a failure that its window reports, it prints to its console only
-the listed kind, never a message.
+and keeps none of the sound; turning either off in Settings stops it within a second or two. It writes no log file; of a
+failure that its window reports, it prints to its console only the listed kind, never a message.
 
 ## What can use the network
 

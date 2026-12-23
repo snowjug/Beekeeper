@@ -7,6 +7,8 @@ use std::path::Path;
 use std::thread::sleep;
 use std::time::Duration;
 
+use serde_json::Value;
+
 #[derive(Debug, PartialEq, Eq)]
 pub enum Document {
     Missing,
@@ -35,6 +37,16 @@ pub fn read(path: &Path) -> Document {
             Err(_) => return Document::Unreadable,
         }
     }
+}
+
+/// The settings that the Electron app's settings file holds; None while the file is there and cannot be read.
+pub fn settings(path: &Path) -> Option<Value> {
+    let user = match read(path) {
+        Document::Unreadable => return None,
+        Document::Missing => None,
+        Document::Text(text) => serde_json::from_str::<Value>(&text).ok(),
+    };
+    Some(beekeeper_core::settings::read_stored(user.as_ref()))
 }
 
 pub fn write(path: &Path, text: &str) -> std::io::Result<()> {

@@ -1836,9 +1836,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
   connections, and no form.
 - It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
-  and writes nothing there.
-- It opens the microphone only while the wake word is on and the microphone is allowed; the sound stays in memory, is
-  heard on this PC, and is not kept.
+  and writes nothing there. It reads the settings again within a second of a change; while another program holds the
+  file, what was read before stands, and at start the locked settings (microphone off) stand for it.
+- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
+  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 
 ## Dependencies
 
