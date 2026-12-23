@@ -261,6 +261,57 @@ describe('the folder of the reports', () => {
     expect(reports.folder()).toBe(join(documents, 'Beekeeper', 'Reports'));
   });
 
+  // c-adv 235622 F1: a look that was begun before and answers after a newer one says nothing.
+  it.each<[string, string, 'remote' | 'synced']>([
+    ['a share', '\\\\server\\share', 'remote'],
+    ['OneDrive', 'D:\\OneDrive\\Documents', 'synced'],
+  ])(
+    'keeps what a newer look found of a link to %s when an older one answers',
+    async (_, to, what) => {
+      let older: (target: string) => void = () => undefined;
+      let looks = 0;
+      const reports = createReportStore({
+        documents: () => 'C:\\Users\\me\\Documents',
+        drives: { kindOf: () => Promise.resolve('local') },
+        readLink: (path) => {
+          if (path !== 'C:\\Users\\me\\Documents') {
+            return Promise.reject(Object.assign(new Error('not a link'), { code: 'EINVAL' }));
+          }
+          looks += 1;
+          return looks === 1 ? new Promise((resolve) => (older = resolve)) : Promise.resolve(to);
+        },
+      });
+      await new Promise(setImmediate);
+      await reports.look?.();
+      expect(reports[what]?.()).toBe(true);
+      older('D:\\Documents');
+      await new Promise(setImmediate);
+      expect(reports[what]?.()).toBe(true);
+    },
+  );
+
+  // c-adv 235622 F3: a stop ends a look wherever it is, and what a stopped look finds is not taken.
+  it('ends a stopped look while a link is read, and takes nothing that it reads', async () => {
+    let local = false;
+    let release: () => void = () => undefined;
+    const reports = createReportStore({
+      documents: () => 'C:\\Users\\me\\Documents',
+      drives: { kindOf: () => Promise.resolve(local ? 'local' : 'remote') },
+      readLink: () => new Promise((resolve) => (release = () => resolve('D:\\Documents'))),
+    });
+    await new Promise(setImmediate);
+    expect(reports.remote?.()).toBe(true);
+    local = true;
+    const stop = new AbortController();
+    const looking = reports.look?.(stop.signal);
+    await new Promise(setImmediate);
+    stop.abort();
+    await looking;
+    release();
+    await new Promise(setImmediate);
+    expect(reports.remote?.()).toBe(true);
+  });
+
   it('knows a mapped network drive by its kind', async () => {
     const asked: string[] = [];
     const reports = createReportStore({
