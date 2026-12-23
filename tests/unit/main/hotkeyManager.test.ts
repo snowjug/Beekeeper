@@ -31,7 +31,7 @@ vi.mock('electron', () => ({
   },
 }));
 
-const { HotkeyManager } = await import('@main/hotkeys');
+const { HotkeyManager, takenNotice } = await import('@main/hotkeys');
 
 const warn = vi.fn();
 const logger: Logger = { debug: vi.fn(), info: vi.fn(), warn, error: vi.fn() };
@@ -99,6 +99,34 @@ describe('HotkeyManager', () => {
       error: 'Already in use by another application',
     });
     expect(warn).toHaveBeenCalled();
+  });
+
+  it('tells which shortcut another program has, and opens the settings on a click', () => {
+    const open = vi.fn();
+    const { manager } = setup();
+    expect(takenNotice(manager.registerAll(), open)).toBeNull();
+    manager.dispose();
+
+    shortcuts.taken.add('Control+Shift+Space');
+    const notice = takenNotice(setup().manager.registerAll(), open);
+    expect(notice).toMatchObject({
+      body: 'Another app uses Ctrl+Shift+Space. Click to change.',
+      kind: 'essential',
+    });
+    notice?.onClick?.();
+    expect(open).toHaveBeenCalledTimes(1);
+  });
+
+  it('tells after sleep only of a shortcut that was had before it', () => {
+    shortcuts.taken.add('Alt+Shift+C');
+    const { manager } = setup();
+    const before = manager.registerAll();
+    expect(takenNotice(manager.refresh(), vi.fn(), before)).toBeNull();
+
+    shortcuts.taken.add('Control+Shift+Space');
+    expect(takenNotice(manager.refresh(), vi.fn(), before)?.body).toBe(
+      'Another app uses Ctrl+Shift+Space. Click to change.',
+    );
   });
 
   it('survives Electron throwing while it registers', () => {

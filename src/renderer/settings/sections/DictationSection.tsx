@@ -39,26 +39,10 @@ function formatSeconds(seconds: number): string {
 }
 
 const STEPS: readonly FeatureItem[] = [
-  {
-    icon: 'edit',
-    title: 'Click where the text should go',
-    text: 'Any text box in any app: a document, a chat, a web page.',
-  },
-  {
-    icon: 'mic',
-    title: 'Press the shortcut and talk',
-    text: 'A small bar shows that Beekeeper is listening.',
-  },
-  {
-    icon: 'check',
-    title: 'Pause when you are done',
-    text: 'After the silence set above Beekeeper stops listening and enters what you said.',
-  },
-  {
-    icon: 'sparkle',
-    title: 'Say the punctuation',
-    text: 'Say “comma”, “full stop” or “new line” and Beekeeper types the symbol. Hindi words work too.',
-  },
+  { icon: 'edit', title: 'Click where the text should go' },
+  { icon: 'mic', title: 'Press the shortcut and talk' },
+  { icon: 'check', title: 'Pause when you are done' },
+  { icon: 'sparkle', title: 'Say “comma” or “new line”' },
 ];
 
 export function DictationSection() {
@@ -75,7 +59,7 @@ export function DictationSection() {
       <SettingsGroup title="Dictation anywhere">
         <ToggleRow
           label="Dictation"
-          description="Press the shortcut in any app, speak, and Beekeeper types what you said. Turn it off to free the shortcut."
+          description="Speak, and it types into any app."
           checked={dictation.enabled}
           onChange={(on) => setDictation('enabled', on)}
           below={
@@ -91,10 +75,7 @@ export function DictationSection() {
             ) : undefined
           }
         />
-        <SettingRow
-          label="Language"
-          description="Same as Voice follows the language you chose under Voice. Pick one here to dictate in another language."
-        >
+        <SettingRow label="Language">
           <SelectField
             label="Dictation language"
             value={dictation.language}
@@ -106,7 +87,7 @@ export function DictationSection() {
         </SettingRow>
         <SettingRow
           label="How the text is entered"
-          description="Typing works in every app. Paste is faster for long text, but it uses the clipboard."
+          description="Paste is faster; uses the clipboard."
         >
           <SelectField
             label="How the text is entered"
@@ -117,10 +98,7 @@ export function DictationSection() {
             }}
           />
         </SettingRow>
-        <SettingRow
-          label="Stop after silence"
-          description="How long you can pause before dictation stops and enters your words."
-        >
+        <SettingRow label="Stop after silence">
           <SliderField
             label="Stop after silence"
             value={dictation.silenceSeconds}
@@ -133,17 +111,14 @@ export function DictationSection() {
         </SettingRow>
         <ToggleRow
           label="Spoken punctuation"
-          description="Turns “comma”, “full stop” and “new line” (and the Hindi words) into the symbols."
+          description="“Comma” becomes a comma."
           checked={dictation.spokenPunctuation}
           onChange={(on) => setDictation('spokenPunctuation', on)}
         />
       </SettingsGroup>
 
       <SettingsGroup title="Shortcut">
-        <SettingRow
-          label="Start dictating"
-          description="Press it from any app, then start talking."
-        >
+        <SettingRow label="Start dictating">
           <div className="flex items-center gap-3">
             <KeyCombo accelerator={view.hotkeys.dictation} />
             <LinkButton icon="chevron-right" onClick={() => controller.navigate('hotkeys')}>

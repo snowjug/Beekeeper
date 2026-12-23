@@ -24,7 +24,7 @@ export function MicrophoneGroup() {
   if (!voice.microphoneAllowed) {
     notices.push(
       <InlineNotice key="off" tone="warning">
-        The microphone is off in Settings &gt; Guardian, so Beekeeper does not open it.
+        The microphone is off in Settings &gt; Guardian.
       </InlineNotice>,
     );
   }
@@ -34,7 +34,7 @@ export function MicrophoneGroup() {
         key="names"
         action={
           <Button size="sm" disabled={mics.requesting} onClick={() => void mics.requestNames()}>
-            Allow microphone to show device names
+            Show device names
           </Button>
         }
       >
@@ -83,7 +83,6 @@ export function MicrophoneGroup() {
     <SettingsGroup title="Microphone">
       <SettingRow
         label="Microphone"
-        description="Beekeeper listens to this device when you talk to it."
         below={notices.length > 0 ? <div className="space-y-2.5">{notices}</div> : undefined}
       >
         <SelectField

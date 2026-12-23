@@ -31,6 +31,21 @@ interface Extra {
   pending: Pending | null;
 }
 
+/**
+ * A see-through window that shows only what its page paints. Windows 11 would otherwise draw a
+ * shadow (thick frame), rounded corners and the user's accent colour as a border round it, which
+ * shows as a box.
+ */
+const SEE_THROUGH: BrowserWindowConstructorOptions = {
+  frame: false,
+  transparent: true,
+  backgroundColor: '#00000000',
+  hasShadow: false,
+  thickFrame: false,
+  roundedCorners: false,
+  accentColor: false,
+};
+
 /** What Electron says when the process of a page is gone: the log is given one of these, never a word that was made up. */
 const RENDERER_GONE_REASONS = [
   'clean-exit',
@@ -278,18 +293,15 @@ export class WindowManager {
       case 'assistant':
         return {
           ...common,
+          ...SEE_THROUGH,
           width: 784,
           height: 600,
-          frame: false,
-          transparent: true,
-          backgroundColor: '#00000000',
           resizable: false,
           minimizable: false,
           maximizable: false,
           fullscreenable: false,
           skipTaskbar: true,
           alwaysOnTop: true,
-          hasShadow: false,
         };
       case 'circle':
         return {
@@ -309,9 +321,7 @@ export class WindowManager {
       case 'edgeGlow':
         return {
           ...common,
-          frame: false,
-          transparent: true,
-          backgroundColor: '#00000000',
+          ...SEE_THROUGH,
           resizable: false,
           movable: false,
           minimizable: false,
@@ -320,7 +330,6 @@ export class WindowManager {
           focusable: false,
           skipTaskbar: true,
           alwaysOnTop: true,
-          hasShadow: false,
         };
       case 'settings':
         return {
@@ -384,12 +393,10 @@ export class WindowManager {
         // A small pill that never takes the keyboard focus away from the app being dictated into.
         return {
           ...common,
+          ...SEE_THROUGH,
           title: 'Beekeeper Dictation',
           width: 360,
           height: 84,
-          frame: false,
-          transparent: true,
-          backgroundColor: '#00000000',
           resizable: false,
           movable: false,
           minimizable: false,
@@ -398,7 +405,6 @@ export class WindowManager {
           focusable: false,
           skipTaskbar: true,
           alwaysOnTop: true,
-          hasShadow: false,
           // The microphone is read here while the window is not in front.
           webPreferences: { ...common.webPreferences, backgroundThrottling: false },
         };

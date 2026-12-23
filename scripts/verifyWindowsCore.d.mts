@@ -68,6 +68,8 @@ export interface RowSummary {
 /** The rows in the order of the checklist, then the rows of the harness, then the unknown ones. */
 export type Summary = RowSummary[];
 
+export const NO_REASON: string;
+
 export const PSEUDO_ROWS: readonly DocRow[];
 
 /** The rows of the manual checklist, in order, from its headings `### XX-NN: Title` and `#### XX-NN: Title`. */

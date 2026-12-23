@@ -143,13 +143,15 @@ function latticePath(cx, cy, cellApothem, reach) {
 
 /**
  * The bee mascot in its own coordinate space: origin on the thorax, facing right, about 250 units
- * long. `detail` trades fidelity for legibility: 'full' for 128 px and up, 'mid' for 48 / 64 px and
- * 'min' for 20 - 32 px. Colours follow the brand palette: honey body, deep violet stripes, glassy
- * cyan-to-violet wings and sound waves in cyan, violet and coral.
+ * long. `detail` trades fidelity for legibility: 'full' for 128 px and up, 'mid' for 40 - 96 px,
+ * 'min' for 24 / 32 px and 'tiny' for 16 / 20 px (no waves or antennae, bolder shapes). Colours
+ * follow the brand palette: honey body, deep violet stripes, glassy cyan-to-violet wings and sound
+ * waves in cyan, violet and coral.
  */
 function beeArt(idp, detail = 'full', options = {}) {
   const full = detail === 'full';
-  const min = detail === 'min';
+  const tiny = detail === 'tiny';
+  const min = detail === 'min' || tiny;
   const ink = '#2A1650';
   const head = { x: 68, y: -4 };
   const arc = (radius, from, to) => {
@@ -158,27 +160,32 @@ function beeArt(idp, detail = 'full', options = {}) {
     return `M${point(from)}A${radius} ${radius} 0 0 1 ${point(to)}`;
   };
   const waveOpacity = options.waveOpacity ?? [1, 0.92, 0.82];
-  const waves =
-    options.waves === false
-      ? ''
-      : (min ? [60, 92] : [56, 82, 108])
-          .map(
-            (radius, i) =>
-              `<path d="${arc(radius, -40, 40)}" fill="none" stroke="${['#5FE3F0', '#A98BFF', '#FF8F92'][i]}" stroke-width="${min ? 15 : 11}" stroke-linecap="round" opacity="${waveOpacity[i] ?? 1}"/>`,
-          )
-          .join('\n      ');
+  const waveColors = options.waveColors ?? ['#5FE3F0', '#A98BFF', '#FF8F92'];
+  const waveRadii = tiny ? [60, 100] : min ? [60, 92] : [56, 82, 108];
+  const waves = !(options.waves ?? !tiny)
+    ? ''
+    : waveRadii
+        .map(
+          (radius, i) =>
+            `<path d="${arc(radius, -40, 40)}" fill="none" stroke="${waveColors[i]}" stroke-width="${tiny ? 24 : min ? 15 : 11}" stroke-linecap="round" opacity="${waveOpacity[i] ?? 1}"/>`,
+        )
+        .join('\n      ');
 
   const wing = (cx, cy, rx, ry, angle) =>
     `<ellipse cx="${cx}" cy="${cy}" rx="${rx}" ry="${ry}" transform="rotate(${angle} ${cx} ${cy})" fill="url(#${idp}-bee-wing)" stroke="#fff" stroke-opacity="${full ? 0.6 : 0.5}" stroke-width="${full ? 2.4 : 3}"/>`;
-  const wings = min
-    ? wing(8, -66, 30, 60, -16)
-    : `${wing(-32, -56, 23, 54, -52)}\n      ${wing(8, -66, 29, 62, -14)}`;
+  const wings = tiny
+    ? wing(0, -64, 40, 62, -20)
+    : min
+      ? wing(8, -66, 30, 60, -16)
+      : `${wing(-32, -56, 23, 54, -52)}\n      ${wing(8, -66, 29, 62, -14)}`;
 
   const stripe = (x, width) =>
     `<path d="M${x} -52Q${x + 10} 8 ${x} 68L${x + width} 68Q${x + width + 10} 8 ${x + width} -52Z" fill="${ink}"/>`;
-  const stripes = min
-    ? `${stripe(-96, 20)}${stripe(-60, 20)}`
-    : `${stripe(-100, 15)}${stripe(-74, 17)}${stripe(-45, 15)}`;
+  const stripes = tiny
+    ? `${stripe(-102, 26)}${stripe(-52, 26)}`
+    : min
+      ? `${stripe(-96, 20)}${stripe(-60, 20)}`
+      : `${stripe(-100, 15)}${stripe(-74, 17)}${stripe(-45, 15)}`;
 
   const antennae = min
     ? ''
@@ -307,71 +314,10 @@ function fullIconSvg(size) {
 }
 
 /* ------------------------------------------------------------------------------------------ */
-/* 16 px pixel-grid helpers: hand-snapped hexagon with 1 px strokes and 2:1 diagonals          */
+/* Compact app icon (16 - 64 px): the same hexagon and bee, simplified, with a thicker rim     */
 /* ------------------------------------------------------------------------------------------ */
 
-/** Hexagon outline, one string per pixel row: 1 px stroke with 2:1 diagonals. */
-const PIXEL_HEX_OUTLINE = [
-  '.......##.......',
-  '.....##..##.....',
-  '...##......##...',
-  '.##..........##.',
-  ...Array.from({ length: 8 }, () => '.#............#.'),
-  '.##..........##.',
-  '...##......##...',
-  '.....##..##.....',
-  '.......##.......',
-];
-
-/** Pixel set of the outline, or of the whole filled silhouette when `fill` is set. */
-function hexPixels(fill = false) {
-  const pixels = new Set();
-  PIXEL_HEX_OUTLINE.forEach((row, y) => {
-    const first = row.indexOf('#');
-    const last = row.lastIndexOf('#');
-    for (let x = first; x <= last; x++) {
-      if (fill || row[x] === '#') pixels.add(`${x},${y}`);
-    }
-  });
-  return pixels;
-}
-
-/** Pixels whose centres lie within `radius` of (cx, cy). */
-function discPixels(cx, cy, radius, size) {
-  const pixels = new Set();
-  for (let y = 0; y < size; y++) {
-    for (let x = 0; x < size; x++) {
-      if (Math.hypot(x + 0.5 - cx, y + 0.5 - cy) <= radius) pixels.add(`${x},${y}`);
-    }
-  }
-  return pixels;
-}
-
-/** Path of unit squares for a pixel set (horizontal runs merged). */
-function pixelsPath(pixels) {
-  const rows = new Map();
-  for (const key of pixels) {
-    const [x, y] = key.split(',').map(Number);
-    rows.set(y, [...(rows.get(y) ?? []), x]);
-  }
-  let d = '';
-  for (const y of [...rows.keys()].sort((a, b) => a - b)) {
-    const xs = rows.get(y).sort((a, b) => a - b);
-    let from = xs[0];
-    xs.forEach((x, i) => {
-      if (xs[i + 1] === x + 1) return;
-      d += `M${from} ${y}h${x + 1 - from}v1h${from - x - 1}Z`;
-      from = xs[i + 1];
-    });
-  }
-  return d;
-}
-
-/* ------------------------------------------------------------------------------------------ */
-/* Compact app icon (16 - 64 px): simplified, thicker rim, designed on the pixel grid          */
-/* ------------------------------------------------------------------------------------------ */
-
-/** Where the bee (local 'min' / 'mid' space, see beeArt) sits so its bounding box is centred. */
+/** Where the bee (local space, see beeArt) sits so its bounding box is centred. */
 function beePlacement(c, k, local) {
   const angle = (-15 * Math.PI) / 180;
   const x = k * local.x;
@@ -383,50 +329,27 @@ function beePlacement(c, k, local) {
   return `translate(${n(c - rotated[0])} ${n(c - rotated[1])}) rotate(-15) scale(${n(k)})`;
 }
 
-/** Hand-placed 16 px bee: pixel groups per colour, facing right. `x`/`y` offset the whole bee. */
-function pixelBee({ wing, body, ink, eye }, { x = 0, y = 0, waves = [] } = {}) {
-  const rects = (cells) => cells.map(([cx, cy]) => `M${cx + x} ${cy + y}h1v1h-1z`).join('');
-  const wingCells = [
-    [5, 3],
-    [6, 3],
-    [4, 4],
-    [5, 4],
-    [6, 4],
-    [7, 4],
-  ];
-  const bodyCells = [];
-  for (const [row, from, to] of [
-    [5, 4, 9],
-    [6, 3, 11],
-    [7, 3, 11],
-    [8, 4, 10],
-  ]) {
-    for (let col = from; col <= to; col++) bodyCells.push([col, row]);
-  }
-  const stripeCells = [4, 6].flatMap((col) => [5, 6, 7, 8].map((row) => [col, row]));
-  const waveCells = waves.flatMap((height, i) => {
-    const col = 12 + i;
-    const top = 6 - Math.floor(height / 2);
-    return Array.from({ length: height }, (_, step) => [col, top + step]);
-  });
-  const wavePath = rects(waveCells);
-  return `<path d="${rects(wingCells)}" fill="${wing}" shape-rendering="crispEdges"/>
-  <path d="${rects(bodyCells)}" fill="${body}" shape-rendering="crispEdges"/>
-  <path d="${rects(stripeCells.filter(([col, row]) => bodyCells.some(([bx, by]) => bx === col && by === row)))}" fill="${ink}" shape-rendering="crispEdges"/>
-  <path d="${rects([[10, 6]])}" fill="${eye}" shape-rendering="crispEdges"/>
-  ${wavePath ? `<path d="${wavePath}" fill="${wing}" shape-rendering="crispEdges"/>` : ''}`;
-}
-
+/**
+ * Windows asks for 16 - 48 px (title bars, lists, Start, the taskbar; 20 / 30 / 36 / 40 px at
+ * 125 - 175 % scaling) and stretches another size when one is missing. The apothems keep the
+ * upright sides of the hexagon on whole pixels.
+ */
 const COMPACT_ICON = {
-  16: { pixel: true },
-  24: { apothem: 10, corner: 2.2, rim: 2, detail: 'min', fill: 0.9 },
-  32: { apothem: 14, corner: 3, rim: 3, detail: 'min', fill: 0.9 },
+  16: { apothem: 7, squash: 0.98, corner: 1.4, rim: 1, detail: 'tiny', fill: 1 },
+  20: { apothem: 9, squash: 0.97, corner: 1.9, rim: 1.25, detail: 'tiny', fill: 0.97 },
+  24: { apothem: 11, squash: 0.96, corner: 2.3, rim: 1.5, detail: 'tiny', fill: 0.96 },
+  30: { apothem: 13, corner: 2.8, rim: 2, detail: 'tiny', fill: 0.95 },
+  32: { apothem: 14, corner: 3, rim: 2, detail: 'tiny', fill: 0.94 },
+  36: { apothem: 16, corner: 3.4, rim: 2.5, detail: 'min', fill: 0.93 },
+  40: { apothem: 17, corner: 3.8, rim: 2.5, detail: 'mid', fill: 0.92 },
   48: { apothem: 20, corner: 4.5, rim: 3, detail: 'mid', fill: 0.9 },
   64: { apothem: 26, corner: 6, rim: 4, detail: 'mid', fill: 0.92 },
 };
 
-/** Local-space bounding box centres of the bee at each detail level (wave arcs included). */
+/** Local-space bounding box centres and widths of the bee at each detail level. */
 const BEE_LOCAL = {
+  tiny: { x: -11.5, y: -28.5, width: 225 },
+  tinyWaves: { x: 28, y: -18, width: 307 },
   min: { x: 13.75, y: -36, width: 308 },
   mid: { x: 16, y: -38, width: 330 },
 };
@@ -434,23 +357,13 @@ const BEE_LOCAL = {
 function compactIconSvg(size) {
   const m = COMPACT_ICON[size];
   const c = size / 2;
-  const outer = m.pixel ? pixelsPath(hexPixels(true)) : roundedHexPath(c, c, m.apothem, m.corner);
-  const rim = m.pixel
-    ? pixelsPath(hexPixels())
-    : `${outer} ${roundedHexPath(c, c, m.apothem - m.rim, Math.max(m.corner - m.rim, 0.5))}`;
-  const crisp = m.pixel ? ' shape-rendering="crispEdges"' : '';
+  const squash = m.squash ?? 1;
+  const outer = roundedHexPath(c, c, m.apothem, m.corner, squash);
+  const rim = `${outer} ${roundedHexPath(c, c, m.apothem - m.rim, Math.max(m.corner - m.rim, 0.5), squash)}`;
 
-  let art;
-  let artDefs = '';
-  if (m.pixel) {
-    art = pixelBee({ wing: '#7FEAF6', body: '#FFB300', ink: '#2A1650', eye: '#FFFFFF' }, { y: 2 });
-  } else {
-    const bee = beeArt('bk', m.detail);
-    const local = BEE_LOCAL[m.detail];
-    const k = (2 * (m.apothem - m.rim) * m.fill) / local.width;
-    artDefs = bee.defs;
-    art = `<g transform="${beePlacement(c, k, local)}">${bee.body}</g>`;
-  }
+  const bee = beeArt('bk', m.detail);
+  const local = BEE_LOCAL[m.detail];
+  const k = (2 * (m.apothem - m.rim) * m.fill) / local.width;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}">
   <defs>
     <linearGradient id="bk-fill" x1="0" y1="0" x2="0" y2="${size}" gradientUnits="userSpaceOnUse">
@@ -461,11 +374,11 @@ function compactIconSvg(size) {
       <stop offset="0" stop-color="#FFC933"/>
       <stop offset="1" stop-color="#FFA000"/>
     </linearGradient>
-    ${artDefs}
+    ${bee.defs}
   </defs>
-  <path d="${outer}" fill="url(#bk-fill)"${crisp}/>
-  ${art}
-  <path d="${rim}" fill="url(#bk-rim)"${m.pixel ? crisp : ' fill-rule="evenodd"'}/>
+  <path d="${outer}" fill="url(#bk-fill)"/>
+  <g transform="${beePlacement(c, k, local)}">${bee.body}</g>
+  <path d="${rim}" fill="url(#bk-rim)" fill-rule="evenodd"/>
 </svg>
 `;
 }
@@ -486,20 +399,23 @@ const TRAY_THEMES = {
 };
 
 /**
- * Per-size metrics, all in pixels of the target canvas. 16 px is drawn pixel by pixel; the others
- * are vector shapes: the hexagon outline plus the bee scaled to `fill` of the free interior.
+ * Per-size metrics, all in pixels of the target canvas: the hexagon outline plus the bee scaled to
+ * `fill` of the free interior.
  */
 const TRAY = {
   16: {
-    pixel: true,
-    badge: { x: 13, y: 13, r: 2, knock: 4 },
+    apothem: 6.5,
+    corner: 1.3,
+    stroke: 1,
+    fill: 1,
+    badge: { x: 13, y: 13, r: 2.5, knock: 3.6 },
   },
   20: {
     apothem: 8.5,
     squash: 0.95,
     corner: 1.8,
     stroke: 1,
-    fill: 0.86,
+    fill: 0.92,
     badge: { x: 16, y: 16, r: 2.5, knock: 3.7 },
   },
   24: {
@@ -507,14 +423,14 @@ const TRAY = {
     squash: 0.955,
     corner: 2.2,
     stroke: 1.5,
-    fill: 0.86,
+    fill: 0.9,
     badge: { x: 19, y: 19, r: 3, knock: 4.4 },
   },
   32: {
     apothem: 13,
     corner: 2.2,
     stroke: 2,
-    fill: 0.88,
+    fill: 0.9,
     badge: { x: 26, y: 26, r: 4, knock: 5.8 },
   },
 };
@@ -527,14 +443,6 @@ function waveLevels(frame) {
   });
 }
 
-/** Heights (in pixels) of the two wave columns of the 16 px listening frames. */
-function pixelWaveHeights(frame) {
-  return [0, 1].map((i) => {
-    const wave = 0.5 + 0.5 * Math.sin((2 * Math.PI * frame) / 8 - i * 1.4);
-    return 2 + Math.round(wave * 4);
-  });
-}
-
 function trayGlyphSvg(px, { theme, state, frame = 0 }) {
   const m = TRAY[px];
   const t = TRAY_THEMES[theme];
@@ -543,45 +451,26 @@ function trayGlyphSvg(px, { theme, state, frame = 0 }) {
   const listening = state === 'listening';
   const b = m.badge;
 
-  let art;
-  let artDefs = '';
-  if (m.pixel) {
-    art = pixelBee(
-      { wing: t.dots.cyan, body: t.dots.honey, ink: '#2A1650', eye: '#FFFFFF' },
-      { y: 2, waves: listening ? pixelWaveHeights(frame) : [] },
-    );
-  } else {
-    const bee = beeArt('bk', 'min', {
-      waves: listening,
-      waveOpacity: listening ? waveLevels(frame) : undefined,
-    });
-    const local = BEE_LOCAL.min;
-    const k = (2 * (m.apothem - m.stroke) * m.fill) / local.width;
-    artDefs = bee.defs;
-    art = `<g transform="${beePlacement(c, k, local)}">${bee.body}</g>`;
-  }
+  const bee = beeArt('bk', 'tiny', {
+    waves: listening,
+    waveOpacity: listening ? waveLevels(frame) : undefined,
+    waveColors: [t.dots.cyan, t.dots.violet, t.dots.coral],
+  });
+  const local = listening ? BEE_LOCAL.tinyWaves : BEE_LOCAL.tiny;
+  const k = (2 * (m.apothem - m.stroke) * m.fill) / local.width;
+  const art = `<g transform="${beePlacement(c, k, local)}">${bee.body}</g>`;
 
-  let outline;
-  let defs = artDefs;
+  const outline = `<path d="${roundedHexPath(c, c, m.apothem, m.corner, m.squash)}" fill="none" stroke="${t.outline}" stroke-width="${n(m.stroke)}" stroke-linejoin="round"/>`;
+  let defs = bee.defs;
   let badge = '';
   let mask = '';
-  if (m.pixel) {
-    const pixels = hexPixels();
-    if (armed) {
-      for (const key of discPixels(b.x, b.y, b.knock, px)) pixels.delete(key);
-      badge = `<path d="${pixelsPath(discPixels(b.x, b.y, b.r, px))}" fill="${t.dots.coral}" shape-rendering="crispEdges"/>`;
-    }
-    outline = `<path d="${pixelsPath(pixels)}" fill="${t.outline}" shape-rendering="crispEdges"/>`;
-  } else {
-    outline = `<path d="${roundedHexPath(c, c, m.apothem, m.corner, m.squash)}" fill="none" stroke="${t.outline}" stroke-width="${n(m.stroke)}" stroke-linejoin="round"/>`;
-    if (armed) {
-      defs += `<mask id="bk-ko" maskUnits="userSpaceOnUse" x="0" y="0" width="${px}" height="${px}">
+  if (armed) {
+    defs += `<mask id="bk-ko" maskUnits="userSpaceOnUse" x="0" y="0" width="${px}" height="${px}">
       <rect width="${px}" height="${px}" fill="#fff"/>
       <circle cx="${n(b.x)}" cy="${n(b.y)}" r="${n(b.knock)}" fill="#000"/>
     </mask>`;
-      mask = ' mask="url(#bk-ko)"';
-      badge = `<circle cx="${n(b.x)}" cy="${n(b.y)}" r="${n(b.r)}" fill="${t.dots.coral}"/>`;
-    }
+    mask = ' mask="url(#bk-ko)"';
+    badge = `<circle cx="${n(b.x)}" cy="${n(b.y)}" r="${n(b.r)}" fill="${t.dots.coral}"/>`;
   }
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${px}" height="${px}" viewBox="0 0 ${px} ${px}">
   <defs>${defs}</defs>
@@ -777,55 +666,43 @@ function bannerSvg() {
 `;
 }
 
+/** NSIS draws this on the finish page and in the uninstaller: the logo alone, no text to translate. */
 function sidebarSvg() {
   const width = 164;
   const height = 314;
   const art = appIconArt('bk');
   const backdropArt = backdrop('sb', width, height, {
     glows: [
-      { x: 82, y: 110, r: 150, color: '#FFB300', opacity: 0.26 },
+      { x: 82, y: 140, r: 150, color: '#FFB300', opacity: 0.26 },
       { x: 164, y: 300, r: 200, color: '#7C4DFF', opacity: 0.3 },
       { x: 0, y: 314, r: 150, color: '#00BCD4', opacity: 0.12 },
     ],
     cell: 20,
     focus: { x: 82, y: 314, r: 220, opacity: 0.1 },
   });
-  const iconSize = 124;
+  const iconSize = 136;
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
   <defs>
     ${backdropArt.defs}
     ${art.defs}
   </defs>
   ${backdropArt.body}
-  <g transform="translate(${n((width - iconSize) / 2)} 62) scale(${n(iconSize / 512)})">${art.body}</g>
-  <text x="82" y="236" text-anchor="middle" font-family="${FONT_DISPLAY}" font-size="26" font-weight="600" letter-spacing="-.4" fill="#fff">${WORDMARK}</text>
-  <text x="82" y="260" text-anchor="middle" font-family="${FONT_TEXT}" font-size="11" fill="#BDB6DA">Voice-first desktop</text>
-  <text x="82" y="275" text-anchor="middle" font-family="${FONT_TEXT}" font-size="11" fill="#BDB6DA">assistant for Windows</text>
+  <g transform="translate(${n((width - iconSize) / 2)} 72) scale(${n(iconSize / 512)})">${art.body}</g>
 </svg>
 `;
 }
 
+/**
+ * The assisted installer puts this at the right end of a white header strip (MUI_HEADERIMAGE_RIGHT),
+ * so it is the icon on white: anything darker behind it shows as a box.
+ */
 function headerSvg() {
   const width = 150;
   const height = 57;
-  const art = appIconArt('bk');
-  const backdropArt = backdrop('hd', width, height, {
-    glows: [
-      { x: 30, y: 28, r: 70, color: '#FFB300', opacity: 0.26 },
-      { x: 150, y: 0, r: 120, color: '#7C4DFF', opacity: 0.3 },
-    ],
-    cell: 14,
-    focus: { x: 150, y: 0, r: 130, opacity: 0.1 },
-  });
-  const iconSize = 44;
+  const icon = compactIconSvg(48).replace('<svg ', '<svg x="94" y="4" ');
   return `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">
-  <defs>
-    ${backdropArt.defs}
-    ${art.defs}
-  </defs>
-  ${backdropArt.body}
-  <g transform="translate(9 ${n((height - iconSize) / 2)}) scale(${n(iconSize / 512)})">${art.body}</g>
-  <text x="60" y="34" font-family="${FONT_DISPLAY}" font-size="16" font-weight="600" letter-spacing="-.2" fill="#fff">${WORDMARK}</text>
+  <rect width="${width}" height="${height}" fill="#fff"/>
+  ${icon}
 </svg>
 `;
 }
@@ -850,8 +727,8 @@ function logoSvg() {
 /* Pipeline                                                                                    */
 /* ------------------------------------------------------------------------------------------ */
 
-const ICON_SIZES = [16, 24, 32, 48, 64, 128, 256, 512];
-const ICO_SIZES = [16, 24, 32, 48, 64, 128, 256];
+const ICON_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256, 512];
+const ICO_SIZES = [16, 20, 24, 30, 32, 36, 40, 48, 64, 128, 256];
 /** Windows loads tray icons at the system small-icon size: 16 / 20 / 24 / 32 px at 100 - 200 %. */
 const TRAY_ICO_SIZES = [16, 20, 24, 32];
 const TRAY_THEME_NAMES = ['light', 'dark'];
@@ -912,8 +789,7 @@ function assertNotClipped(label, { pixels, width, height }, maxAlpha = 3) {
 }
 
 /** The rounded hexagon (plus half its stroke) must lie inside the canvas: nothing is clipped. */
-function assertHexFits(label, size, { apothem, corner, squash = 1, pixel }, stroke = 0) {
-  if (pixel) return; // pixel-grid designs are bounded by their 16 x 16 span table
+function assertHexFits(label, size, { apothem, corner, squash = 1 }, stroke = 0) {
   const c = size / 2;
   const box = roundedPolygonBounds(hexVertices(c, c, apothem, squash), corner);
   const half = stroke / 2;
@@ -966,23 +842,19 @@ async function buildTrayIcons() {
   }
 }
 
-/** Text artwork needs the Windows UI fonts; without them the committed files are left alone. */
+/** The banner's text needs the Windows UI fonts; without them the committed file is left alone. */
 function hasSegoeUi() {
   const fonts = path.join(process.env.SystemRoot ?? process.env.WINDIR ?? 'C:\\Windows', 'Fonts');
   return ['segoeui.ttf', 'seguisb.ttf'].every((file) => existsSync(path.join(fonts, file)));
 }
 
 async function buildInstallerArt() {
-  if (!hasSegoeUi()) {
-    warnings.push('Segoe UI is not installed: installer artwork was not regenerated.');
-    return;
-  }
   const group = 'Installer';
-  const sidebar = renderSvg(sidebarSvg(), 164, { text: true });
+  const sidebar = renderSvg(sidebarSvg(), 164);
   await writeAsset('assets/installer/installer-sidebar.bmp', encodeBmp24(sidebar), group, {
     bmp: [164, 314],
   });
-  const header = renderSvg(headerSvg(), 150, { text: true });
+  const header = renderSvg(headerSvg(), 150);
   await writeAsset('assets/installer/installer-header.bmp', encodeBmp24(header), group, {
     bmp: [150, 57],
   });

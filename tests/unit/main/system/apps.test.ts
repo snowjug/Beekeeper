@@ -151,7 +151,8 @@ describe('findApps', () => {
     const { api } = setup({ uwp: never, sleep });
     const matches = await api.findApps('photos');
     expect(matches).toEqual([]);
-    expect(sleep).toHaveBeenCalledWith(6000);
+    // Nothing matches at all, so it is waited for longer than when something does.
+    expect(sleep).toHaveBeenCalledWith(15_000);
   });
 
   it('answers from what is listed by now, without waiting, when asked for that', async () => {
@@ -999,6 +1000,24 @@ describe('launchApp', () => {
     const [settings] = await api.findApps('settings');
     await api.launchApp(settings?.app as InstalledApp);
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
+  });
+
+  it('opens the folders of the user, This PC and the Recycle Bin through Explorer, by the words for them', async () => {
+    const { api, spawnDetached } = setup();
+    for (const [said, target] of [
+      ['downloads', 'shell:Downloads'],
+      ['downloads folder', 'shell:Downloads'],
+      ['documents folder', 'shell:Personal'],
+      ['pictures', 'shell:My Pictures'],
+      ['computer', 'shell:MyComputerFolder'],
+      ['this pc', 'shell:MyComputerFolder'],
+      ['recycle bin', 'shell:RecycleBinFolder'],
+    ] as const) {
+      const [first] = await api.findApps(said);
+      expect(first?.score, said).toBeGreaterThanOrEqual(0.9);
+      await api.launchApp(first?.app as InstalledApp);
+      expect(spawnDetached, said).toHaveBeenLastCalledWith(PATHS.explorer, [target]);
+    }
   });
 
   it.each([

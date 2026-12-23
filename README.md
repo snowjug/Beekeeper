@@ -37,7 +37,7 @@ A voice-first desktop assistant for Windows that understands Indian English and 
 <img alt="Vosk" src="https://img.shields.io/badge/Vosk-wake_word-7C3AED?style=flat-square">
 <img alt="Azure, optional" src="https://img.shields.io/badge/Azure_OpenAI_%26_Speech-optional-0078D4?style=flat-square&logo=microsoftazure&logoColor=white">
 <img alt="ElevenLabs, optional" src="https://img.shields.io/badge/ElevenLabs-optional_voice-111827?style=flat-square">
-<a href="https://github.com/lymvista/DeskDive"><img alt="DeskDive, planned engine for HiveDrive" src="https://img.shields.io/badge/DeskDive-HiveDrive_engine_(planned)-DE4C2C?style=flat-square"></a>
+<a href="https://github.com/lymvista/DeskDive"><img alt="DeskDive, engine of HiveDrive" src="https://img.shields.io/badge/DeskDive-HiveDrive_engine-DE4C2C?style=flat-square"></a>
 <img alt="Built with GitHub Copilot" src="https://img.shields.io/badge/GitHub_Copilot-dev_assistant-000000?style=flat-square&logo=githubcopilot&logoColor=white">
 
 <br><br>
@@ -78,7 +78,7 @@ It is also the foundation of something bigger. **The Hive** is the plan to grow 
 | **Acting for you** | Stays inside a chat window            | 32 commands act on Windows directly today; [The Hive](#the-hive) adds live computer control, with a Guardian first |
 
 > [!NOTE]
-> **Status: Beekeeper 1.1.1 is released and everything above [The Hive](#the-hive) ships in the download.** The Hive is a published plan, not a product yet: 179 requirements with stable IDs in [docs/ROADMAP.md](docs/ROADMAP.md), built in dependency order with the safety layer first. A row only gets a checkmark after it works in the packaged app on Windows and a test or a recorded run proves it.
+> **Status: Beekeeper 1.1.1 is released and everything above [The Hive](#the-hive) ships in the download.** The Hive is built and in this repository, but not released yet: 179 requirements with stable IDs in [docs/ROADMAP.md](docs/ROADMAP.md), built in dependency order with the safety layer first. A row only gets a checkmark after it works in the packaged app on Windows and a test or a recorded run proves it.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 
@@ -113,8 +113,8 @@ It is also the foundation of something bigger. **The Hive** is the plan to grow 
   about 40 ms. Type, or just talk; push-to-talk and an optional **"Hey Beekeeper"** wake word are built in.
 - **Dictation anywhere.** `Alt+Shift+D`, speak in English, Hindi or both, and Beekeeper types the text into whatever app has
   the cursor - with spoken punctuation ("comma", "new line", "पूर्ण विराम").
-- **Capture Studio.** `Alt+Shift+S` takes a screenshot and opens a glowing, Samsung-style preview: crop, draw, blur,
-  **pin to screen**, copy, share, save, set as wallpaper, extract the text or hide sensitive information automatically.
+- **Capture Studio.** `Alt+Shift+S` takes a screenshot and opens a glowing, Samsung-style preview: scroll capture, crop, draw,
+  blur, **pin to screen**, copy, share, save, set as wallpaper, extract the text or hide sensitive information automatically.
 - **Circle to Search for your whole desktop.** `Alt+Shift+C` freezes the screen, you draw a glowing lasso around anything,
   and Beekeeper reads it (offline OCR) and offers copy, search, translate, **read aloud** and more.
 - **Daily briefing.** "Good morning" gives you the date, the weather, today's reminders and timers and how many notes you saved,
@@ -177,10 +177,12 @@ _"5 मिनट का टाइमर लगाओ"_ · _"chrome kholo"_ · _"
 
 `Alt+Shift+S` (or "take a screenshot") captures the display under the mouse and opens a glowing preview: the picture floats
 in a soft gradient glow whose colours drift around it like liquid light (a ribbon of light circles the border as it opens;
-there are no hard edges or corner marks, and the glow can be turned off or left still with reduced motion), with **Photo
+there are no hard edges or corner marks, and the glow can be turned off or left still with reduced motion). Drag the
+picture's edges to cut it narrower, or widen and heighten it again up to the whole screen that was taken. It has **Photo
 assist** (extract the text, or **hide sensitive information** such as
 e-mail addresses, phone numbers and card numbers with one click), **Set as wallpaper**, and a toolbar with **Edit** (crop,
-pen, highlighter, arrow, shapes, text, blur), **Pin to screen** (an always-on-top copy you can drag, zoom with the wheel and
+pen, highlighter, arrow, shapes, text, blur), **Scroll capture** (scrolls the window under the picture and stitches what
+comes next into one long picture, until the page ends, Esc or a move of the mouse), **Pin to screen** (an always-on-top copy you can drag, zoom with the wheel and
 make see-through with `Ctrl` + wheel), **Copy**, **Share** (copy as file, open with, e-mail, show in folder) and **Save**
 (`Pictures\Beekeeper`, or the folder you choose; automatic saving can be turned off).
 
@@ -339,7 +341,7 @@ to the AI or a web search). City and app names stay in Latin letters.
 Today Beekeeper can hear you, speak, read your screen and run 32 commands. **The Hive** is how it learns to _do_ things: control the whole desktop by voice or text and let you watch, steer and stop it; understand any screen; hold a real conversation while a task runs; remember what worked; learn your workflows from a demonstration; fix your PC with evidence; and coordinate a team of specialised agents, all behind a **Guardian** that you, not a model, control.
 
 > [!IMPORTANT]
-> **The Hive is a plan, not a release.** Only the rows marked ✅ below exist in the 1.1.1 download. Every requirement has a stable ID (`DR-01`, `GU-04` ...) in [docs/ROADMAP.md](docs/ROADMAP.md), with its status and what already exists in the code. Statuses are checked against the code and moved only by [the rules](docs/ROADMAP.md#rules-for-changing-a-status).
+> **The Hive is not released yet.** Its code is in this repository, but only the rows marked ✅ below exist in the 1.1.1 download. Every requirement has a stable ID (`DR-01`, `GU-04` ...) in [docs/ROADMAP.md](docs/ROADMAP.md), with its status and what already exists in the code. Statuses are checked against the code and moved only by [the rules](docs/ROADMAP.md#rules-for-changing-a-status).
 
 ### The eleven pillars
 
@@ -400,7 +402,7 @@ Today Beekeeper can hear you, speak, read your screen and run 32 commands. **The
 
 ### HiveDrive: Skydive-like control, on Windows, built on DeskDive
 
-OpenAI's [Skydive](https://openai.com/index/meet-skydive/) showed what live computer control should feel like: you speak or type, watch it click and type, change direction as you go, take over by moving the mouse, and stop it by pressing Escape twice. It launched on macOS, and OpenAI says it is working on bringing it to Windows "soon". **HiveDrive** is Beekeeper's take for Windows, built on the open-source [DeskDive](https://github.com/lymvista/DeskDive) engine: a small native Rust binary with an MCP server, physical takeover, a double-Esc stop and a confirmation gate for destructive clicks. Beekeeper will run it as a sidecar process, pinned by version and SHA-256 exactly like its speech models, and keep its own typing and capture layer as the fallback.
+OpenAI's [Skydive](https://openai.com/index/meet-skydive/) showed what live computer control should feel like: you speak or type, watch it click and type, change direction as you go, take over by moving the mouse, and stop it by pressing Escape twice. It launched on macOS, and OpenAI says it is working on bringing it to Windows "soon". **HiveDrive** is Beekeeper's take for Windows, built on the open-source [DeskDive](https://github.com/lymvista/DeskDive) engine: a small native Rust binary with an MCP server, physical takeover, a double-Esc stop and a confirmation gate for destructive clicks. Beekeeper runs it as a sidecar process, pinned by version and SHA-256 exactly like its speech models, and keeps its own typing and capture layer as the fallback.
 
 Two rules shape everything:
 
@@ -412,7 +414,7 @@ Two rules shape everything:
 
 ### How a task will flow
 
-_Design sketch: none of this exists yet._
+_Design sketch of the flow._
 
 ```mermaid
 flowchart TB
@@ -753,8 +755,8 @@ read [CONTRIBUTING.md](CONTRIBUTING.md) first. To report a security problem, fol
 
 [MIT](LICENSE) © 2026 Atharv Shukla. Third-party components keep their own licenses and are listed in the app under
 Settings > About: Electron, React, Vosk, Tesseract, Open-Meteo data, [sherpa-onnx](https://github.com/k2-fsa/sherpa-onnx)
-(Apache-2.0), OpenAI Whisper (MIT) and the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.). The planned HiveDrive
-engine, [DeskDive](https://github.com/lymvista/DeskDive) (`MIT OR Apache-2.0`), is not part of 1.1.1.
+(Apache-2.0), OpenAI Whisper (MIT) and the Supertonic 3 voice model (OpenRAIL-M, Supertone Inc.). The HiveDrive
+engine, [DeskDive](https://github.com/lymvista/DeskDive) (`MIT OR Apache-2.0`), is downloaded on demand and is not part of 1.1.1.
 
 <img src="docs/assets/divider.svg" alt="" width="100%">
 

@@ -7,6 +7,7 @@ import {
   parseStartApps,
   scanStartMenu,
   startMenuRoots,
+  UWP_RETRY_MS,
 } from '@main/system/appIndex';
 import { builtinApps, isUriTarget } from '@main/system/builtinApps';
 import { programOfShortcutTarget } from '@main/system/appPrograms';
@@ -212,11 +213,15 @@ describe('builtinApps', () => {
     const builtins = builtinApps();
     expect(builtins.every((builtin) => builtin.kind === 'builtin')).toBe(true);
     for (const builtin of builtins) {
-      expect(builtin.target, builtin.name).toMatch(/^[a-z0-9.-]+\.(?:exe|msc)$|^[a-z-]+:$/);
+      expect(builtin.target, builtin.name).toMatch(
+        /^[a-z0-9.-]+\.(?:exe|msc)$|^[a-z-]+:$|^shell:[A-Za-z]+(?: [A-Za-z]+)?$/,
+      );
     }
     expect(isUriTarget('ms-settings:')).toBe(true);
+    expect(isUriTarget('shell:My Pictures')).toBe(true);
     expect(isUriTarget('notepad.exe')).toBe(false);
     expect(isUriTarget('ms-settings:network')).toBe(false);
+    expect(isUriTarget('shell:Downloads\\x.exe')).toBe(false);
   });
 
   it('says which program shows the windows of each: the file of its target, as a shortcut to it would say, except where the target only hands over, and none where a console or the shell draws them or where many apps share one', () => {
@@ -224,13 +229,21 @@ describe('builtinApps', () => {
       Calculator: 'calculatorapp',
       Settings: 'systemsettings',
     };
-    // The consoles of Windows run in "mmc", whose windows do not tell which console they are.
+    // The consoles of Windows run in "mmc", whose windows do not tell which console they are; the folders are all windows of Explorer.
     const noneToldApart = [
       'Command Prompt',
       'Windows PowerShell',
       'Control Panel',
       'Device Manager',
       'Event Viewer',
+      'Downloads',
+      'Documents',
+      'Pictures',
+      'Desktop',
+      'Music Folder',
+      'Videos Folder',
+      'This PC',
+      'Recycle Bin',
     ];
     for (const builtin of builtinApps()) {
       if (noneToldApart.includes(builtin.name)) {
@@ -338,6 +351,34 @@ describe('AppIndex', () => {
     expect(index.isUwpLoaded).toBe(true);
     expect(names(apps)).toContain('Spotify');
     expect(warn).toHaveBeenCalledTimes(1);
+  });
+
+  it('asks again for packaged apps soon after the list could not be read, and waits for it', async () => {
+    let clock = 0;
+    const replies: Array<() => Promise<unknown>> = [
+      () => Promise.reject(new SystemError('timeout', 'too slow')),
+      () => Promise.resolve(UWP_REPLY),
+    ];
+    const { runner, calls } = fakeRunner(() => (replies.shift() ?? (() => Promise.resolve([])))());
+    const index = new AppIndex({
+      runner,
+      fs: createMemoryFs(SHORTCUTS),
+      env: ENV,
+      logger: silentLogger,
+      now: () => clock,
+      sleep: () => new Promise<void>(() => undefined),
+    });
+    await index.snapshot();
+    await index.waitForUwp(1000);
+    clock = UWP_RETRY_MS;
+    await index.snapshot();
+    expect(calls).toHaveLength(1);
+
+    clock = UWP_RETRY_MS + 1;
+    await index.snapshot();
+    expect(index.isUwpLoaded).toBe(false);
+    await index.waitForUwp(1000);
+    expect(names(await index.snapshot())).toContain('Photos');
   });
 
   it('does not rescan within the TTL, then refreshes in the background while serving the old list', async () => {

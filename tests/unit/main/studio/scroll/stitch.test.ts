@@ -1,0 +1,342 @@
+import { Resvg } from '@resvg/resvg-js';
+import { describe, expect, it } from 'vitest';
+import { movement, Stitcher, type Frame } from '../../../../../src/main/studio/scroll/stitch';
+
+/** A picture of `svg` as Windows gives one: BGRA rows, top first. */
+function render(width: number, height: number, body: string): Frame {
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}">
+    <rect width="100%" height="100%" fill="#ffffff"/>${body}</svg>`;
+  const rendered = new Resvg(svg, { font: { loadSystemFonts: true } }).render();
+  const data = Buffer.from(rendered.pixels);
+  for (let at = 0; at < data.length; at += 4) {
+    [data[at], data[at + 2]] = [data[at + 2]!, data[at]!];
+  }
+  return { width: rendered.width, height: rendered.height, data };
+}
+
+const text = (x: number, y: number, value: string, size = 16): string =>
+  `<text x="${x}" y="${y}" font-family="sans-serif" font-size="${size}" fill="#111111">${value}</text>`;
+
+const WIDTH = 640;
+const VIEW = { height: 480, top: 56, bottom: 40, side: 120, bar: 14 };
+/** The content of the page: numbered lines that are each different, as in a document. */
+const LINES = 90;
+const LINE = 24;
+const page = render(
+  WIDTH - VIEW.side - VIEW.bar,
+  LINES * LINE,
+  Array.from({ length: LINES }, (_, at) =>
+    text(
+      12,
+      at * LINE + 17,
+      `Line ${String(at + 1).padStart(3, '0')} of the report, part ${(at * 7919) % 101}`,
+    ),
+  ).join(''),
+);
+const header = render(
+  WIDTH,
+  VIEW.top,
+  `<rect width="100%" height="100%" fill="#1f2937"/><text x="16" y="34" font-size="20" fill="#ffffff">Quarterly report</text>`,
+);
+const footer = render(
+  WIDTH,
+  VIEW.bottom,
+  `<rect width="100%" height="100%" fill="#374151"/><text x="16" y="26" font-size="14" fill="#ffffff">Accept cookies</text>`,
+);
+const side = render(
+  VIEW.side,
+  VIEW.height,
+  `<rect width="100%" height="100%" fill="#e5e7eb"/>${['Home', 'Reports', 'Team', 'Billing', 'Help']
+    .map((word, at) => text(16, 40 + at * 36, word))
+    .join('')}`,
+);
+
+/** Draws `part` rows [from, from + count) into `frame` at x, y. */
+function put(frame: Frame, part: Frame, x: number, y: number, from = 0, count = part.height): void {
+  for (let row = 0; row < count; row += 1) {
+    if (y + row >= frame.height) return;
+    part.data.copy(
+      frame.data,
+      ((y + row) * frame.width + x) * 4,
+      (from + row) * part.width * 4,
+      (from + row + 1) * part.width * 4,
+    );
+  }
+}
+
+interface Chrome {
+  header?: boolean;
+  footer?: boolean;
+  side?: boolean;
+  bar?: boolean;
+}
+
+/** What the window shows with the page scrolled down by `at` rows. */
+function screenshot(at: number, chrome: Chrome = {}): Frame {
+  const frame = render(WIDTH, VIEW.height, '');
+  const top = chrome.header ? VIEW.top : 0;
+  const bottom = chrome.footer ? VIEW.bottom : 0;
+  const x = chrome.side ? VIEW.side : 0;
+  const shown = VIEW.height - top;
+  put(frame, page, x, top, at, Math.min(shown, page.height - at));
+  if (chrome.side) put(frame, side, 0, 0);
+  if (chrome.header) put(frame, header, 0, 0);
+  if (chrome.footer) put(frame, footer, 0, VIEW.height - bottom);
+  if (chrome.bar) {
+    const thumb = Math.round((at / (page.height - shown)) * (shown - 60));
+    for (let row = top; row < VIEW.height - bottom; row += 1) {
+      const color = row - top >= thumb && row - top < thumb + 60 ? 0x88 : 0xf0;
+      frame.data.fill(
+        Buffer.from([color, color, color, 0xff]),
+        (row * WIDTH + WIDTH - VIEW.bar) * 4,
+        (row + 1) * WIDTH * 4,
+      );
+    }
+  }
+  return frame;
+}
+
+/** The pixels of rows [from, to) and columns [left, right) as one string of a hash, for comparing. */
+function rows(frame: Frame, from: number, to: number, left = 0, right = frame.width): Buffer {
+  return Buffer.concat(
+    Array.from({ length: to - from }, (_, index) => {
+      const y = from + index;
+      return frame.data.subarray((y * frame.width + left) * 4, (y * frame.width + right) * 4);
+    }),
+  );
+}
+
+function stitch(
+  positions: readonly number[],
+  chrome: Chrome = {},
+): { stitcher: Stitcher; statuses: string[] } {
+  const stitcher = new Stitcher(screenshot(positions[0]!, chrome));
+  const statuses = positions.slice(1).map((at) => stitcher.add(screenshot(at, chrome)).status);
+  return { stitcher, statuses };
+}
+
+describe('how the content moved between two frames', () => {
+  it('is the number of rows that the page was scrolled by, below what stays in place', () => {
+    const moved = movement(
+      screenshot(0, { header: true, footer: true }),
+      screenshot(130, { header: true, footer: true }),
+    );
+    expect(moved).toMatchObject({ offset: 130 });
+    expect(moved!.top).toBeGreaterThanOrEqual(VIEW.top);
+    expect(moved!.bottom).toBeGreaterThanOrEqual(VIEW.bottom);
+  });
+
+  it('is no rows when nothing moved, also while a caret blinks', () => {
+    const still = screenshot(300);
+    const blink = screenshot(300);
+    for (let y = 200; y < 216; y += 1)
+      blink.data.fill(0, (y * WIDTH + 90) * 4, (y * WIDTH + 92) * 4);
+    expect(movement(still, blink)).toMatchObject({ offset: 0 });
+  });
+
+  it('is told of nothing that was not there before', () => {
+    expect(
+      movement(screenshot(0), render(WIDTH, VIEW.height, text(30, 200, 'Another page', 40))),
+    ).toBeNull();
+    expect(movement(screenshot(0), screenshot(700))).toBeNull();
+  });
+
+  it('survives the small differences that smooth scrolling leaves', () => {
+    const next = screenshot(96);
+    for (let at = 0; at < next.data.length; at += 4)
+      next.data[at] = Math.min(255, next.data[at]! + ((at / 4) % 3));
+    expect(movement(screenshot(0), next)).toMatchObject({ offset: 96 });
+  });
+});
+
+describe('the long picture', () => {
+  it('is the page itself, each line once, when nothing else is on the screen', () => {
+    const positions = [0, 190, 395, 600, 790, 985, 1180, 1370, 1560, 1680, 1680];
+    const { stitcher, statuses } = stitch(positions);
+    expect(statuses).toEqual([...Array<string>(9).fill('moved'), 'still']);
+    const result = stitcher.result();
+    expect(result.height).toBe(1680 + VIEW.height);
+    expect(
+      rows(result, 0, result.height, 0, page.width).equals(rows(page, 0, 1680 + VIEW.height)),
+    ).toBe(true);
+  });
+
+  it('keeps the header and the footer once, and every line once', () => {
+    const chrome = { header: true, footer: true };
+    const last = page.height - (VIEW.height - VIEW.top);
+    const { stitcher } = stitch(
+      [0, 150, 300, 450, 600, 750, 900, 1050, 1200, 1350, 1500, 1650, last, last],
+      chrome,
+    );
+    const result = stitcher.result();
+    const content = VIEW.height - VIEW.top + last - VIEW.bottom;
+    expect(result.height).toBe(VIEW.top + content + VIEW.bottom);
+    expect(rows(result, 0, VIEW.top).equals(rows(header, 0, VIEW.top))).toBe(true);
+    expect(
+      rows(result, VIEW.top, VIEW.top + content, 0, page.width).equals(rows(page, 0, content)),
+    ).toBe(true);
+    expect(
+      rows(result, result.height - VIEW.bottom, result.height).equals(rows(footer, 0, VIEW.bottom)),
+    ).toBe(true);
+  });
+
+  it('draws a side bar once, with its background below, and the page beside it whole', () => {
+    const chrome = { side: true, bar: true };
+    const { stitcher } = stitch([0, 170, 340, 510, 680, 850, 1020], chrome);
+    const result = stitcher.result();
+    expect(result.height).toBe(1020 + VIEW.height);
+    expect(
+      rows(result, 0, result.height, VIEW.side, VIEW.side + page.width).equals(
+        rows(page, 0, result.height),
+      ),
+    ).toBe(true);
+    const sideBackground = rows(side, VIEW.height - 1, VIEW.height);
+    for (const y of [VIEW.height, 700, result.height - VIEW.height]) {
+      expect(rows(result, y, y + 1, 0, VIEW.side).equals(sideBackground)).toBe(true);
+    }
+    // The scroll bar is drawn once too: below the first screen there is no thumb.
+    for (const y of [VIEW.height + 10, result.height - 1]) {
+      expect(result.data[(y * WIDTH + WIDTH - 2) * 4]).toBeGreaterThan(0xd0);
+    }
+  });
+
+  it('does not copy a footer that appears later into the middle', () => {
+    const first = screenshot(0);
+    const stitcher = new Stitcher(first);
+    for (const at of [150, 300, 450, 600]) stitcher.add(screenshot(at, { footer: true }));
+    const result = stitcher.result();
+    const content = VIEW.height + 600 - VIEW.bottom;
+    expect(result.height).toBe(content + VIEW.bottom);
+    expect(rows(result, 0, content, 0, page.width).equals(rows(page, 0, content))).toBe(true);
+  });
+
+  it('loses no line under a header that appears once the page is scrolled', () => {
+    const stitcher = new Stitcher(screenshot(0));
+    const small = render(WIDTH, 36, '<rect width="100%" height="100%" fill="#0f766e"/>');
+    for (const at of [160, 320, 480, 640]) {
+      const frame = screenshot(at);
+      put(frame, small, 0, 0);
+      expect(stitcher.add(frame).status).toBe('moved');
+    }
+    const result = stitcher.result();
+    expect(result.height).toBe(VIEW.height + 640);
+    expect(rows(result, 0, result.height, 0, page.width).equals(rows(page, 0, result.height))).toBe(
+      true,
+    );
+  });
+
+  it('keeps the header once while a spinner turns in it, and every line once', () => {
+    const chrome = { header: true };
+    const frame = (at: number, turn: number): Frame => {
+      const shown = screenshot(at, chrome);
+      // A spinner at the right of the header: a different part of it is dark in every picture.
+      for (let y = 16; y < 40; y += 1) {
+        const from = 560 + ((turn * 7) % 24);
+        for (let x = from; x < from + 8; x += 1)
+          shown.data.fill(
+            Buffer.from([0xee, 0xee, 0xee, 0xff]),
+            (y * WIDTH + x) * 4,
+            (y * WIDTH + x) * 4 + 4,
+          );
+      }
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0, 0));
+    [150, 300, 450, 600].forEach((at, turn) => {
+      expect(stitcher.add(frame(at, turn + 1), 150)).toMatchObject({ offset: 150 });
+    });
+    const result = stitcher.result();
+    const content = VIEW.height - VIEW.top + 600;
+    expect(result.height).toBe(VIEW.top + content);
+    expect(
+      rows(result, VIEW.top, result.height, 0, page.width).equals(rows(page, 0, content)),
+    ).toBe(true);
+  });
+
+  it('keeps what a side bar shows at its bottom, at the end', () => {
+    const withMore = render(
+      VIEW.side,
+      VIEW.height,
+      `<rect width="100%" height="100%" fill="#e5e7eb"/>${['Home', 'Reports']
+        .map((word, at) => text(16, 40 + at * 36, word))
+        .join('')}${text(16, VIEW.height - 20, 'Settings')}`,
+    );
+    const view = (at: number): Frame => {
+      const frame = screenshot(at);
+      put(frame, page, VIEW.side, 0, at, VIEW.height);
+      put(frame, withMore, 0, 0);
+      return frame;
+    };
+    const stitcher = new Stitcher(view(0));
+    for (const at of [170, 340, 510]) stitcher.add(view(at), 170);
+    const result = stitcher.result();
+    expect(result.height).toBe(VIEW.height + 510);
+    expect(
+      rows(result, result.height - 40, result.height, 0, VIEW.side).equals(
+        rows(withMore, VIEW.height - 40, VIEW.height),
+      ),
+    ).toBe(true);
+  });
+
+  it('follows rows that differ only in their numbers, without knowing the step', () => {
+    const table = render(
+      WIDTH,
+      2000,
+      Array.from({ length: 80 }, (_, at) =>
+        text(20, at * 24 + 17, `row ${at + 1} | 0.00 | 0.00`),
+      ).join(''),
+    );
+    const view = (at: number): Frame => {
+      const frame = render(WIDTH, VIEW.height, '');
+      put(frame, table, 0, 0, at, VIEW.height);
+      return frame;
+    };
+    const stitcher = new Stitcher(view(0));
+    expect(stitcher.add(view(100))).toMatchObject({ offset: 100 });
+    expect(stitcher.add(view(220))).toMatchObject({ offset: 120 });
+  });
+
+  it('follows pale gray writing on white', () => {
+    const pale = render(
+      WIDTH,
+      1200,
+      Array.from(
+        { length: 50 },
+        (_, at) =>
+          `<text x="20" y="${at * 24 + 17}" font-family="sans-serif" font-size="16" fill="#cfcfcf">Note ${at} of ${(at * 37) % 53}</text>`,
+      ).join(''),
+    );
+    const view = (at: number): Frame => {
+      const frame = render(WIDTH, VIEW.height, '');
+      put(frame, pale, 0, 0, at, VIEW.height);
+      return frame;
+    };
+    expect(movement(view(0), view(136))).toMatchObject({ offset: 136 });
+  });
+
+  it('counts lines that are all the same by the step that the scrolling takes', () => {
+    // Every row of this table looks alike, 24 pixels apart, so that several offsets match.
+    const table = render(
+      WIDTH,
+      2000,
+      Array.from({ length: 80 }, (_, at) => text(20, at * 24 + 17, 'row | 0.00 | 0.00')).join(''),
+    );
+    const view = (at: number): Frame => {
+      const frame = render(WIDTH, VIEW.height, '');
+      put(frame, table, 0, 0, at, VIEW.height);
+      return frame;
+    };
+    const stitcher = new Stitcher(view(0));
+    for (const at of [100, 200, 300]) {
+      expect(stitcher.add(view(at), 100)).toMatchObject({ offset: 100 });
+    }
+    expect(stitcher.result().height).toBe(VIEW.height + 300);
+  });
+
+  it('is the first frame when nothing moved', () => {
+    const { stitcher, statuses } = stitch([50, 50]);
+    expect(statuses).toEqual(['still']);
+    expect(stitcher.result().data.equals(screenshot(50).data)).toBe(true);
+    expect(stitcher.length).toBe(VIEW.height);
+  });
+});

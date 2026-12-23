@@ -62,8 +62,7 @@ export const SPEECH_PACKS: Readonly<Record<SpeechPackId, SpeechPackSpec>> = {
     id: 'supertonic-3',
     kind: 'tts',
     name: 'Natural voice',
-    description:
-      'Human-sounding on-device voice (Supertonic 3) in English and Hindi with ten voices.',
+    description: 'Ten voices, English and Hindi. Runs on this PC.',
     languages: ['en', 'hi'],
     license: 'Model: OpenRAIL-M, runtime: Apache-2.0',
     host: 'github.com (k2-fsa/sherpa-onnx releases)',
@@ -88,8 +87,7 @@ export const SPEECH_PACKS: Readonly<Record<SpeechPackId, SpeechPackSpec>> = {
     id: 'whisper-small',
     kind: 'stt',
     name: 'Accurate recognition (Whisper small)',
-    description:
-      'Understands accented English and Hindi and detects the language automatically. Best accuracy.',
+    description: 'Best for Hindi and accented English.',
     languages: ['en', 'hi'],
     license: 'MIT (OpenAI Whisper), runtime: Apache-2.0',
     host: 'huggingface.co (csukuangfj/sherpa-onnx-whisper-small)',
@@ -122,7 +120,7 @@ export const SPEECH_PACKS: Readonly<Record<SpeechPackId, SpeechPackSpec>> = {
     id: 'whisper-base',
     kind: 'stt',
     name: 'Fast recognition (Whisper base)',
-    description: 'Quicker and smaller, accurate for clear English. Less accurate for Hindi.',
+    description: 'Smaller and quicker. Weaker in Hindi.',
     languages: ['en', 'hi'],
     license: 'MIT (OpenAI Whisper), runtime: Apache-2.0',
     host: 'huggingface.co (csukuangfj/sherpa-onnx-whisper-base)',

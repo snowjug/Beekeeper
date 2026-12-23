@@ -101,16 +101,13 @@ export function HistoryGroup({
   return (
     <SettingsGroup
       title="How tasks went"
-      footer="Kept only in memory for this session, never written to the disk: the numbers of each task and how it ended, with no word of what you asked or what was said. It is gone when Beekeeper closes. Turning off “Save conversation history” in Privacy stops new records, and a private session keeps none. Times are how long it took, not how long it was busy, and a cost is an estimate at the prices you entered."
+      footer="Kept in memory only, until Beekeeper closes."
+      more="Kept only in memory for this session, never written to the disk: the numbers of each task and how it ended, with no word of what you asked or what was said. It is gone when Beekeeper closes. Turning off “Save conversation history” in Privacy stops new records, and a private session keeps none. Times are how long it took, not how long it was busy, and a cost is an estimate at the prices you entered."
     >
       {kept === 0 ? (
         <SettingRow
           label="Nothing recorded yet"
-          description={
-            recording
-              ? 'When a task is over, how it went is recorded here until Beekeeper closes.'
-              : 'Nothing is being recorded now.'
-          }
+          description={recording ? undefined : 'Nothing is being recorded now.'}
         />
       ) : (
         <>
@@ -118,10 +115,7 @@ export function HistoryGroup({
           <Recent records={snapshot.recent} />
         </>
       )}
-      <SettingRow
-        label="Clear the record"
-        description="Forgets how the tasks of this session went, and the tasks that ended, which are listed under Right now."
-      >
+      <SettingRow label="Clear the record" description="Also removes the finished tasks above.">
         <ConfirmButton
           label="Clear the record"
           confirmLabel="Yes, clear it"

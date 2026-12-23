@@ -58,12 +58,15 @@ export function RollbackGroup() {
   return (
     <SettingsGroup
       title="Changes you can undo"
-      footer="Beekeeper keeps this list only while it runs, and forgets what a private session changed when that session ends. A change that was made again since, by you or by something else, is left as it is."
+      more="Beekeeper keeps this list only while it runs, and forgets what a private session changed when that session ends. A change that was made again since, by you or by something else, is left as it is."
     >
       {list === null || list.length === 0 ? (
         <SettingRow
           label={list === null ? 'Reading...' : 'Nothing to put back'}
           description={
+            list === null ? undefined : 'Volume, brightness, notes and timers show here.'
+          }
+          more={
             list === null
               ? undefined
               : 'When an agent changes the volume, the brightness, a note or a timer for you, the change is listed here for a while and you can put it back.'

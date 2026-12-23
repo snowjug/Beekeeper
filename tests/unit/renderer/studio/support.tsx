@@ -106,6 +106,7 @@ export function makeSession(overrides: Partial<StudioSession> = {}): StudioSessi
     theme: 'dark',
     accent: '#ffb300',
     appearanceSeq: 1,
+    scrollable: false,
     ...overrides,
   };
 }
@@ -138,6 +139,7 @@ export function defaultHandlers(settings: SettingsView = makeSettings()): Handle
     'studio:searchText': () => OK,
     'studio:save': () => ({ ...OK, path: SAVED_PATH, message: 'Saved' }),
     'studio:pin': () => OK,
+    'studio:scroll': () => OK,
     'studio:wallpaper': () => OK,
     'studio:share': () => OK,
     'studio:assist': (input) => ({ ok: true, task: input.task }),

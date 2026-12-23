@@ -16,6 +16,7 @@ import { clamp, hexToRgb, rgbToCss, samplePalette, smoothTowards } from '@render
 import { spring } from '@renderer/motion/tokens';
 import { useAnimationLoop } from '@renderer/motion/useAnimationLoop';
 import { Icon, type IconName } from './Icon';
+import { More } from './More';
 import { Toggle } from './Toggle';
 
 /* ---------------------------------------------------------------- groups & rows */
@@ -27,14 +28,22 @@ const groupVariants: Variants = {
 
 export interface SettingsGroupProps {
   title?: string;
-  /** Short explanation under the card. */
+  /** One short line under the card. */
   footer?: ReactNode;
+  /** The rest of what the footer is about, behind "More". */
+  more?: ReactNode;
   children: ReactNode;
   className?: string;
 }
 
 /** A titled glass card whose rows are separated by 1px dividers. Staggers in with its parent. */
-export function SettingsGroup({ title, footer, children, className = '' }: SettingsGroupProps) {
+export function SettingsGroup({
+  title,
+  footer,
+  more,
+  children,
+  className = '',
+}: SettingsGroupProps) {
   const titleId = useId();
   return (
     <motion.div
@@ -52,8 +61,11 @@ export function SettingsGroup({ title, footer, children, className = '' }: Setti
         </h2>
       ) : null}
       <div className="bk-glass-card divide-y divide-line rounded-card">{children}</div>
-      {footer ? (
-        <p className="mt-2 px-1 text-[12.5px] leading-[18px] text-fg-muted">{footer}</p>
+      {footer || more ? (
+        <div className="mt-2 px-1">
+          {footer ? <p className="text-[12.5px] leading-[18px] text-fg-muted">{footer}</p> : null}
+          {more ? <More about={title ?? 'this'}>{more}</More> : null}
+        </div>
       ) : null}
     </motion.div>
   );
@@ -68,7 +80,10 @@ export function useRowDescription(): string | undefined {
 
 export interface SettingRowProps {
   label: string;
+  /** One short line. */
   description?: ReactNode;
+  /** The rest of it, behind "More". */
+  more?: ReactNode;
   /** Pill or small status shown next to the label. */
   status?: ReactNode;
   /** Controls under the text, full width (long inputs). */
@@ -83,6 +98,7 @@ export interface SettingRowProps {
 export function SettingRow({
   label,
   description,
+  more,
   status,
   stacked = false,
   below,
@@ -108,6 +124,7 @@ export function SettingRow({
                 {description}
               </p>
             ) : null}
+            {more ? <More about={label}>{more}</More> : null}
           </div>
           {children ? <div className={stacked ? 'w-full' : 'shrink-0'}>{children}</div> : null}
         </div>
@@ -120,6 +137,7 @@ export function SettingRow({
 export interface ToggleRowProps {
   label: string;
   description?: ReactNode;
+  more?: ReactNode;
   checked: boolean;
   onChange: (checked: boolean) => void;
   disabled?: boolean;
@@ -130,6 +148,7 @@ export interface ToggleRowProps {
 export function ToggleRow({
   label,
   description,
+  more,
   checked,
   onChange,
   disabled,
@@ -137,7 +156,7 @@ export function ToggleRow({
   below,
 }: ToggleRowProps) {
   return (
-    <SettingRow label={label} description={description} status={status} below={below}>
+    <SettingRow label={label} description={description} more={more} status={status} below={below}>
       <Toggle checked={checked} onChange={onChange} label={label} disabled={disabled} />
     </SettingRow>
   );

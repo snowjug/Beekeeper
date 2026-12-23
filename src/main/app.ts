@@ -62,7 +62,7 @@ import { EngineManager } from './drive/engineManager';
 import { registerDriveHandlers } from './drive/handlers';
 import { createSpawnLauncher } from './drive/spawnSidecar';
 import { loadDotEnvFiles, readAzureEnv } from './env';
-import { HotkeyManager } from './hotkeys';
+import { HotkeyManager, takenNotice } from './hotkeys';
 import { createFeatures, type Features } from './features';
 import { createGuardianCore } from './guardian';
 import { registerGuardianHandlers } from './guardian/handlers';
@@ -1712,6 +1712,17 @@ export function bootstrap(mainDir: string): AppContext {
     netFetch,
     captureScreen: captureWithoutOverlays,
     notifier,
+    scrollHost: {
+      stop,
+      hideOverlays() {
+        assistant.suspend();
+        edgeGlow.suspend();
+        return () => {
+          edgeGlow.resume();
+          assistant.resume();
+        };
+      },
+    },
   });
 
   // ---- tray first (spec 7: cold start to tray ready < 2.5 s) -----------------------------------------
@@ -1916,7 +1927,10 @@ export function bootstrap(mainDir: string): AppContext {
   // ---- resilience: sleep/resume, display changes, crashes -------------------------------------------
   const recover = (reason: string): void => {
     logger.info(`Re-registering hotkeys and timers after ${listed(reason, ['resume', 'unlock'])}`);
-    hotkeys.refresh();
+    const before = hotkeys.status();
+    // Windows forgets the shortcuts across sleep: one that another app has taken meanwhile is told.
+    const lost = takenNotice(hotkeys.refresh(), () => openers.openSettings('hotkeys'), before);
+    if (lost !== null) notifier.notify(lost);
     timers.start();
     assistant.reposition();
   };
@@ -2021,10 +2035,12 @@ export function bootstrap(mainDir: string): AppContext {
 
   // ---- hotkeys, pre-created windows, first run -------------------------------------------------------
   const status = hotkeys.registerAll();
-  if (Object.values(status).some((entry) => !entry.registered)) {
+  const taken = takenNotice(status, () => openers.openSettings('hotkeys'));
+  if (taken !== null) {
     logger.warn(
       'Some hotkeys could not be registered; the user can pick others in Settings > Hotkeys',
     );
+    notifier.notify(taken);
   }
   setTimeout(() => {
     assistant.preload();

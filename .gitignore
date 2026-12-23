@@ -27,10 +27,17 @@ resources/tessdata/
 
 # Test output
 test-results/
+# Pictures and reports that the Windows test run collects.
+ci-out/
 playwright-report/
 windows-verification-report.md
 blob-report/
 .vitest-cache/
+
+# The Rust app (native/)
+native/target/
+native/ui/dist/
+native/app/gen/
 
 # Build artifacts
 *.exe

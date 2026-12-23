@@ -74,7 +74,8 @@ function AddRule({ rules, onAdd }: { rules: readonly AppRule[]; onAdd: (rule: Ap
   return (
     <SettingRow
       label="Add a rule"
-      description="A program name as Windows shows it, for example notepad or chrome. Add part of a window title to limit the rule to those windows."
+      description="A program name, e.g. notepad."
+      more="A program name as Windows shows it, for example notepad or chrome. Add part of a window title to limit the rule to those windows."
       stacked
       below={
         problem ? (
@@ -132,13 +133,10 @@ export function AppRulesGroup() {
   return (
     <SettingsGroup
       title="Apps"
-      footer="These rules are for what a task does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. A step that sends, deletes, pays or powers off always asks, whatever the rule says."
+      more="These rules are for what a task does: a command you give yourself, such as “open Notepad”, is your own order and is not held to them. “Allowed” only matters at the levels that run small steps on their own. A step that sends, deletes, pays or powers off always asks, whatever the rule says."
     >
       {rules.length === 0 ? (
-        <SettingRow
-          label="No rules yet"
-          description="Without a rule Beekeeper follows the level you chose above for every program."
-        />
+        <SettingRow label="No rules yet" description="The level above applies." />
       ) : (
         rules.map((rule) => (
           <RuleRow
@@ -152,7 +150,8 @@ export function AppRulesGroup() {
       <AddRule rules={rules} onAdd={(rule) => update({ appRules: upsertRule(rules, rule) })} />
       <SettingRow
         label="Always off limits"
-        description="Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched or captured by a task, whatever the rules say."
+        description="Password managers, terminals, Task Manager and more."
+        more="Password managers, Windows security prompts, Task Manager, the registry editor and the command line are never touched or captured by a task, whatever the rules say."
         below={
           <details>
             <summary className="cursor-pointer text-[12.5px] text-accent-text">

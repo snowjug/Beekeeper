@@ -13,6 +13,8 @@ export interface AppAlias {
   names: readonly string[];
   /** Process image names (no extension) of the app's windows. */
   processes?: readonly string[];
+  /** A folder or a place that a window of Explorer shows: closing it never closes Explorer, which would close every folder. */
+  place?: true;
 }
 
 export const APP_ALIASES: readonly AppAlias[] = [
@@ -159,6 +161,38 @@ export const APP_ALIASES: readonly AppAlias[] = [
     phrases: ['regedit', 'registry editor'],
     names: ['registry editor'],
     processes: ['regedit'],
+  },
+  // Folders and places: no processes, so that "close" never takes them for Explorer.
+  {
+    display: 'Downloads',
+    phrases: ['downloads', 'downloads folder', 'download folder', 'my downloads'],
+    names: ['downloads'],
+    place: true,
+  },
+  {
+    display: 'Documents',
+    phrases: ['documents', 'documents folder', 'docs folder', 'my documents'],
+    names: ['documents'],
+    place: true,
+  },
+  {
+    display: 'Pictures',
+    phrases: ['pictures', 'pictures folder', 'picture folder', 'photos folder', 'my pictures'],
+    names: ['pictures'],
+    place: true,
+  },
+  { display: 'Desktop', phrases: ['desktop', 'desktop folder'], names: ['desktop'], place: true },
+  {
+    display: 'This PC',
+    phrases: ['this pc', 'my pc', 'computer', 'my computer', 'this computer'],
+    names: ['this pc'],
+    place: true,
+  },
+  {
+    display: 'Recycle Bin',
+    phrases: ['recycle bin', 'trash', 'bin'],
+    names: ['recycle bin'],
+    place: true,
   },
 ];
 

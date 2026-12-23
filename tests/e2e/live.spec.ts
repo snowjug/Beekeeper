@@ -152,6 +152,7 @@ test.describe('A live conversation', () => {
     });
     try {
       const page = await openAssistant(launched.app);
+      await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('button', { name: 'Start a voice conversation' }).click();
       await expect(page.getByText(SAID)).toBeVisible({ timeout: 30_000 });
       const [first] = service.conversations;
@@ -162,6 +163,7 @@ test.describe('A live conversation', () => {
       await expect(page.getByText(SAID)).toHaveCount(0);
       await expect.poll(() => first?.closed).toBe(true);
 
+      await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('button', { name: 'Start a voice conversation' }).click();
       await expect.poll(() => service.conversations[1]?.pieces ?? 0).toBeGreaterThan(0);
       await launched.app.evaluate(() => {

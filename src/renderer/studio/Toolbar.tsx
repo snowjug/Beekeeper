@@ -23,10 +23,11 @@ function moveFocus(event: KeyboardEvent<HTMLDivElement>): void {
   buttons[next]?.focus();
 }
 
-/** Edit, Pin to screen, Copy, Share and Save under the picture. */
+/** Edit, Scroll capture, Pin to screen, Copy, Share and Save under the picture. */
 export function Toolbar({ disabled }: { disabled: boolean }) {
   const controller = useController();
   const actions = useStudio((state) => state.actions);
+  const scrollable = useStudio((state) => (state.session?.scrollable ?? false) && !state.edited);
 
   const shareEntries: MenuEntry[] = [
     {
@@ -72,6 +73,16 @@ export function Toolbar({ disabled }: { disabled: boolean }) {
         testId="toolbar-edit"
         onClick={() => controller.enterEdit()}
       />
+      {scrollable ? (
+        <ToolButton
+          icon="scroll"
+          label="Scroll capture"
+          status={actions.scroll}
+          disabled={disabled}
+          testId="toolbar-scroll"
+          onClick={() => void controller.scrollCapture()}
+        />
+      ) : null}
       <ToolButton
         icon="pin"
         label="Pin to screen"

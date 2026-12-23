@@ -16,7 +16,7 @@ export function BatteryCardView({ card, index }: { card: BatteryCard; index: num
         : 'On battery';
 
   return (
-    <CardShell card={card} index={index} icon="battery" title="Battery">
+    <CardShell card={card} index={index} icon="battery" title="Battery" quiet>
       {card.hasBattery ? (
         <div className="flex items-center gap-4">
           <div
@@ -82,7 +82,7 @@ function Meter({ label, value, detail }: { label: string; value: number; detail:
 
 export function SystemInfoCardView({ card, index }: { card: SystemInfoCard; index: number }) {
   return (
-    <CardShell card={card} index={index} icon="cpu" title="This PC">
+    <CardShell card={card} index={index} icon="cpu" title="This PC" quiet>
       <div className="space-y-3" data-selectable="true">
         <Meter
           label={`CPU - ${card.cpu.name}`}
@@ -109,7 +109,7 @@ export function SystemInfoCardView({ card, index }: { card: SystemInfoCard; inde
 
 export function DefinitionCardView({ card, index }: { card: DefinitionCard; index: number }) {
   return (
-    <CardShell card={card} index={index} icon="book" title="Dictionary">
+    <CardShell card={card} index={index} icon="book" title="Dictionary" quiet>
       <div data-selectable="true">
         <p className="flex items-baseline gap-3">
           <span className="font-display text-3xl font-semibold tracking-tight">{card.word}</span>

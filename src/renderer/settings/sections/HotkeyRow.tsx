@@ -94,17 +94,13 @@ export function HotkeyRow({ id, label, description }: HotkeyRowProps) {
       </InlineNotice>
     ) : (
       <p className="text-[12.5px] leading-[18px] text-fg-muted">
-        Hold Ctrl, Alt, Shift or Win with another key. Press Esc to cancel.
+        Ctrl, Alt or Win plus a key. Esc cancels.
       </p>
     );
   } else if (state.phase === 'failed') {
     below = <FailureNotice failed={state} recorder={recorder} />;
   } else if (summary?.tone === 'danger') {
-    below = (
-      <InlineNotice tone="warning">
-        {summary.detail} Choose a different shortcut with Change.
-      </InlineNotice>
-    );
+    below = <InlineNotice tone="warning">{summary.detail}</InlineNotice>;
   }
 
   return (
