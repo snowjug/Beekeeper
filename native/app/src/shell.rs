@@ -5,7 +5,7 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds};
+use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
 use beekeeper_core::{ipc, settings};
@@ -157,24 +157,30 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .build()
 }
 
-/// Puts the window on the screen that the pointer is on.
+/// Puts the window on the screen that the pointer is on, or nearest to it.
 fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     let cursor = app.cursor_position()?;
-    let monitor = app
-        .monitor_from_point(cursor.x, cursor.y)?
-        .or(app.primary_monitor()?);
-    let Some(monitor) = monitor else {
-        return Ok(());
-    };
+    let monitors = app.available_monitors()?;
     let rect = |x: i32, y: i32, width: u32, height: u32| Rect {
         x: f64::from(x),
         y: f64::from(y),
         width: f64::from(width),
         height: f64::from(height),
     };
-    let (position, size, work) = (monitor.position(), monitor.size(), monitor.work_area());
+    let screens: Vec<Rect> = monitors
+        .iter()
+        .map(|m| {
+            let (position, size) = (m.position(), m.size());
+            rect(position.x, position.y, size.width, size.height)
+        })
+        .collect();
+    let Some(at) = pick_screen(&screens, cursor.x, cursor.y) else {
+        return Ok(());
+    };
+    let (monitor, screen) = (&monitors[at], screens[at]);
+    let work = monitor.work_area();
     let bounds = assistant_bounds(
-        rect(position.x, position.y, size.width, size.height),
+        screen,
         rect(
             work.position.x,
             work.position.y,
@@ -194,6 +200,14 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
         window.set_size(size)?;
     }
     Ok(())
+}
+
+/// Runs on the main thread, where every show and hide runs, so that none comes between another's check and its act.
+pub fn on_main(app: &AppHandle, act: impl FnOnce(&AppHandle) + Send + 'static) {
+    let handle = app.clone();
+    if let Err(error) = app.run_on_main_thread(move || act(&handle)) {
+        eprintln!("Beekeeper is closing: {error}");
+    }
 }
 
 pub fn show(app: &AppHandle, source: &str) {
@@ -219,9 +233,9 @@ pub fn show(app: &AppHandle, source: &str) {
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
     let shell = app.state::<Shell>();
-    if !lock(&shell.bar).hide() {
+    let Some(turn) = lock(&shell.bar).hide() else {
         return;
-    }
+    };
     send(
         app,
         ASSISTANT,
@@ -231,20 +245,26 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
-        finish_hide(&app);
+        on_main(&app, move |app| {
+            if lock(&app.state::<Shell>().bar).still_hides(turn) {
+                hide_window(app);
+            }
+        });
     });
 }
 
-/// Takes the window off the screen once the page has left (or the fallback passed), unless it was shown again.
-pub fn finish_hide(app: &AppHandle) {
-    let shell = app.state::<Shell>();
-    if lock(&shell.bar).visible() {
-        return;
-    }
+fn hide_window(app: &AppHandle) {
     if let Some(window) = assistant(app)
         && let Err(error) = window.hide()
     {
         eprintln!("The bar could not be hidden: {error}");
+    }
+}
+
+/// The page has left: the window goes, unless the bar was shown again.
+pub fn finish_hide(app: &AppHandle) {
+    if !lock(&app.state::<Shell>().bar).visible() {
+        hide_window(app);
     }
 }
 
@@ -275,7 +295,7 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
     tauri_plugin_global_shortcut::Builder::new()
         .with_handler(|app, _shortcut, event| {
             if event.state() == ShortcutState::Pressed {
-                toggle(app);
+                on_main(app, toggle);
             }
         })
         .build()
