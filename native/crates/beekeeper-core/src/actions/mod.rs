@@ -81,6 +81,8 @@ pub struct Run<'a> {
     pub read_only: &'a dyn Fn() -> bool,
     /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
     pub local_only: bool,
+    /// Guardian's "Black out sensitive programs": pictures of the screen would have to be covered.
+    pub cover_captures: bool,
     pub platform: &'a dyn Platform,
     /// Ids of cards, timers and notes. Timers and notes are saved, so theirs must not repeat after a restart.
     pub new_id: &'a dyn Fn() -> String,
@@ -297,6 +299,7 @@ impl Machine<'_> {
             zone_name: self.zone_name,
             read_only,
             local_only: settings["ai"]["localOnly"] == true,
+            cover_captures: settings["guardian"]["coverInCaptures"] == true,
             platform: self.platform,
             new_id: self.new_id,
             general: &settings["general"],

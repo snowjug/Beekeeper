@@ -141,6 +141,33 @@ pub trait Platform {
     fn remove_picture(&self, _path: &str) -> Result<(), SystemError> {
         Ok(())
     }
+    /// Puts a PNG on the clipboard.
+    fn copy_image(&self, _png: &[u8]) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Pictures can't be copied here yet.",
+        ))
+    }
+    /// Replaces the content of a picture of Pictures/Beekeeper.
+    fn overwrite_picture(&self, _path: &str, _png: &[u8]) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Moves a picture of Pictures/Beekeeper to the bin; one that is gone is done.
+    fn trash_picture(&self, _path: &str) -> Result<(), SystemError> {
+        Err(SystemError::new(
+            ErrorKind::Unsupported,
+            "Screenshots aren't here yet.",
+        ))
+    }
+    /// Opens a picture of Pictures/Beekeeper, or shows it in its folder; false for any other path.
+    fn show_picture(&self, _path: &str, _reveal: bool) -> bool {
+        false
+    }
+    /// The picture that a request took and saved at `path`, to be previewed.
+    fn preview_picture(&self, _picture: &Picture, _path: &str) {}
     /// Opens an app of `installed_apps`.
     fn launch_app(&self, _app: &InstalledApp) -> Result<(), SystemError> {
         Err(SystemError::new(

@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::PathBuf;
 
-use beekeeper_platform::screen::{from_bgrx, inside, png_size, save};
+use beekeeper_platform::screen::{from_bgrx, inside, overwrite, png_size, rgba, save};
 
 fn folder(name: &str) -> PathBuf {
     let folder = std::env::temp_dir().join(format!("bk-screen-{name}-{}", std::process::id()));
@@ -27,6 +27,11 @@ fn a_picture_is_a_new_file_and_is_opened_only_from_its_folder() {
     assert!(!inside(&pictures, &outside));
     assert!(!inside(&pictures, &pictures.join("..").join("secret.png")));
     assert!(!inside(&pictures, &pictures));
+    // Writing over a picture is for the pictures of the folder alone.
+    overwrite(&pictures, &first, b"three").unwrap();
+    assert_eq!(fs::read(&first).unwrap(), b"three");
+    assert!(overwrite(&pictures, &outside, b"y").is_err());
+    assert_eq!(fs::read(&outside).unwrap(), b"x");
     let _ = fs::remove_dir_all(&root);
 }
 
@@ -40,5 +45,9 @@ fn a_picture_has_the_colours_of_the_screen() {
     let mut pixels = vec![0; reader.output_buffer_size().unwrap()];
     reader.next_frame(&mut pixels).unwrap();
     assert_eq!(pixels, [255, 0, 0, 0, 0, 255]);
+    // The clipboard takes four bytes a pixel.
+    let (width, height, pixels) = rgba(&picture.png).unwrap();
+    assert_eq!((width, height), (2, 1));
+    assert_eq!(pixels, [255, 0, 0, 255, 0, 0, 255, 255]);
     assert!(from_bgrx(2, 1, &[0; 4]).is_err());
 }
