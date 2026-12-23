@@ -39,10 +39,13 @@ test('the installer installs Beekeeper with its shortcuts and the uninstaller re
   );
   console.log(printed);
   const summary: unknown = JSON.parse(printed.trim().split('\n').at(-1) ?? '');
+  // The silent install and removal of the script only clean the runner up: a wizard that could not be walked still fails.
   expect(summary).toMatchObject({
     installed: true,
+    walked: true,
     desktopShortcut: true,
     startShortcut: true,
+    uninstallWalked: true,
     removed: true,
   });
 });
