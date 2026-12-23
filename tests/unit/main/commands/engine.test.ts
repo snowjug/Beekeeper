@@ -647,6 +647,10 @@ describe('words that were heard', () => {
     'set an alarm about 5 minuses at 6 pm',
     'set an alarm around 5 minuses at 6 pm',
     'set a timer of five minuses and about thirty seconds',
+    'set a timer to five minuses for 30 seconds',
+    'set a timer to five minuses in 30 seconds',
+    'set an alarm to five minuses at 6 pm',
+    'set an alarm to five minuses for 30 seconds from now',
     'remind me five minuses about thirty seconds from now to call mom',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
@@ -702,6 +706,8 @@ describe('words that were heard', () => {
     expect(heard('set a timer for one minute and a half and thirty seconds')).toMatchObject({
       durationMs: 120_000,
     });
+    expect(heard('set a timer to 30 seconds')).toMatchObject({ durationMs: 30_000 });
+    expect(heard('set an alarm to 6 pm')).toHaveProperty('at');
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });
