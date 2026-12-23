@@ -12,14 +12,19 @@ const MOUSEEVENTF_WHEEL = 0x0800;
 export const WHEEL_DELTA = 120;
 /** The virtual keys: the mouse buttons and every key of the keyboard. */
 const LAST_KEY = 0xff;
-/** GetAsyncKeyState: down now, or pressed since the last time it was asked. */
-const KEY_PRESSED = 0x8001;
+/** GetAsyncKeyState: down now; pressed since the last time it was asked; either. */
+const KEY_DOWN = 0x8000;
+const PRESSED_SINCE = 0x0001;
+const KEY_PRESSED = KEY_DOWN | PRESSED_SINCE;
 
 export interface Mouse {
   position(): Point | null;
   move(point: Point): void;
-  /** A key or a mouse button is down now, or was pressed since this was asked last. */
-  pressed(): boolean;
+  /**
+   * From now on, tells whether a key or a mouse button is down, or was pressed since it was asked last. One held now
+   * (the key or button that asked for this) counts once it was let go and pressed again.
+   */
+  watchKeys(): () => boolean;
   /** Turns the wheel notch by notch (or by a part of one); negative scrolls down. False when Windows did not take all. */
   wheel(notches: number): boolean;
 }
@@ -61,13 +66,26 @@ export function bindMouse(koffi: KoffiLike): Mouse {
       return getCursorPos(point) ? { x: point.readInt32LE(0), y: point.readInt32LE(4) } : null;
     },
     move: ({ x, y }) => void setCursorPos(Math.round(x), Math.round(y)),
-    pressed() {
-      let any = false;
-      // Every key is read, so that what was pressed before is forgotten for all of them.
+    watchKeys() {
+      const held = new Set<number>();
+      // Every key is read each time, so that what was pressed before is forgotten for all of them.
       for (let key = 1; key < LAST_KEY; key += 1) {
-        if ((getAsyncKeyState(key) & KEY_PRESSED) !== 0) any = true;
+        if ((getAsyncKeyState(key) & KEY_DOWN) !== 0) held.add(key);
       }
-      return any;
+      return () => {
+        let any = false;
+        for (let key = 1; key < LAST_KEY; key += 1) {
+          const state = getAsyncKeyState(key);
+          if (held.has(key)) {
+            // Let go, or pressed again since it was asked last: from then on it counts.
+            if ((state & KEY_DOWN) === 0 || (state & PRESSED_SINCE) !== 0) held.delete(key);
+            any ||= (state & PRESSED_SINCE) !== 0;
+          } else if ((state & KEY_PRESSED) !== 0) {
+            any = true;
+          }
+        }
+        return any;
+      };
     },
     wheel(notches) {
       const inputs = wheelInputs(notches);

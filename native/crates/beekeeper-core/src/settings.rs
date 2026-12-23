@@ -4,6 +4,8 @@
 use std::collections::HashSet;
 use std::sync::LazyLock;
 
+use icu_properties::props::{DefaultIgnorableCodePoint, GeneralCategory};
+use icu_properties::{CodePointMapData, CodePointSetData};
 use serde::Deserialize;
 use serde_json::{Map, Value, json};
 
@@ -37,6 +39,16 @@ pub fn defaults() -> Value {
     DEFAULTS.clone()
 }
 
+/// What stands for a settings file that another program holds (`lockedSettings`): nothing that reaches out, changes or
+/// listens, until the file can be read.
+pub fn locked() -> Value {
+    static LOCKED: LazyLock<Value> = LazyLock::new(|| {
+        serde_json::from_str(include_str!("../generated/settings-locked.json"))
+            .expect("generated/settings-locked.json is written by gen/generate.mjs")
+    });
+    LOCKED.clone()
+}
+
 /// The schema of one field of one section.
 fn field(section: &str, key: &str) -> &'static Value {
     &SCHEMA["properties"][section]["properties"][key]
@@ -55,6 +67,7 @@ pub fn read_stored(raw: Option<&Value>) -> Value {
     };
     let mut record = record.clone();
     recover_endpoint(&mut record);
+    recover_folder(&mut record);
     recover_items(&mut record, "ai", "customBees");
     recover_items(&mut record, "tools", "downloadRules");
     recover_accent(&mut record);
@@ -147,6 +160,75 @@ fn recover_items(record: &mut Map<String, Value>, section: &str, key: &str) {
         Value::Array(items) => items.retain(|item| fits(each, item)),
         other if key == "customBees" => *other = json!([]),
         _ => {}
+    }
+}
+
+/// The longest path that is taken for a project folder (`MAX_PROJECT_PATH`).
+const MAX_PROJECT_PATH: usize = 240;
+
+/// A project folder's names that hold keys or the records of a version control.
+const KEY_FOLDERS: [&str; 10] = [
+    ".git", ".hg", ".svn", ".ssh", ".aws", ".azure", ".gnupg", ".kube", ".docker", ".gcloud",
+];
+
+/// Whether a name of one file or folder is one that Windows reads as it is written (`isSafeName`). Every character that
+/// is not seen is refused, also the joiners that the app lets through in emoji: a stricter answer for a folder name.
+fn safe_name(name: &str) -> bool {
+    let marks = CodePointMapData::<GeneralCategory>::new();
+    let ignored = CodePointSetData::new::<DefaultIgnorableCodePoint>();
+    let unseen =
+        |c: char| c.is_control() || ignored.contains(c) || marks.get(c) == GeneralCategory::Format;
+    let short_name = name
+        .as_bytes()
+        .windows(2)
+        .any(|pair| pair[0] == b'~' && pair[1].is_ascii_digit());
+    if matches!(name, "" | "." | "..")
+        || name.encode_utf16().count() > 255
+        || name.chars().any(|c| "<>:\"/\\|?*".contains(c) || unseen(c))
+        || short_name
+        || name.ends_with(['.', ' '])
+    {
+        return false;
+    }
+    // `NUL.txt` is the device too, and so are COM and LPT with superscript digits.
+    let stem = name.split('.').next().unwrap_or_default();
+    let stem = stem.trim_end().to_ascii_lowercase();
+    let port = stem
+        .strip_prefix("com")
+        .or_else(|| stem.strip_prefix("lpt"))
+        .is_some_and(|n| n.chars().count() == 1 && n.chars().all(|c| "0123456789¹²³".contains(c)));
+    !port
+        && !matches!(
+            stem.as_str(),
+            "con" | "prn" | "aux" | "nul" | "conin$" | "conout$"
+        )
+}
+
+/// Whether a path may be the project folder (`folderProblem`, hive/developer/paths.ts).
+fn project_folder(path: &str) -> bool {
+    let bytes = path.as_bytes();
+    if path.encode_utf16().count() > MAX_PROJECT_PATH
+        || bytes.len() <= 3
+        || !bytes[0].is_ascii_alphabetic()
+        || bytes[1..3] != *b":\\"
+    {
+        return false;
+    }
+    path[3..]
+        .split('\\')
+        .all(|name| safe_name(name) && !KEY_FOLDERS.contains(&name.to_lowercase().as_str()))
+}
+
+/// A project folder that may not be one is read as none (the refinement before `.catch('')`).
+fn recover_folder(record: &mut Map<String, Value>) {
+    if let Some(folder) = record
+        .get_mut("ai")
+        .and_then(|ai| ai.get_mut("developerFolder"))
+        && folder
+            .as_str()
+            .is_some_and(|path| !path.is_empty() && !project_folder(path))
+    {
+        *folder = json!("");
     }
 }
 

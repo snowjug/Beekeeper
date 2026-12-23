@@ -175,7 +175,8 @@ function Start-Walk([string]$prefix, [int]$seconds) {
     $window = Find-Wizard
     if (-not $window) {
       $gone += 1
-      if ($page -gt 0 -and $gone -gt 20) { break }
+      # No wizard for 90 s, or for 10 s after a page: there is none to walk.
+      if ($gone -gt $(if ($page -gt 0) { 20 } else { 180 })) { break }
       Start-Sleep -Milliseconds 500
       continue
     }
@@ -201,8 +202,18 @@ function Start-Walk([string]$prefix, [int]$seconds) {
     Save-Window "$prefix-$page" $window
     $before = Get-Signature $window
     # WM_COMMAND of the forward button, which works without the focus.
-    [void][BkShots]::PostMessage($window, 0x111, [IntPtr]1, $forward)
-    if ($last) { return $true }
+    if (-not [BkShots]::PostMessage($window, 0x111, [IntPtr]1, $forward)) {
+      Add-Note "$prefix page $page : Windows did not take the click"
+      return $false
+    }
+    if ($last) {
+      # Walked only once the wizard is gone.
+      $closed = (Get-Date).AddSeconds(30)
+      while ((Find-Wizard) -and (Get-Date) -lt $closed) { Start-Sleep -Milliseconds 500 }
+      if (-not (Find-Wizard)) { return $true }
+      Add-Note "$prefix : the wizard stayed open after $label"
+      return $false
+    }
     $busy = $false
     $changed = (Get-Date).AddSeconds(20)
     while ((Get-Date) -lt $changed) {
@@ -243,11 +254,16 @@ try {
 
   $setup = Start-Process -FilePath $Installer -PassThru
   $result.walked = Start-Walk 'installer-page' 240
-  if (-not $setup.WaitForExit(60000)) { Add-Note 'the installer was still open'; $setup.Kill() }
+  if (-not $setup.WaitForExit(60000)) {
+    Add-Note 'the installer was still open'
+    $setup.Kill()
+    $result.walked = $false
+  }
   Stop-Beekeeper
 
   if (-not (Get-Entry)) {
     Add-Note 'the walk did not install it: installing silently'
+    $result.walked = $false
     Start-Process -FilePath $Installer -ArgumentList '/S' -Wait
   }
   $entry = Get-Entry
@@ -284,11 +300,13 @@ try {
   if ($uninstallerArguments) { $arguments.ArgumentList = $uninstallerArguments }
   [void](Start-Process @arguments)
   # The uninstaller copies itself to the temporary folder and runs from there.
-  $result.uninstallWalked = Start-Walk 'uninstaller-page' 120
+  # Named so that they sort with the installer's: the tester keeps the first 40 pictures of a run.
+  $result.uninstallWalked = Start-Walk 'installer-uninstall' 120
   $until = (Get-Date).AddSeconds(30)
   while ((Test-Path -LiteralPath $exe) -and (Get-Date) -lt $until) { Start-Sleep -Seconds 1 }
   if (Test-Path -LiteralPath $exe) {
     Add-Note 'the walk did not remove it: uninstalling silently'
+    $result.uninstallWalked = $false
     $silent = Start-Process -FilePath $uninstaller -ArgumentList "$uninstallerArguments /S" -PassThru
     if (-not $silent.WaitForExit(120000)) { Add-Note 'the silent uninstaller was still open'; $silent.Kill() }
     $until = (Get-Date).AddSeconds(60)

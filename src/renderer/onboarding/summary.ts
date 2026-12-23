@@ -60,7 +60,7 @@ function microphoneItem(mic: MicOutcome): SummaryItem {
       return {
         id: 'microphone',
         label,
-        value: 'Skipped — test it any time in Settings > Voice',
+        value: 'Skipped',
         tone: 'neutral',
       };
   }
@@ -113,7 +113,7 @@ function bestItem(best: PackProgress | null): SummaryItem {
       return {
         id: 'voice',
         label,
-        value: 'Skipped — download it any time in Settings > Voice',
+        value: 'Skipped',
         tone: 'neutral',
       };
   }
@@ -146,7 +146,7 @@ function lightItem(model: VoiceModelState | null): SummaryItem {
       return {
         id: 'voice',
         label,
-        value: 'Skipped — the assistant offers it when you use voice',
+        value: 'Skipped',
         tone: 'neutral',
       };
   }
@@ -162,7 +162,7 @@ function wakeWordItem(
     return {
       id: 'wakeWord',
       label,
-      value: 'Off — turn it on in Settings > Voice',
+      value: 'Off',
       tone: 'neutral',
     };
   }

@@ -332,7 +332,7 @@ describe('runIntent', () => {
       icon: 'error',
       title: 'Something went wrong',
     });
-    expect(result.speech).toBe('Sorry, something went wrong. Please try again.');
+    expect(result.speech).toBe('Sorry, something went wrong.');
     expect(JSON.stringify(result)).not.toMatch(/secret|stack|Error/);
     // The log says which command failed and what kind of failure it was, and not what the failure said.
     expect(logger.error).toHaveBeenCalledWith('Command "weather" failed:', expect.any(String));

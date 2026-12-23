@@ -286,5 +286,17 @@
     "number": 68,
     "priority": 0,
     "sendsWords": false
+  },
+  {
+    "id": "window-control",
+    "number": 69,
+    "priority": 0,
+    "sendsWords": false
+  },
+  {
+    "id": "media",
+    "number": 70,
+    "priority": 0,
+    "sendsWords": false
   }
 ]

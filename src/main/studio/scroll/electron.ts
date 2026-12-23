@@ -1,12 +1,12 @@
 /** The scroll capture on this PC: Electron, Windows' list of windows, its mouse and its screen. */
 import { release } from 'node:os';
-import { globalShortcut, nativeImage, screen } from 'electron';
+import { globalShortcut, nativeImage } from 'electron';
 import { failureForLog } from '@shared/failure';
 import type { Rect } from '@shared/geometry';
 import { isOffLimits } from '@shared/guardian/policy';
 import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
-import { loadScreenGrabber } from '../../capture/screen';
+import { loadScreenGrabber, physicalBounds } from '../../capture/screen';
 import type { EmergencyStop } from '../../guardian/stop';
 import { programsOf } from '../../system/appPrograms';
 import { createLazyWindowProbe } from '../../system/windowProbe';
@@ -31,20 +31,6 @@ const MARK = { width: 120, height: 44, margin: 4 } as const;
  */
 export const leavesProtectedOut = (release: string): boolean =>
   Number(release.split('.')[2]) >= 19041;
-
-/**
- * The work area of a display in physical pixels: its corner converted by Windows, its size by this display's scale, so
- * that a display scaled unlike the primary one is not measured by the primary's (as `monitors.electron.ts` does).
- */
-export function physicalArea({ workArea, scaleFactor }: { workArea: Rect; scaleFactor: number }) {
-  const { x, y } = screen.dipToScreenPoint({ x: workArea.x, y: workArea.y });
-  return {
-    x,
-    y,
-    width: Math.round(workArea.width * scaleFactor),
-    height: Math.round(workArea.height * scaleFactor),
-  };
-}
 
 /**
  * The "Esc" mark: a click-through window at the bottom of the display, over the taskbar, and left out of captures by
@@ -96,7 +82,7 @@ export function createStudioScrollCapture(deps: {
           return null;
         })),
     grabber: () => loadScreenGrabber(logger),
-    physical: physicalArea,
+    physical: ({ workArea, scaleFactor }) => physicalBounds(workArea, scaleFactor),
     offLimits: (window) =>
       isOffLimits(
         settings().guardian,
@@ -109,6 +95,8 @@ export function createStudioScrollCapture(deps: {
       leavesProtectedOut(release()) ? showMark(windows, display) : () => undefined,
     onEscape(onPress) {
       const registered = globalShortcut.register('Escape', onPress);
+      // Dictation may hold it: Esc is still seen among the keys that are looked at, which stops the capture too.
+      if (!registered) logger.info('The Esc shortcut is taken; Esc is seen as a key press');
       return () => {
         if (registered) globalShortcut.unregister('Escape');
       };

@@ -179,7 +179,7 @@ describe('looking at the workspaces', () => {
     expect(text(result.cards[1]).markdown).toBe(
       '1. `Writing` \u00b7 3 things\n2. `Play` \u00b7 1 thing',
     );
-    expect(result.speech).toBe('You have 2 workspaces. They are on the screen.');
+    expect(result.speech).toBe('Your 2 workspaces are on the screen.');
     expect(w.questions()).toBe(0);
   });
 

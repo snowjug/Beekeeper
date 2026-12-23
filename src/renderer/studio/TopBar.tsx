@@ -7,6 +7,8 @@ export function TopBar() {
   const controller = useController();
   const wallpaper = useStudio((state) => state.actions.wallpaper);
   const assist = useStudio((state) => state.actions.assist);
+  // While the picture is being changed, what is found in it would be where it was, not where it is.
+  const changing = useStudio((state) => state.actions.edit === 'busy');
 
   const assistEntries: MenuEntry[] = [
     {
@@ -69,6 +71,7 @@ export function TopBar() {
             <Pill
               icon="sparkle"
               busy={assist === 'busy'}
+              disabled={changing}
               menu={{ open }}
               testId="pill-assist"
               onClick={toggle}

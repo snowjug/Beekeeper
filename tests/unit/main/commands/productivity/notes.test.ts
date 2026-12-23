@@ -116,7 +116,7 @@ describe('listing and searching notes', () => {
     ]);
     expect(card.query).toBeUndefined();
     expect(card.copyText).toBe('- pick up parcel\n- call the dentist\n- buy milk');
-    expect(result.speech).toBe('You have 3 notes. The latest says: pick up parcel');
+    expect(result.speech).toBe('You have 3 notes; the latest says: pick up parcel');
     expect(result.pin).toBe(true);
   });
 
@@ -129,7 +129,7 @@ describe('listing and searching notes', () => {
 
     seed(h, `${'long '.repeat(60)}end`);
     const speech = (await execute(h, notesCommand, 'list my notes')).speech ?? '';
-    expect(speech.startsWith('You have 2 notes. The latest says: long long')).toBe(true);
+    expect(speech.startsWith('You have 2 notes; the latest says: long long')).toBe(true);
     expect(speech.endsWith('…')).toBe(true);
     expect(speech.length).toBeLessThan(200);
   });

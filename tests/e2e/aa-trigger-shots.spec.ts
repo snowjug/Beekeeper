@@ -2,7 +2,8 @@
  * What the user sees when Beekeeper is triggered, as real pixels of the Windows screen: the glow and the
  * bar, at several scales and in both themes. The pictures go to ci-out/shots/ for a person to look at;
  * what can be checked in them is checked here: the glow is one soft light with no hard edge, and no box
- * is drawn round the bar.
+ * is drawn round the bar. Named to run first: the pictures are wanted even from a run that is cut off at
+ * the time limit.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -15,16 +16,21 @@ const GREY = '#6b6b6b';
 // Real pixels of a Windows screen; BEEKEEPER_SHOTS=1 runs it elsewhere too, to debug the spec itself.
 test.skip(process.platform !== 'win32' && !process.env['BEEKEEPER_SHOTS'], 'Windows screen.');
 
-/** A plain window over the whole screen, so that what Beekeeper draws is all that differs between two pictures. */
+/**
+ * A plain window over the whole screen, so that what Beekeeper draws is all that differs between two pictures. It reaches a
+ * little past the screen: at 200% its own edge left the first column of pixels lighter than the rest.
+ */
 async function plainBackground(app: ElectronApplication): Promise<void> {
   await app.evaluate(async ({ BrowserWindow, screen }, colour) => {
-    const { bounds } = screen.getPrimaryDisplay();
+    const { x, y, width, height } = screen.getPrimaryDisplay().bounds;
+    const bounds = { x: x - 8, y: y - 8, width: width + 16, height: height + 16 };
     const back = new BrowserWindow({
       ...bounds,
       frame: false,
       show: false,
       skipTaskbar: true,
       focusable: false,
+      enableLargerThanScreen: true,
       backgroundColor: colour,
     });
     await back.loadURL(
@@ -96,13 +102,29 @@ const screenPixels = (app: ElectronApplication) =>
     };
   });
 
+/** The size of a kept picture: with a forced scale factor, not that of the screen. */
+const pictureSize = (app: ElectronApplication, name: string) =>
+  app.evaluate((_electron, key) => {
+    const store = globalThis as unknown as {
+      __shots: Record<string, { getSize: () => { width: number; height: number } }>;
+    };
+    return store.__shots[key]!.getSize();
+  }, name);
+
+/** How far from the start of a line the light goes without a break. */
+const litLength = (line: number[]): number => {
+  const end = line.findIndex((change) => change <= 40);
+  return end < 0 ? line.length : end;
+};
+
 for (const scale of [1, 1.5, 2]) {
   test(`the listening glow is one soft light round the screen at ${scale * 100}%`, async () => {
     const launched = await launchApp({ args: [`--force-device-scale-factor=${scale}`] });
     try {
       const { app } = launched;
+      const [before, after] = [`glow-${scale * 100}-before`, `glow-${scale * 100}`];
       await plainBackground(app);
-      await picture(app, `glow-${scale * 100}-before`);
+      await picture(app, before);
       await app.evaluate(({ screen }) => {
         const hooks = globalThis as unknown as {
           __beekeeper: { ctx: { edgeGlow: { show: (display: unknown) => void } } };
@@ -110,31 +132,31 @@ for (const scale of [1, 1.5, 2]) {
         hooks.__beekeeper.ctx.edgeGlow.show(screen.getPrimaryDisplay());
       });
       await new Promise((done) => setTimeout(done, 2000));
-      await picture(app, `glow-${scale * 100}`);
+      await picture(app, after);
 
-      const { width, height } = await screenPixels(app);
-      const middle = Math.round(height / 2);
-      // A line into the screen from the left edge, past where the light ends.
-      const inward = Array.from(
-        { length: Math.round(110 * scale) },
-        (_, x) => [x, middle] as const,
-      );
-      const [left, right, top, centre] = await changes(
-        app,
-        `glow-${scale * 100}-before`,
-        `glow-${scale * 100}`,
-        [
-          [1, middle],
-          [width - 2, middle],
-          [Math.round(width / 2), 1],
-          [Math.round(width / 2), middle],
-        ],
-      );
-      expect(left).toBeGreaterThan(40);
+      // The window as it is drawn: the light runs along its top and left edges. A forced scale factor zooms the page,
+      // but Windows sizes the window with the same numbers as pixels, so it then covers only a part of the screen.
+      const shown = await pictureSize(app, after);
+      const along = async (points: Array<[number, number]>) =>
+        litLength(await changes(app, before, after, points));
+      const width = await along(Array.from({ length: shown.width }, (_, x) => [x, 1]));
+      const height = await along(Array.from({ length: shown.height }, (_, y) => [1, y]));
+      if (scale === 1) expect({ width, height }).toEqual(shown);
+      expect(width).toBeGreaterThan(shown.width / 3);
+      expect(height).toBeGreaterThan(shown.height / 3);
+
+      const [middleX, middleY] = [Math.round(width / 2), Math.round(height / 2)];
+      const [right, bottom, centre] = await changes(app, before, after, [
+        [width - 2, middleY],
+        [middleX, height - 2],
+        [middleX, middleY],
+      ]);
       expect(right).toBeGreaterThan(40);
-      expect(top).toBeGreaterThan(40);
+      expect(bottom).toBeGreaterThan(40);
       expect(centre).toBeLessThan(8);
-      const line = await changes(app, `glow-${scale * 100}-before`, `glow-${scale * 100}`, inward);
+      // A line into the window from the left edge, past where the light ends.
+      const inward = Array.from({ length: Math.floor(width / 3) }, (_, x) => [x, middleY] as const);
+      const line = await changes(app, before, after, inward);
       // A box has a step where its edge is; a soft light only fades, from the very first pixel on.
       const step = Math.max(...line.slice(1).map((value, i) => Math.abs(value - line[i]!)));
       expect(step).toBeLessThan(40);

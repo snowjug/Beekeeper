@@ -4,6 +4,10 @@
 //! sound like it) also takes for it.
 
 use std::collections::VecDeque;
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::mpsc::{Receiver, RecvTimeoutError};
+use std::thread;
+use std::time::{Duration, Instant};
 
 use serde::Deserialize;
 
@@ -114,6 +118,24 @@ impl<R: Recognizer> Session<R> {
     }
 }
 
+/// What the microphone sends.
+#[derive(Debug)]
+pub enum Audio {
+    Chunk(Vec<f32>),
+    Lost(String),
+}
+
+/// What listening tells.
+#[derive(Debug, PartialEq, Eq)]
+pub enum Listening {
+    Woke,
+    /// The microphone could not be opened, or stopped.
+    Trouble(String),
+}
+
+/// How often a wait, for audio or for the next try, looks whether to stop.
+const GLANCE: Duration = Duration::from_millis(100);
+
 pub struct WakeListener<E: Engine> {
     engine: E,
     phrase: String,
@@ -150,6 +172,12 @@ impl<E: Engine> WakeListener<E> {
 
     pub fn phrase(&self) -> &str {
         &self.phrase
+    }
+
+    /// Forgets what was heard, when the microphone stops: what comes after is not one phrase with what came before.
+    pub fn reset(&mut self) {
+        self.gate.reset();
+        self.session = None;
     }
 
     /// Takes a chunk of the microphone's audio, at `now` milliseconds of a clock that never goes back. True when the
@@ -217,5 +245,50 @@ impl<E: Engine> WakeListener<E> {
         }
         self.quiet_until = now + COOLDOWN_MS;
         Ok(true)
+    }
+
+    /// Listens to the microphone that `open` gives (its audio, its sample rate, and what keeps it open) until `stop` is
+    /// set, as it is when the settings allow no more listening: from then on nothing is heard or wakes, the microphone is
+    /// let go, and none is opened. One that is lost, or cannot be opened, is asked for again after `retry`, and what was
+    /// heard before is forgotten.
+    pub fn listen_until<M>(
+        &mut self,
+        mut open: impl FnMut() -> Result<(Receiver<Audio>, u32, M), String>,
+        stop: &AtomicBool,
+        retry: Duration,
+        mut told: impl FnMut(Listening),
+    ) -> Result<(), E::Error> {
+        let started = Instant::now();
+        let stopped = || stop.load(Ordering::Acquire);
+        while !stopped() {
+            match open() {
+                Ok((audio, rate, _microphone)) => {
+                    while !stopped() {
+                        match audio.recv_timeout(GLANCE) {
+                            Ok(Audio::Chunk(chunk)) if !stopped() => {
+                                let now = u64::try_from(started.elapsed().as_millis())
+                                    .unwrap_or(u64::MAX);
+                                if self.push(&chunk, rate, now)? && !stopped() {
+                                    told(Listening::Woke);
+                                }
+                            }
+                            Ok(Audio::Chunk(_)) | Err(RecvTimeoutError::Timeout) => {}
+                            Ok(Audio::Lost(why)) => {
+                                told(Listening::Trouble(format!("The microphone stopped: {why}")));
+                                break;
+                            }
+                            Err(RecvTimeoutError::Disconnected) => break,
+                        }
+                    }
+                    self.reset();
+                }
+                Err(why) => told(Listening::Trouble(why)),
+            }
+            let again = Instant::now() + retry;
+            while !stopped() && Instant::now() < again {
+                thread::sleep(GLANCE.min(again.saturating_duration_since(Instant::now())));
+            }
+        }
+        Ok(())
     }
 }

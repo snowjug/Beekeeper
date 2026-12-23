@@ -449,8 +449,8 @@ architecture is built around "renderers cannot do anything the main process has 
   the voice of a real PC.
 - **Scroll capture scrolls only the window under your screenshot, and only when you ask.** Capture Studio's **Scroll capture** turns the mouse wheel (`SendInput`) over the window that the screenshot shows on top (never
   another one that has its place later), and takes that window's part of the screen again and again. It is refused for a program that is never touched and for one that cannot be named, and with **Black out sensitive programs** on such programs are
-  painted over in every picture. It stops at the end of the page, on Esc, on the emergency stop, when you move the mouse or
-  press a key or a mouse button, and when another window comes over the middle. The pointer is put back where it was unless
+  painted over in every picture. Before every turn of the wheel the window must be the one under the pointer and in front. It stops at the end of the page, on Esc, on the emergency stop, when you move the mouse or
+  press a key or a mouse button, and when another window comes over the middle or takes the keys. To see that, it asks Windows every 20 ms while it scrolls whether any key or button is down (`GetAsyncKeyState`); which key is not kept or logged. The pointer is put back where it was unless
   you have moved it. The pictures stay in memory; only the long picture is saved and copied as any screenshot is.
 - **Translating a selection in place sends its words, and nothing else.** Circle's **Translate here** (VI-01) sends the text
   that the offline OCR read in the selection (at most 60 pieces and 4,000 characters; never the picture) to the model of
@@ -1839,9 +1839,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
 - The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
   connections, and no form.
 - It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
-  and writes nothing there.
-- It opens the microphone only while the wake word is on and the microphone is allowed; the sound stays in memory, is
-  heard on this PC, and is not kept.
+  and writes nothing there. It reads the settings again within a second of a change; while another program holds the
+  file, what was read before stands, and at start the locked settings (microphone off) stand for it.
+- It opens the microphone only while the wake word is on and the microphone is allowed, and lets it go within a second
+  or two of either being turned off; the sound stays in memory, is heard on this PC, and is not kept.
 
 ## Dependencies
 

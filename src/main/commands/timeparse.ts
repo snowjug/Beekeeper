@@ -55,7 +55,7 @@ const HOUR_WORDS: ReadonlyMap<string, number> = new Map([
   ['twelve', 12],
 ]);
 
-const CLOCK_LIKE = /^(?:\d{1,2}(?::\d{2})?|oclock)$/;
+const CLOCK_LIKE = /^(?:\d{1,2}(?:[:.]\d{2})?|oclock)$/;
 
 /** Words that can sit right before "a m" / "p m" in a spoken time ("three thirty p m"). */
 function endsSpokenTime(word: string): boolean {

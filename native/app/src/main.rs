@@ -5,8 +5,10 @@
 
 mod ask;
 mod bridge;
+mod desk;
 mod shell;
 mod wake;
+mod watch;
 
 fn main() {
     tauri::Builder::default()
@@ -14,6 +16,7 @@ fn main() {
             shell::on_main(app, |app| shell::show(app, "second-instance"));
         }))
         .plugin(shell::shortcuts())
+        .plugin(tauri_plugin_notification::init())
         .manage(shell::Shell::new())
         .invoke_handler(tauri::generate_handler![
             bridge::ipc,

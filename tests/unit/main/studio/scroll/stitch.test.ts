@@ -1,6 +1,7 @@
 import { Resvg } from '@resvg/resvg-js';
 import { describe, expect, it } from 'vitest';
 import { movement, Stitcher, type Frame } from '../../../../../src/main/studio/scroll/stitch';
+import { pageRows, WIDTH as NARROW } from './page';
 
 /** A picture of `svg` as Windows gives one: BGRA rows, top first. */
 function render(width: number, height: number, body: string): Frame {
@@ -158,6 +159,39 @@ describe('how the content moved between two frames', () => {
   });
 });
 
+describe('what only looks like a scroll bar or a page that stood still', () => {
+  it('keeps marks at the right edge that are not a scroll bar', () => {
+    const page = pageRows(1000);
+    for (let y = 0; y < 1000; y += 1) {
+      for (let x = NARROW - 40; x < NARROW; x += 1) {
+        // A badge every 300 rows: one leaves the top of the window as the next comes in at its bottom.
+        const badge = x >= NARROW - 32 && x < NARROW - 8 && y % 300 >= 50 && y % 300 < 66;
+        page.writeUInt32LE(badge ? 0xff202020 : 0xffffffff, (y * NARROW + x) * 4);
+      }
+    }
+    const view = (at: number): Frame => ({
+      width: NARROW,
+      height: 300,
+      data: Buffer.from(page.subarray(at * NARROW * 4, (at + 300) * NARROW * 4)),
+    });
+    const stitcher = new Stitcher(view(0));
+    expect(stitcher.add(view(100), 100)).toEqual({ status: 'moved', offset: 100 });
+    expect(stitcher.result().data.readUInt32LE((350 * NARROW + NARROW - 16) * 4)).toBe(0xff202020);
+  });
+
+  it('sees the page move above a footer that fills most of the window', () => {
+    const page = pageRows(1000);
+    const footer = pageRows(340);
+    const view = (at: number): Frame => {
+      const data = Buffer.alloc(NARROW * 400 * 4);
+      page.copy(data, 0, at * NARROW * 4, (at + 60) * NARROW * 4);
+      footer.copy(data, 60 * NARROW * 4);
+      return { width: NARROW, height: 400, data };
+    };
+    expect(movement(view(0), view(20), 20)).toMatchObject({ offset: 20, bottom: 340 });
+  });
+});
+
 describe('the long picture', () => {
   it('is the page itself, each line once, when nothing else is on the screen', () => {
     const positions = [0, 190, 395, 600, 790, 985, 1180, 1370, 1560, 1680, 1680];
@@ -292,6 +326,63 @@ describe('the long picture', () => {
     expect(
       rows(result, VIEW.top, result.height, 0, page.width).equals(rows(page, 0, content)),
     ).toBe(true);
+  });
+
+  it('keeps a footer that takes more than half the window once, and every line once', () => {
+    // A cookie banner of 260 of the 480 rows, with room above its first line.
+    const banner = render(
+      WIDTH,
+      260,
+      `<rect width="100%" height="100%" fill="#374151"/>${Array.from(
+        { length: 9 },
+        (_, at) =>
+          `<text x="16" y="${40 + at * 25}" font-family="sans-serif" font-size="14" fill="#ffffff">Cookie choice ${at + 1}</text>`,
+      ).join('')}`,
+    );
+    const frame = (at: number): Frame => {
+      const shown = screenshot(at, { header: true });
+      put(shown, banner, 0, VIEW.height - banner.height);
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0));
+    for (let at = 48; at <= 480; at += 48) {
+      expect(stitcher.add(frame(at), 48)).toEqual({ status: 'moved', offset: 48 });
+    }
+    const result = stitcher.result();
+    const content = VIEW.height - VIEW.top - banner.height + 480;
+    expect(result.height).toBe(VIEW.top + content + banner.height);
+    expect(
+      rows(result, VIEW.top, VIEW.top + content, 0, page.width).equals(rows(page, 0, content)),
+    ).toBe(true);
+    expect(rows(result, VIEW.top + content, result.height).equals(rows(banner, 0, 260))).toBe(true);
+  });
+
+  it('leaves the scroll bar out of what is added, also where the rows compared miss its thumb', () => {
+    // As a browser draws it at the right of a page of short lines: a thumb as long as the window is of the page, which
+    // goes down by that share of what the page goes up. A long step can leave only where it was among the rows compared.
+    const share = 0.178;
+    const frame = (at: number): Frame => {
+      const shown = screenshot(at, { header: true, footer: true });
+      const thumb = VIEW.top + 6 + Math.round(at * share);
+      for (let y = VIEW.top; y < VIEW.height - VIEW.bottom; y += 1) {
+        const value = y >= thumb && y < thumb + 68 ? 0x8b : 0xfc;
+        shown.data.fill(
+          Buffer.from([value, value, value, 0xff]),
+          (y * WIDTH + WIDTH - 12) * 4,
+          (y * WIDTH + WIDTH - 3) * 4,
+        );
+      }
+      return shown;
+    };
+    const stitcher = new Stitcher(frame(0));
+    for (let at = 240; at <= 1200; at += 240) stitcher.add(frame(at), 240);
+    const result = stitcher.result();
+    expect(result.height).toBe(VIEW.height + 1200);
+    const thumbRows = Array.from({ length: result.height }, (_, y) => y).filter(
+      (y) => result.data[(y * WIDTH + WIDTH - 8) * 4] === 0x8b,
+    );
+    // Only where the first screen showed it.
+    expect(thumbRows.filter((y) => y >= VIEW.height)).toEqual([]);
   });
 
   it('keeps what a side bar shows at its bottom, at the end', () => {

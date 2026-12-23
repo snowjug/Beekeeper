@@ -92,19 +92,19 @@ function rainVerdict(
   if (percent >= 60) {
     return {
       text: `Yes — ${noun} is likely ${when} (${percent}%)`,
-      speech: `Yes, ${noun} is likely ${when} in ${city}. There's ${chance}.`,
+      speech: `Yes: ${chance} of ${noun} ${when} in ${city}.`,
     };
   }
   if (percent >= 30) {
     return {
       text: `Possibly — there's a ${percent}% chance of ${noun} ${when}`,
-      speech: `Possibly. In ${city}, there's ${chance} of ${noun} ${when}.`,
+      speech: `Possibly: ${chance} of ${noun} ${when} in ${city}.`,
     };
   }
   if (percent >= 10) {
     return {
       text: `Probably not — only a ${percent}% chance of ${noun} ${when}`,
-      speech: `Probably not. Only ${chance} of ${noun} ${when} in ${city}.`,
+      speech: `Probably not: only ${chance} of ${noun} ${when} in ${city}.`,
     };
   }
   return {
@@ -122,9 +122,9 @@ function speechFor(
 ): string {
   if (focusDay === 0) {
     if (question === 'temperature') {
-      return `It's ${spokenDegrees(current.temp)} degrees in ${city}, feels like ${spokenDegrees(current.feelsLike)}. Today's high is ${spokenDegrees(day.tempMax)} and the low is ${spokenDegrees(day.tempMin)}.`;
+      return `It's ${spokenDegrees(current.temp)} degrees in ${city}, feels like ${spokenDegrees(current.feelsLike)}.`;
     }
-    return `It's ${spokenDegrees(current.temp)} degrees and ${current.summary.toLowerCase()} in ${city}. Today's high is ${spokenDegrees(day.tempMax)}.`;
+    return `It's ${spokenDegrees(current.temp)} degrees and ${current.summary.toLowerCase()} in ${city}.`;
   }
 
   const when = focusDay === 1 ? 'Tomorrow' : weekdayName(day.date, 'long') || day.label;
@@ -159,7 +159,7 @@ function errorResult(error: WeatherError, slots: WeatherSlots, ctx: RunContext):
     case 'no-network':
       title = "I couldn't reach the weather service";
       detail = 'Check your connection.';
-      speech = `${title}. ${detail}`;
+      speech = `${title}.`;
       icon = 'wifi';
       break;
     case 'not-found':
@@ -170,12 +170,12 @@ function errorResult(error: WeatherError, slots: WeatherSlots, ctx: RunContext):
     case 'no-location':
       title = "I couldn't work out where you are";
       detail = 'Ask for a city, like "weather in Paris", or set your city in Settings.';
-      speech = `${title}. Ask for a city, like weather in Paris.`;
+      speech = 'Say a city, like weather in Paris.';
       break;
     case 'bad-response':
       title = 'The weather service had a problem';
       detail = 'Please try again in a moment.';
-      speech = `${title}. ${detail}`;
+      speech = `${title}.`;
       break;
   }
   const card = statusCard(ctx, { tone: 'error', icon, title, detail });

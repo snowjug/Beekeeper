@@ -8,8 +8,14 @@ All notable changes to Beekeeper are documented here. The format follows
 
 ### Added
 
+- **A Rust version of the app, being built (`native/`).** For Windows, macOS and Linux, with the same screens: the
+  shortcut, the tray, the bar, the wake word and the first typed commands (time, weather, volume, brightness, timers,
+  alarms, reminders, notes). Much is not ported yet, and the installer still ships the app as before; what works and
+  what does not is in [native/PARITY.md](native/PARITY.md). Unit-tested and smoke-tested on Linux; not tried by a
+  person.
 - **Extend a screenshot.** Capture Studio has a **Scroll capture** button: it scrolls the window under the picture and stitches what comes next into one long picture (a sticky header appears once), until the page ends,
-  you press Esc, move the mouse or press a key. The edges of the preview can now be dragged: cut it narrower, or widen and heighten it again up to the whole screen that was taken. Scroll capture is unit-tested and has
+  you press Esc, move the mouse or press a key; when something else ends it, it says **Not the whole page**. The edges of the preview can now be dragged (or moved with the arrow keys): cut it narrower, or widen and
+  heighten it again up to the whole screen that was taken. A long picture is edited at a readable width, scrolled in. Scroll capture is unit-tested and has
   an end-to-end check with Edge and Notepad on a Windows runner of GitHub; see SC-01 and SC-02 in `docs/WINDOWS-VERIFICATION.md`.
 - **Meetings and the routine of a day (TO-17).** With **Meetings and daily routines** on (Settings > Tools, off until you turn it on), `start a meeting`, `meeting note ...` and `action item ...` keep a meeting's notes as ordinary
   notes, `end the meeting` gives the summary with a button that sets a reminder for tomorrow for each of the first five action items, and `wrap up my day` shows what waits tomorrow and what you noted today. No AI model is used. See TO-17 in
@@ -876,12 +882,16 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **A blur no longer shows what it hides.** Cutting a picture through a blurred or pixelated part, or blurring at the edge of a screenshot, could leave the text readable.
 - **The wake word no longer opens the bar by itself on words that only sound like it.** "Hey bookkeeper", "they be keeping it" and speech in other languages woke it; now the first word must be heard clearly and the sound is read a second time against words like it. In a test on recorded and made voices, wake-ups on near words fell from 21% to 7% and on 6 hours of read English from one in six hours to none, while the true phrase still woke it 97% of the time. It is not perfect: "a beekeeper" or "hey big keeper" can still wake it.
 - **What is said aloud never searches the web or starts anything on a guess.** A spoken request runs a command only when it is that command; a near miss shows what was heard with a **Search** button. With an AI model set up, the model answers instead, but right after the wake word only what asks something (a question or a request). Noise that is written down as words (`[Music]`, `[gunshot]`) is dropped without a word, and a wake that heard nothing closes the bar quietly.
 - **"Close this window", "switch to Chrome", "go to Notepad", "pause", "next song" and "stop the music" work.** They went to the web or the AI. Closing takes only the window that was in front when the bar opened and asks it as its close button does (it may ask to save); read-only mode refuses it. "Pause" and "play" ask Windows' media session, so "pause" never starts what was paused. Not tried on real Windows.
 - **"Open downloads", "open documents", "open this PC" and "open recycle bin" open the folder** instead of saying that it cannot be found, and closing one of them by name never closes every folder window with it.
 - **"Close the current window" no longer closes whatever window has "current" in its title.**
 - **A shortcut that another app already has is said in a notice** that opens Settings > Hotkeys, instead of its keys doing nothing.
+- **"Close settings" after "open settings" closes Beekeeper's settings window** (and "close dashboard" the dashboard) instead of saying that Settings isn't running; "close windows settings" still closes Windows' Settings.
+- **A minimized app from the Microsoft Store, such as Calculator or Windows Settings, closes** instead of being called part of Windows.
+- **"Wake me up at 6.15 p m" rings in the evening,** not in the morning.
 - **The microphone indicators stay true.** A dictation that ends while the assistant still listens no longer turns the tray's listening icon off; a screenshot or Circle to Search takes the glow off for the picture and puts it back; and a page of Beekeeper that stops working no longer leaves the icon and the glow on.
 - **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, dictation switched off, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, "no history", screenshots not saved by themselves, questions kept on this PC, the spending limit, the Guardian Bee and lower limits of a task stay as you set them.
 - **An export that waits for another program to let go of the file is ended by Esc on the Workflows page, and by switching workflows off,** even if you switch them on again before it is let go.

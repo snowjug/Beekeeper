@@ -80,7 +80,7 @@ export function LanguageModelsCard() {
     <>
       <SettingsGroup
         title="Language models"
-        footer="Questions go only to the models you add."
+        footer="Questions no command answers go to your models."
         more="Questions that no built-in command answers go to the models you add here (and to the Azure deployment above), and only to those. A model on this PC keeps them on this PC; a model in the cloud receives them, with your own key. With several, Beekeeper asks the one that suits the question and goes on to the next if one is down."
       >
         <AddModel />
@@ -88,7 +88,9 @@ export function LanguageModelsCard() {
           <SettingRow
             label="No models added yet"
             description={
-              ai.localOnly ? 'Add a model on this PC.' : 'Other questions are searched on the web.'
+              ai.localOnly
+                ? 'Add a model on this PC.'
+                : 'Without Azure, other questions are searched on the web.'
             }
             more={
               ai.localOnly

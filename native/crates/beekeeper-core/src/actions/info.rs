@@ -50,7 +50,7 @@ fn resolve(place: &str) -> Option<&'static Place> {
     PLACES.get(name)
 }
 
-fn title_case(text: &str) -> String {
+pub(super) fn title_case(text: &str) -> String {
     let mut capital = true;
     let mut out = String::with_capacity(text.len());
     for c in text.chars() {
@@ -166,7 +166,11 @@ pub(super) fn battery(slots: &Value, run: &Run) -> Outcome {
                     "error",
                     "battery",
                     "I couldn't read the battery status",
-                    Some("Please try again."),
+                    Some(if cfg!(windows) {
+                        "Windows did not answer."
+                    } else {
+                        "The system did not answer."
+                    }),
                 )],
                 speech: Some("Sorry, I couldn't read the battery status.".into()),
                 ..Outcome::default()
@@ -189,14 +193,12 @@ pub(super) fn battery(slots: &Value, run: &Run) -> Outcome {
         None => "This PC doesn't have a battery".into(),
     };
     let speech = match percent {
-        None => "This PC doesn't have a battery. It's running on AC power.".to_string(),
+        None => "This PC has no battery.".to_string(),
         Some(percent) if slots["focus"] == "charging" => {
             if charging {
-                format!("Yes, your battery is charging. It's at {percent} percent.")
+                format!("Yes, it's charging, at {percent} percent.")
             } else if on_ac {
-                format!(
-                    "No, it's plugged in but not charging. The battery is at {percent} percent."
-                )
+                format!("No, it's plugged in but not charging, at {percent} percent.")
             } else {
                 format!("No, your PC is running on battery power at {percent} percent.")
             }

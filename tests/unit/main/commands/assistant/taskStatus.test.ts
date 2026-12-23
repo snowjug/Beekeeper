@@ -157,31 +157,31 @@ describe('task status: the words for where a task stands', () => {
     [
       'a task that waits for an answer',
       status({ state: 'waiting-for-answer', steps: 2 }),
-      'I am waiting for your answer. The question is on the screen.',
+      'Answer the question on the screen.',
       'warning',
     ],
     [
       'a task that waits for an answer, and works the screen',
       status({ state: 'waiting-for-answer', usingScreen: true }),
-      'I am waiting for your answer. The question is on the screen. I am using your screen.',
+      'Answer the question on the screen. I am using your screen.',
       'warning',
     ],
     [
       'a task that waits for a permission',
       status({ state: 'waiting-for-approval', steps: 2 }),
-      'I am waiting for your permission. The question is on the screen.',
+      'I need your permission, on the screen.',
       'warning',
     ],
     [
       'a task that the user paused',
       status({ state: 'paused', steps: 2, usingScreen: true }),
-      'I am paused. Press Resume on the card to let me go on.',
+      'Paused: press Resume on the card.',
       'warning',
     ],
     [
       'a task that was held because the user took over',
       status({ state: 'held-for-takeover', steps: 2, usingScreen: true }),
-      'I am paused because you took over. Press Resume on the card.',
+      'Paused as you took over: press Resume on the card.',
       'warning',
     ],
     [

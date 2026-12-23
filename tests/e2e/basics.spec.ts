@@ -1,5 +1,15 @@
 import { execFileSync, spawn } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import {
+  copyFileSync,
+  existsSync,
+  mkdirSync,
+  mkdtempSync,
+  readdirSync,
+  readFileSync,
+  rmSync,
+  statSync,
+} from 'node:fs';
+import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import type { Page } from '@playwright/test';
 import {
@@ -54,7 +64,9 @@ function pidsOf(image: string): number[] {
     .filter((pid) => Number.isInteger(pid) && pid > 0);
 }
 
-const BROWSERS = 'Get-Process msedge,chrome,firefox -ErrorAction SilentlyContinue';
+// Filtered, not named: PowerShell fails a command that names a process that is not running.
+const BROWSERS =
+  "Get-Process | Where-Object { 'msedge','chrome','firefox' -contains $_.ProcessName }";
 
 /** The browsers that show a window. */
 const browserWindows = (): number[] =>
@@ -190,6 +202,23 @@ test.describe('everyday commands, typed', () => {
     }
   });
 
+  test('opens Notepad on a first run, with nothing set up yet', async () => {
+    // A folder of its own with no settings file: the first run, with onboarding open.
+    const userData = mkdtempSync(join(tmpdir(), 'beekeeper-first-run-'));
+    const before = pidsOf('notepad.exe');
+    const opened = () => pidsOf('notepad.exe').filter((pid) => !before.includes(pid));
+    const launched = await launchApp({ userData });
+    try {
+      await pageFor(launched.app, 'onboarding');
+      await ask(launched, 'open notepad');
+      await effect(launched, () => opened().length > 0);
+    } finally {
+      end(opened());
+      await launched.close();
+      rmSync(userData, { recursive: true, force: true });
+    }
+  });
+
   test('opens the Downloads folder', async ({ launched }) => {
     const folder = powershell(
       "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path",
@@ -207,6 +236,41 @@ test.describe('everyday commands, typed', () => {
           `${EXPLORER_WINDOWS} | Where-Object { $_.HWND -eq ${Number(handle)} } | ForEach-Object { $_.Quit() }`,
         );
       }
+    }
+  });
+
+  test('closes its own settings window that it opened', async ({ launched }) => {
+    const open = () =>
+      launched.app.evaluate(
+        ({ BrowserWindow }) =>
+          BrowserWindow.getAllWindows().filter((window) =>
+            window.webContents.getURL().includes('/settings/index.html'),
+          ).length,
+      );
+    await ask(launched, 'open settings');
+    await effect(launched, async () => (await open()) === 1);
+    await ask(launched, 'close settings');
+    await effect(launched, async () => (await open()) === 0);
+  });
+
+  test('closes a minimized Windows Settings', async ({ launched }) => {
+    // Its window is Windows' frame around the app, which a minimized app leaves.
+    const user32 = `Add-Type -Namespace Test -Name User32 -MemberDefinition '[DllImport("user32.dll", CharSet = CharSet.Unicode)] public static extern System.IntPtr FindWindow(string c, string n); [DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int command);'`;
+    const frame = "[Test.User32]::FindWindow('ApplicationFrameWindow', 'Settings').ToInt64()";
+    const shown = () => Number(powershell(`${user32}; ${frame}`)) !== 0;
+    try {
+      await ask(launched, 'open windows settings');
+      await effect(launched, shown);
+      // Minimized (6), and given the time to leave its frame.
+      powershell(
+        `${user32}; [Test.User32]::ShowWindow([System.IntPtr]${frame}, 6) | Out-Null; Start-Sleep -Seconds 3`,
+      );
+      await ask(launched, 'close windows settings');
+      await effect(launched, () => !shown());
+    } finally {
+      powershell(
+        'Get-Process | Where-Object ProcessName -eq SystemSettings | Stop-Process -Force -ErrorAction SilentlyContinue; exit 0',
+      );
     }
   });
 

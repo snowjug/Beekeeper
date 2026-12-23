@@ -50,7 +50,7 @@ import { withIdleRelease } from './capture/ocrIdle';
 import { createPictureCover } from './capture/coverPicture';
 import { createScreenText } from './capture/screenText';
 import { CaptureStore } from './capture/store';
-import { captureDisplay, loadScreenGrabber, nativeSize } from './capture/screen';
+import { captureDisplay, loadScreenGrabber, nativeSize, physicalBounds } from './capture/screen';
 import { captureExcluding } from './capture/exclude';
 import { createCircleActions } from './circle/actions';
 import { CircleService } from './circle/service';
@@ -430,21 +430,31 @@ export function bootstrap(mainDir: string): AppContext {
             programsOf,
           ),
       },
-      () => screen.dipToScreenRect(null, display.bounds),
+      () => physicalBounds(display.bounds, display.scaleFactor),
       () => captureDisplay(display, screen.getAllDisplays(), logger),
     );
-  const captureWithoutOverlays = async (): Promise<{
+  const captureWithoutOverlays = async (
+    displayId?: number,
+  ): Promise<{
     png: Buffer;
     width: number;
     height: number;
+    display: number;
   }> => {
     const barHidden = assistant.suspend();
     const glowHidden = edgeGlow.suspend();
     try {
       // DWM needs a frame or two before the hidden windows are gone from the desktop composition.
       if (barHidden || glowHidden) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
-      const capture = await takePicture(displayUnderCursor());
-      return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
+      const display =
+        screen.getAllDisplays().find((each) => each.id === displayId) ?? displayUnderCursor();
+      const capture = await takePicture(display);
+      return {
+        png: capture.image.toPNG(),
+        width: capture.width,
+        height: capture.height,
+        display: display.id,
+      };
     } finally {
       edgeGlow.resume();
       assistant.resume();

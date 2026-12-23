@@ -2,7 +2,8 @@ import { useCallback, useEffect, useLayoutEffect, useRef, type ReactNode } from 
 
 /**
  * What is heard, in a box of a limited height that keeps the newest words in view: the older ones go out at the top. It
- * follows again when the room changes (More opening wraps the words anew). It takes no clicks, so nobody scrolls it.
+ * follows again when the room changes (More opening wraps the words anew, a shorter window lowers the box). It takes no
+ * clicks, so nobody scrolls it.
  */
 export function Heard({ children }: { children: ReactNode }) {
   const box = useRef<HTMLDivElement>(null);
@@ -13,10 +14,10 @@ export function Heard({ children }: { children: ReactNode }) {
   }, []);
   useLayoutEffect(follow);
   useEffect(() => {
-    const element = words.current;
-    if (!element || typeof ResizeObserver === 'undefined') return undefined;
+    if (!box.current || !words.current || typeof ResizeObserver === 'undefined') return undefined;
     const observer = new ResizeObserver(follow);
-    observer.observe(element);
+    observer.observe(box.current);
+    observer.observe(words.current);
     return () => observer.disconnect();
   }, [follow]);
 

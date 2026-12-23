@@ -71,4 +71,15 @@ export const STORED_SETTINGS: unknown[] = [
   { memory: 7, workflows: { enabled: true }, updates: null, onboarding: { completed: true } },
   // a value that `.catch` replaces does not reset its section
   { ai: { developerTestCommand: 5, developerFolder: 7, agentDeveloper: true } },
+  // project folders that may not be one are read as none; the other settings stay
+  { ai: { developerFolder: 'relative', localOnly: true } },
+  { ai: { developerFolder: 'C:\\Projects\\app', localOnly: true } },
+  { ai: { developerFolder: 'C:\\' } },
+  { ai: { developerFolder: 'C:\\Users\\me\\.SSH' } },
+  { ai: { developerFolder: 'D:\\code\\NUL.txt' } },
+  { ai: { developerFolder: 'D:\\PROGRA~1\\app' } },
+  { ai: { developerFolder: 'D:\\code\\app.' } },
+  { ai: { developerFolder: 'D:\\co\u200bde' } },
+  { ai: { developerFolder: 'D:\\com\u00b9\\x' } },
+  { ai: { developerFolder: '\\\\server\\share\\app' } },
 ];

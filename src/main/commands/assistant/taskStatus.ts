@@ -49,25 +49,25 @@ export function wordsOf(status: TaskStatus | null): Words {
       };
     case 'waiting-for-answer':
       return {
-        sentence: `I am waiting for your answer. The question is on the screen.${screen}`,
+        sentence: `Answer the question on the screen.${screen}`,
         tone: 'warning',
         icon: 'help',
       };
     case 'waiting-for-approval':
       return {
-        sentence: `I am waiting for your permission. The question is on the screen.${screen}`,
+        sentence: `I need your permission, on the screen.${screen}`,
         tone: 'warning',
         icon: 'lock',
       };
     case 'paused':
       return {
-        sentence: 'I am paused. Press Resume on the card to let me go on.',
+        sentence: 'Paused: press Resume on the card.',
         tone: 'warning',
         icon: 'info',
       };
     case 'held-for-takeover':
       return {
-        sentence: 'I am paused because you took over. Press Resume on the card.',
+        sentence: 'Paused as you took over: press Resume on the card.',
         tone: 'warning',
         icon: 'warning',
       };

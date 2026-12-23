@@ -43,7 +43,7 @@ export function HotkeysScreen({
           Summon it <span className="bk-brand-text">anywhere</span>
         </>
       }
-      description="Works from any app — change them any time in Settings > Hotkeys."
+      description="Change them any time in Settings > Hotkeys."
     >
       <div className="mt-4 grid w-full grid-cols-[1fr_1.25fr] items-stretch gap-4">
         <div className="flex flex-col gap-3">
@@ -51,7 +51,7 @@ export function HotkeysScreen({
             index={1}
             icon="sparkle"
             title="Assistant"
-            description="Opens the assistant bar and starts listening — from any app."
+            description="Opens the assistant bar and starts listening."
             accelerator={status?.assistant.accelerator ?? hotkeys.assistant}
             status={status?.assistant}
           />
@@ -59,14 +59,14 @@ export function HotkeysScreen({
             index={2}
             icon="circle"
             title="Circle to Search"
-            description="Draw around anything on your screen to read, copy, translate or search it."
+            description="Draw around anything on your screen."
             accelerator={status?.circle.accelerator ?? hotkeys.circle}
             status={status?.circle}
           />
           <p className="px-1 text-[13px] leading-snug text-fg-muted">
             Also: <span className="font-semibold text-fg">{hotkeys.capture}</span> takes a
             screenshot and <span className="font-semibold text-fg">{hotkeys.dictation}</span> types
-            what you say, in any app.
+            what you say.
           </p>
         </div>
         <VoiceOptionsCard

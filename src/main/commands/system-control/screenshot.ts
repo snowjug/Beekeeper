@@ -101,6 +101,7 @@ export const screenshotCommand = defineCommand<NoSlots>({
         path: shot.path,
         width: shot.width,
         height: shot.height,
+        display: shot.display,
       });
     } catch (error) {
       ctx.logger.warn('The preview of a screenshot could not be opened', failureForLog(error));
