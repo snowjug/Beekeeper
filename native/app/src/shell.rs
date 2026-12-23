@@ -19,6 +19,8 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::wake;
+
 pub const ASSISTANT: &str = "assistant";
 
 /// A page that has said it listens gets events at once; until then they wait for it.
@@ -42,8 +44,8 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
         .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
-/// The settings file of the Electron app, so that the Rust app starts with what the user chose there.
-fn settings_file() -> Option<PathBuf> {
+/// The Electron app's data folder: the Rust app starts with what the user chose and downloaded there.
+fn electron_data() -> Option<PathBuf> {
     let home = std::env::var_os("HOME").map(PathBuf::from);
     let folder = if cfg!(windows) {
         std::env::var_os("APPDATA").map(PathBuf::from)
@@ -54,12 +56,12 @@ fn settings_file() -> Option<PathBuf> {
             .map(PathBuf::from)
             .or_else(|| home.map(|h| h.join(".config")))
     };
-    folder.map(|f| f.join("Beekeeper").join("settings.json"))
+    folder.map(|f| f.join("Beekeeper"))
 }
 
 fn read_settings() -> Value {
-    let user = settings_file()
-        .and_then(|path| std::fs::read_to_string(path).ok())
+    let user = electron_data()
+        .and_then(|folder| std::fs::read_to_string(folder.join("settings.json")).ok())
         .and_then(|text| serde_json::from_str::<Value>(&text).ok());
     settings::read_stored(user.as_ref())
 }
@@ -352,5 +354,6 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;
+    wake::start(app, &app.state::<Shell>().settings(), electron_data());
     Ok(())
 }

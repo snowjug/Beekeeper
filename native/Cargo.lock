@@ -252,6 +252,7 @@ name = "beekeeper-app"
 version = "0.1.0"
 dependencies = [
  "beekeeper-core",
+ "beekeeper-speech",
  "serde",
  "serde_json",
  "tauri",
