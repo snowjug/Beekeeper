@@ -455,16 +455,18 @@ const CALLED_A_FOLDER = String.raw`(?:files?|folders?|director(?:y|ies))\s+(?:(?
  * between, up to the end of a sentence, and only talk of the pair just before it makes it none. A quoted pair is a path's.
  */
 const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:${CALLED_A_FOLDER}['"]?|['"](?<!${TOPIC_OF})|(?<!['"])(?<!${TOPIC_OF})(?!${SOFTWARE_PAIR}))${PROFILE}[\\/](?=[^\s\\/])`;
-/** A path from the root or a drive that names a file or a folder within: "\users\jane doe\x.pdf", "/private-report.txt" (not a pattern's "\d+"). */
-const ROOT_FILE = String.raw`[\\/](?![\\/\s])(?:[^"'?*<>|\\/+{}()^$=\[\]]{2,}[\\/]|[^"'?*<>|\\/]*?\.\w{1,8}\b)`;
+/** The characters of a file's or a folder's name at a root, which no pattern's ("\d+", "\s*") holds. */
+const ROOT_NAME = String.raw`[^"'?*<>|\\/+{}()^$=\[\]]`;
 /**
- * A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root, or one in a system folder, which the rest of the gate leaves out ("read
- * c:\programdata\…\notes.json"). After a word that opens or reads it, any form counts; after one that asks what is in it, the form must name a file.
+ * A path from a root that names a file or a folder within: Windows' "\" with any name ("\users\jane doe\x.pdf", "\id_rsa", "\a\x.csv"), "/" with a file's name or a folder of people's files
+ * ("/private-report.txt", "/etc/hosts", not "/dev/null").
  */
-const READ_A_FILE = [
-  String.raw`\b(?:${OPENERS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`,
-  String.raw`\b(?:${READS})\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:file\s+)?['"]?(?:(?:[a-z]:[\\/]|%[\w()]+%[\\/])[^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']+|${ROOT_FILE})`,
-].join('|');
+const ROOT_FILE = String.raw`(?:\\(?![\\/\s])(?:${ROOT_NAME}{2,}(?![+*{}^$=\[\]|])|[a-z0-9_][\\/](?=[^\s\\/"'?*<>|+{}()^$=\[\]]{2,})|[^"'?*<>|\\/]*?\.\w{1,8}\b)|\/(?![\\/\s])(?:(?:etc|home|users|root)\/|(?:${ROOT_NAME}*\/)*?[^"'?*<>|\\/]*?\.\w{1,8}\b))`;
+/**
+ * A file that a word for reading it or asking what is in it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root, or one in a system folder, which the rest of the
+ * gate leaves out ("read c:\programdata\…\notes.json").
+ */
+const READ_A_FILE = String.raw`\b(?:${OPENERS}|${READS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`;
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
@@ -538,8 +540,8 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
-/** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, or the user's own folders. */
-const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]])\/(?=[^\s\d])|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b`;
+/** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
+const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]])${ROOT_FILE}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
 /** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */
 const INLINE_SUITE = String.raw`(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:(?!${PRIVATE_WITHIN})(?:[^()]|\([^()]*\)))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#(?:(?!${PRIVATE_WITHIN})[^?])*?)?`;
 /**
@@ -738,16 +740,19 @@ const SCRIPT_HELP =
   /^how\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:run|execute|start|launch)\s+(?:(?:a|the)\s+(?:script\s+)?)?\.[\\/][\w-]+\.(?:sh|ps1|py|js|mjs|ts|bat|cmd|exe|rb|pl)(?:\s+script)?(?:\s+(?:on|in|from|with|using|under)\s+(?:(?:a|the|my)\s+)?(?:windows|linux|mac(?:os)?|ubuntu|powershell|pwsh|cmd|bash|shell|wsl|git\s+bash|terminal|console|command\s+(?:line|prompt)))*\s*[?.!]*$/;
 
 /**
- * No program writes "my notes": words that name the user's things, outside a path's own names ("c:\…\my documents\…"), are the user's, in a record, a literal or a comment as well.
+ * No program writes "my notes": words that name the user's things, outside a path's own names ("c:\…\my documents\…", "c:\…\backup my notes\x.js"), are the user's, in a record, a literal or a
+ * comment as well.
  */
 const NAMES_MINE = new RegExp(
   String.raw`(?<![\\/\w-])(?:my|our)\s+${WORDS_BEFORE}(?:${OWN_NOUN}|${MEDIA}|${DRIVE}|stuff|things)\b(?![\\/.])`,
 );
+/** A folder's name between two separators of a path is a name, and asks nothing. */
+const FOLDER_NAMES = /(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])/g;
 
 /** The words without what a program wrote, when what is said beside it only asks about it; else all of them (none for a question of how to run a script). */
 function withoutOutput(said: string): string {
   if (SCRIPT_HELP.test(said.trim())) return '';
-  if (NAMES_MINE.test(said.replace(READ_PROPERTY, ' '))) return said;
+  if (NAMES_MINE.test(said.replace(READ_PROPERTY, ' ').replace(FOLDER_NAMES, 'x'))) return said;
   // Each record is found in the words as they are: a frame is still there when the message before it is taken out.
   const units = said.split('');
   for (const { 0: found, index } of recordsOf(said)) {

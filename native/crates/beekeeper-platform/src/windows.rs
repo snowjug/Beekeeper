@@ -1,14 +1,23 @@
+use std::os::windows::process::CommandExt;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use std::time::Duration;
 
-use beekeeper_core::actions::{Battery, ErrorKind, MediaAction, MediaOutcome, SystemError, Volume};
+use beekeeper_core::actions::{
+    Battery, ErrorKind, MediaAction, MediaOutcome, Picture, SystemError, Volume,
+};
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps, windows_builtins};
 use beekeeper_core::processes::RunningProcess;
 use serde_json::Value;
-use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM};
+use windows_sys::Win32::Foundation::{CloseHandle, HWND, LPARAM, POINT};
 use windows_sys::Win32::Graphics::Dwm::{
     DWMWA_BORDER_COLOR, DWMWA_COLOR_NONE, DWMWA_WINDOW_CORNER_PREFERENCE, DWMWCP_DONOTROUND,
     DwmSetWindowAttribute,
+};
+use windows_sys::Win32::Graphics::Gdi::{
+    BI_RGB, BITMAPINFO, BITMAPINFOHEADER, BitBlt, CAPTUREBLT, CreateCompatibleBitmap,
+    CreateCompatibleDC, DIB_RGB_COLORS, DeleteDC, DeleteObject, GetDC, GetDIBits, GetMonitorInfoW,
+    MONITOR_DEFAULTTONEAREST, MONITORINFO, MonitorFromPoint, ReleaseDC, SRCCOPY, SelectObject,
 };
 use windows_sys::Win32::System::Power::{GetSystemPowerStatus, SYSTEM_POWER_STATUS};
 use windows_sys::Win32::System::Shutdown::LockWorkStation;
@@ -21,13 +30,14 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
 };
 use windows_sys::Win32::UI::Shell::ShellExecuteW;
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    EnumWindows, GW_OWNER, GetClassNameW, GetForegroundWindow, GetWindow, GetWindowTextLengthW,
-    GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible, PostMessageW, SC_CLOSE,
-    SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow, WM_SYSCOMMAND,
+    EnumWindows, GW_OWNER, GetClassNameW, GetCursorPos, GetForegroundWindow, GetWindow,
+    GetWindowTextLengthW, GetWindowThreadProcessId, IsIconic, IsWindow, IsWindowVisible,
+    PostMessageW, SC_CLOSE, SW_RESTORE, SW_SHOWNORMAL, SetForegroundWindow, ShowWindow,
+    WM_SYSCOMMAND,
 };
 
 use crate::process::{run, spawn};
-use crate::{Front, SystemPlatform, apps, powershell};
+use crate::{Front, SystemPlatform, apps, powershell, screen};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -62,7 +72,25 @@ fn wide(text: &str) -> Vec<u16> {
 }
 
 pub(crate) fn open_url(url: &str) -> bool {
-    let (verb, file) = (wide("open"), wide(url));
+    shell_open(url)
+}
+
+/// Opens a file with its own app.
+pub(crate) fn open_file(path: &Path) -> bool {
+    path.to_str().is_some_and(shell_open)
+}
+
+pub(crate) fn reveal(path: &Path) -> bool {
+    let root = std::env::var_os("SystemRoot").unwrap_or_else(|| "C:\\Windows".into());
+    // Explorer reads "/select," and the quoted path as they are written.
+    Command::new(PathBuf::from(root).join("explorer.exe"))
+        .raw_arg(format!("/select,\"{}\"", path.display()))
+        .spawn()
+        .is_ok()
+}
+
+fn shell_open(target: &str) -> bool {
+    let (verb, file) = (wide("open"), wide(target));
     // SAFETY: both strings end with a zero and live through the call; the other arguments may be null.
     let shown = unsafe {
         ShellExecuteW(
@@ -75,6 +103,74 @@ pub(crate) fn open_url(url: &str) -> bool {
         )
     };
     shown as usize > 32
+}
+
+/// The screen under the pointer.
+pub(crate) fn capture() -> Result<Picture, SystemError> {
+    // SAFETY: the pointers are to locals, and the handles made here are let go before it returns.
+    let (width, height, pixels) = unsafe { screen_pixels() }.ok_or_else(screen::not_captured)?;
+    screen::from_bgrx(width, height, &pixels)
+}
+
+/// The pixels of the screen under the pointer, four bytes each, blue first, the top row first.
+unsafe fn screen_pixels() -> Option<(u32, u32, Vec<u8>)> {
+    unsafe {
+        let mut at = POINT { x: 0, y: 0 };
+        if GetCursorPos(&mut at) == 0 {
+            return None;
+        }
+        let mut monitor: MONITORINFO = std::mem::zeroed();
+        monitor.cbSize = size_of::<MONITORINFO>() as u32;
+        if GetMonitorInfoW(MonitorFromPoint(at, MONITOR_DEFAULTTONEAREST), &mut monitor) == 0 {
+            return None;
+        }
+        let area = monitor.rcMonitor;
+        let width = u32::try_from(area.right - area.left).ok()?;
+        let height = u32::try_from(area.bottom - area.top).ok()?;
+        let mut pixels = vec![0u8; usize::try_from(width.checked_mul(height)?).ok()? * 4];
+        let (across, down) = (width as i32, height as i32);
+        let screen = GetDC(std::ptr::null_mut());
+        let memory = CreateCompatibleDC(screen);
+        let bitmap = CreateCompatibleBitmap(screen, across, down);
+        let mut read = false;
+        if !screen.is_null() && !memory.is_null() && !bitmap.is_null() {
+            let before = SelectObject(memory, bitmap);
+            let copied = BitBlt(
+                memory,
+                0,
+                0,
+                across,
+                down,
+                screen,
+                area.left,
+                area.top,
+                SRCCOPY | CAPTUREBLT,
+            ) != 0;
+            // The bitmap's bits are read while no context holds it.
+            SelectObject(memory, before);
+            let mut layout: BITMAPINFO = std::mem::zeroed();
+            layout.bmiHeader.biSize = size_of::<BITMAPINFOHEADER>() as u32;
+            layout.bmiHeader.biWidth = across;
+            // Negative: the top row first.
+            layout.bmiHeader.biHeight = -down;
+            layout.bmiHeader.biPlanes = 1;
+            layout.bmiHeader.biBitCount = 32;
+            layout.bmiHeader.biCompression = BI_RGB;
+            let rows = pixels.as_mut_ptr().cast();
+            read = copied
+                && GetDIBits(screen, bitmap, 0, height, rows, &mut layout, DIB_RGB_COLORS) == down;
+        }
+        if !bitmap.is_null() {
+            DeleteObject(bitmap);
+        }
+        if !memory.is_null() {
+            DeleteDC(memory);
+        }
+        if !screen.is_null() {
+            ReleaseDC(std::ptr::null_mut(), screen);
+        }
+        read.then_some((width, height, pixels))
+    }
 }
 
 fn powershell_exe() -> String {

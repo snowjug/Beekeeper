@@ -3,7 +3,7 @@
 use serde_json::{Value, json};
 
 use super::{Outcome, Run};
-use crate::commands::{normalize::normalize, this_pc};
+use crate::commands::this_pc;
 
 /// Keeps the encoded URL well below the 2048 character limit, even for non-Latin text.
 const MAX_QUERY: usize = 200;
@@ -153,7 +153,7 @@ fn refusal(text: &str, run: &Run) -> Outcome {
 pub(super) fn fallback(query: &str, run: &Run) -> Outcome {
     let words = query.split_whitespace().collect::<Vec<_>>().join(" ");
     let text = head(&words, MAX_QUERY);
-    if text.is_empty() || this_pc::keeps_words(&normalize(query).text) {
+    if text.is_empty() || this_pc::keeps_said(query) {
         return refusal(text, run);
     }
     // The words would leave for a search engine, if only by a click: not in read-only mode, and never while questions stay
