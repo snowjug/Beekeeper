@@ -706,8 +706,27 @@ export class StudioController {
   /** Shows the picture as `edit` makes it from the one that was taken. */
   private applyEdit(edit: EditState): Promise<void> {
     const made = this.makeEdit(edit);
-    this.applying = made.catch(() => undefined);
+    this.applying = made;
+    // An export that waits for a change that fails fails with it; later ones give what is shown.
+    made.catch(() => {
+      if (this.applying === made) this.applying = Promise.resolve();
+    });
     return made;
+  }
+
+  /**
+   * A cut being dragged: exports wait until it is let go and made, so that nothing that is being cut off leaves. Returns
+   * how to let go, to be called once the change it made has begun.
+   */
+  holdExports(): () => void {
+    let letGo: (next: unknown) => void = () => undefined;
+    const held = new Promise<unknown>((resolve) => {
+      letGo = resolve;
+    });
+    this.applying = held;
+    // What waits for the drag then waits for the change that it made, and fails if that does.
+    held.catch(() => undefined);
+    return () => letGo(this.applying === held ? undefined : this.applying);
   }
 
   private async makeEdit(edit: EditState): Promise<void> {
@@ -788,6 +807,7 @@ export class StudioController {
     this.original = null;
     this.edit = EMPTY_EDIT;
     this.editedPng = null;
+    this.applying = Promise.resolve();
   }
 
   private async log(level: 'error' | 'warn', message: string): Promise<void> {

@@ -42,6 +42,8 @@ interface Drag {
   origin: Rect;
   /** Where the box is now; kept here too, as a release can come before the page was drawn again. */
   box: Rect | null;
+  /** Lets the exports that wait for this drag go on. */
+  release: () => void;
 }
 
 const EDGES = [
@@ -188,7 +190,9 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
     const point = toImage(event);
     const handle = handleAt(point);
     if (!handle) return;
-    drag.current = { handle, start: point, origin: shown, box: null };
+    // Nothing leaves while an edge is held: what is being cut off would go with it.
+    const release = controller.holdExports();
+    drag.current = { handle, start: point, origin: shown, box: null, release };
     event.currentTarget.setPointerCapture?.(event.pointerId);
   };
 
@@ -206,15 +210,15 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   };
 
   const finish = (commit: boolean): void => {
-    const box = drag.current?.box;
+    const current = drag.current;
     drag.current = null;
-    if (!box) return;
-    if (!commit) {
-      setDraft(null);
-      return;
-    }
+    if (!current) return;
+    const { box, release } = current;
     // The box stays where it was let go while the picture is made.
-    void controller.resize(box).finally(() => setDraft(null));
+    if (box && commit) void controller.resize(box).finally(() => setDraft(null));
+    else setDraft(null);
+    // After the change has begun, so that an export that waited gives its picture.
+    release();
   };
 
   /** Keys pressed faster than pictures are made: only the last box is made next. */
@@ -264,6 +268,7 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
                 onPointerMove={onPointerMove}
                 onPointerUp={() => finish(true)}
                 onPointerCancel={() => finish(false)}
+                onLostPointerCapture={() => finish(false)}
               />
               <EdgeSliders box={box} size={size} scale={scale} onMove={moveEdge} />
             </div>
