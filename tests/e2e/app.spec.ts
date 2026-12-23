@@ -29,6 +29,37 @@ test.describe('application shell', () => {
     expect(tray.tooltip).toContain('Ctrl+Shift+Space');
   });
 
+  test('keeps its updates off in a test run, which would install a newer release over the build under test', async ({
+    launched,
+  }) => {
+    const state = await launched.app.evaluate(() =>
+      (
+        globalThis as unknown as {
+          __beekeeper: { ctx: { updates: { getState: () => { status: string } } } };
+        }
+      ).__beekeeper.ctx.updates.getState(),
+    );
+    expect(state.status).toBe('disabled');
+  });
+
+  test('does not add the build under test to the programs that start with Windows', async ({
+    launched,
+  }) => {
+    test.skip(
+      process.platform !== 'win32' || !packagedExe,
+      'Only a packaged build on Windows registers itself',
+    );
+    const registered = await launched.app.evaluate(({ app }) => {
+      (
+        globalThis as unknown as {
+          __beekeeper: { ctx: { settings: { update: (patch: object) => void } } };
+        }
+      ).__beekeeper.ctx.settings.update({ general: { startWithWindows: true } });
+      return app.getLoginItemSettings({ args: ['--hidden'] }).openAtLogin;
+    });
+    expect(registered).toBe(false);
+  });
+
   test('a second launch quits and asks the running instance to show itself', async ({
     launched,
   }) => {

@@ -59,15 +59,25 @@ const wordsOf = (text: string): string[] => text.split(/\s+/u).filter((word) => 
 /** A piece as one line, its words one space apart: the form in which it is checked and sent. */
 export const spaced = (text: string): string => wordsOf(text).join(' ');
 
+function countsOf(words: readonly string[]): Map<string, number> {
+  const counts = new Map<string, number>();
+  for (const word of words) counts.set(word, (counts.get(word) ?? 0) + 1);
+  return counts;
+}
+
+/** `words` without those of `taken`, one for one. */
+function beyond(words: readonly string[], taken: readonly string[]): string[] {
+  const left = countsOf(taken);
+  return words.filter((word) => {
+    const count = left.get(word) ?? 0;
+    left.set(word, count - 1);
+    return count <= 0;
+  });
+}
+
 /** The words that Guardian would take out of a text. */
 function hiddenWords(text: string): string[] {
-  const kept = new Map<string, number>();
-  for (const word of wordsOf(hideSensitive(text).text)) kept.set(word, (kept.get(word) ?? 0) + 1);
-  return wordsOf(text).filter((word) => {
-    const left = kept.get(word) ?? 0;
-    kept.set(word, left - 1);
-    return left <= 0;
-  });
+  return beyond(wordsOf(text), wordsOf(hideSensitive(text).text));
 }
 
 /** The words that look like secrets in lines: each on its own, each with the next (a label above its value), and all together (a key block). */
@@ -88,9 +98,7 @@ const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
 /** A hyphen that begins the rest of a value, also after quotes or brackets. */
 const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
-/** The blank before a hyphen that stands apart, as the OCR reads "a - b". */
-const SPACED_HYPHEN = /\s+(?=\p{Pd})/gu;
-/** A piece that is only a hyphen. */
+/** A piece or a word that is only a hyphen. */
 const LONE_HYPHEN = /^\s*\p{Pd}+\s*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
 const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
@@ -147,14 +155,16 @@ interface Word {
 }
 
 const shortWords = (pieces: readonly string[]): Word[] =>
-  pieces.flatMap((piece, index) =>
-    wordsOf(piece).map((word) => ({
+  pieces.flatMap((piece, index) => {
+    const words = wordsOf(piece);
+    // A hyphen that stands as a word of its own shows that the words around it are broken apart.
+    return words.map((word, at) => ({
       index,
-      broken: BROKEN_VALUE.test(word),
-      continues: CONTINUES_VALUE.test(word),
+      broken: BROKEN_VALUE.test(word) || LONE_HYPHEN.test(words[at + 1] ?? ''),
+      continues: CONTINUES_VALUE.test(word) || LONE_HYPHEN.test(words[at - 1] ?? ''),
       parts: unbroken(word).split(BETWEEN),
-    })),
-  );
+    }));
+  });
 
 /**
  * The pieces that hold a value that is short without its hyphens, too short to look for inside words: as a whole part of
@@ -178,16 +188,29 @@ function piecesWithShort(words: readonly Word[], value: string, apart: boolean):
   return found.map((word) => word.index);
 }
 
+/** The words of the readings, each as often as in the reading that has it most often. */
+export function wordsRead(readings: ReadonlyArray<ReadonlyArray<readonly string[]>>): string[] {
+  const most = new Map<string, number>();
+  for (const lines of readings) {
+    for (const [word, count] of countsOf(lines.flat())) {
+      most.set(word, Math.max(count, most.get(word) ?? 0));
+    }
+  }
+  return [...most].flatMap(([word, count]) => Array<string>(count).fill(word));
+}
+
 /**
  * Which pieces hold a word that looks like a password, a key or a card number, or a part of one: by their own words, or
  * by those that were found so in a reading of the screen (`secretsOfReading`). A value that is hidden in one place is
  * held back wherever it is repeated: with other marks around it, inside a longer word (the overlay joins a word broken
  * over two lines), across words and pieces that broke it, and a shorter one between marks, or at the start of a part
- * between marks when its line broke after it.
+ * between marks when its line broke after it. `read` are the words of the reading that the pieces are from: those in no
+ * piece were left out by the overlay (numbers, dashes, lines read too faintly), and a value can go over them too.
  */
 export function sensitivePieces(
   pieces: readonly string[],
   secrets: Iterable<string> = [],
+  read: readonly string[] = [],
 ): Set<number> {
   const hidden = new Set([...secrets, ...[...pieces, pieces.join('\n')].flatMap(hiddenWords)]);
   const values = [...hidden]
@@ -207,13 +230,13 @@ export function sensitivePieces(
   const plain = values.map(({ value }) => unbroken(value));
   const long = new Set(plain.filter((value) => value.length >= INSIDE_LENGTH));
   const short = new Set(plain.filter((value) => value.length < INSIDE_LENGTH));
+  const extra = beyond(read, pieces.flatMap(wordsOf));
   const joined = pieces.map((piece) =>
     wordsOf(piece)
       .map(unbroken)
       .filter((word) => word !== ''),
   );
-  const counts = new Map<string, number>();
-  for (const word of joined.flat()) counts.set(word, (counts.get(word) ?? 0) + 1);
+  const counts = countsOf([...joined.flat(), ...extra.map(unbroken).filter((word) => word !== '')]);
   const holding = new Set(
     [...long].flatMap((value) => [
       ...[...counts.keys()].filter((word) => word.includes(value)),
@@ -225,12 +248,12 @@ export function sensitivePieces(
     if (wordsOf(text).some(isHidden) || joined[index]!.some((word) => holding.has(word)))
       found.add(index);
   });
-  const apart = pieces.some((piece) => LONE_HYPHEN.test(piece));
-  // The words as they are, and with a hyphen that stands apart joined to the word before it: each on its own.
-  for (const read of [pieces, pieces.map((piece) => piece.replace(SPACED_HYPHEN, ''))]) {
-    const words = shortWords(read);
-    for (const value of short) {
-      for (const index of piecesWithShort(words, value, apart)) found.add(index);
+  const apart = [...pieces, ...extra].some((text) => LONE_HYPHEN.test(text));
+  // The words left out complete a value too, but there is nothing of them to hold back.
+  const words = shortWords([...pieces, ...extra]);
+  for (const value of short) {
+    for (const index of piecesWithShort(words, value, apart)) {
+      if (index < pieces.length) found.add(index);
     }
   }
   return found;

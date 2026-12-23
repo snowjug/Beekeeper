@@ -79,7 +79,7 @@ export interface AssistantState {
   focus: FocusView;
   /** Notice shown under the cards (mic problems, model download hints). */
   notice: Notice | null;
-  /** Grows each time that learning or the suggestions are switched off or a private session begins: a card of what was noticed (ME-14) that was asked for before is void. */
+  /** Grows each time that learning or the suggestions are switched off, a private session begins or the main process withdraws the offer: a card of what was noticed (ME-14) that was asked for before is void. */
   suggestionVoids: number;
   /** Increments on every TTS word boundary; the orb pulses on change. */
   pulse: number;
@@ -107,6 +107,8 @@ export interface AssistantActions {
   setSettings: (settings: AssistantSettings) => void;
   setTheme: (theme: 'light' | 'dark') => void;
   setPrivateSession: (on: boolean) => void;
+  /** The main process withdrew what was offered (ME-14). */
+  withdrawSuggestion: () => void;
   setFocus: (focus: FocusView) => void;
   setNotice: (notice: Notice | null) => void;
   addCards: (cards: Card[]) => void;
@@ -235,6 +237,7 @@ export const useAssistantStore = create<AssistantState & AssistantActions>()((se
       privateSession,
       suggestionVoids: state.suggestionVoids + (privateSession && !state.privateSession ? 1 : 0),
     })),
+  withdrawSuggestion: () => set((state) => ({ suggestionVoids: state.suggestionVoids + 1 })),
   setFocus: (focus) => set({ focus }),
   setNotice: (notice) => set({ notice }),
   addCards: (cards) =>

@@ -291,6 +291,24 @@ describe('the card in the bar that points out that something was noticed about a
     },
   );
 
+  it('takes the card away when Guardian becomes read-only, and answers nothing (c-wire 232821 F1)', async () => {
+    const on = { ...VIEW, memory: { ...VIEW.memory, learn: true, suggestions: true } };
+    const { fake, off } = await openBar({
+      'settings:get': () => on,
+      'suggestions:next': () => OFFER,
+    });
+    await card();
+
+    fake.emit('suggestions:withdrawn', null);
+
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
+    );
+    expect(await screen.findByRole('button', { name: CHIP })).toBeInTheDocument();
+    expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+    off();
+  });
+
   it.each(['learn', 'suggestions'] as const)(
     'takes the card away when "%s" is switched off and on again before the screen is drawn (c-adv 152855 F2, c-ui 152948 F1)',
     async (name) => {
@@ -382,6 +400,20 @@ describe('the card in the bar that points out that something was noticed about a
       off();
     },
   );
+
+  it('gives the input the focus back when the offer is withdrawn while a button of the card holds it (c-adv 001929 F3)', async () => {
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    within(await card())
+      .getByRole('button', { name: 'Not again' })
+      .focus();
+
+    fake.emit('suggestions:withdrawn', null);
+
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveFocus());
+    expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull();
+    expect(fake.inputsOf('suggestions:answer')).toEqual([]);
+    off();
+  });
 
   it('asks for nothing while a private session is on, and asks again, once, when it ends', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => null });
