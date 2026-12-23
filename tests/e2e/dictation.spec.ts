@@ -187,6 +187,17 @@ async function pillText(app: ElectronApplication, testId: string): Promise<strin
   return text ?? '';
 }
 
+/** The tooltip of the pill's microphone ('' while it is not there). */
+async function finishHint(app: ElectronApplication): Promise<string> {
+  const pill = app.windows().find((candidate) => candidate.url().includes('/dictation/'));
+  if (!pill) return '';
+  const title = await pill
+    .getByRole('button', { name: 'Finish dictation' })
+    .getAttribute('title', { timeout: 1000 })
+    .catch(() => '');
+  return title ?? '';
+}
+
 /**
  * Real key presses (SendKeys goes through the Windows input queue). With `again` the same keys
  * are pressed a second time after that pause by the same process, so the pause does not depend
@@ -373,9 +384,7 @@ test.describe('dictation anywhere', () => {
       pressing.catch(() => undefined);
 
       await expect.poll(() => pillVisible(app), { timeout: 20_000 }).toBe(true);
-      await expect
-        .poll(() => pillText(app, 'pill-subtitle'), { timeout: 5000 })
-        .toContain('Press Alt+Shift+D to finish');
+      await expect.poll(() => finishHint(app), { timeout: 5000 }).toBe('Finish (Alt+Shift+D)');
       expectForeground(app, handle);
 
       await pressing;

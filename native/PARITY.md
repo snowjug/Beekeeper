@@ -3,18 +3,19 @@
 The Electron app stays the one to install until every row here says **done**. The Rust app reads the Electron app's
 settings file and changes nothing in it; a change of the file takes effect within a second or two.
 
-| Step | Part                                            | State   |
-| ---- | ----------------------------------------------- | ------- |
-| 1    | Assistant bar: shortcut, tray, second launch    | done    |
-| 1    | Bar on the pointer's screen; hides on Esc, blur | done    |
-| 1    | Wake word                                       | done    |
-| 2    | Commands (typed or spoken)                      | partly  |
-| 3    | Screenshot, Capture Studio, scroll capture      | not yet |
-| 4    | Speech in and out, push-to-talk, dictation      | not yet |
-| 5    | Settings window, first-run tour                 | not yet |
-| 5    | Circle to Search, edge glow                     | not yet |
-| 5    | Memory, workflows, bees, guardian, focus mode   | not yet |
-| 5    | Installer, updates, autostart                   | not yet |
+| Step | Part                                            | State                          |
+| ---- | ----------------------------------------------- | ------------------------------ |
+| 1    | Assistant bar: shortcut, tray, second launch    | done                           |
+| 1    | Bar on the pointer's screen; hides on Esc, blur | done                           |
+| 1    | Wake word                                       | done                           |
+| 2    | Commands (typed or spoken)                      | partly                         |
+| 3    | Screenshot, Capture Studio, scroll capture      | not yet                        |
+| 4    | Speech in and out, push-to-talk, dictation      | not yet                        |
+| 5    | Settings window, first-run tour                 | not yet                        |
+| 5    | Edge glow while the bar listens                 | done (lit when step 4 listens) |
+| 5    | Circle to Search                                | not yet                        |
+| 5    | Memory, workflows, bees, guardian, focus mode   | not yet                        |
+| 5    | Installer, updates, autostart                   | not yet                        |
 
 The wake word wakes as often as the Electron app's on the same audio (97% of sayings; 7.5% of near-phrases; none in an
 hour of noise). It opens the bar, which does not listen for a command yet (step 4). It needs the speech model that the
@@ -45,13 +46,14 @@ Volume needs `wpctl` or `pactl` on Linux; brightness needs `brightnessctl` there
 | Windows | Needs WebView2 (part of Windows 10 and 11).                                                         |
 | macOS   | The see-through bar uses a private Apple API: no App Store build.                                   |
 | Linux   | The global shortcut works on X11, not on Wayland. Without a compositor the bar's corners are black. |
+| Linux   | No listening glow without a compositor or on Wayland: it would black out or miss the screen.        |
 
 ## Run it
 
 ```sh
 npm ci
 npx vite build -c native/ui/vite.config.mjs   # the pages, the same React screens as the Electron app
-cd native && cargo run -p beekeeper-app
+cd native && cargo run -p beekeeper-app      # BEEKEEPER_GLOW_DEMO=1 lights the glow with the bar (debug builds)
 ```
 
 Linux needs `libwebkit2gtk-4.1-dev libgtk-3-dev libayatana-appindicator3-dev librsvg2-dev libasound2-dev libxdo-dev`.
