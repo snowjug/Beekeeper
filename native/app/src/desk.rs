@@ -216,7 +216,10 @@ fn tell(app: &AppHandle, fired: Fired) {
     notify(app, title, &fired.record.label);
     let event = json!({ "timer": fired.record.to_json(), "missed": fired.missed });
     shell::on_main(app, move |app| {
-        shell::show(app, "api");
+        // A bar that is up keeps what it holds (typed words, cards of other timers): only a hidden one is shown.
+        if !shell::visible(app) {
+            shell::show(app, "api");
+        }
         shell::send(app, ASSISTANT, "assistant:timerFired", event);
     });
 }
