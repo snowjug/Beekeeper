@@ -2790,6 +2790,17 @@ describe('a request for the Queen', () => {
       expect(service.awaitsAnswer()).toBe(false);
     });
 
+    it('saves an answer of politeness only as the note that was asked for, and sends it nowhere', async () => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+      });
+      await service.submit('take a note', 'voice');
+      await service.submit('Thank you.', 'voice');
+      expect(effects).toContain('notes.add');
+      expect(stream).not.toHaveBeenCalled();
+    });
+
     it('asks before it begins a task, and begins it after the yes', async () => {
       const { port, start } = queen();
       const { service, questions } = setup({ queen: port });

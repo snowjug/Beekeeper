@@ -272,7 +272,7 @@ function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesS
 
 function matchNotes(input: NormalizedInput, ctx: ParseContext): CommandMatch<NotesSlots> | null {
   const { text, tokens } = input;
-  if (text === '') return null;
+  if (text === '') return matchAnswer(input, ctx);
 
   if (CONFIRM_CLEAR.test(text)) return { slots: { action: 'clear', confirmed: true }, score: 1 };
   return parseDelete(text) ?? parseAdd(input) ?? parseList(text, tokens) ?? matchAnswer(input, ctx);
@@ -281,7 +281,8 @@ function matchNotes(input: NormalizedInput, ctx: ParseContext): CommandMatch<Not
 /** Answers to "What should the note say?" and to the "delete all notes?" question. */
 function matchAnswer(input: NormalizedInput, ctx: ParseContext): CommandMatch<NotesSlots> | null {
   if (pendingQuestion(ctx, 'notes', 'note-text') !== null) {
-    const body = noteBody(input, 0);
+    // An answer that is only politeness ("okay", "thank you") is the note as it was said.
+    const body = input.text === '' ? input.raw.trim() : noteBody(input, 0);
     return body === '' ? null : { slots: { action: 'add', text: body }, score: 0.5 };
   }
   if (pendingQuestion(ctx, 'notes', 'notes-clear') !== null && CONFIRM_ANSWERS.has(input.text)) {

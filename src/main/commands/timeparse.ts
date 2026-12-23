@@ -311,7 +311,8 @@ function nearUnit(word: string): boolean {
   if (word.length < 4 || unitMs(word) !== null) return false;
   return FUZZY_UNITS.some(([name]) => {
     const distance = levenshtein(word, name, 2);
-    return distance <= 1 || (distance === 2 && word.charAt(0) === name.charAt(0));
+    // Two off is a likeness only for a long word ("house" is no "hours").
+    return distance <= 1 || (distance === 2 && word.length >= 6 && word[0] === name[0]);
   });
 }
 
@@ -323,6 +324,18 @@ function cutShort(words: readonly string[], index: number): boolean {
   let at = index - 1;
   while (BETWEEN_PARTS.has(wordAt(words, at))) at -= 1;
   return nearUnit(wordAt(words, at)) && numberAt(words, at - 1) !== null;
+}
+
+/**
+ * Whether the length goes on in words that were heard off ("5 minutes and 30 minuses"), so that it is asked for rather than
+ * started short: a bare number that was read as the next unit has such a unit after it, or a number with one follows.
+ */
+function goesOn(words: readonly string[], end: number): boolean {
+  if (numberAt(words, end - 1) !== null && nearUnit(wordAt(words, end))) return true;
+  let at = end;
+  while (BETWEEN_PARTS.has(wordAt(words, at))) at += 1;
+  const number = numberAt(words, at);
+  return number !== null && nearUnit(wordAt(words, number.end));
 }
 
 /**
@@ -338,8 +351,8 @@ export function findDuration(tokens: readonly string[], from = 0): DurationMatch
     const hit = scanDuration(words, index);
     const lastPiece = hit === null ? undefined : pieces[hit.end - 1];
     if (hit !== null && lastPiece !== undefined) {
-      // Heard, the end of a length is not all of it: it is asked for rather than started short.
-      if (readsExactly() && cutShort(words, index)) return null;
+      // Heard, a part of a length is not all of it: it is asked for rather than started short.
+      if (readsExactly() && (cutShort(words, index) || goesOn(words, hit.end))) return null;
       return { ms: hit.ms, start: piece.first, end: lastPiece.last + 1 };
     }
   }
