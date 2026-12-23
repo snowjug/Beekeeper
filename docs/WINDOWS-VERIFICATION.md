@@ -1356,7 +1356,8 @@ What is built: while **Learn from how I use Beekeeper** (Settings > Memory) is o
 before the newest thing that it kept is folded into the totals of its month (kept for 24 months), and an app, a folder or a pick last used more than 90 days before it is forgotten. What you decided of the preferences is never
 aged. A list says, in fixed words with a date and a count, what each tidying did, and can be cleared. It is the newest thing kept that sets the age, not the clock of the PC. It uses no model, has a timer only while learning is on,
 does nothing in a private session, and never reads, changes or forgets what you asked Beekeeper to remember (memories that use nearly the same words are only pointed out under the list of memories). `npm run verify:windows` runs
-one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks".
+one check that a document with an old task and an old app is tidied and read again after the program is made again, on the real file system of Windows, and lists the manual check of step 9 under "Manual checks". `npm run test:e2e`
+presses **Tidy up now** in the built app after a task and reads "Nothing needed tidying." (`tests/e2e/learned.spec.ts`).
 
 1. In Settings > Memory switch the memory and **Learn from how I use Beekeeper** on. Say `remember that I prefer dark mode` and `remember that I prefer dark mode always`. Under the list of memories **Memories with nearly the same words**
    shows both, the earlier first, with when each was kept, and says that Beekeeper never changes a memory. Forget one of them: the block goes. Nothing was changed or forgotten by itself.

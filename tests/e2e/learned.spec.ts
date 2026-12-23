@@ -1,7 +1,8 @@
 /**
  * What Beekeeper learns, in the built app: with learning on, a task of the Queen that a model of this test carries out with one
- * tool is listed in Settings > Memory (ME-04), and the sealed file holds no word of what was asked; and what was noticed about
- * how apps are opened is pointed out in the bar and kept when the user says so (ME-07, ME-14).
+ * tool is listed in Settings > Memory (ME-04), the sealed file holds no word of what was asked, and a tidying can be asked for
+ * (ME-13); and what was noticed about how apps are opened is pointed out in the bar and kept when the user says so (ME-07,
+ * ME-14).
  */
 import { existsSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
@@ -110,6 +111,12 @@ test.describe('What Beekeeper learns from a task', () => {
       const file = join(launched.userData, 'learned', 'memory.bin');
       await expect.poll(() => existsSync(file)).toBe(true);
       expect(readFileSync(file).includes('battery')).toBe(false);
+
+      // Tidy up now goes through to the file: of a task of today there is nothing to fold or forget (ME-13).
+      await settings.getByRole('button', { name: 'Tidy up now' }).click();
+      await settings.getByRole('button', { name: 'Tidy up', exact: true }).click();
+      await expect(settings.getByText('Nothing needed tidying.')).toBeVisible({ timeout: 30_000 });
+      await expect(settings.getByText(/1 task: 1 worked/)).toBeVisible();
     } finally {
       await launched.close();
       model.close();
