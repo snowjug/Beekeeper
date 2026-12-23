@@ -337,6 +337,15 @@ fn a_search_of_the_users_own_things_is_never_the_webs() {
         assert_ne!(result["cards"][0]["kind"], "search", "{text}");
     }
     assert!(fake.log.borrow().is_empty());
+    // The refusal suggests nothing that would only be refused again.
+    let refused = send(
+        &fake,
+        &Kept::default(),
+        "find my tax report on this PC",
+        &json!({}),
+    );
+    let detail = refused["cards"][0]["detail"].as_str().unwrap_or_default();
+    assert!(!detail.contains("search everything"), "{detail}");
 }
 
 #[test]
