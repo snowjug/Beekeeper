@@ -120,10 +120,31 @@ impl Accelerator {
 
     /// "Ctrl+Shift+Space".
     pub fn shown(&self) -> String {
+        self.joined(|modifier| modifier.name(), &self.key)
+    }
+
+    /// The names that the global shortcuts of the systems are registered with ("Control+Shift+Space").
+    pub fn for_system(&self) -> String {
+        let key = match self.key.as_str() {
+            "Plus" => "=",
+            "Minus" => "-",
+            other => other,
+        };
+        self.joined(
+            |modifier| match modifier {
+                Modifier::Ctrl => "Control",
+                Modifier::Win => "Super",
+                other => other.name(),
+            },
+            key,
+        )
+    }
+
+    fn joined(&self, name: impl Fn(Modifier) -> &'static str, key: &str) -> String {
         self.modifiers
             .iter()
-            .map(|modifier| modifier.name())
-            .chain(std::iter::once(self.key.as_str()))
+            .map(|&modifier| name(modifier))
+            .chain(std::iter::once(key))
             .collect::<Vec<_>>()
             .join("+")
     }
