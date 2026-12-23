@@ -415,26 +415,44 @@ const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
 const REPORTS =
   /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
-/** A server's folder or a device, said anywhere: "\\server\…", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
-const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|//(?:[\w.$-]{2,}|[?.])/)`;
-/** A path on a drive, but not into the Windows or program folders, which hold nothing of the user's (unless it climbs out of them again with ".."). */
-const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$)(?!.*[\\/]\.\.))`;
-/** A path of the user's, with no word of where: a drive's or a server's anywhere (not a web address), or a server's name alone after a word that opens or reads it, or said first. */
+/** A server's folder or a device, said anywhere: "\\server\…", "\\a\share", "//server/…", "\\?\…", "\\.\…" (a lone "\\d" of a pattern is none). */
+const UNC = String.raw`(?:\\\\(?:[\w.$-]{2,}|[?.])\\|\\\\[\w$-]\\[\w$]|//(?:[\w.$-]{2,}|[?.])/|//[\w$-]/[\w$])`;
+/**
+ * A path on a drive, but not into the Windows or program folders, which hold nothing of the user's: they end at a separator, a quote, the end, or a space after which no folder goes on
+ * ("c:\windows so big", not "c:\windows reports\x"), and ".." in the path climbs out of them again.
+ */
+const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(x86\))?|programdata)(?=[\\/"']|$|\s(?![\w .()&-]{0,60}[\\/]))(?![\w .()&\\/-]*[\\/]\.\.))`;
+/** Words that open or read what is named after them. */
+const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
+/**
+ * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), or a server's name alone after a word that opens or reads it, or
+ * said first.
+ */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|(?:^|\b(?:open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through)\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,3}(?:${DRIVE_PATH}|[\w.$-]+\/)|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+);
+/** A path said after a word that opens or reads it: after a web search, it is asked after it, with nothing said between too ("… weather open d:\…"). */
+const OPENS_A_PATH = new RegExp(
+  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:))`,
 );
 /** A path as a program writes it: quoted, or up to a space. */
 const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
+const QUOTED_PATH = String.raw`(?:"[^"]*"|'[^']*')`;
 /**
- * The paths in what a program writes when it fails, pasted to ask about: Node's ("ENOENT: …, open '…'"), a missing module or file, a refused path, a traceback's frame, and a line of a
- * stack or a compiler ("(c:\…:10:5)", "c:\…(12,5): error"). They ask to open nothing; the words around them are read as any others.
+ * The paths in what a program writes when it fails, pasted to ask about: Node's ("ENOENT: …, open '…'", "Cannot find module …"), .NET's, Python's and PowerShell's missing or refused
+ * paths, a traceback's frame, and a line of a stack or a compiler ("(c:\…:10:5)", "c:\…(12,5): error"). Each is a whole record: "check access to the path … and read it" is none. They ask
+ * to open nothing; the words around them are read as any others.
  */
 const DIAGNOSTIC_SPANS = new RegExp(
   [
     String.raw`\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b:[^'"]{0,80}?,\s*(?:open|scandir|stat|lstat|rename|unlink|mkdir|rmdir|access|realpath|readlink|copyfile|read|write)\s+${WRITTEN}(?:\s*->\s*${WRITTEN})?`,
-    String.raw`\b(?:cannot find module|could not find (?:file|a part of the path)|access to the path|permission denied:|no such file or directory:)\s+${WRITTEN}`,
+    String.raw`\bcannot find module\s+${WRITTEN}`,
+    String.raw`\b(?:could not find (?:file|a part of the path)|permission denied:|no such file or directory:)\s+${QUOTED_PATH}`,
+    String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
+    String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
     String.raw`\bfile\s+"[^"]*",\s*line\s+\d+`,
-    String.raw`\(?[a-z]:[\\/][^\s"'()]*(?::\d+:\d+\)?|:\d+\)|\(\d+(?:,\d+)?\):\s*(?:error|warning))`,
+    String.raw`\([a-z]:[\\/][^\s"'()]*(?::\d+){1,2}\)`,
+    String.raw`[a-z]:[\\/][^\s"'()]*(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
 );
@@ -443,7 +461,10 @@ const DIAGNOSTIC_SPANS = new RegExp(
 function notTheWebs(text: string): string {
   if (!WEB_FIRST.test(text)) return text;
   const masked = maskQuotes(text);
-  const ends = [NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)).filter((at) => at >= 0);
+  const ends = [
+    ...[NEXT_CLAUSE, AFTER_WEB].map((end) => masked.search(end)),
+    text.search(OPENS_A_PATH),
+  ].filter((at) => at >= 0);
   return ends.length === 0 ? '' : text.slice(Math.min(...ends));
 }
 
