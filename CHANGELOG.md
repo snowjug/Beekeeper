@@ -882,6 +882,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time of the day that has already passed in the new zone is still offered as it was due, once, however far the zones are apart.
 - **A time that a change of the zone moved later stays on its day** after a wake from sleep or a change of a setting, and is not offered a day early.
 - **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday.
+- **A new file in a folder of a trigger is not lost when the folder cannot be listed for a moment,** as on a network share: it is listed again, less and less often, until it can be.
 - **A new file of a trigger folder is not lost while the folder is slow to list,** as on a network share: it is listed once at a time, and once more after a change heard meanwhile.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.

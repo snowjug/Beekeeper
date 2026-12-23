@@ -218,24 +218,23 @@ export class TriggerWatch {
     const listed = await this.listOf(path);
     if (this.folders.get(path) !== folder) return;
     if (listed === null) {
-      // A look again that could not list the folder is made again.
-      if (folder.again === null && folder.againMs > FOLDER_RETRY_MS) {
-        this.lookAgain(path, folder, true);
-      }
+      // The folder is listed again, so that what was heard of it, or the first look, is not lost.
+      if (folder.again === null) this.lookAgain(path, folder, true);
       return;
     }
     const before = folder.known;
     // What cannot be asked about now stays as it was: there if it was there, and not if it was not.
     const kept = listed.unsure.filter((name) => before === null || before.has(name));
     folder.known = new Set([...listed.files, ...kept]);
-    // Without a first look, what was there before cannot be told from what is new.
-    if (before === null) return;
     // A new name that cannot be asked about yet is looked at again: when it can be, the folder need not change.
     this.lookAgain(
       path,
       folder,
-      listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
+      before !== null &&
+        listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
     );
+    // Without a first look, what was there before cannot be told from what is new.
+    if (before === null) return;
     if (!listed.files.some((name) => !before.has(name) && !UNFINISHED.test(name))) return;
     this.tell((trigger) => trigger.kind === 'folder' && trigger.folder === path);
   }

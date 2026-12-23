@@ -376,6 +376,35 @@ describe('a folder of a trigger', () => {
     await w.put('/in', 'new.txt');
     expect(w.told).toEqual(['wf-1']);
   });
+
+  it('lists a folder again, less and less often, when a listing of it fails, so that the file that came then is offered', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.broken.list.add('/in');
+    await w.put('/in', 'new.txt');
+    await w.pass(FOLDER_RETRY_MS);
+    w.broken.list.clear();
+    await w.pass(FOLDER_RETRY_MS * 2 - 1);
+    expect(w.told).toEqual([]);
+    await w.pass(1);
+    expect(w.told).toEqual(['wf-1']);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('takes the folder as it is at its first listing that works, though the folder does not change then', async () => {
+    const w = world();
+    w.files.set('/in', ['old.txt']);
+    w.broken.list.add('/in');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.broken.list.clear();
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.told).toEqual([]);
+    await w.put('/in', 'new.txt');
+    expect(w.told).toEqual(['wf-1']);
+    expect(w.timers.size).toBe(0);
+  });
 });
 
 describe('a program of a trigger', () => {
