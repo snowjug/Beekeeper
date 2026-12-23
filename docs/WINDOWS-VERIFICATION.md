@@ -2029,7 +2029,7 @@ checks on the real file system that a junction, a hidden file and a file with tw
 9. In the folder put a small test: `package.json` with `"scripts": { "test": "node test.js" }` and `test.js` that prints a line and ends with `process.exit(1)`. Under the folder type `npm test` in **Test command**, then ask
    `run my tests`: a window of Windows shows the folder and `npm test`; **Cancel** runs nothing. Ask again and **Allow**: the answer says that the run failed with exit status 1 and shows the line, and the tray says
    `running a command` while it runs. Make the test wait (`setTimeout(() => {}, 600000)`), allow it again and press **Stop the command that is running** in the tray menu: the run is stopped at once, and Task
-   Manager shows no `node.exe` of it left. Ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
+   Manager shows no `node.exe` of it left. Allow it once more and switch **Let tasks read a project folder** off: the run is stopped. Switch it on, ask `in my project, change the line in test.js to ...`, then run: the window lists `test.js` as changed by the task. Turn **Read-only mode** on: the run is refused.
    Clear **Test command**: `run my tests` no longer runs anything. `npm run verify:windows` checks the exit statuses, the job object and the planted `.cmd` on the real system, and `tests/e2e/bees.spec.ts`
    runs a test command once in the built app, the window answered by the test.
 
