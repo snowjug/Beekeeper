@@ -1,16 +1,53 @@
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::apps::{InstalledApp, merge_apps};
 
 use crate::process::{run, start};
-use crate::{SystemPlatform, parse, step, unsupported};
+use crate::{SystemPlatform, apps, parse, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
 
 pub(crate) fn open_url(url: &str) -> bool {
     start("xdg-open", &[url])
+}
+
+/// The desktop entries of the user, then of the system (with Flatpak's and Snap's).
+pub(crate) fn installed_apps(_: &Path) -> (Vec<InstalledApp>, bool) {
+    let home = std::env::var_os("HOME").map(PathBuf::from);
+    let user = std::env::var_os("XDG_DATA_HOME")
+        .filter(|folder| !folder.is_empty())
+        .map(PathBuf::from)
+        .or_else(|| home.map(|home| home.join(".local/share")));
+    let system = std::env::var("XDG_DATA_DIRS")
+        .ok()
+        .filter(|folders| !folders.is_empty())
+        .unwrap_or_else(|| "/usr/local/share:/usr/share".into());
+    let folders: Vec<PathBuf> = user
+        .into_iter()
+        .chain(
+            system
+                .split(':')
+                .filter(|folder| !folder.is_empty())
+                .map(PathBuf::from),
+        )
+        .chain(["/var/lib/flatpak/exports/share", "/var/lib/snapd/desktop"].map(PathBuf::from))
+        .collect();
+    (merge_apps(apps::desktop_entries(&folders)), true)
+}
+
+/// Opens a desktop entry as the desktop does (GLib).
+pub(crate) fn launch(app: &InstalledApp) -> Result<(), SystemError> {
+    if start("gio", &["launch", &app.target]) {
+        Ok(())
+    } else {
+        Err(SystemError::new(
+            ErrorKind::Failed,
+            format!("{} did not start.", app.name),
+        ))
+    }
 }
 
 fn output(program: &str, args: &[&str]) -> Result<String, SystemError> {

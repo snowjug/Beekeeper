@@ -59,7 +59,9 @@ fn open(path: &Path) -> Result<Library, libloading::Error> {
     #[cfg(windows)]
     {
         use libloading::os::windows;
-        // Its other DLLs are looked for beside it, not only beside the program.
+        // Its other DLLs are looked for beside it, not only beside the program, which needs a whole path with
+        // backslashes.
+        let path = std::path::absolute(path).unwrap_or_else(|_| path.to_path_buf());
         // SAFETY: loading libvosk runs no code of ours; its initialisers are those of the C++ runtime.
         unsafe { windows::Library::load_with_flags(path, windows::LOAD_WITH_ALTERED_SEARCH_PATH) }
             .map(Library::from)

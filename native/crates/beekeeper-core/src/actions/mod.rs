@@ -3,6 +3,7 @@
 
 mod info;
 mod notes;
+mod open;
 mod platform;
 mod scheduled;
 mod store;
@@ -351,6 +352,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "lock" => system::lock(run),
         "stop" => system::stop(),
         "web-search" => web::search(slots, run),
+        "open-app" => open::open_app(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
         "timer" => scheduled::timer(slots, run),

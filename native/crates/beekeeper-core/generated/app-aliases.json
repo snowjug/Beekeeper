@@ -1,0 +1,479 @@
+[
+  {
+    "display": "Visual Studio Code",
+    "phrases": [
+      "vs code",
+      "vscode",
+      "visual studio code",
+      "code",
+      "v s code",
+      "visual code"
+    ],
+    "names": [
+      "visual studio code",
+      "code"
+    ],
+    "processes": [
+      "code"
+    ]
+  },
+  {
+    "display": "File Explorer",
+    "phrases": [
+      "explorer",
+      "file explorer",
+      "files",
+      "file manager",
+      "windows explorer",
+      "my files"
+    ],
+    "names": [
+      "file explorer",
+      "windows explorer",
+      "explorer"
+    ],
+    "processes": [
+      "explorer"
+    ]
+  },
+  {
+    "display": "Task Manager",
+    "phrases": [
+      "task manager",
+      "taskmanager",
+      "task mgr",
+      "taskmgr"
+    ],
+    "names": [
+      "task manager"
+    ],
+    "processes": [
+      "taskmgr"
+    ]
+  },
+  {
+    "display": "Settings",
+    "phrases": [
+      "settings",
+      "windows settings",
+      "system settings",
+      "pc settings"
+    ],
+    "names": [
+      "settings"
+    ],
+    "processes": [
+      "systemsettings"
+    ]
+  },
+  {
+    "display": "Calculator",
+    "phrases": [
+      "calculator",
+      "calc",
+      "windows calculator"
+    ],
+    "names": [
+      "calculator"
+    ],
+    "processes": [
+      "calculatorapp",
+      "calculator",
+      "win32calc",
+      "calc"
+    ]
+  },
+  {
+    "display": "Notepad",
+    "phrases": [
+      "notepad",
+      "note pad",
+      "text editor"
+    ],
+    "names": [
+      "notepad"
+    ],
+    "processes": [
+      "notepad"
+    ]
+  },
+  {
+    "display": "Microsoft Edge",
+    "phrases": [
+      "edge",
+      "microsoft edge",
+      "ms edge"
+    ],
+    "names": [
+      "microsoft edge"
+    ],
+    "processes": [
+      "msedge"
+    ]
+  },
+  {
+    "display": "Google Chrome",
+    "phrases": [
+      "chrome",
+      "google chrome",
+      "crome",
+      "chrom",
+      "krome",
+      "crow",
+      "chrome browser"
+    ],
+    "names": [
+      "google chrome",
+      "chrome"
+    ],
+    "processes": [
+      "chrome"
+    ]
+  },
+  {
+    "display": "Firefox",
+    "phrases": [
+      "firefox",
+      "mozilla firefox",
+      "fire fox"
+    ],
+    "names": [
+      "firefox",
+      "mozilla firefox"
+    ],
+    "processes": [
+      "firefox"
+    ]
+  },
+  {
+    "display": "Microsoft Teams",
+    "phrases": [
+      "teams",
+      "microsoft teams",
+      "ms teams",
+      "team",
+      "tims"
+    ],
+    "names": [
+      "microsoft teams",
+      "teams"
+    ],
+    "processes": [
+      "ms-teams",
+      "teams"
+    ]
+  },
+  {
+    "display": "Outlook",
+    "phrases": [
+      "outlook",
+      "microsoft outlook",
+      "ms outlook"
+    ],
+    "names": [
+      "outlook",
+      "microsoft outlook",
+      "outlook new"
+    ],
+    "processes": [
+      "outlook",
+      "olk"
+    ]
+  },
+  {
+    "display": "Spotify",
+    "phrases": [
+      "spotify",
+      "spotify music",
+      "spotty fi",
+      "spot a fi",
+      "spotifi"
+    ],
+    "names": [
+      "spotify"
+    ],
+    "processes": [
+      "spotify"
+    ]
+  },
+  {
+    "display": "Word",
+    "phrases": [
+      "word",
+      "ms word",
+      "microsoft word"
+    ],
+    "names": [
+      "word",
+      "microsoft word"
+    ],
+    "processes": [
+      "winword"
+    ]
+  },
+  {
+    "display": "Excel",
+    "phrases": [
+      "excel",
+      "ms excel",
+      "microsoft excel"
+    ],
+    "names": [
+      "excel",
+      "microsoft excel"
+    ],
+    "processes": [
+      "excel"
+    ]
+  },
+  {
+    "display": "PowerPoint",
+    "phrases": [
+      "powerpoint",
+      "power point",
+      "ms powerpoint",
+      "microsoft powerpoint",
+      "ppt"
+    ],
+    "names": [
+      "powerpoint",
+      "microsoft powerpoint"
+    ],
+    "processes": [
+      "powerpnt"
+    ]
+  },
+  {
+    "display": "OneNote",
+    "phrases": [
+      "onenote",
+      "one note",
+      "microsoft onenote"
+    ],
+    "names": [
+      "onenote",
+      "microsoft onenote",
+      "onenote for windows 10"
+    ],
+    "processes": [
+      "onenote",
+      "onenotem"
+    ]
+  },
+  {
+    "display": "Windows Terminal",
+    "phrases": [
+      "terminal",
+      "windows terminal",
+      "wt"
+    ],
+    "names": [
+      "windows terminal",
+      "terminal"
+    ],
+    "processes": [
+      "windowsterminal"
+    ]
+  },
+  {
+    "display": "Command Prompt",
+    "phrases": [
+      "cmd",
+      "command prompt",
+      "command line",
+      "console"
+    ],
+    "names": [
+      "command prompt"
+    ],
+    "processes": [
+      "cmd"
+    ]
+  },
+  {
+    "display": "Windows PowerShell",
+    "phrases": [
+      "powershell",
+      "power shell",
+      "windows powershell"
+    ],
+    "names": [
+      "windows powershell",
+      "powershell"
+    ],
+    "processes": [
+      "powershell",
+      "pwsh"
+    ]
+  },
+  {
+    "display": "Paint",
+    "phrases": [
+      "paint",
+      "ms paint",
+      "mspaint",
+      "microsoft paint"
+    ],
+    "names": [
+      "paint"
+    ],
+    "processes": [
+      "mspaint"
+    ]
+  },
+  {
+    "display": "Snipping Tool",
+    "phrases": [
+      "snipping tool",
+      "snip",
+      "snipping",
+      "snip and sketch",
+      "screen snip"
+    ],
+    "names": [
+      "snipping tool"
+    ],
+    "processes": [
+      "snippingtool",
+      "screensketch"
+    ]
+  },
+  {
+    "display": "Control Panel",
+    "phrases": [
+      "control panel",
+      "control"
+    ],
+    "names": [
+      "control panel"
+    ]
+  },
+  {
+    "display": "Microsoft Store",
+    "phrases": [
+      "store",
+      "microsoft store",
+      "app store",
+      "windows store"
+    ],
+    "names": [
+      "microsoft store"
+    ],
+    "processes": [
+      "winstore.app"
+    ]
+  },
+  {
+    "display": "Registry Editor",
+    "phrases": [
+      "regedit",
+      "registry editor"
+    ],
+    "names": [
+      "registry editor"
+    ],
+    "processes": [
+      "regedit"
+    ]
+  },
+  {
+    "display": "Downloads",
+    "phrases": [
+      "downloads",
+      "downloads folder",
+      "download folder",
+      "my downloads"
+    ],
+    "names": [
+      "downloads"
+    ],
+    "place": true
+  },
+  {
+    "display": "Documents",
+    "phrases": [
+      "documents",
+      "documents folder",
+      "docs folder",
+      "my documents"
+    ],
+    "names": [
+      "documents"
+    ],
+    "place": true
+  },
+  {
+    "display": "Pictures",
+    "phrases": [
+      "pictures",
+      "pictures folder",
+      "picture folder",
+      "photos folder",
+      "my pictures"
+    ],
+    "names": [
+      "pictures"
+    ],
+    "place": true
+  },
+  {
+    "display": "Desktop",
+    "phrases": [
+      "desktop",
+      "desktop folder"
+    ],
+    "names": [
+      "desktop"
+    ],
+    "place": true
+  },
+  {
+    "display": "Music",
+    "phrases": [
+      "music",
+      "music folder"
+    ],
+    "names": [
+      "music folder"
+    ],
+    "place": true
+  },
+  {
+    "display": "Videos",
+    "phrases": [
+      "videos",
+      "videos folder",
+      "video folder"
+    ],
+    "names": [
+      "videos folder"
+    ],
+    "place": true
+  },
+  {
+    "display": "This PC",
+    "phrases": [
+      "this pc",
+      "my pc",
+      "computer",
+      "my computer",
+      "this computer"
+    ],
+    "names": [
+      "this pc"
+    ],
+    "place": true
+  },
+  {
+    "display": "Recycle Bin",
+    "phrases": [
+      "recycle bin",
+      "trash",
+      "bin"
+    ],
+    "names": [
+      "recycle bin"
+    ],
+    "place": true
+  }
+]
