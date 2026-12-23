@@ -118,7 +118,7 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
     h.stop();
   });
 
-  it('promises no memory-only list while files of before may still be on the disk (c-ui 012047 F1)', async () => {
+  it('claims nothing about what is not on the disk while a file may hold copies (c-ui 012047 F1, c-cor 023350 F2)', async () => {
     const { h } = await mount({
       view: makeView((view) => {
         view.tools.clipboardHistory = true;
@@ -138,11 +138,11 @@ describe('Settings > Tools > Clipboard history > keeping it over a restart', () 
     });
     expect(
       await screen.findByText(
-        '2 items kept in memory on this PC. The latest changes are not on its disk.',
+        '2 items kept in memory on this PC. Saving them failed, and a file on its disk may hold copies.',
       ),
     ).toBeInTheDocument();
-    expect(screen.getByText(/may still be in a file/)).toBeInTheDocument();
-    expect(screen.queryByText(/memory only|not on its disk yet/)).not.toBeInTheDocument();
+    expect(screen.getByText(/may hold copies, the newest or earlier ones/)).toBeInTheDocument();
+    expect(screen.queryByText(/memory only|not on its disk/)).not.toBeInTheDocument();
     h.stop();
   });
 
