@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { physicalBounds } from '../../../../../src/main/capture/screen';
+import { CaptureNotChecked } from '../../../../../src/main/capture/notChecked';
 import type { ProbedWindow } from '../../../../../src/main/hive/drive/windows';
 import { leavesProtectedOut } from '../../../../../src/main/studio/scroll/electron';
 import { bindMouse, wheelInputs } from '../../../../../src/main/studio/scroll/mouse';
@@ -245,6 +246,27 @@ describe('scroll capture on this PC', () => {
     await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
   });
 
+  it('looks again where one look at the windows fails or ends early, as while one closes', async () => {
+    const pc = fakePc();
+    // A walk that failed, then one that ended at the closed window, without the target below it.
+    const answers: (ProbedWindow[] | null)[] = [null, [window('9', { own: true })]];
+    pc.deps.windows.visible = () =>
+      Promise.resolve(answers.length > 0 ? answers.shift()! : pc.state.list);
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toEqual(TARGET);
+  });
+
+  it('asks again for keys not given at once, and goes on after one failed look at the wheel', async () => {
+    const pc = fakePc();
+    const activate = pc.deps.windows.activate.bind(pc.deps.windows);
+    let asked = 0;
+    pc.deps.windows.activate = (window, signal) =>
+      (asked += 1) === 1 ? Promise.resolve(false) : activate(window, signal);
+    let looks = 0;
+    pc.deps.windows.visible = () =>
+      Promise.resolve(pc.state.turns === 2 && (looks += 1) === 1 ? null : pc.state.list);
+    await expect(run(pc.deps)).resolves.toMatchObject({ status: 'ok', height: 1000, end: 'end' });
+  });
+
   it('touches no program that Guardian keeps it from, nor one that it cannot tell', async () => {
     for (const app of ['keepass.exe', null, 'applicationframehost.exe']) {
       const pc = fakePc();
@@ -315,6 +337,27 @@ describe('scroll capture on this PC', () => {
     expect(black(79, 49)).toBe(true);
     expect(black(80, 0)).toBe(false);
     expect(black(0, 50)).toBe(false);
+  });
+
+  it('throws away a picture whose windows could not be listed after it, never checking it later', async () => {
+    const pc = fakePc({ cover: () => true }, HEIGHT + 120);
+    const grabber = (await pc.deps.grabber())!;
+    // A protected pop-up is in a picture and closes as the walk after it fails.
+    let failNext = false;
+    pc.deps.grabber = () =>
+      Promise.resolve({
+        grab: (rect) => {
+          failNext = true;
+          return grabber.grab(rect);
+        },
+      });
+    pc.deps.windows.visible = () => {
+      const fails = failNext;
+      failNext = false;
+      return Promise.resolve(fails ? null : pc.state.list);
+    };
+    await expect(run(pc.deps)).rejects.toBeInstanceOf(CaptureNotChecked);
+    expect(pc.frames).toEqual([]);
   });
 
   it('stops at Esc and at the emergency stop, and keeps what it has', async () => {

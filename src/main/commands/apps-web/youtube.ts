@@ -1,7 +1,7 @@
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
-import { browserFailure, spoken, tidyQuery } from './cards';
+import { browserFailure, MORE_STEPS, spoken, tidyQuery } from './cards';
 
 export interface YouTubeSlots {
   query: string;
@@ -21,6 +21,9 @@ const PATTERNS: readonly RegExp[] = [
   // "youtube lofi beats", "youtube search cats", "youtube for cats"
   /^youtube\s+(?:search\s+)?(?:for\s+)?(.+)$/,
 ];
+/** "open youtube and search for cats", "go to youtube and play despacito". */
+const OPEN_THEN =
+  /^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$/;
 const FILLER = /^(?:some|a|an|the|any)\s+/;
 
 export const youtubeCommand = defineCommand<YouTubeSlots>({
@@ -39,7 +42,9 @@ export const youtubeCommand = defineCommand<YouTubeSlots>({
   ],
 
   match(input) {
-    for (const pattern of PATTERNS) {
+    const opened = OPEN_THEN.exec(input.text)?.[1];
+    if (opened !== undefined && MORE_STEPS.test(opened)) return null;
+    for (const pattern of [OPEN_THEN, ...PATTERNS]) {
       const found = pattern.exec(input.text)?.[1];
       if (found === undefined) continue;
       const query = tidyQuery(found.replace(FILLER, ''));

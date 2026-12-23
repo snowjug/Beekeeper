@@ -9,11 +9,14 @@ const display = {
   scaleFactor: 1.5,
 };
 
+const getDisplayMatching = vi.fn(() => display);
+
 vi.mock('electron', () => ({
   screen: {
     getAllDisplays: () => [display],
     getCursorScreenPoint: () => ({ x: 10, y: 10 }),
     getPrimaryDisplay: () => display,
+    getDisplayMatching,
   },
 }));
 
@@ -62,6 +65,19 @@ describe('AssistantController', () => {
     });
     expect(controller.isVisible()).toBe(true);
     expect(visibility).toEqual([true]);
+  });
+
+  it('knows the screen that the bar is on while it is up, for the glow that goes with it', () => {
+    const { controller, win } = setup();
+    expect(controller.display()).toBeNull();
+    controller.show({ listen: true, source: 'wake' });
+    expect(controller.display()).toBe(display);
+    expect(getDisplayMatching).toHaveBeenLastCalledWith(win.getBounds());
+    // Moved to the pointer's screen after the screens changed, which the glow follows.
+    expect(controller.reposition()).toBe(display);
+    controller.hide('api');
+    expect(controller.display()).toBeNull();
+    expect(controller.reposition()).toBeNull();
   });
 
   it('hides in two steps: the renderer animates out, the window hides on acknowledgement', () => {

@@ -3,6 +3,7 @@
  * The long pictures go to ci-out/shots/ to be looked at; what they read (OCR) holds every numbered row once, in order.
  */
 import { execFile, spawn, type ChildProcess } from 'node:child_process';
+import { randomBytes } from 'node:crypto';
 import {
   copyFileSync,
   existsSync,
@@ -62,9 +63,13 @@ async function screenCanBeCaptured(app: ElectronApplication): Promise<boolean> {
   });
 }
 
+/** A query of the processes of an image whose window's title matches `title`; it does not fail where there is none. */
+const processes = (image: string, title: string): string =>
+  `Get-Process | Where-Object { $_.ProcessName -eq '${image}' -and $_.MainWindowTitle -like '${title}' }`;
+
 /** How many processes of this image show a window whose title holds `title`. */
 async function windowsOf(image: string, title: string): Promise<number> {
-  const script = `(Get-Process ${image} -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '*${title}*' } | Measure-Object).Count`;
+  const script = `(${processes(image, `*${title}*`)} | Measure-Object).Count`;
   return Number((await run('powershell.exe', ['-NoProfile', '-Command', script])).stdout.trim());
 }
 
@@ -87,9 +92,18 @@ function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
 
 /** The processes of Notepad that show a window whose title matches `title`, by their numbers. */
 async function notepads(title = '*'): Promise<string[]> {
-  const script = `Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '${title}' } | ForEach-Object { $_.Id }`;
+  const script = `${processes('notepad', title)} | ForEach-Object { $_.Id }`;
   const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', script]);
   return stdout.split(/\s+/).filter(Boolean);
+}
+
+/**
+ * Closes the Notepad windows whose title holds `title`, as their close button does, never by force: the Notepad of the
+ * store starts outside the test's command lines and may hold the user's tabs too, which a close keeps.
+ */
+async function closeNotepads(title: string): Promise<void> {
+  const script = `${processes('notepad', `*${title}*`)} | ForEach-Object { [void]$_.CloseMainWindow() }`;
+  await run('powershell.exe', ['-NoProfile', '-Command', script]).catch(() => undefined);
 }
 
 /** Sets the size of Notepad's writing, in tenths of a point; gives back how to put back what the user had. */
@@ -110,10 +124,6 @@ async function scrollCapture(
   name: string,
 ): Promise<Buffer> {
   mkdirSync(SHOTS, { recursive: true });
-  await app.evaluate(
-    (_electron, path) => (globalThis as unknown as Hooks).__beekeeper.captureRegion(path),
-    join(SHOTS, `scroll-${name}-before.png`),
-  );
   await app.evaluate(async () => {
     await (globalThis as unknown as Hooks).__beekeeper.features.studio.capture('hotkey');
   });
@@ -131,6 +141,37 @@ async function scrollCapture(
   copyFileSync(join(folder, long), join(SHOTS, `scroll-${name}.png`));
   await expect(studio.getByTestId('studio-tall')).toBeVisible();
   return readFileSync(join(folder, long));
+}
+
+/**
+ * Runs `check`; where it fails, keeps in ci-out/shots what was taken and what the screen shows, so that the next run's
+ * pictures say why. A picture that passes leaves only the long one there.
+ */
+async function withPicturesOfFailure(
+  app: ElectronApplication,
+  folder: string,
+  name: string,
+  check: () => Promise<void>,
+): Promise<void> {
+  try {
+    await check();
+  } catch (error) {
+    const to = (what: string) =>
+      join(SHOTS, `scroll-${name}-failed-${test.info().retry}-${what}.png`);
+    mkdirSync(SHOTS, { recursive: true });
+    if (existsSync(folder)) {
+      readdirSync(folder).forEach((file, at) =>
+        copyFileSync(join(folder, file), to(`taken-${at}`)),
+      );
+    }
+    await app
+      .evaluate(
+        (_electron, path) => (globalThis as unknown as Hooks).__beekeeper.captureRegion(path),
+        to('screen'),
+      )
+      .catch(() => undefined);
+    throw error;
+  }
 }
 
 /** The row numbers that the picture reads, top to bottom. */
@@ -227,18 +268,20 @@ test.describe('Capture Studio: scroll capture', () => {
         ],
         { stdio: 'ignore' },
       );
-      await windowShown('msedge', 'Beekeeper scroll test');
-      const png = await scrollCapture(app, join(work, 'shots'), 'edge');
-      const { numbers, text } = await rowsRead(app, png);
-      expectEveryRow(numbers, rows);
-      // Header 62, 12 above the rows, 34 a row, the last words with their margins 74, 60 below; and the window's title bar.
-      const document = 62 + 12 + rows * 34 + 74 + 60;
-      const height = png.readUInt32BE(20);
-      expect(height).toBeGreaterThanOrEqual(document);
-      expect(height).toBeLessThanOrEqual(document + 60);
-      // The header once (a second one would show as extra height too).
-      expect(text.match(/Quarterly report/g)?.length ?? 0).toBeLessThanOrEqual(1);
-      expect(text).toContain('The end of the report');
+      await withPicturesOfFailure(app, join(work, 'shots'), 'edge', async () => {
+        await windowShown('msedge', 'Beekeeper scroll test');
+        const png = await scrollCapture(app, join(work, 'shots'), 'edge');
+        const { numbers, text } = await rowsRead(app, png);
+        expectEveryRow(numbers, rows);
+        // Header 62, 12 above the rows, 34 a row, the last words with their margins 74, 60 below; and the title bar.
+        const document = 62 + 12 + rows * 34 + 74 + 60;
+        const height = png.readUInt32BE(20);
+        expect(height).toBeGreaterThanOrEqual(document);
+        expect(height).toBeLessThanOrEqual(document + 60);
+        // The header once (a second one would show as extra height too).
+        expect(text.match(/Quarterly report/g)?.length ?? 0).toBeLessThanOrEqual(1);
+        expect(text).toContain('The end of the report');
+      });
     } finally {
       if (browser) await kill(browser);
       await launched.close();
@@ -249,9 +292,12 @@ test.describe('Capture Studio: scroll capture', () => {
   test('takes the whole of a text file in Notepad', async () => {
     const work = mkdtempSync(join(tmpdir(), 'beekeeper-scroll-'));
     const rows = 150;
-    const file = join(work, 'beekeeper-scroll-notes.txt');
+    // A name that no file of the user's has: only what shows it is closed at the end.
+    const notes = `beekeeper-scroll-notes-${randomBytes(4).toString('hex')}`;
+    const file = join(work, `${notes}.txt`);
     writeFileSync(file, Array.from({ length: rows }, (_, at) => row(at + 1, rows)).join('\r\n'));
-    const other = join(work, 'beekeeper-other-notes.txt');
+    // Notes of the user, open already, under a name that looks like the test's.
+    const other = join(work, 'beekeeper-work-notes.txt');
     writeFileSync(other, 'Notes of the user, open already.');
     // Writing that OCR reads well (the classic Notepad takes its font from here).
     const putFontBack = await notepadFontSize(180);
@@ -266,35 +312,35 @@ test.describe('Capture Studio: scroll capture', () => {
           },
         },
       });
-      // A Notepad of the user's, open already: the test must leave one open.
       let bystander: ChildProcess | undefined;
       let editor: ChildProcess | undefined;
-      const already = new Set(await notepads());
+      /** Ends what the test opened to be scrolled: its own command line and the windows that show its file. */
+      const closeOurs = async (): Promise<void> => {
+        if (editor) await kill(editor);
+        editor = undefined;
+        await closeNotepads(notes);
+      };
       try {
         const { app } = launched;
         await pageFor(app, 'assistant');
         test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
         mkdirSync(join(work, 'shots'), { recursive: true });
-        bystander = openNotepad(other, '/min');
-        await windowShown('notepad', 'beekeeper-other-notes');
-        // The process that shows the user's notes: it must outlive the test's cleanup.
-        const [theirs] = await notepads('*beekeeper-other-notes*');
-        editor = openNotepad(file, '/max');
-        await windowShown('notepad', 'beekeeper-scroll-notes');
-        const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
-        const { numbers } = await rowsRead(app, png);
-        expectEveryRow(numbers, rows);
-        await kill(editor);
-        editor = undefined;
-        expect(await notepads()).toContain(theirs);
+        await withPicturesOfFailure(app, join(work, 'shots'), 'notepad', async () => {
+          bystander = openNotepad(other, '/min');
+          await windowShown('notepad', 'beekeeper-work-notes');
+          // The process that shows the user's notes: it must outlive the test's cleanup.
+          const [theirs] = await notepads('*beekeeper-work-notes*');
+          editor = openNotepad(file, '/max');
+          await windowShown('notepad', notes);
+          const png = await scrollCapture(app, join(work, 'shots'), 'notepad');
+          const { numbers } = await rowsRead(app, png);
+          expectEveryRow(numbers, rows);
+          await closeOurs();
+          expect(await notepads()).toContain(theirs);
+        });
       } finally {
-        if (editor) await kill(editor);
+        await closeOurs();
         if (bystander) await kill(bystander);
-        // The Notepad of the store starts outside the test's command lines: the one that shows a file of the test's is
-        // ended, unless it ran before the test.
-        for (const id of await notepads('*beekeeper-*-notes*')) {
-          if (!already.has(id)) await run('taskkill', ['/PID', id, '/F']).catch(() => undefined);
-        }
         await launched.close();
       }
     } finally {

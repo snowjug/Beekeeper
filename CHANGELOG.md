@@ -823,7 +823,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 ### Changed
 
 - **The assistant bar is one compact pill.** An orb, the words you say or type, the microphone, and the other controls under **More**; answers float above it, with no box inside a box. While it listens, a ring of colour turns round the pill and your words appear in it. The suggestion chips and the long hints in the field are gone.
-- **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window.
+- **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window. With several screens, it is on the screen of the bar, wherever the pointer is.
 - **The dictation pill says one word.** "Listening" instead of two lines of instructions; the key that finishes is on the microphone's tooltip, and the language chip shows only when a language is chosen.
 - **The audit log and the logs keep only what is plain, and a label of the rest.** Before, a secret was found in the words of a request by its name and its value (in the
   dozens of ways that a value can be written), and every way that was not thought of left the secret in the log: sixty findings in a few days, and each fix left the next
@@ -892,6 +892,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A shortcut that another app already has is said in a notice** that opens Settings > Hotkeys, instead of its keys doing nothing.
 - **"Close settings" after "open settings" closes Beekeeper's settings window** (and "close dashboard" the dashboard) instead of saying that Settings isn't running; "close windows settings" still closes Windows' Settings.
 - **A minimized app from the Microsoft Store, such as Calculator or Windows Settings, closes** instead of being called part of Windows.
+- **"Go to YouTube", "open Google and search for …", "screenshot this" and "calculator" do what they say** instead of searching the web for those words or failing a sum.
 - **"Wake me up at 6.15 p m" rings in the evening,** not in the morning.
 - **The microphone indicators stay true.** A dictation that ends while the assistant still listens no longer turns the tray's listening icon off; a screenshot or Circle to Search takes the glow off for the picture and puts it back; and a page of Beekeeper that stops working no longer leaves the icon and the glow on.
 - **One setting that cannot be read no longer opens what you had closed.** A section of the settings file with an unreadable value is still given its defaults, but the microphone switch, dictation switched off, secret hiding, blacking out in captures, read-only mode, "Suggest only", access set to Deny, the programs that are never touched or only after you are asked, "no history", screenshots not saved by themselves, questions kept on this PC, the spending limit, the Guardian Bee and lower limits of a task stay as you set them.

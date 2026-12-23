@@ -84,7 +84,9 @@ function matchAnswer(
   const needsText = pendingQuestion(ctx, 'reminder', 'reminder-text');
   const asked = typeof needsText?.day === 'string' ? needsText.day : undefined;
   if (needsText !== null) {
-    const answer = remainingText(input.raw, input.tokens, new Set());
+    // An answer that is only politeness ("thank you") is the text as it was said.
+    const answer =
+      input.text === '' ? input.raw.trim() : remainingText(input.raw, input.tokens, new Set());
     if (answer === '') return null;
     if (typeof needsText.at === 'number') {
       return { slots: { text: answer, at: needsText.at }, score: 0.5 };
@@ -112,7 +114,7 @@ function matchReminder(
   ctx: ParseContext,
 ): CommandMatch<ReminderSlots> | null {
   const { text, tokens, raw } = input;
-  if (text === '') return null;
+  if (text === '') return matchAnswer(input, ctx);
 
   const manage = parseManage(text, REMINDER_NOUN);
   if (manage !== null) return { slots: manage, score: manage.action === 'cancel' ? 0.94 : 0.9 };

@@ -61,7 +61,7 @@ function doNotDisturb(ctx: RunContext, focus: Focus | undefined, slots: Slots): 
         ...(slots.durationMs === undefined ? {} : { durationMs: slots.durationMs }),
       }),
     ],
-    speech: 'I cannot switch on Do Not Disturb, so I hold my own notices.',
+    speech: 'I cannot switch on Do Not Disturb, but focus mode can hold my notices.',
   };
 }
 

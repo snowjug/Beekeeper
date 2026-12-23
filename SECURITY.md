@@ -1612,7 +1612,7 @@ architecture is built around "renderers cannot do anything the main process has 
   seen), and it does not move a window that Windows keeps from being moved. What `npm run verify:windows` checks of it passes on a Windows runner; the rest has not been tried on Windows.
 - **The bar's commands "close this window", "switch to …" and the media controls.** They are direct commands of the bar: no task and no model is offered them, they need no switch, read-only mode refuses them, and, like every direct command, they do not apply Guardian's never-touch list or the rules for apps.
   "Close this window" posts `WM_CLOSE` (`PostMessageW`), as the window's close button does (a program with unsaved work asks; nothing is forced or ended), to the window that had the keys when the bar was opened, always on top or not, and to no other: it is refused when that window is gone or was replaced by a new one with its handle (the mark tells), takes no mark (a program that runs as administrator), is Beekeeper's own, or is the desktop or the taskbar. "Switch to <name>" gives the keys (`SetForegroundWindow`) to a window of the program
-  that was named (the names of programs before the titles of windows), restoring a minimized one as it was; a window that is hidden in the tray or on another desktop is left where it is. "Play" and "pause" run `resources/scripts/media-session.ps1` (by `-File`, with one of those two actions), which asks the media session of Windows; "stop the music", "next song" and "previous song" press the media key (`SendInput`). Unit-tested against fakes; not tried by hand.
+  that was named (the names of programs before the titles of windows), restoring a minimized one as it was; a window that is hidden in the tray or on another desktop is left where it is, and the picked window is checked again right before it is given the keys (by its mark, or by its title when it takes none). "Play" and "pause" run `resources/scripts/media-session.ps1` (by `-File`, with one of those two actions), which asks the media session of Windows; "stop the music", "next song" and "previous song" press the media key (`SendInput`). Unit-tested against fakes; not tried by hand.
 - **Everyday tools (HiveTools): workspaces.** A workspace is a name for at most 8 items that open together: a program (by name, with an optional place for its window), a file (by a full path of a drive) and a web page
   (https only, no name and password in it). It has its own switch (Settings > Tools > Start workspaces, off), not the one of arranging windows, and is ended by one service
   (`src/main/hive/tools/workspaces/service.ts`) that the bar and the page of Settings end in, which looks at the switch and at read-only mode again right before each item is opened, gives every call the signal of a
@@ -1836,8 +1836,11 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
   uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
 - Of Tauri itself the page may only listen to events.
-- The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
-  connections, and no form.
+- The bar and the glow go only to the app's own pages and open no window; their CSP allows only the app's own scripts
+  and connections, and no form.
+- The listening glow is a second window, over the whole screen and above the others, shown only while the bar listens
+  (a debug build can show it with the bar, `BEEKEEPER_GLOW_DEMO`). Clicks pass through it, it never takes the keyboard,
+  and only its light is drawn: everywhere else it is transparent. It may only hear its state.
 - It reads the Electron app's settings file and the speech model it downloaded, checked against the pinned checksum,
   and writes nothing there. It reads the settings again within a second of a change; while another program holds the
   file, what was read before stands, and at start the locked settings (microphone off) stand for it.

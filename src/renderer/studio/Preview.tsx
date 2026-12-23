@@ -14,7 +14,7 @@ import {
 import type { Point, Rect, Size } from '@shared/geometry';
 import { useController, useStudio } from './context';
 import { CROP_CURSORS, CropHandles, CropOverlay } from './CropOverlay';
-import { dragCrop, fullCrop, hitCropHandle, type CropHandle } from './edit/crop';
+import { dragCrop, fullCrop, hitCropHandle, sameRect, type CropHandle } from './edit/crop';
 import { paintEdit } from './edit/draw';
 import { FrameShell } from './FrameShell';
 import type { FittedSize } from './layout';
@@ -43,9 +43,12 @@ interface Drag {
   origin: Rect;
   /** Where the box is now; kept here too, as a release can come before the page was drawn again. */
   box: Rect | null;
-  /** Lets the exports that wait for this drag go on. */
-  release: () => void;
+  /** Lets the exports that wait for this drag go on; with true, they are dropped. */
+  release: (dropped?: boolean) => void;
 }
+
+/** A drag given up now would leave a part that was being cut off in the picture. */
+const uncut = (drag: Drag): boolean => drag.box !== null && !sameRect(drag.box, drag.origin);
 
 const EDGES = [
   { handle: 'w', label: 'Left edge', horizontal: true },
@@ -166,10 +169,12 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
   /** The box that the keys ask for, until it is made. */
   const keyed = useRef<{ next: Rect | null; making: boolean }>({ next: null, making: false });
 
-  // The preview may go while an edge is held (Edit by the keyboard): the exports that wait for the drag then go on.
+  // The preview may go while an edge is held (Edit by the keyboard): the cut is not made, so what waits for it is dropped.
   useEffect(() => {
     const held = drag;
-    return () => held.current?.release();
+    return () => {
+      if (held.current) held.current.release(uncut(held.current));
+    };
   }, []);
 
   const full = fullCrop(size);
@@ -225,7 +230,7 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
     if (box && commit) void controller.resize(box).finally(() => setDraft(null));
     else setDraft(null);
     // After the change has begun, so that an export that waited gives its picture.
-    release();
+    release(!commit && uncut(current));
   };
 
   /** Keys pressed faster than pictures are made: only the last box is made next. */

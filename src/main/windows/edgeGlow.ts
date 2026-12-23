@@ -89,6 +89,13 @@ export class EdgeGlowController {
     if (this.active && this.display) this.show(this.display);
   }
 
+  /** The screens changed: a glow that is on goes where the bar went (null: nowhere), after the pictures being taken, if any. */
+  follow(display: Display | null): void {
+    if (!display || !this.active) return;
+    if (this.suspended) this.display = display;
+    else this.show(display);
+  }
+
   isActive(): boolean {
     return this.active;
   }

@@ -522,7 +522,7 @@ describe('pin, wallpaper and share', () => {
     expect(harness.store.getState().visible).toBe(true);
   });
 
-  it('says when a long picture is not the whole page', async () => {
+  it('says when a long picture is not the whole page, without a toast over the buttons', async () => {
     const harness = createHarness({
       handlers: { 'studio:scroll': () => ({ ok: true, message: 'Not the whole page' }) },
     });
@@ -530,7 +530,9 @@ describe('pin, wallpaper and share', () => {
     await act(async () => {
       await harness.controller.scrollCapture();
     });
-    expect(toastTitles()).toEqual(['Not the whole page']);
+    expect(harness.store.getState().note).toBe('Not the whole page');
+    expect(harness.store.getState().announcement).toBe('Not the whole page');
+    expect(toastTitles()).toEqual([]);
   });
 
   it('tells the user to paste into the e-mail after Email…', async () => {

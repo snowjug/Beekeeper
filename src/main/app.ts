@@ -1943,7 +1943,7 @@ export function bootstrap(mainDir: string): AppContext {
     const lost = takenNotice(hotkeys.refresh(), () => openers.openSettings('hotkeys'), before);
     if (lost !== null) notifier.notify(lost);
     timers.start();
-    assistant.reposition();
+    edgeGlow.follow(assistant.reposition());
   };
   powerMonitor.on('resume', () => recover('resume'));
   powerMonitor.on('unlock-screen', () => recover('unlock'));
@@ -1954,9 +1954,11 @@ export function bootstrap(mainDir: string): AppContext {
   powerMonitor.on('resume', refreshPower);
   const saverPoll = setInterval(refreshPower, 5 * 60_000);
   saverPoll.unref();
-  screen.on('display-added', () => assistant.reposition());
-  screen.on('display-removed', () => assistant.reposition());
-  screen.on('display-metrics-changed', () => assistant.reposition());
+  // The bar goes to the pointer's screen when the screens change; a glow that is on goes with it.
+  const followScreens = (): void => edgeGlow.follow(assistant.reposition());
+  screen.on('display-added', followScreens);
+  screen.on('display-removed', followScreens);
+  screen.on('display-metrics-changed', followScreens);
   process.on('uncaughtException', (error) =>
     logger.error('Uncaught exception (recovered)', failureForLog(error)),
   );

@@ -287,7 +287,8 @@ export function windowsWorld(
             },
           }
         : {}),
-      activate: (window) => {
+      activate: (window, _signal, stillThere) => {
+        if (stillThere?.() === false) return Promise.resolve(false);
         probe.activated.push(window.id);
         return Promise.resolve(probe.activates);
       },

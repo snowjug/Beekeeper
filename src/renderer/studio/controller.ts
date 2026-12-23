@@ -9,7 +9,7 @@ import type {
   StudioShareTarget,
   SynthesizeResult,
 } from '@shared/ipc/types';
-import { clampCrop, isFullCrop } from './edit/crop';
+import { clampCrop, isFullCrop, sameRect } from './edit/crop';
 import { isUnedited, nextOpId } from './edit/editor';
 import { flattenToPng, type Flattener, type PngBytes } from './edit/flatten';
 import {
@@ -63,9 +63,6 @@ function fileName(path: string): string {
   return path.split(/[\\/]/).pop() ?? path;
 }
 
-const sameRect = (a: Rect, b: Rect): boolean =>
-  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
-
 /**
  * Everything the Capture Studio page does besides drawing: it receives the capture from the main
  * process, runs the toolbar actions through the bridge (with busy / done states and toasts), owns
@@ -94,6 +91,8 @@ export class StudioController {
   private barrier: Promise<unknown> = Promise.resolve();
   /** How many changes of the picture have failed. */
   private failures = 0;
+  /** The change of the picture that is being made. */
+  private making: Promise<void> | null = null;
   private objectUrl: string | null = null;
   private exitTimer: number | null = null;
   /** The close that follows an action that hands over to another app or window. */
@@ -306,11 +305,13 @@ export class StudioController {
     if (!session) return;
     // A close that is waiting (after copying as a file) must not take the page away while it scrolls.
     this.cancelClose();
+    this.store.getState().setNote(null);
     const result = await this.perform('scroll', () =>
       this.bridge.invoke('studio:scroll', { sessionId: session.id }),
     );
     if (result?.message) {
-      showToast({ title: result.message, tone: 'info' });
+      // Not a toast: that would lie over the buttons under the picture.
+      this.store.getState().setNote(result.message);
       this.store.getState().announce(result.message);
     }
   }
@@ -635,8 +636,19 @@ export class StudioController {
 
   /** The preview's edges were dragged: cuts the picture as it was taken anew, narrower or wider. */
   async resize(crop: Rect): Promise<void> {
+    if (this.making === null) return this.cut(crop);
+    // A change being made goes first and this one follows it: it is not dropped, and exports wait for both.
+    const release = this.holdExports();
     const original = this.original;
-    if (!original || this.store.getState().actions.edit === 'busy') return;
+    while (this.making !== null) await this.making;
+    const cut = this.original === original ? this.cut(crop) : Promise.resolve();
+    release();
+    await cut;
+  }
+
+  private async cut(crop: Rect): Promise<void> {
+    const original = this.original;
+    if (!original) return;
     const clamped = clampCrop(crop, original.size);
     const next = isFullCrop(clamped, original.size) ? null : clamped;
     const now = this.edit.crop;
@@ -645,7 +657,15 @@ export class StudioController {
     await this.change({ ops: this.edit.ops, crop: next }, `${clamped.width} × ${clamped.height}`);
   }
 
-  private async change(edit: EditState, done: string, then?: () => void): Promise<void> {
+  private change(edit: EditState, done: string, then?: () => void): Promise<void> {
+    const made: Promise<void> = this.makeChange(edit, done, then).finally(() => {
+      if (this.making === made) this.making = null;
+    });
+    this.making = made;
+    return made;
+  }
+
+  private async makeChange(edit: EditState, done: string, then?: () => void): Promise<void> {
     // What was found in the picture as it was is not where it is now.
     this.cancelRedaction();
     this.store.getState().setAction('edit', 'busy');
@@ -727,16 +747,20 @@ export class StudioController {
 
   /**
    * Holds exports back while an edge is dragged or keys move it, so that nothing that is being cut off leaves: they go on
-   * once the returned function is called, after the change that followed has begun, and wait for that.
+   * once the returned function is called, after the change that followed has begun, and wait for that. With `dropped`, the
+   * cut was given up, and what waited for it is not sent.
    */
-  holdExports(): () => void {
+  holdExports(): (dropped?: boolean) => void {
     let release = (): void => undefined;
     this.holdBack(
       new Promise<void>((resolve) => {
         release = resolve;
       }),
     );
-    return release;
+    return (dropped = false) => {
+      if (dropped) this.failures += 1;
+      release();
+    };
   }
 
   private holdBack(until: Promise<unknown>): void {

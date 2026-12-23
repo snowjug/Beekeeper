@@ -150,7 +150,9 @@ describe('starting focus', () => {
     expect(card.actions).toEqual([
       { type: 'command', label: 'Start focus for 1 hour', text: 'focus for 60 minutes' },
     ]);
-    expect(result.speech).toBe('I cannot switch on Do Not Disturb, so I hold my own notices.');
+    expect(result.speech).toBe(
+      'I cannot switch on Do Not Disturb, but focus mode can hold my notices.',
+    );
     expect(w.focus.status()).toEqual({ active: false });
     // The button says "focus for 60 minutes": that is the way to begin it.
     const pressed = await w.say('focus for 60 minutes');

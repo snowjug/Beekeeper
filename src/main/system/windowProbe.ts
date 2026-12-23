@@ -434,7 +434,7 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
 
     foregroundNow: frontNow,
 
-    activate(window, signal) {
+    activate(window, signal, stillThere) {
       try {
         // A task that was stopped gives the keys to no window, however late the question reaches Windows.
         if (signal.aborted) return Promise.resolve(false);
@@ -446,6 +446,8 @@ export function createWindowProbe(win32: Win32Probe, options: WindowProbeOptions
         if (now === null || now.pid !== window.pid || now.app !== window.app) {
           return Promise.resolve(false);
         }
+        // What else tells the caller's window from another is asked last, after every wait.
+        if (stillThere !== undefined && !stillThere()) return Promise.resolve(false);
         win32.setForegroundWindow(handle);
         // Windows may say yes and leave the keys where they were (the process that asks is not the one that has them):
         // what counts is the window that has them now.
@@ -526,7 +528,8 @@ export function createLazyWindowProbe(options: LazyWindowProbeOptions): WindowPr
       }
       return loaded.foregroundNow?.() ?? null;
     },
-    activate: async (window, signal) => (await probe()).activate(window, signal),
+    activate: async (window, signal, stillThere) =>
+      (await probe()).activate(window, signal, stillThere),
     program: async (pid, signal, since) => (await probe()).program?.(pid, signal, since) ?? null,
   };
 }

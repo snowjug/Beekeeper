@@ -38,6 +38,8 @@ pub fn create(app: &AppHandle) -> tauri::Result<()> {
         .title("Beekeeper glow")
         .decorations(false)
         .transparent(true)
+        // Windows: no GDI surface at all, so the transparent part has nothing that could be painted over the screen.
+        .no_redirection_bitmap(true)
         .shadow(false)
         .always_on_top(true)
         .visible_on_all_workspaces(true)
@@ -155,7 +157,8 @@ mod system {
         let hwnd = window.hwnd()?.0;
         // Else Windows 11 draws a box around the see-through window.
         beekeeper_platform::borderless(hwnd as isize);
-        // A window that clicks pass through is layered, and drawn only once its alpha is set.
+        // A window that clicks pass through is layered, and a layered window is drawn only once its alpha is set. 255 adds no
+        // opacity of its own: what the page leaves transparent stays so (and there is no surface under it, see `create`).
         // SAFETY: the handle of this window.
         unsafe { SetLayeredWindowAttributes(hwnd, 0, 255, LWA_ALPHA) };
         Ok(())

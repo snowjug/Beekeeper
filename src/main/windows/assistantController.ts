@@ -131,6 +131,12 @@ export class AssistantController {
     return this.visible;
   }
 
+  /** The screen that the bar is on while it is up, for what goes with it (the listening glow). */
+  display(): Display | null {
+    const win = this.deps.windows.get('assistant');
+    return this.visible && win ? screen.getDisplayMatching(win.getBounds()) : null;
+  }
+
   isPinned(): boolean {
     return this.pinned;
   }
@@ -238,14 +244,16 @@ export class AssistantController {
     win.focus();
   }
 
-  /** Re-centres the bar after display changes (monitor plugged/unplugged, DPI change). */
-  reposition(): void {
-    if (!this.visible) return;
+  /** Re-centres the bar after display changes (monitor plugged/unplugged, DPI change). The screen it went to, or null while it is not up. */
+  reposition(): Display | null {
+    if (!this.visible) return null;
     const win = this.deps.windows.get('assistant');
-    if (!win) return;
-    const bounds = computeAssistantBounds(toDisplayLike(displayUnderCursor()));
+    if (!win) return null;
+    const display = displayUnderCursor();
+    const bounds = computeAssistantBounds(toDisplayLike(display));
     win.setBounds(bounds);
     win.setBounds(bounds);
+    return display;
   }
 
   private finishHide(): void {
