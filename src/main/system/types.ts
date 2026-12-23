@@ -136,6 +136,8 @@ export interface ScreenshotResult {
   path: string;
   width: number;
   height: number;
+  /** The display that it was taken of, when it is told. */
+  display?: number;
 }
 
 /**

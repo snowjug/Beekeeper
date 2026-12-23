@@ -228,7 +228,10 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
       deps.logger.info('Scroll capture ended', { end: result.end, rows: result.frame.height });
       // Let what stopped it be let go: the rest of a combination (Alt+Shift+S) then still comes while it scrolls, and is
       // taken as a stop, not as a new screenshot that would replace this one.
-      for (let waited = 0; result.end === 'mouse' && waited < RELEASE_MS && acted();) {
+      for (
+        let waited = 0;
+        result.end === 'mouse' && !signal.aborted && waited < RELEASE_MS && acted();
+      ) {
         await sleep(KEY_LOOK_MS);
         waited += KEY_LOOK_MS;
       }

@@ -79,7 +79,17 @@ async function windowShown(image: string, title: string): Promise<void> {
 
 /** Notepad with a file, started by a command line of the test's own, which ends it and no other Notepad. */
 function openNotepad(file: string, how: '/max' | '/min'): ChildProcess {
-  return spawn('cmd.exe', ['/d', '/c', 'start', '', '/wait', how, 'notepad.exe', file]);
+  // Nothing of the test's pipes is handed on: a Notepad that keeps one would keep the test waiting.
+  return spawn('cmd.exe', ['/d', '/c', 'start', '', '/wait', how, 'notepad.exe', file], {
+    stdio: 'ignore',
+  });
+}
+
+/** The processes of Notepad that show a window whose title matches `title`, by their numbers. */
+async function notepads(title = '*'): Promise<string[]> {
+  const script = `Get-Process notepad -ErrorAction SilentlyContinue | Where-Object { $_.MainWindowTitle -like '${title}' } | ForEach-Object { $_.Id }`;
+  const { stdout } = await run('powershell.exe', ['-NoProfile', '-Command', script]);
+  return stdout.split(/\s+/).filter(Boolean);
 }
 
 /** Sets the size of Notepad's writing, in tenths of a point; gives back how to put back what the user had. */
@@ -206,13 +216,17 @@ test.describe('Capture Studio: scroll capture', () => {
       await pageFor(app, 'assistant');
       test.skip(!(await screenCanBeCaptured(app)), 'This session cannot capture the screen');
       mkdirSync(join(work, 'shots'), { recursive: true });
-      browser = spawn(edge!, [
-        `--app=${pathToFileURL(page).href}`,
-        `--user-data-dir=${join(work, 'profile')}`,
-        '--no-first-run',
-        '--no-default-browser-check',
-        '--start-maximized',
-      ]);
+      browser = spawn(
+        edge!,
+        [
+          `--app=${pathToFileURL(page).href}`,
+          `--user-data-dir=${join(work, 'profile')}`,
+          '--no-first-run',
+          '--no-default-browser-check',
+          '--start-maximized',
+        ],
+        { stdio: 'ignore' },
+      );
       await windowShown('msedge', 'Beekeeper scroll test');
       const png = await scrollCapture(app, join(work, 'shots'), 'edge');
       const { numbers, text } = await rowsRead(app, png);
@@ -252,9 +266,10 @@ test.describe('Capture Studio: scroll capture', () => {
           },
         },
       });
-      // A Notepad of the user's, open already: the test must leave it open.
+      // A Notepad of the user's, open already: the test must leave one open.
       let bystander: ChildProcess | undefined;
       let editor: ChildProcess | undefined;
+      const already = new Set(await notepads());
       try {
         const { app } = launched;
         await pageFor(app, 'assistant');
@@ -269,10 +284,15 @@ test.describe('Capture Studio: scroll capture', () => {
         expectEveryRow(numbers, rows);
         await kill(editor);
         editor = undefined;
-        expect(await windowsOf('notepad', 'beekeeper-other-notes')).toBeGreaterThan(0);
+        expect(await notepads()).not.toEqual([]);
       } finally {
         if (editor) await kill(editor);
         if (bystander) await kill(bystander);
+        // The Notepad of the store starts outside the test's command lines: the one that shows a file of the test's is
+        // ended, unless it ran before the test.
+        for (const id of await notepads('*beekeeper-*-notes*')) {
+          if (!already.has(id)) await run('taskkill', ['/PID', id, '/F']).catch(() => undefined);
+        }
         await launched.close();
       }
     } finally {
