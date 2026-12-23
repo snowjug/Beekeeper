@@ -26,6 +26,7 @@ import { registerPaletteHandlers } from './palette/handlers';
 import { createUniversalSearch } from './search/service';
 import type { ToolFamily } from './family';
 import { createClipboard, type ClipboardDeps } from './clipboard/compose';
+import { createClipboardTools } from './clipboard/queenTools';
 import { createClipboardTransfer, type TransferDeps } from './clipboard/transfer';
 import { createClipboardWriting, type WritingDeps } from './clipboard/writing';
 import { registerClipboardHandlers } from './clipboard/handlers';
@@ -406,6 +407,16 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       !isOffLimits(deps.settings().guardian, { app, title, titleCut }, deps.windows?.programsOf),
   });
 
+  // The tools of the Queen for what was copied (TO-04, TO-05, TO-18), made and offered as those are: no word of the clipboard reaches the model that plans.
+  const copied = deps.clipboard;
+  const clipboardTools = createClipboardTools({
+    ...(clipboard === undefined ? {} : { history: clipboard }),
+    ...(copied === undefined
+      ? {}
+      : { probe: copied.probe, write: (text: string) => copied.text.write(text) }),
+    now: copied?.now ?? Date.now,
+  });
+
   // The switch that decides whether a tool is offered: a tool that is on no list is never offered.
   const switchOf = new Map<string, ToolsSwitch>([
     ...fileTools.tools.map((tool): [string, ToolsSwitch] => [tool.name, 'files']),
@@ -414,6 +425,10 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     ['focus_start', 'focus'],
     ['list_workspaces', 'workspaces'],
     ['arrange_windows', 'windows'],
+    ['list_clipboard_history', 'clipboardHistory'],
+    ['copy_clipboard_item', 'clipboardHistory'],
+    ['paste_clipboard', 'transfer'],
+    ['rewrite_clipboard', 'clipboardAi'],
   ]);
   /** The service that the tools of a switch work through: a tool is offered only where there is one. */
   const serviceOf: Partial<Record<ToolsSwitch, unknown>> = {
@@ -421,6 +436,9 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     focus,
     workspaces,
     windows,
+    clipboardHistory: clipboard,
+    transfer,
+    clipboardAi: writing,
   };
 
   const palette =
@@ -455,8 +473,13 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     },
     family: {
       id: 'tools',
-      tools: [...fileTools.tools, ...changeTools.tools, ...pcTools.tools],
-      modules: [...fileTools.modules, ...changeTools.modules, ...pcTools.modules],
+      tools: [...fileTools.tools, ...changeTools.tools, ...pcTools.tools, ...clipboardTools.tools],
+      modules: [
+        ...fileTools.modules,
+        ...changeTools.modules,
+        ...pcTools.modules,
+        ...clipboardTools.modules,
+      ],
       visible: (tool) => {
         const feature = switchOf.get(tool.name);
         if (feature === undefined) return false;
@@ -469,6 +492,7 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
       summaries?.endPrivateSession();
       writing?.endPrivateSession();
       transfer?.endPrivateSession();
+      clipboardTools.endPrivateSession();
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
       palette?.end();

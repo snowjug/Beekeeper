@@ -5,8 +5,8 @@
  */
 import type { TaskView } from './hive/task';
 
-/** Private things that a task may read (a project folder): once it has, what it does next is asked about (see `CommandResult.sensitive`). */
-export type SensitiveSource = 'project-files';
+/** Private things that a task may read (a project folder) or hand on (what was copied, pasted into a window): once it has, what it does next is asked about (see `CommandResult.sensitive`). */
+export type SensitiveSource = 'project-files' | 'clipboard';
 
 export type CardTone = 'neutral' | 'success' | 'warning' | 'error';
 

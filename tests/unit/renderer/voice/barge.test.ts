@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { BargeDetector, ReferenceRing, type BargeVerdict } from '@renderer/lib/voice/barge';
+import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import {
   Prng,
   RATE,
@@ -11,6 +11,7 @@ import {
   speechLike,
   whiteNoise,
 } from '../../support/bargeFixtures';
+import { count, drive, failing, FRAME, logUniform, type Played } from './bargeDrive';
 
 const perMs = RATE / 1000;
 
@@ -230,73 +231,7 @@ describe('ReferenceRing: clear and bad input', () => {
 });
 
 // ---- BargeDetector ---------------------------------------------------------------------------------------------------
-
-const FRAME = 1600;
-const FRAME_MS = (FRAME / RATE) * 1000;
-
-interface Played {
-  reference: Float32Array;
-  mic: Float32Array;
-}
-
-interface DriveOptions {
-  detector?: BargeDetector;
-  /** The rate of the capture; the frames are 1,600 samples at any rate, as the worklet makes them. */
-  rate?: number;
-  /** The delay that the wiring takes off the reference before it looks it up, ms. */
-  assumedMs?: number;
-  /** For how many frames what is played goes into the ring: after them nothing is played, and the reference is null. */
-  playedFrames?: number;
-  /** Goes on after a cut. */
-  keepGoing?: boolean;
-  /** Does not arm the detector. */
-  unarmed?: boolean;
-  /** Changes the frame of the microphone, or the reference of its span, at a given frame. */
-  spoil?: (frame: Float32Array, kind: 'mic' | 'reference', index: number) => Float32Array;
-}
-
-/**
- * Feeds a run to a detector the way the wiring does: what is played goes into the ring as its frame begins, and each
- * microphone frame is given with the reference that the ring has for the same span.
- */
-function drive(played: Played, options: DriveOptions = {}) {
-  const rate = options.rate ?? RATE;
-  const frameMs = (FRAME / rate) * 1000;
-  const ring = new ReferenceRing({ sampleRate: rate });
-  const detector = options.detector ?? new BargeDetector({ sampleRate: rate, frameMs });
-  if (!options.unarmed) detector.arm();
-  const buffer = new Float32Array(FRAME);
-  const verdicts: BargeVerdict[] = [];
-  const frames = Math.floor(played.mic.length / FRAME);
-  const playing = options.playedFrames ?? frames;
-  for (let index = 0; index < frames; index += 1) {
-    const from = index * FRAME;
-    if (index < playing) {
-      ring.push(played.reference.subarray(from, from + FRAME), index * frameMs, rate);
-    }
-    const known = ring.sliceInto(buffer, index * frameMs - (options.assumedMs ?? 0));
-    let reference: Float32Array | null = known ? buffer : null;
-    let mic = played.mic.subarray(from, from + FRAME);
-    if (options.spoil) {
-      if (reference) reference = options.spoil(reference, 'reference', index);
-      mic = options.spoil(mic, 'mic', index);
-    }
-    const verdict = detector.push(mic, reference);
-    verdicts.push(verdict);
-    if (verdict === 'cut' && !options.keepGoing) break;
-  }
-  return { verdicts, detector };
-}
-
-const count = (verdicts: readonly BargeVerdict[], which: BargeVerdict): number =>
-  verdicts.filter((verdict) => verdict === which).length;
-
-/** The seeds of the runs that did what they should not: what a failing test prints, so that the run can be made again. */
-function failing(runs: number, from: number, body: (seed: number) => boolean): number[] {
-  const seeds: number[] = [];
-  for (let seed = from; seed < from + runs; seed += 1) if (body(seed)) seeds.push(seed);
-  return seeds;
-}
+// The 300 runs of the echo and the runs of a voice over the answer are in barge.echoRuns.test.ts and barge.voice.test.ts.
 
 function voiceOnly(seed: number, seconds: number, rms: number): Played {
   const voice = speechLike(new Prng(seed), { seconds, rms, phrasing: 'run' });
@@ -306,9 +241,6 @@ function voiceOnly(seed: number, seconds: number, rms: number): Played {
     mic: mixed(voice.length, { signal: voice }, { signal: noise }),
   };
 }
-
-const logUniform = (seed: number, low: number, high: number): number =>
-  Math.exp(new Prng(seed).range(Math.log(low), Math.log(high)));
 
 describe('BargeDetector: it has to be armed, and gives one cut per arm', () => {
   it('says nothing until it is armed', () => {
@@ -492,25 +424,10 @@ describe('BargeDetector: no reference, no cut', () => {
       return drive(scn).verdicts.includes('cut');
     });
     expect(cuts).toEqual([]);
-  });
+  }, 1_800_000);
 });
 
 describe('BargeDetector: the echo of the answer is never a cut', () => {
-  it('300 runs of 10 s: any delay from 20 to 250 ms, any gain from 0.02 to 1.2, a room of a few taps, noise at -50 dB', () => {
-    let frames = 0;
-    let candidates = 0;
-    const cuts = failing(300, 1, (seed) => {
-      const { verdicts } = drive(scenario(seed));
-      frames += verdicts.length;
-      candidates += count(verdicts, 'candidate');
-      return verdicts.includes('cut');
-    });
-    expect(cuts).toEqual([]);
-    // Measured: 15 frames in 30,000 looked like a voice (0.05 %), and 40 (0.13 %) when the delay of the frame before is
-    // not kept while it explains nearly as much as the best. The bound leaves room for another machine's arithmetic.
-    expect(candidates / frames).toBeLessThan(0.001);
-  }, 1_800_000);
-
   it('a volume change of three times, up or down, anywhere in a frame, is learnt and not taken for a voice', () => {
     const cuts = failing(100, 1000, (seed) => {
       const factor = seed % 2 === 0 ? 3 : 1 / 3;
@@ -633,81 +550,6 @@ describe('BargeDetector: the echo of the answer is never a cut', () => {
     const scn = scenario(21, { seconds: 4, phrasing: 'run', gain: 0.5, delayMs: 140 });
     const { detector } = drive(scn, { assumedMs: 100, keepGoing: true });
     expect(Math.abs((detector.learnt.lagMs ?? 0) - 40)).toBeLessThan(1.5);
-  });
-});
-
-describe('BargeDetector: a voice over the answer is a cut, after it has held', () => {
-  /** Runs of 8 s: the answer goes on, and from 2.5 to 3.4 s somebody talks for 3 s at `level` times the echo. */
-  function latencies(level: number, runs: number, phrasing: 'run' | 'words'): number[] {
-    const result: number[] = [];
-    for (let seed = 1; seed <= runs; seed += 1) {
-      const onsetMs = 2500 + (seed % 10) * 100;
-      const gain = logUniform(seed + 7, 0.1, 1.2);
-      const scn = scenario(seed + 500, {
-        seconds: 8,
-        phrasing,
-        gain,
-        near: { level, atMs: onsetMs },
-      });
-      const { verdicts } = drive(scn);
-      const cut = verdicts.indexOf('cut');
-      result.push(cut >= 0 ? (cut + 1) * FRAME_MS - onsetMs : Number.POSITIVE_INFINITY);
-    }
-    return result;
-  }
-  const share = (values: readonly number[], withinMs: number): number =>
-    values.filter((value) => value <= withinMs).length / values.length;
-
-  it('cuts a voice as loud as the echo, or louder, within 600 ms: the share of the runs at each level, with an answer that has no gaps', () => {
-    const table = new Map<number, number[]>();
-    for (const [level, runs] of [
-      [0.25, 100],
-      [0.5, 200],
-      [1, 200],
-      [2, 200],
-    ] as const) {
-      table.set(level, latencies(level, runs, 'run'));
-    }
-    const at = (level: number): number[] => table.get(level) ?? [];
-    // Measured: the share that is cut within 300 ms, 600 ms, 1 s, ever.
-    //   2 x the echo    0.20  0.94  1.00  1.00
-    //   1 x             0.02  0.70  0.97  1.00
-    //   0.5 x (-6 dB)   0.00  0.04  0.08  0.33
-    //   0.25 x (-12 dB) 0.00  0.00  0.00  0.00
-    expect(share(at(2), 600)).toBeGreaterThan(0.88);
-    expect(share(at(2), 1000)).toBeGreaterThan(0.95);
-    expect(share(at(1), 600)).toBeGreaterThan(0.6);
-    expect(share(at(1), 1000)).toBeGreaterThan(0.93);
-    // What it does not find: a voice 6 dB under the echo mostly goes through, and 12 dB under never does.
-    expect(share(at(0.5), 600)).toBeLessThan(0.1);
-    expect(share(at(0.5), Number.MAX_VALUE)).toBeLessThan(0.5);
-    expect(share(at(0.25), Number.MAX_VALUE)).toBe(0);
-  }, 1_800_000);
-
-  it('is slower in an answer that has gaps in it: the pauses are not judged, since nothing is played in them', () => {
-    const two = latencies(2, 100, 'words');
-    const one = latencies(1, 100, 'words');
-    // Measured: 2 x 0.70 within 600 ms, 0.98 within 1.5 s; 1 x 0.29 and 0.93.
-    expect(share(two, 600)).toBeGreaterThan(0.6);
-    expect(share(two, 1500)).toBeGreaterThan(0.93);
-    expect(share(one, 600)).toBeGreaterThan(0.2);
-    expect(share(one, 1500)).toBeGreaterThan(0.85);
-  }, 1_800_000);
-
-  it('calls the first frames that look like a voice a candidate, before it is a cut', () => {
-    const scn = scenario(31, {
-      seconds: 8,
-      phrasing: 'run',
-      gain: 0.4,
-      near: { level: 2, atMs: 3000 },
-    });
-    const { verdicts } = drive(scn);
-    const cut = verdicts.indexOf('cut');
-    const candidate = verdicts.indexOf('candidate');
-    expect(candidate).toBeGreaterThanOrEqual(30);
-    expect(candidate).toBeLessThan(cut);
-    expect((cut + 1) * FRAME_MS - 3000).toBeLessThan(700);
-    expect(verdicts.slice(0, 30).every((verdict) => verdict === 'quiet')).toBe(true);
   });
 });
 
