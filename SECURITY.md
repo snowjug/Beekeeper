@@ -1575,7 +1575,7 @@ architecture is built around "renderers cannot do anything the main process has 
   `clipboard.transfer`), read-only mode refuses all but the list, and a paste is rated high, so it asks at every autonomy level and with every rule. An item is named by its number in the list that the task was
   given and bound to its id at the question; "what is on the clipboard" is bound to Windows' change number, and nothing copied since is pasted or written over. A paste that the bar would warn about (a sign-in or
   payment window, a title too long to read) is left to the bar; a browser's warning is in the question. A rewrite uses only a model on this PC, and puts no cut answer and no answer with an address of its own on
-  the clipboard. A task that has pasted asks before what it does next, since it can read a window back. **What it does not cover:** the question of a paste does not show the text, so look at what is on your
+  the clipboard. The permission and read-only mode are asked again while a tool runs, before each read, model and write and right before the keys. A task that has pasted (or whose keys Windows took only in part) asks before what it does next, since it can read a window back. **What it does not cover:** the question of a paste does not show the text, so look at what is on your
   clipboard before you say yes.
 - **Everyday tools (HiveTools): arranging windows.** It is off until you turn it on (Settings > Tools > Arrange my windows), and the switch is read again by the one service that the bar ends in
   (`src/main/hive/tools/windows/service.ts`), which is also what a task's tool will end in. "This window" is the window that was in front when the bar was opened: it is asked of Windows

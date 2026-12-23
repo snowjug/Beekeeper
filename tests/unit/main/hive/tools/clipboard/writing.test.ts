@@ -120,6 +120,7 @@ describe('the question before a model in the cloud', () => {
       task: { kind: 'summarize' },
       source: { kind: 'current' },
       text,
+      sequence: 1,
       cut: false,
       model: CLOUD,
       private: false,

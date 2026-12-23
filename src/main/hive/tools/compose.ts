@@ -7,6 +7,7 @@ import { isOffLimits } from '@shared/guardian/policy';
 import type { Settings } from '@shared/settings';
 import type { Logger } from '@shared/logger';
 import type { ToolsSwitch } from '@shared/hive/tools/settings';
+import { decide } from '../../guardian/policy';
 import type { IpcRouter } from '../../ipc/router';
 import type { Notifier } from '../../notifier';
 import { createFileChanges, type AuditNote, type HoldReason } from './files/changes/engine';
@@ -414,6 +415,8 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
     ...(copied === undefined
       ? {}
       : { probe: copied.probe, write: (text: string) => copied.text.write(text) }),
+    // What Guardian refuses now (the permission of the clipboard, read-only mode) is not done, whatever it allowed when the step began.
+    allowed: (kind) => decide({ kind }, { settings: deps.settings().guardian }).verdict !== 'deny',
     now: copied?.now ?? Date.now,
   });
 
