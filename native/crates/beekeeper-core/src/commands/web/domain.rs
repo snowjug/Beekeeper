@@ -4,6 +4,7 @@ use serde_json::json;
 use url::Url;
 
 use super::js::{self, patterns};
+use crate::apps::known_site;
 use crate::commands::words::match_leading_verb;
 use crate::commands::{Context, Found, Input};
 use crate::text::js_trim;
@@ -30,6 +31,16 @@ const WEB_VERBS: [&str; 11] = [
     "load",
     "launch",
     "show me",
+];
+
+/// The verbs after which a well-known site's name opens it.
+const GOING: [&str; 6] = [
+    "go to",
+    "visit",
+    "navigate to",
+    "browse to",
+    "take me to",
+    "head to",
 ];
 
 patterns! {
@@ -109,6 +120,17 @@ fn restore_case(raw: &str, token: &str) -> String {
 
 pub fn open_website(input: &Input, _context: &Context) -> Option<Found> {
     let verb = match_leading_verb(&input.text, &WEB_VERBS);
+    // "go to youtube" names a well-known site as "open youtube" does; "go to sleep" names none.
+    if let Some(verb) = &verb
+        && GOING.contains(&verb.verb)
+        && let Some(site) = known_site(&verb.rest)
+    {
+        let host = Url::parse(&site.url).ok()?.host_str()?.to_string();
+        return Some(Found {
+            score: if verb.exact { 0.94 } else { 0.85 },
+            slots: json!({ "url": site.url, "host": host }),
+        });
+    }
     // A lone address ("github.com") is opened too, but with less certainty.
     let token = match &verb {
         None => input.text.clone(),

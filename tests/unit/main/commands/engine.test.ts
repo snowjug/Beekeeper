@@ -628,6 +628,12 @@ describe('words that were heard', () => {
     'set a timer for 30 seconds and a minuet',
     'set a timer for 30 seconds and half a minuet',
     'set a timer for one and a half minuets and 30 seconds',
+    'set a timer for 5 minuses and about 30 seconds',
+    'set a timer for 5 minutes and about 30 minuses',
+    'set a timer for 5 minutes and for 30 mints',
+    'set a timer for 5 minuses or 30 seconds',
+    'set a timer for 5 minuses and 1 hour 30 minutes',
+    'set an alarm for 5 minuses and at 6 pm',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
     'set an alarm for 5 minuses and 30 seconds',
@@ -659,6 +665,11 @@ describe('words that were heard', () => {
     expect(heard('remind me at 6 pm to buy 3 mints')).toHaveProperty('at');
     expect(heard('remind me to book two tours at 6 pm')).toHaveProperty('at');
     expect(heard('remind me in 10 minutes to buy a mint')).toHaveProperty('at');
+    // A rejected length in the words of the reminder does not hide the time that stands apart.
+    expect(heard('remind me to book two tours and a second hotel in ten minutes')).toHaveProperty(
+      'at',
+      parseContext().now.getTime() + 600_000,
+    );
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });
