@@ -795,6 +795,12 @@ describe('CircleService.translate, only what the main process read', () => {
       lineAt(300, [10, '(a'], [38, '-)'], [300, 'b'], [600, 'Open']),
       ['(a -)', 'b', 'Open'],
     ],
+    [
+      'broken at a dash after punctuation of its own (c-sec 014239 F1)',
+      'Password: a-b',
+      lineAt(300, [10, '(a'], [38, ')'], [56, '-'], [300, 'b'], [600, 'Open']),
+      ['(a ) -', 'b', 'Open'],
+    ],
   ])('holds back what is left of a short value %s', async (_how, first, then, expected) => {
     let shown = page(textAt(10, 100, first));
     const { service, asked } = circle({ reading: () => shown });

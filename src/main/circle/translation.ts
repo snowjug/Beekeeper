@@ -98,6 +98,7 @@ const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
 /** A hyphen that begins the rest of a value, also after quotes or brackets. */
 const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 /** A piece or a word of a hyphen and no letter or number: punctuation may stand around it. */
 const LONE_HYPHEN = /^[^\p{L}\p{N}]*\p{Pd}[^\p{L}\p{N}]*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
@@ -154,14 +155,23 @@ interface Word {
   parts: string[];
 }
 
+/** Whether a hyphen stands on its own after the word at `at` (before it, with `step` -1), with only punctuation between. */
+function hyphenBeside(words: readonly string[], at: number, step: 1 | -1): boolean {
+  for (let next = at + step; ; next += step) {
+    const word = words[next];
+    if (word === undefined || LETTER_OR_NUMBER.test(word)) return false;
+    if (LONE_HYPHEN.test(word)) return true;
+  }
+}
+
 const shortWords = (pieces: readonly string[]): Word[] =>
   pieces.flatMap((piece, index) => {
     const words = wordsOf(piece);
     // A hyphen that stands as a word of its own shows that the words around it are broken apart.
     return words.map((word, at) => ({
       index,
-      broken: BROKEN_VALUE.test(word) || LONE_HYPHEN.test(words[at + 1] ?? ''),
-      continues: CONTINUES_VALUE.test(word) || LONE_HYPHEN.test(words[at - 1] ?? ''),
+      broken: BROKEN_VALUE.test(word) || hyphenBeside(words, at, 1),
+      continues: CONTINUES_VALUE.test(word) || hyphenBeside(words, at, -1),
       parts: unbroken(word).split(BETWEEN),
     }));
   });
