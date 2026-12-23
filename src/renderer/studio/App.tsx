@@ -94,7 +94,7 @@ export function App() {
               className="absolute inset-0 cursor-default bg-black/50"
               onClick={() => controller.beginExit()}
             />
-            <Stage />
+            <Stage sessionId={session.id} />
             <AssistSheet />
           </motion.div>
         ) : null}
