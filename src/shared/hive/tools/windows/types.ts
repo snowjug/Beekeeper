@@ -43,10 +43,10 @@ export interface ArrangeableWindow {
 
 /**
  * What is asked of one window, after it was worked out from a request and the monitors. A minimize that is asked `quietly` (what focus mode does on its own) takes the keys from nobody: the window in front stays in
- * front, unless the one that is minimized has the keys, which then go to the next window as they would.
+ * front, unless the one that is minimized has the keys, which then go to the next window as they would. `unminimize` brings a minimized window back as it was, maximized if it was (`restore` makes it normal).
  */
 export type Target =
-  { rect: Rect } | { state: 'maximize' | 'minimize' | 'restore'; quietly?: true };
+  { rect: Rect } | { state: 'maximize' | 'minimize' | 'restore' | 'unminimize'; quietly?: true };
 
 /** The places of a monitor that a window can be snapped to. */
 export const SNAPS = [

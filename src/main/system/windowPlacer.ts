@@ -613,6 +613,15 @@ export function createWindowPlacer(
     target: Extract<Target, { state: unknown }>,
   ): Promise<PlaceOutcome> {
     const { state: asked } = target;
+    if (asked === 'unminimize') {
+      // One restore brings a minimized window back as it was: maximized, if it was.
+      const before = look(api, handle);
+      if (before === null) return fail('failed');
+      if (before.standing.state !== 'minimized') return { ok: true, standing: before.standing };
+      return await whileActivating(async () =>
+        outcomeOf(await restoreOnce(api, handle, 'minimized')),
+      );
+    }
     if (asked === 'restore') {
       const before = look(api, handle);
       if (before === null) return fail('failed');
