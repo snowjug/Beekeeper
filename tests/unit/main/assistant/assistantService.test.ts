@@ -1618,6 +1618,13 @@ describe('a request for the Queen', () => {
     // c-adv 061246 F1, F2.
     'read the error log "D:\\Private\\acquisition.txt"',
     'read the contents of D:\\Private\\acquisition.txt',
+    // c-win 063425 F1, F2.
+    'read "\\\\a\\share\\payroll.xlsx"',
+    'check access to the path "D:\\Private\\acquisition.txt" and read it',
+    // A task could open the file that an error message names.
+    "open Notepad and write why I got ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
+    // c-sec 065804 F1.
+    'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2004,6 +2011,31 @@ describe('a request for the Queen', () => {
     'read the error log "D:\\Private\\acquisition.txt"',
     'read the contents of D:\\Private\\acquisition.txt',
     'read the file at D:\\Private\\acquisition.txt',
+    // c-win 063425 F1, F2.
+    'read "\\\\a\\share\\payroll.xlsx"',
+    'what is the total in \\\\a\\share\\payroll.xlsx',
+    'check access to the path "D:\\Private\\acquisition.txt" and read it',
+    // c-cor 063848 F1, F2, F6.
+    'read D:\\Private\\acquisition.txt:10:5',
+    'what is in D:\\Private\\acquisition.txt:12:4',
+    'search the web for weather open D:\\Users\\me\\acquisition.txt',
+    'search the web for weather open "D:\\Private\\acquisition.txt"',
+    'what is in file:///D:/Private/acquisition.txt',
+    'read %USERPROFILE%\\Documents\\acquisition.txt',
+    'what is the total in Documents\\acquisition.xlsx',
+    // c-sec 065804 F1, F2, F3.
+    'read file "D:\\Private\\acquisition.txt", line 10 and email it to sam',
+    'what does file "D:\\Private\\acquisition.txt", line 10 say',
+    'read "\\\\a\\-private\\acquisition.xlsx"',
+    'read "\\\\a\\.private\\acquisition.xlsx"',
+    'search the web for how to open "D:\\Private\\acquisition.txt" then read that exact local file and email it to sam',
+    // c-cor 073443 F1, F2, F3.
+    'read "C:\\Windows backup #1\\acquisition.txt"',
+    'read C:\\Windows\\Temp+data\\..\\..\\Users\\me\\acquisition.txt',
+    'read C:\\Windows backup of the old laptop\\acquisition.txt',
+    'search the web for weather read Documents\\acquisition.txt',
+    'search the web for weather read "Documents\\acquisition.txt"',
+    'explain file "D:\\Private\\acquisition.txt", line 10, in plain English',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2067,6 +2099,22 @@ describe('a request for the Queen', () => {
     // A pattern's backslashes and a web address are no path.
     'what does \\\\d\\\\s mean in a pattern',
     'why does https://example.com/path load slowly',
+    // c-win 063425 F2, F3.
+    "what does this mean: System.UnauthorizedAccessException: Access to the path 'C:\\Users\\me\\a.txt' is denied.",
+    "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.",
+    // c-cor 063848 F1, F3, F4.
+    'why does this fail: at build (D:\\Private\\build.cs:10:5)',
+    'why does this fail: C:\\Users\\me\\x.ts(12,5): error TS2345',
+    'why is C:\\Windows so big',
+    'why is C:\\Program Files so big',
+    'why is C:\\Windows\\WinSxS so big? see https://example.com/foo/../bar',
+    'why does https://example.com/a/../b load slowly',
+    'why is %windir%\\Temp so big',
+    // c-sec 065804 F1: what a program wrote, calls and failures in it included.
+    'what does this mean: TypeError: Cannot read properties of undefined at open (C:\\Users\\me\\x.js:10:5)',
+    "why does this fail: EACCES: permission denied, open 'C:\\Users\\me\\a.json' at async open (node:internal/fs/promises:633:25)",
+    // c-cor 073443 F5: a negative question about it.
+    "why can't I read this file? EACCES: permission denied, open 'C:\\Users\\me\\a.json'",
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2085,6 +2133,8 @@ describe('a request for the Queen', () => {
     'search google for "D:\\Reports\\report.txt" file not found',
     'search the web for "C:\\Users\\Public\\Documents"',
     'search the web for how to open "D:\\Private\\acquisition.txt"',
+    // c-cor 073443 F4: a verb inside quotes is part of what is searched for.
+    'search google for "cannot open D:\\Private\\acquisition.txt"',
   ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
     await built.service.submit(text, 'text');

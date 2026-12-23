@@ -28,27 +28,28 @@ import {
 /** How long the processors and the processes are watched: long enough that a percentage means something, short enough to be waited for. */
 export const SAMPLE_MS = 1000;
 /**
- * The longest that a helper may take (PowerShell takes a while to start, and the first use of a helper compiles what it uses): one that takes longer is stuck. A check is asked for
- * when the PC is slow, where Windows PowerShell alone can take tens of seconds to start.
+ * A check is asked for when the PC is slow, where Windows PowerShell alone can take tens of seconds to start (and the first use of a helper compiles what it uses): each helper is
+ * given that long beyond the time of its own work, and one that takes longer is stuck.
  */
-const HEALTH_TIMEOUT_MS = 45_000;
-const PROGRAMS_TIMEOUT_MS = 45_000;
-const NETWORK_TIMEOUT_MS = 25_000;
+const START_MS = 40_000;
+const HEALTH_TIMEOUT_MS = START_MS + 5_000;
+const PROGRAMS_TIMEOUT_MS = START_MS + 5_000;
+const NETWORK_TIMEOUT_MS = START_MS + 5_000;
 /** The internet checks take longer: the router is asked four times, a name is looked up for up to five seconds and a page is fetched for up to as long. */
-const INTERNET_TIMEOUT_MS = 45_000;
-/** The system log is read one provider at a time, and a big log takes its time: the helper gives up on the providers that it has not come to after 40 seconds (and says so), so this is the time of PowerShell as well. */
-const EVENTS_TIMEOUT_MS = 55_000;
+const INTERNET_TIMEOUT_MS = START_MS + 20_000;
+/** The system log is read one provider at a time, and a big log takes its time: the helper gives up on the providers that it has not come to after 40 seconds (and says so). */
+const EVENTS_TIMEOUT_MS = START_MS + 40_000;
 /** The helper of the services reads about thirty services one by one and the log once for eight ids; it gives up on the ids that it has not come to after 25 seconds (and says so). */
-const SERVICES_TIMEOUT_MS = 40_000;
-/** Two queries of the Application log, and PowerShell takes a while to start; the helper gives up on what it has not read after 30 seconds (and says so). */
-const CRASHES_TIMEOUT_MS = 45_000;
-/** A list of the processes, their windows and their files; PowerShell takes a while to start. */
-const BACKGROUND_TIMEOUT_MS = 30_000;
-/** Two looks at the counters of the drives and of the engines of the graphics processor (hundreds of them on a busy PC); PowerShell takes a while to start. */
-const ACTIVITY_TIMEOUT_MS = 20_000;
+const SERVICES_TIMEOUT_MS = START_MS + 25_000;
+/** Two queries of the Application log; the helper gives up on what it has not read after 30 seconds (and says so). */
+const CRASHES_TIMEOUT_MS = START_MS + 30_000;
+/** A list of the processes, their windows and their files. */
+const BACKGROUND_TIMEOUT_MS = START_MS + 15_000;
+/** Two looks at the counters of the drives and of the engines of the graphics processor (hundreds of them on a busy PC). */
+const ACTIVITY_TIMEOUT_MS = START_MS + 5_000;
 
-/** The registry and two folders are read in well under a second; the helper gives up on the sources that it has not come to after 10 seconds, and PowerShell takes a while to start. */
-const STARTUP_TIMEOUT_MS = 25_000;
+/** The registry and two folders are read in well under a second; the helper gives up on the sources that it has not come to after 10 seconds. */
+const STARTUP_TIMEOUT_MS = START_MS + 10_000;
 
 export interface CollectorOptions {
   runner: PowerShellRunner;
