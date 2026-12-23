@@ -279,12 +279,14 @@ export function looksThroughMine(text: string): boolean {
   });
 }
 
+/** What is done with one's things, which asks nothing of what is in them: "organize", "back up" … */
+const UPKEEP = String.raw`(?:save|store|keep|put|organi[sz]e|sort|move|copy|back\s+up|sync|delete|clean|free\s+up|arrange|name|rename|share|protect|encrypt|restore|recover)`;
 /**
  * How something is done, advice, or trouble that is told of ("how do I sort …", "why is my … so big", "my photos are not syncing …"): it asks for help, not for what the user's own things
- * hold.
+ * hold. "why did we …", "should I sign …" and "can you help me with …" ask about what they hold.
  */
 const ASKS_HELP = new RegExp(
-  String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|do|can|should|would|does|did)\b|^why\b|^(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\b|^(?:can|could)\s+you\s+(?:help|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:an\s+error|error\s+(?:message|code)|crash(?:es|ed|ing)|stopped\s+working|not\s+(?:working|syncing|opening|showing|loading))\b`,
+  String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|can|should|would)\s+(?:i|you)|does\s+one|did\s+i\s+(?:ever\s+)?${UPKEEP})\b|^why\s+(?:is|are|does|do|isn'?t|aren'?t|doesn'?t|don'?t|won'?t|can'?t)\s+(?:my|the|a|this)\b|^(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\s+(?:do\s+to\s+)?(?:${UPKEEP}|use)\b|^(?:can|could)\s+you\s+(?:help\s+me\s+(?:to\s+)?${UPKEEP}|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it\s+(?:safe|ok|okay|fine|possible|risky|bad|good|a\s+good\s+idea)|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\s+(?:on|for)\s+\w+ing\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:an\s+error|error\s+(?:message|code)|crash(?:es|ed|ing)|stopped\s+working|not\s+(?:working|syncing|opening|showing|loading))\b`,
 );
 
 /** A clause that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */

@@ -1785,6 +1785,12 @@ describe('a request for the Queen', () => {
     'have I mentioned acquisition-917? in my documents',
     'what did I write about acquisition-917. in my documents',
     'the acquisition plan in my documents is not final',
+    // Words that sound like asking for help and ask about what is there.
+    'why did we price the acquisition at 5m in my documents',
+    'how do we price the acquisition in my documents',
+    'should I sign the acquisition contract in my documents',
+    'is it true that the acquisition price is in my documents',
+    'can you help me with the acquisition plan in my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
