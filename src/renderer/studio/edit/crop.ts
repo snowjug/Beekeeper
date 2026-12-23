@@ -39,6 +39,9 @@ export function isFullCrop(crop: Rect | null, size: Size): boolean {
   );
 }
 
+export const sameRect = (a: Rect, b: Rect): boolean =>
+  a.x === b.x && a.y === b.y && a.width === b.width && a.height === b.height;
+
 /** A whole-pixel rectangle inside the image that is not smaller than the minimum. */
 export function clampCrop(rect: Rect, bounds: Size): Rect {
   const width = clamp(

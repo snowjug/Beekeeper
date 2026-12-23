@@ -164,6 +164,39 @@ describe('the edges of the preview', () => {
     expect(studio.flatten).not.toHaveBeenCalled();
   });
 
+  it('drop an export that waited for a cut given up as the preview goes', async () => {
+    const studio = await renderStudio();
+    const k = scale();
+    await act(async () => {
+      const at = { pointerId: 1, button: 0, clientY: 540 * k };
+      fireEvent.pointerDown(surface(), { ...at, clientX: 1920 * k });
+      fireEvent.pointerMove(surface(), { ...at, clientX: 960 * k });
+      await Promise.resolve();
+    });
+    const copying = studio.controller.copy();
+    screen.getByRole('button', { name: 'Edit' }).focus();
+    await studio.user.keyboard('{Enter}');
+    await act(() => copying);
+    expect(studio.inputsOf('studio:copy')).toEqual([]);
+  });
+
+  it('cut again for a key pressed while the last cut is being made', async () => {
+    const studio = await renderStudio();
+    const made = gate();
+    studio.flatten.mockImplementationOnce(() => made.promise.then(() => EDITED_BYTES));
+    await drag([1920, 540], [960, 540]);
+    const right = screen.getByRole('slider', { name: 'Right edge' });
+    act(() => void fireEvent.keyDown(right, { key: 'ArrowLeft', shiftKey: true }));
+    const copying = studio.controller.copy();
+    await act(async () => {
+      made.open();
+      await copying;
+    });
+    expect(studio.flatten).toHaveBeenCalledTimes(2);
+    expect(lastCrop(studio.flatten)!.width).toBeCloseTo(860, -1);
+    expect(studio.inputsOf('studio:copy')).toHaveLength(1);
+  });
+
   it('give an export the last box that the arrow keys asked for', async () => {
     const studio = await renderStudio();
     const first = gate();
