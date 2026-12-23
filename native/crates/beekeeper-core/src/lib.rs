@@ -5,6 +5,7 @@ pub mod failure;
 pub mod gate;
 pub mod hotkeys;
 pub mod ipc;
+pub mod listener;
 pub mod schema;
 pub mod security;
 pub mod settings;

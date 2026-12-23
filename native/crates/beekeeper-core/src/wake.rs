@@ -4,6 +4,7 @@
 use icu_properties::CodePointMapData;
 use icu_properties::props::{GeneralCategory, GeneralCategoryGroup};
 
+use crate::listener::Word;
 use crate::text::{as_read, js_trim};
 
 pub const DEFAULT_WAKE_PHRASE: &str = "hey beekeeper";
@@ -184,6 +185,100 @@ pub fn wake_aliases_of(phrase: &str) -> &'static [&'static str] {
     } else {
         &[]
     }
+}
+
+/// The grammar of the recogniser that listens: the phrase, its aliases, or anything else.
+pub fn grammar_for(phrase: &str, aliases: &[&str]) -> String {
+    let entries = std::iter::once(phrase)
+        .chain(aliases.iter().copied())
+        .map(words_of)
+        .filter(|words| !words.is_empty() && !words.iter().any(|w| w == UNKNOWN))
+        .map(|words| words.join(" "));
+    grammar_of(entries)
+}
+
+/// A Vosk grammar of these entries, each once, and `[unk]` for anything else.
+fn grammar_of(entries: impl IntoIterator<Item = String>) -> String {
+    let mut seen = Vec::new();
+    for entry in entries {
+        if !entry.is_empty() && !seen.contains(&entry) {
+            seen.push(entry);
+        }
+    }
+    seen.push(UNKNOWN.to_string());
+    serde_json::Value::from(seen).to_string()
+}
+
+/// The least confidence of the first word of the phrase. The grammar holds little but the phrase, so it writes "hey"
+/// for a "the" or an "a" before a "beekeeper"; those were measured at 0.5 to 0.72, a "hey" that was said at 1. The other
+/// words are not held to it: a phrase that is said is often heard with less sureness at its end.
+pub const FIRST_WORD_CONFIDENCE: f32 = 0.9;
+
+/// Where the phrase stands in the words of a final result (from and to, in seconds), when its first word was heard
+/// clearly.
+pub fn find_phrase(words: &[Word], phrase: &str, aliases: &[&str]) -> Option<(f32, f32)> {
+    let said: Vec<String> = words.iter().map(|w| words_of(&w.word).join(" ")).collect();
+    std::iter::once(phrase)
+        .chain(aliases.iter().copied())
+        .find_map(|candidate| {
+            let wanted = words_of(candidate);
+            if wanted.is_empty() || wanted.iter().any(|w| w == UNKNOWN) {
+                return None;
+            }
+            said.windows(wanted.len())
+                .enumerate()
+                .find(|(at, run)| *run == wanted && words[*at].conf >= FIRST_WORD_CONFIDENCE)
+                .map(|(at, _)| (words[at].start, words[at + wanted.len() - 1].end))
+        })
+}
+
+/// What people say that sounds like a part of "hey beekeeper": given to the second look, so that it can hear them instead.
+#[rustfmt::skip]
+const DECOYS: &[&str] = &[
+    "hey", "bee", "keeper", "beekeeper", "bee keeper", "a beekeeper", "the beekeeper",
+    "hey bee", "hey keeper", "book keeper", "bookkeeper", "keep", "keeping", "speaker",
+    "people", "bigger", "sleeper", "he keeps", "a", "the", "be", "he",
+];
+
+/// The grammar of the second look at the audio of a phrase: the phrase and its aliases, words that sound like parts of
+/// them and their words after the first, so that what only sounded like the phrase comes out as something else.
+pub fn check_grammar_for(phrase: &str, aliases: &[&str]) -> String {
+    let spoken: Vec<Vec<String>> = std::iter::once(phrase)
+        .chain(aliases.iter().copied())
+        .map(words_of)
+        .collect();
+    let entries = spoken
+        .iter()
+        .map(|words| words.join(" "))
+        .chain(DECOYS.iter().map(|d| d.to_string()))
+        .chain(
+            spoken
+                .iter()
+                .map(|words| words[1.min(words.len())..].join(" ")),
+        )
+        .filter(|entry| !entry.contains(UNKNOWN));
+    grammar_of(entries)
+}
+
+/// Whether the second look heard the phrase too: the words of it (or of an alias) that are not said all day, in their
+/// order. For the built-in phrase that is "beekeeper" or "bee keeper".
+pub fn confirms_phrase(heard: &str, phrase: &str, aliases: &[&str]) -> bool {
+    let said = words_of(heard);
+    std::iter::once(phrase)
+        .chain(aliases.iter().copied())
+        .any(|candidate| {
+            let distinctive: Vec<String> = words_of(candidate)
+                .into_iter()
+                .filter(|word| !COMMON_WORDS.contains(&word.as_str()))
+                .collect();
+            let mut found = 0;
+            for word in &said {
+                if distinctive.get(found) == Some(word) {
+                    found += 1;
+                }
+            }
+            !distinctive.is_empty() && found == distinctive.len()
+        })
 }
 
 fn follows_in_order(said: &[String], wanted: &[String]) -> bool {

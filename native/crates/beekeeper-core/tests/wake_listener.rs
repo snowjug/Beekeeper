@@ -1,0 +1,197 @@
+//! The wake decision, with recognisers that say what a test tells them to (tools2's measured cases).
+
+use std::cell::RefCell;
+use std::rc::Rc;
+
+use beekeeper_core::listener::{Engine, Heard, Recognizer, WakeListener, Word};
+use beekeeper_core::wake::{
+    DEFAULT_WAKE_ALIASES, DEFAULT_WAKE_PHRASE, check_grammar_for, confirms_phrase, find_phrase,
+    grammar_for,
+};
+
+const RATE: u32 = 16_000;
+const ALIASES: &[&str] = &["hey bee keeper"];
+
+/// Words as the recogniser gives them: half a second each, sure unless said otherwise.
+fn words(text: &str, confidences: &[f32]) -> Vec<Word> {
+    text.split(' ')
+        .enumerate()
+        .map(|(at, word)| Word {
+            word: word.to_string(),
+            conf: confidences.get(at).copied().unwrap_or(1.0),
+            start: at as f32 / 2.0,
+            end: at as f32 / 2.0 + 0.4,
+        })
+        .collect()
+}
+
+#[test]
+fn finds_the_phrase_only_when_its_first_word_was_heard_clearly() {
+    let found = |text: &str, confidences: &[f32]| {
+        find_phrase(&words(text, confidences), DEFAULT_WAKE_PHRASE, ALIASES)
+    };
+    assert_eq!(found("hey beekeeper", &[]), Some((0.0, 0.9)));
+    assert_eq!(found("um hey bee keeper [unk]", &[]), Some((0.5, 1.9)));
+    assert_eq!(found("hey beekeeper", &[0.64, 1.0]), None);
+    assert!(found("hey beekeeper", &[1.0, 0.56]).is_some());
+    assert_eq!(
+        found("hey beekeeper hey beekeeper", &[0.5, 1.0, 1.0, 1.0]),
+        Some((1.0, 1.9))
+    );
+    for text in ["they beekeeper", "hey keeper", "hey [unk] beekeeper", ""] {
+        assert_eq!(found(text, &[]), None, "{text:?}");
+    }
+}
+
+#[test]
+fn the_second_look_holds_the_phrase_and_what_sounds_like_it() {
+    let grammar = check_grammar_for(DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES);
+    let entries: Vec<String> = serde_json::from_str(&grammar).unwrap();
+    assert_eq!(&entries[..2], ["hey beekeeper", "hey bee keeper"]);
+    for wanted in ["beekeeper", "bee keeper", "book keeper"] {
+        assert!(entries.iter().any(|e| e == wanted), "{wanted}");
+    }
+    assert_eq!(entries.last().unwrap(), "[unk]");
+    assert!(check_grammar_for("hey jarvis", &[]).contains("\"jarvis\""));
+    assert_eq!(
+        grammar_for(DEFAULT_WAKE_PHRASE, DEFAULT_WAKE_ALIASES),
+        r#"["hey beekeeper","hey bee keeper","[unk]"]"#
+    );
+}
+
+#[test]
+fn the_second_look_confirms_the_words_that_are_not_said_all_day() {
+    let confirms = |text: &str| confirms_phrase(text, DEFAULT_WAKE_PHRASE, ALIASES);
+    for text in [
+        "hey beekeeper",
+        "a beekeeper",
+        "hey bee keeper",
+        "hey bee keeper [unk]",
+    ] {
+        assert!(confirms(text), "{text:?}");
+    }
+    for text in [
+        "hey bookkeeper",
+        "a bookkeeper",
+        "hey keeper",
+        "keeper bee",
+        "hey bee",
+        "[unk]",
+        "",
+    ] {
+        assert!(!confirms(text), "{text:?}");
+    }
+    assert!(confirms_phrase("jarvis", "hey jarvis", &[]));
+    assert!(!confirms_phrase("hey", "hey jarvis", &[]));
+    assert!(confirms_phrase("nova listen", "wake up nova", &[]));
+}
+
+/// What the fake recognisers hear: finals of the listening one in turn, and the answer of the second look.
+#[derive(Default)]
+struct Script {
+    finals: Vec<(String, f32)>,
+    second: String,
+    opened: Vec<String>,
+    heard_again: Vec<usize>,
+}
+
+#[derive(Clone, Default)]
+struct Fake(Rc<RefCell<Script>>);
+
+struct Session {
+    script: Rc<RefCell<Script>>,
+    check: bool,
+}
+
+impl Recognizer for Session {
+    fn accept(&mut self, samples: &[f32]) -> Option<Heard> {
+        if self.check {
+            self.script.borrow_mut().heard_again.push(samples.len());
+            return None;
+        }
+        let mut script = self.script.borrow_mut();
+        if script.finals.is_empty() {
+            return None;
+        }
+        let (text, conf) = script.finals.remove(0);
+        let words = words(&text, &[conf]);
+        Some(Heard { text, words })
+    }
+
+    fn flush(&mut self) -> Heard {
+        let text = if self.check {
+            self.script.borrow().second.clone()
+        } else {
+            String::new()
+        };
+        Heard {
+            text,
+            words: Vec::new(),
+        }
+    }
+}
+
+impl Engine for Fake {
+    type Session = Session;
+    type Error = ();
+    fn recognizer(&self, _rate: u32, grammar: &str) -> Result<Session, ()> {
+        let check = grammar.contains("bookkeeper");
+        self.0.borrow_mut().opened.push(grammar.to_string());
+        Ok(Session {
+            script: Rc::clone(&self.0),
+            check,
+        })
+    }
+}
+
+fn loud() -> Vec<f32> {
+    (0..RATE / 10)
+        .map(|i| if i % 2 == 0 { 0.3 } else { -0.3 })
+        .collect()
+}
+
+/// Feeds loud audio, one chunk per 100 ms, and says when it woke.
+fn listen(listener: &mut WakeListener<Fake>, chunks: u64, from: u64) -> Vec<u64> {
+    (0..chunks)
+        .map(|at| from + at * 100)
+        .filter(|&now| listener.push(&loud(), RATE, now).unwrap())
+        .collect()
+}
+
+#[test]
+fn wakes_only_when_both_looks_agree_and_not_again_at_once() {
+    let fake = Fake::default();
+    let mut listener = WakeListener::new(fake.clone(), "").unwrap();
+    let say = |finals: &[(&str, f32)], second: &str| {
+        let mut script = fake.0.borrow_mut();
+        script.finals = finals.iter().map(|(t, c)| (t.to_string(), *c)).collect();
+        script.second = second.to_string();
+    };
+    say(
+        &[("hey beekeeper", 0.64), ("hey keeper", 1.0)],
+        "hey beekeeper",
+    );
+    assert!(listen(&mut listener, 3, 0).is_empty());
+    say(&[("hey beekeeper", 1.0)], "hey bookkeeper");
+    assert!(listen(&mut listener, 2, 1000).is_empty());
+    say(&[("hey beekeeper", 1.0)], "a beekeeper");
+    assert_eq!(listen(&mut listener, 2, 2000), [2000]);
+    // Only the words with their margin and the silence around them are heard again.
+    assert!(*fake.0.borrow().heard_again.last().unwrap() <= 2 * RATE as usize);
+    // Cooling down for three seconds, then listening again.
+    say(&[("hey beekeeper", 1.0)], "a beekeeper");
+    assert!(listen(&mut listener, 2, 3000).is_empty());
+    say(&[("hey beekeeper", 1.0)], "a beekeeper");
+    assert_eq!(listen(&mut listener, 2, 5000), [5000]);
+}
+
+#[test]
+fn a_phrase_that_may_not_wake_is_not_listened_for() {
+    assert!(WakeListener::new(Fake::default(), "stop it").is_none());
+    assert_eq!(
+        WakeListener::new(Fake::default(), "  Okay HIVE ")
+            .unwrap()
+            .phrase(),
+        "okay hive"
+    );
+}
