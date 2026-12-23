@@ -340,24 +340,26 @@ describe('scroll capture on this PC', () => {
   });
 
   it('throws away a picture whose windows could not be listed after it, never checking it later', async () => {
-    const pc = fakePc({ cover: () => true }, HEIGHT + 120);
-    const grabber = (await pc.deps.grabber())!;
-    // A protected pop-up is in a picture and closes as the walk after it fails.
-    let failNext = false;
-    pc.deps.grabber = () =>
-      Promise.resolve({
-        grab: (rect) => {
-          failNext = true;
-          return grabber.grab(rect);
-        },
-      });
-    pc.deps.windows.visible = () => {
-      const fails = failNext;
-      failNext = false;
-      return Promise.resolve(fails ? null : pc.state.list);
-    };
-    await expect(run(pc.deps)).rejects.toBeInstanceOf(CaptureNotChecked);
-    expect(pc.frames).toEqual([]);
+    // The walk fails, or ends above the window that is scrolled, as while a protected pop-up in the picture closes.
+    for (const broken of [null, []]) {
+      const pc = fakePc({ cover: () => true }, HEIGHT + 120);
+      const grabber = (await pc.deps.grabber())!;
+      let failNext = false;
+      pc.deps.grabber = () =>
+        Promise.resolve({
+          grab: (rect) => {
+            failNext = true;
+            return grabber.grab(rect);
+          },
+        });
+      pc.deps.windows.visible = () => {
+        const fails = failNext;
+        failNext = false;
+        return Promise.resolve(fails ? broken : pc.state.list);
+      };
+      await expect(run(pc.deps)).rejects.toBeInstanceOf(CaptureNotChecked);
+      expect(pc.frames).toEqual([]);
+    }
   });
 
   it('stops at Esc and at the emergency stop, and keeps what it has', async () => {

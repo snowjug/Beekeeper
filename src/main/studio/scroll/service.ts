@@ -194,7 +194,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
         const after = await visible();
         // A walk that failed, or ended above the window that is scrolled, does not tell what this picture shows: it is
         // thrown away and taken again, never checked by a later walk.
-        if (after && (look === LOOKS || after.some((each) => each.id === window.id))) {
+        if (after?.some((each) => each.id === window.id)) {
           const parts = [
             ...excludedParts(before, rect, excluded),
             ...excludedParts(after, rect, excluded),
