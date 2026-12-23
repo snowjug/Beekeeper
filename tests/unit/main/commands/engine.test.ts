@@ -628,6 +628,9 @@ describe('words that were heard', () => {
     'set a timer for 30 seconds and a minuet',
     'set a timer for 30 seconds and half a minuet',
     'set a timer for one and a half minuets and 30 seconds',
+    'set a timer for one minuet and a half and thirty seconds',
+    'set a timer for one minuet and a quarter and thirty seconds',
+    'set a timer for 5 minuses or so and 30 seconds',
     'set a timer for 5 minuses and about 30 seconds',
     'set a timer for 5 minutes and about 30 minuses',
     'set a timer for 5 minutes and for 30 mints',
@@ -670,6 +673,20 @@ describe('words that were heard', () => {
       'at',
       parseContext().now.getTime() + 600_000,
     );
+    // What a reminder is about is no part of its time, whatever it sounds like.
+    for (const said of [
+      'remind me at 6 pm about two tours',
+      'remind me about two tours at 6 pm',
+      'remind me at 6 pm about a mint',
+      'remind me in ten minutes about three mints',
+      'remind me about two tours in ten minutes',
+      'remind me in 10 minutes for a mint',
+    ]) {
+      expect(heard(said), said).toHaveProperty('at');
+    }
+    expect(heard('set a timer for one minute and a half and thirty seconds')).toMatchObject({
+      durationMs: 120_000,
+    });
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });
