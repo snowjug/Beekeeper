@@ -1,9 +1,9 @@
 /**
  * The workflows of Settings, on the built application: a workflow comes from a file and goes to one (LE-12), runs with a value (LE-13), is kept in the history of the runs (LE-14), is put back (LE-15)
- * and deleted (UX-13); it can be asked for by a voice command of the user's own (LE-06) and is offered at its time (LE-07); a task that went well is kept as one (LE-03) and one is worked out again by
- * the model (LE-04), and a step that keeps not working is pointed out (LE-16). The windows of Windows that the application opens (the confirmation, Save as and Open) are answered from the main
- * process, for a test cannot press them, and the notice of an offer is taken there as well. The model is a server of the test on this PC. The steps write notes, which change nothing of the PC, and the
- * notes are read from the user-data folder of the test; the app that one step opens is not installed.
+ * and deleted (UX-13); it can be asked for by a voice command of the user's own (LE-06) and is offered at its time (LE-07) or when a new file is in the folder of its trigger (LE-08); a task that went well is kept as
+ * one (LE-03) and one is worked out again by the model (LE-04), and a step that keeps not working is pointed out (LE-16) and removed (LE-11). The windows of Windows that the application opens (the confirmation,
+ * Save as and Open) are answered from the main process, for a test cannot press them, and the notice of an offer is taken there as well. The model is a server of the test on this PC. The steps write notes, which
+ * change nothing of the PC, and the notes are read from the user-data folder of the test; the app that one step opens is not installed.
  */
 import { spawn } from 'node:child_process';
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
@@ -115,6 +115,28 @@ const tasks = (url: string) => ({
     llmProviders: [{ id: 'e2e', label: 'E2E model', baseUrl: url, model: 'e2e-model' }],
   },
 });
+
+/** The notices of Windows are taken by the test instead of being shown: a test cannot press one. */
+async function takeNotices(app: ElectronApplication): Promise<void> {
+  await app.evaluate(({ Notification }) => {
+    const shown: Electron.Notification[] = [];
+    (globalThis as unknown as { __notices: Electron.Notification[] }).__notices = shown;
+    Notification.isSupported = () => true;
+    Notification.prototype.show = function show(this: Electron.Notification) {
+      shown.push(this);
+    };
+  });
+}
+
+const noticesTaken = (app: ElectronApplication): Promise<number> =>
+  app.evaluate(() => (globalThis as unknown as { __notices: unknown[] }).__notices.length);
+
+/** A click on the first notice that was taken. */
+async function clickNotice(app: ElectronApplication): Promise<void> {
+  await app.evaluate(() => {
+    (globalThis as unknown as { __notices: Electron.Notification[] }).__notices[0]?.emit('click');
+  });
+}
 
 /** How often the words stand in the notes. */
 const noted = (launched: Launched, words: string): number =>
@@ -253,14 +275,7 @@ test.describe('workflows', () => {
     const launched = await launchApp({ userData });
     try {
       await answerWindows(launched.app);
-      await launched.app.evaluate(({ Notification }) => {
-        const shown: Electron.Notification[] = [];
-        (globalThis as unknown as { __notices: Electron.Notification[] }).__notices = shown;
-        Notification.isSupported = () => true;
-        Notification.prototype.show = function show(this: Electron.Notification) {
-          shown.push(this);
-        };
-      });
+      await takeNotices(launched.app);
       const page = await openWorkflows(launched.app);
       // At least half a minute ahead, so that the time is not past when it is saved.
       const due = new Date(Date.now() + 90_000);
@@ -271,25 +286,48 @@ test.describe('workflows', () => {
       await expect(page.getByText(/^Offered every day at/)).toBeVisible();
 
       await expect
-        .poll(
-          () =>
-            launched.app.evaluate(
-              () => (globalThis as unknown as { __notices: unknown[] }).__notices.length,
-            ),
-          { timeout: 150_000 },
-        )
+        .poll(() => noticesTaken(launched.app), { timeout: 150_000 })
         .toBeGreaterThan(0);
       expect(notes(launched)).toBe('');
-      await launched.app.evaluate(() => {
-        (globalThis as unknown as { __notices: Electron.Notification[] }).__notices[0]?.emit(
-          'click',
-        );
-      });
+      await clickNotice(launched.app);
       await allowStep(launched.app);
       await expect.poll(() => notes(launched)).toContain('Maya');
     } finally {
       await launched.close();
       rmSync(userData, { recursive: true, force: true });
+    }
+  });
+
+  test('a new file in the folder of a trigger brings the notice of its workflow, and a click on it runs it (LE-08)', async () => {
+    const inbox = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-trigger-'));
+    const userData = keptAlready();
+    writeFileSync(
+      join(userData, 'workflow-triggers.json'),
+      JSON.stringify({ version: 1, triggers: { 'wf-000001': { kind: 'folder', folder: inbox } } }),
+    );
+    const launched = await launchApp({ userData });
+    try {
+      await answerWindows(launched.app);
+      await takeNotices(launched.app);
+      // The folder is watched a moment after the start, and what its first look finds is no news: a file is put in until the notice comes, each after the folder has been quiet.
+      let files = 0;
+      await expect
+        .poll(
+          () => {
+            writeFileSync(join(inbox, `report-${(files += 1)}.pdf`), 'x');
+            return noticesTaken(launched.app);
+          },
+          { timeout: 60_000, intervals: [5_000] },
+        )
+        .toBeGreaterThan(0);
+      expect(notes(launched)).toBe('');
+      await clickNotice(launched.app);
+      await allowStep(launched.app);
+      await expect.poll(() => notes(launched)).toContain('Maya');
+    } finally {
+      await launched.close();
+      rmSync(userData, { recursive: true, force: true });
+      rmSync(inbox, { recursive: true, force: true });
     }
   });
 
@@ -394,7 +432,7 @@ test.describe('workflows', () => {
     }
   });
 
-  test('a step that keeps not working is pointed out on the row of its workflow and when it is edited (LE-16)', async () => {
+  test('a step that keeps not working is pointed out on the row of its workflow and when it is edited, and removed there (LE-16, LE-11)', async () => {
     const userData = keptAlready({
       ...WORKFLOW,
       params: [],
@@ -416,10 +454,19 @@ test.describe('workflows', () => {
         await expect(runs.getByText(/1 of 2 steps done/)).toHaveCount(round);
       }
       await expect(page.getByText('Step 2 did not work in its last 2 runs.')).toBeVisible();
+      // Its second step is removed (LE-11), and what was said of it goes with it.
       await page.getByRole('button', { name: 'Edit: E2E note' }).click();
       await expect(
         page.getByText('Step 2 did not work in its last 2 runs. Change it, or remove it.'),
       ).toBeVisible();
+      await page.getByRole('button', { name: 'Remove step 2' }).click();
+      await page.getByRole('button', { name: 'Save changes…' }).click();
+      await expect(page.getByRole('button', { name: 'Edit: E2E note' })).toBeVisible();
+      await expect(page.getByText(/did not work in its last/)).toHaveCount(0);
+      await page.getByRole('button', { name: 'Run: E2E note' }).click();
+      await allowStep(launched.app);
+      await expect.poll(() => noted(launched, 'before the app')).toBe(3);
+      await expect(runs.getByText(/1 of 1 steps? done/)).toHaveCount(1);
     } finally {
       await launched.close();
       rmSync(userData, { recursive: true, force: true });
