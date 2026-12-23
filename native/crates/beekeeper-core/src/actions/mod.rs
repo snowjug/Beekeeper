@@ -227,7 +227,15 @@ impl Run<'_> {
                 "danger": true,
             }),
         );
-        lock(self.confirms).ask(confirm_id, self.context.now, pending);
+        {
+            let mut confirms = lock(self.confirms);
+            // Esc, "stop" or a newer request may have ended this one while it ran: no question is left waiting then.
+            // Asked under the lock, so that a stop after it finds the question and drops it.
+            if self.ticket.ended() {
+                return Outcome::default();
+            }
+            confirms.ask(confirm_id, self.context.now, pending);
+        }
         Outcome {
             cards: vec![card],
             speech: Some(speech),

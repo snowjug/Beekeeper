@@ -1,7 +1,7 @@
 //! What requests come to: the app's cards and words, with a platform that only notes what it is asked.
 
 use std::cell::{Cell, RefCell};
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 
 use beekeeper_core::actions::{
     Battery, Confirmations, ErrorKind, Machine, MediaAction, MediaOutcome, NoteBook, Outcome,
@@ -21,8 +21,10 @@ const NOW: i64 = 1_781_519_400_000;
 #[derive(Default)]
 struct Fake {
     log: RefCell<Vec<String>>,
-    /// Esc, pressed while the apps are listed or the first program is ended.
+    /// Esc, pressed while the apps are listed, the windows asked to close or the first program is ended.
     esc: Option<Stops>,
+    /// The card's Cancel, pressed while the question "c" ends a program.
+    cancel: Option<Arc<Mutex<Confirmations>>>,
 }
 
 impl Fake {
@@ -97,6 +99,7 @@ impl Platform for Fake {
     }
     /// Word does not close: it asks to save.
     fn close_windows(&self, programs: &[RunningProcess]) -> Result<Vec<u32>, SystemError> {
+        self.press_esc();
         for program in programs {
             self.note(format!("close {}", program.name));
         }
@@ -109,6 +112,9 @@ impl Platform for Fake {
     fn end_process(&self, program: &RunningProcess) -> Result<(), SystemError> {
         self.note(format!("end {}", program.name));
         self.press_esc();
+        if let Some(confirms) = &self.cancel {
+            assert_eq!(confirms.lock().unwrap().cancel(Some("c")), 1);
+        }
         Ok(())
     }
     fn control_media(&self, action: MediaAction) -> Result<MediaOutcome, SystemError> {
@@ -316,7 +322,7 @@ struct Kept {
     timers: Mutex<TimerBook>,
     notes: Mutex<NoteBook>,
     turns: Mutex<Vec<Turn>>,
-    confirms: Mutex<Confirmations>,
+    confirms: Arc<Mutex<Confirmations>>,
     stops: Stops,
     ids: Cell<u32>,
     /// When the next request is asked, after `NOW`.
@@ -646,6 +652,31 @@ fn a_stop_during_a_force_close_ends_no_more_programs() {
     let answer = yes(&fake, &kept, "c", false);
     assert_eq!(answer["status"], "stopped");
     assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn cancel_ends_the_rest_of_a_force_close_that_runs() {
+    let kept = Kept::default();
+    let fake = Fake {
+        cancel: Some(Arc::clone(&kept.confirms)),
+        ..Fake::default()
+    };
+    ask_to_end_two(&kept);
+    let answer = yes(&fake, &kept, "c", false);
+    assert_eq!(answer["status"], "stopped", "{answer}");
+    assert_eq!(*fake.log.borrow(), ["end WINWORD"]);
+}
+
+#[test]
+fn a_close_that_was_stopped_leaves_no_question_behind() {
+    let kept = Kept::default();
+    let fake = Fake {
+        esc: Some(kept.stops.clone()),
+        ..Fake::default()
+    };
+    let result = send(&fake, &kept, "close word", &json!({}));
+    assert_eq!(result["cards"], json!([]));
+    assert_eq!(kept.confirms.lock().unwrap().cancel(None), 0);
 }
 
 #[test]
