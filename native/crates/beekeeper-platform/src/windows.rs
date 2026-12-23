@@ -37,7 +37,7 @@ use windows_sys::Win32::UI::WindowsAndMessaging::{
 };
 
 use crate::process::{run, spawn};
-use crate::{Front, SystemPlatform, apps, powershell, screen};
+use crate::{Front, SystemPlatform, apps, parse, powershell, screen};
 
 const TIMEOUT: Duration = Duration::from_secs(15);
 /// How long Windows is given to list the packaged apps.
@@ -709,19 +709,13 @@ pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
             "Windows did not say how the battery is.",
         ));
     }
-    // BatteryFlag 128: no system battery; 8: charging.
-    let has_battery = status.BatteryFlag != 255 && status.BatteryFlag & 128 == 0;
-    let on_ac = status.ACLineStatus == 1;
-    Ok(Battery {
-        has_battery,
-        percent: (has_battery && status.BatteryLifePercent <= 100)
-            .then_some(status.BatteryLifePercent),
-        charging: has_battery && status.BatteryFlag & 8 != 0,
-        on_ac: !has_battery || on_ac,
-        minutes_remaining: (has_battery && !on_ac && status.BatteryLifeTime != u32::MAX)
-            .then_some(status.BatteryLifeTime / 60)
-            .filter(|&minutes| minutes > 0),
-    })
+    parse::windows_battery(
+        status.BatteryFlag,
+        status.ACLineStatus,
+        status.BatteryLifePercent,
+        status.BatteryLifeTime,
+    )
+    .ok_or_else(|| SystemError::new(ErrorKind::Failed, "Windows did not say how the battery is."))
 }
 
 pub(crate) fn lock() -> Result<(), SystemError> {

@@ -68,6 +68,18 @@ fn the_player_that_plays_is_commanded() {
 }
 
 #[test]
+fn an_unknown_windows_battery_is_no_reading() {
+    assert_eq!(parse::windows_battery(255, 0, 40, u32::MAX), None);
+    let none = parse::windows_battery(128, 1, 255, u32::MAX).unwrap();
+    assert!(!none.has_battery && none.on_ac && none.percent.is_none());
+    let draining = parse::windows_battery(1, 0, 80, 3600).unwrap();
+    assert_eq!(
+        (draining.percent, draining.minutes_remaining),
+        (Some(80), Some(60))
+    );
+}
+
+#[test]
 fn mac_battery() {
     let draining = parse::pmset(
         "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4587619)\t87%; discharging; 4:12 remaining present: true\n",
