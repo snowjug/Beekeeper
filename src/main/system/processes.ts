@@ -135,7 +135,8 @@ export function matchProcesses(
 ): ProcessMatches {
   const variants = queryVariants(query);
   if (variants.length === 0) return { matches: [], protectedName: null };
-  const hits = matchAliases(variants);
+  // What was said aloud is matched to real names only ("crow" is no Chrome to close).
+  const hits = matchAliases(variants, !readsExactly());
 
   const scored = windows
     .map((window) => ({ window, score: scoreWindow(window, variants, hits) }))
