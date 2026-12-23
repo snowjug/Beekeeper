@@ -23,6 +23,7 @@ import type {
 } from '../../commands/types';
 import type { GateRequest, GateRun, GuardTask } from '../../guardian/gate';
 import type { RollbackOrigin, RollbackRegistry } from '../../guardian/rollback';
+import { scanPieces } from '../../guardian/untrusted';
 import { isBrowserRequest, type BrowserPreference } from '../../memory/typed';
 import { watchReadOnly } from '../../assistant/readOnlyServices';
 import { guardServices } from './guarded';
@@ -761,13 +762,11 @@ function stepRunner(
               MAX_LARGE_OBSERVATION_CHARS,
             ),
           }).text;
-    // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints.
+    // Words that were read from outside and are not shown (what was hidden in a name) are only checked: a finding taints. All of them are, however long.
     if (result.scanText !== undefined && result.scanText !== '') {
-      task.observe(result.scanText, {
-        source: planned.reads ?? 'screen',
-        label: name,
-        maxChars: 0,
-      });
+      for (const piece of scanPieces(result.scanText)) {
+        task.observe(piece, { source: planned.reads ?? 'screen', label: name, maxChars: 0 });
+      }
     }
     const observation = [...lines, data].filter((part) => part !== '').join('\n');
     const finished = outcome(

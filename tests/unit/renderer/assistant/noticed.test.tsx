@@ -415,6 +415,38 @@ describe('the card in the bar that points out that something was noticed about a
     off();
   });
 
+  it('leaves the focus to an approval card that takes the place of a focused card (c-adv 020049 F2)', async () => {
+    // jsdom has no scrolling of an element, which the bar asks of its list of cards.
+    Object.defineProperty(Element.prototype, 'scrollTo', { configurable: true, value: () => {} });
+    const { fake, off } = await openBar({ 'suggestions:next': () => OFFER });
+    within(await card())
+      .getByRole('button', { name: 'Not again' })
+      .focus();
+
+    act(() =>
+      fake.emit('guardian:approval', {
+        card: {
+          id: 'approval',
+          kind: 'confirm',
+          createdAt: 1,
+          confirmId: 'approval-1',
+          action: 'agent-action',
+          title: 'Send a message',
+          confirmLabel: 'Allow',
+          danger: false,
+        },
+      }),
+    );
+
+    const cancel = await screen.findByRole('button', { name: 'Cancel' });
+    await waitFor(() =>
+      expect(screen.queryByRole('region', { name: SUGGESTION_WORDS.region })).toBeNull(),
+    );
+    expect(cancel).toHaveFocus();
+    off();
+    Reflect.deleteProperty(Element.prototype, 'scrollTo');
+  });
+
   it('asks for nothing while a private session is on, and asks again, once, when it ends', async () => {
     const { fake, off } = await openBar({ 'suggestions:next': () => null });
     await waitFor(() => expect(fake.inputsOf('suggestions:next')).toHaveLength(1));

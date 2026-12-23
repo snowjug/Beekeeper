@@ -68,6 +68,10 @@ const RUN_UNREAD_MESSAGE =
   'The test command ran, but reading the project was switched off (or the folder changed) meanwhile, so nothing of what it wrote is given.';
 const RUN_ENDED_MESSAGE =
   'Read-only mode was switched on while the test command ran, so it was stopped. It may have done part of its work.';
+const RUN_TAKEN_MESSAGE =
+  'Reading the project, its folder or its test command was switched off or changed while the test command ran, so it was stopped. It may have done part of its work.';
+/** How often a run under way is checked for a project or a command that was taken away. */
+const WATCH_EVERY_MS = 200;
 
 /** The most lines of what a command wrote that are shown: each is looked at with the lines around it for a number that runs over them. */
 const SHOWN_LINES = 500;
@@ -625,24 +629,30 @@ export function createDeveloperTools(deps: DeveloperToolsDeps): ToolFamily {
     if (ctx.beforeHandoff !== undefined && !(await ctx.beforeHandoff())) {
       return refused(RUN_OFF_MESSAGE);
     }
-    // Read-only mode ends the run, as a stop does: the command can change files for as long as it runs.
+    // Read-only mode ends the run, as a stop does: the command can change files for as long as it runs. So does taking the project away from it, which is looked for as often.
     const held = ctx.holdEffect?.(ctx.signal);
+    const taken = new AbortController();
+    const watching = setInterval(() => {
+      if (!still(root) || testCommand() !== command) taken.abort();
+    }, WATCH_EVERY_MS);
     let result: RunResult;
     try {
       result = await runner.run({
         command,
         cwd: root,
-        signal: held?.signal ?? ctx.signal,
+        signal: AbortSignal.any([held?.signal ?? ctx.signal, taken.signal]),
         timeoutMs: RUN_TIMEOUT_MS,
         maxBytes: RUN_KEPT_BYTES,
         proceed: () => allowed() && deps.reader.inPlace(root),
       });
     } finally {
+      clearInterval(watching);
       held?.release();
     }
     if (!result.ok) {
-      if (result.reason === 'stopped' && held?.endedByMode() === true) {
-        return refused(RUN_ENDED_MESSAGE);
+      if (result.reason === 'stopped') {
+        if (held?.endedByMode() === true) return refused(RUN_ENDED_MESSAGE);
+        if (taken.signal.aborted) return refused(RUN_TAKEN_MESSAGE);
       }
       return refused(result.reason === 'held' ? RUN_OFF_MESSAGE : NOT_RUN[result.reason]);
     }

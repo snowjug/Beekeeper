@@ -36,7 +36,7 @@ import { looksSecret } from '@shared/looksSecret';
 import { statusCard } from '../../commands/lib/status';
 import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { GateRequest } from '../../guardian/gate';
-import { hideJoined, hideSensitive } from '../../guardian/mask';
+import { hidePicture, hideSensitive } from '../../guardian/mask';
 import { rootTaskId } from '../../guardian/tree';
 import { line, literal, UNSEEN_PROBLEM } from '../tools/text';
 import { defineTool, type HiveTool, type ToolPlan } from '../tools/types';
@@ -843,7 +843,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
       : text;
   /** The words read on a picture: a number there may run over its lines or over wide blanks, so it is looked for in them joined, and they stay lines where nothing is found (GU-07). */
   const pictureWords = (text: string | null): string | null =>
-    text === null || deps.hideSecrets?.() !== true ? text : hideJoined(text);
+    text === null || deps.hideSecrets?.() !== true ? text : hidePicture(text);
   const screenWindow = <T extends { title: string; app: string | null; titleCut?: boolean }>(
     window: T,
   ): T => ({
@@ -857,10 +857,13 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
   });
 
   /**
-   * The names of windows as they were, where what is told of them has something hidden or taken out: what they say is still checked for orders, as hiding must not keep them from the check
-   * (c-sec 203810 F1).
+   * The names of windows and the words of a picture as they were, where what is told of them has something hidden or taken out: what they say is still checked for orders, as hiding must not keep
+   * them from the check (c-sec 203810 F1).
    */
-  const asTheyWere = (...windows: readonly (WindowInfo | null)[]): { scanText?: string } => {
+  const asTheyWere = (
+    words: string | null,
+    ...windows: readonly (WindowInfo | null)[]
+  ): { scanText?: string } => {
     const raw = windows.flatMap((window) => {
       if (window === null) return [];
       const told = screenWindow(window);
@@ -869,6 +872,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         ...(window.app === null || told.app === window.app ? [] : [window.app]),
       ];
     });
+    if (words !== null && pictureWords(words) !== words) raw.push(words);
     return raw.length === 0 ? {} : { scanText: raw.join('\n') };
   };
 
@@ -1915,7 +1919,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
         ],
         ...(picture === null ? {} : { pictures: [picture] }),
         ...(written === null ? { unscanned: true } : {}),
-        ...asTheyWere(front),
+        ...asTheyWere(written, front),
       };
     }),
 
@@ -2162,7 +2166,7 @@ export function createDriveTools(deps: DriveToolsDeps): DriveTools {
             : meant
               ? { stepNote: 'nothing changed' }
               : {}),
-          ...asTheyWere(...named),
+          ...asTheyWere(afterWords, ...named),
         };
       } catch (error) {
         await clearMarks(marked, ctx.signal);

@@ -1,6 +1,6 @@
 /**
  * The health of this PC on the Doctor page (UX-14, DO-01): figures that are read every few seconds while the page is open and shown, and one check when the user asks for it.
- * Nothing is kept or sent, and nothing is offered: to do something about what it says, the user asks in the bar.
+ * Nothing is sent and nothing is offered: to do something about what it says, the user asks in the bar. The figures are not kept, and a check only in memory, for half an hour.
  */
 import { useEffect, useState } from 'react';
 import { SEVERITY_WORDS } from '@shared/hive/doctor/describe';

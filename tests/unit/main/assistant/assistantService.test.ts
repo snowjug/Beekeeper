@@ -1760,13 +1760,53 @@ describe('a request for the Queen', () => {
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 
-  // c-cor 235313 F1 and F2: other nouns, the past tense, and the place before what was done with it.
+  // c-cor 235313 F1 and F2: other nouns, the past tense, and the place before what was done with it. c-sec 005255: a pause or an abbreviation before the place, and a
+  // how-question that another question or request follows.
   it.each([
     'what did my documents say about the acquisition',
     "what's in my downloads",
     'what does my clipboard contain about the invoice',
     'where in my documents did I save the acquisition plan',
     'in my notes what did I write about the acquisition',
+    'did I save the acquisition terms? in my notes',
+    'did I save the acquisition terms in the U.S. in my notes',
+    "how do I open the report or what's in my documents about the acquisition",
+    "how do I open the report: what's in my documents about the acquisition",
+    'how do I open the report or the acquisition plan in my documents',
+    // c-adv 010909 F1, F2, F3: an earlier "how" governs no later search, "wrong with pricing" looks something up, and the place may come after a pause.
+    'here is how to help: find acquisition-917 on my pc',
+    'here is how to help find acquisition-917 on my pc',
+    'how do I search: find acquisition-917 on my pc',
+    'is there anything wrong with pricing in my documents',
+    'is there anything wrong with wording in my documents about acquisition-917',
+    'is there anything wrong with anything in my documents about acquisition-917',
+    'what did I write about acquisition-917? in my documents',
+    'what did I write about acquisition-917; in my documents',
+    'have I mentioned acquisition-917? in my documents',
+    'what did I write about acquisition-917. in my documents',
+    'the acquisition plan in my documents is not final',
+    // Words that sound like asking for help and ask about what is there.
+    'why did we price the acquisition at 5m in my documents',
+    'how do we price the acquisition in my documents',
+    'should I sign the acquisition contract in my documents',
+    'is it true that the acquisition price is in my documents',
+    'can you help me with the acquisition plan in my documents',
+    // c-cor 013257 F1, F2, F4, F5: help-shaped words that ask about what is there, a later part after "and", and other words for where.
+    'why is the acquisition price in my documents so high',
+    'is it possible that the acquisition price is in my documents',
+    'is it a good idea to sign the acquisition contract in my documents',
+    'how do I open the report and the acquisition plan in my documents',
+    'how do I open the report, the acquisition plan in my documents',
+    'how do I save the acquisition plan in my documents',
+    'what is the error message in my documents',
+    'tell me about the crash in my notes',
+    'what is the price inside my documents',
+    "what's inside my downloads",
+    'how do I check what my notes say about the acquisition',
+    // c-sec 014531 F1, F2.
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
+    'how do I organize files and what is the acquisition price in my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1787,6 +1827,15 @@ describe('a request for the Queen', () => {
     'why is my documents folder so big',
     'my photos are not syncing from my pictures folder',
     'what should I put on my desktop',
+    // c-wire 010159 F1: helper words between "how" and the verb.
+    'how can I start going through my documents?',
+    'how should I be going through my documents?',
+    'how do I sort files by name or date in my documents',
+    // c-adv 010909 F4.
+    "how do I see what's in my clipboard",
+    'how can I check what is in my downloads',
+    // c-cor 013257 F3.
+    'can you help me organize the files in my documents',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1794,9 +1843,14 @@ describe('a request for the Queen', () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
-  it('gives no search engine a sentence about what is in the user’s own documents', async () => {
+  it.each([
+    'the acquisition plan in my documents',
+    'here is how to help: find acquisition-917 on my pc',
+    'what is the error code in my documents about confidential-project-917',
+    'how do I bake bread and what is the acquisition price in my documents',
+  ])('gives no search engine "%s"', async (text) => {
     const built = setup();
-    await built.service.submit('the acquisition plan in my documents', 'text');
+    await built.service.submit(text, 'text');
     expect(built.services.ui.openExternal).not.toHaveBeenCalled();
   });
 

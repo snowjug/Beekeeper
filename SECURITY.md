@@ -855,7 +855,7 @@ architecture is built around "renderers cannot do anything the main process has 
   `project_test` takes no arguments, so no word of a model reaches the command line, and it is the Queen's alone. Each run is a `code.run` step, high risk: asked at every level, in the one native window, with the
   folder, the command as written and the files that the task changed; refused in read-only and suggest-only mode, and not run if the command, the folder or a switch changed while you were asked, or if the folder
   has become a link since. It is run as
-  you would type it (`cmd /d /s /c`, in UTF-8), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray, read-only mode switched on) or passes 5 minutes; if it
+  you would type it (`cmd /d /s /c`, in UTF-8), held before it starts in a Windows job object that ends everything it started when it ends, is stopped (Stop, Esc in Beekeeper, the tray, read-only mode switched on, the project, its folder, its command or file access taken away) or passes 5 minutes; if it
   cannot be held, it is not run. Windows is told not to look for a program in the folder (`NoDefaultCurrentDirectoryInExePath`, so that a planted `npm.cmd` is not run), the variables whose names say that they
   hold keys, tokens or passwords, and those whose values carry a password (an address with one, a connection string), are not given to it, and the end of what it writes is data from the project (taint, hidden secrets, orders flagged), never an order. **It is not a sandbox**: the command and
   the code it runs have your rights, files that it loads may have been changed by others, and a program that asks Windows to start it outside the job (a service, a scheduled task) is not ended.
@@ -1505,7 +1505,8 @@ architecture is built around "renderers cannot do anything the main process has 
   note and request is shown as text that cannot be opened by a click, a button is made only when the command of its words would take it as meant, and the card is never what "copy that" takes. No tool of a task reaches it.
   Words that name this PC ("search my pc for ...", "... everywhere", "search for ... on my pc") are never taken by a command that sends words to the internet (the web and video searches, the dictionary,
   the weather, websites) nor by the answer that opens the browser, whatever else they hold, and such a search is not handed to a task, whose tools could search the web for them. A request about what is in your own places
-  ("... in my documents", "what did I write in my notes ...", "mere documents mein") goes to no web command and no chat model, unless it only asks for help (how, why, trouble), and the model's later prompts leave it out
+  ("... in my documents", "what did I write in my notes ...", "mere documents mein") goes to no web command and no chat model, unless all it asks is how to manage files or about a folder in trouble (every word of such a
+  question is one of a fixed list, so nothing of a file can be in it), and the model's later prompts leave it out
   (`src/main/commands/lib/thisPc.ts`). One that looks through them or asks what was kept there goes to no task by itself: one that goes on to do something with what is found asks first ("Start a task about your own files?",
   the words shown), and the planner is given them only on the yes, so that no reading of the words, however wrong, sends them. A request that only says what to do with the files is a task like any other.
 - **Everyday tools (HiveTools): the palette of the bar.** Off by default (Settings > Tools > Suggest matches as you type; file names need their own switch and the one of looking for files). The bar asks over two closed

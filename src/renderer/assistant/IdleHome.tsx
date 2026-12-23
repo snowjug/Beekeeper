@@ -13,11 +13,11 @@ import { Suggestions } from './Suggestions';
  */
 export function NoticedCard({ onAnswer }: { onAnswer: (answer: SuggestionAnswer) => void }) {
   const section = useRef<HTMLElement>(null);
-  // A card that holds the focus hands it to the input as it goes, however it goes (answered, withdrawn, a private session), or a keyboard user would be left at the top of the page. A layout effect's clean-up runs while the card is still in the page.
+  // A card that holds the focus hands it on as it goes, however it goes (answered, withdrawn, a private session, a card that takes its place), or a keyboard user would be left at the top of the page. A layout effect's clean-up runs while the card is still in the page.
   useLayoutEffect(() => {
     const card = section.current;
     return () => {
-      if (card?.contains(document.activeElement)) useAssistantStore.getState().focusInput();
+      if (card?.contains(document.activeElement)) useAssistantStore.getState().restoreFocus();
     };
   }, []);
 

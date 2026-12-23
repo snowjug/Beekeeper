@@ -801,6 +801,36 @@ describe('the tool that runs the tests of the project (AG-07c)', () => {
     expect(outcome.observation).toContain('Read-only mode was switched on while the test command');
   });
 
+  // The command works on the project for as long as it runs, so taking the project away ends it too.
+  it.each<[string, (w: ReturnType<typeof world>) => void]>([
+    ['reading the project is switched off', (w) => (w.state.enabled = false)],
+    [
+      'file access is set to Deny',
+      (w) => (w.state.guardian = GuardianSchema.parse({ fileAccess: 'deny' })),
+    ],
+    ['another folder is chosen', (w) => (w.state.folder = 'C:\\Users\\Ana\\other')],
+    ['the test command is changed', (w) => (w.state.testCommand = 'npm run other')],
+  ])('is ended when %s while it runs', async (_what, off) => {
+    const signals: AbortSignal[] = [];
+    const runner: CommandRunner = {
+      run: (request) => {
+        signals.push(request.signal);
+        return new Promise<RunResult>((resolve) => {
+          request.signal.addEventListener('abort', () => resolve({ ok: false, reason: 'stopped' }));
+        });
+      },
+    };
+    const w = world({ testCommand: 'npm test', runner });
+    const running = runTests(w);
+    await vi.waitFor(() => expect(signals).toHaveLength(1));
+
+    off(w);
+    const outcome = await running;
+
+    expect(signals[0]?.aborted).toBe(true);
+    expect(outcome.observation).toContain('while the test command ran, so it was stopped');
+  });
+
   // c-adv 205104 F3, c-sec 213428 F2: also where its groups are padded, spaced wide or have blank lines between them.
   it.each([
     '4111\n1111\n1111\n1111',
