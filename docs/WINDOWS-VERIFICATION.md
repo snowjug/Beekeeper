@@ -917,8 +917,9 @@ the owner's own programs, scaling and screens.
 
 1. Open a long web page with a header that stays at the top (a news article, a GitHub file). Press `Alt+Shift+S`, then the
    **Scroll capture** button (the page with an arrow down). The page scrolls by itself, a small "Esc" mark sits at the
-   bottom of the screen, and at the end the long picture opens: every line is there once, the header once at the top, no
-   mark of Beekeeper is in it, and it is saved and copied as your settings say.
+   bottom of the screen (none on Windows 10 before version 2004, which cannot leave it out of pictures), and at the end
+   the long picture opens: every line is there once, the header once at the top, no mark of Beekeeper is in it, and it
+   is saved and copied as your settings say.
 2. Do the same in Notepad or WordPad, File Explorer (a long folder in Details view), Word or a PDF reader, and the Windows
    Settings app; at 100, 150 and 200 percent scaling. Note any program where it stops early, repeats or skips lines.
 3. Start it again and press Esc halfway, then again and move the mouse across the screen: each stops at once and keeps
