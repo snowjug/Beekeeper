@@ -646,6 +646,7 @@ describe('words that were heard', () => {
     'set an alarm about 5 minuses and about 30 seconds from now',
     'set an alarm about 5 minuses at 6 pm',
     'set an alarm around 5 minuses at 6 pm',
+    'set a timer of five minuses and about thirty seconds',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
     'set an alarm for 5 minuses and 30 seconds',

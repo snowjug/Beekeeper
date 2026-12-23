@@ -187,8 +187,8 @@ export interface SystemApi {
   /**
    * The running processes that `closeApp(query)` would close, found as it finds them (the same windows and the same
    * choice) and closing nothing. A task is held to the rules for these programs, and not for the name that was said: a
-   * name that comes close to a password manager, or that ends the title of a window of a shell, is a request to close
-   * that program. A `signal` that aborts stops the call.
+   * name that comes close to a password manager, or that ends the title of its window, is a request to close that
+   * program (a terminal, a browser or Explorer is never taken by a title). A `signal` that aborts stops the call.
    */
   findOpenApps(query: string, signal?: AbortSignal): Promise<OpenApps>;
   /**

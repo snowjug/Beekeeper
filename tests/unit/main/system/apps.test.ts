@@ -1448,15 +1448,18 @@ describe('closeApp', () => {
     expect(await api.closeApp('crow')).toMatchObject({ processes: [windows[3]] });
   });
 
-  it('takes a terminal or a browser by its own name only when said aloud, and a store app by its title', async () => {
+  it('takes a terminal, a browser or Explorer by its own name only, and a store app by its title', async () => {
     const windows = [
-      { pid: 100, name: 'WindowsTerminal', title: 'PowerShell' },
+      { pid: 100, name: 'WindowsTerminal', title: 'Windows PowerShell' },
       { pid: 200, name: 'chrome', title: 'Inbox - Gmail' },
       { pid: 300, name: 'Microsoft.Photos', title: 'Photos' },
+      { pid: 400, name: 'wezterm-gui', title: 'PowerShell' },
     ];
     const { api, calls } = setup({ windows });
-    for (const said of ['powershell', 'gmail']) {
-      expect(await api.closeApp(said, { exact: true })).toMatchObject({ status: 'not-running' });
+    for (const options of [{ exact: true }, {}]) {
+      for (const said of ['powershell', 'gmail']) {
+        expect(await api.closeApp(said, options)).toMatchObject({ status: 'not-running' });
+      }
     }
     expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
     expect(await api.closeApp('photos', { exact: true })).toMatchObject({
@@ -1589,25 +1592,34 @@ describe('closeApp', () => {
     });
 
     it.each([
-      ['a prefix of the name of a password manager', 'keepa', 'KeePass', 'Database - KeePass'],
+      [
+        'a prefix of the name of a password manager',
+        'keepa',
+        'KeePass',
+        'Database - KeePass',
+        true,
+      ],
+      // A terminal is never taken by a title (closing it ends every tab), so there is nothing of it to check.
       [
         'the end of the title of a window of a shell',
         'Neutral Editor',
         'windowsterminal',
         'Docs - Neutral Editor',
+        false,
       ],
       [
         'the end of the title of a window of a password manager',
         'Neutral Editor',
         'bitwarden',
         'Docs - Neutral Editor',
+        true,
       ],
     ])(
-      'finds the process behind %s, which is the one that would be closed',
-      async (_what, query, name, title) => {
+      'finds the process behind %s when closeApp would close it',
+      async (_what, query, name, title, closed) => {
         const { api } = setup({ windows: [{ pid: 1234, name, title }] });
         const found = await api.findOpenApps(query);
-        expect(found.processes).toEqual([{ pid: 1234, name, title }]);
+        expect(found.processes).toEqual(closed ? [{ pid: 1234, name, title }] : []);
       },
     );
 

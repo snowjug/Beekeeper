@@ -405,8 +405,10 @@ function misheardLengths(words: readonly string[], subjects: boolean): Misheard[
     const said = wordAt(words, before);
     // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
     const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
+    // "a timer of 5 minuses" is a time; after "remind me", "of two tours" is its subject.
     const cued =
       BEFORE_A_TIME.has(said) ||
+      (said === 'of' && !subjects) ||
       (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
     const opens = before < 0;
     const kind = cued || (opens && !subjects) ? 'time' : opens ? 'either' : 'thing';
