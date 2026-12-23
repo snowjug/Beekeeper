@@ -1866,7 +1866,8 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   closed or changed for it, and a helper that runs for it is ended. A force close that you said yes to runs until Esc,
   "stop" or its Cancel; a newer request does not end it.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsSaid`,
-  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root.
+  held to the same cases by a test), and a request to read a file anywhere on a drive or at the root. With "Keep
+  questions on this PC" on, a request that no command reads is not sent to a search engine either.
 
 ## Dependencies
 
