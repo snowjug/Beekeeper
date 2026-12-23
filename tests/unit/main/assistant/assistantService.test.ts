@@ -1591,6 +1591,10 @@ describe('a request for the Queen', () => {
     'move the reports in my downloads to documents and send them to sam',
     // c-docs 024720 F1: a file verb on content.
     'copy the acquisition price from my documents to a note',
+    'check my files, for the acquisition terms',
+    'check the documents folder for the acquisition terms',
+    'check my usb drive for the invoice',
+    'read my documents folder and tell me the acquisition terms',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1857,6 +1861,9 @@ describe('a request for the Queen', () => {
     'search for my browser history about the bank',
     'look up my clipboard history about the password',
     'compare my personal notes about the acquisition',
+    'compare my notes, about the acquisition',
+    'check the documents folder for the acquisition terms',
+    'explain my documents folder',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

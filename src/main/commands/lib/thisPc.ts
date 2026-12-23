@@ -310,9 +310,16 @@ const TROUBLE = new RegExp(
 );
 const HELP: readonly RegExp[] = [UPKEEP_HELP, WHY_SO, TROUBLE, SEE_WHAT];
 
-/** "my notes about …", "my personal documents mentioning …", "my photos of …": what is in them, with no word for where. */
+/** A word that may stand before the noun of one's own thing: "my personal notes". */
+const QUALIFIER = String.raw`(?:(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)\s+)?`;
+/** A thing of the user's as words take it as their object: "my usb drive", "my documents folder", "the downloads folder". */
+const MY_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${QUALIFIER}(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?|(?:the|this|that)\s+(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder)`;
+/**
+ * "my notes about …", "the documents folder for …", "my photos of …": what is in them, with no word for where; or words that read one of them ("check my usb drive …", "read my documents
+ * folder and …").
+ */
 const MY_CONTENT = new RegExp(
-  String.raw`\bmy\s+(?:(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)\s+)?(?:${OWN_NOUN}|videos|music)\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b`,
+  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in))\s+${MY_OBJECT}`,
 );
 
 /**
@@ -350,13 +357,14 @@ const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
  * email them to sam") asks about it too.
  */
 export function asksAboutContent(text: string): boolean {
-  const mine = maskQuotes(text)
-    .split(NEXT_CLAUSE)
+  const clauses = maskQuotes(text).split(NEXT_CLAUSE);
+  if (!clauses.some(asksAboutMine)) return false;
+  const mine = clauses
     .flatMap((clause) => clause.split(NEXT_STEP))
     .map((step) => step.trim())
     .filter(asksAboutMine);
-  if (mine.length === 0) return false;
-  return handsOnWhatIsFound(text) || !mine.every((step) => MANAGES.test(step));
+  // A comma can part the words of a thing from what is asked of it ("check my notes, about …"): then no step is one of managing.
+  return handsOnWhatIsFound(text) || mine.length === 0 || !mine.every((step) => MANAGES.test(step));
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
