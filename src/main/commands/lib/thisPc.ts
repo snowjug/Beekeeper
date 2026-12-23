@@ -62,10 +62,10 @@ export const THIS_PC = String.raw`(?:my|this)\s+(?:pc|computer|laptop)`;
 export const POLITE = String.raw`(?:\s+(?:please|now|right\s+now|today|tonight|for\s+me|thanks|thank\s+you|a\s+lot|so\s+much|very\s+much|okay|ok|too|also|as\s+well|first|again|quickly|real\s+quick|asap))*`;
 
 /**
- * The words that may stand before the noun of one's own thing ("my private tax documents", "my dad's laptop"): any few, but none that starts another phrase. A question of how allows only
- * `QUALIFIERS`, as every word of one must be known.
+ * The words that may stand before the noun of one's own thing ("my top secret merger planning documents", "my dad's r&d notes"): any number, but none that starts another phrase, and none
+ * across the end of a sentence. Each word is read one way only, so they are read in one pass. A question of how allows only `QUALIFIERS`, as every word of one must be known.
  */
-const WORDS_BEFORE = String.raw`(?:(?!(?:a|an|the|of|to|in|on|at|by|as|for|with|from|about|into|that|which|is|are|was|were|be|has|have|had|can|could|will|would|should|may|might|not|i|you|we|they|it|he|she)\b)[\w'-]+\s+){0,3}`;
+const WORDS_BEFORE = String.raw`(?:(?!(?:a|an|the|my|your|our|of|to|in|on|at|by|as|for|with|from|about|into|than|like|that|which|because|if|when|while|but|then|so|is|are|was|were|i|you|we|they|it|he|she|there|here)(?=\s))(?:[^\s,;:!?.]|\.(?=\S))+\s+)*`;
 const QUALIFIERS = String.raw`(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)`;
 const QUALIFIER = String.raw`(?:${QUALIFIERS}\s+)?`;
 /** This PC by any words for it, where a search of it is told apart ("on my work laptop"). */
@@ -310,7 +310,7 @@ const UPKEEP = String.raw`(?:sav(?:e|ing)|stor(?:e|ing)|keep(?:ing)?|put(?:ting)
  */
 const SOME_PLACE = String.raw`(?:(?:old|new|other|external|hard|shared|network|removable|backup|latest|last|recent|personal|private|work|own|saved|school|business)\s+){0,2}(?:${OWN_NOUN}|videos|music|pc|computer|laptop|stuff|things|${DRIVE_LETTER}|(?:(?:[b-z]|[a-z]:)\s+)?drive|usb(?:\s+stick)?|phone|camera|onedrive|cloud|team|family|friends|colleagues|coworkers)(?:\s+(?:folder|drive))?`;
 /** Where, how and how well, after which the clause ends. */
-const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with|under)\s+(?:(?:my|your|our|the|this|that|a|an)\s+)?${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
+const AS_SUCH = String.raw`(?:\s+(?:by\s+(?:name|date|type|size|kind|month|year)(?:\s+or\s+(?:name|date|type|size|kind))?|(?:in|on|from|to|into|onto|inside|within|with|under|or)\s+(?:(?:my|your|our|the|this|that|a|an)\s+)?${SOME_PLACE}|faster|quickly|easily|better|properly|safely|automatically|again|and\s+${UPKEEP}\s+${SOME_FILES}))*\s*[?.!]*$`;
 /** "how do I organize …", "how can I start going through …", "help me back up …", "is there anything wrong with saving …", "what should I put on …". */
 const UPKEEP_HELP = new RegExp(
   String.raw`^(?:(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we))\s+(?:(?:start|begin|be|keep|go\s+about|best|even|just|ever|quickly|easily|properly|safely|actually|really|simply|correctly|automatically|efficiently|neatly|ideally|manually)\s+){0,3}|(?:(?:what(?:'?s|\s+is)\s+)?(?:the\s+)?(?:best\s+)?way\s+to|help\s+me(?:\s+to)?|(?:give\s+me\s+)?(?:some\s+)?(?:tips|advice|ideas)\s+(?:on|for)|is\s+there\s+(?:anything|something)\s+(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)|(?:what\s+)?(?:should|can|could)\s+i)\s+)${UPKEEP}(?:\s+${SOME_FILES})?${AS_SUCH}`,
@@ -347,9 +347,6 @@ const MY_CONTENT = new RegExp(
  */
 const AFTER_WEB =
   /\s*[,;()]\s*|\s+[&+/–—-]+(?=\s)|\s+(?:and(?:\/or)?|then|also|plus|next|finally|as\s+well\s+as|along\s+with|together\s+with|in\s+addition\s+to|besides|additionally|moreover|furthermore|meanwhile|after|afterwards|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|mail|message|share|forward|attach|upload|post|give|save|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|your|this|that|these|those|all|a|an|some|me|us|them|him|her|it)\b)/;
-/** A word that speaks of what was named before: "read their contents", "sort them", "open the files". */
-const REFERS_BACK =
-  /\b(?:them|their|theirs|those|these|its|contents?|(?:read|open|check|search|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|copy|send|e-?mail|share|attach|upload|post|print|show)\s+(?:it|that|this|one)|the\s+(?:files?|documents?|docs?|pdfs?|photos?|pictures?|notes?|folders?|downloads?))\b/;
 /** A thing of the user's, however it is used: what is asked after a web search names them too ("… share my notes"). */
 const MY_THING = new RegExp(String.raw`\b${MY_OBJECT}\b`);
 
@@ -370,20 +367,21 @@ function partsAsked(clause: string) {
 }
 
 /**
- * Whether a part names a place of the user's own, or what is in their things (or speaks of what an earlier part named), and is no help with them: what it asks about is theirs ("the plan in my
- * documents", "compare my notes on …", "… then read their contents"). A web search takes its own words only; after it, a thing of theirs that is named ("… share my notes") and a search of this
- * PC ("… as well as search my pc for …") are theirs too.
+ * Whether a part names a place of the user's own, or what is in their things, or comes after one that does, and is no help with them: what it asks about is theirs ("the plan in my documents",
+ * "compare my notes on …", "… then tell me what it says"). A web search takes its own words only; after it, a thing of theirs that is named ("… share my notes") and a search of this PC
+ * ("… as well as search my pc for …") are theirs too. Help with files, the whole of it, is no one's own.
  */
 function asksAboutMine(plain: string): boolean {
+  if (isHelp(plain.trim())) return false;
   let named = false;
   for (const { words, said, theWebs, afterWeb } of plain.split(NEXT_CLAUSE).flatMap(partsAsked)) {
-    const names =
+    if (said === '') continue;
+    named ||=
       MY_PLACE.test(words) ||
       MY_CONTENT.test(words) ||
       (afterWeb && (MY_THING.test(words) || asksThisPc(said)));
-    const asks = names || (named && REFERS_BACK.test(said));
-    if (asks && !theWebs && !WEB_FIRST.test(said) && !isHelp(said)) return true;
-    named ||= names;
+    // Once their things are named, what follows may speak of them in any words: it is theirs too.
+    if (named && !theWebs && !WEB_FIRST.test(said) && !isHelp(said)) return true;
   }
   return false;
 }

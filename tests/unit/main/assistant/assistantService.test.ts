@@ -1610,6 +1610,8 @@ describe('a request for the Queen', () => {
     'go over my notes about the acquisition and then tell me how many there are',
     // c-adv 043056 F1.
     'copy the acquisition-917 price from my private documents into an email to sam',
+    // c-sec 051153 F1.
+    'copy the acquisition-917 price from my top secret merger planning documents into an email to sam',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1805,6 +1807,9 @@ describe('a request for the Queen', () => {
     'compare my note about confidential-acquisition-917',
     'compare my document about confidential-acquisition-917',
     'what is the acquisition price in my document',
+    // c-sec 051153 F2: any words after their things are named.
+    'search google for how to open a document in my documents then tell me what it says about acquisition-917',
+    'how do I open a document in my documents? tell me what it says about acquisition-917',
   ])('gives no model the words of "%s", now or later', async (text) => {
     const sent: string[] = [];
     const stream = vi.fn((request: { prompt: string; turns: readonly ConversationTurn[] }) => {
@@ -1955,6 +1960,10 @@ describe('a request for the Queen', () => {
     'search the web for weather save my documents',
     'search the web for weather email me my files',
     'search the web for weather as well as my notes',
+    // c-sec 051153 F1: any number of words before the noun.
+    'what is the acquisition-917 price in my top secret merger planning documents',
+    'read my very private top secret merger planning notes',
+    'what is the acquisition-917 price in my r&d documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2006,6 +2015,7 @@ describe('a request for the Queen', () => {
     // c-adv 043056 F4.
     'how do I copy and paste files in my documents',
     'how do I organize files in my work documents',
+    'how do I back up photos in my pictures folder or the cloud',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
