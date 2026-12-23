@@ -405,10 +405,10 @@ function misheardLengths(words: readonly string[], subjects: boolean): Misheard[
     const said = wordAt(words, before);
     // After a length or a time that is over, only "and" and its like make it one of the same kind ("5 minutes and 30 minuses").
     const finished = unitMs(said) !== null || said === 'am' || said === 'pm';
-    // "a timer of 5 minuses" is a time; after "remind me", "of two tours" is its subject.
+    // "a timer of 5 minuses" or "to 5 minuses" is a time; after "remind me", "of two tours" is its subject.
     const cued =
       BEFORE_A_TIME.has(said) ||
-      (said === 'of' && !subjects) ||
+      (!subjects && (said === 'of' || said === 'to')) ||
       (finished && words.slice(before + 1, index).some((part) => JOINERS.has(part)));
     const opens = before < 0;
     const kind = cued || (opens && !subjects) ? 'time' : opens ? 'either' : 'thing';
@@ -437,8 +437,11 @@ function halfHeard(
     const before = length.end <= start;
     const between = before ? words.slice(length.end, start) : words.slice(end, length.start);
     const and = between.some((word) => JOINERS.has(word));
-    // A time is also joined by "about", and by a lone "at" or "for" to what comes after it.
-    const asTime = length.kind === 'time' || (length.kind === 'either' && and);
+    // A time is also joined by "about", and by a lone "at" or "for" to what comes after it. Words that open what follows
+    // "remind me" may be its subject ("two tours at 6 pm"), unless a task comes after the time ("... to call mom").
+    const asTime =
+      length.kind === 'time' ||
+      (length.kind === 'either' && (and || words.slice(end).includes('to')));
     return between.every(
       (word) =>
         JOINERS.has(word) ||
