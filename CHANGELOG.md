@@ -123,7 +123,7 @@ All notable changes to Beekeeper are documented here. The format follows
   when the bar is open and idle, a card says that Beekeeper noticed something about how you open apps and that you decide what it does with it in Settings > Memory, with **Look at it** (opens that page), **Not now**
   (it waits a week, then a month, then for ever) and **Not again**. The card names no app, no word and no number; nothing that was learned or decided is changed by it. It comes only when Settings > Memory has a suggestion
   that is not decided, never while a task runs, in a private session or in read-only mode, at most once a day and three times in a week, and not after the switch was turned off. A card that is showing when a private session
-  begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
+  or read-only mode begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
   since the card may come back. What is kept (the times that it was shown, a
   count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
   that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page. Its unit tests, an end-to-end test and checks of its files on real Windows pass on a Windows runner of GitHub; no

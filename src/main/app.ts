@@ -1728,7 +1728,12 @@ export function bootstrap(mainDir: string): AppContext {
     }
     live.settingsChanged();
     // Read-only mode began: what was waiting for a click or counting down is not done after it.
-    if (!previous.guardian.readOnly && next.guardian.readOnly) confirmations.cancelChanges();
+    if (!previous.guardian.readOnly && next.guardian.readOnly) {
+      confirmations.cancelChanges();
+      // Nothing is pointed out in read-only mode (ME-14): what was offered is void, and the bar drops its card.
+      learned.suggest.switched();
+      windows.send('assistant', 'suggestions:withdrawn', null);
+    }
     // The microphone was switched off (GU-01): what records lets go of it, and whatever a page says or does, what may still hold it is destroyed. (The bar's own settings
     // listener gives up a capture and goes on with what it says; the wake word is looked at with every change of the voice settings, below.)
     if (previous.voice.microphoneAllowed && !next.voice.microphoneAllowed) {

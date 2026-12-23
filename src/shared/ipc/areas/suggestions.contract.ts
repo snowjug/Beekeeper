@@ -14,6 +14,11 @@ export interface SuggestionOffer {
 /** The id of an offer: made by the program, of letters, digits, `-` and `_`. */
 const offerId = z.string().regex(/^[A-Za-z0-9_-]{1,80}$/);
 
+export const suggestionsEventSchemas = {
+  // What was offered is void (read-only mode began): the bar drops a card that it shows. Nothing is in it.
+  'suggestions:withdrawn': z.null(),
+};
+
 export const suggestionsInvokeSchemas = {
   'suggestions:next': { input: z.void(), output: out<SuggestionOffer | null>() },
   'suggestions:shown': {

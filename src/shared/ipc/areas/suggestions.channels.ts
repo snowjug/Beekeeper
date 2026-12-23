@@ -11,3 +11,8 @@ export const SUGGESTIONS_INVOKE = {
   /** What the user answered to the card: look at it (Settings > Memory opens), not now, or not again. */
   'suggestions:answer': ['assistant'],
 } as const satisfies Record<string, Roles>;
+
+export const SUGGESTIONS_EVENTS = {
+  /** What was offered is not to be answered any more (Guardian became read-only): the bar drops its card. Nothing is in it. */
+  'suggestions:withdrawn': ['assistant'],
+} as const satisfies Record<string, Roles>;

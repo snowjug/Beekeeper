@@ -92,18 +92,23 @@ describe('app.ts puts what Beekeeper learns and the pointing out in the bar in',
     expect(told[0]?.[0]).toContain('learned.modeChanged()');
   });
 
-  it('tells the pointing out of every turn of learning and of its own switch, so that what was offered is not kept for one who turned either off and on again', () => {
+  it('tells the pointing out of every turn of learning, of its own switch and of read-only mode beginning, so that what was offered is not kept or left on the screen', () => {
     const told = everyNode(app).filter(
       (node): node is ts.IfStatement =>
         ts.isIfStatement(node) &&
         within(node, 'settings.onChange') &&
         node.thenStatement.getText(app).includes('learned.suggest.switched()'),
     );
-    // c-cor 002123 F1: a card that was drawn before learning was turned off is not the user's to answer: the pointing out needs it.
+    // c-cor 002123 F1: a card that was drawn before learning was turned off is not the user's to answer: the pointing out needs it. c-wire 232821 F1: nor one drawn before read-only mode began.
     expect(told.map((node) => node.expression.getText(app))).toEqual([
+      '!previous.guardian.readOnly && next.guardian.readOnly',
       'next.memory.learn !== previous.memory.learn',
       'next.memory.suggestions !== previous.memory.suggestions',
     ]);
+    // Read-only mode is no setting that the bar is given: it is told to drop its card.
+    expect(told[0]?.thenStatement.getText(app)).toContain(
+      "windows.send('assistant', 'suggestions:withdrawn', null)",
+    );
   });
 
   it('tells what is learned of the turn of learning, as well as the pointing out: a count that was begun before is not made after it', () => {
