@@ -25,7 +25,6 @@ import {
   type ClipboardKind,
 } from '@shared/hive/tools/clipboard/item';
 import type { ClipboardClearResult, ClipboardStatus } from '@shared/hive/tools/clipboard/status';
-import { sameProgram } from '@shared/hive/tools/windows/program';
 import type { ClipboardProbe, ClipboardStorage, ClipboardText, Every, StorageLoad } from './ports';
 
 /** How often the clipboard is looked at while the history is on. A copy that is replaced within this time is missed. */
@@ -89,6 +88,9 @@ export interface ClipboardEntry {
   chars: number;
 }
 
+/** An item without a word of it: what a tool is told of it, to name it by. */
+export type ItemMeta = Omit<ClipboardEntry, 'number' | 'preview'>;
+
 export interface Listing {
   entries: ClipboardEntry[];
   /** How many items hold the words (all of them when none were said). */
@@ -112,6 +114,8 @@ export interface ClipboardHistory {
   status(): ClipboardStatus;
   /** The items that hold the words (all of them for none), the pinned first, at most `MAX_LISTED`; the list that "number 2" means from now on. */
   list(query?: string): Outcome<Listing>;
+  /** All that is kept, without a word of it, the pinned first. The list that "number 2" means is not changed. */
+  metadata(): Outcome<readonly ItemMeta[]>;
   /** Puts an item on the clipboard again. */
   recopy(ref: ItemRef, signal: AbortSignal): Promise<Outcome<ClipboardEntry>>;
   /** The whole text of an item, for what is done with it when the user asks (TO-05). */
@@ -138,6 +142,14 @@ export interface OwedCopy {
   app: string | null;
   before: number;
   until: number;
+}
+
+/**
+ * Whether two processes run the same file, by the names that Windows gives for them: compared as they are but for their case. A rule for words that a person says (`sameProgram`) would take a
+ * name of marks alone or one with a space for no program.
+ */
+export function sameImage(one: string, other: string | null): boolean {
+  return other !== null && one.toLowerCase() === other.toLowerCase();
 }
 
 export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHistory {
@@ -193,7 +205,7 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
         sequence !== copy.before &&
         (owner === null ||
           owner.pid === copy.pid ||
-          (copy.app !== null && sameProgram(copy.app, owner.app))),
+          (copy.app !== null && sameImage(copy.app, owner.app))),
     );
   }
 
@@ -394,15 +406,19 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
     return deps.isPrivate() ? 'private' : null;
   };
 
-  const entryOf = (item: ClipboardItem, number: number): ClipboardEntry => ({
-    number,
+  const metaOf = (item: ClipboardItem): ItemMeta => ({
     id: item.id,
-    preview: previewOf(item.text),
     kind: item.kind,
     app: item.app,
     at: item.at,
     pinned: item.pinned,
     chars: item.text.length,
+  });
+
+  const entryOf = (item: ClipboardItem, number: number): ClipboardEntry => ({
+    ...metaOf(item),
+    number,
+    preview: previewOf(item.text),
   });
 
   const fail = (reason: Failure): { ok: false; reason: Failure } => ({ ok: false, reason });
@@ -459,6 +475,13 @@ export function createClipboardHistory(deps: ClipboardHistoryDeps): ClipboardHis
           query,
         },
       };
+    },
+
+    metadata() {
+      const refusal = refusalToRead();
+      if (refusal !== null) return fail(refusal);
+      prune();
+      return { ok: true, value: searchItems(items, '').map(metaOf) };
     },
 
     textOf(ref) {

@@ -27,13 +27,14 @@ describe('the action catalogue', () => {
     for (const kind of ACTION_KINDS) expect(kind).toMatch(/^[a-z]+\.[a-zA-Z]+$/);
   });
 
-  it('only lets observations carry a capability, apart from the paste, and every capability has one', () => {
+  it('only lets observations carry a capability, apart from what moves what is on the clipboard, and every capability has one', () => {
     const used = new Set<string>();
+    // Pasting puts what is on the clipboard into a window, and a copy of the history or a rewrite of it is put back there: each needs the clipboard permission as reading does.
+    const movesCopies = ['clipboard.paste', 'clipboard.transfer', 'clipboard.put'];
     for (const kind of ACTION_KINDS) {
       const spec = specOf(kind);
       if (spec.capability === undefined) continue;
-      // Pasting puts what is on the clipboard into a window, so it needs the clipboard permission as reading does.
-      if (kind !== 'clipboard.paste') expect(spec.risk, kind).toBe('observe');
+      if (!movesCopies.includes(kind)) expect(spec.risk, kind).toBe('observe');
       used.add(spec.capability);
     }
     expect([...used].sort()).toEqual([...CAPABILITIES].sort());
