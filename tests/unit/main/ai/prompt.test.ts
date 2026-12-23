@@ -79,6 +79,8 @@ describe('the earlier requests of a conversation', () => {
   it('leave out requests that keep to this PC', () => {
     const turns = [
       'read \\users\\me\\documents\\tax.pdf',
+      'read \\id_rsa',
+      'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 2, in main for row in d: # what is the price on drive d TypeError: x',
       "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\a.txt? what did I write in my notes about acquisition.csv'",
     ].map((text, at) => ({ id: String(at), at, text, commandId: null }));
     expect(earlierRequests(turns)).toBe('');

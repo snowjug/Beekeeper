@@ -59,6 +59,11 @@ const MORE_STEPS =
 /** Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'). */
 export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(words));
 
+/**
+ * "Open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows. The first group is its name.
+ */
+export const OPEN_BROWSER = String.raw`(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)`;
+
 /** Collapses whitespace and caps the length of text taken from the user. */
 export function tidyQuery(text: string, maxLength = 200): string {
   return text.replace(/\s+/g, ' ').trim().slice(0, maxLength);

@@ -2,7 +2,7 @@ import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { matchLeadingVerb } from '../text';
 import { defineCommand } from '../types';
-import { browserFailure, goesOn, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
 
 export type SearchEngine = 'google' | 'bing';
 
@@ -20,8 +20,7 @@ const DEFAULT_ENGINE: SearchEngine = 'bing';
 /** "google best pizza", "bing weather paris", "google search for cats". */
 const ENGINE_FIRST = /^(google|bing)\s+(?:search\s+)?(?:for\s+|about\s+)?(.+)$/;
 /** "open google and search for cats", "open chrome and search cats": the search is made, in the default browser. */
-const BROWSER_THEN =
-  /^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google|bing|google\s+chrome|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(search|look\s?up|find|google)\s+(.+)$/;
+const BROWSER_THEN = new RegExp(`^${OPEN_BROWSER}(search|look\\s?up|find|google)\\s+(.+)$`);
 /** "search for cats", "look up electron docs", "search the web for x", "find x on google". */
 const VERB_FIRST =
   /^(?:(?:do|run|perform)\s+a\s+)?(?:(?:web|internet|online)\s+)?(search|look\s?up|find)\s+(.+)$/;
