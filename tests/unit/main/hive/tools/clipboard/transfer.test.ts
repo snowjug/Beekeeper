@@ -13,7 +13,12 @@ import {
   type TransferNote,
   type TransferSource,
 } from '@main/hive/tools/clipboard/transfer';
-import { transferQuestion } from '@main/hive/tools/clipboard/transferPresent';
+import {
+  ITEM_LEFT,
+  transferQuestion,
+  transferRefusalCard,
+} from '@main/hive/tools/clipboard/transferPresent';
+import type { RunContext } from '@main/commands/types';
 
 const signal = new AbortController().signal;
 
@@ -387,6 +392,21 @@ describe('pasting what was copied into another app (TO-18)', () => {
       reason: 'session-ended',
     });
     expect(privately.world.keys).toBe(0);
+  });
+
+  it('says that an item may be on the clipboard when its private session ends after it was put there (c-cor 090433 F1)', async () => {
+    const { world, transfer, prepare } = pc(['Kept item']);
+    world.private = true;
+    const prepared = await prepare('notepad', { kind: 'item', number: 1 });
+    world.beforeKeys = () => {
+      world.private = false;
+      transfer.endPrivateSession();
+    };
+    const done = await transfer.run(prepared, signal);
+    expect(done).toMatchObject({ reason: 'session-ended', put: true });
+    if (done.ok) return;
+    const ctx = { newId: () => 'card', now: new Date(0) } as unknown as RunContext;
+    expect(transferRefusalCard(ctx, done)).toMatchObject({ detail: ITEM_LEFT });
   });
 });
 

@@ -61,7 +61,7 @@ describe.skipIf(!enabled)('the test command of a project, run by cmd in a job ob
       ].join('\n'),
     );
   });
-  // A process that was just ended can hold the folder for a moment more.
+  // A process that was just ended can hold the folder, its working directory, a moment longer.
   afterAll(() => rmSync(folder, { recursive: true, force: true, maxRetries: 10, retryDelay: 300 }));
 
   it.each([
