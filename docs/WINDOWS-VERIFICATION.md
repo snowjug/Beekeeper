@@ -640,7 +640,8 @@ It is decided each time the overlay opens). Nothing here has been run against a 
 this PC (`tests/e2e/translate.spec.ts`): the translation is drawn over the selection and said to be made on this PC, **Show
 original** and **Results** work, Esc closes, a card number on the screen is never sent, no translated box lies on another,
 leaves the screen or is under the bar, a trembling click keeps the translation, and Enter on **Results** takes the keyboard
-there. What is left for a person is a real model, the scaling and the second monitor of step 1, and Narrator.
+there; with a forced scale factor of 1.5 each translation lies on its words. What is left for a person is a real model, the
+display scaling of Windows and the second monitor of step 1, and Narrator.
 
 1. With a model in Settings > AI (one on this PC, or one in the cloud), open a page with English text: an article, a toolbar, a
    table. Circle or Shift-drag a part and press **Translate here** (Hindi is picked to start with). It says **Translating…**,
