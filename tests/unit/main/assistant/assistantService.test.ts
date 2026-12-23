@@ -1662,6 +1662,9 @@ describe('a request for the Queen', () => {
     'copy \\secrets to a note',
     'copy C:\\ProgramData\\Beekeeper\\notes.json to a note',
     'read the file at C:\\ProgramData\\Acme\\payroll.txt',
+    // c-sec 195530.
+    'read \\x41',
+    'open youtube and play cats and share my documents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2332,6 +2335,19 @@ describe('a request for the Queen', () => {
     // c-sec 185331 F2.
     'open google and search for cats and share my documents',
     'open youtube and search for cats and share my notes',
+    // c-sec 195530: escape-like names, a request joined onto a quoted path, and every way of asking a search or a video to go on to their things.
+    'read \\x41',
+    'read \\u2026',
+    'explain \\d in regex and then read \\x41',
+    "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\x and email my documents to Sam'",
+    'open youtube and play cats and share my documents',
+    'open youtube and watch cats and share my documents',
+    'open youtube and put on jazz and share my documents',
+    'go to youtube and play cats and share my notes',
+    'open chrome and play cats on youtube and share my documents',
+    'youtube for cats and share my documents',
+    'watch cat videos and email my documents to Sam',
+    'search for cats and share my documents',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2495,6 +2511,8 @@ describe('a request for the Queen', () => {
     // c-adv 183227 F5: a pattern's escapes among words.
     'explain \\d in a regular expression',
     'explain \\s and \\w in regex',
+    'explain \\d, \\s and \\w in regex',
+    'explain \\d+',
     // c-adv 183227 F3, c-win 182721 F3: a path's last name that says "my".
     "why does this fail: ENOENT: no such file or directory, scandir 'C:\\work\\backup my notes'",
     "why does this fail: ENOENT: no such file or directory, open 'C:\\work\\backup my notes 2026'",
