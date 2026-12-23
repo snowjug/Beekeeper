@@ -1850,6 +1850,10 @@ A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The ins
   of its list of known sites by name, or the http(s) address that a request names ("open example.com").
 - It closes an app only when a request names it, by asking its windows to close as their close button does, and never a
   program of the system. One that stays open is ended only after a yes within two minutes, and never in read-only mode.
+  "Close this window" asks only the window that was in front when the bar was opened (kept for ten minutes), never the
+  desktop or the taskbar, to close as its close button does; "switch to" only brings a window forward.
+- "Pause", "next song" and the like press the system's media keys or ask the player that runs (Windows' media session,
+  `playerctl`, Spotify or Music on macOS).
 - Esc, "stop" or a newer request ends what is under way: nothing more is opened, closed or changed for it, and a
   helper that runs for it is ended. A force close runs only until such a stop.
 - Words that name a file or ask about your own things are never sent to a search engine: the app's rules (`keepsWords`,

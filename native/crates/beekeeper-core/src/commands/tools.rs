@@ -2,12 +2,14 @@
 
 mod arrange;
 mod clipboard;
+mod control;
 pub(crate) mod organize;
 mod rename;
 
 use super::Matcher;
 
 pub const MATCHERS: &[(&str, Matcher)] = &[
+    ("window-control", control::window_control),
     ("organize-files", organize::organize_files),
     ("undo-file-changes", organize::undo_file_changes),
     ("rename-files", rename::rename_files),

@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::actions::{Battery, ErrorKind, MediaAction, MediaOutcome, SystemError, Volume};
 use beekeeper_core::apps::{InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
 
 use crate::process::{run, start};
-use crate::{SystemPlatform, apps, parse, step, unsupported};
+use crate::{Front, SystemPlatform, apps, parse, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 const SINK: &str = "@DEFAULT_AUDIO_SINK@";
@@ -309,6 +309,78 @@ pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
         on_ac,
         minutes_remaining: minutes,
     })
+}
+
+/// What plays takes `playerctl`'s commands (MPRIS).
+pub(crate) fn control_media(
+    _: &SystemPlatform,
+    action: MediaAction,
+) -> Result<MediaOutcome, SystemError> {
+    if run("playerctl", &["-l"], TIMEOUT)?.stdout.trim().is_empty() {
+        return Ok(MediaOutcome::Nothing);
+    }
+    let command = match action {
+        MediaAction::Play => "play",
+        MediaAction::Pause => "pause",
+        MediaAction::Stop => "stop",
+        MediaAction::Next => "next",
+        MediaAction::Previous => "previous",
+    };
+    Ok(if run("playerctl", &[command], TIMEOUT)?.success {
+        MediaOutcome::Done
+    } else {
+        MediaOutcome::Refused
+    })
+}
+
+/// The window that has the keys (X11), unless it is ours or the desktop's own.
+pub(crate) fn front_window() -> Option<Front> {
+    let active = run(
+        "xprop",
+        &["-root", "_NET_ACTIVE_WINDOW"],
+        Duration::from_secs(1),
+    )
+    .ok()?;
+    let id = parse::x_window(active.stdout.split_whitespace().next_back()?)?;
+    let window = window_list()
+        .ok()?
+        .into_iter()
+        .find(|window| parse::x_window(&window.id) == Some(id))?;
+    if window.pid == std::process::id() {
+        return None;
+    }
+    let name = program_name(window.pid)?;
+    (!SHELL.contains(&name.as_str())).then_some(Front {
+        id,
+        pid: window.pid,
+        name,
+    })
+}
+
+pub(crate) fn close_front(front: &Front) -> Result<(), SystemError> {
+    let there = window_list()?
+        .iter()
+        .any(|window| parse::x_window(&window.id) == Some(front.id) && window.pid == front.pid);
+    if !there {
+        return Err(SystemError::new(
+            ErrorKind::NotFound,
+            "That window is gone.",
+        ));
+    }
+    output("wmctrl", &["-i", "-c", &format!("0x{:x}", front.id)]).map(|_| ())
+}
+
+pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(), SystemError> {
+    let windows = window_list()?;
+    let own = |sticky: bool| {
+        windows
+            .iter()
+            .find(|window| window.pid == program.pid && (sticky || !window.sticky))
+    };
+    let window = own(false)
+        .or_else(|| own(true))
+        .ok_or_else(|| SystemError::new(ErrorKind::NotFound, "That window is gone."))?;
+    output("wmctrl", &["-i", "-a", &window.id]).map(|_| ())
 }
 
 pub(crate) fn lock() -> Result<(), SystemError> {

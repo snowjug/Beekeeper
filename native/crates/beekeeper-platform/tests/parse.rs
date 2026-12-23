@@ -47,6 +47,9 @@ fn the_windows_of_a_linux_desktop() {
     assert!(parse::is_dock_or_desktop(&type_of("DOCK")));
     assert!(parse::is_dock_or_desktop(&type_of("DESKTOP")));
     assert!(!parse::is_dock_or_desktop(&type_of("NORMAL")));
+    assert_eq!(parse::x_window("0x02000003"), Some(0x0200_0003));
+    // "_NET_ACTIVE_WINDOW(WINDOW): window id # 0x0" when no window has the keys.
+    assert_eq!(parse::x_window("0x0"), None);
 }
 
 #[test]

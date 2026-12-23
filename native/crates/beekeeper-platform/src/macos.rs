@@ -1,12 +1,12 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::{Battery, ErrorKind, SystemError, Volume};
+use beekeeper_core::actions::{Battery, ErrorKind, MediaAction, MediaOutcome, SystemError, Volume};
 use beekeeper_core::apps::{AppKind, InstalledApp, merge_apps};
 use beekeeper_core::processes::RunningProcess;
 
 use crate::process::{run, start};
-use crate::{SystemPlatform, apps, parse, step, unsupported};
+use crate::{Front, SystemPlatform, apps, parse, step, unsupported};
 
 const TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -194,6 +194,50 @@ pub(crate) fn set_brightness(_: &SystemPlatform, _: u8) -> Result<u8, SystemErro
 pub(crate) fn battery(_: &SystemPlatform) -> Result<Battery, SystemError> {
     let ran = run("/usr/bin/pmset", &["-g", "batt"], TIMEOUT)?;
     Ok(parse::pmset(&ran.stdout))
+}
+
+/// macOS has no one session of what plays: the players that take commands are asked, when they run.
+pub(crate) fn control_media(
+    _: &SystemPlatform,
+    action: MediaAction,
+) -> Result<MediaOutcome, SystemError> {
+    for player in ["Spotify", "Music"] {
+        if !run("/usr/bin/pgrep", &["-x", player], TIMEOUT)?.success {
+            continue;
+        }
+        let command = match (action, player) {
+            (MediaAction::Play, _) => "play",
+            (MediaAction::Pause, _) | (MediaAction::Stop, "Spotify") => "pause",
+            (MediaAction::Stop, _) => "stop",
+            (MediaAction::Next, _) => "next track",
+            (MediaAction::Previous, _) => "previous track",
+        };
+        let script = format!("tell application \"{player}\" to {command}");
+        let ran = run("/usr/bin/osascript", &["-e", &script], TIMEOUT)?;
+        return Ok(if ran.success {
+            MediaOutcome::Done
+        } else {
+            MediaOutcome::Refused
+        });
+    }
+    Ok(MediaOutcome::Nothing)
+}
+
+/// Closing "this window" isn't on macOS yet: asking for it at each opening of the bar would make it late.
+pub(crate) fn front_window() -> Option<Front> {
+    None
+}
+
+pub(crate) fn close_front(_: &Front) -> Result<(), SystemError> {
+    Err(unsupported("Closing this window isn't here on macOS yet."))
+}
+
+pub(crate) fn activate(_: &SystemPlatform, program: &RunningProcess) -> Result<(), SystemError> {
+    about_programs(&format!(
+        "tell application \"System Events\" to set frontmost of (first process whose unix id is {}) to true",
+        program.pid
+    ))
+    .map(|_| ())
 }
 
 /// Sleeping the display locks the Mac when it asks for a password at once, which is its setting by default.
