@@ -3,8 +3,15 @@
  * given of the settings, and the settings' defaults. Written to JSON by generate.mjs; the native CI checks it is current.
  */
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
+import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { SettingsSchema } from '../../src/shared/settings';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '../../src/shared/settingsViews';
+import {
+  ASSISTANT_BAR_WIDTH,
+  ASSISTANT_BOTTOM_MARGIN,
+  ASSISTANT_MAX_HEIGHT,
+  ASSISTANT_WINDOW_PADDING,
+} from '../../src/shared/windows';
 
 export default {
   channels: {
@@ -18,4 +25,13 @@ export default {
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
   'settings-defaults': SettingsSchema.parse({}),
+  appearance: {
+    accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
+    assistant: {
+      width: ASSISTANT_BAR_WIDTH,
+      padding: ASSISTANT_WINDOW_PADDING,
+      maxHeight: ASSISTANT_MAX_HEIGHT,
+      bottomMargin: ASSISTANT_BOTTOM_MARGIN,
+    },
+  },
 };

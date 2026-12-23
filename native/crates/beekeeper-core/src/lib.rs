@@ -1,5 +1,6 @@
 //! Beekeeper's logic without an operating system or a window, ported from the TypeScript of the Electron app.
 
+pub mod bar;
 pub mod hotkeys;
 pub mod ipc;
 pub mod settings;
