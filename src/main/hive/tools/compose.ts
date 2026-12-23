@@ -170,8 +170,11 @@ export interface HiveTools {
   services: ToolsServices;
   /** What the Queen is given: `QueenDeps.families`. */
   family: ToolFamily;
-  /** A private session ended: what it kept in memory (the record of what it moved, the plans that waited, the windows that were arranged) is gone with it. */
-  endPrivateSession(): void;
+  /**
+   * A private session ended: what it kept in memory (the record of what it moved, the plans that waited, the windows that were arranged) is gone with it, and a task that is private at this moment
+   * (`QueenManager.overview`, so that one that has not looked at its tools yet counts) does nothing more with the clipboard.
+   */
+  endPrivateSession(tasks?: ReadonlyArray<{ view: { id: string }; isPrivate: boolean }>): void;
   /** The window in front is noted: asked right before the bar is shown, so that "this window" means the window that the user was in. */
   noteForeground(): void;
   /** The settings or the private session changed: what runs by itself (the clipboard history) starts, stops or deletes what it has to. */
@@ -484,23 +487,21 @@ export function createHiveTools(deps: HiveToolsDeps): HiveTools {
         ...pcTools.modules,
         ...clipboardTools.modules,
       ],
-      visible: (tool, scope) => {
-        // Asked at every look of a task: the clipboard's tools watch the tasks, to know which are private when a private session ends.
-        if (scope.taskId !== undefined && scope.isPrivate !== undefined) {
-          clipboardTools.watch(scope.taskId, scope.isPrivate);
-        }
+      visible: (tool) => {
         const feature = switchOf.get(tool.name);
         if (feature === undefined) return false;
         if (feature in serviceOf && serviceOf[feature] === undefined) return false;
         return deps.settings().tools[feature];
       },
     },
-    endPrivateSession() {
+    endPrivateSession(tasks = []) {
       changes?.endPrivateSession();
       summaries?.endPrivateSession();
       writing?.endPrivateSession();
       transfer?.endPrivateSession();
-      clipboardTools.endPrivateSession();
+      clipboardTools.endPrivateSession(
+        tasks.filter((task) => task.isPrivate).map((task) => task.view.id),
+      );
       windows?.endPrivateSession();
       workspaces?.endPrivateSession();
       palette?.end();

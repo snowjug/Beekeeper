@@ -165,12 +165,13 @@ export interface ClipboardTransfer {
     signal: AbortSignal,
   ): Promise<{ ok: true; prepared: PreparedTransfer } | TransferRefused>;
   /**
-   * `allowed` is asked at every step and right before the keys, for a task whose leave may be taken back while it runs (the bar's paste asks no permission of its own: the person says yes to what they see).
+   * A task that asked says whether its leave holds (`allowed`, asked at every step and right before the keys, as it may be taken back while this runs: the bar's paste asks no permission of its own, the
+   * person says yes to what they see) and whether it is private by now (`privately`: each note is made without words once it is).
    */
   run(
     prepared: PreparedTransfer,
     signal: AbortSignal,
-    allowed?: () => boolean,
+    task?: { allowed: () => boolean; privately: () => boolean },
   ): Promise<Transferred | TransferRefused>;
   endPrivateSession(): void;
 }
@@ -473,12 +474,12 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
       };
     },
 
-    async run(prepared, signal, allowed) {
+    async run(prepared, signal, task) {
       const { source, original, window } = prepared;
       const app = programOf(window);
       if (signal.aborted) return refused('stopped');
       if (!deps.enabled()) return refused('off');
-      const forbidden = (): boolean => allowed?.() === false;
+      const forbidden = (): boolean => task?.allowed() === false;
       if (forbidden()) return refused('denied', { app });
       // A private session that ended (or another that began since) drops what was asked in it, at the yes and right before the keys.
       const sessionOver = (): boolean =>
@@ -511,7 +512,7 @@ export function createClipboardTransfer(deps: TransferDeps): ClipboardTransfer {
             app,
             chars: original.length,
             ...(ok === undefined ? {} : { ok }),
-            ...(prepared.private ? { private: true } : {}),
+            ...(prepared.private || task?.privately() === true ? { private: true } : {}),
           });
         } catch {
           return false;

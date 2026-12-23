@@ -888,12 +888,12 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A time that the clock skips is moved with the zone as the time that you set:** 02:30 stays 02:30, and a 23:30 that was due after midnight keeps its day, so that a Saturday time is not offered on Sunday. A time that a
   zone's skipped day shares with the next day is taken for the day that you chose.
 - **A new file in a folder of a trigger is not lost when the folder cannot be listed for a moment,** as on a network share: it is listed again, less and less often, until it can be.
-- **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes.**
+- **Setting the clock of the PC back no longer keeps a workflow's trigger quiet for longer than ten minutes,** or lets it offer again early: the ten minutes are measured by a clock that only goes forward.
 - **A folder of a trigger that changes all the time is still looked at,** at most half a minute after the first change, so that its offer comes.
 - **A trigger saved just as Beekeeper ends no longer begins watching again.**
 - **A recording that is thrown away while it is read, as when workflows are switched off, reads nothing more of the PC.**
 - **The history's list of steps that did not work counts only the runs of each workflow as it is now,** so that after an edit it no longer names a step that was removed or moved.
-- **A trigger folder that is renamed and made again is watched again,** within a minute: the watch used to stay with the renamed one.
+- **A trigger folder that is renamed and made again is watched again,** within a minute, on a drive that numbers no folder (a FAT stick, some servers) as well: the watch used to stay with the renamed one.
 - **A new file of a trigger folder is not lost while the folder is slow to list,** as on a network share: it is listed once at a time, and once more after a change heard meanwhile.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.

@@ -72,7 +72,7 @@ export interface WorkflowsDeps {
   /** The file of the triggers at which workflows are offered (LE-08): a `JsonStore<TriggerFile>` is one. */
   triggers: TriggerDocument;
   /** How the folders and the windows that the triggers name are watched. */
-  watch: Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'windows'>;
+  watch: Pick<TriggerWatchDeps, 'watchFolder' | 'filesIn' | 'folderAt' | 'windows'>;
   /** The window of Windows in which the user chooses the folder of a trigger: its path, or null when nothing was chosen. */
   chooseFolder: () => Promise<string | null>;
   /** The switch of the offers of the workflows that have a time or a trigger. */
@@ -108,6 +108,8 @@ export interface WorkflowsDeps {
   /** The token of an approval: random, and long. */
   newToken: () => string;
   now: () => number;
+  /** Milliseconds that only go forward (`performance.now`), for how long a trigger stays quiet; a test gives its own. */
+  monotonic?: () => number;
   logger: Logger;
   /** The files that the workflows and the history are kept in, where a test puts its own in place of the folder `dir` of the disk. */
   files?: WorkflowFiles;
@@ -353,7 +355,7 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
       });
       offers.set(schedules.all());
       watch = new TriggerWatch({
-        now: deps.now,
+        monotonic: deps.monotonic ?? (() => performance.now()),
         setTimer: clock.setTimer,
         clearTimer: clock.clearTimer,
         ...deps.watch,
