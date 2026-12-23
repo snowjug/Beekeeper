@@ -238,8 +238,11 @@ export function movement(previous: Frame, next: Frame, expected?: number): Movem
   // Its rows taken for page would be added again and again.
   const far = between(pair, height, top.far, bottom.far, expected);
   if (!far || far.offset === 0) return near;
-  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation.
-  const clear = far.share <= CLEAR_SHARE && far.matched >= Math.max(16, height * 0.1);
+  // Where the middle stood still, only a page that clearly moved past the band is taken to have, not an animation. A
+  // tall band leaves a small strip, of which a step leaves little to match.
+  const strip = height - top.far - bottom.far;
+  const clear =
+    far.share <= CLEAR_SHARE && far.matched >= Math.max(16, Math.min(height * 0.1, strip * 0.25));
   return near?.offset === 0 && !clear ? near : far;
 }
 
@@ -440,8 +443,9 @@ function thumbReach(
     const [from, to] = after;
     if (from <= before[0] || to - from < MIN_THUMB) return false;
     const length = Math.max(to - from, before[1] - before[0]);
-    // A thumb goes down by the share of the page that the window shows; half as much again and a few rows are allowed.
-    if ((from - before[0]) * (end - top) > offset * length * 1.5 + 4 * (end - top)) return false;
+    // A thumb goes down by the share of the page that the window shows, or by less when it is held at its smallest; a
+    // tenth more and a few rows are allowed.
+    if ((from - before[0]) * (end - top) > offset * length * 1.1 + 4 * (end - top)) return false;
     // At an end of the rows looked at, only part of it shows.
     const whole = before[0] > top && to < end;
     if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return false;
