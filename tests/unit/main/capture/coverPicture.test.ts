@@ -75,7 +75,9 @@ describe('app.ts', () => {
     expect(app).toContain('enabled: () => settings.get().guardian.coverInCaptures,');
     expect(app).toContain('isOffLimits( settings.get().guardian, {');
     expect(app).toContain('const capture = await takePicture(displayUnderCursor());');
-    expect(app).toContain('logger, capture: takePicture,');
+    expect(app).toContain(
+      'logger, capture: (display) => takePicture(display).finally(() => edgeGlow.resume()),',
+    );
     expect(
       app.match(/captureDisplay\(display, screen\.getAllDisplays\(\), logger\)/g),
     ).toHaveLength(3);

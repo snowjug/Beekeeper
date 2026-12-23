@@ -50,9 +50,9 @@ export function partsOf(text: string): string[] {
   return parts;
 }
 
-/** Where another question or request may begin: punctuation, or an "or" or "but" before one ("how do I open it or what is in …"; "by name or date" goes on). */
+/** Where another question or request may begin: punctuation (not the colon of "d: drive"), or an "or" or "but" before one ("how do I open it or what is in …"; "by name or date" goes on). */
 const NEXT_CLAUSE =
-  /[.?!;:]+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)/;
+  /(?:[.?!;]|(?<!\b[a-z]):)+(?=\s|$)|\s+(?:or|but)\s+(?=(?:what|which|who|when|where|did|do|does|is|are|can|the|a|an|my|show|tell|give|list|find|read|summari[sz]e|explain|open|send|e-?mail)\b)/;
 
 /** The clauses after the first, each on its own as a request: what a later one asks counts too ("here is how to help: find … on my pc"). */
 const laterClauses = (text: string): string[] =>
@@ -230,8 +230,8 @@ const MINE_SAYS = new RegExp(
 );
 /** Videos and music as folders, not as arts or apps ("in my music app"). */
 const MEDIA = String.raw`(?:videos|music(?!\s+(?:app|player|service|account|subscription|theory|taste)\b))`;
-/** OneDrive and a drive of the user's ("my usb drive", "the d drive"), not the drive to work. */
-const DRIVE = String.raw`(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|[a-z])\s+)?drive(?!\s+(?:to|home|there|back)\b))`;
+/** OneDrive and a drive of the user's ("my usb drive", "my external hard drive", "the d: drive"), not the drive to work. */
+const DRIVE = String.raw`(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|removable|backup)\s+){0,2}(?:[a-z]:?\s+)?drive(?!\s+(?:to|home|there|back)\b))`;
 /** "how do I see what's in my clipboard": a question of how to look, with nothing more asked of what is there. */
 const SEE_WHAT = new RegExp(
   String.raw`^how\s+(?:to|(?:do|can|could|would|should)\s+(?:i|you|we))\s+(?:see|check|find\s+out|view|tell|list)\s+what(?:'?s|\s+is)\s+(?:in|on|inside|within)\s+(?:(?:my|your|the|this)\s+)?(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?\s*[?.!]*$`,
@@ -242,7 +242,7 @@ const GO_THROUGH = new RegExp(String.raw`\bgo(?:ing)?\s+through\s+${OWN_THINGS}\
  * A folder or a drive of the user's, anywhere in a sentence, however it is named: "in my notes", "in the documents folder", "from your downloads", "on my usb drive", "in onedrive".
  */
 const MY_PLACE = new RegExp(
-  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:usb|external|[a-z])\s+drive)(?=[\s,;.?!']|$)`,
+  String.raw`(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+(?:${OWN_NOUN}|${MEDIA}|${DRIVE})|(?:(?:the|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:my|the|your)\s+)?[a-z]:)(?=[\s\\/,;.?!']|$)`,
 );
 /**
  * A question of how it is done, up to its verb: "how do I save", "how can I start going through", "the best way to go through". Only the words of keeping or of looking through that it holds
@@ -310,34 +310,71 @@ const TROUBLE = new RegExp(
 );
 const HELP: readonly RegExp[] = [UPKEEP_HELP, WHY_SO, TROUBLE, SEE_WHAT];
 
-/** "my notes about …", "my documents mentioning …": what is in them, with no word for where. */
-const MY_CONTENT =
-  /\bmy\s+(?:(?:latest|last|recent|old|new|onedrive)\s+)?(?:documents?|docs?|notes?|files?|downloads?|history|clipboard)\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from)\b/;
+/** A word that may stand before the noun of one's own thing: "my personal notes". */
+const QUALIFIER = String.raw`(?:(?:latest|last|recent|old|new|onedrive|personal|private|work|own|saved|school|business)\s+)?`;
+/** A thing of the user's as words take it as their object: "my usb drive", "my documents folder", "the downloads folder". */
+const MY_OBJECT = String.raw`(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+${QUALIFIER}(?:${OWN_NOUN}|${MEDIA}|${DRIVE})(?:\s+folder)?|(?:the|this|that)\s+(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder)`;
+/**
+ * "my notes about …", "the documents folder for …", "my photos of …": what is in them, with no word for where; or words that read one of them ("check my usb drive …", "read my documents
+ * folder and …", "a summary of my clipboard history").
+ */
+const MY_CONTENT = new RegExp(
+  String.raw`\b${MY_OBJECT}(?:\s*,)?\s+(?:about|on|regarding|concerning|for|mentioning|that|which|with|from|of)\b|\b(?:check|read|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|go\s+(?:over|through)|look\s+(?:at|through|in)|(?:contents?|summary|gist|overview)\s+of)\s+${MY_OBJECT}`,
+);
+/**
+ * Where another request may follow a web search: a mark, a joiner, or a verb of its own with its object ("… print the contract"; "how to print the labels" goes on).
+ */
+const AFTER_WEB =
+  /\s*[,;]\s*|\s+(?:and|then|also|plus|next|finally|after\s+that|afterwards|after\s+which|so|but|because|before|if|when|while)(?=\s|$)|(?<!\bto)(?=\s+(?:print|check|read|send|e-?mail|open|summari[sz]e|explain|translate|compare|review|analy[sz]e|scan|copy|move|rename|delete|find|show|tell)\s+(?:the|my|our|this|that|all)\b)/;
 
 /**
- * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). One that
- * begins by naming the web ("search the web for …") is the web's, as a search of this PC is told apart.
+ * A clause that names a place of the user's own, or what is in their things, and is no such help: what it asks about is theirs ("the plan in my documents", "compare my notes on …"). A web
+ * search ("search the web for …") is the web's, as a search of this PC is told apart, but not what is asked after it.
  */
 function asksAboutMine(plain: string): boolean {
   return plain
     .split(NEXT_CLAUSE)
+    .flatMap((clause) =>
+      WEB_FIRST.test(clause.trim()) ? clause.trim().split(AFTER_WEB).slice(1).map(alone) : [clause],
+    )
     .some(
-      (clause) =>
-        (MY_PLACE.test(clause) || MY_CONTENT.test(clause)) &&
-        !WEB_FIRST.test(clause.trim()) &&
-        !HELP.some((help) => help.test(clause.trim())),
+      (step) =>
+        (MY_PLACE.test(step) || MY_CONTENT.test(step)) &&
+        !WEB_FIRST.test(step.trim()) &&
+        !HELP.some((help) => help.test(step.trim())),
     );
 }
 
-/** A clause that says what to do with files ("move the PDFs in my downloads to documents"): it asks nothing about what is in them. */
-const MANAGES =
-  /^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)\b/;
+/*
+ * What says what to do with files, and nothing of what is in them ("move the PDFs in my downloads to documents"): a verb of managing, files by their kind, where they are and how. Every word of
+ * it is one of these lists (quoted words stand as x's), so that "copy the price from my documents to a note" is none.
+ */
+/** Files by their kind: "the PDFs", "my old photos", "duplicate screenshots", "them". */
+const FILES_BY_KIND = String.raw`(?:(?:a|an|the|my|these|those|some|any|all|of|old|new|large|big|duplicate|temporary|hidden|deleted)\s+){0,4}(?:(?:pdf|word|excel|powerpoint|jpe?g|png|mp3|mp4|zip|text|txt|csv|image)\s+)?(?:files?|photos?|pictures?|pdfs?|documents?|docs?|images?|videos?|screenshots?|downloads?|desktop|installers?|spreadsheets?|presentations?|archives?|music|songs?|folders?|notes?|copies|duplicates?|everything|them|it|these|those)(?:\s+folder)?`;
+const MANAGING = String.raw`(?:move|copy|rename|sort|organi[sz]e|tidy(?:\s+up)?|clean(?:\s+up)?|delete|remove|back\s+up|zip|compress|archive|arrange|group|categori[sz]e)`;
+/** Where from and to, and how: "in my downloads", "to documents", "by date", "by replacing xxxxx with xxxxx", "to lowercase". */
+const HOW_MANAGED = String.raw`(?:(?:from|in|on|inside|within|of|to|into|onto)\s+(?:(?:my|the|a|an)\s+)?(?:new\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|(?:(?:usb|external)\s+)?drive|folders?)(?:\s+folder)?|by\s+(?:name|date|type|size|kind|month|year|extension)(?:\s+and\s+(?:name|date|type|month|year))?|by\s+(?:replacing\s+x+\s+with\s+x+|adding\s+x+(?:\s+at\s+the\s+(?:start|end|beginning))?|removing\s+x+|numbering\s+them)|to\s+(?:lower\s*case|upper\s*case|title\s*case)|with\s+(?:underscores|hyphens|dashes)|(?:that\s+(?:are|were)\s+)?older\s+than\s+(?:a|an|one|\d+)\s+(?:days?|weeks?|months?|years?))`;
+const MANAGES = new RegExp(
+  String.raw`^(?:(?:first|then|and|also|now|next|finally|lastly|please)\s+)*${MANAGING}\s+${FILES_BY_KIND}(?:\s+and\s+${FILES_BY_KIND})?(?:\s+(?:${HOW_MANAGED}|and\s+${MANAGING}\s+${FILES_BY_KIND}))*\s*[?.!]*$`,
+);
+/** Where a next step begins: what each says is read on its own ("and" joins what is managed too). */
+const NEXT_STEP = /\s*(?:[,;]|\bthen\b)\s*/;
+/** A report on what was managed, which asks nothing of what the files hold: "tell me the new names", "tell me how many files are in each folder". */
+const REPORTS =
+  /^(?:(?:and|then|also|finally|please)\s+)*(?:tell|show)\s+me\s+(?:the\s+(?:new|old)\s+names|how\s+many(?:\s+(?:files|photos|items|there|are|were|is|in|each|every|folder|folders|you|moved|renamed|copied|deleted))*|what\s+you\s+(?:did|changed|moved|renamed|copied|deleted))\s*[?.!]*$/;
 
-/** Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. */
+/**
+ * Whether the words ask about what is in the user's own things, rather than only say what to do with them: a task is given them only on the user's yes. Every step must be one that manages
+ * files, or a report of that: "… then read their contents" or "… and email them to sam" asks about them.
+ */
 export function asksAboutContent(text: string): boolean {
-  return partsOf(maskQuotes(text))
-    .flatMap((part) => part.split(NEXT_CLAUSE))
-    .some((clause) => asksAboutMine(clause) && !MANAGES.test(clause.trim()));
+  const clauses = maskQuotes(text).split(NEXT_CLAUSE);
+  if (!clauses.some(asksAboutMine)) return false;
+  return !clauses
+    .flatMap((clause) => clause.split(NEXT_STEP))
+    .map((step) => step.trim())
+    .filter((step) => step !== '')
+    .every((step) => MANAGES.test(step) || REPORTS.test(step));
 }
 
 /** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
