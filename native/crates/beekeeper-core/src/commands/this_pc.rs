@@ -661,6 +661,22 @@ macro_rules! code_line {
 }
 fragment!(written, r#"(?:"[^"]*"|'[^']*'|[^\s"',]+)"#);
 fragment!(quoted_path, r#"(?:"[^"]*"|'[^']*')"#);
+// The app runs on Windows alone; on macOS and Linux, a path into a home folder, a mounted drive or a temporary folder
+// is the user's, as a drive's path is on Windows, and so is any whole path said after a word for reading or acting.
+fragment!(
+    posix_home,
+    r"(?:/(?:home|users|volumes|mnt|media|root|tmp|srv|private|run/(?:media|user))/(?=[^\s/])|\$(?:home|\{home\})/)"
+);
+fragment!(
+    posix_named,
+    concat!(
+        r"(?:",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r#")\s+(?:me\s+)?(?:(?:the|my|this|that|all|every|our)\s+)?(?:(?:files?|folder|photos?|pictures?|documents?|everything)\s+(?:(?:in|from|inside|of)\s+)?)?['"]?/(?=[^\s/"']+/[^\s/])"#
+    )
+);
 fragment!(
     line_path,
     r#"[a-z]:[\\/](?:[^\s"'()<>|*?:;]|\s(?=[^\s"'()<>|*?:;]*[\\/]|[^\s\\/"'()<>|*?:;]*\.\w{1,16}(?:\(\d|:\d)))*"#
@@ -692,6 +708,10 @@ patterns! {
         relative_path!(),
         r")|\b",
         named_folder!(),
+        r"|(?<![\w:\\/.~-])",
+        posix_home!(),
+        r"|\b",
+        posix_named!(),
         r"|(?:^|\b(?:",
         openers!(),
         r#")\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\"#,
@@ -705,6 +725,8 @@ patterns! {
         "|",
         file_verbs!(),
         r#")\s+(?:(?:"[^"]*"|'[^']*'|(?:[^\s"']|(?<=\w)'(?=\w))+)\s+)*?['"]?(?:[a-z]:[\\/]|\\\\|file:|%[\w()]+%|~[\\/]|"#,
+        posix_home!(),
+        "|",
         relative_path!(),
         "))"
     );
@@ -1021,6 +1043,30 @@ mod tests {
     }
 
     // The words of the generated cases name no program's errors: what the app does with them is checked here.
+    #[test]
+    fn a_path_of_macos_or_linux_stays_on_this_pc() {
+        for text in [
+            "summarize /home/alice/work/payroll.pdf",
+            "summarize /users/alice/work/payroll.pdf",
+            "what is the total in /users/alice/tax.xlsx",
+            "search google for this then open /mnt/data/notes.txt",
+            "why is $home/.config/app/settings.json broken",
+            "read the file /data/reports/q3.pdf",
+            "delete '/var/backups/db.sql'",
+        ] {
+            assert!(keeps_words(text), "{text}");
+        }
+        for text in [
+            "what does get /api/users return",
+            "what is /etc/fstab",
+            "explain https://example.com/home/page",
+            "is 1/2/3 a date",
+            "the home/away rule in football",
+        ] {
+            assert!(!keeps_words(text), "{text}");
+        }
+    }
+
     #[test]
     fn a_pasted_error_is_asked_about_and_keeps_nothing_until_a_file_is_to_be_read() {
         for text in [

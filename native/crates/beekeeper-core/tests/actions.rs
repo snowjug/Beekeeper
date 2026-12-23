@@ -273,6 +273,9 @@ fn a_search_of_the_users_own_things_is_never_the_webs() {
         "search my pc for payroll",
         "find payroll in my documents",
         "search my private medical notes",
+        // macOS and Linux paths.
+        "summarize /home/alice/work/payroll.pdf",
+        "summarize /Users/alice/work/payroll.pdf",
     ] {
         let result = send(&fake, &Kept::default(), text, &json!({}));
         assert_ne!(result["cards"][0]["kind"], "search", "{text}");
