@@ -2443,6 +2443,9 @@ describe('a request for the Queen', () => {
     'which lines are in c:\\windows\\system32\\drivers\\etc\\hosts',
     "what's the total in \\id_rsa",
     'which numbers are in c:payroll',
+    // c-cor 211010: a pattern question that goes on to a file.
+    'explain \\d in regex and list \\x41',
+    'what is in \\x41 about regex',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

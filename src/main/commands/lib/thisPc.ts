@@ -520,20 +520,23 @@ const ACTS = String.raw`${OPENERS}|${FILE_VERBS}`;
 /** A question of what a pattern means, by its words or its quantifiers ("explain \d in a regular expression", "explain \d+"): never a request to read or act on a file. */
 const REGEX_HELP =
   /^\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me|meaning\s+of)\b(?=.*(?:\b(?:regex(?:p|es)?|regular\s+expressions?|patterns?|escapes?|escape\s+sequences?)\b|\\[dwsb][*+?{]))/;
-/** Where a clause of such a question may end: a mark, or a comma or "and" before another request. */
-const CLAUSE_END = new RegExp(
-  String.raw`((?<!\\)[.?!;]\s+|,\s+(?=(?:(?:and|then)\s+)*(?:${ACTS})\b)|\s+(?=(?:and|then)\s+(?:then\s+)?(?:${ACTS})\b))`,
-);
-const EACH_ESCAPE = new RegExp(
-  // Not what a word reads or changes ("and also read \x41"), nor a drive's ("c:\n"): those are files.
-  String.raw`(?<![a-z]:|\b(?:${READS}|${FILE_VERBS})\s+(?:[^\s\\/]+\s+){0,4}['"]?)${REGEX_ESCAPE}`,
-  'g',
-);
-/** The words with the escapes of a question about patterns left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
+/** What such a question asks about, right after its first words ("explain \d, \s and \w"): these escapes are no paths, and nothing else of the words is left out. */
+const REGEX_SUBJECTS =
+  /^(\s*(?:(?:please|also|and|then)\s+)*(?:explain|what(?:'?s|\s+(?:is|are|does|do))|how\s+(?:do|does|to)|tell\s+me(?:\s+about)?|meaning\s+of)\s+(?:(?:the|a|this|that)\s+)?(?:(?:regex(?:p)?|regular\s+expressions?|patterns?|escapes?(?:\s+sequences?)?|characters?|symbols?)\s*:?\s+)?)(\\[^\s,]+(?:(?:\s*,\s*|\s+(?:and|or|vs\.?|versus)\s+)\\[^\s,]+)*)/;
+const SENTENCE_END = /((?<!\\)[.?!;]\s+)/;
+const EACH_ESCAPE = new RegExp(REGEX_ESCAPE, 'g');
+/** The words with the escapes that a question about patterns asks of left out: they are no paths there, as they are everywhere else ("read \x41" is a file). */
 const withoutRegexHelp = (words: string): string =>
   words
-    .split(CLAUSE_END)
-    .map((part) => (REGEX_HELP.test(part) ? part.replace(EACH_ESCAPE, ' ') : part))
+    .split(SENTENCE_END)
+    .map((part) =>
+      REGEX_HELP.test(part)
+        ? part.replace(
+            REGEX_SUBJECTS,
+            (_, lead: string, subjects: string) => lead + subjects.replace(EACH_ESCAPE, ' '),
+          )
+        : part,
+    )
     .join('');
 /**
  * A path said after a word for what to do with it, any words between too ("email professor anna maria van der berg d:\…"): after a web search, it is asked after it, with nothing said between
