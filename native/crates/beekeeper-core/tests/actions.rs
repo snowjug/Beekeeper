@@ -576,6 +576,33 @@ fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wro
 }
 
 #[test]
+fn a_file_at_a_root_is_never_searched_on_the_web() {
+    for text in [
+        r"read \a",
+        r"open \x",
+        "read /x",
+        r"read \a:private",
+        "read /$payroll",
+        "open /+medical",
+        "read /[payroll]",
+        r"read \[payroll]",
+        r"open \+medical",
+        r"read \$payroll",
+        "read /x/secret-payroll",
+        "read /private-report.txt",
+        "read /x:private-medical-records",
+        r"read \x:private-medical-records",
+        "read the file /[payroll]",
+        "open file /$payroll",
+        r#"read "/[payroll]""#,
+    ] {
+        let fake = Fake::default();
+        let result = send(&fake, &Kept::default(), text, &json!({}));
+        assert!(fake.log.borrow().is_empty(), "{text}: {result}");
+    }
+}
+
+#[test]
 fn keep_questions_on_this_pc_searches_nothing_that_was_not_asked_for() {
     let fake = Fake::default();
     let settings = json!({ "ai": { "localOnly": true } });

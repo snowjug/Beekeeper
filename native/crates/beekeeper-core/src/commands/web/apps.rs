@@ -269,7 +269,7 @@ pub fn open_app(input: &Input, context: &Context) -> Option<Found> {
         && going.exact
     {
         let place = clean_open_query(&going.rest);
-        let is_place = match_aliases(&query_variants(&place))
+        let is_place = match_aliases(&query_variants(&place), true)
             .iter()
             .any(|(alias, _)| alias.place);
         return is_place.then(|| Found {
