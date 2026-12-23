@@ -7,10 +7,12 @@ use std::time::{Duration, Instant};
 
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds};
 use beekeeper_core::hotkeys::Accelerator;
+use beekeeper_core::security::own_page;
 use beekeeper_core::{ipc, settings};
 use serde_json::{Value, json};
 use tauri::menu::{Menu, MenuItem, PredefinedMenuItem};
 use tauri::tray::{MouseButton, MouseButtonState, TrayIconBuilder, TrayIconEvent};
+use tauri::webview::NewWindowResponse;
 use tauri::{
     AppHandle, Emitter, Manager, PhysicalPosition, PhysicalSize, WebviewUrl, WebviewWindow,
     WebviewWindowBuilder, Window, WindowEvent,
@@ -149,6 +151,9 @@ fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
     .visible(false)
     .focused(false)
     .initialization_script(init_script(ASSISTANT))
+    // The bar has no frame and stays on top: it shows the app's own pages only, and opens no window.
+    .on_navigation(|url| own_page(url.scheme(), url.host_str(), cfg!(windows)))
+    .on_new_window(|_, _| NewWindowResponse::Deny)
     .build()
 }
 
