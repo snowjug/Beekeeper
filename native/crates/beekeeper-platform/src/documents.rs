@@ -72,7 +72,8 @@ pub fn write(path: &Path, text: &str) -> std::io::Result<()> {
 
 /// Opens a document. One that is missing is first copied from `earlier` (the Electron app's), when that one reads; one
 /// that is not what it should be is put aside as `<name>.corrupt-<now>`, and the app starts fresh. While it cannot be
-/// put aside it counts as unreadable, so that nothing is written over it.
+/// put aside, or the earlier one is there and cannot be read or copied, it counts as unreadable, so that nothing is
+/// written over or in place of it.
 pub fn open<T: Default>(
     path: &Path,
     earlier: Option<&Path>,
@@ -82,11 +83,17 @@ pub fn open<T: Default>(
 ) -> T {
     if read(path) == Document::Missing
         && let Some(earlier) = earlier
-        && let Document::Text(text) = read(earlier)
-        && load(&text).is_ok()
-        && let Err(error) = write(path, &text)
     {
-        eprintln!("The Electron app's file could not be copied: {error}");
+        match read(earlier) {
+            Document::Unreadable => return unreadable(),
+            Document::Text(text) if load(&text).is_ok() => {
+                if let Err(error) = write(path, &text) {
+                    eprintln!("The Electron app's file could not be copied: {error}");
+                    return unreadable();
+                }
+            }
+            _ => {}
+        }
     }
     match read(path) {
         Document::Missing => T::default(),

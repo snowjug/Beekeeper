@@ -32,6 +32,8 @@ pub struct Desk {
     pub confirms: Mutex<Confirmations>,
     timers_file: PathBuf,
     notes_file: PathBuf,
+    /// The Electron app's data folder, whose books are copied once.
+    electron: Option<PathBuf>,
     /// Wakes the clock after a change.
     clock: Sender<()>,
     started: i64,
@@ -88,6 +90,7 @@ impl Desk {
             confirms: Mutex::default(),
             timers_file,
             notes_file,
+            electron: electron.map(Path::to_path_buf),
             clock,
             started: now(),
             ids: AtomicU64::new(1),
@@ -107,14 +110,15 @@ impl Desk {
 
     /// A book that another program held is read again.
     pub fn reread(&self) {
+        let earlier = |name: &str| self.electron.as_ref().map(|folder| folder.join(name));
         let mut timers = lock(&self.timers);
         if !timers.readable() {
-            *timers = load_timers(&self.timers_file, None);
+            *timers = load_timers(&self.timers_file, earlier("timers.json").as_deref());
         }
         drop(timers);
         let mut notes = lock(&self.notes);
         if !notes.readable() {
-            *notes = load_notes(&self.notes_file, None);
+            *notes = load_notes(&self.notes_file, earlier("notes.json").as_deref());
         }
     }
 

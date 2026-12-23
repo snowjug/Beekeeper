@@ -31,6 +31,23 @@ fn a_missing_document_takes_the_electron_apps_once() {
 }
 
 #[test]
+fn a_held_electron_file_is_copied_once_it_reads() {
+    let dir = folder("held-import");
+    let ours = dir.join("rust").join("notes.json");
+    let earlier = dir.join("notes.json");
+    // A folder stands for a file that another program holds.
+    fs::create_dir(&earlier).unwrap();
+    let held = open(&ours, Some(&earlier));
+    assert!(!held.readable());
+    assert_eq!(documents::read(&ours), Document::Missing);
+    fs::remove_dir(&earlier).unwrap();
+    let text = r#"{"version":1,"notes":[{"id":"a","text":"milk","createdAt":1}]}"#;
+    fs::write(&earlier, text).unwrap();
+    assert_eq!(open(&ours, Some(&earlier)).list(None, 10).1, 1);
+    fs::remove_dir_all(dir).unwrap();
+}
+
+#[test]
 fn the_settings_are_read_as_the_electron_app_reads_them() {
     let dir = folder("settings");
     let file = dir.join("settings.json");
