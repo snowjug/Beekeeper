@@ -84,14 +84,16 @@ export class WorkflowRecorder {
   async start(): Promise<boolean> {
     this.discard();
     const turn = this.turn;
+    // Once it is thrown away, as when workflows are switched off meanwhile, nothing more of the PC is read.
+    const thrownAway = (): boolean => turn !== this.turn;
     try {
       const windows = await this.deps.ports.windows();
-      if (windows === null) return false;
+      if (windows === null || thrownAway()) return false;
       // A window that was put away is not one that is opened when it comes back.
       const away = await this.deps.ports.putAway();
-      if (away === null) return false;
+      if (away === null || thrownAway()) return false;
       const before = await this.deps.ports.settings();
-      if (turn !== this.turn) return false;
+      if (thrownAway()) return false;
       const session: Session = {
         since: this.deps.now(),
         state: 'recording',
@@ -172,6 +174,7 @@ export class WorkflowRecorder {
       this.stopTimers(session);
       // One last look, so that a program that was opened right before is noted.
       await this.look(session);
+      if (this.session !== session) return;
       let after = session.before;
       try {
         after = await this.deps.ports.settings();

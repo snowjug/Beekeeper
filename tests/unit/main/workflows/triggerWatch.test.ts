@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
 import type { Trigger } from '@shared/hive/workflowTrigger';
 import {
+  FOLDER_CHECK_MS,
   FOLDER_RETRY_MS,
+  FOLDER_SETTLE_MOST_MS,
   FOLDER_SETTLE_MS,
   TRIGGER_QUIET_MS,
   TriggerWatch,
@@ -17,7 +19,7 @@ const flush = () => new Promise<void>((resolve) => setImmediate(resolve));
 const folder = (path: string): Trigger => ({ kind: 'folder', folder: path });
 const program = (name: string): Trigger => ({ kind: 'program', program: name });
 
-function world() {
+function world(options: { identities?: boolean } = {}) {
   let now = 1_000_000;
   const timers = new Map<number, { at: number; run: () => void }>();
   let ids = 0;
@@ -26,7 +28,9 @@ function world() {
   const files = new Map<string, string[]>();
   /** What the listing of each folder cannot ask about. */
   const unsure = new Map<string, string[]>();
-  const broken = { watch: new Set<string>(), list: new Set<string>() };
+  const broken = { watch: new Set<string>(), list: new Set<string>(), identity: new Set<string>() };
+  /** What tells the folder at each path from another one. */
+  const identities = new Map<string, string>();
   /** What a listing waits for before it answers, with what the folder held when it was asked. */
   const listing = { wait: null as Promise<void> | null };
   const screen = {
@@ -68,6 +72,14 @@ function world() {
     happened: (id) => told.push(id),
     changed: changes,
     logger,
+    ...(options.identities === true
+      ? {
+          folderAt: (path: string) =>
+            broken.identity.has(path)
+              ? Promise.reject(new Error('EBUSY'))
+              : Promise.resolve(identities.get(path) ?? null),
+        }
+      : {}),
   });
   /** Moves the clock on, running each timer that is due on the way, and what it starts. */
   const pass = async (ms: number): Promise<void> => {
@@ -83,6 +95,11 @@ function world() {
     }
     now = to;
   };
+  /** The clock of the PC is set back, which moves no timer. */
+  const setBack = (ms: number): void => {
+    now -= ms;
+    for (const timer of timers.values()) timer.at -= ms;
+  };
   /** A file appears in a folder, and the watch of it says so. */
   const put = async (path: string, name: string): Promise<void> => {
     files.set(path, [...(files.get(path) ?? []), name]);
@@ -92,11 +109,13 @@ function world() {
   return {
     watch,
     pass,
+    setBack,
     put,
     watched,
     files,
     unsure,
     broken,
+    identities,
     listing,
     screen,
     told,
@@ -147,6 +166,81 @@ describe('a folder of a trigger', () => {
     },
   );
 
+  it('looks at a folder that does not stay quiet all the same, so that the offer comes', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.files.set('/in', ['new.pdf']);
+    for (let at = 0; at <= FOLDER_SETTLE_MOST_MS; at += FOLDER_SETTLE_MS / 2) {
+      w.watched.get('/in')?.happened();
+      await w.pass(FOLDER_SETTLE_MS / 2);
+    }
+    expect(w.told).toEqual(['wf-1']);
+    await w.pass(FOLDER_SETTLE_MS);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('watches the folder at the path once the watched one was renamed and another made, and offers what is new in it', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.files.set('/in', ['old.txt']);
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    const first = w.watched.get('/in');
+    w.identities.set('/in', 'two');
+    w.files.set('/in', ['old.txt', 'new.pdf']);
+    await w.pass(FOLDER_CHECK_MS);
+    expect(w.watched.get('/in')).not.toBe(first);
+    expect(w.told).toEqual(['wf-1']);
+    w.watch.set([], true);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('says that a folder that was moved away cannot be watched, until one is at the path again', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.identities.delete('/in');
+    w.broken.watch.add('/in');
+    await w.pass(FOLDER_CHECK_MS);
+    expect([...w.watch.unwatched()]).toEqual(['/in']);
+    w.identities.set('/in', 'two');
+    w.broken.watch.clear();
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.watch.unwatched().size).toBe(0);
+    expect(w.watched.has('/in')).toBe(true);
+  });
+
+  it('goes on watching as it is while the folder cannot be asked about', async () => {
+    const w = world({ identities: true });
+    w.identities.set('/in', 'one');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    const first = w.watched.get('/in');
+    w.broken.identity.add('/in');
+    await w.pass(FOLDER_CHECK_MS * 3);
+    w.broken.identity.clear();
+    await w.pass(FOLDER_CHECK_MS);
+    expect(w.watched.get('/in')).toBe(first);
+  });
+
+  it('watches nothing once it was disposed of, though it is set again', async () => {
+    const w = world();
+    const both = [
+      ['wf-1', folder('/in')],
+      ['wf-2', program('winword.exe')],
+    ] as const;
+    w.watch.set(both, true);
+    await flush();
+    w.watch.dispose();
+    w.watch.set(both, true);
+    await flush();
+    expect(w.watched.size).toBe(0);
+    expect(w.timers.size).toBe(0);
+    expect(w.screen.looks).toHaveLength(1);
+  });
+
   it('brings nothing for a file that is changed or removed', async () => {
     const w = world();
     w.files.set('/in', ['a.txt', 'b.txt']);
@@ -175,6 +269,21 @@ describe('a folder of a trigger', () => {
     await w.pass(TRIGGER_QUIET_MS);
     await w.put('/in', 'c.txt');
     expect(w.told).toEqual(['wf-1', 'wf-2', 'wf-1', 'wf-2']);
+  });
+
+  it('does not keep a workflow quiet for longer because the clock was set back', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    await w.put('/in', 'a.txt');
+    w.setBack(60 * 60 * 1000);
+    await w.pass(TRIGGER_QUIET_MS);
+    await w.put('/in', 'b.txt');
+    expect(w.told).toEqual(['wf-1', 'wf-1']);
+    // A small step back, as when the clock is corrected, keeps the quiet time.
+    w.setBack(1_000);
+    await w.put('/in', 'c.txt');
+    expect(w.told).toEqual(['wf-1', 'wf-1']);
   });
 
   it('is watched no more once its trigger is gone or offers may not be made, and what was pending is dropped', async () => {
@@ -375,6 +484,35 @@ describe('a folder of a trigger', () => {
     expect(w.told).toEqual([]);
     await w.put('/in', 'new.txt');
     expect(w.told).toEqual(['wf-1']);
+  });
+
+  it('lists a folder again, less and less often, when a listing of it fails, so that the file that came then is offered', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.broken.list.add('/in');
+    await w.put('/in', 'new.txt');
+    await w.pass(FOLDER_RETRY_MS);
+    w.broken.list.clear();
+    await w.pass(FOLDER_RETRY_MS * 2 - 1);
+    expect(w.told).toEqual([]);
+    await w.pass(1);
+    expect(w.told).toEqual(['wf-1']);
+    expect(w.timers.size).toBe(0);
+  });
+
+  it('takes the folder as it is at its first listing that works, though the folder does not change then', async () => {
+    const w = world();
+    w.files.set('/in', ['old.txt']);
+    w.broken.list.add('/in');
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.broken.list.clear();
+    await w.pass(FOLDER_RETRY_MS);
+    expect(w.told).toEqual([]);
+    await w.put('/in', 'new.txt');
+    expect(w.told).toEqual(['wf-1']);
+    expect(w.timers.size).toBe(0);
   });
 });
 

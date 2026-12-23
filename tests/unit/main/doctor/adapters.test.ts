@@ -484,6 +484,30 @@ describe('the readers', () => {
     for (const call of calls) expect(call.options.timeoutMs).toBeGreaterThan(5000);
   });
 
+  // c-cor 060211 F1: a check is asked for when the PC is slow, where Windows PowerShell alone can take tens of seconds to start.
+  it('give every helper time to start on a slow PC, beyond what it gives itself', async () => {
+    const { runner, calls } = fakeRunner(() => ({}));
+    const collectors = createCollectors({ runner, now: () => NOW, selfPid: 1 });
+    type Reader = (stop: AbortSignal, options: { probes: boolean }) => Promise<unknown>;
+    for (const read of Object.values(collectors) as Reader[]) {
+      await read(signal(), { probes: false });
+    }
+    await collectors.network(signal(), { probes: true });
+    // What a helper gives itself before it tells what it has; the others are done in a few seconds.
+    const own: Record<string, number> = {
+      'doctor-events': 40_000,
+      'doctor-crashes': 30_000,
+      'doctor-services': 25_000,
+      'doctor-startup': 10_000,
+    };
+    expect(calls.length).toBeGreaterThan(9);
+    for (const call of calls) {
+      expect(call.options.timeoutMs, call.script).toBeGreaterThanOrEqual(
+        (own[call.script] ?? 5_000) + 40_000,
+      );
+    }
+  });
+
   it.each([
     ['unsupported', 'unsupported'],
     ['timeout', 'timeout'],

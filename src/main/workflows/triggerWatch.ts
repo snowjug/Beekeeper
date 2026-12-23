@@ -1,7 +1,8 @@
 /**
- * Watches for what the triggers of the workflows name (LE-08), while offers may be made: a folder, by the watch of the file system, so that nothing is polled; and the windows of a program, by a look at the
- * windows every few seconds, only while a trigger names a program. What was there when the watch began is not new, and neither is a window that was seen once and was out of sight meanwhile. It says which
- * workflow's trigger happened, at most once in ten minutes for a workflow. No name of a file and no title of a window leaves this module.
+ * Watches for what the triggers of the workflows name (LE-08), while offers may be made: a folder, by the watch of the file system, so that its files are not polled (once a minute it is only asked whether
+ * the folder at its path is still the watched one); and the windows of a program, by a look at the windows every few seconds, only while a trigger names a program. What was there when the watch began is
+ * not new, and neither is a window that was seen once and was out of sight meanwhile. It says which workflow's trigger happened, at most once in ten minutes for a workflow. No name of a file and no title
+ * of a window leaves this module.
  */
 import { failureForLog } from '@shared/failure';
 import type { Trigger } from '@shared/hive/workflowTrigger';
@@ -11,10 +12,14 @@ import type { ClearTimer, SetTimer } from '../services/timers';
 export const WINDOW_LOOK_MS = 3_000;
 /** How long after the last change of a folder it is looked at, so that a file that is being written or renamed is looked at once. */
 export const FOLDER_SETTLE_MS = 2_000;
+/** The longest that changes that do not stop put off the look. */
+export const FOLDER_SETTLE_MOST_MS = 30_000;
 export const TRIGGER_QUIET_MS = 10 * 60 * 1000;
 /** A folder that could not be watched is tried again after this long, then twice as long each time, up to the most. */
 export const FOLDER_RETRY_MS = 5_000;
 export const FOLDER_RETRY_MOST_MS = 5 * 60 * 1000;
+/** How often a watched folder is asked whether it is still the one at its path. */
+export const FOLDER_CHECK_MS = 60_000;
 /** The ids of windows that are remembered: more than any desktop has open, the oldest dropped first. */
 const MAX_SEEN_WINDOWS = 4_096;
 
@@ -42,6 +47,8 @@ export interface TriggerWatchDeps {
   watchFolder: (folder: string, happened: () => void, failed: () => void) => () => void;
   /** The names of the files of a folder now, its folders left out; one of which it cannot be told now whether it is a file is given to `unsure` instead. */
   filesIn: (folder: string, unsure?: (name: string) => void) => Promise<readonly string[]>;
+  /** What tells the folder at this path now from another that takes its place, or null when there is none; throws when that cannot be told. Without it a folder is watched as it was found. */
+  folderAt?: (folder: string) => Promise<string | null>;
   /** The windows that there are now, those of the programs in `programs` that are out of sight included, or null when that cannot be told. */
   windows: (programs: ReadonlySet<string>) => Promise<readonly SeenWindow[] | null>;
   /** The trigger of this workflow happened. */
@@ -55,19 +62,25 @@ interface Folder {
   close: () => void;
   /** The files that were there at the last look; null until the first one is done. */
   known: Set<string> | null;
-  /** The handle of the wait for the folder to be quiet, or null. */
+  /** The handle of the wait for the folder to be quiet, or null, and when the first change of it was heard. */
   settle: unknown;
+  unquiet: number;
   /** A listing is under way, and a change was heard during it, so that the folder is listed once more. */
   listing: boolean;
   stale: boolean;
   /** While a new name cannot be asked about: the handle of the wait for the next look (or null), and how long the one after it is. */
   again: unknown;
   againMs: number;
+  /** What told the folder apart when it was last asked (undefined before the first answer), and the handle of the wait for the next asking. */
+  identity: string | null | undefined;
+  check: unknown;
 }
 
 export class TriggerWatch {
   private triggers: ReadonlyArray<readonly [string, Trigger]> = [];
   private readonly folders = new Map<string, Folder>();
+  /** The files of a folder that another took the place of, until the new one is watched: what is new in it is what was not in them. */
+  private readonly carried = new Map<string, Set<string>>();
   /** The folders that are to be watched, the wait for the next try of those that are not, and how long the one after that is. */
   private wantedFolders: ReadonlySet<string> = new Set();
   private retry: unknown = null;
@@ -81,11 +94,13 @@ export class TriggerWatch {
   private listed: ReadonlySet<string> = new Set();
   /** When the trigger of each workflow was last told. */
   private readonly told = new Map<string, number>();
+  private disposed = false;
 
   constructor(private readonly deps: TriggerWatchDeps) {}
 
   /** The triggers as they are now, and whether offers may be made: nothing is watched while they may not. */
   set(triggers: ReadonlyArray<readonly [string, Trigger]>, active: boolean): void {
+    if (this.disposed) return;
     this.triggers = active ? triggers : [];
     this.watchFolders(
       new Set(this.triggers.flatMap(([, t]) => (t.kind === 'folder' ? [t.folder] : []))),
@@ -97,8 +112,10 @@ export class TriggerWatch {
     }
   }
 
+  /** Ends the watching for good: what is saved while the program ends does not begin it again. */
   dispose(): void {
     this.set([], false);
+    this.disposed = true;
   }
 
   /** The folders that are wanted and cannot be watched now. */
@@ -115,6 +132,9 @@ export class TriggerWatch {
     for (const [path, folder] of this.folders) {
       if (!wanted.has(path)) this.closeFolder(path, folder);
     }
+    for (const path of this.carried.keys()) {
+      if (!wanted.has(path)) this.carried.delete(path);
+    }
     this.watchMissing();
   }
 
@@ -129,12 +149,15 @@ export class TriggerWatch {
   private watchOne(path: string): void {
     const folder: Folder = {
       close: () => undefined,
-      known: null,
+      known: this.carried.get(path) ?? null,
       settle: null,
+      unquiet: 0,
       listing: false,
       stale: false,
       again: null,
       againMs: FOLDER_RETRY_MS,
+      identity: undefined,
+      check: null,
     };
     try {
       folder.close = this.deps.watchFolder(
@@ -151,8 +174,31 @@ export class TriggerWatch {
       return;
     }
     this.folders.set(path, folder);
+    this.carried.delete(path);
     // The first look, at what is there, takes its place in the queue of looks: a change that is heard meanwhile is looked at after it.
     void this.compare(path, folder);
+    void this.checkFolder(path, folder);
+  }
+
+  /** A folder that was renamed or moved goes on being watched where it went: every so often the one at its path is asked about, and one that took its place is watched instead. */
+  private async checkFolder(path: string, folder: Folder): Promise<void> {
+    if (this.deps.folderAt === undefined) return;
+    // While it cannot be told, the watch goes on as it is.
+    const at = await this.deps.folderAt(path).catch(() => undefined);
+    if (this.folders.get(path) !== folder) return;
+    if (at !== undefined) {
+      if (folder.identity !== undefined && at !== folder.identity) {
+        if (folder.known !== null) this.carried.set(path, folder.known);
+        this.closeFolder(path, folder);
+        this.watchMissing();
+        return;
+      }
+      folder.identity = at;
+    }
+    folder.check = this.deps.setTimer(() => {
+      folder.check = null;
+      void this.checkFolder(path, folder);
+    }, FOLDER_CHECK_MS);
   }
 
   /** While a wanted folder is not watched, it is tried again after a while; once all are, nothing waits. */
@@ -185,12 +231,20 @@ export class TriggerWatch {
     this.folders.delete(path);
     if (folder.settle !== null) this.deps.clearTimer(folder.settle);
     if (folder.again !== null) this.deps.clearTimer(folder.again);
+    if (folder.check !== null) this.deps.clearTimer(folder.check);
     folder.close();
   }
 
   private changed(path: string, folder: Folder): void {
     if (this.folders.get(path) !== folder) return;
-    if (folder.settle !== null) this.deps.clearTimer(folder.settle);
+    const now = this.deps.now();
+    if (folder.settle !== null) {
+      // A folder that does not stay quiet is looked at all the same: a wait that has lasted long is not begun again.
+      if (Math.abs(now - folder.unquiet) >= FOLDER_SETTLE_MOST_MS - FOLDER_SETTLE_MS) return;
+      this.deps.clearTimer(folder.settle);
+    } else {
+      folder.unquiet = now;
+    }
     folder.settle = this.deps.setTimer(() => {
       folder.settle = null;
       void this.compare(path, folder);
@@ -218,24 +272,22 @@ export class TriggerWatch {
     const listed = await this.listOf(path);
     if (this.folders.get(path) !== folder) return;
     if (listed === null) {
-      // A look again that could not list the folder is made again.
-      if (folder.again === null && folder.againMs > FOLDER_RETRY_MS) {
-        this.lookAgain(path, folder, true);
-      }
+      // The folder is listed again, so that what was heard of it, or the first look, is not lost.
+      if (folder.again === null) this.lookAgain(path, folder, true);
       return;
     }
     const before = folder.known;
     // What cannot be asked about now stays as it was: there if it was there, and not if it was not.
     const kept = listed.unsure.filter((name) => before === null || before.has(name));
     folder.known = new Set([...listed.files, ...kept]);
-    // Without a first look, what was there before cannot be told from what is new.
-    if (before === null) return;
     // A new name that cannot be asked about yet is looked at again: when it can be, the folder need not change.
     this.lookAgain(
       path,
       folder,
-      listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
+      before !== null && listed.unsure.some((name) => !before.has(name) && !UNFINISHED.test(name)),
     );
+    // Without a first look, what was there before cannot be told from what is new.
+    if (before === null) return;
     if (!listed.files.some((name) => !before.has(name) && !UNFINISHED.test(name))) return;
     this.tell((trigger) => trigger.kind === 'folder' && trigger.folder === path);
   }
@@ -328,7 +380,10 @@ export class TriggerWatch {
     const now = this.deps.now();
     for (const [id, trigger] of this.triggers) {
       const last = this.told.get(id);
-      if (!matches(trigger) || (last !== undefined && now - last < TRIGGER_QUIET_MS)) continue;
+      // Either way from the last time: a clock that was set back far does not make the quiet time longer.
+      if (!matches(trigger) || (last !== undefined && Math.abs(now - last) < TRIGGER_QUIET_MS)) {
+        continue;
+      }
       this.told.set(id, now);
       this.deps.happened(id);
     }

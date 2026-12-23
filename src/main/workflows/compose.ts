@@ -229,7 +229,14 @@ export function createWorkflows(deps: WorkflowsDeps): Workflows {
         return ticket === null
           ? null
           : (run) => {
-              void history.finish(ticket, run);
+              void history.finish(ticket, run).then(({ outcome }) => {
+                // A run that could not be written is lost, so it is said: a word of a closed list, and no more.
+                if (['invalid', 'unreadable', 'failed', 'unknown'].includes(outcome)) {
+                  deps.logger.warn('A run of a workflow could not be put in the history', {
+                    outcome,
+                  });
+                }
+              });
             };
       },
     },

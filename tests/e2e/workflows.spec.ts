@@ -11,7 +11,9 @@ import { createServer } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { setTimeout as sleep } from 'node:timers/promises';
 import type { ElectronApplication } from '@playwright/test';
+import { startThrowawayWindow, type ThrowawayWindow } from '../windows/support/throwawayWindow';
 import { expect, launchApp, openAssistant, pageFor, test, type Launched } from './fixtures';
 import { startModel } from './model';
 
@@ -487,6 +489,71 @@ test.describe('workflows', () => {
     } finally {
       notepad?.kill();
       await launched.close();
+    }
+  });
+
+  test('a recording of a program that is opened is kept on a yes in the window of its steps (LE-01)', async () => {
+    test.skip(process.platform !== 'win32', 'the windows of programs are told only on Windows');
+    const launched = await launchApp({ settings: SETTINGS });
+    let notepad: ReturnType<typeof spawn> | null = null;
+    try {
+      await answerWindows(launched.app);
+      const page = await openWorkflows(launched.app);
+      await page.getByRole('button', { name: 'Record what you do…' }).click();
+      await expect(page.getByText(/^Recording what you do\./)).toBeVisible();
+      notepad = spawn('notepad.exe');
+      await expect(page.getByText(/1 program noticed so far\./)).toBeVisible({ timeout: 30_000 });
+      await page.getByRole('button', { name: 'Stop and review…' }).click();
+      const kept = page.getByRole('button', { name: /^Run: / });
+      const unfound = page.getByText(/^No installed app was found/);
+      await expect(kept.or(unfound)).toBeVisible({ timeout: 60_000 });
+      test.skip(await unfound.isVisible(), 'no installed app of this PC starts notepad.exe');
+      const asked = await launched.app.evaluate(
+        () => (globalThis as unknown as { __asked: string[] }).__asked,
+      );
+      expect(asked.at(-1)).toMatch(/^Save what you did as a workflow\?[\s\S]*Notepad/);
+    } finally {
+      notepad?.kill();
+      await launched.close();
+    }
+  });
+
+  test('a window of the program of a trigger brings the notice of its workflow, and a click on it runs it (LE-08)', async () => {
+    test.skip(process.platform !== 'win32', 'the windows of programs are told only on Windows');
+    test.setTimeout(240_000);
+    const userData = keptAlready();
+    writeFileSync(
+      join(userData, 'workflow-triggers.json'),
+      JSON.stringify({
+        version: 1,
+        triggers: { 'wf-000001': { kind: 'program', program: 'powershell.exe' } },
+      }),
+    );
+    const launched = await launchApp({ userData });
+    let window: ThrowawayWindow | null = null;
+    try {
+      await answerWindows(launched.app);
+      await takeNotices(launched.app);
+      // What the first look at the windows finds is no news: a window is opened again, and again, until one that opened after it brings the notice.
+      await expect
+        .poll(
+          async () => {
+            await window?.stop();
+            window = await startThrowawayWindow();
+            await sleep(8_000);
+            return noticesTaken(launched.app);
+          },
+          { timeout: 180_000, intervals: [1_000] },
+        )
+        .toBeGreaterThan(0);
+      expect(notes(launched)).toBe('');
+      await clickNotice(launched.app);
+      await allowStep(launched.app);
+      await expect.poll(() => notes(launched)).toContain('Maya');
+    } finally {
+      await (window as ThrowawayWindow | null)?.stop();
+      await launched.close();
+      rmSync(userData, { recursive: true, force: true });
     }
   });
 });
