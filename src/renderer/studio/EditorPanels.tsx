@@ -4,7 +4,8 @@ import { ASPECT_PRESETS, type AspectPreset } from './edit/crop';
 import {
   canRedoEdit,
   canUndoEdit,
-  hasChanges,
+  currentEdit,
+  isUnedited,
   STROKE_WIDTHS,
   SWATCHES,
   type EditorAction,
@@ -236,7 +237,7 @@ export function EditorFooter({
         label="Reset"
         size="md"
         tipSide="top"
-        disabled={!hasChanges(state)}
+        disabled={isUnedited(currentEdit(state))}
         testId="editor-reset"
         onClick={() => dispatch({ type: 'reset' })}
       />

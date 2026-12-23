@@ -904,6 +904,32 @@ with Beekeeper.
    cannot tell. Write down how many steps were right.
 4. At a step press Esc twice: the task stops and the box goes away.
 
+## Capture Studio: scroll capture and the edges of the preview
+
+The end-to-end check (`tests/e2e/scroll-capture.spec.ts`) scrolls Edge (a page with a sticky header and a fixed footer) and
+the classic Notepad on a Windows runner and reads the long picture back. These checks are for what a runner does not have:
+the owner's own programs, scaling and screens.
+
+### SC-01: Scroll capture
+
+1. Open a long web page with a header that stays at the top (a news article, a GitHub file). Press `Alt+Shift+S`, then the
+   **Scroll capture** button (the page with an arrow down). The page scrolls by itself, a small "Esc" mark sits at the
+   bottom of the screen, and at the end the long picture opens: every line is there once, the header once at the top, no
+   mark of Beekeeper is in it, and it is saved and copied as your settings say.
+2. Do the same in Notepad or WordPad, File Explorer (a long folder in Details view), Word or a PDF reader, and the Windows
+   Settings app; at 100, 150 and 200 percent scaling. Note any program where it stops early, repeats or skips lines.
+3. Start it again and press Esc halfway, then again and move the mouse across the screen: each stops at once and keeps
+   what it had. Press the screenshot key while it scrolls: the same.
+4. Try it on a program that is never touched (a password manager, a terminal): it says "Not allowed here" and nothing
+   scrolls. On a window that cannot scroll it says "Nothing to scroll" and the screenshot comes back.
+
+### SC-02: The edges of the preview
+
+1. Take a screenshot and drag an edge of the preview inwards: the rest is dimmed and the picture that Copy and Save give is
+   the bright part. Drag the edge out again, up to the whole screen: it is the whole screenshot again.
+2. Crop it, open **Edit**, choose the crop tool: the crop can be made wider there too, and **Reset** gives the whole screen
+   back.
+
 ## The assistant bar: cards and the keyboard
 
 These checks are about how the bar looks and is read on Windows, with the fonts and the scaling of that PC. Do them in the
