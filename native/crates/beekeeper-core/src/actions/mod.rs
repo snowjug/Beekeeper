@@ -487,6 +487,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "volume" => system::volume(slots, run),
         "brightness" => system::brightness(slots, run),
         "lock" => system::lock(run),
+        "dark-mode" => system::dark_mode(slots, run),
         "dictate" => system::dictate(run),
         "repeat" => answers::repeat(run),
         "copy-that" => answers::copy_that(run),

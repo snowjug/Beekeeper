@@ -235,6 +235,10 @@ impl Platform for SystemPlatform {
         os::lock()
     }
 
+    fn set_dark_mode(&self, dark: Option<bool>) -> Result<bool, SystemError> {
+        os::set_dark_mode(self, dark)
+    }
+
     fn open_windows(&self) -> Result<Vec<RunningProcess>, SystemError> {
         os::open_windows(self)
     }

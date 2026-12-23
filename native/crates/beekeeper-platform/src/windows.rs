@@ -729,6 +729,26 @@ fn level(data: &Value) -> Option<u8> {
         .map(|percent| percent.round().clamp(0.0, 100.0) as u8)
 }
 
+pub(crate) fn set_dark_mode(
+    platform: &SystemPlatform,
+    dark: Option<bool>,
+) -> Result<bool, SystemError> {
+    let mode = match dark {
+        Some(true) => "dark",
+        Some(false) => "light",
+        None => "toggle",
+    };
+    let data = helper(&platform.data_dir, "theme", &["-Mode", mode])?;
+    match data["mode"].as_str() {
+        Some("dark") => Ok(true),
+        Some("light") => Ok(false),
+        _ => Err(SystemError::new(
+            ErrorKind::Failed,
+            "The theme helper returned an unexpected reply.",
+        )),
+    }
+}
+
 pub(crate) fn brightness(platform: &SystemPlatform) -> Result<Option<u8>, SystemError> {
     match helper(&platform.data_dir, "brightness", &["-Action", "get"]) {
         Ok(data) => Ok(level(&data)),
