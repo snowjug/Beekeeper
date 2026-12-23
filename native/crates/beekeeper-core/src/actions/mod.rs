@@ -24,7 +24,7 @@ pub use confirm::{Confirmations, Pending, confirm};
 pub use notes::{Note, NoteBook};
 pub use platform::{
     Battery, ErrorKind, FetchError, MediaAction, MediaOutcome, Picture, Platform, SystemError,
-    Volume,
+    SystemInfo, Volume,
 };
 pub use stops::{Stops, Ticket};
 pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
@@ -469,6 +469,7 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
     match intent.id {
         "datetime" => info::datetime(slots, run),
         "battery" => info::battery(slots, run),
+        "system-info" => info::system_info(slots, run),
         "calculate" => calc::calculate(slots, run),
         "convert" => calc::convert(slots, run),
         "weather" => weather::weather(slots, run),
