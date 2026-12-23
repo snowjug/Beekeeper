@@ -140,6 +140,8 @@ pub fn warm_up() {
         "take a note buy milk",
         "weather in london",
         "tell me something",
+        "what is 2 plus 2",
+        "convert 5 km to miles",
     ] {
         parse(text, &context);
     }
