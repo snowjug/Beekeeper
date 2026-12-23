@@ -320,7 +320,7 @@ export function registerCoreHandlers(router: IpcRouter, ctx: AppContext): void {
     return modelState();
   });
   router.handle('voice:micActive', ({ active }) => {
-    ctx.trayState.setMicActive(active);
+    ctx.trayState.setMicActive(active, 'window');
   });
   router.handle('voice:wakeDetected', ({ phrase }) => {
     // Which phrase was heard: a wake that was heard for a phrase that has been changed since does not open the bar.
