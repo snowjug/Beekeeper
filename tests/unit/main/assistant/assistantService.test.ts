@@ -2164,6 +2164,8 @@ describe('a request for the Queen', () => {
     'read the files from documents/photos',
     'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price on the D: drive?',
     'why does this fail: Traceback (most recent call last): File "C:\\Users\\me\\a.py", line 3, in <module>\n    print(x)\nNameError: x\nwhat is the price on the D: drive?',
+    // c-sec 122235 F1: a loop's words in a question are no code.
+    'why does this fail: C:\\work\\x.ts(12,5): error TS2345: bad. what is the acquisition-917 price for acme in D:',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

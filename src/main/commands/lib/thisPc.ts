@@ -514,13 +514,15 @@ const MESSAGES = new RegExp(
 /** Words in a message that ask to do something with a file after all ("… read it", "show me that"): not a failure ("cannot read …"), a call ("open(…)") or a member ("res.send"). */
 const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
+/** A loop or a condition of Python on a frame's source line ("for x in d:"), whose "d:" is no drive. */
+const CODE_LINE = String.raw`(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:`;
 /**
- * Where a message names paths of its own beside its records: a traceback's later frames (and a quoted argument of the call on a frame's line), PowerShell's source line and its error's
- * target, and MSBuild's project.
+ * Where a message names paths of its own beside its records: a traceback's later frames (and a quoted argument of the call on a frame's line, or its loop), PowerShell's source line and its
+ * error's target, and MSBuild's project.
  */
 const OWN_LINES = new RegExp(
   [
-    String.raw`\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*)?)?`,
+    String.raw`\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:${CODE_LINE}|(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*))?)?`,
     // TypeScript's type of a module, by its path.
     String.raw`\bimport\(\s*"[^"]*"\s*\)`,
     String.raw`\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)`,
@@ -532,9 +534,6 @@ const OWN_LINES = new RegExp(
 /** Words beside a program's message that name something of theirs: "my …", or a folder or a drive by a place ("in the downloads", "on d:"). */
 const THEIRS_BESIDE =
   /\b(?:my|our)\b|\b(?:in|on|from|inside|within|under|through|across)\s+(?:(?:the|this|that|your)\s+)?(?:[\w-]+\s+){0,2}(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive|folder|drive)\b|\b(?:in|on|from)\s+[a-z]:(?![\\/\w])|\bdrive\s+[b-z]\b/;
-/** A loop or a condition of code ("for x in d:"), whose "d:" is no drive. */
-const CODE_IN =
-  /\b(?:for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\w*)*|(?:if|elif|while)\s+[\w.[\]]+(?:\s+not)?)\s+in\s+[a-z_]\w*\s*:/g;
 
 /** Failing to get at a file, and where in one's work it happens ("why can't I read this file", "failed to open it", "in my script"). */
 const FAILING =
@@ -586,13 +585,12 @@ const withoutOwn = (text: string, records: RegExp): string =>
 function saysMoreThanOutput(message: string): boolean {
   const beside = withoutOwn(withoutOwn(message, OWN_LINES), DIAGNOSTIC_SPANS);
   const unquoted = beside.replace(QUOTED_IN_MESSAGE, ' ');
-  const said = unquoted.replace(CODE_IN, ' ');
   return (
     MY_PATHS.test(beside) ||
     ASKS_IN_MESSAGE.test(unquoted) ||
-    THEIRS_BESIDE.test(said) ||
+    THEIRS_BESIDE.test(unquoted) ||
     // A folder or a drive of theirs as the gate knows one ("on the d: drive").
-    MY_PLACE.test(said) ||
+    MY_PLACE.test(unquoted) ||
     MY_THING.test(unquoted) ||
     // What is quoted is said too, a path aside: 'summary of "the downloads folder"'.
     [...message.matchAll(QUOTED_IN_MESSAGE)].some(
