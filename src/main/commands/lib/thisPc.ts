@@ -350,6 +350,8 @@ const AFTER_WEB =
 /** A word that speaks of what was named before: "read their contents", "sort them", "open the files". */
 const REFERS_BACK =
   /\b(?:them|their|theirs|those|these|its|contents?|(?:read|open|check|search|scan|review|analy[sz]e|compare|summari[sz]e|explain|translate|copy|send|e-?mail|share|attach|upload|post|print|show)\s+(?:it|that|this|one)|the\s+(?:files?|documents?|docs?|pdfs?|photos?|pictures?|notes?|folders?|downloads?))\b/;
+/** A thing of the user's, however it is used: what is asked after a web search names them too ("… share my notes"). */
+const MY_THING = new RegExp(String.raw`\b${MY_OBJECT}\b`);
 
 /**
  * The parts of a clause, as they are read for what they ask of the user's things: their words (a place is read as written, with the colon of "d:"), the same as a request of its own, and whether
@@ -369,12 +371,16 @@ function partsAsked(clause: string) {
 
 /**
  * Whether a part names a place of the user's own, or what is in their things (or speaks of what an earlier part named), and is no help with them: what it asks about is theirs ("the plan in my
- * documents", "compare my notes on …", "… then read their contents"). A web search takes its own words only; a search of this PC after it ("… as well as search my pc for …") is theirs too.
+ * documents", "compare my notes on …", "… then read their contents"). A web search takes its own words only; after it, a thing of theirs that is named ("… share my notes") and a search of this
+ * PC ("… as well as search my pc for …") are theirs too.
  */
 function asksAboutMine(plain: string): boolean {
   let named = false;
   for (const { words, said, theWebs, afterWeb } of plain.split(NEXT_CLAUSE).flatMap(partsAsked)) {
-    const names = MY_PLACE.test(words) || MY_CONTENT.test(words) || (afterWeb && asksThisPc(said));
+    const names =
+      MY_PLACE.test(words) ||
+      MY_CONTENT.test(words) ||
+      (afterWeb && (MY_THING.test(words) || asksThisPc(said)));
     const asks = names || (named && REFERS_BACK.test(said));
     if (asks && !theWebs && !WEB_FIRST.test(said) && !isHelp(said)) return true;
     named ||= names;
