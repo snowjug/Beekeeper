@@ -26,7 +26,7 @@ export interface StudioFeature {
   capture(source: StudioSource): Promise<void>;
   /** Opens Capture Studio for a screenshot that was already saved to disk. */
   openFile(
-    shot: { path: string; width: number; height: number },
+    shot: { path: string; width: number; height: number; display?: number },
     source?: StudioSource,
   ): Promise<void>;
   /** Opens a PNG that is already in memory (a Circle to Search selection). */

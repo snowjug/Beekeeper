@@ -2,7 +2,8 @@
  * What the user sees when Beekeeper is triggered, as real pixels of the Windows screen: the glow and the
  * bar, at several scales and in both themes. The pictures go to ci-out/shots/ for a person to look at;
  * what can be checked in them is checked here: the glow is one soft light with no hard edge, and no box
- * is drawn round the bar.
+ * is drawn round the bar. Named to run first: the pictures are wanted even from a run that is cut off at
+ * the time limit.
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';

@@ -1494,6 +1494,15 @@ describe('putting a window in a state', () => {
     expect(outcome).toMatchObject({ ok: true, standing: { state: 'normal' } });
   });
 
+  it('brings a minimized window back as it was, maximized, with one restore (unminimize)', async () => {
+    const { desktop, placer } = scene({
+      window: { show: SW_SHOWMINIMIZED, flags: WPF_RESTORETOMAXIMIZED },
+    });
+    const outcome = await placer.place(KEY, { state: 'unminimize' }, signal);
+    expect(desktop.shows).toEqual([SW_RESTORE]);
+    expect(outcome).toMatchObject({ ok: true, standing: { state: 'maximized' } });
+  });
+
   it('asks a window that is normal to restore all the same, and has it at once', async () => {
     const { desktop, placer } = scene();
     expect(await placer.place(KEY, { state: 'restore' }, signal)).toMatchObject({
