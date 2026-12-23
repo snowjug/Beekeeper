@@ -1,3 +1,4 @@
+import { Icon } from '@renderer/components/Icon';
 import { useController, useStudio, useViewport } from './context';
 import { EditorStage } from './EditorStage';
 import { FrameShell } from './FrameShell';
@@ -10,6 +11,8 @@ import { TopBar } from './TopBar';
 /** Room for the pills above the picture and the toolbar below it (CSS pixels). */
 const RESERVE_TOP = 76;
 const RESERVE_BOTTOM = 104;
+/** The note of a scroll capture above the pills, with the gap below it. */
+const NOTE_ROOM = 52;
 
 /** The picture in its glowing frame with the pills above and the toolbar below; the editor takes over while editing. */
 export function Stage() {
@@ -21,6 +24,7 @@ export function Stage() {
   const mode = useStudio((state) => state.mode);
   const redaction = useStudio((state) => state.redaction.status);
   const sheetOpen = useStudio((state) => state.sheet.open);
+  const note = useStudio((state) => state.note);
   const viewport = useViewport();
   if (!session || !imageUrl || !imageSize || !originalSize) return null;
 
@@ -30,7 +34,7 @@ export function Stage() {
   }
 
   const layout = {
-    reserveTop: RESERVE_TOP,
+    reserveTop: RESERVE_TOP + (note ? NOTE_ROOM : 0),
     reserveBottom: RESERVE_BOTTOM,
     scaleFactor: session.scaleFactor,
   };
@@ -51,6 +55,15 @@ export function Stage() {
       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-5 px-6"
       data-testid="studio-stage"
     >
+      {note ? (
+        <p
+          className="bk-glass pointer-events-auto flex items-center gap-2 rounded-full px-3 py-1.5 text-[13px] font-semibold text-fg"
+          data-testid="studio-note"
+        >
+          <Icon name="info" size={16} />
+          {note}
+        </p>
+      ) : null}
       <div className="pointer-events-auto" style={{ width }}>
         {reviewing ? <RedactionBar /> : <TopBar />}
       </div>
