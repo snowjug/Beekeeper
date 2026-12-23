@@ -140,6 +140,14 @@ describe('close-app run', () => {
     );
     expect(closeApp).toHaveBeenCalledTimes(3);
     expect(closeApp).toHaveBeenLastCalledWith('settings app', { signal: harness.ctx.signal });
+    for (const name of ['dashboard app', 'preferences app']) {
+      await runCommand(
+        closeAppCommand,
+        slotsOf(closeAppCommand, `close the ${name}`) ?? { query: '' },
+        harness,
+      );
+      expect(closeApp).toHaveBeenLastCalledWith(name, { signal: harness.ctx.signal });
+    }
 
     harness.ui.closeSettings.mockReturnValue(false);
     await runCommand(closeAppCommand, { query: 'settings' }, harness);
