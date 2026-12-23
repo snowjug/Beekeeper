@@ -581,8 +581,12 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     // Read-only mode may have been switched on while the windows were looked for.
     if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
     const { window, minimized } = picked;
-    // Marked, so that a new window that is given its handle while it is restored is not taken for it. One that takes no mark (run as administrator) is gone to all the same: that closes nothing.
+    // Marked, so that a new window that is given its handle meanwhile is not taken for it. One that takes no mark (run as administrator) is known by its title, and is still gone to, as that closes nothing.
     const key = deps.placer.mark({ id: window.id, pid: window.pid });
+    const { title } = window;
+    const stillPicked = (): boolean =>
+      deps.placer.isThere(key) &&
+      (key.mark !== undefined || deps.placer.titleOf(key)?.title === title);
     try {
       if (minimized) {
         // Read-only mode is asked of the placer too, right before it changes the window.
@@ -590,14 +594,14 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
           key,
           { state: 'unminimize' },
           signal,
-          () => !policyNow().readOnly,
+          () => !policyNow().readOnly && stillPicked(),
         );
         if (signal.aborted) return { ok: false, reason: 'stopped' };
         if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
         if (!restored.ok) return { ok: false, reason: 'refused' };
       }
-      if (!deps.placer.isThere(key)) return { ok: false, reason: 'gone-window' };
-      const front = (await deps.probe.activate?.(window, signal)) ?? false;
+      if (!stillPicked()) return { ok: false, reason: 'gone-window' };
+      const front = (await deps.probe.activate?.(window, signal, stillPicked)) ?? false;
       return front
         ? { ok: true, app: programName(window.app ?? name) }
         : { ok: false, reason: 'refused' };

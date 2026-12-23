@@ -303,10 +303,7 @@ export interface DurationMatch {
   end: number;
 }
 
-/** Words that may stand between two parts of one length, as it is said. */
-const BETWEEN_PARTS: ReadonlySet<string> = new Set(['and', 'uh', 'um', 'er', 'erm', 'hmm']);
-
-/** A unit that was heard a letter or two off ("minuses", "secants"): the number before it began a length that was not understood. */
+/** A unit that was heard a letter or two off ("minuses", "secants"). */
 function nearUnit(word: string): boolean {
   if (word.length < 4 || unitMs(word) !== null) return false;
   return FUZZY_UNITS.some(([name]) => {
@@ -317,25 +314,14 @@ function nearUnit(word: string): boolean {
 }
 
 /**
- * Whether a length of time starts in the middle of one that was not understood ("5 minuses 30 seconds", "5 minuses uh and 30
- * seconds"): a number with a unit that was heard off stands just before it.
+ * Whether words that were heard hold a length that was not understood: a number with a unit that was heard off ("5 minuses").
+ * No length and no time of such words is taken, as any part of them may be wrong: it is asked for instead.
  */
-function cutShort(words: readonly string[], index: number): boolean {
-  let at = index - 1;
-  while (BETWEEN_PARTS.has(wordAt(words, at))) at -= 1;
-  return nearUnit(wordAt(words, at)) && numberAt(words, at - 1) !== null;
-}
-
-/**
- * Whether the length goes on in words that were heard off ("5 minutes and 30 minuses"), so that it is asked for rather than
- * started short: a bare number that was read as the next unit has such a unit after it, or a number with one follows.
- */
-function goesOn(words: readonly string[], end: number): boolean {
-  if (numberAt(words, end - 1) !== null && nearUnit(wordAt(words, end))) return true;
-  let at = end;
-  while (BETWEEN_PARTS.has(wordAt(words, at))) at += 1;
-  const number = numberAt(words, at);
-  return number !== null && nearUnit(wordAt(words, number.end));
+function halfHeard(words: readonly string[]): boolean {
+  return (
+    readsExactly() &&
+    words.some((word, index) => nearUnit(word) && numberAt(words, index - 1) !== null)
+  );
 }
 
 /**
@@ -345,14 +331,13 @@ function goesOn(words: readonly string[], end: number): boolean {
 export function findDuration(tokens: readonly string[], from = 0): DurationMatch | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
+  if (halfHeard(words)) return null;
   for (let index = 0; index < pieces.length; index += 1) {
     const piece = pieces[index];
     if (piece === undefined || piece.first < from) continue;
     const hit = scanDuration(words, index);
     const lastPiece = hit === null ? undefined : pieces[hit.end - 1];
     if (hit !== null && lastPiece !== undefined) {
-      // Heard, a part of a length is not all of it: it is asked for rather than started short.
-      if (readsExactly() && (cutShort(words, index) || goesOn(words, hit.end))) return null;
       return { ms: hit.ms, start: piece.first, end: lastPiece.last + 1 };
     }
   }
@@ -763,6 +748,7 @@ function locateClock(
 ): LocatedClock | null {
   const pieces = toPieces(tokens);
   const words = pieces.map((piece) => piece.word);
+  if (halfHeard(words)) return null;
   const found = locateCore(words, whole ? CLOCK_PREPOSITIONS : BARE_PREPOSITIONS, whole);
   if (found === null) return null;
 

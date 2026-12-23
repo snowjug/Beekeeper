@@ -618,6 +618,20 @@ describe('words that were heard', () => {
     expect(engine.parse('Thank you.', parseContext())).toBeNull();
   });
 
+  it.each([
+    'set a timer for 5 minuses plus 30 seconds',
+    'set a timer for 5 hours and 30 minuses',
+    'set an alarm for 5 minuses and 30 seconds',
+    'set an alarm in 5 minutes and 30 minuses',
+    'set an alarm for 5 minuses',
+    'remind me in 5 minuses to call mom',
+  ])('%j, heard, sets no time on a guess', (text) => {
+    const slots = engine.parse(text, { ...parseContext(), heard: true })?.slots as
+      { durationMs?: number | null; at?: number } | undefined;
+    expect(slots?.at).toBeUndefined();
+    expect(slots?.durationMs ?? null).toBeNull();
+  });
+
   it('asks how long for a heard unit that is a letter off, and keeps the timers and alarms that are said without "set"', () => {
     const heard = (text: string): unknown =>
       engine.parse(text, { ...parseContext(), heard: true })?.slots;
