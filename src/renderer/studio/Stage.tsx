@@ -10,6 +10,8 @@ import { TopBar } from './TopBar';
 /** Room for the pills above the picture and the toolbar below it (CSS pixels). */
 const RESERVE_TOP = 76;
 const RESERVE_BOTTOM = 104;
+/** The scroll bar of a long picture (see styles/index.css): the picture keeps its width beside it. */
+const SCROLLBAR = 10;
 
 /** The picture in its glowing frame with the pills above and the toolbar below; the editor takes over while editing. */
 export function Stage() {
@@ -40,6 +42,7 @@ export function Stage() {
   const fit = tall
     ? fitTall(imageSize, viewport, layout)
     : fitImage(resizable ? originalSize : imageSize, viewport, layout);
+  const width = tall ? fit.width + SCROLLBAR : fit.width;
   const reviewing = redaction !== 'idle';
 
   // The empty area stays click-through to the dimmed backdrop, which closes the preview.
@@ -48,16 +51,18 @@ export function Stage() {
       className="pointer-events-none absolute inset-0 flex flex-col items-center justify-center gap-5 px-6"
       data-testid="studio-stage"
     >
-      <div className="pointer-events-auto" style={{ width: fit.width }}>
+      <div className="pointer-events-auto" style={{ width }}>
         {reviewing ? <RedactionBar /> : <TopBar />}
       </div>
       <div className="pointer-events-auto">
         {resizable ? (
           <Preview fit={fit} size={originalSize} glow={session.glowFrame} resizable={!reviewing} />
         ) : (
-          <FrameShell width={fit.width} height={fit.height} glow={session.glowFrame}>
+          <FrameShell width={width} height={fit.height} glow={session.glowFrame}>
             <div
-              className={tall ? 'h-full w-full overflow-y-auto' : 'h-full w-full'}
+              className={
+                tall ? 'h-full w-full overflow-x-hidden overflow-y-scroll' : 'h-full w-full'
+              }
               data-testid={tall ? 'studio-tall' : undefined}
             >
               <div className="relative" style={tall ? { width: fit.width } : { height: '100%' }}>
