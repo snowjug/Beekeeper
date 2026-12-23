@@ -1,8 +1,9 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { NotesCard, StatusCard } from '@shared/cards';
+import type { ConfirmCard, NotesCard, StatusCard } from '@shared/cards';
 import { StoreLockedError } from '@shared/storeLocked';
 import { notesCommand } from '@main/commands/productivity/notes';
 import { normalizeInput, readExactly } from '@main/commands/text';
+import { createConfirmationService } from '@main/services/confirmation';
 import { MAX_NOTE_LENGTH } from '@main/services/notes';
 import { NOW, createHarness, execute, turnAfter, type Harness } from './fakes';
 
@@ -233,18 +234,44 @@ describe('deleting notes', () => {
     expect(h.notes.list().notes.map((note) => note.text)).toEqual(['call the dentist', 'buy milk']);
   });
 
-  it('asks before it deletes when it was said aloud, and its button deletes the same note', async () => {
+  it('asks before it deletes when it was said aloud, and its button deletes that note only, once', async () => {
     const h = createHarness();
+    const confirmations = createConfirmationService(h.clock);
+    h.services.confirm = confirmations;
     seed(h, 'buy milk', 'call the dentist');
     const result = await readExactly(true, () => execute(h, notesCommand, 'delete my last note'));
     expect(h.notes.list().total).toBe(2);
-    expect(statusOf(result.cards[0])).toMatchObject({
+    expect(result.cards[0]).toMatchObject({
+      kind: 'confirm',
+      action: 'note-delete',
       title: 'Delete your last note?',
       detail: 'call the dentist',
-      actions: [{ type: 'command', label: 'Delete', text: 'delete last note' }],
+      confirmLabel: 'Delete',
     });
-    await execute(h, notesCommand, 'delete last note');
+    expect(result.pin).toBe(true);
+
+    const { confirmId } = result.cards[0] as ConfirmCard;
+    await expect(confirmations.confirm(confirmId)).resolves.toMatchObject({
+      status: 'executed',
+      card: { title: 'Deleted your last note' },
+    });
+    await confirmations.confirm(confirmId);
     expect(h.notes.list().notes.map((note) => note.text)).toEqual(['buy milk']);
+  });
+
+  it('deletes nothing when a newer note was saved after the question', async () => {
+    const h = createHarness();
+    const confirmations = createConfirmationService(h.clock);
+    h.services.confirm = confirmations;
+    seed(h, 'call the dentist');
+    const result = await readExactly(true, () => execute(h, notesCommand, 'delete my last note'));
+    seed(h, 'buy milk');
+    const { confirmId } = result.cards[0] as ConfirmCard;
+    await expect(confirmations.confirm(confirmId)).resolves.toMatchObject({
+      status: 'failed',
+      message: expect.stringContaining('nothing was deleted') as string,
+    });
+    expect(h.notes.list().total).toBe(2);
   });
 
   it('offers no undo for very long notes', async () => {

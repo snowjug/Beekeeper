@@ -1,7 +1,6 @@
 import type { CommandResult, SearchCard, StatusCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
-import { keepsWords } from './lib/thisPc';
-import { normalizeInput } from './text';
+import { keepsSaid } from './lib/thisPc';
 import type { RunContext } from './types';
 
 const SEARCH_URL = 'https://www.bing.com/search?q=';
@@ -36,7 +35,7 @@ const searchUrl = (query: string): string => `${SEARCH_URL}${encodeURIComponent(
  */
 export function heardFallback(query: string, ctx: RunContext, search = true): CommandResult {
   const text = query.trim().replace(/\s+/g, ' ').slice(0, MAX_QUERY_LENGTH);
-  if (text.length === 0 || keepsWords(normalizeInput(query).text)) {
+  if (text.length === 0 || keepsSaid(query)) {
     return webSearchRefusal(text, ctx);
   }
   const card: StatusCard = {
@@ -71,7 +70,7 @@ function webSearchRefusal(text: string, ctx: RunContext): CommandResult {
 export async function webSearchFallback(query: string, ctx: RunContext): Promise<CommandResult> {
   const text = query.trim().replace(/\s+/g, ' ').slice(0, MAX_QUERY_LENGTH);
   // A search of the user's own things is never the web's, whatever no command took of it.
-  if (text.length === 0 || keepsWords(normalizeInput(query).text)) {
+  if (text.length === 0 || keepsSaid(query)) {
     return webSearchRefusal(text, ctx);
   }
 

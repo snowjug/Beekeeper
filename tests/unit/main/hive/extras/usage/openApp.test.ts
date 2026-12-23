@@ -235,6 +235,20 @@ const slotsFor = (text: string, ctx: ParseContext): OpenAppSlots | null =>
 describe('open-app: a press of a button of the question is the answer to it', () => {
   const OFFERED = { query: 'code', keys: ['visual studio code', 'visual studio'] };
 
+  // c-wire 152120 F2: before the limits on a spoken name, and before Beekeeper's own settings.
+  it('takes a button however long its app is called, "settings" too', () => {
+    const offered = {
+      query: 'studio',
+      keys: ['microsoft visual studio code insiders', 'settings'],
+    };
+    for (const key of offered.keys) {
+      expect(slotsFor(`open ${key}`, after(offered))?.pick).toBe(key);
+    }
+    // Above Beekeeper's own "open settings".
+    const match = openAppCommand.match(normalizeInput('open settings'), after(offered));
+    expect(match?.score).toBeGreaterThan(0.97);
+  });
+
   it('names the words that the question was asked for, when the request is for one of the apps that were offered', () => {
     expect(slotsFor('open visual studio code', after(OFFERED))).toEqual({
       query: 'visual studio code',

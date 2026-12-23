@@ -41,6 +41,7 @@ describe('youtube matching', () => {
     'what is youtube',
     'watch tv',
     'open youtube and search for cats and email them to sam',
+    'open youtube and play despacito. save it',
   ])('does not claim "%s"', (text) => {
     expect(match(youtubeCommand, text)).toBeNull();
   });

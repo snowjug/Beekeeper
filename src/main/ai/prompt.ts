@@ -8,8 +8,7 @@
  */
 import { DEFAULT_PERSONALITY, MAX_INSTRUCTIONS, type Personality } from '@shared/ai/style';
 import type { ConversationTurn } from '@shared/cards';
-import { keepsWords } from '../commands/lib/thisPc';
-import { normalizeInput } from '../commands/text';
+import { keepsSaid } from '../commands/lib/thisPc';
 import type { ChatMessage } from './chat';
 
 export interface PromptStyle {
@@ -97,10 +96,7 @@ export const OWN_LOOKUPS: ReadonlySet<string> = new Set([
  */
 export function earlierRequests(turns: readonly ConversationTurn[]): string {
   const recent = turns
-    .filter(
-      (turn) =>
-        !OWN_LOOKUPS.has(turn.commandId ?? '') && !keepsWords(normalizeInput(turn.text).text),
-    )
+    .filter((turn) => !OWN_LOOKUPS.has(turn.commandId ?? '') && !keepsSaid(turn.text))
     .slice(-MAX_CONTEXT_TURNS)
     .map((turn) => `- ${turn.text.trim()}`)
     .filter((line) => line.length > 2);
