@@ -76,7 +76,7 @@ function joinSections(sections: readonly string[]): string {
 }
 
 /** The commands that look through the user's own files, notes and clipboard: what was asked of them is not said again to a model, however it was worded. */
-const OWN_LOOKUPS: ReadonlySet<string> = new Set([
+export const OWN_LOOKUPS: ReadonlySet<string> = new Set([
   'clipboard-history',
   'find-duplicates',
   'found-file',
