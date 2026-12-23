@@ -27,6 +27,7 @@ use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
 use crate::desk::{self, Desk};
 use crate::glow;
+use crate::studio::{self, STUDIO, Studio};
 use crate::wake::Wake;
 use crate::watch;
 
@@ -341,6 +342,9 @@ pub fn appearance(app: &AppHandle) -> Value {
 fn repaint(app: &AppHandle) {
     app.state::<Shell>().looks.fetch_add(1, Ordering::Relaxed);
     send(app, ASSISTANT, "theme:changed", appearance(app));
+    if app.get_webview_window(STUDIO).is_some() {
+        send(app, STUDIO, "theme:changed", appearance(app));
+    }
 }
 
 pub fn on_window_event(window: &Window, event: &WindowEvent) {
@@ -489,6 +493,10 @@ pub fn apply_settings(app: &AppHandle, settings: Value) {
     }
     let view = settings::view_for(ASSISTANT, &settings, |_| false);
     send(app, ASSISTANT, "settings:changed", view);
+    if app.get_webview_window(STUDIO).is_some() {
+        let view = settings::view_for(STUDIO, &settings, |_| false);
+        send(app, STUDIO, "settings:changed", view);
+    }
 }
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
@@ -502,6 +510,7 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
         .ok();
     app.manage(SystemPlatform::new(data, pictures));
     app.manage(desk);
+    app.manage(Studio::default());
     app.manage(Wake::new(electron_data()));
     create_assistant(app)?;
     if let Err(error) = glow::create(app) {
@@ -510,6 +519,9 @@ pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let windows = app.clone();
     app.state::<SystemPlatform>()
         .step_aside_for_pictures(move || step_aside(&windows));
+    let preview = app.clone();
+    app.state::<SystemPlatform>()
+        .preview_with(move |picture, path| studio::taken(&preview, picture, path));
     register_shortcut(app);
     create_tray(app)?;
     desk::run_clock(app.clone(), wake_clock);

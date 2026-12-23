@@ -10,6 +10,7 @@ use crate::ask;
 use crate::desk::Desk;
 use crate::glow;
 use crate::shell::{self, Shell};
+use crate::studio;
 
 #[tauri::command]
 pub fn bridge_ready(app: AppHandle, window: WebviewWindow) {
@@ -147,6 +148,9 @@ pub fn ipc(
             }
             shell::hide(app.app_handle(), reason);
             Value::Null
+        }
+        "studio:getSession" | "studio:ready" | "studio:activity" | "studio:close" => {
+            studio::quick(app.app_handle(), &channel, &input).unwrap_or(Value::Null)
         }
         "assistant:hidden" => {
             shell::finish_hide(app.app_handle());

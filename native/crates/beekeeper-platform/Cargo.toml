@@ -8,10 +8,13 @@ rust-version.workspace = true
 publish.workspace = true
 
 [dependencies]
-arboard = { version = "3", default-features = false }
+# "image-data": Capture Studio copies pictures.
+arboard = { version = "3", default-features = false, features = ["image-data"] }
 beekeeper-core = { path = "../beekeeper-core" }
 png = "0.18"
 serde_json.workspace = true
+# Deleting a picture moves it to the Recycle Bin or the bin of the desktop.
+trash = "5"
 # The system's TLS and certificates, with no C to compile.
 ureq = { version = "3.6", default-features = false, features = ["json", "native-tls-no-default"] }
 

@@ -11,6 +11,7 @@ use beekeeper_core::actions::{
 use beekeeper_core::apps::{AppKind, InstalledApp};
 use beekeeper_core::commands::{Context, Intent, Turn, normalize::normalize};
 use beekeeper_core::processes::RunningProcess;
+use beekeeper_core::studio::Session;
 use chrono::Utc;
 use serde_json::{Value, json};
 
@@ -134,6 +135,14 @@ impl Platform for Fake {
     fn save_picture(&self, stem: &str, _png: &[u8]) -> Result<String, SystemError> {
         self.note(format!("save {stem}"));
         Ok(format!("/pictures/{stem}.png"))
+    }
+    fn overwrite_picture(&self, path: &str, _png: &[u8]) -> Result<(), SystemError> {
+        self.note(format!("overwrite {path}"));
+        Ok(())
+    }
+    fn trash_picture(&self, path: &str) -> Result<(), SystemError> {
+        self.note(format!("trash {path}"));
+        Ok(())
     }
     fn installed_apps(&self) -> Result<Vec<InstalledApp>, SystemError> {
         self.press_esc();
@@ -429,6 +438,40 @@ fn a_screenshot_is_saved_unless_the_request_is_stopped_or_read_only_mode_comes_o
     let answer = send(&fake, &kept, "take a screenshot", &json!({}));
     assert_eq!(answer["cards"], json!([]));
     assert_eq!(*fake.log.borrow(), ["capture"]);
+}
+
+#[test]
+fn capture_studio_never_writes_over_the_picture_as_taken_and_deletes_what_it_wrote() {
+    let fake = Fake::default();
+    let png = |n: u8| [b"\x89PNG\r\n\x1a\n".as_slice(), &[n]].concat();
+    let picture = Picture {
+        png: png(0),
+        width: 1,
+        height: 1,
+    };
+    let saved = Some("/pictures/shot.png".to_string());
+    let mut session = Session::new("s".to_string(), picture, saved, NOW);
+    let as_taken = session.save(None, "Beekeeper", &fake);
+    assert_eq!(as_taken["path"], "/pictures/shot.png");
+    // An edit gets a file of its own, which later edits write over.
+    let edited = session.save(Some(&png(1)), "Beekeeper", &fake);
+    assert_eq!(edited["path"], "/pictures/Beekeeper.png");
+    assert_eq!(session.save(Some(&png(2)), "Beekeeper", &fake)["ok"], true);
+    assert_eq!(
+        session.save(Some(b"GIF89a"), "Beekeeper", &fake)["ok"],
+        false
+    );
+    assert_eq!(session.delete(&fake)["ok"], true);
+    assert_eq!(session.delete(&fake)["ok"], false);
+    assert_eq!(
+        *fake.log.borrow(),
+        [
+            "save Beekeeper",
+            "overwrite /pictures/Beekeeper.png",
+            "trash /pictures/shot.png",
+            "trash /pictures/Beekeeper.png",
+        ]
+    );
 }
 
 #[test]

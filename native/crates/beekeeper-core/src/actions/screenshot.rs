@@ -55,6 +55,7 @@ pub(super) fn screenshot(slots: &Value, run: &Run) -> Outcome {
             },
         };
     }
+    run.platform.preview_picture(&picture, &path);
     let card = run.card(
         "screenshot",
         json!({
