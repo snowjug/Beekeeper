@@ -33,7 +33,7 @@ export interface ScrollRequest {
   maxHeight: number;
 }
 
-export type ScrollEnd = 'end' | 'stopped' | 'mouse' | 'covered' | 'lost' | 'limit';
+export type ScrollEnd = 'end' | 'stopped' | 'mouse' | 'covered' | 'refused' | 'lost' | 'limit';
 
 export interface ScrollResult {
   frame: Frame;
@@ -112,7 +112,9 @@ export async function scrollAndStitch(
   };
 
   /** Turns the wheel over the window; why not, when it may not. */
-  const turn = async (notches: number): Promise<'sent' | 'stopped' | 'mouse' | 'covered'> => {
+  const turn = async (
+    notches: number,
+  ): Promise<'sent' | 'stopped' | 'mouse' | 'covered' | 'refused'> => {
     if (stopped()) return 'stopped';
     if (userActs()) return 'mouse';
     const reaches = await ports.reaches(wheelAt);
@@ -129,7 +131,7 @@ export async function scrollAndStitch(
       takenOver = true;
       return 'mouse';
     }
-    if (!ports.wheel(notches)) return 'covered';
+    if (!ports.wheel(notches)) return 'refused';
     await ports.sleep(20);
     const after = ports.cursor();
     if (after && distance(after, wheelAt) > 2) takenOver = true;

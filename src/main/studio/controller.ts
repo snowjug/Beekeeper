@@ -15,7 +15,7 @@ import type {
   StudioWindow,
   StudioWindows,
 } from './platform';
-import type { ScrollCapture, ScrollOutcome } from './scroll/service';
+import type { ScrollCapture, ScrollOutcome, ScrollTarget } from './scroll/service';
 import {
   StudioError,
   type SessionAccess,
@@ -186,7 +186,7 @@ export class StudioController implements SessionAccess {
   }
 
   /** The window that a picture of `display` shows on top: what a scroll capture of it scrolls. */
-  private async windowUnder(display: DisplayInfo): Promise<string | null> {
+  private async windowUnder(display: DisplayInfo): Promise<ScrollTarget | null> {
     try {
       return (await this.deps.scrollCapture?.under(display)) ?? null;
     } catch (error) {
@@ -392,7 +392,7 @@ export class StudioController implements SessionAccess {
     source: StudioSource,
     originalPath: string | null,
     /** The window that the picture of the screen shows on top, which can be scroll-captured. */
-    scrollTarget: string | null,
+    scrollTarget: ScrollTarget | null,
   ): SessionRecord {
     return {
       id: (this.deps.newId ?? randomUUID)(),

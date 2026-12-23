@@ -6,6 +6,7 @@ import {
   createScrollCapture,
   pickTarget,
   type ScrollCaptureDeps,
+  type ScrollTarget,
 } from '../../../../../src/main/studio/scroll/service';
 import type { Frame } from '../../../../../src/main/studio/scroll/stitch';
 import { EmergencyStop } from '../../../../../src/main/guardian/stop';
@@ -143,8 +144,10 @@ function fakePc(over: Partial<ScrollCaptureDeps> = {}, rows = 1000, perNotch = 4
   return { deps, state, calls, frames, stop, target, escape: () => pressEscape?.() };
 }
 
-const run = (deps: ScrollCaptureDeps, signal = new AbortController().signal) =>
-  createScrollCapture(deps).run(DISPLAY, signal, '1');
+/** The window of the fake PC, as it was told when the picture was taken. */
+const TARGET: ScrollTarget = { id: '1', pid: 1, app: 'notepad.exe' };
+const run = (deps: ScrollCaptureDeps, signal = new AbortController().signal, target = TARGET) =>
+  createScrollCapture(deps).run(DISPLAY, signal, target);
 
 describe('scroll capture on this PC', () => {
   it('brings the window to the front, keeps its own overlays out, and gives the whole page', async () => {
@@ -218,7 +221,7 @@ describe('scroll capture on this PC', () => {
   it('tells which window a picture shows on top', async () => {
     const pc = fakePc();
     pc.state.list = [window('9', { own: true }), pc.target];
-    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBe('1');
+    await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toEqual(TARGET);
     pc.state.list = [];
     pc.deps.windows.foreground = () => Promise.resolve(null);
     await expect(createScrollCapture(pc.deps).under(DISPLAY)).resolves.toBeNull();
@@ -229,11 +232,54 @@ describe('scroll capture on this PC', () => {
       const pc = fakePc();
       pc.state.list = [window('1', { app })];
       pc.deps.windows.foreground = () => Promise.resolve(null);
-      await expect(run(pc.deps)).resolves.toEqual({ status: 'not-allowed' });
+      await expect(run(pc.deps, undefined, { ...TARGET, app })).resolves.toEqual({
+        status: 'not-allowed',
+      });
       expect(pc.state.turns).toBe(0);
       // Nothing is hidden, marked or brought forward: only Esc was listened for meanwhile.
       expect(pc.calls).toEqual(['release Esc']);
     }
+  });
+
+  it('takes no other program for the window of the picture, also under its handle', async () => {
+    for (const other of [
+      { pid: 9 },
+      { app: 'keepass.exe' },
+      { pid: 9, app: 'chrome.exe' },
+    ] as const) {
+      const pc = fakePc();
+      pc.state.list = [window('1', other)];
+      await expect(run(pc.deps)).resolves.toEqual({ status: 'nothing' });
+      expect(pc.calls).toEqual(['release Esc']);
+    }
+  });
+
+  it('sees a key pressed and let go between two pictures, also where Esc belongs to another', async () => {
+    let clock = 0;
+    let from = Infinity;
+    const pc = fakePc({
+      // Dictation has the Esc shortcut: this one hears nothing of it.
+      onEscape: () => () => undefined,
+      sleep: (ms) => {
+        if (pc.state.turns === 2 && from === Infinity) from = clock + 30;
+        clock += ms;
+        return Promise.resolve();
+      },
+    });
+    const mouse = (await pc.deps.mouse())!;
+    // Down for 40 ms; the "pressed since" bit was taken by another program.
+    mouse.pressed = () => clock > from && clock <= from + 40;
+    pc.deps.mouse = () => Promise.resolve(mouse);
+    await expect(run(pc.deps)).resolves.toMatchObject({ status: 'ok', end: 'mouse' });
+    expect(pc.state.turns).toBe(2);
+  });
+
+  it('says that it could not where Windows takes no input', async () => {
+    const pc = fakePc();
+    const mouse = (await pc.deps.mouse())!;
+    mouse.wheel = () => false;
+    pc.deps.mouse = () => Promise.resolve(mouse);
+    await expect(run(pc.deps)).resolves.toEqual({ status: 'unavailable' });
   });
 
   it('blacks out a program that is never touched where it lies under the window, while Guardian says so', async () => {
