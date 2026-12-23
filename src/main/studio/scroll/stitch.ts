@@ -443,8 +443,9 @@ function thumbReach(
     const [from, to] = after;
     if (from <= before[0] || to - from < MIN_THUMB) return false;
     const length = Math.max(to - from, before[1] - before[0]);
-    // A thumb goes down by the share of the page that the window shows; half as much again and a few rows are allowed.
-    if ((from - before[0]) * (end - top) > offset * length * 1.5 + 4 * (end - top)) return false;
+    // A thumb goes down by the share of the page that the window shows, or by less when it is held at its smallest; a
+    // tenth more and a few rows are allowed.
+    if ((from - before[0]) * (end - top) > offset * length * 1.1 + 4 * (end - top)) return false;
     // At an end of the rows looked at, only part of it shows.
     const whole = before[0] > top && to < end;
     if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) return false;
