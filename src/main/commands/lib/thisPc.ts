@@ -425,15 +425,15 @@ const DRIVE_PATH = String.raw`[a-z]:[\\/](?![\\/]*(?:windows|program files(?: \(
 /** Words that open or read what is named after them. */
 const OPENERS = String.raw`open|read|check|summari[sz]e|explain|translate|review|scan|analy[sz]e|compare|show|print|send|e-?mail|attach|upload|share|look\s+at|go\s+over|go\s+through`;
 /**
- * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), or a server's name alone after a word that opens or reads it, or
- * said first.
+ * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…",
+ * "documents\…"), or a server's name alone after a word that opens or reads it, or said first.
  */
 const MY_PATHS = new RegExp(
-  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,3}(?:${DRIVE_PATH}|[\w.$-]+\/)|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
+  String.raw`(?<![\w:\\/])(?:${UNC}|${DRIVE_PATH})|\bfile:\/{2,3}(?:${DRIVE_PATH}|[\w.$-]+\/)|%(?!(?:programfiles(?:\(x86\))?|programdata|windir|systemroot)%)[\w()]+%[\\/]|(?<![\w\\/.])(?:~[\\/]|(?:documents|downloads|desktop|pictures|videos|music|onedrive)\\(?=[^\s\\]))|(?:^|\b(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?)\\\\[\w.$-]{2,}`,
 );
 /** A path said after a word that opens or reads it: after a web search, it is asked after it, with nothing said between too ("… weather open d:\…"). */
 const OPENS_A_PATH = new RegExp(
-  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:))`,
+  String.raw`(?<!\bto)(?=\s+(?:${OPENERS})\s+(?:(?:the|my|this|that)\s+)?(?:(?:file|folder)\s+)?['"]?(?:[a-z]:[\\/]|\\\\|file:|%\w+%|~[\\/]))`,
 );
 /** A path as a program writes it: quoted, or up to a space. */
 const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
@@ -479,7 +479,8 @@ function namesAPath(text: string): boolean {
  */
 export function asksAboutContent(text: string): boolean {
   const plain = maskQuotes(text);
-  if (!namesAPath(text) && !asksAboutMine(plain)) return false;
+  // A task can open a file that it is told of, in an error message too: it asks first for any path.
+  if (!MY_PATHS.test(notTheWebs(text)) && !asksAboutMine(plain)) return false;
   return !plain
     .split(NEXT_CLAUSE)
     .flatMap((clause) => clause.split(NEXT_STEP))

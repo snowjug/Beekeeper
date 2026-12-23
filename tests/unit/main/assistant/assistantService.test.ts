@@ -1621,6 +1621,8 @@ describe('a request for the Queen', () => {
     // c-win 063425 F1, F2.
     'read "\\\\a\\share\\payroll.xlsx"',
     'check access to the path "D:\\Private\\acquisition.txt" and read it',
+    // A task could open the file that an error message names.
+    "open Notepad and write why I got ENOENT: no such file or directory, open 'D:\\Private\\acquisition.txt'",
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -2017,6 +2019,8 @@ describe('a request for the Queen', () => {
     'search the web for weather open D:\\Users\\me\\acquisition.txt',
     'search the web for weather open "D:\\Private\\acquisition.txt"',
     'what is in file:///D:/Private/acquisition.txt',
+    'read %USERPROFILE%\\Documents\\acquisition.txt',
+    'what is the total in Documents\\acquisition.xlsx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2090,6 +2094,7 @@ describe('a request for the Queen', () => {
     'why is C:\\Program Files so big',
     'why is C:\\Windows\\WinSxS so big? see https://example.com/foo/../bar',
     'why does https://example.com/a/../b load slowly',
+    'why is %windir%\\Temp so big',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
