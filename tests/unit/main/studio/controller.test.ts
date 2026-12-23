@@ -782,6 +782,8 @@ describe('scroll capture', () => {
     );
     await open(controller);
     const scrolling = controller.scrollCapture('session-1');
+    // At once, so that an emergency stop right after the request reaches it.
+    expect(run).toHaveBeenCalled();
     await vi.advanceTimersByTimeAsync(100);
     expect(windows.window?.visible).toBe(false);
     // The window that the picture shows on top, and no other.

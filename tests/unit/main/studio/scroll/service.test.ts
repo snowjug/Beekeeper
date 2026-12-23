@@ -254,6 +254,27 @@ describe('scroll capture on this PC', () => {
     expect(pc.calls).toEqual(['release Esc']);
   });
 
+  it('touches nothing when it is stopped or aborted while the windows are asked for, or before', async () => {
+    for (const early of ['stop', 'abort', 'aborted before'] as const) {
+      const pc = fakePc();
+      const abort = new AbortController();
+      let answer = (): void => undefined;
+      pc.deps.windows.visible = () =>
+        new Promise((resolve) => {
+          answer = () => resolve(pc.state.list);
+        });
+      if (early === 'aborted before') abort.abort();
+      const running = run(pc.deps, abort.signal);
+      await Promise.resolve();
+      if (early === 'stop') pc.stop.trigger('ui');
+      if (early === 'abort') abort.abort();
+      answer();
+      await expect(running).resolves.toEqual({ status: 'stopped' });
+      expect(pc.calls).toEqual(['release Esc']);
+      expect(pc.state.turns).toBe(0);
+    }
+  });
+
   it('sends nothing to Windows once it is aborted', async () => {
     const abort = new AbortController();
     const pc = fakePc();
