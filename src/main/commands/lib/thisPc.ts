@@ -535,8 +535,8 @@ const CODE_LINE = String.raw`(?:(?:(?:async\s+)?for\s+[a-z_]\w*(?:\s*,\s*[a-z_]\
 const OWN_LINES = new RegExp(
   [
     String.raw`\bfile\s+"[^"]*\.py[wxi]?",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+(?:\s+(?:${CODE_LINE}|(?:(?:[a-z_][\w.\[\]'"]*\s*=|return|with|await|if|elif|while|assert|raise|yield|not|for\s+[a-z_]\w*\s+in)\s*){0,2}(?:[a-z_][\w.]*\(\s*)+[a-z]{0,2}(?:"[^"]*"|'[^']*')(?:\s*,\s*[a-z]{0,2}(?:"[^"]*"|'[^']*'))*))?)?`,
-    // TypeScript's type of a module, by its path, quoted as the compiler writes a type ('typeof import("…")').
-    String.raw`(?<='(?:typeof\s+)?(?:[\w$.]+<(?:typeof\s+)?)*)import\(\s*"[^"]*"\s*\)`,
+    // TypeScript's type of a module, by its path, as the compiler quotes a type ("type 'typeof import("…")'").
+    String.raw`(?<=\btype\s+'(?:typeof\s+)?(?:[\w$.]+<(?:typeof\s+)?)*)import\(\s*"[^"]*"\s*\)`,
     String.raw`\+\s+(?:\$\w+\s*=\s*)?[a-z]+-[a-z]+\s+(?:-[a-z]+\s+)?(?:"[^"]*"|'[^']*'|[a-z]:[\\/][^\s"'?]*)`,
     String.raw`\bcategoryinfo\s*:\s*\w+:\s*\([a-z]:[\\/][^()]*?:\w+\)`,
     String.raw`\[[a-z]:[\\/][^\][]*?\.\w{0,4}proj\]`,
@@ -578,9 +578,16 @@ const READ_PROPERTY = /(?<=\(reading )'[^']*'(?=\))/g;
 
 /** The literals that a program quotes, as the records above pair them (Python's with its prefix). */
 const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'/g;
-/** A literal that starts with a rooted path holds the rest of it: only a further drive or server is not part of it. */
+/** A literal that starts with a rooted path is that one path, unless it goes on to another root or asks something ("c:\… what is in documents\…"). */
 const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
-const ANOTHER_ROOT = /\s(?:[a-z]:[\\/]|\\\\)/;
+/** Another root after a space or a mark: a drive, a server, a variable or a "file:" address (a doubled "\" of a path is after ":" or a letter). */
+const ANOTHER_ROOT = /(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)/;
+/** A word that asks or does something, on its own inside a literal. */
+const ASKS_WITHIN = new RegExp(
+  String.raw`\s(?:${READS}|${FILE_VERBS}|what|which|who|why|how|where|when|tell)(?=\s)`,
+);
+/** A label that a program may write before a path that it expects ("expected d:\…"). */
+const LABEL = /^(?:expected|actual|got|file|path)\s*[:=]?\s+/;
 const EACH_PATH = new RegExp(MY_PATHS, 'g');
 
 /**
@@ -589,8 +596,8 @@ const EACH_PATH = new RegExp(MY_PATHS, 'g');
  */
 const runsOn = (record: string): boolean =>
   [...record.matchAll(LITERALS)].some(([literal]) => {
-    const inside = literal.slice(literal.search(/["']/) + 1, -1);
-    if (ROOTED.test(inside)) return ANOTHER_ROOT.test(inside);
+    const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
+    if (ROOTED.test(inside)) return ANOTHER_ROOT.test(inside) || ASKS_WITHIN.test(inside);
     return [...inside.matchAll(EACH_PATH)].some(
       ({ index }) => index > 0 && !/["']/.test(inside[index - 1] ?? ''),
     );
