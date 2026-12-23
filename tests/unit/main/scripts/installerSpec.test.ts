@@ -4,7 +4,7 @@
  */
 import { beforeAll, describe, expect, it, vi } from 'vitest';
 
-const fake = vi.hoisted((): { body?: () => void; summary: Record<string, boolean> } => ({
+const fake = vi.hoisted((): { body?: () => void; summary: Record<string, unknown> } => ({
   summary: {},
 }));
 
@@ -30,6 +30,15 @@ const GOOD = {
   startShortcut: true,
   uninstallWalked: true,
   removed: true,
+  pictures: [
+    'installer-icons-before',
+    'installer-page-1',
+    'installer-page-2',
+    'installer-icons-installed',
+    'installer-desktop',
+    'uninstaller-page-1',
+  ],
+  notes: [],
 };
 
 // Kept in a variable, so that the type check of the unit tests does not take in the Playwright files.
@@ -40,7 +49,7 @@ beforeAll(async () => {
   await import(/* @vite-ignore */ spec);
 });
 
-const verify = (summary: Record<string, boolean>): void => {
+const verify = (summary: Record<string, unknown>): void => {
   fake.summary = summary;
   fake.body?.();
 };
@@ -54,5 +63,10 @@ describe('the installer spec', () => {
   it('fails when a wizard was not walked, though the silent fallback installed or removed it', () => {
     expect(() => verify({ ...GOOD, walked: false })).toThrow();
     expect(() => verify({ ...GOOD, uninstallWalked: false })).toThrow();
+  });
+
+  it('fails when a picture is missing, and says what the script noted', () => {
+    const pictures = GOOD.pictures.filter((name) => name !== 'installer-icons-installed');
+    expect(() => verify({ ...GOOD, pictures, notes: ['no icons'] })).toThrow(/no icons/);
   });
 });

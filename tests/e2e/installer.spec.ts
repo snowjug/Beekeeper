@@ -38,14 +38,22 @@ test('the installer installs Beekeeper with its shortcuts and the uninstaller re
     { encoding: 'utf8', timeout: 11 * 60_000 },
   );
   console.log(printed);
-  const summary: unknown = JSON.parse(printed.trim().split('\n').at(-1) ?? '');
-  // The silent install and removal of the script only clean the runner up: a wizard that could not be walked still fails.
-  expect(summary).toMatchObject({
+  const line = printed.trim().split('\n').at(-1) ?? '';
+  const summary: unknown = JSON.parse(line);
+  // The line is the message, so that the script's notes reach the report of the run. The silent install and removal of
+  // the script only clean the runner up: a wizard that could not be walked, or a picture that is missing, still fails.
+  expect(summary, line).toMatchObject({
     installed: true,
     walked: true,
     desktopShortcut: true,
     startShortcut: true,
     uninstallWalked: true,
     removed: true,
+    pictures: expect.arrayContaining([
+      'installer-icons-before',
+      'installer-page-1',
+      'installer-icons-installed',
+      'uninstaller-page-1',
+    ]),
   });
 });
