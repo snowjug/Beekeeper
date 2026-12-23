@@ -53,6 +53,21 @@ fn the_windows_of_a_linux_desktop() {
 }
 
 #[test]
+fn the_player_that_plays_is_commanded() {
+    let states = |spotify: &str, music: &str| {
+        let players = [
+            ("Spotify", spotify.to_string()),
+            ("Music", music.to_string()),
+        ];
+        parse::playing_player(&players)
+    };
+    assert_eq!(states("paused\n", "playing\n"), Some("Music"));
+    assert_eq!(states("playing\n", "paused\n"), Some("Spotify"));
+    assert_eq!(states("paused\n", "stopped\n"), Some("Spotify"));
+    assert_eq!(parse::playing_player(&[]), None);
+}
+
+#[test]
 fn mac_battery() {
     let draining = parse::pmset(
         "Now drawing from 'Battery Power'\n -InternalBattery-0 (id=4587619)\t87%; discharging; 4:12 remaining present: true\n",

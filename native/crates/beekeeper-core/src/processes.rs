@@ -31,8 +31,10 @@ static LISTS: LazyLock<Lists> = LazyLock::new(|| {
         .expect("generated/processes.json is written by gen/generate.mjs")
 });
 
+/// The programs of the system, which are never closed, the Finder of macOS among them.
 pub fn is_protected(name: &str) -> bool {
-    LISTS.protected.contains(&name.to_lowercase())
+    let name = name.to_lowercase();
+    name == "finder" || LISTS.protected.contains(&name)
 }
 
 pub fn may_end(name: &str) -> bool {

@@ -84,6 +84,15 @@ pub fn x_window(text: &str) -> Option<u64> {
     u64::from_str_radix(digits, 16).ok().filter(|&id| id > 0)
 }
 
+/// The media player to command, of those that run and what each says its state is: the one that plays, else the first.
+pub fn playing_player<'a>(players: &[(&'a str, String)]) -> Option<&'a str> {
+    players
+        .iter()
+        .find(|(_, state)| state.trim() == "playing")
+        .or_else(|| players.first())
+        .map(|(player, _)| *player)
+}
+
 /// `pmset -g batt`.
 pub fn pmset(out: &str) -> Battery {
     let on_ac = out.contains("'AC Power'");
