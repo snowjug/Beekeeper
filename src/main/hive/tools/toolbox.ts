@@ -12,8 +12,8 @@ export interface ToolScope {
   said?: readonly string[];
   /** The request runs a workflow that the user approved as a whole. */
   replay?: boolean;
-  /** The request is private: it began in a private session, or was told something in one. */
-  isPrivate?: boolean;
+  /** Whether the request is private now: it began in a private session, or was told something in one. A getter: it can turn private after the look. */
+  isPrivate?: () => boolean;
 }
 
 export function scopeOf(task: Pick<GuardTask, 'taskId' | 'tree'>): ToolScope {
@@ -21,7 +21,7 @@ export function scopeOf(task: Pick<GuardTask, 'taskId' | 'tree'>): ToolScope {
     taskId: task.taskId,
     said: task.tree.said,
     replay: task.tree.isReplay,
-    isPrivate: task.tree.isPrivate,
+    isPrivate: () => task.tree.isPrivate,
   };
 }
 

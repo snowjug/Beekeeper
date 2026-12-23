@@ -408,6 +408,37 @@ describe('the clipboard tools of the Queen', () => {
     },
   );
 
+  it('drops what a task asked once the session that it turned private in has ended, also when another began before it looked again (c-sec 050548 F1)', async () => {
+    const world = await pc([
+      turn('ask_user', { question: 'What should I proofread?' }, 'q1'),
+      turn('rewrite_clipboard', { action: 'proofread' }, 'c1'),
+      last,
+    ]);
+    world.queen.port.start('help me proofread');
+    await vi.waitFor(() => expect(world.queen.manager.current()?.questionId).toBeDefined());
+    const view = world.queen.manager.current();
+    world.privateSession(true);
+    world.queen.manager.answer(view?.id ?? '', view?.questionId ?? 0, 'what I copied');
+    world.privateSession(false);
+    world.privateSession(true);
+    await world.queen.manager.idle();
+    expect(world.clipboard.writes).toEqual([]);
+    expect(world.told()[1]).toContain('The private session ended');
+  });
+
+  it('drops a paste planned in public once a private session changed the request and ended while its question waited (c-cor 050648 F1, c-wire 051354 F1)', async () => {
+    const world = await pc([turn('paste_clipboard', { app: 'notepad' }, 'c1'), last]);
+    world.approvals.onAsk = () => {
+      world.privateSession(true);
+      world.queen.manager.amend(world.queen.manager.current()?.id ?? '', 'the other notepad');
+      world.privateSession(false);
+      world.privateSession(true);
+    };
+    await world.ask();
+    expect(world.pasted).toEqual([]);
+    expect(world.told()[0]).toContain('The private session ended');
+  });
+
   it('stops at once while the module of the clipboard is still loading (c-adv 034159 F2)', async () => {
     const world = await pc([turn('rewrite_clipboard', { action: 'proofread' }, 'c1'), last]);
     let looked = (): void => undefined;
