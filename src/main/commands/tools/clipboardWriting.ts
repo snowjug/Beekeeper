@@ -170,7 +170,7 @@ export const clipboardWritingCommand = defineCommand<Slots>({
               slots.word === null
                 ? 'Which language?'
                 : `I cannot translate into ${slots.word.slice(0, 40)}`,
-            detail: `I can translate into ${LANGUAGES}. Say, for example, “translate my clipboard into Hindi”.`,
+            detail: `I can translate into ${LANGUAGES}.`,
           }),
         ],
         failed: true,

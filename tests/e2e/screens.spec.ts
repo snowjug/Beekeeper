@@ -50,23 +50,96 @@ async function capture(page: Page, name: string): Promise<string[]> {
   return long;
 }
 
+/** Every switch of a feature on, so that what only shows then is read as well. */
+const EVERYTHING = {
+  ai: {
+    agentEnabled: true,
+    agentTeamEnabled: true,
+    agentReadPages: true,
+    agentPlugins: true,
+    agentDeveloper: true,
+    agentDeveloperEdits: true,
+    agentActiveContext: true,
+    driveEnabled: true,
+    llmProviders: [
+      {
+        id: 'ollama',
+        label: 'Ollama',
+        baseUrl: 'http://127.0.0.1:11434/v1',
+        model: 'llama3.2',
+        tier: 'fast',
+        tools: true,
+        vision: false,
+        price: null,
+        enabled: true,
+      },
+    ],
+  },
+  tools: {
+    files: true,
+    fileChanges: true,
+    duplicates: true,
+    summaries: true,
+    searchFiles: true,
+    searchNotes: true,
+    searchReminders: true,
+    searchHistory: true,
+    searchApps: true,
+    searchWorkspaces: true,
+    searchClipboard: true,
+    palette: true,
+    paletteFiles: true,
+    clipboardHistory: true,
+    clipboardKeepOnDisk: true,
+    clipboardAi: true,
+    transfer: true,
+    windows: true,
+    workspaces: true,
+    focus: true,
+    routines: true,
+  },
+  memory: { enabled: true, useWithCloud: true, learn: true, suggestions: true },
+  workflows: { enabled: true, history: true, offers: true },
+  doctor: { enabled: true, history: true, remember: true },
+  voice: { pushToTalk: true, bargeIn: true },
+  privacy: { keepConversation: true },
+};
+
+/** Walks every tab, photographing each page, and gives the long lines of the pages that have any. */
+async function longPerTab(page: Page, suffix = ''): Promise<Record<string, string[]>> {
+  await page.setViewportSize({ width: 1000, height: 2200 });
+  const long: Record<string, string[]> = {};
+  const tabs = await page.getByRole('tab').allInnerTexts();
+  expect(tabs.length).toBeGreaterThan(10);
+  for (const tab of tabs) {
+    await page.getByRole('tab', { name: tab, exact: true }).click();
+    await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
+    const name = `settings-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}${suffix && `-${suffix}`}`;
+    const found = await capture(page, name);
+    if (found.length > 0) long[tab] = found;
+  }
+  return long;
+}
+
 test('the settings pages are short and photographed', async () => {
   test.setTimeout(240_000);
   mkdirSync(shots, { recursive: true });
   const launched = await launchApp();
   try {
     const page = await openSettings(launched.app);
-    await page.setViewportSize({ width: 1000, height: 2200 });
-    const long: Record<string, string[]> = {};
-    const tabs = await page.getByRole('tab').allInnerTexts();
-    expect(tabs.length).toBeGreaterThan(10);
-    for (const tab of tabs) {
-      await page.getByRole('tab', { name: tab, exact: true }).click();
-      await expect(page.getByRole('heading', { level: 1 })).toBeVisible();
-      const found = await capture(page, `settings-${tab.toLowerCase().replace(/[^a-z]+/g, '-')}`);
-      if (found.length > 0) long[tab] = found;
-    }
-    expect(long).toEqual({});
+    expect(await longPerTab(page)).toEqual({});
+  } finally {
+    await launched.close();
+  }
+});
+
+test('the settings pages stay short with every feature switched on', async () => {
+  test.setTimeout(240_000);
+  mkdirSync(shots, { recursive: true });
+  const launched = await launchApp({ settings: EVERYTHING });
+  try {
+    const page = await openSettings(launched.app);
+    expect(await longPerTab(page, 'on')).toEqual({});
   } finally {
     await launched.close();
   }

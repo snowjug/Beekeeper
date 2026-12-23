@@ -17,6 +17,7 @@ import {
   looksThroughMine,
 } from '../commands/lib/thisPc';
 import { normalizeInput, readExactly } from '../commands/text';
+import { FOLLOW_UP_WINDOW_MS } from '../commands/productivity/shared';
 import { hasDevanagari } from '../commands/hindi/script';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -148,6 +149,11 @@ const ASKS =
 function readings(text: string): string[] {
   const spoken = normalizeUtterance(text);
   return (spoken.changed ? [text, spoken.text] : [text]).map((said) => normalizeInput(said).text);
+}
+
+/** Whether the words ask for something (`ASKS`), as they were heard or as the commands read them: a leading "um" or "just" is no part of a question. */
+function asksSomething(text: string): boolean {
+  return ASKS.test(text) || readings(text).some((read) => ASKS.test(read));
 }
 
 /**
@@ -527,6 +533,15 @@ export class AssistantService {
     const now = (this.deps.now ?? (() => new Date()))();
     const intent = this.matchOf(text, normalizeUtterance(text), now);
     return intent?.command.id === 'stop' && endsWhatIsGoingOn(text);
+  }
+
+  /**
+   * Whether the last request's command asked something ("What should the note say?") whose answer is still welcome: what is said next is that answer, so the bar keeps words that it would take for noise.
+   */
+  awaitsAnswer(): boolean {
+    const turn = this.turns[this.turns.length - 1];
+    const now = (this.deps.now ?? (() => new Date()))().getTime();
+    return typeof turn?.context?.['awaiting'] === 'string' && now - turn.at <= FOLLOW_UP_WINDOW_MS;
   }
 
   /**
@@ -981,11 +996,14 @@ export class AssistantService {
     // The user's own things: no model and no browser is given the words, and the answer says so.
     const own = readings(text).find((read) => keepsWords(read));
     if (own !== undefined) return webSearchFallback(own, context);
+    // A television can wake the bar: right after the wake word, words that ask nothing go to no model and are only shown, with a button to search for them where a search is let.
+    if (woken && !asksSomething(text)) {
+      return heardFallback(text, context, !(settings.ai.localOnly || settings.guardian.readOnly));
+    }
     const streamer = this.deps.streamer;
     // Whether some model can answer (Azure switched on and set up, or a model the user added) is the
     // streamer's to say: gating on the Azure switch here would leave a model on this PC unused.
-    // A television can wake the bar: right after the wake word, words that ask nothing go to no model.
-    if (streamer?.isConfigured() && !(woken && !ASKS.test(text))) {
+    if (streamer?.isConfigured()) {
       const cardId = this.deps.newId();
       const card: AnswerCard = {
         kind: 'answer',

@@ -79,7 +79,10 @@ fn a_follow_up_ignores_what_the_answer_does_not_hold_rightly() {
 #[test]
 fn words_of_a_command_of_another_kind_are_not_taken() {
     // The app searches this PC for it: the screen is not locked.
-    assert_eq!(read("look my laptop", &[]), None);
+    assert_eq!(
+        read("look my laptop", &[]),
+        Some(("search-everything", json!({ "query": "" })))
+    );
     assert_eq!(read("loc my laptop", &[]), Some(("lock", json!({}))));
     // A settings page rather than the level.
     assert_eq!(

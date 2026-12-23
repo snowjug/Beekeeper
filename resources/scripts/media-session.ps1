@@ -5,8 +5,8 @@ param(
 . ([System.IO.Path]::Combine($PSScriptRoot, '_common.ps1'))
 
 # Plays or pauses what holds the media session of Windows (the one that the media keys go to) by the session's own
-# operations: the media key only toggles, so "pause" could start what was paused. Replies {"done":false} when nothing
-# plays or nothing took it.
+# operations: the media key only toggles, so "pause" could start what was paused. Replies {"done":true}, or
+# {"done":false,"reason":"none"} when nothing has a media session, or {"done":false} when the player did not take it.
 try {
   Add-Type -AssemblyName System.Runtime.WindowsRuntime
   $null = [Windows.Media.Control.GlobalSystemMediaTransportControlsSessionManager, Windows.Media.Control, ContentType = WindowsRuntime]
@@ -31,7 +31,13 @@ try {
   $manager = Wait-Operation ($managerType::RequestAsync()) $managerType
   $session = $manager.GetCurrentSession()
   if ($null -eq $session) {
-    Write-Result '{"done":false}'
+    Write-Result '{"done":false,"reason":"none"}'
+    exit 0
+  }
+  # A player that is playing already, or paused already, is what was asked for.
+  $wanted = if ($Action -eq 'play') { 'Playing' } else { 'Paused' }
+  if ($session.GetPlaybackInfo().PlaybackStatus -eq $wanted) {
+    Write-Result '{"done":true}'
     exit 0
   }
   $operation = if ($Action -eq 'play') { $session.TryPlayAsync() } else { $session.TryPauseAsync() }

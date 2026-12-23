@@ -15,6 +15,11 @@ impl Revisions {
         self.current += 1;
     }
 
+    /// Goes up at every change.
+    pub fn current(&self) -> u64 {
+        self.current
+    }
+
     /// The revision to write, when it is not on the disk.
     pub fn pending(&self) -> Option<u64> {
         (self.current != self.saved).then_some(self.current)

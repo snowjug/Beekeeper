@@ -70,7 +70,7 @@ impl Desk {
         let run = Run {
             context: &context,
             zone_name: "UTC",
-            read_only: false,
+            read_only: &|| false,
             local_only: false,
             platform: &Untouched,
             new_id: &|| {

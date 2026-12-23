@@ -10,7 +10,7 @@ use super::shared::{capitalize, match_set_verb, number, pending_question, restor
 use crate::commands::time::{
     DurationMatch, find_duration, is_match, parse_duration, regex, word_at,
 };
-use crate::commands::words::strip_articles;
+use crate::commands::words::{reads_exactly, strip_articles};
 use crate::commands::{Context, Found, Input};
 
 const MAX_LABEL_LENGTH: usize = 60;
@@ -79,6 +79,17 @@ fn parse_start(input: &Input) -> Option<Start> {
     }
     let noun_at =
         noun_at.or_else(|| search_noun(tokens, index, if verb.is_none() { 2 } else { 5 }))?;
+    // Heard with no "set" before it, only the length and words like "a" may lead "timer": "sat timer ..." is a near miss
+    // of "set", not a timer called "Sat".
+    if reads_exactly() && verb.is_none() {
+        let in_length = |at: usize| before.is_some_and(|d| at >= d.start && at < d.end);
+        let led = tokens[..noun_at].iter().enumerate().all(|(at, token)| {
+            in_length(at) || ARTICLES.contains(&token.as_str()) || FILLERS.contains(&token.as_str())
+        });
+        if !led {
+            return None;
+        }
+    }
 
     let duration = before.or_else(|| find_duration(tokens, noun_at + 1));
     if verb.is_none() && duration.is_none() {

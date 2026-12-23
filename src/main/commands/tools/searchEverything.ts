@@ -180,8 +180,7 @@ export const searchEverythingCommand = defineCommand<{
             tone: 'neutral',
             icon: 'search',
             title: 'That is about your own PC',
-            detail:
-              'I did not send it anywhere. To look for something on this PC, say “search everything for …”.',
+            detail: 'Not sent anywhere; say “search everything for …”.',
           }),
         ],
         failed: true,

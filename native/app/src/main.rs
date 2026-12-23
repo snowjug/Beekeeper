@@ -11,6 +11,8 @@ mod shell;
 mod wake;
 mod watch;
 
+use tauri::Manager;
+
 fn main() {
     tauri::Builder::default()
         .plugin(tauri_plugin_single_instance::init(|app, _args, _cwd| {
@@ -29,6 +31,14 @@ fn main() {
             Ok(())
         })
         .on_window_event(shell::on_window_event)
-        .run(tauri::generate_context!())
-        .expect("Beekeeper could not start");
+        .build(tauri::generate_context!())
+        .expect("Beekeeper could not start")
+        .run(|app, event| {
+            // However the app ends, what is not on the disk yet is tried once more.
+            if let tauri::RunEvent::Exit = event
+                && let Some(desk) = app.try_state::<desk::Desk>()
+            {
+                desk.save();
+            }
+        });
 }
