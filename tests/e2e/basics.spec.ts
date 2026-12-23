@@ -87,13 +87,17 @@ function powershell(command: string): string {
 
 const EXPLORER_WINDOWS = '(New-Object -ComObject Shell.Application).Windows()';
 
-/** The folders that the windows of Explorer show. */
-const shownFolders = (): string[] =>
+/** The windows of Explorer: the handle of each, and the folder that it shows. */
+const explorerWindows = (): Array<{ handle: string; folder: string }> =>
   powershell(
-    `${EXPLORER_WINDOWS} | ForEach-Object { try { $_.Document.Folder.Self.Path } catch {} }`,
+    `${EXPLORER_WINDOWS} | ForEach-Object { try { "$($_.HWND)|$($_.Document.Folder.Self.Path)" } catch {} }`,
   )
     .split(/\r?\n/)
-    .map((path) => path.trim().toLowerCase());
+    .map((line) => {
+      const [handle = '', folder = ''] = line.trim().split('|');
+      return { handle, folder: folder.toLowerCase() };
+    })
+    .filter((window) => window.handle !== '');
 
 async function ask(launched: Launched, text: string): Promise<Page> {
   const page = await openAssistant(launched.app);
@@ -190,17 +194,19 @@ test.describe('everyday commands, typed', () => {
     const folder = powershell(
       "(New-Object -ComObject Shell.Application).NameSpace('shell:Downloads').Self.Path",
     ).toLowerCase();
-    const closeIt = () =>
-      powershell(
-        `${EXPLORER_WINDOWS} | Where-Object { try { $_.Document.Folder.Self.Path -eq '${folder.replace(/'/g, "''")}' } catch { $false } } | ForEach-Object { $_.Quit() }`,
-      );
-    closeIt();
-    await expect.poll(() => shownFolders().includes(folder), { timeout: 20_000 }).toBe(false);
+    const before = new Set(explorerWindows().map((window) => window.handle));
+    const opened = () =>
+      explorerWindows().filter((window) => !before.has(window.handle) && window.folder === folder);
     try {
       await ask(launched, 'open downloads');
-      await effect(launched, () => shownFolders().includes(folder));
+      await effect(launched, () => opened().length > 0);
     } finally {
-      closeIt();
+      // Only the windows that the command opened are closed.
+      for (const { handle } of opened()) {
+        powershell(
+          `${EXPLORER_WINDOWS} | Where-Object { $_.HWND -eq ${Number(handle)} } | ForEach-Object { $_.Quit() }`,
+        );
+      }
     }
   });
 
