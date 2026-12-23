@@ -50,7 +50,10 @@ export function createMediaApi(options: MediaOptions): Pick<SystemApi, 'controlM
         { vk, scan: 0, flags: KEYEVENTF_EXTENDEDKEY },
         { vk, scan: 0, flags: KEYEVENTF_EXTENDEDKEY | KEYEVENTF_KEYUP },
       ];
-      if (win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE) < events.length) {
+      const sent = win32.sendInput(events.length, encodeEvents(events), INPUT_SIZE);
+      if (sent < events.length) {
+        // A key that went down is let go of, so that no key is left pressed.
+        if (sent === 1) win32.sendInput(1, encodeEvents(events.slice(1)), INPUT_SIZE);
         throw new SystemError('failed', 'Windows did not take the key.');
       }
       return true;

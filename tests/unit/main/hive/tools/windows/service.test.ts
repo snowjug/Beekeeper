@@ -166,6 +166,31 @@ describe('closing this window, and switching to another', () => {
     expect(world.probe.activated).toEqual([]);
   });
 
+  it('brings up an always-on-top window too, and none that was given its handle while it was restored', async () => {
+    const pinned = windowsWorld([
+      listed('1', 'taskmgr', { x: 0, y: 0, width: 800, height: 600 }, { topmost: true }),
+    ]);
+    expect(await pinned.arranger.switchTo('taskmgr', pinned.signal)).toEqual({
+      ok: true,
+      app: 'taskmgr',
+    });
+    expect(pinned.probe.activated).toEqual(['1']);
+
+    const world = windowsWorld([listed('1', 'notepad')], { hideMinimized: true });
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    let restore = (): void => undefined;
+    world.placer.gate = new Promise<void>((resolve) => {
+      restore = resolve;
+    });
+    const switching = world.arranger.switchTo('notepad', world.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    world.placer.reuse('1', { x: 100, y: 100, width: 800, height: 600 });
+    restore();
+    expect(await switching).toEqual({ ok: false, reason: 'refused' });
+    expect(world.probe.activated).toEqual([]);
+    expect(world.placer.marks.size).toBe(0);
+  });
+
   it('says when no window of that name is open, or Windows keeps it in the back', async () => {
     const world = threeWindows();
     expect(await world.arranger.switchTo('spotify', world.signal)).toEqual({

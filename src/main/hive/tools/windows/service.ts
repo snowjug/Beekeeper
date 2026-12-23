@@ -554,7 +554,8 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
         (window) => namesProgram(name, window),
         (window) => named(name, window),
       ],
-      listed.filter((window) => arrangeable(window, deps.selfPid)),
+      // Always on top or not: it is the user who names it. Never the desktop, the taskbar or a window of Beekeeper's.
+      listed.filter((window) => arrangeable({ ...window, topmost: false }, deps.selfPid)),
       away.filter((window) => !window.own && window.app !== null && window.title.trim() !== ''),
     );
     if (signal.aborted) return { ok: false, reason: 'stopped' };
@@ -562,22 +563,29 @@ export function createWindowArranger(deps: WindowArrangerDeps): WindowArranger {
     // Read-only mode may have been switched on while the windows were looked for.
     if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
     const { window, minimized } = picked;
-    if (minimized) {
-      // Read-only mode is asked of the placer too, right before it changes the window.
-      const restored = await deps.placer.place(
-        { id: window.id, pid: window.pid },
-        { state: 'unminimize' },
-        signal,
-        () => !policyNow().readOnly,
-      );
-      if (signal.aborted) return { ok: false, reason: 'stopped' };
-      if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
-      if (!restored.ok) return { ok: false, reason: 'refused' };
+    // Marked, so that a new window that is given its handle while it is restored is not taken for it. One that takes no mark (run as administrator) is gone to all the same: that closes nothing.
+    const key = deps.placer.mark({ id: window.id, pid: window.pid });
+    try {
+      if (minimized) {
+        // Read-only mode is asked of the placer too, right before it changes the window.
+        const restored = await deps.placer.place(
+          key,
+          { state: 'unminimize' },
+          signal,
+          () => !policyNow().readOnly,
+        );
+        if (signal.aborted) return { ok: false, reason: 'stopped' };
+        if (policyNow().readOnly) return { ok: false, reason: 'read-only' };
+        if (!restored.ok) return { ok: false, reason: 'refused' };
+      }
+      if (!deps.placer.isThere(key)) return { ok: false, reason: 'gone-window' };
+      const front = (await deps.probe.activate?.(window, signal)) ?? false;
+      return front
+        ? { ok: true, app: programName(window.app ?? name) }
+        : { ok: false, reason: 'refused' };
+    } finally {
+      deps.placer.unmark(key);
     }
-    const front = (await deps.probe.activate?.(window, signal)) ?? false;
-    return front
-      ? { ok: true, app: programName(window.app ?? name) }
-      : { ok: false, reason: 'refused' };
   }
 
   async function arrange(

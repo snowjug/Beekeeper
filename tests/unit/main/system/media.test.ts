@@ -45,7 +45,11 @@ describe('the media controls', () => {
     },
   );
 
-  it('says so when Windows takes no key, and does nothing after a stop or on another system', async () => {
+  it('lets go of a key that Windows took only the press of, and does nothing after a stop or on another system', async () => {
+    const half = media('win32', null, 1);
+    await expect(half.api.controlMedia('next')).rejects.toThrow('did not take');
+    expect(half.sent).toHaveLength(2);
+    expect(eventsOf(half.sent[1]!.inputs)).toEqual([{ vk: 0xb0, flags: 3 }]);
     await expect(media('win32', null, 0).api.controlMedia('next')).rejects.toThrow('did not take');
 
     const { api, run, sent } = media();
