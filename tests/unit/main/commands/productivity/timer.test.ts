@@ -1,7 +1,8 @@
 import { describe, expect, it, vi } from 'vitest';
-import type { StatusCard, TimerCard } from '@shared/cards';
+import type { ConfirmCard, StatusCard, TimerCard } from '@shared/cards';
 import { timerCommand } from '@main/commands/productivity/timer';
 import { normalizeInput, readExactly } from '@main/commands/text';
+import { createConfirmationService } from '@main/services/confirmation';
 import { NOW, createHarness, execute, turnAfter } from './fakes';
 
 const MINUTE = 60_000;
@@ -196,17 +197,30 @@ describe('cancelling timers', () => {
     expect(h.timers.list().map((record) => record.id)).toEqual(['t1']);
   });
 
-  it('asks before it cancels them all when it was said aloud', async () => {
+  it('asks before it cancels them all when it was said aloud, and cancels only those, once', async () => {
     const h = createHarness();
+    const confirmations = createConfirmationService(h.clock);
+    h.services.confirm = confirmations;
     await execute(h, timerCommand, 'set a timer for 5 minutes');
     await execute(h, timerCommand, 'set a timer for 10 minutes');
     const result = await readExactly(true, () => execute(h, timerCommand, 'cancel all timers'));
     expect(h.timers.list()).toHaveLength(2);
     expect(result.cards[0]).toMatchObject({
+      kind: 'confirm',
+      action: 'timers-cancel',
       title: 'Cancel all 2 timers?',
-      actions: [{ type: 'command', label: 'Cancel all', text: 'cancel all timers' }],
+      confirmLabel: 'Yes, cancel all',
     });
     expect(result.pin).toBe(true);
+
+    await execute(h, timerCommand, 'set a timer for 15 minutes');
+    const { confirmId } = result.cards[0] as ConfirmCard;
+    await expect(confirmations.confirm(confirmId)).resolves.toMatchObject({
+      status: 'executed',
+      card: { title: 'Cancelled 2 timers' },
+    });
+    await confirmations.confirm(confirmId);
+    expect(h.timers.list().map((record) => record.id)).toEqual(['t3']);
   });
 
   it('cancels all timers but leaves alarms and reminders alone', async () => {

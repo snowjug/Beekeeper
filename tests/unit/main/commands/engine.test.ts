@@ -621,6 +621,13 @@ describe('words that were heard', () => {
   it.each([
     'set a timer for 5 mints and 30 seconds',
     'set a timer for 5 minutes and 30 mints',
+    'set a timer for a minuet and 30 seconds',
+    'set a timer for a mints and 30 seconds',
+    'set a timer for half a minuet and 30 seconds',
+    'set a timer for 5 uh minuses and 30 seconds',
+    'set a timer for 30 seconds and a minuet',
+    'set a timer for 30 seconds and half a minuet',
+    'set a timer for one and a half minuets and 30 seconds',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
     'set an alarm for 5 minuses and 30 seconds',
@@ -648,6 +655,10 @@ describe('words that were heard', () => {
     expect(heard('set a timer for 5 minutes and 30 secants')).toMatchObject({ durationMs: null });
     expect(heard('set a timer for 2 eggs and 30 seconds')).toMatchObject({ durationMs: 30_000 });
     expect(heard('remind me to buy 3 tins at 6 pm')).toHaveProperty('at');
+    // What was heard off in the words of a reminder is no part of its time.
+    expect(heard('remind me at 6 pm to buy 3 mints')).toHaveProperty('at');
+    expect(heard('remind me to book two tours at 6 pm')).toHaveProperty('at');
+    expect(heard('remind me in 10 minutes to buy a mint')).toHaveProperty('at');
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });
