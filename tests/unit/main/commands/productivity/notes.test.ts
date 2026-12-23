@@ -2,7 +2,7 @@ import { describe, expect, it, vi } from 'vitest';
 import type { NotesCard, StatusCard } from '@shared/cards';
 import { StoreLockedError } from '@shared/storeLocked';
 import { notesCommand } from '@main/commands/productivity/notes';
-import { normalizeInput } from '@main/commands/text';
+import { normalizeInput, readExactly } from '@main/commands/text';
 import { MAX_NOTE_LENGTH } from '@main/services/notes';
 import { NOW, createHarness, execute, turnAfter, type Harness } from './fakes';
 
@@ -231,6 +231,20 @@ describe('deleting notes', () => {
     if (undo?.type !== 'command') throw new Error('expected a command action');
     await execute(h, notesCommand, undo.text);
     expect(h.notes.list().notes.map((note) => note.text)).toEqual(['call the dentist', 'buy milk']);
+  });
+
+  it('asks before it deletes when it was said aloud, and its button deletes the same note', async () => {
+    const h = createHarness();
+    seed(h, 'buy milk', 'call the dentist');
+    const result = await readExactly(true, () => execute(h, notesCommand, 'delete my last note'));
+    expect(h.notes.list().total).toBe(2);
+    expect(statusOf(result.cards[0])).toMatchObject({
+      title: 'Delete your last note?',
+      detail: 'call the dentist',
+      actions: [{ type: 'command', label: 'Delete', text: 'delete last note' }],
+    });
+    await execute(h, notesCommand, 'delete last note');
+    expect(h.notes.list().notes.map((note) => note.text)).toEqual(['buy milk']);
   });
 
   it('offers no undo for very long notes', async () => {

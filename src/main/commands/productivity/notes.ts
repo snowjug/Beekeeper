@@ -1,7 +1,7 @@
 import type { CommandResult, NoteItem, NotesCard } from '@shared/cards';
 import { stepFollows } from '@shared/hive/intent';
 import { StoreLockedError } from '@shared/storeLocked';
-import { matchLeadingVerb, stripArticles } from '../text';
+import { matchLeadingVerb, readsExactly, stripArticles } from '../text';
 import {
   defineCommand,
   type CommandMatch,
@@ -15,7 +15,7 @@ import { count, pendingQuestion, restoreCase, snippet, statusCard } from './shar
 type NotesSlots =
   | { action: 'add'; text: string }
   | { action: 'list'; query?: string }
-  | { action: 'delete-last' }
+  | { action: 'delete-last'; ask?: true }
   | { action: 'clear'; confirmed: boolean };
 
 const LIST_LIMIT = 20;
@@ -232,7 +232,11 @@ function parseDelete(text: string): CommandMatch<NotesSlots> | null {
   if (others.some((token) => !DELETE_FILLER.has(token) && !ALL_WORDS.has(token))) return null;
   return wantsAll
     ? { slots: { action: 'clear', confirmed: false }, score: 0.95 }
-    : { slots: { action: 'delete-last' }, score: 0.97 };
+    : // Said aloud, a delete asks first.
+      {
+        slots: { action: 'delete-last', ...(readsExactly() ? { ask: true as const } : {}) },
+        score: 0.97,
+      };
 }
 
 function parseList(text: string, tokens: readonly string[]): CommandMatch<NotesSlots> | null {
@@ -434,6 +438,26 @@ function whileReadable(ctx: RunContext, title: string, run: () => CommandResult)
   }
 }
 
+/** The newest note is shown, with a button that deletes it. */
+function askToDeleteLast(ctx: RunContext): CommandResult {
+  ctx.services.notes.assertReadable?.();
+  const latest = ctx.services.notes.list(undefined, 1).notes[0];
+  if (latest === undefined) return deleteLast(ctx);
+  return {
+    cards: [
+      statusCard(ctx, {
+        tone: 'warning',
+        icon: 'trash',
+        title: 'Delete your last note?',
+        detail: latest.text,
+        actions: [{ type: 'command', label: 'Delete', text: 'delete last note' }],
+      }),
+    ],
+    speech: 'Delete your last note?',
+    pin: true,
+  };
+}
+
 function deleteLast(ctx: RunContext): CommandResult {
   const removed = ctx.services.notes.deleteLast();
   if (removed === null) {
@@ -538,7 +562,9 @@ export const notesCommand = defineCommand<NotesSlots>({
       case 'list':
         return listNotes(slots.query, ctx);
       case 'delete-last':
-        return whileReadable(ctx, 'Your note was not deleted', () => deleteLast(ctx));
+        return whileReadable(ctx, 'Your note was not deleted', () =>
+          slots.ask === true ? askToDeleteLast(ctx) : deleteLast(ctx),
+        );
       case 'clear':
         return whileReadable(ctx, 'Your notes were not deleted', () =>
           clearNotes(slots.confirmed, ctx),
