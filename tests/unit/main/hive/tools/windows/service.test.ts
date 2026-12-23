@@ -212,6 +212,37 @@ describe('closing this window, and switching to another', () => {
     expect(world.placer.closed).toEqual(['1']);
   });
 
+  it('closes no minimized window once the request is stopped while its standing is read', async () => {
+    const world = windowsWorld([listed('1', 'game')], { hideMinimized: true });
+    world.placer.foreground = { id: '1', pid: 1001 };
+    world.arranger.noteForeground();
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    const stop = new AbortController();
+    const read = world.placer.read.bind(world.placer);
+    world.placer.read = (window) => {
+      stop.abort();
+      return read(window);
+    };
+    expect(await world.arranger.close(stop.signal)).toEqual({ ok: false, reason: 'stopped' });
+    expect(world.placer.closed).toEqual([]);
+  });
+
+  it('brings up no window that was given the handle of the picked one before it was marked', async () => {
+    const world = windowsWorld([listed('1', 'notepad', undefined, { title: 'Quarterly report' })]);
+    const mark = world.placer.mark.bind(world.placer);
+    world.placer.mark = (key) => {
+      world.placer.reuse('1', { x: 100, y: 100, width: 800, height: 600 });
+      world.screen.windows = [listed('1', 'notepad', undefined, { title: 'Another document' })];
+      return mark(key);
+    };
+    expect(await world.arranger.switchTo('Quarterly report', world.signal)).toEqual({
+      ok: false,
+      reason: 'gone-window',
+    });
+    expect(world.probe.activated).toEqual([]);
+    expect(world.placer.marks.size).toBe(0);
+  });
+
   it('brings up no other window in place of one that takes no mark', async () => {
     const world = windowsWorld([listed('1', 'notepad', undefined, { title: 'Quarterly report' })], {
       hideMinimized: true,
