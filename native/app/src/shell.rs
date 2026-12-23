@@ -35,7 +35,9 @@ pub struct Shell {
 
 /// A lock that a panic elsewhere cannot make unusable.
 fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+    mutex
+        .lock()
+        .unwrap_or_else(std::sync::PoisonError::into_inner)
 }
 
 /// The settings file of the Electron app, so that the Rust app starts with what the user chose there.
@@ -130,20 +132,24 @@ fn assistant(app: &AppHandle) -> Option<WebviewWindow> {
 }
 
 fn create_assistant(app: &AppHandle) -> tauri::Result<WebviewWindow> {
-    WebviewWindowBuilder::new(app, ASSISTANT, WebviewUrl::App("assistant/index.html".into()))
-        .title("Beekeeper")
-        .decorations(false)
-        .transparent(true)
-        .shadow(false)
-        .always_on_top(true)
-        .skip_taskbar(true)
-        .resizable(false)
-        .maximizable(false)
-        .minimizable(false)
-        .visible(false)
-        .focused(false)
-        .initialization_script(init_script(ASSISTANT))
-        .build()
+    WebviewWindowBuilder::new(
+        app,
+        ASSISTANT,
+        WebviewUrl::App("assistant/index.html".into()),
+    )
+    .title("Beekeeper")
+    .decorations(false)
+    .transparent(true)
+    .shadow(false)
+    .always_on_top(true)
+    .skip_taskbar(true)
+    .resizable(false)
+    .maximizable(false)
+    .minimizable(false)
+    .visible(false)
+    .focused(false)
+    .initialization_script(init_script(ASSISTANT))
+    .build()
 }
 
 /// Puts the window on the screen that the pointer is on.
@@ -164,7 +170,12 @@ fn place(app: &AppHandle, window: &WebviewWindow) -> tauri::Result<()> {
     let (position, size, work) = (monitor.position(), monitor.size(), monitor.work_area());
     let bounds = assistant_bounds(
         rect(position.x, position.y, size.width, size.height),
-        rect(work.position.x, work.position.y, work.size.width, work.size.height),
+        rect(
+            work.position.x,
+            work.position.y,
+            work.size.width,
+            work.size.height,
+        ),
         monitor.scale_factor(),
     );
     #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
@@ -193,7 +204,12 @@ pub fn show(app: &AppHandle, source: &str) {
         eprintln!("The bar could not be shown: {error}");
     }
     // Listening waits for speech in Rust (PARITY.md).
-    send(app, ASSISTANT, "assistant:show", json!({ "listen": false, "source": source }));
+    send(
+        app,
+        ASSISTANT,
+        "assistant:show",
+        json!({ "listen": false, "source": source }),
+    );
 }
 
 pub fn hide(app: &AppHandle, reason: HideReason) {
@@ -201,7 +217,12 @@ pub fn hide(app: &AppHandle, reason: HideReason) {
     if !lock(&shell.bar).hide() {
         return;
     }
-    send(app, ASSISTANT, "assistant:hide", json!({ "reason": reason.name() }));
+    send(
+        app,
+        ASSISTANT,
+        "assistant:hide",
+        json!({ "reason": reason.name() }),
+    );
     let app = app.clone();
     std::thread::spawn(move || {
         std::thread::sleep(Duration::from_millis(HIDE_FALLBACK_MS));
@@ -257,12 +278,17 @@ pub fn shortcuts() -> tauri::plugin::TauriPlugin<tauri::Wry> {
 
 fn register_shortcut(app: &AppHandle) {
     let settings = app.state::<Shell>().settings();
-    let chosen = settings["hotkeys"]["assistant"].as_str().unwrap_or_default();
+    let chosen = settings["hotkeys"]["assistant"]
+        .as_str()
+        .unwrap_or_default();
     let Some(accelerator) = Accelerator::parse(chosen) else {
         eprintln!("The assistant's shortcut is not one that can be registered: {chosen}");
         return;
     };
-    if let Err(error) = app.global_shortcut().register(accelerator.for_system().as_str()) {
+    if let Err(error) = app
+        .global_shortcut()
+        .register(accelerator.for_system().as_str())
+    {
         eprintln!("The assistant's shortcut could not be registered: {error}");
     }
 }

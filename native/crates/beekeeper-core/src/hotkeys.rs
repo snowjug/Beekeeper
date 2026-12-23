@@ -10,7 +10,12 @@ pub enum Modifier {
 }
 
 impl Modifier {
-    const ORDER: [Modifier; 4] = [Modifier::Ctrl, Modifier::Alt, Modifier::Shift, Modifier::Win];
+    const ORDER: [Modifier; 4] = [
+        Modifier::Ctrl,
+        Modifier::Alt,
+        Modifier::Shift,
+        Modifier::Win,
+    ];
 
     fn named(name: &str) -> Option<Modifier> {
         Some(match name {
@@ -153,6 +158,9 @@ impl Accelerator {
     pub fn is_typing_combo(&self) -> bool {
         self.modifiers == [Modifier::Shift]
             && self.key.len() == 1
-            && self.key.chars().all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
+            && self
+                .key
+                .chars()
+                .all(|c| c.is_ascii_uppercase() || c.is_ascii_digit())
     }
 }

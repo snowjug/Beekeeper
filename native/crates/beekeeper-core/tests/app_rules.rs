@@ -13,8 +13,16 @@ fn each_window_may_call_and_receive_only_its_own_channels() {
     assert!(ipc::can_receive("assistant", "assistant:show"));
     assert!(!ipc::can_receive("settings", "assistant:show"));
     let events = ipc::events_of("assistant");
-    assert!(events.iter().any(|(channel, _)| *channel == "assistant:show"));
-    assert!(events.iter().all(|(channel, _)| ipc::can_receive("assistant", channel)));
+    assert!(
+        events
+            .iter()
+            .any(|(channel, _)| *channel == "assistant:show")
+    );
+    assert!(
+        events
+            .iter()
+            .all(|(channel, _)| ipc::can_receive("assistant", channel))
+    );
 }
 
 #[test]
@@ -24,7 +32,10 @@ fn a_window_is_given_only_the_settings_that_its_page_reads() {
     assert_eq!(view["voice"]["ttsEnabled"], all["voice"]["ttsEnabled"]);
     assert!(view["voice"].get("wakePhrase").is_none());
     assert!(view.get("general").is_none());
-    assert_eq!(view["keysSaved"], json!({ "speechKey": true, "elevenLabsKey": false }));
+    assert_eq!(
+        view["keysSaved"],
+        json!({ "speechKey": true, "elevenLabsKey": false })
+    );
     assert_eq!(settings::view_for("settings", &all, |_| false), all);
 }
 
@@ -62,7 +73,11 @@ fn shortcuts_are_read_as_the_app_reads_them() {
         ("ctrl++a", None),
         ("", None),
     ] {
-        assert_eq!(Accelerator::parse(input).map(|a| a.shown()).as_deref(), shown, "{input:?}");
+        assert_eq!(
+            Accelerator::parse(input).map(|a| a.shown()).as_deref(),
+            shown,
+            "{input:?}"
+        );
     }
     assert!(Accelerator::parse("shift+a").unwrap().is_typing_combo());
     assert!(!Accelerator::parse("ctrl+a").unwrap().is_typing_combo());
