@@ -887,15 +887,15 @@ describe('a task that fails', () => {
 });
 
 describe('a task the user changes while it runs', () => {
-  it('forgets what the user said no to when it is changed: a no was said to the request as it was', async () => {
+  // The refusals are forgotten as the change is made (`TaskManager.amend`), not as each agent reads it: a no that was said after the change still holds.
+  it('keeps what the user said no to as it reads a change of the request', async () => {
     const pending = [['Use the other address'], [] as string[]];
     const { start, task } = setup([[text('Done.'), done]]);
     task.tree.decline('send the file to sam', 'root/worker-1');
-    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
 
     await start({}, control({ amendments: () => pending.shift() ?? [] }));
 
-    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(false);
+    expect(task.tree.declinedByOther('send the file to sam', 'root')).toBe(true);
   });
 
   it('keeps what the user said no to when nothing was changed', async () => {

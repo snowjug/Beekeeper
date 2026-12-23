@@ -438,9 +438,9 @@ export async function runPlan(
     }
   };
   /**
-   * The user changed the request. Whatever was drafted, checked or refused belonged to the request as it was: a check that is
-   * open is dropped (the task is checked again before it may end, after the change), the checks that it used are given back,
-   * what the last check found missing is no longer known, and the user may be asked again what they said no to.
+   * The user changed the request. Whatever was drafted or checked belonged to the request as it was: a check that is open is dropped (the task is checked again before it may end,
+   * after the change), the checks that it used are given back, and what the last check found missing is no longer known. (What the user said no to was forgotten as the change was
+   * made, see `TaskManager.amend`.)
    */
   const revise = (changes: readonly string[]): void => {
     if (changes.length === 0) return;
@@ -452,8 +452,6 @@ export async function runPlan(
     checks = 0;
     missing = null;
     failedCalls.clear();
-    // What the user said no to was said to the request as it was: no agent of it holds a no against the request as it is now.
-    task.tree.forgetDeclines();
     absorb(changes);
   };
   const stopped = (): PlanResult => finish('cancelled', 'Stopped. Nothing more was done.');
