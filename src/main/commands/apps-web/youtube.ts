@@ -1,7 +1,7 @@
 import type { SearchCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { defineCommand } from '../types';
-import { browserFailure, goesOn, spoken, tidyQuery } from './cards';
+import { browserFailure, goesOn, OPEN_BROWSER, spoken, tidyQuery } from './cards';
 
 export interface YouTubeSlots {
   query: string;
@@ -25,8 +25,7 @@ const PATTERNS: readonly RegExp[] = [
 const OPEN_THEN =
   /^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$/;
 /** "open chrome and search cats on youtube": the browser is only where YouTube is searched. */
-const BROWSER_PREFIX =
-  /^(?:open|go\s+to|launch|start)\s+(?:google(?:\s+chrome)?|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)/;
+const BROWSER_PREFIX = new RegExp(`^${OPEN_BROWSER}`);
 const FILLER = /^(?:some|a|an|the|any)\s+/;
 
 export const youtubeCommand = defineCommand<YouTubeSlots>({
