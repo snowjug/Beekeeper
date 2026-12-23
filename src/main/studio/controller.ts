@@ -29,6 +29,7 @@ export interface StudioControllerDeps {
   platform: Pick<
     StudioPlatform,
     | 'cursorDisplay'
+    | 'displays'
     | 'appearance'
     | 'onDisplayChange'
     | 'writeClipboardImage'
@@ -218,7 +219,7 @@ export class StudioController implements SessionAccess {
 
   /** Opens a screenshot that was already saved to disk (the "take a screenshot" command). */
   async openFile(
-    shot: { path: string; width: number; height: number },
+    shot: { path: string; width: number; height: number; display?: number },
     source: StudioSource = 'voice',
   ): Promise<void> {
     const token = this.begin();
@@ -230,7 +231,10 @@ export class StudioController implements SessionAccess {
       if (token !== this.generation) return;
 
       const settings = this.deps.settings();
-      const display = this.deps.platform.cursorDisplay();
+      // The display it was taken of, though the pointer may have gone to another one while it was saved.
+      const display =
+        this.deps.platform.displays().find((each) => each.id === shot.display) ??
+        this.deps.platform.cursorDisplay();
       // The command took it a moment ago: the screen is still as it shows.
       const target = settings.capture.openStudio ? await this.windowUnder(display) : null;
       if (token !== this.generation) return;

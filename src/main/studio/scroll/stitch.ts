@@ -41,6 +41,8 @@ const CANDIDATES = 40;
 const FINE_COLUMNS = 1280;
 /** An edge strip no wider than this that stays while the page moves is a scroll bar. */
 const SCROLL_BAR = 40;
+/** The thumb of a scroll bar is at least this tall (the smallest of Windows is about 17 px). */
+const MIN_THUMB = 12;
 
 function luminance(data: Buffer, at: number): number {
   return (29 * data[at]! + 150 * data[at + 1]! + 77 * data[at + 2]!) >> 8;
@@ -361,8 +363,70 @@ function edgeBands(previous: Frame, next: Frame, moved: Movement): Bands {
     return { count: stays, bar: Array.from({ length: narrow }, (_, x) => from + x * direction) };
   };
   const left = band(0, 1);
-  const right = band(width - 1, -1);
+  let right = band(width - 1, -1);
+  const thumb = thumbReach(previous, next, moved.top, height - moved.bottom);
+  if (thumb > right.count) {
+    right = { count: thumb, bar: Array.from({ length: thumb }, (_, x) => width - 1 - x) };
+  }
   return { left: left.count, right: right.count, bars: [...left.bar, ...right.bar] };
+}
+
+/** The runs of rows [from, to) of column `x` between `top` and `end` that differ from the column's usual brightness. */
+function marks(frame: Frame, x: number, top: number, end: number): Array<[number, number]> {
+  const values = new Uint8Array(end - top);
+  const counts = new Uint16Array(256);
+  let usual = 0;
+  for (let y = top; y < end; y += 1) {
+    const value = luminance(frame.data, (y * frame.width + x) * 4);
+    values[y - top] = value;
+    counts[value]! += 1;
+    if (counts[value]! > counts[usual]!) usual = value;
+  }
+  const runs: Array<[number, number]> = [];
+  for (let y = top; y < end; y += 1) {
+    if (Math.abs(values[y - top]! - usual) <= 12) continue;
+    const last = runs.at(-1);
+    if (last && last[1] === y) last[1] = y + 1;
+    else runs.push([y, y + 1]);
+  }
+  return runs;
+}
+
+/** Whether the rows [from, to) of column `x` are all of one brightness. */
+function even(frame: Frame, x: number, from: number, to: number): boolean {
+  let low = 255;
+  let high = 0;
+  for (let y = from; y < to; y += 1) {
+    const value = luminance(frame.data, (y * frame.width + x) * 4);
+    low = Math.min(low, value);
+    high = Math.max(high, value);
+  }
+  return high - low <= 12;
+}
+
+/**
+ * How far from the right edge a scroll bar's thumb shows: one even mark near that edge that went down while the page went
+ * up (arrows stay where they are). The rows compared above may hold none of it after a long step; 0 for no thumb.
+ */
+function thumbReach(previous: Frame, next: Frame, top: number, end: number): number {
+  const { width } = next;
+  let reach = 0;
+  for (let back = 1; back <= Math.min(SCROLL_BAR, width); back += 1) {
+    const was = marks(previous, width - back, top, end);
+    const is = marks(next, width - back, top, end);
+    const only = (runs: Array<[number, number]>, others: Array<[number, number]>) =>
+      runs.filter(([from, to]) => !others.some(([a, b]) => a === from && b === to));
+    const [before, ...gone] = only(was, is);
+    const [after, ...come] = only(is, was);
+    if (!before || !after || gone.length > 0 || come.length > 0) continue;
+    const [from, to] = after;
+    // At an end of the rows looked at, only part of it shows.
+    const whole = before[0] > top && to < end;
+    if (from <= before[0] || to - from < MIN_THUMB) continue;
+    if (whole && Math.abs(to - from - (before[1] - before[0])) > 4) continue;
+    if (even(next, width - back, from + 3, to - 3)) reach = back;
+  }
+  return reach;
 }
 
 /** The colour of a column that shows most often in the rows given: its background. */

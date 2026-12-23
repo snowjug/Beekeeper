@@ -57,22 +57,25 @@ namespace Beekeeper
 
         // UWP windows live in an ApplicationFrameWindow owned by ApplicationFrameHost.exe; the app
         // itself owns the CoreWindow child. Resolve that so "Calculator" maps to CalculatorApp.exe.
+        // A minimized app's CoreWindow leaves its frame and waits at the top level under the same title.
         private static uint ProcessIdOf(IntPtr handle)
         {
             uint owner;
             GetWindowThreadProcessId(handle, out owner);
             if (ClassName(handle) != "ApplicationFrameWindow") { return owner; }
             uint real = owner;
-            EnumChildWindows(handle, delegate (IntPtr child, IntPtr lParam)
+            EnumProc core = delegate (IntPtr other, IntPtr lParam)
             {
-                if (ClassName(child) == "Windows.UI.Core.CoreWindow")
+                if (ClassName(other) == "Windows.UI.Core.CoreWindow" && (lParam == IntPtr.Zero || Text(other) == Text(handle)))
                 {
-                    uint childOwner;
-                    GetWindowThreadProcessId(child, out childOwner);
-                    if (childOwner != owner) { real = childOwner; return false; }
+                    uint otherOwner;
+                    GetWindowThreadProcessId(other, out otherOwner);
+                    if (otherOwner != owner) { real = otherOwner; return false; }
                 }
                 return true;
-            }, IntPtr.Zero);
+            };
+            EnumChildWindows(handle, core, IntPtr.Zero);
+            if (real == owner) { EnumWindows(core, new IntPtr(1)); }
             return real;
         }
 

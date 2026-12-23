@@ -1,36 +1,35 @@
 //! Requests and the buttons of cards: they can take a while, so they run off the main thread.
 
-use std::sync::Mutex;
-use std::sync::atomic::{AtomicU64, Ordering};
-
-use beekeeper_core::actions::{self, Machine, Platform, WeatherCache};
+use beekeeper_core::actions::{self, Machine, Platform};
 use beekeeper_core::security::safe_url;
 use beekeeper_platform::{SystemPlatform, copy_text};
 use chrono::{Local, Utc};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
 
+use crate::desk::Desk;
 use crate::shell::Shell;
-
-static NEXT: AtomicU64 = AtomicU64::new(1);
-
-fn new_id() -> String {
-    format!("r{}", NEXT.fetch_add(1, Ordering::Relaxed))
-}
 
 fn submit(app: &AppHandle, input: &Value) -> Result<Value, String> {
     let zone_name = iana_time_zone::get_timezone().unwrap_or_else(|_| "UTC".into());
     let platform = app.state::<SystemPlatform>();
-    let weather = app.state::<Mutex<WeatherCache>>();
+    let desk = app.state::<Desk>();
+    let new_id = || desk.new_id();
     let machine = Machine {
         now: Utc::now().timestamp_millis(),
         zone: &Local,
         zone_name: &zone_name,
         platform: platform.inner(),
         new_id: &new_id,
-        weather: weather.inner(),
+        weather: &desk.weather,
+        timers: &desk.timers,
+        notes: &desk.notes,
+        turns: &desk.turns,
     };
-    actions::submit(input, &app.state::<Shell>().settings(), &machine)
+    desk.reread();
+    let result = actions::submit(input, &app.state::<Shell>().settings(), &machine);
+    desk.changed();
+    result
 }
 
 /// Opens an address that the app would open.
@@ -43,6 +42,12 @@ fn open(app: &AppHandle, url: Option<&str>) -> bool {
 pub fn answer(app: &AppHandle, channel: &str, input: &Value) -> Result<Value, String> {
     Ok(match channel {
         "assistant:submit" => submit(app, input)?,
+        "assistant:cancelTimer" => {
+            let id = input["id"]
+                .as_str()
+                .ok_or("Invalid input for assistant:cancelTimer")?;
+            json!(app.state::<Desk>().cancel(id))
+        }
         "app:openExternal" => json!(open(app, input["url"].as_str())),
         // "command" buttons are submitted by the page; files come with screenshots.
         "assistant:cardAction" => {

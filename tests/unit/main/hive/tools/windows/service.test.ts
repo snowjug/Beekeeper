@@ -34,21 +34,65 @@ describe('closing this window, and switching to another', () => {
     expect(world.placer.closed).toEqual(['2']);
   });
 
-  it('with arranging off, closes the window on top of those that are not always on top, and asks nothing when the bar opens', async () => {
+  it('with arranging off, closes the window that had the keys, an always-on-top one too, marked so that no other is taken for it', async () => {
     const world = windowsWorld([
       listed('0', 'taskmgr', { x: 0, y: 0, width: 800, height: 600 }, { topmost: true }),
       listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
-      listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
     ]);
     world.policy.enabled = false;
+    world.placer.foreground = { id: '0', pid: 1000 };
     world.arranger.noteForeground();
-    expect(world.placer.foregroundAsked).toBe(0);
-    expect(await world.arranger.close(world.signal)).toEqual({ ok: true, app: 'chrome' });
-    expect(world.placer.closed).toEqual(['1']);
+    expect(world.placer.marks.size).toBe(1);
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: true, app: 'taskmgr' });
+    expect(world.placer.closed).toEqual(['0']);
   });
 
-  it('closes nothing in read-only mode, when the noted window is gone, or when Beekeeper is on top', async () => {
+  it('closes no window that was given the handle of the noted one since, nor one that takes no mark', async () => {
     const world = threeWindows();
+    world.policy.enabled = false;
+    world.arranger.noteForeground();
+    world.placer.reuse('1', { x: 100, y: 100, width: 800, height: 600 });
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: false, reason: 'gone-window' });
+
+    world.placer.mark = (key) => ({ id: key.id, pid: key.pid });
+    world.arranger.noteForeground();
+    expect(await world.arranger.close(world.signal)).toEqual({ ok: false, reason: 'refused' });
+    expect(world.placer.closed).toEqual([]);
+  });
+
+  it('brings nothing up when read-only mode is switched on while a minimized window waits to be restored', async () => {
+    const world = windowsWorld([listed('1', 'notepad')], { hideMinimized: true });
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    let restore = (): void => undefined;
+    world.placer.gate = new Promise<void>((resolve) => {
+      restore = resolve;
+    });
+    const switching = world.arranger.switchTo('notepad', world.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    world.policy.readOnly = true;
+    restore();
+    expect(await switching).toEqual({ ok: false, reason: 'read-only' });
+    expect(world.placer.placed).toEqual([]);
+    expect(world.probe.activated).toEqual([]);
+  });
+
+  it('brings up no minimized window that could not be restored', async () => {
+    const world = windowsWorld([listed('1', 'notepad')], { hideMinimized: true });
+    world.placer.standings.set('1', { ...world.placer.standings.get('1')!, state: 'minimized' });
+    world.placer.answers.set('1', { ok: false, reason: 'refused' });
+    expect(await world.arranger.switchTo('notepad', world.signal)).toEqual({
+      ok: false,
+      reason: 'refused',
+    });
+    expect(world.probe.activated).toEqual([]);
+  });
+
+  it('closes nothing in read-only mode, when it does not know or no longer has the window, or when it is one of Beekeeper', async () => {
+    const world = threeWindows();
+    expect(await world.arranger.close(world.signal)).toEqual({
+      ok: false,
+      reason: 'unknown-window',
+    });
     world.arranger.noteForeground();
     world.policy.readOnly = true;
     expect(await world.arranger.close(world.signal)).toEqual({ ok: false, reason: 'read-only' });
@@ -58,14 +102,15 @@ describe('closing this window, and switching to another', () => {
 
     const own = windowsWorld([
       listed('9', 'beekeeper', { x: 0, y: 0, width: 800, height: 600 }, { own: true }),
-      listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
     ]);
+    own.placer.foreground = { id: '9', pid: 1009 };
+    own.arranger.noteForeground();
     expect(await own.arranger.close(own.signal)).toEqual({ ok: false, reason: 'own-window' });
     expect(world.placer.closed).toEqual([]);
     expect(own.placer.closed).toEqual([]);
   });
 
-  it('brings the window of the program that was named to the front, restoring a minimized one', async () => {
+  it('brings the window of the program that was named to the front, a minimized one as it was', async () => {
     const world = windowsWorld(
       [
         listed('1', 'chrome', { x: 50, y: 50, width: 1000, height: 700 }),
@@ -82,8 +127,43 @@ describe('closing this window, and switching to another', () => {
       ok: true,
       app: 'chrome',
     });
-    expect(world.placer.placed).toEqual([{ id: '1', target: { state: 'restore' } }]);
+    expect(world.placer.placed).toEqual([{ id: '1', target: { state: 'unminimize' } }]);
     expect(world.probe.activated).toEqual(['2', '1']);
+  });
+
+  it('takes the program before the words of a title, its minimized window too', async () => {
+    const world = windowsWorld(
+      [
+        listed(
+          '1',
+          'chrome',
+          { x: 50, y: 50, width: 1000, height: 700 },
+          { title: 'Notepad tutorial' },
+        ),
+        listed('2', 'notepad', { x: 200, y: 200, width: 600, height: 400 }),
+      ],
+      { hideMinimized: true },
+    );
+    world.placer.standings.set('2', { ...world.placer.standings.get('2')!, state: 'minimized' });
+    expect(await world.arranger.switchTo('notepad', world.signal)).toEqual({
+      ok: true,
+      app: 'notepad',
+    });
+    expect(world.probe.activated).toEqual(['2']);
+  });
+
+  it('brings nothing up when read-only mode is switched on while it looks', async () => {
+    const world = threeWindows();
+    let look = (): void => undefined;
+    world.probe.gate = new Promise<void>((resolve) => {
+      look = resolve;
+    });
+    const switching = world.arranger.switchTo('chrome', world.signal);
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    world.policy.readOnly = true;
+    look();
+    expect(await switching).toEqual({ ok: false, reason: 'read-only' });
+    expect(world.probe.activated).toEqual([]);
   });
 
   it('says when no window of that name is open, or Windows keeps it in the back', async () => {
@@ -102,11 +182,10 @@ describe('closing this window, and switching to another', () => {
 });
 
 describe('arranging windows: what is refused', () => {
-  it('does nothing, and asks the PC nothing, while the switch is off or read-only mode is on', async () => {
+  it('does nothing while the switch is off or read-only mode is on: only the window in front is noted', async () => {
     const world = threeWindows();
     world.policy.enabled = false;
     world.arranger.noteForeground();
-    expect(world.placer.foregroundAsked).toBe(0);
     expect(await world.arranger.arrange(snapLeft, world.signal)).toEqual({
       ok: false,
       reason: 'off',

@@ -23,7 +23,7 @@ pub(super) fn encode_component(text: &str) -> String {
 }
 
 /// The first `limit` UTF-16 units, as JavaScript's `slice`, without halving a character.
-fn head(text: &str, limit: usize) -> &str {
+pub(super) fn head(text: &str, limit: usize) -> &str {
     let mut units = 0;
     for (at, c) in text.char_indices() {
         units += c.len_utf16();

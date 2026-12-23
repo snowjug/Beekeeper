@@ -128,12 +128,19 @@ export class FakePlacer implements WindowPlacerPort {
     return Promise.resolve(this.isThere(window) ? (this.standings.get(window.id) ?? null) : null);
   }
 
-  async place(window: WindowKey, target: Target, signal: AbortSignal): Promise<PlaceOutcome> {
+  async place(
+    window: WindowKey,
+    target: Target,
+    signal: AbortSignal,
+    mayChange?: () => boolean,
+  ): Promise<PlaceOutcome> {
     this.placeCalls += 1;
     this.active += 1;
     this.maxActive = Math.max(this.maxActive, this.active);
     try {
       if (this.gate !== null) await this.gate;
+      // As the placer of this PC does: asked right before the window would be changed, after any wait.
+      if (mayChange !== undefined && !mayChange()) return { ok: false, reason: 'blocked' };
       return this.placeNow(window, target, signal);
     } finally {
       this.active -= 1;

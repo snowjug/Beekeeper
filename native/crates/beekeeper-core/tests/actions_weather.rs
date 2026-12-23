@@ -112,6 +112,8 @@ fn ask(web: &Web, cache: &Mutex<WeatherCache>, slots: Value) -> Outcome {
         new_id: &|| "1".to_string(),
         general: &general,
         weather: cache,
+        timers: &Mutex::default(),
+        notes: &Mutex::default(),
     };
     answer("weather", Some(&intent), &run)
 }

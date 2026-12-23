@@ -5,7 +5,6 @@ use std::path::PathBuf;
 use std::sync::{Mutex, MutexGuard};
 use std::time::{Duration, Instant};
 
-use beekeeper_core::actions::WeatherCache;
 use beekeeper_core::bar::{Bar, HIDE_FALLBACK_MS, HideReason, Rect, assistant_bounds, pick_screen};
 use beekeeper_core::hotkeys::Accelerator;
 use beekeeper_core::security::own_page;
@@ -21,6 +20,7 @@ use tauri::{
 };
 use tauri_plugin_global_shortcut::{GlobalShortcutExt, ShortcutState};
 
+use crate::desk::{self, Desk};
 use crate::wake;
 
 pub const ASSISTANT: &str = "assistant";
@@ -358,11 +358,13 @@ fn create_tray(app: &AppHandle) -> tauri::Result<()> {
 
 pub fn setup(app: &AppHandle) -> tauri::Result<()> {
     let data = app.path().app_data_dir()?;
+    let (desk, wake_clock) = Desk::open(&data, electron_data().as_deref());
     app.manage(SystemPlatform::new(data));
-    app.manage(Mutex::new(WeatherCache::default()));
+    app.manage(desk);
     create_assistant(app)?;
     register_shortcut(app);
     create_tray(app)?;
+    desk::run_clock(app.clone(), wake_clock);
     wake::start(app, &app.state::<Shell>().settings(), electron_data());
     Ok(())
 }

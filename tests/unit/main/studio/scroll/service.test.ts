@@ -472,6 +472,25 @@ describe('scroll capture on this PC', () => {
     expect(clock).toBeGreaterThan(from + 400);
   });
 
+  it('brings the bar back at once when it is stopped while the keys are still held', async () => {
+    let clock = 0;
+    let from = Infinity;
+    const abort = new AbortController();
+    const pc = fakePc({
+      sleep: (ms) => {
+        if (pc.state.turns === 2 && from === Infinity) from = clock + 20;
+        clock += ms;
+        if (clock > from + 200) abort.abort();
+        return Promise.resolve();
+      },
+    });
+    const mouse = (await pc.deps.mouse())!;
+    mouse.watchKeys = () => () => clock > from;
+    pc.deps.mouse = () => Promise.resolve(mouse);
+    await expect(run(pc.deps, abort.signal)).resolves.toMatchObject({ status: 'ok' });
+    expect(clock).toBeLessThan(from + 500);
+  });
+
   it('turns the wheel a notch at a time or by a part of one, down being negative', () => {
     const inputs = wheelInputs(-2);
     expect(inputs).toHaveLength(80);
