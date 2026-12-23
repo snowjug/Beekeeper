@@ -74,7 +74,10 @@ describe('app.ts', () => {
   it('takes the screenshots, Capture Studio pictures and Circle pictures through the black-out of the programs that are never touched', () => {
     expect(app).toContain('enabled: () => settings.get().guardian.coverInCaptures,');
     expect(app).toContain('isOffLimits( settings.get().guardian, {');
-    expect(app).toContain('const capture = await takePicture(displayUnderCursor());');
+    // The display under the pointer, or the one asked for; either way through takePicture, which blacks out.
+    expect(app).toContain(
+      'screen.getAllDisplays().find((each) => each.id === displayId) ?? displayUnderCursor(); const capture = await takePicture(display);',
+    );
     expect(app).toContain(
       'logger, capture: (display) => takePicture(display).finally(() => edgeGlow.resume()),',
     );
