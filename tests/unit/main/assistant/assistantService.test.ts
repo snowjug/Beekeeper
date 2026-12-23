@@ -2011,6 +2011,12 @@ describe('a request for the Queen', () => {
     'read "\\\\a\\share\\payroll.xlsx"',
     'what is the total in \\\\a\\share\\payroll.xlsx',
     'check access to the path "D:\\Private\\acquisition.txt" and read it',
+    // c-cor 063848 F1, F2, F6.
+    'read D:\\Private\\acquisition.txt:10:5',
+    'what is in D:\\Private\\acquisition.txt:12:4',
+    'search the web for weather open D:\\Users\\me\\acquisition.txt',
+    'search the web for weather open "D:\\Private\\acquisition.txt"',
+    'what is in file:///D:/Private/acquisition.txt',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2077,6 +2083,13 @@ describe('a request for the Queen', () => {
     // c-win 063425 F2, F3.
     "what does this mean: System.UnauthorizedAccessException: Access to the path 'C:\\Users\\me\\a.txt' is denied.",
     "what does this error mean: Get-Content : Cannot find path 'C:\\Users\\me\\missing.txt' because it does not exist.",
+    // c-cor 063848 F1, F3, F4.
+    'why does this fail: at build (D:\\Private\\build.cs:10:5)',
+    'why does this fail: C:\\Users\\me\\x.ts(12,5): error TS2345',
+    'why is C:\\Windows so big',
+    'why is C:\\Program Files so big',
+    'why is C:\\Windows\\WinSxS so big? see https://example.com/foo/../bar',
+    'why does https://example.com/a/../b load slowly',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
