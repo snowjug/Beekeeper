@@ -259,7 +259,7 @@ export const reminderCommand = defineCommand<ReminderSlots>({
     if ('action' in slots) {
       return slots.action === 'list'
         ? listResult(ctx, REMINDER_NOUN)
-        : cancelResult(ctx, REMINDER_NOUN, slots.target);
+        : cancelResult(ctx, REMINDER_NOUN, slots.target, slots.ask);
     }
     if ('problem' in slots) return ask(slots, ctx);
     return setReminder(slots, ctx);

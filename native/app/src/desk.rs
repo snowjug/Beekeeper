@@ -8,10 +8,10 @@ use std::sync::{Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
 use beekeeper_core::actions::{
-    Confirmations, Fired, NoteBook, Platform, TimerBook, TimerKind, WeatherCache,
+    self, Confirmations, Fired, NoteBook, Platform, Stops, TimerBook, TimerKind, WeatherCache,
 };
 use beekeeper_core::commands::Turn;
-use beekeeper_platform::documents;
+use beekeeper_platform::{documents, stopping};
 use chrono::Utc;
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager};
@@ -30,8 +30,12 @@ pub struct Desk {
     pub notes: Mutex<NoteBook>,
     pub turns: Mutex<Vec<Turn>>,
     pub confirms: Mutex<Confirmations>,
+    /// The user's stops and requests.
+    pub stops: Stops,
     timers_file: PathBuf,
     notes_file: PathBuf,
+    /// The Electron app's data folder, whose books are copied once.
+    electron: Option<PathBuf>,
     /// Wakes the clock after a change.
     clock: Sender<()>,
     started: i64,
@@ -86,8 +90,10 @@ impl Desk {
             notes: Mutex::new(load_notes(&notes_file, earlier("notes.json").as_deref())),
             turns: Mutex::default(),
             confirms: Mutex::default(),
+            stops: Stops::default(),
             timers_file,
             notes_file,
+            electron: electron.map(Path::to_path_buf),
             clock,
             started: now(),
             ids: AtomicU64::new(1),
@@ -107,14 +113,15 @@ impl Desk {
 
     /// A book that another program held is read again.
     pub fn reread(&self) {
+        let earlier = |name: &str| self.electron.as_ref().map(|folder| folder.join(name));
         let mut timers = lock(&self.timers);
         if !timers.readable() {
-            *timers = load_timers(&self.timers_file, None);
+            *timers = load_timers(&self.timers_file, earlier("timers.json").as_deref());
         }
         drop(timers);
         let mut notes = lock(&self.notes);
         if !notes.readable() {
-            *notes = load_notes(&self.notes_file, None);
+            *notes = load_notes(&self.notes_file, earlier("notes.json").as_deref());
         }
     }
 
@@ -147,21 +154,37 @@ impl Desk {
         saved
     }
 
-    /// After a request or a button changed a book: it is written, and the clock looks at the new times.
+    /// The clock looks at the books again, and writes what is not written.
+    pub fn wake_clock(&self) {
+        let _ = self.clock.send(());
+    }
+
+    /// After a button changed a book: it is written, and the clock looks at the new times.
     pub fn changed(&self) -> bool {
         let saved = self.save();
-        let _ = self.clock.send(());
+        self.wake_clock();
         saved
     }
 
-    /// The yes to a question (`assistant:confirm`).
+    /// The yes to a question (`assistant:confirm`): only a stop ends it.
     pub fn confirm(
         &self,
         id: &str,
         read_only: &dyn Fn() -> bool,
         platform: &dyn Platform,
     ) -> Value {
-        lock(&self.confirms).confirm(id, now(), read_only, platform)
+        let ticket = self.stops.confirmed();
+        let running = ticket.clone();
+        stopping(
+            move || running.ended(),
+            || actions::confirm(&self.confirms, id, now(), read_only, &ticket, platform),
+        )
+    }
+
+    /// Esc: what runs is stopped, and what waits for a yes is dropped.
+    pub fn stop(&self) {
+        self.stops.stop();
+        lock(&self.confirms).cancel(None);
     }
 
     /// Drops the question, or all of them; how many.
@@ -207,7 +230,10 @@ fn tell(app: &AppHandle, fired: Fired) {
     notify(app, title, &fired.record.label);
     let event = json!({ "timer": fired.record.to_json(), "missed": fired.missed });
     shell::on_main(app, move |app| {
-        shell::show(app, "api");
+        // A bar that is up keeps what it holds (typed words, cards of other timers): only a hidden one is shown.
+        if !shell::visible(app) {
+            shell::show(app, "api");
+        }
         shell::send(app, ASSISTANT, "assistant:timerFired", event);
     });
 }

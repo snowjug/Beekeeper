@@ -50,6 +50,16 @@ pub fn accent_hex(choice: &str, custom: &str) -> String {
         .unwrap_or_default()
 }
 
+/// The theme that is painted: the chosen one, or the system's.
+pub fn theme(choice: &str, system_dark: bool) -> &'static str {
+    match choice {
+        "light" => "light",
+        "dark" => "dark",
+        _ if system_dark => "dark",
+        _ => "light",
+    }
+}
+
 /// A rectangle in the pixels of the screen.
 #[derive(Debug, Clone, Copy, PartialEq)]
 pub struct Rect {

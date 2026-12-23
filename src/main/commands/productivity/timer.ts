@@ -257,7 +257,7 @@ export const timerCommand = defineCommand<TimerSlots>({
   match: matchTimer,
   run(slots, ctx) {
     if (slots.action === 'list') return listResult(ctx, TIMER_NOUN);
-    if (slots.action === 'cancel') return cancelResult(ctx, TIMER_NOUN, slots.target);
+    if (slots.action === 'cancel') return cancelResult(ctx, TIMER_NOUN, slots.target, slots.ask);
     return startTimer(slots, ctx);
   },
 });

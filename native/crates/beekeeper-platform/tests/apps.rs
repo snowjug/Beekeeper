@@ -159,8 +159,16 @@ fn a_window_is_listed_and_closed_as_its_close_button_closes_it() {
     };
     assert_eq!(window.pid, shown.id());
     let left = platform.close_windows(std::slice::from_ref(&window));
+    // It ends by itself once its window closes; the kill only cleans up.
+    let asked = std::time::Instant::now();
+    let mut ended = false;
+    while !ended && asked.elapsed().as_secs() < 30 {
+        std::thread::sleep(std::time::Duration::from_millis(200));
+        ended = shown.try_wait().unwrap().is_some();
+    }
     let _ = shown.kill();
     let _ = shown.wait();
+    assert!(ended, "the window did not close");
     let left = left.unwrap();
     assert!(left.is_empty(), "still open: {left:?}");
     fs::remove_dir_all(dir).unwrap();
