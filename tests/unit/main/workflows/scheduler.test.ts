@@ -791,6 +791,23 @@ describe('a change of the zone', () => {
     },
   );
 
+  it.each([daily('a', '23:30'), weekly('a', [6], '23:30')])(
+    'keeps the day of a $kind time that the old clock skipped into the next day (c-cor 012134 F1)',
+    (schedule) => {
+      // Nuuk skips from 22:59:59 on Saturday 28 March 2026 to midnight, so 23:30 of that day is due at 01:00Z on the 29th. In Noronha, 23:30 of that Saturday is 01:30Z.
+      const { clock, scheduler, offers, state } = setup({
+        zone: 'America/Nuuk',
+        start: at('2026-03-29T00:00:00Z'),
+        deps: { maxWaitMs: MINUTE },
+      });
+      scheduler.set([schedule]);
+      clock.advanceTo(at('2026-03-29T00:59:30Z'));
+      state.zone = 'America/Noronha';
+      clock.advanceTo(at('2026-03-29T02:00:00Z'));
+      expect(offers.map((offer) => offer.at)).toEqual([at('2026-03-29T01:30:00Z')]);
+    },
+  );
+
   it('keeps the day that a change of the zone held a time for, at a wake and at every rearm() after it (c-adv 011118 F3)', () => {
     // Kiritimati is 25 hours ahead of Pago Pago: 08:00 on 11 June is 18:00Z of the 10th in the one, and 19:00Z of the 11th in the other.
     const { clock, scheduler, offers, state } = setup({
