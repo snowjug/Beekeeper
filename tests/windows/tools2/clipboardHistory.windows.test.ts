@@ -66,6 +66,8 @@ describe.skipIf(!enabled)('the clipboard history, over the real clipboard of Win
   const probe: ClipboardProbe = createLazyClipboardProbe();
 
   it('[TO-04] counts every change of the clipboard, and says the same number while nothing changes', async () => {
+    // A session in which nothing was copied yet has no number to tell (0): a copy is made first.
+    runShell("Set-Clipboard -Value 'a copy before the check'");
     const first = await until(
       () => probe.sequence(),
       (number) => number !== null,
