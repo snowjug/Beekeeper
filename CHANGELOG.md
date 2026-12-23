@@ -126,8 +126,8 @@ All notable changes to Beekeeper are documented here. The format follows
   begins goes at once, and an answer that waits for the disk is not kept across a private session or a switch that was turned off and on again; a Not now or a Not again that could not be kept is told, with a way to Settings,
   since the card may come back. What is kept (the times that it was shown, a
   count, a date and a flag, no word) is in the same sealed file, listed on the page with **Show suggestions again**, and forgotten with everything else. The row ME-14 is built on this narrow reading: Beekeeper points out
-  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page. Its unit tests and checks of its files on real Windows pass on a Windows runner of GitHub; no person has seen the
-  card there.
+  that it noticed something, and the recommendations themselves are the suggestions of ME-07 on the page. Its unit tests, an end-to-end test and checks of its files on real Windows pass on a Windows runner of GitHub; no
+  person has seen the card there.
 - **Learn from how I use Beekeeper (ME-04, off by default).** A new switch in Settings > Memory makes Beekeeper keep how each of its tasks ended: when, whether it worked,
   did not work or was stopped, the kinds of work its steps were of, the tools that were done, how many steps and how many did not work, whether it asked you or used the
   screen, how many bees and how long it took. Never what you asked, what an answer said, a model's name or a name that a model wrote. It is sealed like the memory (AES-256-GCM,
@@ -144,8 +144,8 @@ All notable changes to Beekeeper are documented here. The format follows
   say those words (the card says why, and your history list does not; a task of the Queen is never given it), and you can change it, stop it or forget it. What you kept is looked at again as the last thing before the app
   is started, so that a preference that you forget, say no to or switch off, or a private session that begins, while Windows looks at the app, makes Beekeeper ask which one you meant instead of starting it. A decision that
   you make while a private session is on is refused when it is made, and one that you made just before a private session that began and ended while it waited is not kept (the page says that something changed).
-  **Remember it as my browser** makes the memory keep the browser as if you had said it. Its unit tests
-  and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
+  **Remember it as my browser** makes the memory keep the browser as if you had said it. Its unit tests,
+  an end-to-end test and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
 - **Beekeeper points out memories that use nearly the same words (ME-13).** Under the list in Settings > Memory, two memories that use the same words, or three of every four of all their words, are listed side by
   side with when each was kept, and the page says that they may say the same thing twice or the opposite of one another. Nothing is merged, edited or forgotten by Beekeeper: you forget the one that you do not need. It is made
   by the Settings window from the list that it already shows, and nothing of it is kept or sent. Its unit tests and checks of its files on real Windows pass on a Windows runner of GitHub; no person has tried it.
@@ -867,8 +867,8 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 - **A trigger folder given by a short Windows name (with `~1` in it) no longer ends Beekeeper** when something changes in it.
 - **Privacy now says that a folder of a trigger on a network share is watched over your network.**
 - **A folder that cannot be watched is said so on the Workflows page, and tried again by itself,** less and less often, until it can be or is no longer wanted. Triggers are also armed once a file of the workflows that another program held at the start can be read.
-- **A recording whose apps cannot be found just now is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again; a program that was left out for that is named in the window that asks about saving.
-- **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time whose hour has already passed in the new zone is still offered as it was due, once.
+- **A recording whose programs no installed app is found for is not thrown away.** Reviewing it says so and keeps it, so that it can be reviewed again or discarded; a program that was left out for that is named in the window that asks about saving.
+- **A change of the time zone is worked out before anything that waited is offered,** at a wake from sleep as well, so that a time of the old zone is not offered early; a time of the day that has already passed in the new zone is still offered as it was due, once, however far the zones are apart.
 - **No trigger brings an offer while the file that keeps an emergency stop's hold cannot be read.**
 - **Read-aloud no longer reads the lines of a fenced code block that follows a list and a quote,** where the fence was not indented into the list.
 - **A long button under an answer takes more lines instead of running past its card.** In a narrow or zoomed assistant window, a long label (such as a meeting's reminder) lost its right end.

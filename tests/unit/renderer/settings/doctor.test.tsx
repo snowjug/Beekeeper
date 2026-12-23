@@ -719,6 +719,22 @@ describe('PC doctor page', () => {
       h.stop();
     });
 
+    // c-cor 225536 F1: a check that ends while its page is closed is still shown when the page comes back.
+    it('shows what a check found when the page comes back after it ended', async () => {
+      const main = mainCheck();
+      const { h, unmount } = await mount(on, { handlers: main.handlers });
+      await userEvent.setup().click(screen.getByRole('button', { name: 'Check now' }));
+      unmount();
+      await act(async () => {
+        main.finish('Found while away.');
+        await new Promise(setImmediate);
+      });
+      renderWithController(<DoctorSection />, h.controller);
+      expect(await screen.findByText(/Found while away/)).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: 'Check now' })).toBeEnabled();
+      h.stop();
+    });
+
     // c-adv 221155 F2: a closed window forgets everything, so the one that is opened later asks the main process.
     it('stays busy with a check that a window which was closed asked for, and shows what it found', async () => {
       const main = mainCheck();

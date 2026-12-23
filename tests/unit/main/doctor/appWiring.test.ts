@@ -102,6 +102,7 @@ describe('app.ts puts the PC doctor in', () => {
       statement.includes('doctorPage.letGo()'),
     );
     expect(found.map(([condition]) => condition.replace(/\s+/g, ' '))).toEqual([
+      "previous.guardian.diagnosticsAccess !== 'deny' && next.guardian.diagnosticsAccess === 'deny'",
       'previous.doctor.enabled !== next.doctor.enabled || previous.doctor.remember !== next.doctor.remember || trendsWere !== trendsAre',
     ]);
   });

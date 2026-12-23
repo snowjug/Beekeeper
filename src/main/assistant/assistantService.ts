@@ -247,7 +247,7 @@ export class AssistantService {
   /** The requests to the memory that have not been answered: what the emergency stop reaches (see `cancelMemory`), and whether the change of each has begun. */
   private readonly memoryRuns = new Set<{ controller: AbortController; committing: boolean }>();
   /** The saved requests whose task is not over yet (UX-15). */
-  private readonly taskRows = new TaskRows((row, end) => this.noteTaskEnd(row, end));
+  private readonly taskRows = new TaskRows((row, end) => this.noteTaskRow(row, end));
 
   constructor(private readonly deps: AssistantServiceDeps) {}
 
@@ -257,10 +257,10 @@ export class AssistantService {
   };
 
   /**
-   * The rules of saving the request are those of writing how its task went: nothing more is written of a task that became private, and nothing after a change of the history switch, a clear or a private
+   * The rules of saving the request are those of writing how its task goes: nothing more is written of a task that became private, and nothing after a change of the history switch, a clear or a private
    * session. The row then says nothing of the task.
    */
-  private noteTaskEnd(row: TaskRow, end: TaskEnd): void {
+  private noteTaskRow(row: TaskRow, end: TaskEnd): void {
     const keep =
       !end.isPrivate &&
       row.generation === this.generation &&
@@ -281,10 +281,14 @@ export class AssistantService {
    * the newest request: nothing is taken once another request has begun, also one that is not over yet, nor for a request that was forgotten or deleted from the history since.
    */
   noteSettled(confirmId: string, card: Card): void {
-    // A task that a yes started is written beside its request, as one that starts at once is, also when other requests came between.
+    // A task that a yes started is written beside its request, as one that starts at once is, also when other requests came between: under way first, so that the row says so while it is (and after
+    // a restart before it ends), and then how it went.
     const row = this.offers.get(confirmId)?.row;
     this.offers.delete(confirmId);
-    if (row !== undefined && card.kind === 'task') this.taskRows.started(card.task.id, row);
+    if (row !== undefined && card.kind === 'task') {
+      this.noteTaskRow(row, { outcome: { state: 'running', steps: 0 }, isPrivate: false });
+      this.taskRows.started(card.task.id, row);
+    }
     const asked = this.asked;
     if (asked === null || !asked.confirmIds.has(confirmId)) return;
     if (this.abort !== asked.run || this.generation !== asked.generation) return;
