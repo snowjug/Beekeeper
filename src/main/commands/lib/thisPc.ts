@@ -452,42 +452,46 @@ const OPENS_A_PATH = new RegExp(
 const WRITTEN = String.raw`(?:"[^"]*"|'[^']*'|[^\s"',]+)`;
 const QUOTED_PATH = String.raw`(?:"[^"]*"|'[^']*')`;
 /** A path at the start of a compiler's line, spaces in its folders' and file's names too ("c:\users\jane doe\x.ts"). */
-const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:]|\s(?=[^\s"'()<>|*?:]*[\\/]|[^\s\\/"'()<>|*?:]*\.\w{1,16}(?:\(\d|:\d)))*`;
-/** The frame of a stack in brackets, spaces in it too ("(c:\users\jane doe\app.js:10:5)", "(file:///c:/…:1:1)"). */
-const BRACKETED = String.raw`\((?:file:\/\/\/)?[a-z]:[\\/][^"'()<>|*?]*?(?::\d+){1,2}\)`;
+const LINE_PATH = String.raw`[a-z]:[\\/](?:[^\s"'()<>|*?:;]|\s(?=[^\s"'()<>|*?:;]*[\\/]|[^\s\\/"'()<>|*?:;]*\.\w{1,16}(?:\(\d|:\d)))*`;
+/** The frame of a stack in brackets, spaces in it too ("(c:\users\jane doe\app.js:10:5)", "(file:///c:/…:1:1)"). One path: no other drive or statement. */
+const BRACKETED = String.raw`\((?:file:\/\/\/)?[a-z]:[\\/][^"'()<>|*?:;]*?(?::\d+){1,2}\)`;
+/** What libuv says of Node's errors: nothing else is one. */
+const NODE_ERRORS = String.raw`no such file or directory|permission denied|operation not permitted|file already exists|resource busy or locked|directory not empty|illegal operation on a directory|not a directory|too many open files|file table overflow|read-only file system|i\/o error|invalid argument`;
 /**
  * The paths in what a program writes when it fails, pasted to ask about: Node's ("ENOENT: …, open '…'", "Cannot find module …"), .NET's, Python's and PowerShell's missing or refused
- * paths (Windows PowerShell's whole record too), a traceback's frame ("File "…", line 3, in …"), and a line of a stack or a compiler ("at run (c:\…:10:5)", "c:\…(12,5): error",
- * "… in c:\…:line 12"). Each is a whole record: "check access to the path … and read it" is none.
+ * paths, a traceback's frame ("File "…", line 3, in …"), and a line of a stack or a compiler ("at run (c:\…:10:5)", "c:\…(12,5): error", "… in c:\…:line 12"). Each is a whole record:
+ * "check access to the path … and read it" is none, and no location reaches across another drive.
  */
 const DIAGNOSTIC_SPANS = new RegExp(
   [
-    String.raw`\b[a-z]+-[a-z]+\s*:\s.*?\bcategoryinfo\s*:.*?\bfullyqualifiederrorid\s*:\s*\S+`,
-    String.raw`\be(?:acces|noent|perm|busy|exist|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b:[^'"]{0,80}?,\s*(?:open|scandir|stat|lstat|rename|unlink|mkdir|rmdir|access|realpath|readlink|copyfile|read|write)\s+${WRITTEN}(?:\s*->\s*${WRITTEN})?`,
+    String.raw`\be(?:acces|noent|perm|exist|busy|notempty|isdir|notdir|mfile|nfile|rofs|io|inval)\b:\s*(?:${NODE_ERRORS}),\s*(?:open|scandir|stat|lstat|rename|unlink|mkdir|rmdir|access|realpath|readlink|copyfile|read|write)\s+${QUOTED_PATH}(?:\s*->\s*${QUOTED_PATH})?`,
     String.raw`\bcannot find module\s+${WRITTEN}`,
     String.raw`\b(?:could not find (?:file|a part of the path)|permission denied:|no such file or directory:)\s+${QUOTED_PATH}`,
     String.raw`\baccess to the path\s+${QUOTED_PATH}\s+is denied`,
     String.raw`\bcannot find path\s+${QUOTED_PATH}\s+because it does not exist`,
     String.raw`\bfile\s+"[^"]*",\s*line\s+\d+(?=,\s*in\s+<|.*\b\w*(?:error|exception):)(?:,\s*in\s+[\w<>.]+)?`,
-    String.raw`\btraceback \(most recent call last\):[^"]{0,200}?\bfile\s+"[^"]*",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+)?`,
+    String.raw`\btraceback \(most recent call last\):\s*file\s+"[^"]*",\s*line\s+\d+(?:,\s*in\s+[\w<>.]+)?`,
     String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+${BRACKETED}`,
     String.raw`\bat\s+(?:async\s+|new\s+)?[\w.<>$\[\]]+\s+\(node:[^()\s]*\)`,
     String.raw`(?=\()(?<=\b(?:error|exception|fails?|failed)\b[^()]*)${BRACKETED}`,
     String.raw`${BRACKETED}(?=[^()]*\b(?:error|exception)\b)`,
-    String.raw`\bat\s+[\w.<>\x60$\[\]]+\([^()]*\)\s+in\s+[a-z]:[\\/][^"'<>|*?]*?:line\s+\d+`,
-    String.raw`\bat\s+(?:async\s+)?file:\/\/\/[a-z]:\/[^\s"'()]*:\d+:\d+`,
-    String.raw`\bat\s+[a-z]:[\\/][^"'<>|*?]*?:\d+\s+char:\d+`,
-    String.raw`(?=at\s)(?<=\b\w*(?:error|exception)\b.*)\bat\s+[a-z]:[\\/][^"'<>|*?()]*?:\d+:\d+(?!\d)`,
+    String.raw`\bat\s+[\w.<>\x60$\[\]]+\([^():]*\)\s+in\s+[a-z]:[\\/][^"'<>|*?:;]*?:line\s+\d+`,
+    String.raw`\bat\s+(?:async\s+)?file:\/\/\/[a-z]:\/[^\s"'():;]*:\d+:\d+`,
+    String.raw`\bat\s+[a-z]:[\\/][^"'<>|*?:;]*?:\d+\s+char:\d+`,
+    String.raw`(?=at\s)(?<=\b\w*(?:error|exception)\b.*)\bat\s+[a-z]:[\\/][^"'<>|*?():;]*?:\d+:\d+(?!\d)`,
     String.raw`${LINE_PATH}(?:\(\d+(?:,\d+)?\)|(?::\d+){2})\s*[:-]\s*(?:error|warning)\b`,
   ].join('|'),
   'g',
 );
-/** A program's message: a traceback whole, or an error's words up to the first frame of its stack ("TypeError: Cannot read … (reading 'open') at run (…)"). */
+/**
+ * A program's message, which names no path of its own: a traceback whole, Windows PowerShell's whole record, or an error's words up to the first frame of its stack ("TypeError: Cannot read …
+ * (reading 'open') at run (…)").
+ */
 const MESSAGES =
-  /\btraceback \(most recent call last\):.*|\b[\w.]*(?:error|exception):\s(?:(?!\b(?:error|exception):).){0,400}?(?=\bat\s+(?:(?:async\s+|new\s+)?[\w.<>$[\]\x60]+\s*\(|[a-z]:[\\/]|file:))/g;
+  /\btraceback \(most recent call last\):\s*file\s+"[^"]*",\s*line\s+\d+.*|\b[a-z]+-[a-z]+\s*:\s.*?\bcategoryinfo\s*:.*?\bfullyqualifiederrorid\s*:\s*\S+|\b[\w.]*(?:error|exception):\s(?:(?!\b(?:error|exception):|[a-z]:[\\/]|\\\\).){0,400}?(?=\bat\s+(?:(?:async\s+|new\s+)?[\w.<>$[\]\x60]+\s*\(|[a-z]:[\\/]|file:))/g;
 /** Words in a message that ask to do something with a file after all ("… read it", "show me that"): not a failure ("cannot read …"), a call ("open(…)") or a member ("res.send"). */
 const ASKS_IN_MESSAGE =
-  /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete)(?![\w-]|\s*\()/;
+  /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 
 /** Failing to get at a file, and where in one's work it happens ("why can't I read this file", "failed to open it", "in my script"). */
 const FAILING =

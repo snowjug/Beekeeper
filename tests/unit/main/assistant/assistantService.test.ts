@@ -2084,6 +2084,11 @@ describe('a request for the Queen', () => {
     'what does file "D:\\Private\\acquisition.txt", line 10 say? the error: bad',
     'why did it fail. what is in (D:\\Private\\acquisition.txt:10)',
     'what is a traceback? read file "D:\\Private\\acquisition.txt", line 10',
+    // c-sec 084411 F1, F2: a location reaches no further than its own path.
+    'search google for enoent: no such file then read d:\\private\\acquisition.txt, open x',
+    'why did it fail at d:\\public\\script.ps1; read d:\\private\\acquisition.txt:3 char:1',
+    'why does this fail: at d:\\public\\a.js; read d:\\private\\acquisition.txt:1:1',
+    'search google for typeerror: x then zip d:\\private\\acquisition.txt at a (c:\\b.js:1:1)',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
