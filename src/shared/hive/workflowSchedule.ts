@@ -319,7 +319,11 @@ export function atTimeOnThatDay(at: number, time: string, from: string, to: stri
   const left = clockOf(from);
   const right = clockOf(to);
   if (left === null || right === null) return null;
-  return instantAtWall(right, Math.floor(wallAt(left, at) / DAY) * DAY + msOfDay(time));
+  const timeOfDay = msOfDay(time);
+  let date = Math.floor(wallAt(left, at) / DAY) * DAY;
+  // A time at the end of a day that the old clock skipped was due on the next day, and is still the time of the day before.
+  if (instantAtWall(left, date - DAY + timeOfDay) === at) date -= DAY;
+  return instantAtWall(right, date + timeOfDay);
 }
 
 /**

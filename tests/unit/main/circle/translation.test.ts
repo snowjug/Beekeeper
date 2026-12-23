@@ -246,16 +246,67 @@ describe('what is kept from the model', () => {
     ['read in pieces with the hyphen on its own', 'a-b', ['a', '-', 'b', 'Help'], [0, 2]],
     ['read with a dash for its hyphen', 'a-b', ['Say a–b', 'Save'], [0]],
     ['read with a dash for its hyphen at a line end', 'a-b', ['a—', 'Help', 'b'], [0, 2]],
+    ['read with a minus sign for its hyphen at a line end', 'a-b', ['a −', 'Help', 'b'], [0, 2]],
     ['read with hyphens around its first part', 'a-b', ['See -a-', 'b', 'Open'], [0, 1]],
     ['read with its hyphen before its end in one piece', 'a-b', ['a', '- b', 'Open'], [0, 1]],
     ['with punctuation around its hyphen after it', 'a-b', ['(a -)', 'b', 'Open'], [0, 1]],
     ['with punctuation around its hyphen before its end', 'a-b', ['a', '(- b)', 'Open'], [0, 1]],
+    ['with punctuation between it and its hyphen after it', 'a-b', ['(a ) -', 'b', 'Open'], [0, 1]],
+    [
+      'with punctuation between its hyphen and it before its end',
+      'a-b',
+      ['a', '- ) b', 'Open'],
+      [0, 1],
+    ],
+    ['and not across a word to its hyphen', 'a-b', ['a Help -', 'b', 'Open'], []],
     ['and not beside a dash of another line', 'a-b', ['Home - Page', 'a', 'b'], []],
     ['and not two words that nothing shows to be broken', 'a-b', ['a', 'Help', 'b'], []],
     ['and not a word that only begins with it', 'a-b', ['Open about', 'Save'], []],
   ])('is a short value with a hyphen %s (c-adv 205228 F1)', (_how, secret, pieces, held) => {
     expect([...sensitivePieces(pieces, [secret])].sort()).toEqual(held);
   });
+
+  property(
+    'withholds every half of a value that a later reading shows broken, whatever stands at the break (VI-01)',
+    (random) => {
+      const value = random.pick(['a-b', 'A-7', 'correct-horse', 'Winter2024!', 'hunter2!x9']);
+      // A short value is known again by the two sides of its hyphen, a long one by any two parts of it.
+      const short = value.length === 3;
+      const at = short ? 1 : random.int(1, value.length - 2);
+      const dash = random.pick(['-', '–', '—', '−']);
+      // What stands after the first half, before the second, or as a piece of its own.
+      const marks = [
+        [dash, '', ''],
+        [` ${dash}`, '', ''],
+        [` ) ${dash}`, '', ''],
+        [`${dash})`, '', ''],
+        [` ${dash})`, '', ''],
+        ['', dash, ''],
+        ['', `${dash} `, ''],
+        ['', `${dash} ) `, ''],
+        ['', `(${dash}`, ''],
+        ['', `(${dash} `, ''],
+        ['', '', dash],
+        ['', '', `) ${dash}`],
+      ];
+      if (!short) marks.push(['', '', '']);
+      const [after, before, own] = random.pick(marks);
+      const start = `${random.pick(['', '(', '"', '['])}${value.slice(0, at)}${after}`;
+      const end = `${before}${value.slice(short ? at + 1 : at)}${random.pick(['', ')', '"', ']', '.', ','])}`;
+      const among = (half: string) => random.pick([half, `Say ${half}`, `${half} now`]);
+      const halves = [among(start), among(end)];
+      const texts = [...halves, random.pick(['Open', 'Save', 'Help']), ...(own ? [own] : [])];
+      if (random.chance()) texts.reverse();
+      // The overlay makes no piece of a text without letters, but the reading has its words.
+      const pieces = texts.filter((text) => /\p{L}/u.test(text));
+      const read = wordsRead([texts.map((text) => text.split(' '))]);
+      const held = sensitivePieces(pieces, [value], read);
+      for (const half of halves.filter((text) => pieces.includes(text))) {
+        expect(held.has(pieces.indexOf(half)), JSON.stringify({ value, texts })).toBe(true);
+      }
+    },
+    { runs: 2_000 },
+  );
 
   it('is every line of a long key block that was read whole before', () => {
     const [begin, end] = ['BEGIN', 'END'].map((word) => `-----${word} PRIVATE ${'KEY'}-----`);

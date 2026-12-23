@@ -93,15 +93,16 @@ export function secretsOfReading(reading: readonly OcrLineDto[]): string[] {
 const INSIDE_LENGTH = 3;
 /** The quotes, brackets, punctuation and line-end hyphen that stand around a value. */
 const AROUND = /^[^\p{L}\p{N}]+|[^\p{L}\p{N}]+$/gu;
-/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes here: the OCR reads one for another. */
-const BROKEN_VALUE = /\p{Pd}[^\p{L}\p{N}]*$/u;
+/** A line-end hyphen, also with quotes or brackets after it. Hyphens are any dashes and the minus sign here: the OCR reads one for another. */
+const BROKEN_VALUE = /[\p{Pd}\u2212][^\p{L}\p{N}]*$/u;
 /** A hyphen that begins the rest of a value, also after quotes or brackets. */
-const CONTINUES_VALUE = /^[^\p{L}\p{N}]*\p{Pd}/u;
+const CONTINUES_VALUE = /^[^\p{L}\p{N}]*[\p{Pd}\u2212]/u;
 const BETWEEN = /[^\p{L}\p{N}]+/u;
+const LETTER_OR_NUMBER = /[\p{L}\p{N}]/u;
 /** A piece or a word of a hyphen and no letter or number: punctuation may stand around it. */
-const LONE_HYPHEN = /^[^\p{L}\p{N}]*\p{Pd}[^\p{L}\p{N}]*$/u;
+const LONE_HYPHEN = /^[^\p{L}\p{N}]*[\p{Pd}\u2212][^\p{L}\p{N}]*$/u;
 /** A text without spaces and hyphens, as a value reads when a line broke it: the overlay joins the lines either way. */
-const unbroken = (text: string): string => text.replace(/[\s\p{Pd}]+/gu, '');
+const unbroken = (text: string): string => text.replace(/[\s\p{Pd}\u2212]+/gu, '');
 
 /** The most words that are tried in making up one value; past it every word of the pieces is held. */
 const CHAIN_NODES = 10_000;
@@ -110,12 +111,23 @@ const CHAIN_NODES = 10_000;
  * The words (without spaces and hyphens) that make up a value between them in whatever order they are read, as columns are
  * read one between the other and a line of a column shares its piece with the next column: one that ends with the start of
  * the value, whole words that go on with it, and one that begins with its end, each used no more often than it is there.
+ * The first and the last may have marks around them, as no value begins or ends with one.
  */
 function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterable<string> {
   const words = [...counts.keys()];
+  /** Whether the word ends with `part`, but for marks after it. */
+  const ends = (word: string, part: string): boolean => {
+    const at = word.lastIndexOf(part);
+    return at >= 0 && !LETTER_OR_NUMBER.test(word.slice(at + part.length));
+  };
+  /** Whether the word begins with `part`, but for marks before it. */
+  const begins = (word: string, part: string): boolean => {
+    const at = word.indexOf(part);
+    return at >= 0 && !LETTER_OR_NUMBER.test(word.slice(0, at));
+  };
   // The words that complete a value from the character at each index.
   const completing = Array.from({ length: value.length }, (_, at) =>
-    at === 0 ? [] : words.filter((word) => word.startsWith(value.slice(at))),
+    at === 0 ? [] : words.filter((word) => begins(word, value.slice(at))),
   );
   const left = new Map(counts);
   const path: string[] = [];
@@ -139,7 +151,7 @@ function chainWords(counts: ReadonlyMap<string, number>, value: string): Iterabl
   };
   for (const word of words) {
     for (let end = 1; end < value.length; end += 1) {
-      if (word.endsWith(value.slice(0, end))) take(word, end);
+      if (ends(word, value.slice(0, end))) take(word, end);
     }
   }
   // A screen that would take too long to search is held back whole.
@@ -154,14 +166,23 @@ interface Word {
   parts: string[];
 }
 
+/** Whether a hyphen stands on its own after the word at `at` (before it, with `step` -1), with only punctuation between. */
+function hyphenBeside(words: readonly string[], at: number, step: 1 | -1): boolean {
+  for (let next = at + step; ; next += step) {
+    const word = words[next];
+    if (word === undefined || LETTER_OR_NUMBER.test(word)) return false;
+    if (LONE_HYPHEN.test(word)) return true;
+  }
+}
+
 const shortWords = (pieces: readonly string[]): Word[] =>
   pieces.flatMap((piece, index) => {
     const words = wordsOf(piece);
     // A hyphen that stands as a word of its own shows that the words around it are broken apart.
     return words.map((word, at) => ({
       index,
-      broken: BROKEN_VALUE.test(word) || LONE_HYPHEN.test(words[at + 1] ?? ''),
-      continues: CONTINUES_VALUE.test(word) || LONE_HYPHEN.test(words[at - 1] ?? ''),
+      broken: BROKEN_VALUE.test(word) || hyphenBeside(words, at, 1),
+      continues: CONTINUES_VALUE.test(word) || hyphenBeside(words, at, -1),
       parts: unbroken(word).split(BETWEEN),
     }));
   });

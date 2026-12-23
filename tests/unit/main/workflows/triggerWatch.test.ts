@@ -27,6 +27,8 @@ function world() {
   /** What the listing of each folder cannot ask about. */
   const unsure = new Map<string, string[]>();
   const broken = { watch: new Set<string>(), list: new Set<string>() };
+  /** What a listing waits for before it answers, with what the folder held when it was asked. */
+  const listing = { wait: null as Promise<void> | null };
   const screen = {
     windows: [] as SeenWindow[] | null,
     looks: [] as string[][],
@@ -49,10 +51,13 @@ function world() {
       watched.set(path, { happened, failed });
       return () => void watched.delete(path);
     },
-    filesIn: (path, cannotTell) => {
-      if (broken.list.has(path)) return Promise.reject(new Error('EPERM'));
-      for (const name of unsure.get(path) ?? []) cannotTell?.(name);
-      return Promise.resolve([...(files.get(path) ?? [])]);
+    filesIn: async (path, cannotTell) => {
+      if (broken.list.has(path)) throw new Error('EPERM');
+      const notTold = [...(unsure.get(path) ?? [])];
+      const there = [...(files.get(path) ?? [])];
+      if (listing.wait !== null) await listing.wait;
+      for (const name of notTold) cannotTell?.(name);
+      return there;
     },
     windows: async (programs) => {
       screen.looks.push([...programs].sort());
@@ -92,6 +97,7 @@ function world() {
     files,
     unsure,
     broken,
+    listing,
     screen,
     told,
     changes,
@@ -312,6 +318,33 @@ describe('a folder of a trigger', () => {
     expect(w.timers.size).toBe(1);
     w.watch.set([], true);
     expect(w.timers.size).toBe(0);
+  });
+
+  it('does not let a slow older listing end the looks that a newer change asked for (c-adv 011118 F1)', async () => {
+    const w = world();
+    w.watch.set([['wf-1', folder('/in')]], true);
+    await flush();
+    w.unsure.set('/in', ['junction']);
+    w.watched.get('/in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS);
+    // The look again is slow: it read the folder before the new file came.
+    let release = (): void => undefined;
+    w.unsure.set('/in', []);
+    w.listing.wait = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await w.pass(FOLDER_RETRY_MS);
+    w.listing.wait = null;
+    w.unsure.set('/in', ['new.docx']);
+    w.watched.get('/in')?.happened();
+    await w.pass(FOLDER_SETTLE_MS);
+    release();
+    await w.pass(0);
+    // It can be asked about now, and the folder need not change for that.
+    w.unsure.set('/in', []);
+    w.files.set('/in', ['new.docx']);
+    await w.pass(FOLDER_RETRY_MS * 10);
+    expect(w.told).toEqual(['wf-1']);
   });
 
   it('takes a folder that could not be listed at first as it is when it can be: no file that was there is new', async () => {

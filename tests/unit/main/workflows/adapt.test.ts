@@ -2,6 +2,7 @@ import { describe, expect, it } from 'vitest';
 import { MAX_INSTRUCTION_CHARS } from '@shared/hive/task';
 import { commandToolbox } from '@main/hive/tools/toolbox';
 import { toolboxDescriber } from '@main/hive/workflows/describe';
+import { forTheRecord } from '@main/guardian/record';
 import { adaptInstruction } from '@main/workflows/adapt';
 import { NOW, workflowOf } from './support';
 
@@ -41,6 +42,16 @@ describe('the task that a workflow is handed over as', () => {
       expect.stringContaining('find another way') as string,
     ]);
     expect(text).toContain('water the plants');
+  });
+
+  it('is kept by the audit log only as a label, for it has several lines (PRIVACY.md says so, c-cor 012134 F2)', () => {
+    const workflow = workflowOf(1, (draft) => {
+      draft['steps'] = [step('s1', 'add_note', { text: 'water the plants' })];
+    });
+    const adapted = adaptInstruction(workflow, describeStep);
+    const text = adapted.ok ? adapted.instruction : '';
+    expect(text).toContain('water the plants');
+    expect(forTheRecord(text)).not.toContain('water the plants');
   });
 
   it('is not made of a step that cannot be described, or with a value that has no default', () => {
