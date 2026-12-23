@@ -79,7 +79,8 @@ export function ToolsSection() {
           label="Rewrite and translate what I copied"
           description={
             'Ask in the bar to summarize, rewrite, proofread or translate what is on your clipboard ("make what I copied more polite", "translate my clipboard into Hindi"), or an item of the clipboard history by its number. ' +
-            'It reads the copy only when you ask, never one that a password manager made or one that looks like a password, a key or a card number, and your clipboard changes only when you press Copy or say "copy that". Tasks cannot use it.'
+            'It reads the copy only when you ask, never one that a password manager made or one that looks like a password, a key or a card number, and from the bar your clipboard changes only when you press Copy or say "copy that". ' +
+            'Where Guardian lets tasks use your clipboard (Settings > Guardian, Your clipboard), a task can do it too, with a model on this PC only and without being shown a word: the result is put on your clipboard.'
           }
           checked={tools.clipboardAi}
           onChange={clipboardAi.change}
@@ -89,7 +90,8 @@ export function ToolsSection() {
           label="Paste into other apps"
           description={
             'Ask in the bar to put what you copied, an item of the clipboard history or the selected text of another app into an app that you name ("paste what I copied into Notepad", "copy the selected text from Chrome into Word"). ' +
-            'The window is found by its program, you are shown what goes where and asked first, and Beekeeper presses Ctrl+V there (and Ctrl+C where the selection is). It never does so in a terminal, a remote desktop, File Explorer, Start or a password manager. Tasks cannot use it.'
+            'The window is found by its program, you are shown what goes where and asked first, and Beekeeper presses Ctrl+V there (and Ctrl+C where the selection is). It never does so in a terminal, a remote desktop, File Explorer, Start or a password manager. ' +
+            'Where Guardian lets tasks use your clipboard, a task can paste what is on your clipboard or an item of the history (never a selection): it always asks you first, without showing you the text, and leaves to the bar what the bar would warn about.'
           }
           checked={tools.transfer}
           onChange={transfer.change}

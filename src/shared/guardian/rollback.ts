@@ -178,6 +178,9 @@ export const NOT_UNDONE: Readonly<Partial<Record<ActionKind, string>>> = {
   'input.key': 'What a key does in a program is up to that program: Beekeeper cannot take it back.',
   'clipboard.paste':
     'What is pasted into a program is up to that program: Beekeeper cannot take it back.',
+  'clipboard.transfer':
+    'What is pasted into a program is up to that program: Beekeeper cannot take it back.',
+  'clipboard.put': 'What was on the clipboard before is not kept.',
   'clipboard.write': 'What was on the clipboard before is not kept.',
   'file.write': 'The file as it was before is not kept.',
   'window.arrange':

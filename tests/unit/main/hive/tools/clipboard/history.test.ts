@@ -484,6 +484,18 @@ describe('a private session', () => {
     expect(world.texts()).toEqual([]);
   });
 
+  it.each([' word.exe', '++.exe'])(
+    'leaves out a copy of %j by another of its processes, whatever its name (c-adv 001358 F2)',
+    async (app) => {
+      const world = historyWorld();
+      await world.baseline();
+      const before = world.clipboard.sequence() ?? 0;
+      world.history.disown({ pid: 300, app, before, until: NOW + 600_000 });
+      await world.copyAndPoll('selected in private', { pid: 301, app });
+      expect(world.texts()).toEqual([]);
+    },
+  );
+
   it('forgets after ten minutes that a program owed a copy', async () => {
     const world = historyWorld();
     await world.baseline();

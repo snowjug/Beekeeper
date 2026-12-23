@@ -65,6 +65,7 @@ function world(options: { local?: boolean; duringPrepare?: () => void } = {}) {
           task,
           source,
           text: 'The meeting is moved to Friday.',
+          sequence: 1,
           cut: false,
           model,
           private: false,

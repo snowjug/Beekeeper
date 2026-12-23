@@ -23,7 +23,7 @@ export function ageText(at: number, now: number): string {
   return `${String(days)} ${days === 1 ? 'day' : 'days'} ago`;
 }
 
-const KIND_WORDS = {
+export const KIND_WORDS = {
   url: 'link',
   email: 'e-mail address',
   path: 'path',

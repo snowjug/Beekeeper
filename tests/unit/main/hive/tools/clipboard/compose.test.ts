@@ -166,11 +166,17 @@ describe('the clipboard history, as the app composes it', () => {
     expect(world.timer.running).toBe(false);
   });
 
-  it('adds no tool for the Queen: nothing reads the history for a model yet', () => {
+  it('has tools for the Queen that are not offered in a fresh install (queenTools.test.ts has what they do)', () => {
     const world = composed();
-    expect(
-      world.tools.family.tools.map((tool) => tool.name).filter((name) => /clip/.test(name)),
-    ).toEqual([]);
+    const clipboardTools = world.tools.family.tools.filter((tool) => /clip/.test(tool.name));
+    expect(clipboardTools.map((tool) => tool.name)).toEqual([
+      'list_clipboard_history',
+      'copy_clipboard_item',
+      'paste_clipboard',
+      'rewrite_clipboard',
+    ]);
+    const scope = { taskId: 'task' };
+    expect(clipboardTools.filter((tool) => world.tools.family.visible?.(tool, scope))).toEqual([]);
   });
 });
 

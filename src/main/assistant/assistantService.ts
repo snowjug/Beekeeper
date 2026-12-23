@@ -9,7 +9,12 @@ import type { Logger } from '@shared/logger';
 import type { Settings } from '@shared/settings';
 import { runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
-import { asksThisPc, handsOnWhatIsFound, keepsWords } from '../commands/lib/thisPc';
+import {
+  asksThisPc,
+  handsOnWhatIsFound,
+  keepsWords,
+  looksThroughMine,
+} from '../commands/lib/thisPc';
 import { normalizeInput } from '../commands/text';
 import type { CommandServices, CommandSettings, ParsedIntent, RunContext } from '../commands/types';
 import { StopError, type CancelCount, type StopResult, type StopSource } from '../guardian/stop';
@@ -135,11 +140,11 @@ function readings(text: string): string[] {
 }
 
 /**
- * Words about the user's own things, and a search of this PC: the Queen is given none of them by herself, since she plans with a model that is given the words (and her tools could search the web
- * for them).
+ * Words that look through the user's own things, and a search of this PC: the Queen is given none of them by herself, since she plans with a model that is given the words (and her tools could
+ * search the web for them).
  */
 function keptFromTheQueen(text: string): boolean {
-  return readings(text).some((read) => asksThisPc(read) || keepsWords(read));
+  return readings(text).some((read) => asksThisPc(read) || looksThroughMine(read));
 }
 
 /**

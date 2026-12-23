@@ -127,6 +127,19 @@ export const ACTION_CATALOG = {
     capability: 'clipboard',
     label: 'Paste from the clipboard',
   },
+  // What a tool of the Queen does with what was copied (TO-04, TO-05, TO-18): a paste into an app that it names always asks, and putting a copy or a rewrite on the clipboard needs the permission of the
+  // clipboard as reading it does (`clipboard.write` is what a task that writes words of its own does).
+  'clipboard.transfer': {
+    risk: 'high',
+    capability: 'clipboard',
+    label: 'Paste what was copied into an app',
+  },
+  'clipboard.put': {
+    risk: 'medium',
+    capability: 'clipboard',
+    label: 'Put a copy on the clipboard',
+    scope: 'system',
+  },
   'clipboard.write': { risk: 'medium', label: 'Copy to the clipboard', scope: 'system' },
   'file.write': { risk: 'medium', label: 'Create or change a file', scope: 'system' },
   'message.compose': { risk: 'medium', label: 'Write a message draft', scope: 'system' },
