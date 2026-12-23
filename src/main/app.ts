@@ -439,13 +439,14 @@ export function bootstrap(mainDir: string): AppContext {
     height: number;
   }> => {
     const barHidden = assistant.suspend();
-    const glowHidden = edgeGlow.hideImmediately();
+    const glowHidden = edgeGlow.suspend();
     try {
       // DWM needs a frame or two before the hidden windows are gone from the desktop composition.
       if (barHidden || glowHidden) await new Promise((done) => setTimeout(done, SCREEN_SETTLE_MS));
       const capture = await takePicture(displayUnderCursor());
       return { png: capture.image.toPNG(), width: capture.width, height: capture.height };
     } finally {
+      edgeGlow.resume();
       assistant.resume();
     }
   };
@@ -735,10 +736,10 @@ export function bootstrap(mainDir: string): AppContext {
     windows,
     service: circleService,
     logger,
-    capture: takePicture,
+    capture: (display) => takePicture(display).finally(() => edgeGlow.resume()),
     clearScreen: () => {
       const hadBar = assistant.hideImmediately();
-      const hadGlow = edgeGlow.hideImmediately();
+      const hadGlow = edgeGlow.suspend();
       return hadBar || hadGlow;
     },
     notify: ({ title, message }) => {
@@ -1083,6 +1084,9 @@ export function bootstrap(mainDir: string): AppContext {
   });
   windows.onGone((role) => {
     if (role === 'assistant') live.end('hidden');
+    // A page that is gone cannot say that it closed the microphone or that the glow is to go (GU-02).
+    if (role === 'assistant' || role === 'worker') trayState.setMicActive(false, 'window');
+    if (role === 'assistant') edgeGlow.hideImmediately();
   });
   stop.register({ id: STOP_OPERATIONS.live, cancel: () => (live.end('switched-off') ? 1 : 0) });
   privateSession.onChange(() => live.end('switched-off'));
@@ -1543,6 +1547,7 @@ export function bootstrap(mainDir: string): AppContext {
     // The command that the user wrote for the tests of the folder: run only after the window that shows it, held so that all it starts can be ended, and shown in the tray while it runs.
     runner: trackCommandRuns(createCommandRunner(), (running) => tray.setCommandRunning(running)),
     testCommand: () => settings.get().ai.developerTestCommand,
+    changes: (listener) => settings.onChange(listener),
   });
   // Which window is where, as Windows tells it: for the screen tools of the Queen, and for the note of the program that was in front.
   const queenWindows = createLazyWindowProbe({

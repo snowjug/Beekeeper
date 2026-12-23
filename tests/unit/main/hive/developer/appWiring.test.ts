@@ -66,6 +66,8 @@ describe('app.ts puts the reading of the project folder in', () => {
     expect(tools?.['readOnly']).toBe('readOnlyNow');
     // AG-07c: the command of the tests is the user's, run by the runner of the system, which the tray shows.
     expect(tools?.['testCommand']).toBe('() => settings.get().ai.developerTestCommand');
+    // A run under way ends at once when what allows it is switched off, though it is switched on again.
+    expect(tools?.['changes']).toBe('(listener) => settings.onChange(listener)');
     expect(tools?.['runner']).toBe(
       'trackCommandRuns(createCommandRunner(), (running) => tray.setCommandRunning(running))',
     );

@@ -915,6 +915,7 @@ class Task implements GuardTask {
 
   /** The question itself: put to the user, answered, written down. Called with the turn of the request. */
   private async question(action: ActionRequest, decision: Decision): Promise<GateOutcome> {
+    const asked = this.tree.changes;
     const handle = this.deps.approvals.ask(promptFor(action, decision, this.limits?.name));
     const aborted = whenAborted(this.signal);
     this.notifyWaiting(true);
@@ -946,7 +947,7 @@ class Task implements GuardTask {
     }
     if (answer !== 'approved') {
       // A no is a no for the other agents of the request: none of them asks for this again until the user says something new or says yes to it.
-      if (answer === 'declined') this.tree.decline(effectOf(action), this.taskId);
+      if (answer === 'declined') this.tree.decline(effectOf(action), this.taskId, asked);
       return { status: 'declined', decision, answer };
     }
 

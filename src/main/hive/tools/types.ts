@@ -36,6 +36,11 @@ export interface ToolUndo<B = unknown> {
   /** What the step will change, as it is now, or null when it cannot be read or there is nothing for the step to change. */
   before(services: CommandServices, signal: AbortSignal): Promise<B | null>;
   /**
+   * The state is read again as the step begins, and that reading is what Undo puts back: what was read before the question may be out of date by then (the user changed it while it
+   * waited). For an undo whose `before` is a reading of the state, not one that the step's own calls fill (`watch`).
+   */
+  readonly rereadAtStart?: boolean;
+  /**
    * The services as the step is given them, for a receipt that must be what the step itself did and not what is found afterwards: the note that its own call wrote or took away is the
    * one that the call returned, whatever other notes came or went while the question waited and the step ran. What is seen is put in `before` (the object that `receipt` is given), and
    * the services are otherwise as they were.

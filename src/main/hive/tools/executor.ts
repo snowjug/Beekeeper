@@ -593,8 +593,9 @@ function stepRunner(
     const lastWord: BeforeHandoff = async () => (await stillTheSame()) && readOnly.holds();
     // A tool that makes its receipt from what its own call did (the note that it wrote or took away) is given the services with that noted (`ToolUndo.watch`), on top of the guards, so that
     // only a call that went through them and returned is told. A step that is not asked about as undoable (nothing was read before it) is told of nothing.
+    let baseline = before;
     const watched = (given: CommandServices): CommandServices =>
-      before === null ? given : (planned.undo?.watch?.(before.value, given) ?? given);
+      baseline === null ? given : (planned.undo?.watch?.(baseline.value, given) ?? given);
     const work = async (signal: AbortSignal): Promise<CommandResult> => {
       const notWhatWasAllowed = (): CommandResult => ({
         cards: [
@@ -612,6 +613,9 @@ function stepRunner(
         failed: true,
       });
       if (!(await stillTheSame())) return notWhatWasAllowed();
+      if (baseline !== null && planned.undo?.rereadAtStart === true) {
+        baseline = await readBefore(planned.undo, deps.services(), signal);
+      }
       const ctx: RunContext = {
         now: now(),
         turns: deps.turns(),
@@ -653,7 +657,7 @@ function stepRunner(
     // changed, so a step that reported that it did not work, after it had changed something, leaves what it did change, and one that changed nothing leaves nothing.
     const leaveReceipt = async (): Promise<void> => {
       if (
-        before === null ||
+        baseline === null ||
         deps.rollback === undefined ||
         origin === undefined ||
         planned.undo === undefined ||
@@ -661,17 +665,25 @@ function stepRunner(
       ) {
         return;
       }
-      await keepReceipt({
-        undo: planned.undo,
-        before: before.value,
-        services: deps.services(),
-        taskId: task.taskId,
-        isPrivate: task.tree.isPrivate,
-        origin,
-        signal: task.signal,
-        rollback: deps.rollback,
-        logger: deps.logger,
-      });
+      // A stop does not wait for a slow reading: what the step changed is kept all the same, when the reading comes.
+      const rollback = deps.rollback;
+      const undo = planned.undo;
+      const kept = baseline.value;
+      await untilStopped(
+        () =>
+          keepReceipt({
+            undo,
+            before: kept,
+            services: deps.services(),
+            taskId: task.taskId,
+            isPrivate: task.tree.isPrivate,
+            origin,
+            signal: task.signal,
+            rollback,
+            logger: deps.logger,
+          }),
+        task.signal,
+      );
     };
     let result: CommandResult;
     if (gate !== null) {

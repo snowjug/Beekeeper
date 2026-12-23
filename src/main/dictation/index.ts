@@ -56,7 +56,7 @@ export function createDictation(deps: FeatureDeps): DictationFeature {
       windows.send('assistant', 'assistant:stopListening', { submit: false }),
     // The wake-word worker lets go of the microphone while the assistant bar is open.
     setWakePaused: (paused) => ctx.wake.setAssistantOpen(paused || ctx.assistant.isVisible()),
-    setMicActive: (active) => ctx.trayState.setMicActive(active),
+    setMicActive: (active) => ctx.trayState.setMicActive(active, 'dictation'),
     hotkey: () => {
       const entry = ctx.hotkeys.status().dictation;
       return entry.registered ? entry.accelerator : null;
