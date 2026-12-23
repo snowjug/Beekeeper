@@ -4,6 +4,7 @@
  */
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
+import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
 import { SettingsSchema } from '../../src/shared/settings';
 import { KEYS_SAVED, SETTINGS_FIELDS } from '../../src/shared/settingsViews';
 import {
@@ -25,6 +26,13 @@ export default {
   },
   'settings-views': { fields: SETTINGS_FIELDS, keysSaved: KEYS_SAVED },
   'settings-defaults': SettingsSchema.parse({}),
+  // The words that a page may write into the log (failureFromWindow).
+  failure: {
+    names: [...WINDOW_NAMES],
+    codes: [...WINDOW_CODES],
+    statuses: [...HTTP_STATUSES],
+    words: [...WINDOW_WORDS],
+  },
   appearance: {
     accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
     assistant: {

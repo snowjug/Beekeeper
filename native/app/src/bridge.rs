@@ -1,6 +1,7 @@
 //! The one command that the pages call: the channels of the app, each allowed only to the windows that may use it.
 
 use beekeeper_core::bar::{HideReason, accent_hex};
+use beekeeper_core::failure::failure_from_window;
 use beekeeper_core::{ipc as contract, settings};
 use serde_json::{Value, json};
 use tauri::{AppHandle, Manager, State, Theme, WebviewWindow};
@@ -61,6 +62,30 @@ fn speech_state() -> Value {
     json!({ "packs": packs, "engine": "idle", "loaded": { "tts": false, "stt": null } })
 }
 
+/// A page's `app:log`, with the channel's own bounds. Only a line made of words the app lists is written (PRIVACY.md: a
+/// window never sends a message or a stack).
+fn log_from_page(role: &str, input: &Value) -> Result<(), String> {
+    let fits = |text: &&str, max: usize| text.encode_utf16().count() <= max;
+    let level = input["level"]
+        .as_str()
+        .filter(|level| ["debug", "info", "warn", "error"].contains(level));
+    let scope = input["scope"].as_str().filter(|scope| fits(scope, 40));
+    let message = input["message"].as_str().filter(|text| fits(text, 4000));
+    let (Some(level), Some(scope), Some(message)) = (level, scope, message) else {
+        return Err("Invalid input for app:log".to_string());
+    };
+    let plain = |c: char| c.is_ascii_alphanumeric() || "-_:".contains(c);
+    let scope = if scope.chars().all(plain) {
+        scope
+    } else {
+        "page"
+    };
+    let line = failure_from_window(message)
+        .unwrap_or_else(|| "a message of the page, not written".to_string());
+    eprintln!("[{role}:{scope}] {level}: {line}");
+    Ok(())
+}
+
 #[tauri::command]
 pub fn ipc(
     app: AppHandle,
@@ -77,7 +102,7 @@ pub fn ipc(
     Ok(match channel.as_str() {
         "app:info" => app_info(&window, &shell),
         "app:log" => {
-            eprintln!("[page] {input}");
+            log_from_page(role, &input)?;
             Value::Null
         }
         "settings:get" => settings::view_for(role, &shell.settings(), |_| false),

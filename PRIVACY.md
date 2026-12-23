@@ -205,6 +205,9 @@ sound or the words (the words of the last answer are shown until the next one) a
 service keeps is its own matter, and it bills you for it (Beekeeper does not count it, so it stays off while a monthly
 spending limit is set for cloud models).
 
+The **Rust app** in `native/` (not in the installer yet) reads the settings file of the app and changes nothing in it. It
+writes no log file; of a failure that its window reports, it prints to its console only the listed kind, never a message.
+
 ## What can use the network
 
 | Feature                                     | Service                                                                                                                                                                      | What is sent                                                                                                                                                                                                                                                                                                                                                                                                                                               | When                                                                                                                                                              |

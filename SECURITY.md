@@ -1819,6 +1819,19 @@ architecture is built around "renderers cannot do anything the main process has 
   widen what the user allowed: every step of it is
   put to Guardian, a step that it may not take is refused before anyone is asked, and "ask before each step" still asks.
 
+## The Rust app (`native/`)
+
+A second build of Beekeeper, in Tauri with a Rust core, is in `native/`. The installer does not ship it yet
+(`native/PARITY.md`). Its boundary:
+
+- The page calls one command, which checks the channel against the window's role with the same table as the Electron app
+  and refuses channels that are not ported. It does not run the zod schemas: each handler reads only the fields that it
+  uses, and `app:log` keeps the schema's bounds and writes only a failure's listed words.
+- Of Tauri itself the page may only listen to events.
+- The window goes only to the app's own pages and opens no window; its CSP allows only the app's own scripts and
+  connections, and no form.
+- It reads the Electron app's settings file and writes nothing to it.
+
 ## Dependencies
 
 Dependencies are pinned through `package-lock.json`. `npm audit` is run before every release; the

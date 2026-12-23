@@ -41,7 +41,9 @@ fn same_kind(a: &Value, b: &Value) -> bool {
 fn laid_over(default: &Value, user: &Value) -> Value {
     match (default, user) {
         // A map that is empty by default (names to values) is the user's as it is.
-        (Value::Object(base), Value::Object(given)) if base.is_empty() => Value::Object(given.clone()),
+        (Value::Object(base), Value::Object(given)) if base.is_empty() => {
+            Value::Object(given.clone())
+        }
         (Value::Object(base), Value::Object(given)) => Value::Object(
             base.iter()
                 .map(|(key, value)| {
