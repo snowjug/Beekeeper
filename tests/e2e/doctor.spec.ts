@@ -346,6 +346,7 @@ test.describe('the PC doctor page', () => {
       expect(await ask()).toContain('Read-only mode is on');
       await setGuardian(launched.app, { readOnly: false });
 
+      await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('button', { name: 'Start a private session' }).click();
       await expect(page.getByRole('button', { name: 'End the private session' })).toBeVisible();
       expect(await ask()).toContain('In a private session nothing is saved');

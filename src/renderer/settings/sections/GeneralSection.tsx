@@ -43,19 +43,12 @@ export function GeneralSection() {
       <SettingsGroup title="Startup">
         <ToggleRow
           label="Start with Windows"
-          description={
-            portable
-              ? 'The portable build cannot start with Windows. Use the installer for this.'
-              : 'Open Beekeeper in the tray when you sign in to Windows.'
-          }
+          description={portable ? 'Needs the installed version.' : 'Opens in the tray at sign-in.'}
           checked={general.startWithWindows}
           disabled={portable}
           onChange={(on) => setGeneral('startWithWindows', on)}
         />
-        <SettingRow
-          label="Welcome tour"
-          description="Walk through the language, voice, microphone and shortcuts setup again."
-        >
+        <SettingRow label="Welcome tour">
           <Button
             size="sm"
             icon="play"
@@ -71,7 +64,7 @@ export function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="Appearance">
-        <SettingRow label="Theme" description="Follow Windows, or always use light or dark.">
+        <SettingRow label="Theme">
           <Segmented
             label="Theme"
             value={general.theme}
@@ -79,11 +72,7 @@ export function GeneralSection() {
             onChange={(theme) => setGeneral('theme', theme)}
           />
         </SettingRow>
-        <SettingRow
-          label="Accent color"
-          description="Colors the buttons, switches and highlights. Warnings stay amber."
-          stacked
-        >
+        <SettingRow label="Accent color" stacked>
           <AccentPicker
             choice={general.accent}
             custom={general.accentCustom}
@@ -91,10 +80,7 @@ export function GeneralSection() {
             onType={(accentCustom) => setGeneral('accentCustom', accentCustom)}
           />
         </SettingRow>
-        <SettingRow
-          label="Display language"
-          description="Beekeeper's windows are in English for now. Choose the language you speak under Voice."
-        >
+        <SettingRow label="Display language" description="English only for now.">
           <SelectField
             label="Display language"
             value={general.language}
@@ -106,10 +92,7 @@ export function GeneralSection() {
       </SettingsGroup>
 
       <SettingsGroup title="Weather and units">
-        <SettingRow
-          label="Units"
-          description="Metric shows °C and km/h, imperial shows °F and mph."
-        >
+        <SettingRow label="Units" description="°C and km/h, or °F and mph.">
           <Segmented
             label="Units"
             value={general.units}
@@ -120,9 +103,7 @@ export function GeneralSection() {
         <SettingRow
           label="Weather location"
           description={
-            location.mode === 'auto'
-              ? 'Uses your approximate location (looked up from your IP address) when you ask.'
-              : 'Always uses the city below unless you ask about another place.'
+            location.mode === 'auto' ? 'Approximate, from your IP address.' : 'The city below.'
           }
         >
           <Segmented
@@ -136,9 +117,7 @@ export function GeneralSection() {
           <SettingRow
             label="City"
             description={
-              location.city === ''
-                ? 'Type a city to use. Until then your approximate location is used.'
-                : 'For example Seattle, Berlin or Tokyo.'
+              location.city === '' ? 'Empty: found from your IP address.' : 'For example Tokyo.'
             }
           >
             <TextField

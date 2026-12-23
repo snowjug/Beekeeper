@@ -105,7 +105,7 @@ describe('Dictation section', () => {
     const { h } = await mount({ speech: READY_WHISPER });
     const steps = screen.getByRole('group', { name: 'How it works' });
     expect(within(steps).getByText('Press the shortcut and talk')).toBeInTheDocument();
-    expect(within(steps).getByText(/Say “comma”, “full stop” or “new line”/)).toBeInTheDocument();
+    expect(within(steps).getByText('Say “comma” or “new line”')).toBeInTheDocument();
     h.stop();
   });
 

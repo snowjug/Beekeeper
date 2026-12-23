@@ -1001,6 +1001,24 @@ describe('launchApp', () => {
     expect(spawnDetached).toHaveBeenLastCalledWith(PATHS.explorer, ['ms-settings:']);
   });
 
+  it('opens the folders of the user, This PC and the Recycle Bin through Explorer, by the words for them', async () => {
+    const { api, spawnDetached } = setup();
+    for (const [said, target] of [
+      ['downloads', 'shell:Downloads'],
+      ['downloads folder', 'shell:Downloads'],
+      ['documents folder', 'shell:Personal'],
+      ['pictures', 'shell:My Pictures'],
+      ['computer', 'shell:MyComputerFolder'],
+      ['this pc', 'shell:MyComputerFolder'],
+      ['recycle bin', 'shell:RecycleBinFolder'],
+    ] as const) {
+      const [first] = await api.findApps(said);
+      expect(first?.score, said).toBeGreaterThanOrEqual(0.9);
+      await api.launchApp(first?.app as InstalledApp);
+      expect(spawnDetached, said).toHaveBeenLastCalledWith(PATHS.explorer, [target]);
+    }
+  });
+
   it.each([
     ['%USERPROFILE%', { USERPROFILE: 'C:\\Users\\me' }, 'C:\\Users\\me'],
     ['%HOMEDRIVE%%HOMEPATH%', { HOMEDRIVE: 'C:', HOMEPATH: '\\Users\\me' }, 'C:\\Users\\me'],

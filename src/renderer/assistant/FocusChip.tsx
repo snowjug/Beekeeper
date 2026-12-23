@@ -19,7 +19,7 @@ export function FocusChip() {
     <div
       role="group"
       aria-label="Focus mode"
-      className="flex items-center gap-2 px-4 pt-1.5 pb-0.5 text-[12.5px] text-fg-muted"
+      className="bk-float flex items-center gap-2 self-center rounded-full py-1 pr-1 pl-3 text-[12.5px] text-fg-muted"
     >
       <span className="text-accent-text">
         <Icon name="moon" size={14} />

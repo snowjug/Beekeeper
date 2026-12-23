@@ -27,7 +27,7 @@ function inBar(children: React.ReactNode): void {
 }
 
 describe('the focus ring of the fields of the bar', () => {
-  it('is left to the page on the field that asks Beekeeper', () => {
+  it('is drawn round the pill that holds the field that asks Beekeeper, not as a box inside it', () => {
     vi.stubGlobal(
       'ResizeObserver',
       class {
@@ -44,7 +44,9 @@ describe('the focus ring of the fields of the bar', () => {
       />,
     );
     const field = screen.getByRole('textbox', { name: 'Ask Beekeeper' });
-    expect(field.className).not.toMatch(/outline-none/);
+    const pill = field.closest('[data-pill]');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-2');
+    expect(pill).toHaveClass('has-[input:focus-visible]:outline-offset-2');
     vi.unstubAllGlobals();
   });
 
