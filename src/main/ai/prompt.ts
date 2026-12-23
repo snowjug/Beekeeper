@@ -75,13 +75,18 @@ function joinSections(sections: readonly string[]): string {
   return sections.filter((section) => section !== '').join('\n\n');
 }
 
-/** The commands that look through the user's own files, notes and clipboard: what was asked of them is not said again to a model, however it was worded. */
-export const OWN_LOOKUPS: ReadonlySet<string> = new Set([
+/**
+ * The commands whose words stay on this PC: what was asked of a lookup of the user's own files, notes and clipboard, and what a reminder or an alarm is to say (and a timer that is given a
+ * name, `keptFromModels`). No model is given them again, however they were worded, and no search takes them.
+ */
+export const KEPT_FROM_MODELS: ReadonlySet<string> = new Set([
+  'alarm',
   'clipboard-history',
   'find-duplicates',
   'found-file',
   'notes',
   'organize-files',
+  'reminder',
   'rename-files',
   'search-everything',
   'search-files',
@@ -90,13 +95,28 @@ export const OWN_LOOKUPS: ReadonlySet<string> = new Set([
   'undo-file-changes',
 ]);
 
+/** A timer's name as its words say it: "… called call the lawyer", "… timer for the cake" (and not "for 10 minutes"). */
+const NAMED_TIMER =
+  /\b(?:called|named|labell?ed|titled)\b|\bfor\s+(?!(?:another\s+)?(?:\d|an?\s+(?:minute|second|hour|couple|few|half|quarter)\b|half\b|quarter\b|(?:one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|(?:thir|four|fif|six|seven|eigh|nine)teen|(?:twen|thir|for|fif|six|seven|eigh|nine)ty)\b))/i;
+
+/** Whether what was asked stays on this PC. Only a timer's name is the user's own words; a turn brought back after a restart has no slots, so its words are read. */
+export function keptFromModels({
+  commandId,
+  text,
+  slots,
+}: Pick<ConversationTurn, 'commandId' | 'text' | 'slots'>): boolean {
+  if (KEPT_FROM_MODELS.has(commandId ?? '')) return true;
+  if (commandId !== 'timer') return false;
+  return (slots as { label?: unknown } | undefined)?.label !== undefined || NAMED_TIMER.test(text);
+}
+
 /**
  * The last few requests of the conversation as a block for a system prompt; empty when there were none. Words about the user's own things stay on this PC: no model is given them again, neither
- * what names them (`commands/lib/thisPc.ts`) nor what was asked of a lookup of them, though the follow-ups of the commands still see them.
+ * what names them (`commands/lib/thisPc.ts`) nor what `keptFromModels` keeps, though the follow-ups of the commands still see them.
  */
 export function earlierRequests(turns: readonly ConversationTurn[]): string {
   const recent = turns
-    .filter((turn) => !OWN_LOOKUPS.has(turn.commandId ?? '') && !keepsSaid(turn.text))
+    .filter((turn) => !keptFromModels(turn) && !keepsSaid(turn.text))
     .slice(-MAX_CONTEXT_TURNS)
     .map((turn) => `- ${turn.text.trim()}`)
     .filter((line) => line.length > 2);

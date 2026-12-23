@@ -1370,15 +1370,40 @@ describe('a search that goes on to a second step', () => {
     expect(sent[0]).not.toContain('42 million');
   });
 
-  it('keeps what a reminder after a how-to is to say from the web', async () => {
-    const { service, services } = setup();
+  it('keeps what a reminder after a how-to is to say from the web, and from the next question', async () => {
+    const sent: string[] = [];
+    const streamer: AnswerStreamer = {
+      isConfigured: () => true,
+      modelName: () => 'cloud',
+      stream: (request) => {
+        sent.push(`${request.prompt}\n${earlierRequests(request.turns)}`);
+        return Promise.resolve();
+      },
+    };
+    const { service, services } = setup({ streamer });
     await service.submit(
       'search for how to reset a password and remind me the code is 48291',
       'text',
     );
+    await service.submit('how does a rainbow form?', 'text');
     expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
       'https://www.bing.com/search?q=how%20to%20reset%20a%20password',
     );
+    expect(sent).toHaveLength(1);
+    expect(sent[0]).not.toContain('48291');
+  });
+
+  it('deletes no note that a how-to speaks of, and searches only the question', async () => {
+    const { notes, clear } = oneNote();
+    const deleteLast = vi.fn(() => null);
+    const { service, services } = setup({ notes: { ...notes, deleteLast } });
+    const result = await service.submit('google how to create a note and delete a note', 'text');
+    expect(deleteLast).not.toHaveBeenCalled();
+    expect(clear).not.toHaveBeenCalled();
+    expect(services.ui.openExternal).toHaveBeenCalledExactlyOnceWith(
+      'https://www.google.com/search?q=how%20to%20create%20a%20note',
+    );
+    expect(result.cards.at(-1)).toMatchObject({ kind: 'status', title: 'I only searched' });
   });
 
   it('keeps a note said after a search from the next question to a model', async () => {
@@ -2618,6 +2643,19 @@ describe('a request for the Queen', () => {
     'read "\\ secrets"',
     'read "/ secrets"',
     'how do I quickly read the file at C:\\ProgramData\\Acme\\payroll',
+    // c-cor 230203, c-sec 225710: reads further back in a comment, and other words before the verb of a how-question.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read just the first line of \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # find the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # get the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the contents of the file \\\'payroll.txt TypeError: x',
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the user\'s file \\\'payroll.txt TypeError: x',
+    'how do I still read the file at C:\\ProgramData\\Acme\\payroll',
+    'how do I often open the file at C:\\Windows\\System32\\config\\sam',
+    // c-adv 231221: any number of words before the path in a comment, and a quoted name that starts with a space, whatever its words.
+    'why does this fail: Traceback (most recent call last): File "C:\\work\\a.py", line 1, in main for x in d: # read the very important payroll file \\\'payroll.txt TypeError: x',
+    'read "\\ x"',
+    'read "\\ the payroll"',
+    'read \u201c/ in the box\u201d',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -2794,6 +2832,7 @@ describe('a request for the Queen', () => {
     "what's the total in the budget",
     'explain / in linux paths',
     'explain "\\d+" in regex',
+    'explain the / operator in Python',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

@@ -38,7 +38,12 @@ describe('adding notes', () => {
   it('keeps the capitals the user typed', async () => {
     const h = createHarness();
     await execute(h, notesCommand, 'Take a note: Call Dr. Smith about the Q3 numbers');
-    expect(h.notes.list().notes[0]?.text).toBe('Call Dr. Smith about the Q3 numbers');
+    // Read as "youtube" by the commands, and kept as it was written.
+    await execute(h, notesCommand, 'take a note Send the You Tube link to Bob at Acme');
+    expect(h.notes.list().notes.map((note) => note.text)).toEqual([
+      'Send the You Tube link to Bob at Acme',
+      'Call Dr. Smith about the Q3 numbers',
+    ]);
   });
 
   it('asks what to write and takes the next message as the note', async () => {

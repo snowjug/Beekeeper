@@ -87,6 +87,27 @@ describe('the earlier requests of a conversation', () => {
     ].map((text, at) => ({ id: String(at), at, text, commandId: null }));
     expect(earlierRequests(turns)).toBe('');
   });
+
+  it('leave out what a reminder, an alarm or a timer that is given a name is to say', () => {
+    const turns = [
+      { commandId: 'reminder', text: 'remind me the code is 48291' },
+      { commandId: 'alarm', text: 'set an alarm for 7 for the pills' },
+      {
+        commandId: 'timer',
+        text: 'start a 10 minute blood test timer',
+        slots: { action: 'start', durationMs: 600_000, label: 'Blood test' },
+      },
+      // Brought back after a restart: no slots, so the words say whether it has a name.
+      { commandId: 'timer', text: 'set a timer called call the lawyer' },
+      { commandId: 'timer', text: 'set a 5 minute timer for my results' },
+      { commandId: 'timer', text: 'set a timer for 10 minutes' },
+      { commandId: 'timer', text: 'timer for half an hour' },
+      { commandId: 'timer', text: 'timer for another twenty minutes' },
+    ].map((turn, at) => ({ id: String(at), at, ...turn }));
+    expect(earlierRequests(turns)).toBe(
+      'Earlier requests from the user in this conversation (oldest first):\n- set a timer for 10 minutes\n- timer for half an hour\n- timer for another twenty minutes',
+    );
+  });
 });
 
 describe('a personality', () => {
