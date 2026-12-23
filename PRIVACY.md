@@ -160,8 +160,9 @@ Beekeeper (about a hundred and forty codes, and the events of the log that the d
 is made of the words of the table and none of yours. The words that you wrote to ask reach the model as any words of yours do (to a model on this PC they stay here, and to a model in the cloud they go with the task,
 to the provider that you chose under AI and to no other service).
 While the doctor is on, its page in Settings can also show the health of this PC to you: how busy the processors are, the memory in use, the room on the drive of Windows and the time since it started,
-read every few seconds while you look at the page, and, when you press **Check now**, the same check as a task's, with the programs that use the most. It is read on this PC for your eyes, kept nowhere
-and sent nowhere, and no model takes part. It is your own doing, so it asks no question of Guardian and writes nothing in the audit log, and it is refused when the permission for what runs on this PC
+read every few seconds while you look at the page, and, when you press **Check now**, the same check as a task's, with the programs that use the most. It is read on this PC for your eyes and sent
+nowhere, and no model takes part. What a check found is kept in memory, never on disk, for half an hour, so that the page shows it when you come back, and is dropped sooner when a switch of the doctor turns,
+the memory is forgotten, a private session begins, the permission for what runs on this PC is set to Never or Beekeeper ends. It is your own doing, so it asks no question of Guardian and writes nothing in the audit log, and it is refused when that permission
 is set to Never.
 With **Remember what the doctor finds** on (off until you turn it on), Beekeeper also notes on this PC, sealed for your Windows account, which kinds of problem your checks found and on which days (and, when
 closing a program was measured to help, that program's name), and says it with what a later check finds, and so to the model that plans that task (see the table above). Nothing is noted or said of a private task or session, and Settings > Doctor lists it and forgets it.
