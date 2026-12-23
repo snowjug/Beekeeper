@@ -3,6 +3,7 @@
 // No console window on Windows in a release.
 #![cfg_attr(not(debug_assertions), windows_subsystem = "windows")]
 
+mod ask;
 mod bridge;
 mod shell;
 mod wake;
@@ -14,7 +15,11 @@ fn main() {
         }))
         .plugin(shell::shortcuts())
         .manage(shell::Shell::new())
-        .invoke_handler(tauri::generate_handler![bridge::ipc, bridge::bridge_ready])
+        .invoke_handler(tauri::generate_handler![
+            bridge::ipc,
+            bridge::ipc_slow,
+            bridge::bridge_ready
+        ])
         .setup(|app| {
             shell::setup(app.handle())?;
             Ok(())

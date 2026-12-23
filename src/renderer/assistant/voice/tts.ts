@@ -52,11 +52,16 @@ export class Speaker {
   }
 
   async speak(text: string, options: SpeakOptions): Promise<void> {
-    const synth = window.speechSynthesis;
     this.cancel();
     const clean = text.replace(/\s+/g, ' ').trim();
     if (clean.length === 0) return;
+    // The Linux webview (WebKitGTK) has no speech synthesis: the reply ends unspoken.
+    if (typeof window.speechSynthesis === 'undefined') {
+      options.onEnd();
+      return;
+    }
 
+    const synth = window.speechSynthesis;
     const generation = this.generation;
     this.waitingEnd = options.onEnd;
     const utterance = new SpeechSynthesisUtterance(clean);

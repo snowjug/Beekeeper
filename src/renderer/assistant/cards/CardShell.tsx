@@ -11,6 +11,8 @@ export interface CardShellProps {
   index: number;
   icon: IconName;
   title: string;
+  /** What the header shows of the title, when the screen needs fewer words than a screen reader. */
+  shown?: ReactNode;
   /** The title says nothing that the content does not: screen readers get it, the screen does not. */
   quiet?: boolean;
   /** Extra header controls (rendered before copy/open). */
@@ -28,6 +30,7 @@ export function CardShell({
   index,
   icon,
   title,
+  shown,
   quiet = false,
   headerExtra,
   children,
@@ -83,7 +86,7 @@ export function CardShell({
             <Icon name={icon} size={16} />
           </span>
           <h2 className="min-w-0 flex-1 truncate text-[12.5px] font-medium text-fg-muted">
-            {title}
+            {shown ?? title}
           </h2>
           {controls}
         </header>

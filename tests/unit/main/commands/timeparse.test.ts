@@ -148,6 +148,10 @@ describe('parseClockTime', () => {
     { text: '7:30 pm', at: local(11, 10, 19, 30) },
     { text: '7:30pm', at: local(11, 10, 19, 30) },
     { text: '7.30 pm', at: local(11, 10, 19, 30) },
+    // A dot after a word that says it is a time, as "6:15" is read.
+    { text: 'at 6.15', at: local(11, 10, 18, 15) },
+    { text: 'at 18.30', at: local(11, 10, 18, 30) },
+    { text: 'for 07.15', at: local(11, 11, 7, 15) },
     { text: '7 p.m.', at: local(11, 10, 19) },
     { text: '19:45', at: local(11, 10, 19, 45) },
     { text: '07:15', at: local(11, 11, 7, 15) },

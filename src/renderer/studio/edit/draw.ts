@@ -1,5 +1,11 @@
 /** Paints the picture and its edits onto a canvas, at any scale: the preview and the saved PNG use the same code. */
-import { expandRect, normalizeRect, type Point, type Rect } from '@shared/geometry';
+import {
+  expandRect,
+  normalizeRect,
+  rectIntersection,
+  type Point,
+  type Rect,
+} from '@shared/geometry';
 import { arrowHead, HIGHLIGHTER_FACTOR } from './shapes';
 import type { EditOp, EditState } from './types';
 
@@ -94,22 +100,37 @@ function copyRegion(
   return target;
 }
 
+/** The part of `rect` that is on the canvas (image pixels): what lies outside it cannot be read. */
+function onCanvas(ctx: CanvasRenderingContext2D, rect: Rect): Rect | null {
+  const { a, d, e, f } = ctx.getTransform();
+  const whole = {
+    x: -e / a,
+    y: -f / d,
+    width: ctx.canvas.width / a,
+    height: ctx.canvas.height / d,
+  };
+  return rectIntersection(rect, whole);
+}
+
 function pixelate(ctx: CanvasRenderingContext2D, rect: Rect, scratch: ScratchFactory): void {
+  // Read past the canvas, the blocks would be see-through, and show what they are to hide.
+  const inside = onCanvas(ctx, rect);
+  if (!inside) return;
   const block = pixelBlock(rect);
   const small = copyRegion(
     ctx,
-    rect,
-    Math.max(1, Math.round(rect.width / block)),
-    Math.max(1, Math.round(rect.height / block)),
+    inside,
+    Math.max(1, Math.round(inside.width / block)),
+    Math.max(1, Math.round(inside.height / block)),
     scratch,
   );
   if (!small) return;
   ctx.save();
   ctx.beginPath();
-  ctx.rect(rect.x, rect.y, rect.width, rect.height);
+  ctx.rect(inside.x, inside.y, inside.width, inside.height);
   ctx.clip();
   ctx.imageSmoothingEnabled = false;
-  ctx.drawImage(small, rect.x, rect.y, rect.width, rect.height);
+  ctx.drawImage(small, inside.x, inside.y, inside.width, inside.height);
   ctx.restore();
 }
 
@@ -117,7 +138,8 @@ function blur(ctx: CanvasRenderingContext2D, rect: Rect, scratch: ScratchFactory
   const radius = blurRadius(rect);
   const matrix = ctx.getTransform();
   // The blur reads past the edges of the region, or its border would fade into what is underneath.
-  const area = expandRect(rect, radius * 3);
+  const area = onCanvas(ctx, expandRect(rect, radius * 3));
+  if (!area) return;
   const copy = copyRegion(
     ctx,
     area,
@@ -126,6 +148,8 @@ function blur(ctx: CanvasRenderingContext2D, rect: Rect, scratch: ScratchFactory
     scratch,
   );
   if (!copy) return;
+  // At the edge of the picture the blur is see-through: unreadable blocks lie under it, not what it hides.
+  pixelate(ctx, rect, scratch);
   ctx.save();
   ctx.beginPath();
   ctx.rect(rect.x, rect.y, rect.width, rect.height);

@@ -90,8 +90,12 @@ export class StudioController {
   private original: { image: HTMLImageElement; url: string; size: Size } | null = null;
   private edit: EditState = EMPTY_EDIT;
   private editedPng: PngBytes | null = null;
+  /** The change of the picture being made: what is exported meanwhile waits for it. */
+  private applying: Promise<unknown> = Promise.resolve();
   private objectUrl: string | null = null;
   private exitTimer: number | null = null;
+  /** The close that follows an action that hands over to another app or window. */
+  private closeTimer: number | null = null;
   private readonly timers = new Set<number>();
   private textRequest = 0;
   private redactRequest = 0;
@@ -254,8 +258,8 @@ export class StudioController {
   async copy(): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('copy', () =>
-      this.bridge.invoke('studio:copy', { sessionId: session.id, ...this.edited() }),
+    const result = await this.perform('copy', async () =>
+      this.bridge.invoke('studio:copy', { sessionId: session.id, ...(await this.edited()) }),
     );
     if (result?.ok) {
       showToast({ title: 'Copied to clipboard', tone: 'success' });
@@ -268,11 +272,11 @@ export class StudioController {
   async save(saveAs = false): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('save', () =>
+    const result = await this.perform('save', async () =>
       this.bridge.invoke('studio:save', {
         sessionId: session.id,
         ...(saveAs ? { saveAs: true } : {}),
-        ...this.edited(),
+        ...(await this.edited()),
       }),
     );
     if (!result) return;
@@ -291,14 +295,19 @@ export class StudioController {
     }
   }
 
-  /** Scrolls the window under the picture; the long picture arrives as a new screenshot. */
+  /**
+   * Scrolls the window under the picture; the long picture arrives as a new screenshot. The message says why there is
+   * none, or that it is not the whole page.
+   */
   async scrollCapture(): Promise<void> {
     const session = this.session();
     if (!session) return;
+    // A close that is waiting (after copying as a file) must not take the page away while it scrolls.
+    this.cancelClose();
     const result = await this.perform('scroll', () =>
       this.bridge.invoke('studio:scroll', { sessionId: session.id }),
     );
-    if (result && !result.ok && result.message) {
+    if (result?.message) {
       showToast({ title: result.message, tone: 'info' });
       this.store.getState().announce(result.message);
     }
@@ -307,8 +316,8 @@ export class StudioController {
   async pin(): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('pin', () =>
-      this.bridge.invoke('studio:pin', { sessionId: session.id, ...this.edited() }),
+    const result = await this.perform('pin', async () =>
+      this.bridge.invoke('studio:pin', { sessionId: session.id, ...(await this.edited()) }),
     );
     if (result?.ok) {
       this.store.getState().announce('Pinned to your screen');
@@ -321,8 +330,8 @@ export class StudioController {
   async setWallpaper(): Promise<void> {
     const session = this.session();
     if (!session) return;
-    const result = await this.perform('wallpaper', () =>
-      this.bridge.invoke('studio:wallpaper', { sessionId: session.id, ...this.edited() }),
+    const result = await this.perform('wallpaper', async () =>
+      this.bridge.invoke('studio:wallpaper', { sessionId: session.id, ...(await this.edited()) }),
     );
     if (result?.ok) {
       showToast({
@@ -340,8 +349,12 @@ export class StudioController {
     const session = this.session();
     if (!session) return;
     this.closeMenu();
-    const result = await this.perform('share', () =>
-      this.bridge.invoke('studio:share', { sessionId: session.id, target, ...this.edited() }),
+    const result = await this.perform('share', async () =>
+      this.bridge.invoke('studio:share', {
+        sessionId: session.id,
+        target,
+        ...(await this.edited()),
+      }),
     );
     if (!result) return;
     if (!result.ok) {
@@ -437,7 +450,7 @@ export class StudioController {
       const result = await this.bridge.invoke('studio:assist', {
         sessionId: session.id,
         task: 'text',
-        ...this.edited(),
+        ...(await this.edited()),
       });
       if (request !== this.textRequest) return;
       const sheet = this.store.getState();
@@ -517,14 +530,15 @@ export class StudioController {
     if (!session) return;
     this.closeMenu();
     const size = this.store.getState().imageSize;
-    if (!size) return;
+    // Boxes found in a picture that is being replaced would be put in the wrong place on the new one.
+    if (!size || this.store.getState().actions.edit === 'busy') return;
     const request = ++this.redactRequest;
     this.store.getState().setRedaction({ status: 'loading', boxes: [] });
     try {
       const result = await this.bridge.invoke('studio:assist', {
         sessionId: session.id,
         task: 'sensitive',
-        ...this.edited(),
+        ...(await this.edited()),
       });
       if (request !== this.redactRequest) return;
       const boxes = boxesFromRegions(result.regions ?? [], size);
@@ -630,6 +644,8 @@ export class StudioController {
   }
 
   private async change(edit: EditState, done: string, then?: () => void): Promise<void> {
+    // What was found in the picture as it was is not where it is now.
+    this.cancelRedaction();
     this.store.getState().setAction('edit', 'busy');
     try {
       await this.applyEdit(edit);
@@ -655,8 +671,9 @@ export class StudioController {
     return this.store.getState().session;
   }
 
-  /** The edited PNG, as the optional part of a request. */
-  private edited(): { png?: PngBytes } {
+  /** The edited PNG, once no change is being made, as the optional part of a request. */
+  private async edited(): Promise<{ png?: PngBytes }> {
+    await this.applying;
     return this.editedPng ? { png: this.editedPng } : {};
   }
 
@@ -687,7 +704,13 @@ export class StudioController {
   }
 
   /** Shows the picture as `edit` makes it from the one that was taken. */
-  private async applyEdit(edit: EditState): Promise<void> {
+  private applyEdit(edit: EditState): Promise<void> {
+    const made = this.makeEdit(edit);
+    this.applying = made.catch(() => undefined);
+    return made;
+  }
+
+  private async makeEdit(edit: EditState): Promise<void> {
     const original = this.original;
     if (!original) return;
     if (isUnedited(edit)) {
@@ -724,15 +747,24 @@ export class StudioController {
   }
 
   private closeAfter(ms: number): void {
-    this.after(ms, () => this.beginExit());
+    this.cancelClose();
+    this.closeTimer = this.after(ms, () => this.beginExit());
   }
 
-  private after(ms: number, run: () => void): void {
+  private cancelClose(): void {
+    if (this.closeTimer === null) return;
+    window.clearTimeout(this.closeTimer);
+    this.timers.delete(this.closeTimer);
+    this.closeTimer = null;
+  }
+
+  private after(ms: number, run: () => void): number {
     const timer = window.setTimeout(() => {
       this.timers.delete(timer);
       run();
     }, ms);
     this.timers.add(timer);
+    return timer;
   }
 
   private clearTimers(): void {

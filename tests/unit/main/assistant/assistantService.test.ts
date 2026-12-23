@@ -2286,6 +2286,8 @@ describe('a request for the Queen', () => {
     // c-adv 113041 F5: paths that the program wrote in a type and in a call of two.
     "why does this fail: C:\\work\\x.ts(3,1): error TS2322: Type 'typeof import(\"C:/Users/me/node_modules/foo\")' is not assignable to type 'Foo'.",
     'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    shutil.copy("C:\\\\Users\\\\me\\\\a.csv", "C:\\\\Users\\\\me\\\\b.csv")\nPermissionError: [WinError 5] Access is denied: \'C:\\\\Users\\\\me\\\\b.csv\'',
+    // c-cor 114215 F3: a failed assertion on a path.
+    'why does this fail: Traceback (most recent call last):\n  File "C:\\Users\\me\\a.py", line 3, in <module>\n    assert os.path.exists(r"D:\\data\\input.csv")\nAssertionError',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });

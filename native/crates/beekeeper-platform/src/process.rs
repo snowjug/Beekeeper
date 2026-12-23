@@ -1,0 +1,91 @@
+//! Running a program with a time limit, without a console window on Windows.
+
+use std::io::Read;
+use std::process::{Command, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use beekeeper_core::actions::{ErrorKind, SystemError};
+
+pub(crate) struct Ran {
+    pub success: bool,
+    pub stdout: String,
+}
+
+fn command(program: &str) -> Command {
+    let mut command = Command::new(program);
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        const CREATE_NO_WINDOW: u32 = 0x0800_0000;
+        command.creation_flags(CREATE_NO_WINDOW);
+    }
+    command.stdin(Stdio::null());
+    command
+}
+
+/// What the program printed; it is ended when it takes longer than `timeout`.
+pub(crate) fn run(program: &str, args: &[&str], timeout: Duration) -> Result<Ran, SystemError> {
+    let failed = |message: String| SystemError::new(ErrorKind::Failed, message);
+    let mut child = command(program)
+        .args(args)
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+        .map_err(|error| match error.kind() {
+            std::io::ErrorKind::NotFound => SystemError::new(
+                ErrorKind::Unsupported,
+                format!("{program} is not installed."),
+            ),
+            _ => failed(format!("{program} could not be started.")),
+        })?;
+    let mut pipe = child.stdout.take().expect("stdout is piped");
+    let reader = thread::spawn(move || {
+        let mut bytes = Vec::new();
+        let _ = pipe.read_to_end(&mut bytes);
+        String::from_utf8_lossy(&bytes).into_owned()
+    });
+    let deadline = Instant::now() + timeout;
+    loop {
+        match child.try_wait() {
+            Ok(Some(status)) => {
+                return Ok(Ran {
+                    success: status.success(),
+                    stdout: reader.join().unwrap_or_default(),
+                });
+            }
+            Ok(None) if Instant::now() < deadline => thread::sleep(Duration::from_millis(15)),
+            Ok(None) => {
+                let _ = child.kill();
+                let _ = child.wait();
+                return Err(SystemError::new(
+                    ErrorKind::Timeout,
+                    format!("{program} did not answer in time."),
+                ));
+            }
+            Err(_) => return Err(failed(format!("{program} could not be waited for."))),
+        }
+    }
+}
+
+/// Starts a program that may stay (a browser): false when it could not start or ended with a failure at once.
+#[cfg_attr(windows, allow(dead_code))]
+pub(crate) fn start(program: &str, args: &[&str]) -> bool {
+    let Ok(mut child) = command(program)
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return false;
+    };
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        match child.try_wait() {
+            Ok(Some(status)) => return status.success(),
+            Ok(None) => thread::sleep(Duration::from_millis(20)),
+            Err(_) => return false,
+        }
+    }
+    true
+}

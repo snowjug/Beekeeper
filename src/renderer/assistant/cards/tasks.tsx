@@ -11,7 +11,7 @@ import {
   type TaskView,
 } from '@shared/hive/task';
 import type { WorkflowSaveTaskRefusal } from '@shared/hive/workflowPage';
-import { Button } from '@renderer/components/Button';
+import { Button, IconButton } from '@renderer/components/Button';
 import { Icon, type IconName } from '@renderer/components/Icon';
 import { useController } from '../context';
 import { Markdown } from '../Markdown';
@@ -376,9 +376,7 @@ function ChangeRequest({ taskId }: { taskId: string }) {
 
   if (!open) {
     return (
-      <Button size="sm" variant="ghost" icon="edit" onClick={() => setOpen(true)}>
-        Change the request
-      </Button>
+      <IconButton size="sm" icon="edit" label="Change the request" onClick={() => setOpen(true)} />
     );
   }
 
@@ -429,25 +427,26 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
       index={index}
       icon={HEADER_ICON[task.state]}
       title={`Task - ${HEADLINE[task.state]}`}
+      shown={
+        <>
+          <span className="sr-only">Task -</span> {HEADLINE[task.state]}
+        </>
+      }
       headerExtra={
         finished ? null : (
           <>
-            <Button
+            <IconButton
               size="sm"
-              variant="ghost"
               icon={paused ? 'play' : 'pause'}
+              label={paused ? 'Resume' : 'Pause'}
               onClick={() => void controller.controlTask(task.id, paused ? 'resume' : 'pause')}
-            >
-              {paused ? 'Resume' : 'Pause'}
-            </Button>
-            <Button
+            />
+            <IconButton
               size="sm"
-              variant="ghost"
               icon="stop"
+              label="Cancel"
               onClick={() => void controller.controlTask(task.id, 'cancel')}
-            >
-              Cancel
-            </Button>
+            />
           </>
         )
       }
@@ -456,7 +455,7 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
         className="line-clamp-2 text-[13px] text-fg-muted [overflow-wrap:anywhere]"
         data-selectable="true"
       >
-        You asked: {task.instruction}
+        “{task.instruction}”
       </p>
       {status === '' ? null : (
         <p
@@ -534,8 +533,8 @@ export function TaskCardView({ card, index }: { card: TaskCard; index: number })
       )}
       {finished && task.saveable === true ? <KeepAsWorkflow taskId={task.id} /> : null}
       {task.model === undefined ? null : (
-        <p className="mt-2 text-[12px] text-fg-faint [overflow-wrap:anywhere]">
-          Planned by {task.model}
+        <p className="mt-2 text-right text-[11px] text-fg-faint [overflow-wrap:anywhere]">
+          {task.model}
         </p>
       )}
     </CardShell>

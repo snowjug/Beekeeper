@@ -146,7 +146,14 @@ export interface ScreenshotResult {
  */
 export type LastLook = (changedAlready: boolean) => void;
 
+/** The media keys of a keyboard, which Windows gives to the player that has the media session. */
+export type MediaKey = 'play-pause' | 'stop' | 'next' | 'previous';
+
 export interface SystemApi {
+  // --- media ------------------------------------------------------------------
+  /** Presses a media key, as on a keyboard: which player takes it is Windows' to say, and nothing is told of it. */
+  pressMediaKey(key: MediaKey, signal?: AbortSignal): Promise<void>;
+
   // --- apps -----------------------------------------------------------------
   /**
    * Fuzzy-matches installed apps (Start Menu shortcuts, UWP apps) plus built-in aliases. Best first. `indexedOnly` answers from what is listed by now, without waiting for the packaged

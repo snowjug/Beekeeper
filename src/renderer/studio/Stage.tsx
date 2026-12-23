@@ -1,7 +1,7 @@
 import { useController, useStudio, useViewport } from './context';
 import { EditorStage } from './EditorStage';
 import { FrameShell } from './FrameShell';
-import { fitImage, fitTall, isTall } from './layout';
+import { fitImage, fitTall, isTall, SCROLLBAR } from './layout';
 import { Preview } from './Preview';
 import { RedactionBar, RedactionLayer } from './Redaction';
 import { Toolbar } from './Toolbar';
@@ -10,8 +10,6 @@ import { TopBar } from './TopBar';
 /** Room for the pills above the picture and the toolbar below it (CSS pixels). */
 const RESERVE_TOP = 76;
 const RESERVE_BOTTOM = 104;
-/** The scroll bar of a long picture (see styles/index.css): the picture keeps its width beside it. */
-const SCROLLBAR = 10;
 
 /** The picture in its glowing frame with the pills above and the toolbar below; the editor takes over while editing. */
 export function Stage() {
@@ -36,9 +34,11 @@ export function Stage() {
     reserveBottom: RESERVE_BOTTOM,
     scaleFactor: session.scaleFactor,
   };
-  // A long scroll capture is scrolled in; anything else is shown whole, with what was cut off around it.
-  const tall = isTall(imageSize, viewport, layout);
-  const resizable = !tall && !isTall(originalSize, viewport, layout);
+  // A long scroll capture is scrolled in; anything else is shown whole, with what was cut off around it. A narrow cut of
+  // an ordinary screenshot is no long picture: it keeps its handles.
+  const long = isTall(originalSize, viewport, layout);
+  const tall = long && isTall(imageSize, viewport, layout);
+  const resizable = !long;
   const fit = tall
     ? fitTall(imageSize, viewport, layout)
     : fitImage(resizable ? originalSize : imageSize, viewport, layout);
