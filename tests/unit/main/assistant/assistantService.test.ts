@@ -1489,6 +1489,27 @@ describe('a search that goes on to a second step', () => {
   });
 });
 
+describe('an alarm that has rung', () => {
+  it.each(['stop the alarm', 'snooze'])(
+    'answers "%s" itself: nothing goes to a search or to a model, and no alarm is cancelled',
+    async (text) => {
+      const stream = vi.fn(() => Promise.resolve());
+      const { service, services, effects } = setup({
+        streamer: { isConfigured: () => true, modelName: () => 'llama3.2', stream },
+        ai: true,
+      });
+      const result = await service.submit(text, 'voice');
+      expect(result.cards[0]).toMatchObject({
+        kind: 'status',
+        title: text === 'snooze' ? "I can't snooze" : 'No alarm is ringing',
+      });
+      expect(stream).not.toHaveBeenCalled();
+      expect(services.ui.openExternal).not.toHaveBeenCalled();
+      expect(effects).not.toContain('timers.cancel');
+    },
+  );
+});
+
 describe('the phrase of a workflow (LE-06)', () => {
   const PHRASE = 'begin the morning routine';
   const CARD: CommandResult = {

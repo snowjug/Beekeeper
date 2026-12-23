@@ -11,6 +11,7 @@ import { KEPT_FROM_MODELS } from '../ai/prompt';
 import { heardFallback, runIntent, webSearchFallback, type CommandEngine } from '../commands';
 import { HOW_TO, splitStep, statusCard } from '../commands/apps-web/cards';
 import { endsWhatIsGoingOn, localizeResult, normalizeUtterance } from '../commands/hindi';
+import { answerToRungAlarm } from '../commands/productivity/alarm';
 import {
   asksAboutContent,
   asksThisPc,
@@ -1117,6 +1118,9 @@ export class AssistantService {
     heard = false,
     woken = false,
   ): Promise<CommandResult> {
+    // "stop the alarm" once it has rung: it is answered, and goes to no task, model or search.
+    const rung = answerToRungAlarm(text, context);
+    if (rung !== null) return rung;
     // A request to get something done that no command knows is the Queen's, when she is on.
     const queen = this.deps.queen;
     if (queen?.takes(text)) {

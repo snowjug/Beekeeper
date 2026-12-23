@@ -20,15 +20,18 @@ const VOLUME_PARSER = createLevelParser({
 const MUTE_TARGET = String.raw`(?:the\s+|my\s+)?(?:volume|sound|audio|speakers?|pc|computer|laptop|system)`;
 const SOUND_TARGET = String.raw`(?:the\s+|my\s+)?(?:volume|sound|audio|speakers?)`;
 const MUTE = new RegExp(String.raw`^(?<un>un\s?)?mute(?:\s+${MUTE_TARGET})?$`);
+/** "volume mute", "speakers unmute". */
+const TARGET_MUTE = new RegExp(String.raw`^${SOUND_TARGET}\s+(?<un>un\s?)?mute$`);
+/** "turn the sound off", and said shorter: "sound off", "volume on". */
 const TURN_TARGET_STATE = new RegExp(
-  String.raw`^(?:turn|switch)\s+${SOUND_TARGET}\s+(?<state>off|on)$`,
+  String.raw`^(?:(?:turn|switch)\s+)?${SOUND_TARGET}\s+(?<state>off|on)$`,
 );
 const TURN_STATE_TARGET = new RegExp(
   String.raw`^(?:turn|switch)\s+(?<state>off|on)\s+${SOUND_TARGET}$`,
 );
 
 function parseMute(text: string): VolumeSlots | null {
-  const muteMatch = MUTE.exec(text);
+  const muteMatch = MUTE.exec(text) ?? TARGET_MUTE.exec(text);
   if (muteMatch !== null) {
     return { action: muteMatch.groups?.['un'] === undefined ? 'mute' : 'unmute' };
   }

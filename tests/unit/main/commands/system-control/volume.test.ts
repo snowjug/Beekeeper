@@ -104,6 +104,9 @@ describe('volume matching', () => {
     ['unmute my pc', 'unmute'],
     ['turn on the sound', 'unmute'],
     ['turn the sound on', 'unmute'],
+    ['sound off', 'mute'],
+    ['volume mute', 'mute'],
+    ['volume on', 'unmute'],
   ] as const)('"%s" is %s', (text, action) => {
     expect(slotsOf(volumeCommand, text)).toEqual({ action });
   });
