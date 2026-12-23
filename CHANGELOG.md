@@ -876,6 +876,9 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Fixed
 
+- **The wake word no longer opens the bar by itself on words that only sound like it.** "Hey bookkeeper", "they be keeping it" and speech in other languages woke it; now the first word must be heard clearly and the sound is read a second time against words like it. In a test on recorded and made voices, wake-ups on near words fell from 21% to 7% and on 6 hours of read English from one in six hours to none, while the true phrase still woke it 97% of the time. It is not perfect: "a beekeeper" or "hey big keeper" can still wake it.
+- **What is said aloud never searches the web or starts anything on a guess.** A spoken request runs a command only when it is that command; a near miss shows what was heard with a **Search** button. Noise that is written down as words (`[Music]`, `[gunshot]`) is dropped without a word, and a wake that heard nothing closes the bar quietly.
+- **"Close this window", "switch to Chrome", "go to Notepad", "pause", "next song" and "stop the music" work.** They went to the web or the AI. Closing asks the program as its close button does, and it may ask to save; read-only mode refuses it. Not tried on real Windows.
 - **"Open downloads", "open documents", "open this PC" and "open recycle bin" open the folder** instead of saying that it cannot be found, and closing one of them by name never closes every folder window with it.
 - **"Close the current window" no longer closes whatever window has "current" in its title.**
 - **A shortcut that another app already has is said in a notice** that opens Settings > Hotkeys, instead of its keys doing nothing.

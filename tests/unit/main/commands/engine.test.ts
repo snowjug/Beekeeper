@@ -598,3 +598,35 @@ describe('words that were heard', () => {
     },
   );
 });
+
+// What was searched on the web or nowhere: the basic things said of windows and of what plays.
+describe('windows and media', () => {
+  const engine = createCommandEngine({ modules: allCommands });
+  const routed = (text: string): string | null =>
+    engine.parse(text, parseContext())?.command.id ?? null;
+
+  it.each([
+    ['close this window', 'window-control'],
+    ['close window', 'window-control'],
+    ['switch to chrome', 'window-control'],
+    ['go to notepad', 'window-control'],
+    ['pause', 'media'],
+    ['pause the music', 'media'],
+    ['next song', 'media'],
+    ['previous track', 'media'],
+    ['stop the music', 'media'],
+    ['switch to dark mode', 'dark-mode'],
+    ['go to settings', 'settings-and-help'],
+    ['play lofi beats on youtube', 'youtube'],
+    ['stop', 'stop'],
+  ])('%j is %s', (text, command) => {
+    expect(routed(text)).toBe(command);
+  });
+
+  it.each(['go to example.com', 'switch to the next tab', 'go to sleep mode'])(
+    '%j names no window of a program',
+    (text) => {
+      expect(routed(text)).not.toBe('window-control');
+    },
+  );
+});

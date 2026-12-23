@@ -947,6 +947,13 @@ studio`. The card "Which one did you mean?" lists every choice in full: the butt
    field "Ask Beekeeper" the ring is round the pill (the blinking caret is not the indicator). Open History (the clock
    button, under More): the search field shows a ring around its box when it has the keyboard.
 
+## Voice: no unasked wake, no guessed action
+
+1. Turn the wake word on, leave the bar closed, and talk or play a video for 30 minutes without the phrase: the bar never opens. Say "hey bookkeeper" and "they be keeping it": it stays closed. Say "Hey Beekeeper" ten times: write down how many opened it.
+2. Wake it and say nothing: after a few seconds the bar closes by itself, with no card and no browser.
+3. Wake it and say something that is no command (`what a nice day`): a card shows the words that were heard, with a **Search** button. No browser opens by itself.
+4. With Notepad open, say `close this window` (it asks about unsaved text), `switch to chrome`, `pause` and `next song`: each does that and nothing else. With read-only mode on, `close this window` is refused.
+
 ## HiveLive
 
 These checks are about the voice loop of the assistant bar and the wake word. They need the Whisper or the offline model
