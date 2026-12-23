@@ -27,6 +27,13 @@ fn a_picture_is_a_new_file_and_is_opened_only_from_its_folder() {
     assert!(!inside(&pictures, &outside));
     assert!(!inside(&pictures, &pictures.join("..").join("secret.png")));
     assert!(!inside(&pictures, &pictures));
+    // What is not written under the folder is refused unresolved, so that a UNC path is never opened.
+    #[cfg(unix)]
+    {
+        let link = root.join("link.png");
+        std::os::unix::fs::symlink(&first, &link).unwrap();
+        assert!(!inside(&pictures, &link));
+    }
     // Writing over a picture is for the pictures of the folder alone.
     overwrite(&pictures, &first, b"three").unwrap();
     assert_eq!(fs::read(&first).unwrap(), b"three");
