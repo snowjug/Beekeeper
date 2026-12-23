@@ -304,6 +304,22 @@ export interface DurationMatch {
 }
 
 /**
+ * Whether a length of time starts in the middle of one that was not understood: a number with a word that is no unit, then
+ * "and" ("5 minuses and 30 seconds"), stands before it.
+ */
+function cutShort(words: readonly string[], index: number): boolean {
+  const word = wordAt(words, index - 2);
+  return (
+    wordAt(words, index - 1) === 'and' &&
+    word !== 'am' &&
+    word !== 'pm' &&
+    unitMs(word) === null &&
+    numberAt(words, index - 2) === null &&
+    numberAt(words, index - 3) !== null
+  );
+}
+
+/**
  * Finds the first duration ("5 minutes", "half an hour", "1h30m") at or after token index
  * `from`, so callers can cut it out of a longer sentence.
  */
@@ -316,6 +332,8 @@ export function findDuration(tokens: readonly string[], from = 0): DurationMatch
     const hit = scanDuration(words, index);
     const lastPiece = hit === null ? undefined : pieces[hit.end - 1];
     if (hit !== null && lastPiece !== undefined) {
+      // Heard, the end of a length is not all of it: it is asked for rather than started short.
+      if (readsExactly() && cutShort(words, index)) return null;
       return { ms: hit.ms, start: piece.first, end: lastPiece.last + 1 };
     }
   }

@@ -34,9 +34,9 @@ type AlarmSlots =
   ManageIntent | { at: number; repeating?: true } | { problem: 'missing-time'; day?: string };
 
 const SET_VERBS = ['set', 'create', 'add', 'make', 'schedule', 'new', 'put', 'start'];
-/** What may stand before "alarm" in a heard request that has no "set": articles, times and the like. */
+/** What may stand before "alarm" in a heard request that has no "set", besides its time. */
 const LEAD_WORD =
-  /^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|am|pm|oclock|o'clock|\d+(?::\d+)?(?:am|pm)?)$/;
+  /^(?:a|an|the|my|new|another|daily|early|morning|evening|today|tomorrow|tonight|\d+)$/;
 /** "stop" is left out on purpose: it silences a ringing alarm and must not delete the next one. */
 const CANCEL_VERBS = ['cancel', 'delete', 'remove', 'clear', 'discard', 'turn off', 'switch off'];
 
@@ -50,8 +50,14 @@ interface AlarmLead {
   explicit: boolean;
 }
 
+/** Whether the words before "alarm" only say which one: its time, as the clock is read, and words such as "a" or "daily". */
+function saysWhichAlarm(words: readonly string[], now: Date): boolean {
+  const time = new Set(findClockTime(words, now, { ambiguousHours: 'morning' })?.consumed);
+  return words.every((word, at) => time.has(at) || LEAD_WORD.test(word));
+}
+
 /** "set an alarm ...", "7 am alarm", "wake me up ...": where the sentence introduces an alarm. */
-function leadingAlarm(text: string, tokens: readonly string[]): AlarmLead | null {
+function leadingAlarm(text: string, tokens: readonly string[], now: Date): AlarmLead | null {
   const wake = matchLeadingVerb(text, ['wake']);
   if (wake !== null && (tokens[1] === 'me' || tokens[1] === 'up')) {
     let from = 1;
@@ -68,11 +74,9 @@ function leadingAlarm(text: string, tokens: readonly string[]): AlarmLead | null
     if (ALARM_NOUN.singular.has(tokens[at] ?? '')) nounAt = at;
   }
   if (nounAt < 0) return null;
-  // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("7 am alarm"): another
+  // Heard with no "set" to lead it, only words that say which alarm may stand before "alarm" ("seven am alarm"): another
   // sentence that has the word in it ("sat an alarm ...") sets none.
-  if (readsExactly() && verb === null && !tokens.slice(0, nounAt).every((t) => LEAD_WORD.test(t))) {
-    return null;
-  }
+  if (readsExactly() && verb === null && !saysWhichAlarm(tokens.slice(0, nounAt), now)) return null;
   const clock = tokens[nounAt + 1] === 'clock' ? 1 : 0;
   return {
     from: nounAt + 1 + clock,
@@ -98,7 +102,7 @@ function matchAlarm(input: NormalizedInput, ctx: ParseContext): CommandMatch<Ala
     return { slots: manage, score: manage.action === 'cancel' ? 0.93 : 0.9 };
   }
 
-  const lead = leadingAlarm(text, tokens);
+  const lead = leadingAlarm(text, tokens, ctx.now);
   if (lead === null) return matchAnswer(input, ctx);
 
   const options = { ambiguousHours: 'morning' } as const;

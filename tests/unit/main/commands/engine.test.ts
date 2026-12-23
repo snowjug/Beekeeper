@@ -592,6 +592,7 @@ describe('words that were heard', () => {
 
   it.each([
     ['sat a timer for 5 minutes', 'timer'],
+    ['sat timer for 5 minutes', 'timer'],
     ['sat a reminder to call mom at 5 pm', 'reminder'],
     ['sat an alarm for 7 am', 'alarm'],
   ])('%j is heard as no %s, though a typed one is', (text, command) => {
@@ -599,11 +600,24 @@ describe('words that were heard', () => {
     expect(ran(text, true)).not.toBe(command);
   });
 
-  it('asks how long for a heard unit that is a letter off, and keeps "7 am alarm"', () => {
+  it('asks how long for a heard unit that is a letter off, and keeps the timers and alarms that are said without "set"', () => {
     const heard = (text: string): unknown =>
       engine.parse(text, { ...parseContext(), heard: true })?.slots;
     expect(heard('set a timer for 5 minuses')).toMatchObject({ durationMs: null });
-    expect(ran('7 am alarm', true)).toBe('alarm');
+    expect(heard('set a timer for 5 minuses and 30 seconds')).toMatchObject({ durationMs: null });
+    expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
+      durationMs: 330_000,
+    });
+    expect(heard('a 10 minute timer')).toMatchObject({ durationMs: 600_000 });
+    expect(heard('timer for 5 minutes')).toMatchObject({ durationMs: 300_000 });
+    for (const said of [
+      '7 am alarm',
+      'seven am alarm',
+      'tomorrow seven am alarm',
+      '7 a.m. alarm',
+    ]) {
+      expect(ran(said, true), said).toBe('alarm');
+    }
     expect(ran('set an alarm for 7 am', true)).toBe('alarm');
   });
 
