@@ -2,12 +2,18 @@
 //! (`src/main/commands`, `assistantService.submit`). The operating system is behind `Platform`.
 
 mod info;
+mod notes;
 mod platform;
+mod scheduled;
+mod store;
 mod system;
+mod timers;
 mod weather;
 mod web;
 
+pub use notes::{Note, NoteBook};
 pub use platform::{Battery, ErrorKind, FetchError, Platform, SystemError, Volume};
+pub use timers::{Fired, TimerBook, TimerKind, TimerRecord};
 pub use weather::WeatherCache;
 
 use std::sync::Mutex;
@@ -62,10 +68,13 @@ pub struct Run<'a> {
     /// "Keep questions on this PC": no words go to a search engine unless a search is asked for.
     pub local_only: bool,
     pub platform: &'a dyn Platform,
+    /// Ids of cards, timers and notes. Timers and notes are saved, so theirs must not repeat after a restart.
     pub new_id: &'a dyn Fn() -> String,
     /// The general settings: units and the place of the weather.
     pub general: &'a Value,
     pub weather: &'a Mutex<WeatherCache>,
+    pub timers: &'a Mutex<TimerBook>,
+    pub notes: &'a Mutex<NoteBook>,
 }
 
 impl Run<'_> {
@@ -86,6 +95,41 @@ impl Run<'_> {
             "status",
             json!({ "tone": tone, "icon": icon, "title": title, "detail": detail }),
         )
+    }
+
+    /// A card and its words, which go after `auto_close_ms`.
+    fn reply(&self, card: Value, speech: impl Into<String>, auto_close_ms: u32) -> Outcome {
+        Outcome {
+            cards: vec![card],
+            speech: Some(speech.into()),
+            auto_close_ms: Some(auto_close_ms),
+            ..Outcome::default()
+        }
+    }
+
+    /// A question that the next request may answer (`context` says which).
+    fn question(&self, icon: &str, title: &str, detail: &str, context: Value) -> Outcome {
+        Outcome {
+            cards: vec![self.status("neutral", icon, title, Some(detail))],
+            speech: Some(title.into()),
+            pin: true,
+            context: Some(context),
+            ..Outcome::default()
+        }
+    }
+
+    /// What a command that failed unexpectedly comes to (`runner.ts`).
+    fn crashed(&self) -> Outcome {
+        Outcome {
+            cards: vec![self.status(
+                "error",
+                "error",
+                "Something went wrong",
+                Some("I ran into a problem while handling that. Please try again."),
+            )],
+            speech: Some("Sorry, something went wrong. Please try again.".into()),
+            ..Outcome::default()
+        }
     }
 
     /// `failureResult`: a friendly card for an action that did not work; `action` completes "I couldn't ...".
@@ -145,6 +189,8 @@ pub struct Machine<'a> {
     pub platform: &'a dyn Platform,
     pub new_id: &'a dyn Fn() -> String,
     pub weather: &'a Mutex<WeatherCache>,
+    pub timers: &'a Mutex<TimerBook>,
+    pub notes: &'a Mutex<NoteBook>,
 }
 
 /// `assistant:submit`: the bar's request, answered as the settings of the moment say.
@@ -173,8 +219,15 @@ pub fn submit(input: &Value, settings: &Value, machine: &Machine) -> Result<Valu
         new_id: machine.new_id,
         general: &settings["general"],
         weather: machine.weather,
+        timers: machine.timers,
+        notes: machine.notes,
     };
     Ok(answer(text, intent.as_ref(), &run).into_submit_result(&(machine.new_id)()))
+}
+
+/// "1 note", "2 notes".
+fn count(value: u64, noun: &str) -> String {
+    format!("{value} {noun}{}", if value == 1 { "" } else { "s" })
 }
 
 /// Whether read-only mode refuses a command (`readOnlyRefusal` with the app's `kindOfCommand` table and the risks of the
@@ -237,6 +290,10 @@ pub fn answer(text: &str, intent: Option<&Intent>, run: &Run) -> Outcome {
         "web-search" => web::search(slots, run),
         "youtube" => web::youtube(slots, run),
         "open-website" => web::open_website(slots, run),
+        "timer" => scheduled::timer(slots, run),
+        "alarm" => scheduled::alarm(slots, run),
+        "reminder" => scheduled::reminder(slots, run),
+        "notes" => notes::notes(slots, run),
         // Read by the engine but not run here yet: never taken for something else.
         _ => Outcome {
             cards: vec![run.status("neutral", "info", "Not in this version yet", None)],

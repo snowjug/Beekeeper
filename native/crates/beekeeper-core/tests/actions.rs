@@ -104,6 +104,8 @@ fn ask(
         new_id: &|| "1".to_string(),
         general: &general,
         weather: &weather,
+        timers: &Mutex::default(),
+        notes: &Mutex::default(),
     };
     answer(text, intent.as_ref(), &run)
 }
@@ -226,6 +228,8 @@ fn send(fake: &Fake, text: &str, settings: &Value) -> Value {
         platform: fake,
         new_id: &|| "1".to_string(),
         weather: &weather,
+        timers: &Mutex::default(),
+        notes: &Mutex::default(),
     };
     submit(
         &json!({ "text": text, "source": "text" }),
