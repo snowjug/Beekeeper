@@ -486,6 +486,7 @@ test.describe('assistant bar', () => {
     const launched = await launchApp({ userData });
     try {
       const page = await openAssistant(launched.app);
+      await page.getByRole('button', { name: 'More' }).click();
       await page.getByRole('button', { name: 'History', exact: true }).click();
       const history = page.getByRole('region', { name: 'History' });
       await expect(history.getByText('Task done in 2 steps')).toBeVisible();

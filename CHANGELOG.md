@@ -813,6 +813,7 @@ printer print`, `why is there no sound`, `bluetooth is not working`), an eighth 
 
 ### Changed
 
+- **The assistant bar is one compact pill.** An orb, the words you say or type, the microphone, and the other controls under **More**; answers float above it, with no box inside a box. While it listens, a ring of colour turns round the pill and your words appear in it. The suggestion chips and the long hints in the field are gone.
 - **The listening glow is soft and round (it looked like a box).** One continuous light round the screen that follows rounded corners, at any scaling. The glow, the bar and the dictation pill no longer get Windows 11's shadow, rounded corners or accent-colour border, which drew a box round a see-through window.
 - **The audit log and the logs keep only what is plain, and a label of the rest.** Before, a secret was found in the words of a request by its name and its value (in the
   dozens of ways that a value can be written), and every way that was not thought of left the secret in the log: sixty findings in a few days, and each fix left the next

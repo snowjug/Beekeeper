@@ -9,6 +9,7 @@ import { getBridge } from '@renderer/lib/bridge';
 import { BargeDetector, ReferenceRing } from '@renderer/lib/voice/barge';
 import { openMic } from '@renderer/lib/voice/mic';
 import '../styles/index.css';
+import './bar.css';
 import { App } from './App';
 import { ControllerContext } from './context';
 import { AssistantController } from './controller';
@@ -82,7 +83,7 @@ createRoot(container).render(
             onToggleListening={voice.toggleListening}
             onToggleConversation={voice.toggleConversation}
           />
-          <ToastHost className="fixed bottom-[104px] left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" />
+          <ToastHost className="fixed bottom-[112px] left-1/2 z-50 flex -translate-x-1/2 flex-col items-center gap-2" />
         </ControllerContext.Provider>
       </MotionConfig>
     </ErrorBoundary>
