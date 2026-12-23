@@ -642,6 +642,19 @@ describe('words that were heard', () => {
     'set a timer for 5 minuses for 30 seconds',
     'set an alarm for 5 minuses at 6 pm',
     'set a timer for one minuet plus a half and 30 seconds',
+    'set an alarm roughly five minuses and about thirty seconds from now',
+    'set an alarm about 5 minuses and about 30 seconds from now',
+    'set an alarm about 5 minuses at 6 pm',
+    'set an alarm around 5 minuses at 6 pm',
+    'set a timer of five minuses and about thirty seconds',
+    'set a timer to five minuses for 30 seconds',
+    'set a timer to five minuses in 30 seconds',
+    'set an alarm to five minuses at 6 pm',
+    'set an alarm to five minuses for 30 seconds from now',
+    'set a timer to five minuses to 30 seconds',
+    'set an alarm to five minuses to 6 pm',
+    'remind me five minuses about thirty seconds from now to call mom',
+    'remind me five minuses about thirty seconds from now that the meeting starts',
     'set a timer for 5 minuses plus 30 seconds',
     'set a timer for 5 hours and 30 minuses',
     'set an alarm for 5 minuses and 30 seconds',
@@ -687,12 +700,20 @@ describe('words that were heard', () => {
       'remind me about two tours in ten minutes',
       'remind me in 10 minutes for a mint',
       'remind me of two tours at 6 pm',
+      'remind me about two tours around 6 pm',
+      'remind me two tours at 6 pm',
+      'remind me 3 mints in ten minutes',
+      'remind me two tours at 6 pm to call mom',
+      'remind me 3 mints in ten minutes to buy milk',
+      'remind me about two tours around 6 pm when I return to the hotel',
     ]) {
       expect(heard(said), said).toHaveProperty('at');
     }
     expect(heard('set a timer for one minute and a half and thirty seconds')).toMatchObject({
       durationMs: 120_000,
     });
+    expect(heard('set a timer to 30 seconds')).toMatchObject({ durationMs: 30_000 });
+    expect(heard('set an alarm to 6 pm')).toHaveProperty('at');
     expect(heard('set a timer for 5 minutes and 30 seconds')).toMatchObject({
       durationMs: 330_000,
     });

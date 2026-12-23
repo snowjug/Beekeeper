@@ -51,6 +51,26 @@ describe('web-search matching', () => {
       'google',
       'flats and close to the station',
     ],
+    [
+      'open google and search for how to quit smoking and kill cravings',
+      'google',
+      'how to quit smoking and kill cravings',
+    ],
+    [
+      'open google and search for songs and remind me of summer',
+      'google',
+      'songs and remind me of summer',
+    ],
+    [
+      'open google and search for how to open and close notepad',
+      'google',
+      'how to open and close notepad',
+    ],
+    [
+      'open google and search for shops that open late and close early',
+      'google',
+      'shops that open late and close early',
+    ],
   ])('"%s" searches %s for "%s"', (text, engine, query) => {
     expect(slotsOf(webSearchCommand, text)).toEqual({ engine, query });
   });
@@ -115,6 +135,7 @@ describe('web-search matching', () => {
     'open google and search for cats and set a five minute timer',
     'open google and search for cats and remind me to stretch in ten minutes',
     'open google and search for cats and share my documents',
+    'open google and search for how to bake bread and close discord',
   ])('does not claim "%s"', (text) => {
     expect(match(webSearchCommand, text)).toBeNull();
   });
