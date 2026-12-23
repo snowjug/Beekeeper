@@ -1428,6 +1428,19 @@ describe('closeApp', () => {
     expect(await api.closeApp('file explorer')).toMatchObject({ status: 'closed' });
   });
 
+  it('closes no program whose name is only like the words, when they were said aloud', async () => {
+    const windows = [
+      { pid: 100, name: 'steam', title: 'Steam' },
+      { pid: 200, name: 'photoshop', title: 'Photoshop' },
+    ];
+    const { api, calls } = setup({ windows });
+    for (const said of ['stream', 'photo']) {
+      expect(await api.closeApp(said, { exact: true })).toMatchObject({ status: 'not-running' });
+    }
+    expect(calls.some((call) => call.script === 'close-windows')).toBe(false);
+    expect(await api.closeApp('steam', { exact: true })).toMatchObject({ status: 'closed' });
+  });
+
   describe('with force', () => {
     it('ends the matching processes by pid and by the name of the program, without the polite round', async () => {
       const killed: string[] = [];

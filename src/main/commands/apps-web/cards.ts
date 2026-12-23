@@ -1,6 +1,7 @@
 import type { CardAction, CardIcon, CardTone, CommandResult, StatusCard } from '@shared/cards';
 import { failureForLog } from '@shared/failure';
 import { SystemError } from '../../system/types';
+import { maskQuotes } from '../lib/thisPc';
 import type { RunContext } from '../types';
 
 export interface StatusOptions {
@@ -52,9 +53,16 @@ export function browserFailure(ctx: RunContext): CommandResult {
   return { cards: [card], speech: "Sorry, I couldn't open your browser.", failed: true };
 }
 
-/** A request that goes on to another step ("search for cats and email them to sam", "… cats. save it") is not only a search. */
-export const MORE_STEPS =
-  /(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|delete)\b/;
+/** A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome", "… cats. save it") is not only a search. */
+const MORE_STEPS =
+  /(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|translate|go|switch|check|minimi[sz]e|maximi[sz]e)\b/;
+/** Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"'). */
+export const goesOn = (words: string): boolean => MORE_STEPS.test(maskQuotes(words));
+
+/**
+ * "Open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows. The first group is its name.
+ */
+export const OPEN_BROWSER = String.raw`(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)`;
 
 /** Collapses whitespace and caps the length of text taken from the user. */
 export function tidyQuery(text: string, maxLength = 200): string {

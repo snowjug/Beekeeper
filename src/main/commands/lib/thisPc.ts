@@ -447,7 +447,7 @@ const FILE_VERBS = String.raw`copy|move|delete|remove|rename|zip|compress|archiv
  */
 const TOPIC_OF = String.raw`\b(?:about|differences?\s+between|how\s+(?:to|(?:do|did|can|could|should|would)\s+(?:i|you|we|one))\s+(?:(?:best|just|even|ever|\w+ly)\s+)?(?:${UPKEEP}|[a-z]+)|(?:search|google)\s+(?:(?:google|bing|youtube|online|the\s+(?:web|internet))\s+)?(?:for|about))\s+(?:(?:the|a|an)\s+)?['"]?`;
 /** Devices said in a pair before what is made for them, to the end of the clause ("desktop/mobile apps"), are talk of software, unless a path or a file's name goes on after. */
-const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?![^?"'<>|*]*(?:[\\/]|\.[\w-]+))`;
+const SOFTWARE_PAIR = String.raw`desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?!(?:[^?"'<>|*]|(?<=\w)'(?=\w))*(?:[\\/]|\.[\w-]+))`;
 /** Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"'). */
 const CALLED_A_FOLDER = String.raw`(?:files?|folders?|director(?:y|ies))\s+(?:(?:in|inside|from|of|on|named|called)\s+)?(?:(?:the|my|our|your|a|an|this|that)\s+)?(?:(?:folder|directory)\s+)?`;
 /**
@@ -456,10 +456,17 @@ const CALLED_A_FOLDER = String.raw`(?:files?|folders?|director(?:y|ies))\s+(?:(?
  */
 const NAMED_FOLDER = String.raw`(?:${READS}|${FILE_VERBS})\s+(?:(?:[^\s,;:!?.]|\.(?=\S))+,?\s+)*(?:${CALLED_A_FOLDER}['"]?|['"](?<!${TOPIC_OF})|(?<!['"])(?<!${TOPIC_OF})(?!${SOFTWARE_PAIR}))${PROFILE}[\\/](?=[^\s\\/])`;
 /**
- * A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll.csv"), one from the root ("/private-report.txt"), or one in a system folder, which the rest of
- * the gate leaves out ("read c:\programdata\…\notes.json", "read /etc/hosts").
+ * A path from the root or a drive that names a file or a folder within: "\users\jane doe\x.pdf", "\id_rsa", "\a\x.csv", "/private-report.txt" (not a pattern's "\d+" or "\s*").
  */
-const READ_A_FILE = String.raw`\b(?:${OPENERS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:[\\/][^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']*\.\w{1,8}\b|\/(?!\/)(?:[^\s"'\/]+\/)*[^\s"'\/]*\.\w{1,8}\b|\/etc\/[^\s"']+)`;
+const ROOT_FILE = String.raw`[\\/](?![\\/\s])(?:[^"'?*<>|\\/+{}()^$=\[\]]{2,}(?![+*{}^$=\[\]|])|[a-z0-9_][\\/](?=[^\s\\/"'?*<>|+{}()^$=\[\]]{2,})|[^"'?*<>|\\/]*?\.\w{1,8}\b)`;
+/**
+ * A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root, or one in a system folder, which the rest of the gate leaves out ("read
+ * c:\programdata\…\notes.json"). After a word that opens or reads it, any form counts; after one that asks what is in it, the form must name a file.
+ */
+const READ_A_FILE = [
+  String.raw`\b(?:${OPENERS}|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|${ROOT_FILE})`,
+  String.raw`\b(?:${READS})\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:file\s+)?['"]?(?:(?:[a-z]:[\\/]|%[\w()]+%[\\/])[^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']+|${ROOT_FILE})`,
+].join('|');
 /**
  * A path of the user's, with no word of where: a drive's or a server's anywhere (also as a "file:" address, not a web one), one from their profile ("%userprofile%\…", "~\…", a relative
  * path, or a system variable's that climbs out of it), a folder's that is named after a word for reading or acting on it, or a server's name alone after a word that opens or reads it or said
@@ -533,8 +540,10 @@ const ASKS_IN_MESSAGE =
   /(?<!\b(?:cannot|can't|cant|could not|couldn't|won't|wouldn't|failed to|unable to|not|never)\s+(?:(?:i|we|you|it|they)\s+)?)(?<![\w.])(?:read|open|show|tell|summari[sz]e|translate|review|scan|analy[sz]e|compare|print|send|e-?mail|attach|upload|share|copy|move|rename|delete|remove|zip|compress|archive|forward)(?![\w-]|\s*\()/;
 /** What follows a source line in a traceback: nothing, the next frame, the carets under it, or the error. */
 const LINE_END = String.raw`(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))`;
-/** What a source line may go on with after a loop's or a condition's ":": a short statement with no path, and a comment that names none of the user's things (up to the error). */
-const INLINE_SUITE = String.raw`(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:[^()\\/]|\([^()\\/]*\))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#(?:(?!\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive|drive|folders?|files?)\b)[^?\\/.:])*?)?`;
+/** What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder, the user's own folders, or a place as the gate knows one. */
+const PRIVATE_WITHIN = String.raw`(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]])${ROOT_FILE}|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|${MY_PLACE.source}`;
+/** What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the error), with nothing private in either. */
+const INLINE_SUITE = String.raw`(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:(?!${PRIVATE_WITHIN})(?:[^()]|\([^()]*\)))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#(?:(?!${PRIVATE_WITHIN})[^?])*?)?`;
 /**
  * A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and quoted path are the program's: the whole line, so that words that run on
  * after it are the user's.
@@ -594,10 +603,10 @@ const LITERALS = /"[^"]*"|(?<![a-z])[rbfu]{0,2}'[^']*'/g;
 const ROOTED = /^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]/;
 /** The user's folders after a preposition ("… in documents/photos"), as a path's own folder is not said. */
 const PLACE_WITHIN = String.raw`\s(?:in|from|inside|within|of|on|to|into|under)\s+(?:(?:the|my|our|your|this|that)\s+)?(?:documents|downloads|desktop|pictures|photos|videos|music|onedrive)(?=[\\/\s.,;:?!]|$)`;
-/** Another root after a path, a place of the user's or a folder acted on (a doubled "\" of a path is after ":" or a letter): a request runs on. */
+/** Another root after a path (a drive's file without "\" too), a place of the user's or a folder acted on (a doubled "\" of a path is after ":" or a letter): a request runs on. */
 const GOES_ON = new RegExp(
   [
-    String.raw`(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])`,
+    String.raw`(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])`,
     PLACE_WITHIN,
     String.raw`\b${NAMED_FOLDER}`,
   ].join('|'),
@@ -609,6 +618,11 @@ const GOES_ON = new RegExp(
 const ASKS_AFTER =
   /\?|;\s|\s(?:is|are|was|were|does|do|did|can|could|will|would|should|has|have)\s+(?:the|my|your|our|there|this|that|it|i|you)(?=\s)/;
 const FILE_END = /\.\w{1,8}$/;
+/** Where a request may begin inside a literal, after its path: what follows is read as the gate reads any request ("… read my notes about …"). */
+const REQUEST_WITHIN = new RegExp(
+  String.raw`(?<=[\s,;])(?:${READS}|${FILE_VERBS}|what|which|who|where|when|why|how|is|are|does|do|can|tell|give|find|search|get|i)(?=\s)`,
+  'g',
+);
 /** A label that a program may write before a path that it expects ("expected d:\…"). */
 const LABEL = /^(?:expected|actual|got|file|path)\s*[:=]?\s+/;
 const EACH_PATH = new RegExp(MY_PATHS, 'g');
@@ -623,7 +637,13 @@ const runsOn = (record: string): boolean =>
     const inside = literal.slice(literal.search(/["']/) + 1, -1).replace(LABEL, '');
     if (ROOTED.test(inside)) {
       const last = inside.slice(Math.max(inside.lastIndexOf('\\'), inside.lastIndexOf('/')) + 1);
-      return GOES_ON.test(inside) || (!FILE_END.test(inside) && ASKS_AFTER.test(last));
+      return (
+        GOES_ON.test(inside) ||
+        // No name of Windows holds a "?" ("\\?\" starts a path), whatever the whole ends with.
+        last.includes('?') ||
+        (!FILE_END.test(inside) && ASKS_AFTER.test(last)) ||
+        [...inside.matchAll(REQUEST_WITHIN)].some(({ index }) => keepsWords(inside.slice(index)))
+      );
     }
     return (
       PLACE_IN_LITERAL.test(inside) ||
@@ -635,7 +655,7 @@ const runsOn = (record: string): boolean =>
 
 /** A path that follows another in a location, after a space or a mark ("… and read documents\x"): a record names one, so words between two are the user's. */
 const SECOND_PATH = new RegExp(
-  String.raw`(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)${RELATIVE_PATH})`,
+  String.raw`(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|[a-z]:(?=[^\s\\/])|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)${RELATIVE_PATH})`,
 );
 
 function namesASecondPath(record: string): boolean {
@@ -719,9 +739,20 @@ function speaksOfAPath(text: string, named: (words: string) => boolean): boolean
 const SCRIPT_HELP =
   /^how\s+(?:to|(?:do|can|could|should|would)\s+(?:i|you|we))\s+(?:run|execute|start|launch)\s+(?:(?:a|the)\s+(?:script\s+)?)?\.[\\/][\w-]+\.(?:sh|ps1|py|js|mjs|ts|bat|cmd|exe|rb|pl)(?:\s+script)?(?:\s+(?:on|in|from|with|using|under)\s+(?:(?:a|the|my)\s+)?(?:windows|linux|mac(?:os)?|ubuntu|powershell|pwsh|cmd|bash|shell|wsl|git\s+bash|terminal|console|command\s+(?:line|prompt)))*\s*[?.!]*$/;
 
+/**
+ * No program writes "my notes": words that name the user's things, outside a path's own names ("c:\…\my documents\…", "c:\…\backup my notes\x.js"), are the user's, in a record, a literal or a
+ * comment as well.
+ */
+const NAMES_MINE = new RegExp(
+  String.raw`(?<![\\/\w-])(?:my|our)\s+${WORDS_BEFORE}(?:${OWN_NOUN}|${MEDIA}|${DRIVE}|stuff|things)\b(?![\\/.])`,
+);
+/** A folder's name between two separators of a path is a name, and asks nothing. */
+const FOLDER_NAMES = /(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])/g;
+
 /** The words without what a program wrote, when what is said beside it only asks about it; else all of them (none for a question of how to run a script). */
 function withoutOutput(said: string): string {
   if (SCRIPT_HELP.test(said.trim())) return '';
+  if (NAMES_MINE.test(said.replace(READ_PROPERTY, ' ').replace(FOLDER_NAMES, 'x'))) return said;
   // Each record is found in the words as they are: a frame is still there when the message before it is taken out.
   const units = said.split('');
   for (const { 0: found, index } of recordsOf(said)) {

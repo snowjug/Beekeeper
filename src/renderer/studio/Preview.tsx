@@ -253,8 +253,10 @@ export function Preview({ fit, size, glow, resizable }: PreviewProps) {
     queue.making = true;
     // Exports wait for the last box asked for, not only for the one being made.
     const release = controller.holdExports();
+    const picture = controller.originalImage;
     void (async () => {
-      while (queue.next) {
+      // A new screenshot meanwhile: what the keys asked of this one is not for it.
+      while (queue.next && controller.originalImage === picture) {
         const next = queue.next;
         await controller.resize(next);
         if (queue.next === next) queue.next = null;
