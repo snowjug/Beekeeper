@@ -204,9 +204,13 @@ export function asksThisPc(text: string): boolean {
   );
 }
 
-/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it, and nor does "is there anything wrong with …". */
-const I_KEPT =
-  /\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+(?:wrong|bad|risky|unsafe|dangerous|harmful|problematic)\b)/g;
+/** Advice asked about something done: "anything wrong with saving backups", which looks nothing up. */
+const EVALUATED = String.raw`(?:wrong|bad|risky|unsafe|dangerous|harmful)\s+(?:with|about|in)\s+\w+ing\b`;
+/** What the user says they wrote or kept, or asks whether they have ("did I write", "I've saved", "is there anything"); "how do I save" says none of it, and nor does advice asked for. */
+const I_KEPT = new RegExp(
+  String.raw`\bdid\s+i\s+(?:write|note|save|put|keep|type|record|mention|say)\b|\bhave\s+i\s+(?:written|noted|saved|put|kept|typed|recorded|mentioned|said|got)\b|\bi(?:\s+have|'ve|\s+had)?\s+(?:wrote|written|noted|saved|kept|typed|recorded|mentioned)\b|\b(?:do\s+i\s+have|is\s+there)\s+(?:anything|something)\b(?!\s+${EVALUATED})`,
+  'g',
+);
 /** "what's in my notes", "what did my documents say", "does my history mention …", "which of my documents …". */
 const MINE_SAYS = new RegExp(
   String.raw`\bwhat(?:'?s|\s+is|\s+was|\s+do\s+i\s+have)\s+(?:(?:written|saved|noted)\s+)?(?:in|on)\s+my\s+${OWN_NOUN}\b|\bwhat\s+my\s+${OWN_NOUN}\s+(?:say|says|mention|mentions|contain|contains)\b|\b(?:do|does|did)\s+(?:any\s+of\s+)?my\s+${OWN_NOUN}\s+(?:say|mention|contain)\b|\bwhich\s+(?:of\s+)?my\s+${OWN_NOUN}\b`,
@@ -243,8 +247,11 @@ function recallsMine(plain: string): boolean {
   });
 }
 
-/** Whether no command that sends words out may take them: a search of this PC, one that says which of the user's own things it looks in, or a video or a sound on this PC. */
-export function keepsWords(text: string): boolean {
+/**
+ * Whether words look through the user's own things or ask what they kept in them: a search of this PC, one that says which of them it looks in, a question of what was written there, or a
+ * video or a sound on this PC.
+ */
+export function looksThroughMine(text: string): boolean {
   if (asksThisPc(text) || MY_OWN_IN_HINDI.test(maskQuotes(text))) return true;
   return [text, ...partsOf(text)].some((part) => {
     if (namesMyThings(part) || namesMyThings(spelled(part)) || looksInMine(part)) return true;
@@ -252,4 +259,24 @@ export function keepsWords(text: string): boolean {
     if (recallsMine(plain)) return true;
     return PLAYING.test(plain) && (ON_THIS_PC.test(plain) || IN_MY_THINGS.test(plain));
   });
+}
+
+/**
+ * How something is done, advice, or trouble that is told of ("how do I sort …", "why is my … so big", "my photos are not syncing …"): it asks for help, not for what the user's own things
+ * hold.
+ */
+const ASKS_HELP = new RegExp(
+  String.raw`^(?:(?:tell\s+me|explain|show\s+me)\s+)?how\s+(?:to|do|can|should|would|does|did)\b|^why\b|\b(?:best\s+)?way\s+to\b|^(?:what\s+)?(?:can|could|should)\s+i\b|^(?:can|could)\s+you\s+(?:help|recommend|suggest|give\s+me\s+(?:some\s+)?(?:tips|advice|ideas))\b|^is\s+(?:it|there\s+a\s+way)\b|^(?:any\s+)?(?:tips|advice)\b|\b(?:anything|something)\s+${EVALUATED}|\b(?:can'?t|cannot|won'?t|doesn'?t|isn'?t|aren'?t|error|crash(?:es|ed|ing)?|not\s+(?:working|syncing|opening|showing|loading)|stopped\s+working)\b`,
+);
+
+/** A sentence that names a place of the user's own and asks for no help: what it asks about is theirs ("the plan in my documents", "what is the price in my documents"). */
+function namesMyPlace(plain: string): boolean {
+  return plain
+    .split(/[.?!;]+(?=\s|$)/)
+    .some((sentence) => MY_PLACE.test(sentence) && !ASKS_HELP.test(sentence.trim()));
+}
+
+/** Whether no command that sends words out, and no chat model, may take them: what looks through the user's own things, and what asks about what is in them. */
+export function keepsWords(text: string): boolean {
+  return looksThroughMine(text) || namesMyPlace(maskQuotes(text));
 }
