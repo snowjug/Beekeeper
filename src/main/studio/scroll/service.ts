@@ -27,7 +27,7 @@ export interface ScrollCapture {
    * The window that a picture of `display` taken now shows on top, which is the one a scroll capture of that picture
    * scrolls; null when there is none or it cannot be told.
    */
-  under(display: { workArea: Rect }): Promise<string | null>;
+  under(display: { workArea: Rect; scaleFactor: number }): Promise<string | null>;
   /**
    * Scrolls `target`, the window under a picture of `display`, and only it. Aborting `signal` stops it, keeping what it
    * has.
@@ -43,8 +43,8 @@ export interface ScrollCaptureDeps {
   windows: Pick<WindowProbe, 'visible' | 'foreground' | 'activate'>;
   mouse: () => Promise<Mouse | null>;
   grabber: () => Promise<ScreenGrabber | null>;
-  /** A rectangle of the screen in DIPs, in physical pixels. */
-  physical: (rect: Rect) => PixelRect;
+  /** The part of a display that is free of the taskbar, in physical pixels. */
+  physical: (display: { workArea: Rect; scaleFactor: number }) => PixelRect;
   /** A program that Guardian never lets Beekeeper touch. */
   offLimits: (window: ProbedWindow) => boolean;
   /** Settings > Guardian blacks such programs out of captures. */
@@ -131,7 +131,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     // Only the window of the picture: another one that has its place now is not what the user asked for.
     const target = pickTarget(
       windows.filter((window) => window.id === id),
-      deps.physical(display.workArea),
+      deps.physical(display),
       id,
     );
     if (!target) return { status: 'nothing' };
@@ -155,16 +155,20 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
       const boxes = parts.map((part) => ({ ...part, x: part.x - rect.x, y: part.y - rect.y }));
       return { ...frame, data: paintBoxes(frame.data, frame.width, frame.height, boxes) };
     };
+    const isTarget = (other: ProbedWindow | null): other is ProbedWindow =>
+      other !== null &&
+      other.id === window.id &&
+      other.pid === window.pid &&
+      other.app === window.app;
     const ports: ScrollPorts = {
-      async onTop(point: Point) {
-        const top = topAt((await visible()) ?? [], point);
-        return (
-          top !== null &&
-          top.id === window.id &&
-          top.pid === window.pid &&
-          top.app === window.app &&
-          !excluded(top)
-        );
+      // The wheel goes to the window under the pointer or, on a PC set up so, to the one in front: both must be it.
+      async reaches(point: Point) {
+        const [list, front] = await Promise.all([
+          visible(),
+          deps.windows.foreground(AbortSignal.timeout(PROBE_MS)),
+        ]);
+        const top = topAt(list ?? [], point);
+        return isTarget(top) && isTarget(front) && !excluded(top);
       },
       grab,
       cursor: () => mouse.position(),
@@ -190,8 +194,9 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     let unmark: (() => void) | undefined;
     try {
       unmark = deps.mark(display.bounds);
-      await deps.windows.activate(window, signal);
+      const active = await deps.windows.activate(window, signal);
       if (signal.aborted) return { status: 'stopped' };
+      if (!active) return { status: 'unavailable' };
       const result = await scrollAndStitch(ports, { ...request, signal });
       deps.logger.info('Scroll capture ended', { end: result.end, rows: result.frame.height });
       if (result.scrolled === 0) {
@@ -211,7 +216,7 @@ export function createScrollCapture(deps: ScrollCaptureDeps): ScrollCapture {
     const windows = await visible();
     if (!windows) return null;
     const front = await deps.windows.foreground(AbortSignal.timeout(PROBE_MS));
-    return pickTarget(windows, deps.physical(display.workArea), front?.id)?.window.id ?? null;
+    return pickTarget(windows, deps.physical(display), front?.id)?.window.id ?? null;
   };
 
   return { under, run };

@@ -25,6 +25,20 @@ export interface ScrollHost {
 const MARK = { width: 120, height: 44, margin: 4 } as const;
 
 /**
+ * The work area of a display in physical pixels: its corner converted by Windows, its size by this display's scale, so
+ * that a display scaled unlike the primary one is not measured by the primary's (as `monitors.electron.ts` does).
+ */
+export function physicalArea({ workArea, scaleFactor }: { workArea: Rect; scaleFactor: number }) {
+  const { x, y } = screen.dipToScreenPoint({ x: workArea.x, y: workArea.y });
+  return {
+    x,
+    y,
+    width: Math.round(workArea.width * scaleFactor),
+    height: Math.round(workArea.height * scaleFactor),
+  };
+}
+
+/**
  * The "Esc" mark: a click-through window at the bottom of the display, over the taskbar, and left out of captures by Windows
  * where it can be (Windows 10 2004 and later), so that it is never in the picture.
  */
@@ -74,7 +88,7 @@ export function createStudioScrollCapture(deps: {
           return null;
         })),
     grabber: () => loadScreenGrabber(logger),
-    physical: (rect) => screen.dipToScreenRect(null, rect),
+    physical: physicalArea,
     offLimits: (window) =>
       isOffLimits(
         settings().guardian,
