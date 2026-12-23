@@ -478,8 +478,9 @@ export async function runPlan(
       'failed',
       'I ran out of the time I am allowed for one task, so I stopped. Say what to do next.',
     );
-  /** The time is up while a model answers: a task that was only being checked was done as far as the model said. */
+  /** The time is up while a model answers: a task that was only being checked was done as far as the model said, unless the request was changed meanwhile. */
   const tooLate = (): PlanResult => {
+    revise(control.amendments());
     if (check === null) return outOfTime();
     const { draft } = check;
     endCheck('unchecked');

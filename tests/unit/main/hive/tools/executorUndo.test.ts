@@ -128,9 +128,31 @@ describe('a step of a tool that can be put back', () => {
     expect(world.state.volume.percent).toBe(60);
   });
 
-  // A helper that is slow to answer kept a stopped task going until it did, up to its own time limit.
-  it('does not keep a stopped task waiting for what it takes to put the step back, and keeps that when it comes', async () => {
+  // c-cor 032112 F1: the receipt read the volume after the step, and could take what a later task made of it for this step's change.
+  it('puts back only what the step’s own call left, though the volume was changed before the receipt was made', async () => {
+    const { run, task, call, registry, world } = setup();
+    world.spies.setVolume.mockImplementationOnce((percent: number) => {
+      // Another task, or the user, changes it before the receipt is made.
+      world.state.volume = { percent: 80, muted: false };
+      return Promise.resolve({ percent, muted: false });
+    });
+
+    await run(call('set_volume', { action: 'set', percent: 20 }), task);
+
+    const [entry] = registry.list();
+    expect(entry?.label).toBe('The volume was changed from 40% to 20%');
+    expect(await registry.undo(entry?.id ?? '')).toMatchObject({ ok: false, reason: 'stale' });
+    expect(world.state.volume.percent).toBe(80);
+  });
+
+  // A helper that is slow to answer kept a stopped task going until it did, up to its own time limit. What is read once the task was stopped may be of a later task, so nothing is kept of it.
+  it('does not keep a stopped task waiting for the read behind a receipt, and keeps nothing that could be of a later change', async () => {
     const { run, task, call, registry, world, stop } = setup();
+    // The call fails after it changed the volume, so what it left has to be read.
+    world.spies.setVolume.mockImplementationOnce((percent: number) => {
+      world.state.volume = { ...world.state.volume, percent };
+      return Promise.reject(new Error('the mixer did not answer'));
+    });
     let release: () => void = () => undefined;
     const read = world.spies.getVolume.getMockImplementation();
     let reads = 0;
@@ -147,10 +169,10 @@ describe('a step of a tool that can be put back', () => {
 
     stop.trigger('esc');
     await running;
-    expect(registry.list()).toEqual([]);
     release();
+    await new Promise((resolve) => setTimeout(resolve, 0));
 
-    await vi.waitFor(() => expect(registry.list()).toMatchObject([{ kind: 'volume' }]));
+    expect(registry.list()).toEqual([]);
   });
 
   it('leaves the thing alone when it was changed again since the step', async () => {
