@@ -11,3 +11,4 @@ pub mod security;
 pub mod settings;
 pub mod text;
 pub mod wake;
+pub mod wake_model;

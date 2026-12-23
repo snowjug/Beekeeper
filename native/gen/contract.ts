@@ -3,6 +3,7 @@
  * given of the settings, and the settings' defaults. Written to JSON by generate.mjs; the native CI checks it is current.
  */
 import { z } from 'zod';
+import modelManifest from '../../src/shared/model-manifest.json';
 import { EVENT_CHANNELS, INVOKE_CHANNELS, keepsBacklog } from '../../src/shared/ipc/channels';
 import { ACCENT_PRESETS } from '../../src/shared/appearance/accent';
 import { HTTP_STATUSES, WINDOW_CODES, WINDOW_NAMES, WINDOW_WORDS } from '../../src/shared/failure';
@@ -73,6 +74,8 @@ export default {
     statuses: [...HTTP_STATUSES],
     words: [...WINDOW_WORDS],
   },
+  // The speech model of the wake word, which the Electron app downloads.
+  'wake-model': modelManifest,
   appearance: {
     accents: Object.fromEntries(Object.entries(ACCENT_PRESETS).map(([id, a]) => [id, a.hex])),
     assistant: {
