@@ -119,6 +119,27 @@ fragment!(
     r"(?:onedrive(?:\s*-\s*\w+)?|(?:(?:usb|external|hard|shared|network|removable|backup)\s+){0,2}(?:[a-z]:?\s+)?drive(?!\s+(?:to|home|there|back)\b))"
 );
 fragment!(drive_letter, r"drive\s+(?:[b-hj-z]:?|[ai]:)");
+// A place of the user's by where it is ("in my documents", "on the d: drive", "on \\nas").
+fragment!(
+    my_place,
+    concat!(
+        r"(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+",
+        words_before!(),
+        r"(?:",
+        own_noun!(),
+        "|",
+        media!(),
+        "|",
+        drive!(),
+        r"|stuff|things)|(?:(?:the|this|that)\s+)?",
+        qualifier!(),
+        r"(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:the|this|that|my|your|our)\s+)?",
+        drive_letter!(),
+        r"|(?:(?:my|the|your)\s+)?[a-z]:|(?:\\\\|//)(?:",
+        name!(),
+        r"+|\?(?=[\\/])))(?=[\s\\/,;.?!']|$)"
+    )
+);
 fragment!(
     some_files,
     concat!(
@@ -253,23 +274,7 @@ patterns! {
     );
     SEE_WHAT = see_what!();
     GO_THROUGH = concat!(r"\bgo(?:ing)?\s+through\s+", own_things!(), r"\b");
-    MY_PLACE = concat!(
-        r"(?:^|\s)(?:on|in|through|across|from|inside|within|under)\s+(?:(?:all\s+(?:of\s+)?)?(?:my|your|our)\s+",
-        words_before!(),
-        r"(?:",
-        own_noun!(),
-        "|",
-        media!(),
-        "|",
-        drive!(),
-        r"|stuff|things)|(?:(?:the|this|that)\s+)?",
-        qualifier!(),
-        r"(?:documents|downloads|desktop|pictures|photos|videos|music)\s+folder|(?:(?:the|this|that)\s+)?(?:downloads|onedrive(?:\s*-\s*\w+)?)|(?:the|this|that)\s+(?:(?:usb|external|removable|backup|hard|shared|network)\s+(?:hard\s+)?|[a-z]:?\s+)drive|(?:(?:the|this|that|my|your|our)\s+)?",
-        drive_letter!(),
-        r"|(?:(?:my|the|your)\s+)?[a-z]:|(?:\\\\|//)(?:",
-        name!(),
-        r"+|\?(?=[\\/])))(?=[\s\\/,;.?!']|$)"
-    );
+    MY_PLACE = my_place!();
     HOW_IT_IS_DONE = r"\b(?:how\s+(?:to|do|did|can|could|should|would|does|have)\s+(?:(?:i|you|we|one)\s+)?|(?:best\s+)?ways?\s+(?:to|of)\s+)(?:(?:start|begin|be|keep|continue|go\s+about|best|even|just|ever|\w+ly)\s+){0,3}(?:go(?:ing)?\s+through|write|written|note|noted|save|saved|put|keep|kept|type|typed|record|recorded|mention|mentioned|say|said)\b";
     SENTENCE_END = r"[.?!;]+(?=\s|$)";
 
@@ -653,16 +658,29 @@ fragment!(
 // software, unless a path or a file's name goes on after.
 fragment!(
     software_pair,
-    r#"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?![^?"'<>|*]*(?:[\\/]|\.[\w-]+))"#
+    r#"desktop\/(?:mobile|web|laptop|server|tablet|phone|client)(?:\s+(?:apps?|applications?|frameworks?|development|design|versions?|platforms?|devices?|users?|(?:web)?sites?|support|parity|modes?|views?|browsers?|games?|software|programs?|updates?|clients?|tools?|screens?|layouts?|compatibility|experiences?|builds?))+(?=\s*(?:[?!,;)]|\.(?=\s|$)|$))(?!(?:[^?"'<>|*]|(?<=\w)'(?=\w))*(?:[\\/]|\.[\w-]+))"#
 );
-// A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll.csv"), one from the
-// root ("/private-report.txt"), or one in a system folder, which the rest of the gate leaves out.
+// A path from the root or a drive that names a file or a folder within: "\users\jane doe\x.pdf", "\id_rsa", "\a\x.csv",
+// "/private-report.txt" (not a pattern's "\d+" or "\s*").
+fragment!(
+    root_file,
+    r#"[\\/](?![\\/\s])(?:[^"'?*<>|\\/+{}()^$=\[\]]{2,}(?![+*{}^$=\[\]|])|[a-z0-9_][\\/](?=[^\s\\/"'?*<>|+{}()^$=\[\]]{2,})|[^"'?*<>|\\/]*?\.\w{1,8}\b)"#
+);
+// A file that a word for reading it names directly, by any path: a drive's without "\" ("c:payroll"), one from the root,
+// or one in a system folder, which the rest of the gate leaves out. After a word that opens or reads it, any form counts;
+// after one that asks what is in it, the form must name a file.
 fragment!(
     read_a_file,
     concat!(
         r"\b(?:",
         openers!(),
-        r#"|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:[\\/][^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']*\.\w{1,8}\b|\/(?!\/)(?:[^\s"'\/]+\/)*[^\s"'\/]*\.\w{1,8}\b|\/etc\/[^\s"']+)"#
+        r#"|contents\s+of)\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:(?:contents\s+of|file)\s+)?['"]?(?:[a-z]:(?:[\\/]|(?![\\/\s])[^\s"']+)|%[\w()]+%[\\/]|"#,
+        root_file!(),
+        r")|\b(?:",
+        reads!(),
+        r#")\s+(?:(?:the|me|my|this|that)\s+){0,2}(?:file\s+)?['"]?(?:(?:[a-z]:[\\/]|%[\w()]+%[\\/])[^"'?*<>|]*?\.\w{1,8}\b|[a-z]:(?![\\/\s])[^\s"']+|"#,
+        root_file!(),
+        ")"
     )
 );
 // Words that name the pair as a folder or its files ('the files in the folder "desktop/mobile apps"').
@@ -699,11 +717,28 @@ macro_rules! line_end {
         r#"(?=\s*$|\s+(?:file\s+"|[\^~]|[\w.]*(?:error|exception|warning|interrupt|exit|iteration)\b))"#
     };
 }
-/// What a source line may go on with after a loop's or a condition's ":": a short statement with no path, and a comment
-/// that names none of the user's things (up to the error).
+// What would make the gate hold words on a frame's line: a drive, a server, a home or a root path, a variable's folder,
+// the user's own folders, or a place as the gate knows one.
+fragment!(
+    private_within,
+    concat!(
+        r"(?<![a-z])[a-z]:|\\\\|~[\\/]|%[\w()]+%|(?<![\w)\]])",
+        root_file!(),
+        r"|\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive)\b|\bdrive\s+[b-z]\b|",
+        my_place!()
+    )
+);
+/// What a source line may go on with after a loop's or a condition's ":": a short statement, and a comment (up to the
+/// error), with nothing private in either.
 macro_rules! inline_suite {
     () => {
-        r"(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:[^()\\/]|\([^()\\/]*\))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#(?:(?!\b(?:my|our|your|documents|downloads|desktop|pictures|photos|videos|music|onedrive|drive|folders?|files?)\b)[^?\\/.:])*?)?"
+        concat!(
+            r"(?:\s*(?:pass|continue|break|(?:return|yield)(?:\s+[\w.]+)?|[a-z_][\w.]*\((?:(?!",
+            private_within!(),
+            r")(?:[^()]|\([^()]*\)))*\)|[a-z_]\w*\s*[-+*\/]?=\s*[\w.]+))?(?:\s*#(?:(?!",
+            private_within!(),
+            r")[^?])*?)?"
+        )
     };
 }
 /// A loop or a condition of Python on a frame's source line ("for x in d:", 'assert path == "d:\…"'), whose "d:" and
@@ -857,14 +892,38 @@ patterns! {
     // A literal that starts with a rooted path is that one path, unless a request runs on after it (`GOES_ON`: "c:\…; is
     // the price in documents/… ?").
     ROOTED = r"^(?:[a-z]:|\\\\|~|%[\w()]+%|\.{1,2})[\\/]";
-    // Another root after a path, a place of the user's or a folder acted on (a doubled "\" of a path is after ":" or a
-    // letter): a request runs on.
+    // Another root after a path (a drive's file without "\" too), a place of the user's or a folder acted on (a doubled
+    // "\" of a path is after ":" or a letter): a request runs on.
     GOES_ON = concat!(
-        r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])|",
+        r"(?<=[^a-z0-9\\/.:_-])(?:[a-z]:[\\/]|%[\w()]+%[\\/]|file:|\\\\|\/\/)|(?<=[\s,;(])[a-z]:(?=[^\s\\/])|(?<=\s)(?:~|\.{1,2})?[\\/](?=[^\s\\/])|",
         place_within!(),
         r"|\b",
         named_folder!()
     );
+    // Where a request may begin inside a literal, after its path: what follows is read as the gate reads any request
+    // ("… read my notes about …").
+    REQUEST_WITHIN = concat!(
+        r"(?<=[\s,;])(?:",
+        reads!(),
+        "|",
+        file_verbs!(),
+        r"|what|which|who|where|when|why|how|is|are|does|do|can|tell|give|find|search|get|i)(?=\s)"
+    );
+    // No program writes "my notes": words that name the user's things, outside a path's own names, are the user's, in a
+    // record, a literal or a comment as well.
+    NAMES_MINE = concat!(
+        r"(?<![\\/\w-])(?:my|our)\s+",
+        words_before!(),
+        r"(?:",
+        own_noun!(),
+        "|",
+        media!(),
+        "|",
+        drive!(),
+        r"|stuff|things)\b(?![\\/.])"
+    );
+    // A folder's name between two separators of a path is a name, and asks nothing.
+    FOLDER_NAMES = r#"(?<=[\\/])[^\\/"'()<>|?*:;]+(?=[\\/])"#;
     // A question or a new clause after a path's last folder, when the whole ends with no file's name ("c:\…\x is the
     // …?"). A name may hold such words ("should i stay\track.mp3"), and a verb of a folder's own name is none.
     ASKS_AFTER = r"\?|;\s|\s(?:is|are|was|were|does|do|did|can|could|will|would|should|has|have)\s+(?:the|my|your|our|there|this|that|it|i|you)(?=\s)";
@@ -901,7 +960,7 @@ patterns! {
     A_WORD = r"[a-z]+(?:'[a-z]+)?";
     QUOTED_IN_MESSAGE = r#"(?<![a-z])'[^']*'(?![a-z])|"[^"]*""#;
     SECOND_PATH = concat!(
-        r#"(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)"#,
+        r#"(?<=[\s,&+=(])['"(]?(?:[a-z]:[\\/]|[a-z]:(?=[^\s\\/])|~[\\/]|%[\w()]+%[\\/]|\\\\|//|(?<![\\/]my\s)"#,
         relative_path!(),
         ")"
     );
@@ -1003,7 +1062,12 @@ fn runs_on(record: &str) -> bool {
             if js::test(&ROOTED, &inside) {
                 let last = inside.rsplit(['\\', '/']).next().unwrap_or_default();
                 return js::test(&GOES_ON, &inside)
-                    || (!js::test(&FILE_END, &inside) && js::test(&ASKS_AFTER, last));
+                    // No name of Windows holds a "?" ("\\?\" starts a path), whatever the whole ends with.
+                    || last.contains('?')
+                    || (!js::test(&FILE_END, &inside) && js::test(&ASKS_AFTER, last))
+                    || js::match_all(&REQUEST_WITHIN, &inside)
+                        .into_iter()
+                        .any(|(at, _)| kept(&inside[at..]));
             }
             js::test(&PLACE_IN_LITERAL, &inside)
                 || js::match_all(&MY_PATHS, &inside)
@@ -1139,6 +1203,11 @@ fn without_output(said: &str) -> String {
     if js::test(&SCRIPT_HELP, said.trim()) {
         return String::new();
     }
+    // No program writes "my notes": words that name the user's things outside a path's own names are the user's.
+    let beside = js::replace_all(&READ_PROPERTY, said, " ");
+    if js::test(&NAMES_MINE, &js::replace_all(&FOLDER_NAMES, &beside, "x")) {
+        return said.to_string();
+    }
     let records = records_of(said);
     let outside: String = said
         .char_indices()
@@ -1170,13 +1239,15 @@ fn names_a_path(text: &str) -> bool {
 pub fn keeps_words(text: &str) -> bool {
     // One character for each UTF-16 unit, as JavaScript matches: a character beyond the first plane is two.
     let text = text.replace(|c: char| c > '\u{ffff}', "\u{e000}\u{e000}");
-    js::completed(|| {
-        names_a_path(&text)
-            || looks_through_mine(&text)
-            || asks_about_mine(&mask_quotes(&without_output(&text)))
-    })
     // A pattern that gave up: the words stay here.
-    .unwrap_or(true)
+    js::completed(|| kept(&text)).unwrap_or(true)
+}
+
+/// `keeps_words` of words already counted as JavaScript counts them.
+fn kept(text: &str) -> bool {
+    names_a_path(text)
+        || looks_through_mine(text)
+        || asks_about_mine(&mask_quotes(&without_output(text)))
 }
 
 /// Whether what was typed or said keeps to this PC: the whole of it, and each of its request lines read on its own too
@@ -1267,6 +1338,8 @@ mod tests {
             r"read /.env",
             r"open /.ssh/id_rsa",
             r"cat /var/log/syslog",
+            // The app keeps this too: "open" and a drive path.
+            r"how do i open c:\windows\system32\drivers",
         ] {
             assert!(keeps_words(text), "{text}");
         }
@@ -1275,10 +1348,8 @@ mod tests {
             r"how do i match \bword\b",
             r"read about /usr/share conventions",
             r"why is c:\windows so big",
-            r"how do i open c:\windows\system32\drivers",
             r"is it safe to delete c:\program files\common files",
             r"what is a 1:2 ratio",
-            r"how do i open /help",
         ] {
             assert!(!keeps_words(text), "{text}");
         }

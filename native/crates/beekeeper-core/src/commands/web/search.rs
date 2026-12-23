@@ -3,11 +3,19 @@
 use serde_json::json;
 
 use super::js::{self, patterns};
+use crate::commands::this_pc::mask_quotes;
 use crate::commands::words::match_leading_verb;
 use crate::commands::{Context, Found, Input};
 
 /// The length of the longest search, in the UTF-16 units that the app counts.
 const MAX_QUERY_UNITS: usize = 200;
+
+/// The browser (or search site) that is opened for what follows; the first group is its name.
+macro_rules! open_browser {
+    () => {
+        r"(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google\s+chrome|google|bing|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)"
+    };
+}
 
 patterns! {
     // "google best pizza", "bing weather paris", "google search for cats".
@@ -33,12 +41,18 @@ patterns! {
     FILLER = r"^(?:some|a|an|the|any)\s+";
     // "open youtube and search for cats", "go to youtube and play despacito".
     OPEN_THEN = r"^(?:open|go\s+to|launch|take\s+me\s+to)\s+you\s?tube\s+(?:and\s+(?:then\s+)?|then\s+)?(?:search|look\s?up|find|play|watch|put\s+on)\s+(?:(?:for|up)\s+)?(.+)$";
+    // "open chrome and …", "take me to bing then …": a browser (or a search site) opened for what follows.
+    BROWSER_PREFIX = concat!("^", open_browser!());
     // "open google and search for cats", "open chrome and search cats": the search is made, in the default browser.
-    BROWSER_THEN = r"^(?:open|go\s+to|launch|start|take\s+me\s+to)\s+(google|bing|google\s+chrome|chrome|microsoft\s+edge|edge|firefox|(?:(?:the|my)\s+)?browser)\s+(?:and\s+(?:then\s+)?|then\s+)(?:search|look\s?up|find|google)\s+(?:(?:for|up)\s+)?(.+)$";
-    // A request that goes on to another step ("search for cats and email them to sam", "… cats. save it") is not only a
-    // search.
-    MORE_STEPS = r"(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|delete)\b";
-    ON_YOUTUBE = r"^(?:on\s+)?youtube\b";
+    BROWSER_THEN = concat!("^", open_browser!(), r"(search|look\s?up|find|google)\s+(.+)$");
+    // A request that goes on to another step ("search for cats and email them to sam", "… cats then close chrome",
+    // "… cats. save it") is not only a search.
+    MORE_STEPS = r"(?:\b(?:and|then)\s+|[.?!;]\s+)(?:(?:then|please|and)\s+)?(?:open|close|quit|exit|kill|launch|start|run|play|pause|stop|set|turn|mute|unmute|take|lock|remind|add|make|create|write|delete|remove|move|copy|send|e-?mail|save|tell|show|read|download|click|summari[sz]e|attach|share|print|translate|go|switch|check|minimi[sz]e|maximi[sz]e)\b";
+}
+
+/// Whether words go on to another step, a quoted title's own words aside ('play "Mr. Show"').
+fn goes_on(words: &str) -> bool {
+    js::test(&MORE_STEPS, &mask_quotes(words))
 }
 
 /// Whitespace collapsed, and no longer than a search may be.
@@ -56,6 +70,8 @@ fn tidy_query(text: &str) -> String {
 
 struct Search {
     engine: &'static str,
+    /// The words say where to search.
+    named: bool,
     query: String,
     score: f64,
 }
@@ -81,6 +97,7 @@ fn finish(engine: Option<&'static str>, query: &str, score: f64) -> Option<Searc
     };
     Some(Search {
         engine: engine.unwrap_or("bing"),
+        named: engine.is_some(),
         query,
         score,
     })
@@ -88,19 +105,28 @@ fn finish(engine: Option<&'static str>, query: &str, score: f64) -> Option<Searc
 
 fn parse_search(text: &str) -> Option<Search> {
     if let Some(then) = js::captures(&BROWSER_THEN, text) {
-        let (browser, query) = (then[1].unwrap_or_default(), then[2].unwrap_or_default());
-        if js::test(&MORE_STEPS, query) || js::test(&ON_YOUTUBE, query) {
+        let browser = then[1].unwrap_or_default();
+        let verb = then[2].unwrap_or_default();
+        let rest = then[3].unwrap_or_default();
+        if goes_on(rest) {
             return None;
         }
-        // The browser named says which search it usually makes; "my browser" says nothing.
-        let engine = if browser.contains("bing") || browser.contains("edge") {
-            Some("bing")
-        } else if browser.contains("browser") {
-            None
+        // What follows is read as a search of its own, its destination too; the browser says where only when it does
+        // not.
+        let verb = if verb == "google" { "google" } else { "search" };
+        let inner = parse_search(&format!("{verb} {rest}"))?;
+        let engine = if inner.named || browser.contains("browser") {
+            inner.engine
+        } else if browser.contains("bing") || browser.contains("edge") {
+            "bing"
         } else {
-            Some("google")
+            "google"
         };
-        return finish(engine, query, 0.95);
+        return Some(Search {
+            engine,
+            score: 0.95,
+            ..inner
+        });
     }
     if let Some(first) = js::captures(&ENGINE_FIRST, text) {
         return finish(
@@ -167,8 +193,12 @@ pub fn web_search(input: &Input, _context: &Context) -> Option<Found> {
 }
 
 pub fn youtube(input: &Input, _context: &Context) -> Option<Found> {
-    let opened = js::captures(&OPEN_THEN, &input.text).and_then(|found| found[1]);
-    if opened.is_some_and(|query| js::test(&MORE_STEPS, query)) {
+    // "open chrome and search cats on youtube": the browser is only where YouTube is searched.
+    let text = js::replace_first(&BROWSER_PREFIX, &input.text, "");
+    let opened = js::captures(&OPEN_THEN, &text).and_then(|found| found[1]);
+    // Another step after what was opened or searched in a browser is not only a search.
+    let after = opened.unwrap_or(if text == input.text { "" } else { &text });
+    if goes_on(after) {
         return None;
     }
     [
@@ -180,7 +210,7 @@ pub fn youtube(input: &Input, _context: &Context) -> Option<Found> {
     ]
     .into_iter()
     .find_map(|pattern| {
-        let found = js::captures(pattern, &input.text)?[1]?;
+        let found = js::captures(pattern, &text)?[1]?;
         let query = tidy_query(&js::replace_first(&FILLER, found, ""));
         (!query.is_empty()).then(|| Found {
             score: 0.95,

@@ -5,6 +5,7 @@ use serde_json::Value;
 
 use super::{Outcome, Pending, Run};
 use crate::apps::display_name;
+use crate::commands::words;
 use crate::processes::{RunningProcess, match_processes};
 
 pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
@@ -15,7 +16,9 @@ pub(super) fn close_app(slots: &Value, run: &Run) -> Outcome {
         Ok(windows) => windows,
         Err(error) => return run.failure(&action, &error),
     };
-    let found = match_processes(query, &windows, std::process::id());
+    let found = words::exactly(slots["heard"] == true, || {
+        match_processes(query, &windows, std::process::id())
+    });
     if found.matches.is_empty() {
         if found.protected.is_some() {
             let title = format!("{name} is part of the system");

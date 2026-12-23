@@ -351,8 +351,8 @@ pub(super) fn delete_asked(id: &str, run: &Run) -> Done {
     {
         return Done::Failed("Your notes changed since you asked, so nothing was deleted.".into());
     }
-    if run.ticket.ended() {
-        return Done::Stopped;
+    if let Some(refused) = run.refused_yes() {
+        return refused;
     }
     Done::Executed(book.delete_last().map(|note| deleted(&note, run)))
 }
