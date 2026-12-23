@@ -119,6 +119,12 @@ const auditEntries = (page: Page) =>
     return (await beekeeper.invoke('guardian:audit', {})).entries.length;
   });
 
+/** The names of the reports that are in a Documents folder. */
+const reportsIn = (documents: string): string[] => {
+  const folder = join(documents, 'Beekeeper', 'Reports');
+  return existsSync(folder) ? readdirSync(folder) : [];
+};
+
 /** A button of the question that says `words`: a card that was answered stays for a moment while it animates away. */
 const buttonFor = (page: Page, words: string | RegExp, name = 'Allow') =>
   page
@@ -260,6 +266,7 @@ test.describe('the PC doctor page', () => {
     let written: string | undefined;
     try {
       const documents = await launched.app.evaluate(({ app }) => app.getPath('documents'));
+      const before = reportsIn(documents);
       const page = await openAssistant(launched.app);
       const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
       await input.fill('why is my pc slow, and save a report of what you found');
@@ -277,6 +284,8 @@ test.describe('the PC doctor page', () => {
         model.told.join('\n'),
       )?.[1];
       expect(name).toBeDefined();
+      // A file that was there before is not this test's: it is neither read as its report nor removed.
+      expect(before).not.toContain(name);
       written = join(documents, 'Beekeeper', 'Reports', name ?? '');
       const report = readFileSync(written, 'utf8');
       expect(report).toContain('# Beekeeper diagnostic report');
@@ -291,7 +300,8 @@ test.describe('the PC doctor page', () => {
   });
 
   test('writes no report on a No, in read-only mode or in a private session (DO-15)', async () => {
-    test.setTimeout(300_000);
+    // Three checks, each of up to three helpers of 45 seconds on a slow PC.
+    test.setTimeout(600_000);
     const model = await startPlanner(['check_pc', 'save_report']);
     const home = mkdtempSync(join(tmpdir(), 'beekeeper-e2e-home-'));
     const launched = await launchApp({
@@ -309,9 +319,7 @@ test.describe('the PC doctor page', () => {
     try {
       // The folder may be the real one of the user (Windows): no report should be made in it, and nothing in it is removed.
       const documents = await launched.app.evaluate(({ app }) => app.getPath('documents'));
-      const folder = join(documents, 'Beekeeper', 'Reports');
-      const reports = () => (existsSync(folder) ? readdirSync(folder) : []);
-      const before = reports();
+      const before = reportsIn(documents);
       const page = await openAssistant(launched.app);
       const input = page.getByRole('textbox', { name: 'Ask Beekeeper' });
       /** Asks for a check and a report and allows the look; `answer` answers the question about the report. Gives what the task was told of the report. */
@@ -342,7 +350,7 @@ test.describe('the PC doctor page', () => {
       await expect(page.getByRole('button', { name: 'End the private session' })).toBeVisible();
       expect(await ask()).toContain('In a private session nothing is saved');
 
-      expect(reports()).toEqual(before);
+      expect(reportsIn(documents)).toEqual(before);
     } finally {
       await launched.close();
       model.close();
