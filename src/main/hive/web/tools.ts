@@ -15,7 +15,7 @@ import type { AnyCommandModule, RunContext } from '../../commands/types';
 import type { ToolFamily } from '../tools/family';
 import { hiddenModule } from '../tools/hidden';
 import { defineTool, type HiveTool } from '../tools/types';
-import { htmlToText, plainToText } from './htmlText';
+import { cut, htmlToText, plainToText, type PageText } from './htmlText';
 import type { PageFailure, PageFetcher } from './ports';
 
 export const FETCH_TOOL = 'fetch_page';
@@ -29,6 +29,37 @@ const OBSERVATION_CHARS = PAGE_CHARS + 1_000;
  * no longer looks like one. The page is said to go on only where this is cut.
  */
 const READ_CHARS = OBSERVATION_CHARS + 1_500;
+/** How far they are read while what is hidden is taken out of them here, before the cut to `READ_CHARS`: a long value before it would otherwise bring a half value into view. */
+const MASKED_CHARS = 5 * READ_CHARS;
+/** A page that says it is markup, and the data that is: read as the words of a page. Everything else (text, JSON, a feed) is read as it is. */
+const MARKUP = /^(?:text\/html|application\/xhtml\+xml)$/;
+
+/**
+ * The words of what a site answered, at most `READ_CHARS` of them, with what is hidden from tasks taken out before they are cut (GU-07). What is taken out is still checked for orders.
+ */
+export function readAnswer(
+  got: { body: string; contentType: string },
+  base: string,
+  hide: ((text: string) => string) | undefined,
+): PageText {
+  const limit = hide === undefined ? READ_CHARS : MASKED_CHARS;
+  const page = MARKUP.test(got.contentType)
+    ? htmlToText(got.body, { base, maxChars: limit, ...(hide === undefined ? {} : { hide }) })
+    : plainToText(got.body, limit);
+  if (hide === undefined) return page;
+  const told = hide(page.text);
+  // As far as what is shown reaches in the words as they were.
+  const reach = READ_CHARS + Math.max(0, page.text.length - told.length);
+  return {
+    ...page,
+    text: cut(told, READ_CHARS).trimEnd(),
+    truncated: page.truncated || told.length > READ_CHARS,
+    unseen:
+      told === page.text
+        ? page.unseen
+        : [page.unseen, cut(page.text, reach)].filter((part) => part !== '').join(' '),
+  };
+}
 
 /** What `plan` leaves for the module: the address that was checked, and nothing else. */
 const FetchSlots = z.object({ url: z.string().min(1).max(MAX_PAGE_URL_CHARS) }).strict();
@@ -82,9 +113,6 @@ export function describeFailure(
 
 export const NOT_ON_MESSAGE =
   'Reading web pages is switched off. The user can switch it on in Settings > AI.';
-
-/** A page that says it is markup, and the data that is: read as the words of a page. Everything else (text, JSON, a feed) is read as it is. */
-const MARKUP = /^(?:text\/html|application\/xhtml\+xml)$/;
 
 function textOf(ctx: RunContext, markdown: string): TextCard {
   return { kind: 'text', id: ctx.newId(), createdAt: ctx.now.getTime(), markdown };
@@ -151,13 +179,7 @@ export function createWebTools(deps: WebToolsDeps): ToolFamily {
           };
         }
         const host = new URL(url).hostname;
-        const page = MARKUP.test(got.contentType)
-          ? htmlToText(got.body, {
-              base: url,
-              maxChars: READ_CHARS,
-              ...(deps.hide === undefined ? {} : { hide: deps.hide }),
-            })
-          : plainToText(got.body, READ_CHARS);
+        const page = readAnswer(got, url, deps.hide);
         const header = `Page: ${page.title === '' ? host : `${page.title} (${host})`}`;
         const goesOn =
           page.truncated || got.truncated

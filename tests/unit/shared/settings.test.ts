@@ -274,6 +274,56 @@ describe('parseStoredSettings', () => {
     expect(restored.hotkeys.assistant).toBe('Ctrl+Alt+Space');
   });
 
+  // One bad value resets its section, which must not open what the user had closed (GU-01, GU-06, GU-07 and the other restrictions).
+  it('keeps what restricts in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      voice: { microphoneAllowed: false, ttsRate: 99, wakeWord: true },
+      privacy: { saveHistory: false, keepConversation: 'yes' },
+      ai: { localOnly: true, monthlyLimitUsd: -1 },
+      guardian: {
+        readOnly: true,
+        hideSecrets: true,
+        coverInCaptures: true,
+        autonomy: 'suggest',
+        fileAccess: 'deny',
+        screenAccess: 'allow',
+        diagnosticsAccess: 'sometimes',
+        appRules: [
+          { app: 'mybank', access: 'never' },
+          { app: 'notepad', access: 'allow' },
+          { app: 'mail', title: 'Inbox', access: 'ask' },
+          { app: '', access: 'never' },
+        ],
+      },
+    });
+    expect(restored.voice).toEqual({ ...DEFAULT_SETTINGS.voice, microphoneAllowed: false });
+    expect(restored.privacy).toEqual({ ...DEFAULT_SETTINGS.privacy, saveHistory: false });
+    expect(restored.ai).toEqual({ ...DEFAULT_SETTINGS.ai, localOnly: true });
+    expect(restored.guardian).toEqual({
+      ...DEFAULT_SETTINGS.guardian,
+      readOnly: true,
+      hideSecrets: true,
+      coverInCaptures: true,
+      autonomy: 'suggest',
+      fileAccess: 'deny',
+      appRules: [
+        { app: 'mybank', access: 'never' },
+        { app: 'mail', title: 'Inbox', access: 'ask' },
+      ],
+    });
+  });
+
+  it('keeps nothing that opens more than the default in a section that it has to reset', () => {
+    const restored = parseStoredSettings({
+      voice: { microphoneAllowed: true, ttsRate: 99 },
+      guardian: { readOnly: 'no', autonomy: 'allow-list', clipboardAccess: 'allow', appRules: 'x' },
+      privacy: 'off',
+    });
+    expect(restored.voice).toEqual(DEFAULT_SETTINGS.voice);
+    expect(restored.guardian).toEqual(DEFAULT_SETTINGS.guardian);
+    expect(restored.privacy).toEqual(DEFAULT_SETTINGS.privacy);
+  });
+
   it('fills missing sections and new fields with defaults', () => {
     const restored = parseStoredSettings({ general: { theme: 'light' } });
     expect(restored.general.theme).toBe('light');
