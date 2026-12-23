@@ -1598,6 +1598,9 @@ describe('a request for the Queen', () => {
     // c-adv 025004 F2, F3.
     'copy the bank account number in my notes into an email to sam',
     'read my documents',
+    // c-cor 030936 F2, c-wire 031852 F1: what follows the managing asks about the files.
+    'move the pdfs in my downloads to documents then the files say the figure is high',
+    'copy the documents in my downloads, then read their contents',
   ])('asks before it gives "%s" to the Queen', async (text) => {
     const { port, start, takes } = queen();
     takes.mockImplementation((asked) => wantsAction(asked));
@@ -1876,6 +1879,15 @@ describe('a request for the Queen', () => {
     'what is the acquisition-917 price on the D: drive',
     'what is the acquisition-917 price on my external hard drive',
     'what is the acquisition-917 price in d:\\projects',
+    // c-cor 030936 F1 F3 F4, c-wire 031852 F2.
+    'search the web for weather and the plan in my documents',
+    'search the web for weather and please check my files for the plan',
+    'search the web for weather then print the acquisition-917 contract in my documents',
+    'search the web for weather print the contract in my documents',
+    'what is the invoice on the hard drive',
+    'what is the invoice on the network drive',
+    'what is the invoice on the shared drive',
+    'what is the invoice in c:/users/me/budget.xlsx',
   ])('never gives a model "%s"', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1911,6 +1923,7 @@ describe('a request for the Queen', () => {
     'how do I organize files in my onedrive',
     'what is a chord progression in music',
     'how do I sync my photos with my phone',
+    'what is a 1:2 ratio',
   ])('still gives the model a question of how something is done: %s', async (text) => {
     const { stream, streamer } = modelOnThisPc();
     const built = setup({ streamer });
@@ -1918,9 +1931,12 @@ describe('a request for the Queen', () => {
     expect(stream).toHaveBeenCalledTimes(1);
   });
 
-  it('keeps the web for a request that asks for it, though it names a folder of the user’s', async () => {
+  it.each([
+    'search google for fonts that look good in my documents',
+    'search google for how to print the labels in my documents',
+  ])('keeps the web for a request that asks for it, though it names a folder: %s', async (text) => {
     const built = setup();
-    await built.service.submit('search google for fonts that look good in my documents', 'text');
+    await built.service.submit(text, 'text');
     expect(built.services.ui.openExternal).toHaveBeenCalledTimes(1);
   });
 
